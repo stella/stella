@@ -16,18 +16,14 @@ import { createFileKey } from "@/api/lib/file-key";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
-import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
-import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
 
-testWriteWorkflow(
+testRlsWriteWorkflow(
   create,
   "saving a lease asks only for the rent and stores the computed annual amount",
-  async (verify) => {
+  async (verify, fixture) => {
     const bytes = await minimalDocx(
       "<w:p><w:r><w:t>Monthly: {{ rent | number | required }}</w:t></w:r></w:p>" +
         '<w:p><w:r><w:t>Annual: {{ annual | formula("rent * 12") | required }}</w:t></w:r></w:p>',
@@ -35,7 +31,7 @@ testWriteWorkflow(
     const {
       testDb,
       ids: { orgA: organizationId, wsA1: workspaceId, userA1: userId },
-    } = await getRlsFixture();
+    } = fixture;
     const templateId = createSafeId<"template">();
     const s3Key = `${organizationId}/templates/${templateId}.docx`;
     const fileName = "Rent schedule.docx";
@@ -182,7 +178,6 @@ testWriteWorkflow(
         .where(eq(templateFills.templateId, templateId));
       await testDb.delete(entities).where(target);
       await testDb.delete(templates).where(eq(templates.id, templateId));
-      await releaseRlsFixture();
     }
   },
 );
