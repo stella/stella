@@ -530,11 +530,15 @@ const withTitles = (
   mentions.map((mention) => {
     const from = Math.max(0, mention.start - TITLE_WINDOW_CHARS);
     const title = DATED_TITLE_RE.exec(folded.slice(from, mention.start));
+    if (title === null) {
+      return mention;
+    }
+    const enacted = digitsOf(requiredGroup(title, "enacted"), ACT_YEARS);
     if (
-      title === null ||
+      enacted === null ||
+      enacted > mention.act.year ||
       TITLE_JOIN_RE.test(requiredGroup(title, "title")) ||
-      nameMentions(title[0]).length > 0 ||
-      Number(requiredGroup(title, "enacted")) > mention.act.year
+      nameMentions(title[0]).length > 0
     ) {
       return mention;
     }

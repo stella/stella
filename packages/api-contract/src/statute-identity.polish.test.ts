@@ -286,7 +286,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
       fc.integer({ min: 1, max: 9999 }),
     )
     .map(([year, position]): Reference => {
-      const at = `${String(year)}`;
+      const at = String(year);
       const n = String(position);
       return {
         eli: `https://eli.gov.pl/eli/DU/${at}/${n}`,

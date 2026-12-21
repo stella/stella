@@ -25,7 +25,9 @@ export const printRaisedIndices = (text: string): string =>
   text.replace(TYPED_RAISED_INDEX_RE, (typed) =>
     typed
       .replace(/\D/gu, "")
-      .replace(/\d/gu, (digit) => RAISED_DIGITS.charAt(Number(digit))),
+      .replace(/\d/gu, (digit) =>
+        RAISED_DIGITS.charAt("0123456789".indexOf(digit)),
+      ),
   );
 
 /**
