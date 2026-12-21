@@ -48,6 +48,7 @@ import type { readGatedDecisionWithDocument } from "@/api/handlers/case-law/deci
 import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisions/search";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { CHAT_READ_SCRIPT_POLICY } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
+import type { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
 import type { readOverviewHandler } from "@/api/handlers/workspaces/read-overview";
 import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/workspace-contacts-read";
@@ -164,7 +165,8 @@ const resolveStatuteWorkVersionMock = mock();
 const readPublicLegislationHandlerMock = mock();
 const listStatuteVersionsHandlerMock = mock();
 const readProvisionHistoryHandlerMock = mock();
-const readLegislationProvisionVersionsMock = mock();
+const readLegislationProvisionVersionsMock =
+  mock<typeof readLegislationProvisionVersions>();
 const readVersionBlocksMock = mock<typeof readVersionBlocks>();
 const searchConsolidatedLegislationMock = mock();
 const getLawTextBlockMock = mock();
@@ -2669,11 +2671,12 @@ const CONTRACT_CORPUS = {
             eli: "/eli/cz/sb/2012/89",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
-            documentStatus: "current" as const,
-            expressionKind: "consolidation" as const,
-            windowDisposition: "effective" as const,
+            documentStatus: "current",
+            expressionKind: "consolidation",
+            windowDisposition: "effective",
             windowDispositionBasis: null,
             country: "CZE",
+            language: "cs",
             slug: "89-2012-sb-obcansky-zakonik",
             sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
             allowsDerivedAi: true,

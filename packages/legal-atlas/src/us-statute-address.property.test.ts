@@ -158,7 +158,7 @@ describe("US statute addresses as work identifiers", () => {
         (address) => {
           const identity = usSectionIdentity(address);
           if (identity.type !== "section") {
-            return panic(`Expected a section address: ${address}`);
+            panic(`Expected a section address: ${address}`);
           }
           const citation = usCodeWorkIdentifier(identity.work);
           const cited = read(citation);
