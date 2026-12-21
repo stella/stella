@@ -25,16 +25,19 @@ const calls = () => {
   const turn = (api: Client) =>
     api.chat.threads({ threadId }).turns({ turnId: Bun.randomUUIDv7() });
   return [
-    (api: Client) => api.contacts({ contactId: Bun.randomUUIDv7() }).get(),
-    (api: Client) => api.contacts.export.get(),
-    (api: Client) => api.contacts.export.get({ query: { format: "csv" } }),
-    (api: Client) => api.contacts.export.get({ query: { format: "json" } }),
-    (api: Client) =>
-      api.chat["tool-grants"].coverage.get({
+    async (api: Client) =>
+      await api.contacts({ contactId: Bun.randomUUIDv7() }).get(),
+    async (api: Client) => await api.contacts.export.get(),
+    async (api: Client) =>
+      await api.contacts.export.get({ query: { format: "csv" } }),
+    async (api: Client) =>
+      await api.contacts.export.get({ query: { format: "json" } }),
+    async (api: Client) =>
+      await api.chat["tool-grants"].coverage.get({
         query: { threadId, toolName: "search" },
       }),
-    (api: Client) => turn(api).resume.get(),
-    (api: Client) => turn(api).join.get(),
+    async (api: Client) => await turn(api).resume.get(),
+    async (api: Client) => await turn(api).join.get(),
   ];
 };
 
@@ -179,8 +182,8 @@ test("a join can stream or settle, while a probe only accepts JSON", async () =>
 test("failed cancellation preserves the protocol error and reports only the route template", async () => {
   const response = new Response(
     new ReadableStream<Uint8Array>({
-      cancel() {
-        return Promise.reject(new DOMException("Disconnected", "AbortError"));
+      async cancel() {
+        throw new DOMException("Disconnected", "AbortError");
       },
     }),
     { headers: { "content-type": "text/plain" } },
