@@ -30,6 +30,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { schemaFormOptions } from "@/lib/schema";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import {
@@ -183,33 +184,37 @@ const TimePolicyForm = ({
   const t = useTranslations();
   const format = useFormatter();
   const id = useId();
-  const user = useAuthenticatedUser();
+  const { activeOrganizationId } = useAuthenticatedUser();
   const queryClient = useQueryClient();
   // The server judges a lock month on the organization's day; so do the
   // picker and the form, at one instant.
   const at = Temporal.Now.instant();
   const today = todayFor(settings.timeZone, at);
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "TimePolicyForm.mutation.useSettingsMutation",
-    },
+  const saveSetting = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (next: TimePolicy) =>
       unwrapApiResponse(
         await api["organization-settings"].post(
           timePolicyPatch({ original: settings, next }),
         ),
       ),
-    invalidate: organizationSettingsKeys.byOrganization(
-      user.activeOrganizationId,
-    ),
+  });
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "TimePolicyForm.mutation.useSettingsMutation",
+    },
+    mutationFn: saveSetting,
+    invalidate: organizationSettingsKeys.byOrganization(activeOrganizationId),
     successToast: { title: t("common.saved") },
     onSuccess: () => {
       detached(
         Promise.all([
           queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
           queryClient.invalidateQueries({
-            queryKey: myTimeEntriesKeys.all(user.activeOrganizationId),
+            queryKey: myTimeEntriesKeys.all(activeOrganizationId),
           }),
         ]),
         "time-policy.invalidate-entries",

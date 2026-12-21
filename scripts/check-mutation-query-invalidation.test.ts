@@ -2269,3 +2269,39 @@ export const broken = (workspaceId: string) => useResourceQuery({
   ];
   assertInvalidCannotBeBaselined(violations(sources));
 });
+
+test.each([
+  ["time-policy", 1],
+  ["organization-instructions", 1],
+  ["matter-numbering", 2],
+  ["time-zone", 1],
+] as const)(
+  "%s saves declare every organization settings write",
+  (card, count) => {
+    const root = "apps/web/src/routes/_protected.settings/organization";
+    const file = `${root}/-components/organization/${card}-card.tsx`;
+    const sources = [
+      file,
+      `${root}/-hooks/use-settings-mutation.ts`,
+      "apps/web/src/lib/idempotency/use-idempotent-mutation.ts",
+      "apps/web/src/lib/workspace-realtime.ts",
+      "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
+      "packages/api-contract/src/resource-ref.ts",
+    ].map((path) => ({
+      file: path,
+      text: readFileSync(new URL(`../${path}`, import.meta.url), "utf-8"),
+    }));
+    const census = inspectMutationQuerySources(sources);
+    const saves = census.mutations.filter(
+      (entry) =>
+        entry.file === file && entry.id.includes(":useSettingsMutation"),
+    );
+    expect(saves).toHaveLength(count);
+    const findings = inspectMutationQueryInvalidation(census, sources);
+    expect(
+      findings.filter(({ id }) =>
+        saves.some((save) => id === `${save.id}:mutation`),
+      ),
+    ).toEqual([]);
+  },
+);

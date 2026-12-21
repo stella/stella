@@ -1,12 +1,13 @@
 import { useId, useRef, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { Button } from "@stll/ui/button";
 
+import { useBlockingSubmission } from "@/components/blocking-form";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
@@ -19,6 +20,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   organizationSettingsKeys,
   organizationSettingsOptions,
@@ -92,17 +94,24 @@ const OrganizationInstructionsEditor = ({
     guard: "confirm-navigation",
     isDirty: canEdit && dirty,
   });
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "OrganizationInstructionsEditor.save",
-    },
+  const queryClient = useQueryClient();
+  const saveSetting = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (aiInstructions: string) =>
       await invokeCapability("organization-settings.update", async (request) =>
         unwrapApiResponse(
           await api["organization-settings"].post({ aiInstructions }, request),
         ),
       ),
+  });
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "OrganizationInstructionsEditor.save",
+    },
+    mutationFn: saveSetting,
     invalidate: organizationSettingsKeys.all,
     successToast: { title: t("common.saved") },
     errorToast: { title: t("errors.actionFailed") },
@@ -115,8 +124,21 @@ const OrganizationInstructionsEditor = ({
     onError: () => setEditorRevision((revision) => revision + 1),
   });
 
+  const submission = useBlockingSubmission({
+    busy: mutation.isPending,
+    onSubmit: async () => {
+      const next = editor.current?.captureForSave() ?? draft;
+      setDraft(next);
+      if (next.length > settings.aiInstructionsMaxLength) {
+        setEditorRevision((revision) => revision + 1);
+        return;
+      }
+      await mutation.mutateAsync(next);
+    },
+  });
+
   const resolveInstructionsSaveDisabledReason = () => {
-    if (mutation.isPending) {
+    if (submission.pending) {
       return t("common.saving");
     }
     if (tooLong) {
@@ -145,7 +167,7 @@ const OrganizationInstructionsEditor = ({
             onOpenLink={openIsolatedWindow}
             onMarkdownChange={setDraft}
             changeEmission="immediate"
-            readOnly={!canEdit || mutation.isPending}
+            readOnly={!canEdit || submission.pending}
           />
         }
         headingId={headingId}
@@ -161,27 +183,19 @@ const OrganizationInstructionsEditor = ({
           <div className={ORGANIZATION_INSTRUCTIONS_ACTIONS_CLASS}>
             <Button
               size="sm"
-              loading={mutation.isPending}
-              disabled={!dirty || tooLong || mutation.isPending}
+              loading={submission.pending}
+              disabled={!dirty || tooLong || submission.pending}
               disabledReason={resolveInstructionsSaveDisabledReason()}
-              onClick={() => {
-                const next = editor.current?.captureForSave() ?? draft;
-                setDraft(next);
-                if (next.length > settings.aiInstructionsMaxLength) {
-                  setEditorRevision((revision) => revision + 1);
-                  return;
-                }
-                mutation.mutate(next);
-              }}
+              onClick={submission.submit}
             >
               {t("common.save")}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              disabled={draft.length === 0 || mutation.isPending}
+              disabled={draft.length === 0 || submission.pending}
               disabledReason={
-                mutation.isPending
+                submission.pending
                   ? t("common.saving")
                   : t("common.noTextToRemove")
               }

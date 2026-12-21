@@ -1,6 +1,10 @@
 import { useState } from "react";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -18,6 +22,7 @@ import {
 } from "@stll/ui/select";
 import { SwitchField } from "@stll/ui/switch";
 
+import { useBlockingSubmission } from "@/components/blocking-form";
 import { DocumentNamePatternField } from "@/components/document-name-pattern-field";
 import { MatterNumberPreview } from "@/components/matter-number-preview.pending";
 import {
@@ -32,7 +37,7 @@ import {
   organizationSettingsOptions,
 } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
-import { useResourceQuery } from "@/lib/workspace-realtime";
+import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
 import {
   MatterNumberingCardFrame,
   MatterNumberingCardPending,
@@ -148,27 +153,33 @@ const MatterNumberingCardBody = ({
     previewView.type === "items" ? previewView.items : undefined;
   const preview = previewData?.preview ?? null;
 
-  const numberingToggle = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "MatterNumberingCardBody.numberingToggle.useSettingsMutation",
-    },
+  const queryClient = useQueryClient();
+  const saveEnabled = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (enabled: boolean) =>
       unwrapApiResponse(
         await api["organization-settings"].post({
           matterNumberingEnabled: enabled,
         }),
       ),
+  });
+  const numberingToggle = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "MatterNumberingCardBody.numberingToggle.useSettingsMutation",
+    },
+    mutationFn: saveEnabled,
     invalidate: organizationSettingsKeys.all,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });
 
-  const updateMutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "MatterNumberingCardBody.updateMutation.useSettingsMutation",
-    },
+  const savePatterns = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async () =>
       unwrapApiResponse(
         await api["organization-settings"].post({
@@ -177,11 +188,22 @@ const MatterNumberingCardBody = ({
           documentNamePattern: namePattern === "" ? null : namePattern,
         }),
       ),
+  });
+  const updateMutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "MatterNumberingCardBody.updateMutation.useSettingsMutation",
+    },
+    mutationFn: savePatterns,
     invalidate: organizationSettingsKeys.all,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });
 
+  const submission = useBlockingSubmission({
+    busy: updateMutation.isPending,
+    onSubmit: async () => await updateMutation.mutateAsync(),
+  });
   const selectedPreset =
     PATTERN_PRESETS.find((p) => p.value === pattern)?.value ?? "custom";
 
@@ -303,14 +325,14 @@ const MatterNumberingCardBody = ({
       save={
         <Button
           className="self-start"
-          disabled={updateMutation.isPending || namePatternProblem !== null}
+          disabled={submission.pending || namePatternProblem !== null}
           disabledReason={
-            updateMutation.isPending
+            submission.pending
               ? t("common.saving")
               : t("organization.documentNaming.invalid")
           }
-          loading={updateMutation.isPending}
-          onClick={() => updateMutation.mutate()}
+          loading={submission.pending}
+          onClick={submission.submit}
           size="sm"
         >
           {t("common.saveChanges")}
