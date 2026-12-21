@@ -17,7 +17,11 @@ import {
   cfrAppendixWorkIdentifier,
 } from "@stll/legal-atlas/cfr-appendix";
 import { locateCfrAppendices } from "@stll/legal-atlas/cfr-appendix-citations";
-import { appendixRefOf, provisionRefOf } from "@stll/legal-atlas/provision-key";
+import {
+  appendixRefOf,
+  provisionRefOf,
+  type SectionProvisionRef,
+} from "@stll/legal-atlas/provision-key";
 import {
   type LocatedUsCodeCitation,
   readUsCodeCitations,
@@ -86,7 +90,10 @@ type SectionRange = { title: number; from: string; to: string };
  * The provision a printed citation names, or null where none can be named. A
  * decision's keys and the key a search filters by are both minted here.
  */
-export const usProvisionOf = ({ work, path }: PrintedCitation) => {
+export const usProvisionOf = ({
+  work,
+  path,
+}: PrintedCitation): SectionProvisionRef | null => {
   // `et seq.` names the section it follows and no other.
   const reference = usCodeReference({ work, path, openEnded: false });
   if (reference === null) {

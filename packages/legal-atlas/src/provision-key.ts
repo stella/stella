@@ -133,13 +133,15 @@ type ProvisionRefOfOptions = {
   reference: ProvisionReference;
 };
 
+export type SectionProvisionRef = Extract<
+  ProvisionRef<SupportedProvisionJurisdiction>,
+  { type: "section" }
+>;
+
 type ProvisionRefOfResult =
   | {
       status: "resolved";
-      provision: Extract<
-        ProvisionRef<SupportedProvisionJurisdiction>,
-        { type: "section" }
-      >;
+      provision: SectionProvisionRef;
     }
   | { status: "unsupported" }
   | { status: "invalid_work_identifier" }
