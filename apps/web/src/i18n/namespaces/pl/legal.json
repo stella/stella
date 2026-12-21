@@ -1209,6 +1209,7 @@
       "redLinePlaceholder": "Brzmienie, które nigdy nie jest akceptowalne",
       "referenceStandard": "Z referencji",
       "removeCheck": "Usuń kontrolę",
+      "removeGuidance": "Usuń instrukcje przeglądu",
       "removeIdeal": "Usuń idealne brzmienie",
       "removeSource": "Usuń źródło {documentName}",
       "reorderPosition": "Zmień kolejność stanowiska",

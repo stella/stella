@@ -1209,6 +1209,7 @@
       "redLinePlaceholder": "Megfogalmazás, amely soha nem elfogadható",
       "referenceStandard": "A referenciából",
       "removeCheck": "Ellenőrzés eltávolítása",
+      "removeGuidance": "Ellenőrzési utasítások eltávolítása",
       "removeIdeal": "Ideális megfogalmazás eltávolítása",
       "removeSource": "{documentName} forrás eltávolítása",
       "reorderPosition": "Álláspont átrendezése",

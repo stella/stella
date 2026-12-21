@@ -388,33 +388,36 @@ export const hasErrors = (errors: PositionErrors): boolean =>
 // an empty inline ideal, returning a fresh position so editor state is never
 // mutated in place.
 export const normalizePosition = (position: Position): Position => {
+  const { guidance, ...fields } = position;
+  const trimmed = guidance?.trim();
+  const normalized = trimmed ? { ...fields, guidance: trimmed } : fields;
   const issue = position.issue.trim();
-  if (position.mode === "extract") {
+  if (normalized.mode === "extract") {
     return {
-      ...position,
+      ...normalized,
       issue,
       ask: {
-        ...position.ask,
-        question: position.ask.question.trim(),
-        content: normalizeContent(position.ask.content),
+        ...normalized.ask,
+        question: normalized.ask.question.trim(),
+        content: normalizeContent(normalized.ask.content),
       },
     };
   }
 
-  const { standard, negotiation: rawNegotiation, ...rest } = position;
+  const { standard, negotiation: rawNegotiation, ...rest } = normalized;
   const negotiation = normalizeNegotiation(rawNegotiation);
   return {
     ...rest,
     issue,
     standard: normalizeStandard(standard),
     ask:
-      position.ask.mode === "manual"
+      normalized.ask.mode === "manual"
         ? {
             mode: "manual",
-            question: position.ask.question.trim(),
-            content: normalizeContent(position.ask.content),
+            question: normalized.ask.question.trim(),
+            content: normalizeContent(normalized.ask.content),
           }
-        : position.ask,
+        : normalized.ask,
     ...(negotiation !== undefined ? { negotiation } : {}),
   };
 };
