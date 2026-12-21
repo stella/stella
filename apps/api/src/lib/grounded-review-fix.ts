@@ -107,32 +107,39 @@ const paragraphReplacements = (
   paragraphs: readonly string[],
   targetLanguage: ReviewTargetLanguage,
 ) => {
-  const sources = new Map<string, { blockId: string; find: string }>();
+  const unmatched = new Set(paragraphs);
+  if (unmatched.size !== blocks.size) {
+    return null;
+  }
+  // An unchanged paragraph still reserves its label. Two local "(a)"
+  // paragraphs must never make either one a candidate for the other's edit.
+  const sources = new Map<string, { blockId: string; find: string } | null>();
   for (const [blockId, find] of blocks) {
-    const key = paragraphLabel(find) ?? `text:${find}`;
-    if (!find || sources.has(key)) {
+    const label = paragraphLabel(find);
+    const unchanged = unmatched.delete(find);
+    if (label) {
+      sources.set(
+        label,
+        unchanged || sources.has(label) ? null : { blockId, find },
+      );
+    } else if (!unchanged) {
       return null;
     }
-    sources.set(key, { blockId, find });
   }
   const replacements: ReviewReplacement[] = [];
-  for (const replace of paragraphs) {
+  for (const replace of unmatched) {
     const label = paragraphLabel(replace);
-    const key = label ?? `text:${replace}`;
-    const source = sources.get(key);
-    if (!source) {
+    if (!label) {
       return null;
     }
-    sources.delete(key);
-    if (source.find === replace) {
-      continue;
-    }
-    if (!label || foreignLanguageOf(replace, targetLanguage) !== null) {
+    const source = sources.get(label);
+    if (!source || foreignLanguageOf(replace, targetLanguage) !== null) {
       return null;
     }
+    sources.delete(label);
     replacements.push({ blockId: source.blockId, find: source.find, replace });
   }
-  return sources.size === 0 ? replacements : null;
+  return replacements;
 };
 
 const buildLanguageFix = (

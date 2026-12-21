@@ -233,6 +233,30 @@ describe("buildGroundedReviewFix", () => {
     }
   });
 
+  test("reused local labels only disqualify an edit to that label", () => {
+    const first = { blockId: "p-1", text: "(a) Send invoices by email." };
+    const last = { blockId: "p-3", text: "(a) Send notices by post." };
+    const term = { blockId: "p-2", text: "4.2 Payment is due in 60 days." };
+    const replace = "4.2 Payment is due in 30 days.";
+    const propose = (proposedText: string) =>
+      buildGroundedReviewFix({
+        delta: { kind: "language" },
+        targetAnchors: [last, first, term],
+        proposedText,
+        supportingEvidenceVerified: true,
+        targetLanguage: "EN-GB",
+      });
+    expect(propose([first.text, replace, last.text].join("\n"))).toEqual({
+      kind: "replaceInBlock",
+      blockId: term.blockId,
+      find: term.text,
+      replace,
+    });
+    expect(
+      propose([first.text, replace, "(a) Send notices by email."].join("\n")),
+    ).toBeNull();
+  });
+
   test("keeps ambiguous or incomplete wording changes out of the suggestion queue", () => {
     const first = { blockId: "p-1", text: "4.1 Send invoices by email." };
     const last = { blockId: "p-2", text: "4.2 Payment is due in 60 days." };
