@@ -4,6 +4,7 @@ import { member, user } from "@/api/db/auth-schema";
 import { auditLogs } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readCapped } from "@/api/lib/db/read-bounded";
 
 const HISTORY_SAMPLE = 10;
 const HOUR_MS = 60 * 60_000;
@@ -39,21 +40,23 @@ export const readAccessReview = async (
   if (!account) {
     return { status: "missing" } as const;
   }
-  const sample = await tx
-    .select({
-      performer: auditLogs.performerType,
-      actor: auditLogs.performerId,
-    })
-    .from(auditLogs)
-    .where(
-      and(
-        eq(auditLogs.organizationId, organizationId),
-        eq(auditLogs.userId, userId),
-        sql`${auditLogs.createdAt} < ${priorTo.toISOString()}::timestamptz`,
-      ),
-    )
-    .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id))
-    .limit(HISTORY_SAMPLE);
+  const { rows: sample, truncated } = await readCapped(
+    tx
+      .select({
+        performer: auditLogs.performerType,
+        actor: auditLogs.performerId,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.organizationId, organizationId),
+          eq(auditLogs.userId, userId),
+          sql`${auditLogs.createdAt} < ${priorTo.toISOString()}::timestamptz`,
+        ),
+      )
+      .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id)),
+    HISTORY_SAMPLE,
+  );
   return {
     status: account.pauseId === null ? "active" : "paused",
     userId,
@@ -71,6 +74,7 @@ export const readAccessReview = async (
       ({ performer, actor }) =>
         performer === "user" && (actor === null || actor === userId),
     ).length,
+    historyTruncated: truncated,
     sampleLimit: HISTORY_SAMPLE,
   } as const;
 };

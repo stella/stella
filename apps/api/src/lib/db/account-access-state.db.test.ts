@@ -187,11 +187,14 @@ test("operator history samples only earlier entries for the observed membership"
       [workspaceId],
       org,
       async (tx) => {
-        await record(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-          resourceId: workspaceId,
-        });
+        await record(
+          tx,
+          Array.from({ length: actor === ids.userAdmin ? 11 : 1 }, () => ({
+            action: AUDIT_ACTION.CREATE,
+            resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+            resourceId: workspaceId,
+          })),
+        );
       },
       actor,
     );
@@ -206,8 +209,16 @@ test("operator history samples only earlier entries for the observed membership"
     organizationId,
     priorEntriesSampled: 1,
     priorUserEntriesInSample: 1,
+    historyTruncated: false,
   });
   expect(result).not.toHaveProperty("resourceId");
+  expect(
+    await readAccessReview(testDb, { ...review, userId: ids.userAdmin }),
+  ).toMatchObject({
+    priorEntriesSampled: 10,
+    priorUserEntriesInSample: 10,
+    historyTruncated: true,
+  });
   expect(
     await readAccessReview(testDb, { ...review, userId: ids.userB1 }),
   ).toEqual({ status: "missing" });
