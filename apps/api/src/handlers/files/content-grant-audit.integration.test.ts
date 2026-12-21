@@ -218,7 +218,16 @@ beforeAll(async () => {
   ids = fixture.ids;
 });
 
-afterAll(async () => {
+afterAll(releaseRlsFixture);
+
+beforeEach(() => {
+  fake = startFakeS3();
+});
+
+afterEach(async () => {
+  fake.stop();
+  // Matter lookups can match by name as well as digest. Neither the rows
+  // nor their backing objects may outlive the test that supplied them.
   if (seededEntityIds.length > 0) {
     await testDb
       .update(entities)
@@ -239,6 +248,7 @@ afterAll(async () => {
       .delete(entityVersions)
       .where(inArray(entityVersions.entityId, seededEntityIds));
     await testDb.delete(entities).where(inArray(entities.id, seededEntityIds));
+    seededEntityIds.length = 0;
   }
   if (seededWorkspaceIds.length > 0) {
     await testDb
@@ -250,16 +260,8 @@ afterAll(async () => {
     await testDb
       .delete(workspaces)
       .where(inArray(workspaces.id, seededWorkspaceIds));
+    seededWorkspaceIds.length = 0;
   }
-  await releaseRlsFixture();
-});
-
-beforeEach(() => {
-  fake = startFakeS3();
-});
-
-afterEach(() => {
-  fake.stop();
 });
 
 type StoredFile = {
