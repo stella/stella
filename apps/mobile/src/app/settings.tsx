@@ -21,12 +21,14 @@ import { AppUpdateBanner } from "@/components/app-update-banner";
 import { DevicePrivacySetting } from "@/components/device-privacy-setting";
 import { DictationSetting } from "@/components/dictation-setting";
 import { screenStyles } from "@/components/empty-state-screen";
+import { NotificationPreferencesSetting } from "@/components/notification-preferences-setting";
 import { useCurrentUser } from "@/components/role";
 import { UserAvatar } from "@/components/user-avatar";
 import { accountPageUrl } from "@/connection/account-page";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
+  BellIcon,
   ChevronRightIcon,
   DictateIcon,
   ExternalLinkIcon,
@@ -61,6 +63,7 @@ const SettingsScreen = () => {
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [dictationOpen, setDictationOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const session =
     state.status === "signed-in" ? (state.source.session() ?? null) : null;
   const serverUrl = session?.serverUrl ?? null;
@@ -105,6 +108,14 @@ const SettingsScreen = () => {
 
         {session !== null && state.status === "signed-in" ? (
           <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
+            <SettingsDisclosureRow
+              Icon={BellIcon}
+              label={t("notifications.title")}
+              last={false}
+              onPress={() => {
+                setNotificationsOpen(true);
+              }}
+            />
             <SettingsDisclosureRow
               Icon={DictateIcon}
               label={t("settings.dictationTitle")}
@@ -176,6 +187,15 @@ const SettingsScreen = () => {
           onOpenChange={setDictationOpen}
           open={dictationOpen}
           session={session}
+          source={state.source}
+        />
+      ) : null}
+
+      {session !== null && state.status === "signed-in" ? (
+        <NotificationsSheet
+          key={session.signInId}
+          onOpenChange={setNotificationsOpen}
+          open={notificationsOpen}
           source={state.source}
         />
       ) : null}
@@ -301,6 +321,36 @@ const DictationSheet = ({
             session={session}
             source={source}
           />
+        </ScrollView>
+      </SheetPopup>
+    </Sheet>
+  );
+};
+
+const NotificationsSheet = ({
+  onOpenChange,
+  open,
+  source,
+}: {
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly source: AccessTokenSource;
+}) => {
+  const t = useTranslations();
+  return (
+    <Sheet onOpenChange={onOpenChange} open={open}>
+      <SheetPopup>
+        <SheetHeader>
+          <SheetTitle>{t("notifications.title")}</SheetTitle>
+          <SheetClose>{t("signIn.done")}</SheetClose>
+        </SheetHeader>
+        <ScrollView
+          alwaysBounceVertical={false}
+          contentContainerStyle={{ paddingBottom: 24 }}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Mounted while open, so each opening reads what other devices saved. */}
+          {open ? <NotificationPreferencesSetting source={source} /> : null}
         </ScrollView>
       </SheetPopup>
     </Sheet>

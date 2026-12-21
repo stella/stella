@@ -15,6 +15,7 @@ import type {
   NotificationChannelSet,
   NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
+import { NOTIFICATION_KIND_ORDER } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { GridRow, RowsGrid, RowsSection } from "@stll/ui/rows";
 import type { RowsGridColumn } from "@stll/ui/rows";
@@ -24,7 +25,6 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   NOTIFICATION_CHANNEL_LABELS,
   NOTIFICATION_KIND_LABELS,
-  NOTIFICATION_KIND_ORDER,
 } from "@/lib/notifications/notification-kind-labels.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { NotificationsPageShell } from "@/routes/_protected.settings/-account.notifications.pending";

@@ -4,22 +4,26 @@ import { notificationPreferenceUpdateSchema } from "@stll/api-contract/notificat
 import type { NotificationPreferenceMatrix } from "@stll/api-contract/notification-preferences";
 import { classifyFailure } from "@stll/errors";
 
-import {
-  ACCOUNT_ACCESS,
-  createSafeSessionHandler,
-} from "@/api/lib/api-handlers";
-import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { changeOwnNotificationOverrides } from "@/api/lib/db/account-row";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   resolveNotificationPreferences,
   withNotificationChannel,
 } from "@/api/lib/notifications/notification-preferences";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
   effect: "write",
   contract: "patch",
+  // Every member sets their own preferences; nothing here is shared. A member
+  // route so the phone app's token reaches it as a browser session does.
+  permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: noResourceSetUpdates(
+    "Each device reads the preferences when its settings open; the one that saves keeps the answer",
+  ),
   mcp: { type: "internal", reason: "auth_plumbing" },
   body: notificationPreferenceUpdateSchema,
   aggregateMutation: {
@@ -27,7 +31,7 @@ const config = {
     reason:
       "Sets one cell of the caller's own notification preferences under their account row lock; no other row shares an invariant with it.",
   },
-} satisfies SessionHandlerConfig;
+} satisfies HandlerConfig;
 
 /**
  * `PATCH /v1/me/notification-preferences`: turn one kind of notification on
@@ -36,7 +40,7 @@ const config = {
 export const createUpdateNotificationPreferences = (
   changeOverrides: typeof changeOwnNotificationOverrides = changeOwnNotificationOverrides,
 ) =>
-  createSafeSessionHandler(config, async function* ({ body, user }) {
+  createSafeRootHandler(config, async function* ({ body, user }) {
     const stored = yield* Result.await(
       Result.tryPromise({
         try: async () =>

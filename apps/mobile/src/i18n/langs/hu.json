@@ -994,6 +994,57 @@
   "network": {
     "offline": "Offline · a módosítások csatlakozáskor szinkronizálódnak"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "Az appban",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Amikor a szervezete közleményt tesz közzé.",
+          "title": "Közlemények"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
+          "title": "Jóváhagyások"
+        },
+        "flowRunCompleted": {
+          "description": "Amikor egy Ön által indított munkafolyamat befejeződik.",
+          "title": "Befejezett munkafolyamatok"
+        },
+        "flowRunFailed": {
+          "description": "Amikor egy Ön által indított munkafolyamat sikertelen.",
+          "title": "Sikertelen munkafolyamatok"
+        },
+        "localRunLimitReset": {
+          "description": "Amikor a számítógépén futó programozó ügynök folytathat egy csevegést, amelyre rákérdezett.",
+          "title": "Az ügynök folytathatja"
+        },
+        "mention": {
+          "description": "Amikor valaki megemlíti Önt egy megjegyzésben.",
+          "title": "Említések"
+        },
+        "reportExportFailed": {
+          "description": "Amikor egy Ön által indított jelentésexport sikertelen.",
+          "title": "Sikertelen jelentésexportok"
+        },
+        "reportExportSucceeded": {
+          "description": "Amikor egy Ön által indított jelentésexport elkészül.",
+          "title": "Elkészült jelentésexportok"
+        },
+        "taskAssigned": {
+          "description": "Amikor valaki feladatot oszt ki Önnek.",
+          "title": "Kiosztott feladatok"
+        }
+      },
+      "loadFailed": "Az értesítési beállításait nem sikerült betölteni.",
+      "pushUnavailable": "A push értesítésekhez jelentkezzen be a stella appba a telefonján.",
+      "saveFailed": "Ezt a beállítást nem sikerült menteni. Próbálja újra."
+    },
+    "title": "Értesítések"
+  },
   "palette": {
     "noResults": "Semmi sem felel meg ennek: „{query}”",
     "placeholder": "Ügyek és beszélgetések keresése, vagy parancs futtatása"

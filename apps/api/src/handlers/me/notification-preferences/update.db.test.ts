@@ -13,6 +13,7 @@ import {
   writeNotificationOverrides,
 } from "@/api/lib/db/account-row";
 import { resolveNotificationPreferences } from "@/api/lib/notifications/notification-preferences";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -69,6 +70,8 @@ const update = async (
         { method: "PATCH" },
       ),
       route: "/v1/me/notification-preferences" satisfies ApiRoutePath,
+      // Any member sets their own preferences, as the route requires.
+      memberRole: sessionMemberRole("member"),
       user: { id: currentUserId },
     }),
   );

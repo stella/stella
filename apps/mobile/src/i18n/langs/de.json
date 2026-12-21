@@ -994,6 +994,57 @@
   "network": {
     "offline": "Offline · Änderungen werden bei Verbindung synchronisiert"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-Mail",
+        "inApp": "In der App",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
+          "title": "Ankündigungen"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
+          "title": "Freigaben"
+        },
+        "flowRunCompleted": {
+          "description": "Wenn ein von Ihnen gestarteter Workflow abgeschlossen ist.",
+          "title": "Abgeschlossene Workflows"
+        },
+        "flowRunFailed": {
+          "description": "Wenn ein von Ihnen gestarteter Workflow fehlschlägt.",
+          "title": "Fehlgeschlagene Workflows"
+        },
+        "localRunLimitReset": {
+          "description": "Wenn der Coding-Agent auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
+          "title": "Agent kann fortfahren"
+        },
+        "mention": {
+          "description": "Wenn Sie jemand in einem Kommentar erwähnt.",
+          "title": "Erwähnungen"
+        },
+        "reportExportFailed": {
+          "description": "Wenn ein von Ihnen gestarteter Berichtsexport fehlschlägt.",
+          "title": "Fehlgeschlagene Berichtsexporte"
+        },
+        "reportExportSucceeded": {
+          "description": "Wenn ein von Ihnen gestarteter Berichtsexport fertig ist.",
+          "title": "Fertige Berichtsexporte"
+        },
+        "taskAssigned": {
+          "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",
+          "title": "Zugewiesene Aufgaben"
+        }
+      },
+      "loadFailed": "Ihre Benachrichtigungseinstellungen konnten nicht geladen werden.",
+      "pushUnavailable": "Für Push melden Sie sich in der stella-App auf Ihrem Telefon an.",
+      "saveFailed": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut."
+    },
+    "title": "Benachrichtigungen"
+  },
   "palette": {
     "noResults": "Nichts passt zu „{query}“",
     "placeholder": "Akten und Chats suchen oder einen Befehl ausführen"

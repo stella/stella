@@ -994,6 +994,57 @@
   "network": {
     "offline": "دون اتصال · ستتزامن التغييرات عند عودة الاتصال"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "البريد الإلكتروني",
+        "inApp": "داخل التطبيق",
+        "push": "فوري"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "عندما تنشر مؤسستك إعلانًا.",
+          "title": "الإعلانات"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "عندما ينتظر سير عمل موافقتك.",
+          "title": "الموافقات"
+        },
+        "flowRunCompleted": {
+          "description": "عندما يكتمل سير عمل بدأته.",
+          "title": "سير العمل المكتمل"
+        },
+        "flowRunFailed": {
+          "description": "عندما يفشل سير عمل بدأته.",
+          "title": "سير العمل الفاشل"
+        },
+        "localRunLimitReset": {
+          "description": "عندما يستطيع وكيل البرمجة على حاسوبك متابعة دردشة سألت عنها.",
+          "title": "يمكن للوكيل المتابعة"
+        },
+        "mention": {
+          "description": "عندما يشير إليك أحد في تعليق.",
+          "title": "الإشارات"
+        },
+        "reportExportFailed": {
+          "description": "عندما يفشل تصدير تقرير بدأته.",
+          "title": "تصديرات التقارير الفاشلة"
+        },
+        "reportExportSucceeded": {
+          "description": "عندما يصبح تصدير تقرير بدأته جاهزًا.",
+          "title": "تصديرات التقارير الجاهزة"
+        },
+        "taskAssigned": {
+          "description": "عندما يسند إليك أحد مهمة.",
+          "title": "المهام المسندة"
+        }
+      },
+      "loadFailed": "تعذّر تحميل إعدادات الإشعارات.",
+      "pushUnavailable": "لتلقي الإشعارات الفورية، سجّل الدخول إلى تطبيق stella على هاتفك.",
+      "saveFailed": "تعذّر حفظ هذا الإعداد. حاول مرة أخرى."
+    },
+    "title": "الإشعارات"
+  },
   "palette": {
     "noResults": "لا شيء يطابق «{query}»",
     "placeholder": "ابحث في الملفات القانونية والدردشات أو نفّذ أمرًا"

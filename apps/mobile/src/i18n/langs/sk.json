@@ -994,6 +994,57 @@
   "network": {
     "offline": "Offline · zmeny sa zosynchronizujú po pripojení"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "V aplikácii",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Keď vaša organizácia zverejní oznámenie.",
+          "title": "Oznámenia organizácie"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Keď workflow čaká na vaše schválenie.",
+          "title": "Schvaľovanie"
+        },
+        "flowRunCompleted": {
+          "description": "Keď workflow, ktoré ste spustili, skončí.",
+          "title": "Dokončené workflow"
+        },
+        "flowRunFailed": {
+          "description": "Keď workflow, ktoré ste spustili, zlyhá.",
+          "title": "Neúspešné workflow"
+        },
+        "localRunLimitReset": {
+          "description": "Keď agent na programovanie vo vašom počítači môže pokračovať v chate, na ktorý ste sa pýtali.",
+          "title": "Agent môže pokračovať"
+        },
+        "mention": {
+          "description": "Keď vás niekto spomenie v komentári.",
+          "title": "Zmienky"
+        },
+        "reportExportFailed": {
+          "description": "Keď export reportu, ktorý ste spustili, zlyhá.",
+          "title": "Neúspešné exporty reportov"
+        },
+        "reportExportSucceeded": {
+          "description": "Keď je export reportu, ktorý ste spustili, pripravený.",
+          "title": "Hotové exporty reportov"
+        },
+        "taskAssigned": {
+          "description": "Keď vám niekto pridelí úlohu.",
+          "title": "Pridelené úlohy"
+        }
+      },
+      "loadFailed": "Nastavenia oznámení sa nepodarilo načítať.",
+      "pushUnavailable": "Na push oznámenia sa prihláste do aplikácie stella v telefóne.",
+      "saveFailed": "Toto nastavenie sa nepodarilo uložiť. Skúste to znova."
+    },
+    "title": "Oznámenia"
+  },
   "palette": {
     "noResults": "Nič nezodpovedá „{query}“",
     "placeholder": "Hľadajte spisy a konverzácie alebo spustite príkaz"

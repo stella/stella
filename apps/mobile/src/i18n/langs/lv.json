@@ -994,6 +994,57 @@
   "network": {
     "offline": "Bezsaistē · izmaiņas sinhronizēsies, kad būs savienojums"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-pasts",
+        "inApp": "Lietotnē",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kad jūsu organizācija publicē paziņojumu.",
+          "title": "Paziņojumi organizācijai"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
+          "title": "Apstiprinājumi"
+        },
+        "flowRunCompleted": {
+          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
+          "title": "Pabeigtās darbplūsmas"
+        },
+        "flowRunFailed": {
+          "description": "Kad jūsu palaista darbplūsma neizdodas.",
+          "title": "Neizdevušās darbplūsmas"
+        },
+        "localRunLimitReset": {
+          "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
+          "title": "Aģents var turpināt"
+        },
+        "mention": {
+          "description": "Kad kāds jūs piemin komentārā.",
+          "title": "Pieminējumi"
+        },
+        "reportExportFailed": {
+          "description": "Kad jūsu sāktais pārskata eksports neizdodas.",
+          "title": "Neizdevušies pārskatu eksporti"
+        },
+        "reportExportSucceeded": {
+          "description": "Kad jūsu sāktais pārskata eksports ir gatavs.",
+          "title": "Gatavie pārskatu eksporti"
+        },
+        "taskAssigned": {
+          "description": "Kad kāds jums piešķir uzdevumu.",
+          "title": "Piešķirtie uzdevumi"
+        }
+      },
+      "loadFailed": "Jūsu paziņojumu iestatījumus neizdevās ielādēt.",
+      "pushUnavailable": "Lai saņemtu push paziņojumus, pierakstieties stella lietotnē savā tālrunī.",
+      "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz."
+    },
+    "title": "Paziņojumi"
+  },
   "palette": {
     "noResults": "Nekas neatbilst “{query}”",
     "placeholder": "Meklējiet lietas un sarunas vai izpildiet komandu"
