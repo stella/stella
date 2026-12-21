@@ -226,6 +226,7 @@ const packageLaunches = [
   "packages/agent-engine/src/harness/process-tree.ts:412",
   "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts:384",
   "packages/api-client/src/replay-contract.test.ts:31",
+  "packages/api-contract/src/operations.artifact.test.ts:15",
   "packages/business-registries/src/browser.test.ts:4",
   "packages/cli/src/auth/browser-open.ts:52",
   "packages/cli/src/commands/update.test.ts:357",
