@@ -11,9 +11,9 @@ import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 
 await runScriptWithErrorOutput(async () => {
   const [id, ...extra] = process.argv.slice(2);
-  const organizationId = id && parseAuthProviderId<"organization">(id);
+  const organizationId = parseAuthProviderId<"organization">(id ?? "");
   if (!organizationId || extra.length) {
-    return panic("Expected one organization ID");
+    panic("Expected one organization ID");
   }
   const db = openMaintenanceDb({ readOnly: true });
   const until = new Date(Temporal.Now.instant().epochMilliseconds);
