@@ -114,6 +114,7 @@ import type {
 import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
+import type { enqueueDocumentReviewRun } from "@/api/lib/document-review/run-queue";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
 import type { createEntityFromBufferOnce } from "@/api/lib/entities/create-from-buffer";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -134,6 +135,7 @@ import type { MemberRole } from "@/api/lib/member-roles";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import type { ModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
   brandActorSessionIdentity,
   brandPersistedWorkspaceId,
@@ -229,6 +231,8 @@ export type McpRequestContext = {
     listShippedSkillMetadata?: typeof listSkillMetadata;
     materializePlaybookRun?: typeof materializePlaybookRun;
     startWorkflow?: typeof startWorkflow;
+    enqueueDocumentReviewRun?: typeof enqueueDocumentReviewRun;
+    admitDocumentReview?: ModelActionAdmitter;
     loadLatestApprovedVersion?: typeof loadLatestApprovedVersion;
     createPlaybookTableRuns?: typeof createPlaybookTableRuns;
     createTimeEntryHandler?: typeof createTimeEntryHandler;

@@ -661,6 +661,7 @@ const skillToolNameOf = (slug: string): string =>
 const ACME_MATTER_ID = "a1a1a1a1-0000-4000-8000-000000000001";
 const DILIGENCE_MATTER_ID = "a1a1a1a1-0000-4000-8000-000000000017";
 const NDA_TEMPLATE_ID = "7e7e7e7e-0000-4000-8000-000000000003";
+const REVIEW_RUN_ID = "b9b9b9b9-0000-4000-8000-000000000022";
 const DILIGENCE_PLAYBOOK_ID = "9b9b9b9b-0000-4000-8000-000000000002";
 const CONTACT_ID = "c0c0c0c0-0000-4000-8000-000000000088";
 const DOCUMENT_ID = "d0d0d0d0-0000-4000-8000-000000000042";
@@ -1251,6 +1252,58 @@ const TASKS: readonly Task[] = [
         input: JSON.stringify({
           values: { party_name: "Beta s.r.o.", is_consumer: false },
         }),
+      },
+    },
+  },
+  {
+    id: "start-document-review",
+    request: `Review only contract ${DOCUMENT_ID} in matter ${DILIGENCE_MATTER_ID} against our standard terms ${DILIGENCE_PLAYBOOK_ID}.`,
+    mcp: {
+      toolName: "run_document_review",
+      exampleArgs: {
+        document_id: DOCUMENT_ID,
+        matter_id: DILIGENCE_MATTER_ID,
+        playbook_id: DILIGENCE_PLAYBOOK_ID,
+      },
+      checkArgs: (args) => [
+        ...field(args, "document_id", DOCUMENT_ID),
+        ...field(args, "matter_id", DILIGENCE_MATTER_ID),
+        ...field(args, "playbook_id", DILIGENCE_PLAYBOOK_ID),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["document", "start-review"],
+      flags: {
+        "document-id": DOCUMENT_ID,
+        "matter-id": DILIGENCE_MATTER_ID,
+        "playbook-id": DILIGENCE_PLAYBOOK_ID,
+      },
+    },
+  },
+  {
+    id: "read-document-review",
+    request: `Show the findings from review ${REVIEW_RUN_ID} of document ${DOCUMENT_ID} in matter ${DILIGENCE_MATTER_ID}.`,
+    mcp: {
+      toolName: "read_document_review",
+      exampleArgs: {
+        document_id: DOCUMENT_ID,
+        matter_id: DILIGENCE_MATTER_ID,
+        run_id: REVIEW_RUN_ID,
+      },
+      checkArgs: (args) => [
+        ...field(args, "document_id", DOCUMENT_ID),
+        ...field(args, "matter_id", DILIGENCE_MATTER_ID),
+        ...field(args, "run_id", REVIEW_RUN_ID),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["document", "read-review"],
+      flags: {
+        "document-id": DOCUMENT_ID,
+        "matter-id": DILIGENCE_MATTER_ID,
+        "run-id": REVIEW_RUN_ID,
       },
     },
   },

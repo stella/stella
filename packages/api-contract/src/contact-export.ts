@@ -28,3 +28,22 @@ export const contactExport = {
     response: { mediaTypes: Object.values(CONTACT_EXPORT_MEDIA_TYPES) },
   },
 } as const;
+
+export const resolveContactExportVariant = (
+  query: v.InferOutput<typeof contactExport.query>,
+) => {
+  const format = query.format ?? "csv";
+  return { format, mediaType: CONTACT_EXPORT_MEDIA_TYPES[format] };
+};
+
+const mediaTypeEssence = (value: string) =>
+  value.split(";", 1).at(0)?.trim().toLowerCase();
+
+export const matchesContactExportVariant = (
+  variant: ReturnType<typeof resolveContactExportVariant>,
+  response: Response,
+) =>
+  response.status === 200 &&
+  response.body !== null &&
+  mediaTypeEssence(response.headers.get("content-type") ?? "") ===
+    mediaTypeEssence(variant.mediaType);

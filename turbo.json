@@ -1685,6 +1685,7 @@
         "$TURBO_ROOT$/packages/ai-catalog/**",
         "$TURBO_ROOT$/packages/analytics-config/**",
         "$TURBO_ROOT$/packages/anonymize-chat/**",
+        "$TURBO_ROOT$/packages/api-client/**",
         "$TURBO_ROOT$/packages/api-contract/**",
         "$TURBO_ROOT$/packages/auth-model/**",
         "$TURBO_ROOT$/packages/boe/**",

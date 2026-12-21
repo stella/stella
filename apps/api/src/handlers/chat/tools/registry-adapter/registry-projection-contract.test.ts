@@ -1547,6 +1547,50 @@ const CONTRACT_CORPUS = {
       expectRefPaths: [],
     },
   ],
+  read_document_review: [
+    {
+      mode: "running review",
+      buildArgs: (registry) => ({
+        matter_id: matterRef(registry),
+        document_id: entityRef(registry, uid(16)),
+        run_id: uid(62),
+      }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(62),
+              entityId: uid(16),
+              status: "running",
+              executor: "worker",
+              errorCode: null,
+              total: 1,
+              completed: 0,
+              createdAt: new Date("2026-01-01"),
+              startedAt: new Date("2026-01-01"),
+              finishedAt: null,
+              basis: {
+                references: [],
+                playbook: {
+                  definitionId: null,
+                  versionId: null,
+                  provenance: "ephemeral",
+                  definitionSnapshot: {
+                    name: "Contract",
+                    scope: null,
+                    positions: { items: [{ id: uid(55), sources: [] }] },
+                  },
+                },
+              },
+            },
+          ],
+          [],
+        ]),
+      }),
+      expectRefPaths: ["matterId", "documentId"],
+      expectPayloadContains: ["running", uid(62)],
+    },
+  ],
   list_playbooks: [
     {
       mode: "list",

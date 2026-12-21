@@ -233,3 +233,95 @@ test("the anonymized copy of a PDF without text is refused as that", async () =>
     fetched.mockRestore();
   }
 });
+
+test("export rechecks the masking policy after preview and refuses a failed refresh", async () => {
+  const { PDF } = await import("@libpdf/core");
+  const scanner = await import("@/lib/anonymize/anonymize-chat-worker-client");
+  const renderer = await import("@/lib/pdf/anonymized-export");
+  const { UnsupportedAnonymizedExportError } =
+    await import("@/lib/pdf/anonymized-export-errors");
+  const pdf = PDF.create();
+  for (const text of ["Meridian", "Harbor", "Northwind"]) {
+    pdf.addPage({ size: "letter" }).drawText(text, { x: 50, y: 680, size: 18 });
+  }
+  const bytes = await pdf.save();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const workspaceId = WORKSPACE_ID;
+  const entityId = null;
+  client.setQueryData(anonymizationTermsOptions(workspaceId).queryKey, {
+    entries: [],
+  });
+  client.setQueryData(
+    anonymizationAllowlistOptions({ workspaceId, entityId }).queryKey,
+    { entries: [] },
+  );
+  let available = true;
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const path = new URL(new Request(input).url).pathname;
+        if (path.includes("/print-pdf/")) {
+          return new Response(Uint8Array.from(bytes));
+        }
+        if (path.endsWith("/anonymization-allowlist")) {
+          return Response.json({ entries: [{ canonical: "Harbor" }] });
+        }
+        if (path.endsWith("/anonymization-terms")) {
+          return available
+            ? Response.json({
+                entries: [
+                  {
+                    canonical: "Meridian",
+                    variants: ["Harbor", "Northwind"],
+                    label: "organization",
+                    enabled: true,
+                  },
+                ],
+              })
+            : Response.json({ message: "Unavailable" }, { status: 503 });
+        }
+        return panic("Unexpected policy request");
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  spyOn(scanner, "anonymizeChatTextInWorker").mockResolvedValue({
+    pairs: [],
+    redactedText: "",
+    entityCount: 0,
+    redactionMap: new Map(),
+  });
+  const blocked = new UnsupportedAnonymizedExportError({
+    message: "Illustration",
+    pageCount: 3,
+    pageNumbers: [2],
+  });
+  const raster = spyOn(renderer, "rasterizeAnonymizedPdf").mockResolvedValue(
+    Result.err(blocked),
+  );
+  const options = {
+    workspaceId,
+    entityId,
+    fieldId: "policy",
+    queryClient: client,
+    manualRedaction: null,
+  };
+  try {
+    expect(await downloadAnonymizedFile(options)).toEqual(Result.err(blocked));
+    const masks = raster.mock.calls.at(0)?.[0].masks;
+    expect(masks?.get(0)?.length ?? 0).toBeGreaterThan(0);
+    expect(masks?.has(1)).toBe(false);
+    expect(masks?.get(2)?.length ?? 0).toBeGreaterThan(0);
+    available = false;
+    const retry = await downloadAnonymizedFile({
+      ...options,
+      confirmedBlackout: blocked,
+    });
+    expect(retry.isErr() && retry.error).toBeInstanceOf(ClientOperationError);
+    expect(raster).toHaveBeenCalledTimes(1);
+  } finally {
+    client.clear();
+  }
+});

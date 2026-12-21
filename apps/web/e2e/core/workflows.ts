@@ -43,6 +43,12 @@ export const CORE_WORKFLOW = {
 type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
+const savedTemplate = [
+  "save-template",
+  "template",
+  "download",
+  "navigation",
+] as const;
 const display = [...published, "versions"] as const;
 const acceptedDecision = [
   "send",
@@ -66,7 +72,7 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.close]: published,
   [CORE_WORKFLOW.fullscreen]: published,
   [CORE_WORKFLOW.handoff]: published,
-  [CORE_WORKFLOW.switchFile]: published,
+  [CORE_WORKFLOW.switchFile]: [...published, "download"],
   // Chromium can finish a keepalive after the page stops observing responses.
   [CORE_WORKFLOW.pageExit]: [
     "checkpoint",
@@ -92,7 +98,7 @@ export const REQUIRED_EVIDENCE = {
     ...published,
     "versions",
   ],
-  [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity"],
+  [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity", "download"],
   [CORE_WORKFLOW.aiAccept]: acceptedDecision,
   [CORE_WORKFLOW.aiAcceptReplay]: acceptedDecision,
   [CORE_WORKFLOW.aiReview]: [
@@ -141,14 +147,8 @@ export const REQUIRED_EVIDENCE = {
     "matter",
     "navigation",
   ],
-  [CORE_WORKFLOW.template]: ["save-template", "template", "navigation"],
-  [CORE_WORKFLOW.templateAiEdit]: [
-    "send",
-    "save-template",
-    "template",
-    "download",
-    "navigation",
-  ],
+  [CORE_WORKFLOW.template]: savedTemplate,
+  [CORE_WORKFLOW.templateAiEdit]: ["send", ...savedTemplate],
   [CORE_WORKFLOW.teamSkill]: [
     "update-skill",
     "update-skill",

@@ -1,18 +1,22 @@
 import type { RouteTree } from "@stll/http-wire/route-types";
 
-import type { chatToolGrantCoverage } from "./chat-tool-grant-coverage";
-import type { chatTurnJoin, chatTurnProbe } from "./chat-turn-replay";
-import type { contactExport } from "./contact-export";
+import { chatToolGrantCoverage } from "./chat-tool-grant-coverage";
+import { chatTurnJoin, chatTurnProbe } from "./chat-turn-replay";
+import { contactExport } from "./contact-export";
+import type { HandlerRefusals, InvalidRequestBody } from "./handler-refusal";
 import type { JsonValue } from "./json-value";
-import type { readContact } from "./read-contact";
+import { readContact } from "./read-contact";
 
 /** Only feature-owned operations. No handler or database type enters this graph. */
 type Replay = typeof chatTurnJoin | typeof chatTurnProbe;
-type Operation =
-  | typeof chatToolGrantCoverage
-  | typeof contactExport
-  | typeof readContact
-  | Replay;
+export const browserOperations = [
+  chatToolGrantCoverage,
+  chatTurnJoin,
+  chatTurnProbe,
+  contactExport,
+  readContact,
+] as const;
+type Operation = (typeof browserOperations)[number];
 
 // The chat protocol owns the transcript schema. Its consumers supply the
 // inferred probe type here so this package never depends on the chat UI.
@@ -39,7 +43,11 @@ export type OperationRoutes<TProbe> = {
   };
 };
 
-export type OperationTree<TProbe> = RouteTree<OperationRoutes<TProbe>>;
+type OperationTree<TProbe> = RouteTree<
+  OperationRoutes<TProbe>,
+  InvalidRequestBody,
+  HandlerRefusals
+>;
 
 // An undefined slot in an array becomes null. In an object the key disappears.
 // Required removes only a tuple's implicit missing element under exactOptionalPropertyTypes.
@@ -71,3 +79,11 @@ type WireValue<T> = T extends Date
 
 // A status key belongs to the contract even if the body is empty.
 export type WireAnswer<T> = { [Code in keyof T]: WireValue<T[Code]> };
+
+type ClientOperations<T> = T extends { response: unknown }
+  ? {
+      [K in keyof T]: K extends "response" ? WireAnswer<T[K]> : T[K];
+    }
+  : { [K in keyof T]: ClientOperations<T[K]> };
+
+export type BrowserOperations<TProbe> = ClientOperations<OperationTree<TProbe>>;

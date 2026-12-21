@@ -6,18 +6,20 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import * as v from "valibot";
 
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
-import { invoices, templates } from "@/api/db/schema";
+import { clauses, invoices, templates } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
 } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { LIST_PLAYBOOKS_PROJECTION } from "@/api/lib/chat/projections";
 import {
   createFeatureAccessSnapshot,
   decideFeatureAccess,
@@ -159,6 +161,7 @@ const seeded = new Map<ListCase["tool"], readonly [string, string]>();
 /** The caller's templates, and one of another organization. */
 let ownTemplates: readonly [string, string, string];
 let otherOrganizationTemplate: string;
+const otherOrganizationClause = toSafeId<"clause">(Bun.randomUUIDv7());
 
 /** Resolved per call, as one MCP request does: matters change between calls. */
 const requestContext = async (
@@ -498,6 +501,13 @@ beforeAll(async () => {
     slug: `firm-${otherOrganizationId}`,
     createdAt: now(),
   });
+  await testDb.insert(clauses).values({
+    id: otherOrganizationClause,
+    organizationId: otherOrganizationId,
+    title: "Notices",
+    body: [{ text: "Notices are in writing." }],
+    createdBy: userId,
+  });
   const template = async (
     owner: SafeId<"organization">,
     name: string,
@@ -694,6 +704,112 @@ describe("the earlier keys carry the record a full read returns", () => {
     expect(payload["overview"]).toEqual(detail["overview"]);
     expect(payload["members"]).toEqual(detail["members"]);
   });
+});
+
+test("save_playbook links, replaces and clears a clause through full reads", async () => {
+  // Version selection tests append snapshots to their own clauses in random order.
+  const [first, second] = await pair(
+    async (index) =>
+      await created(
+        "save_clause",
+        {
+          title: `Library terms ${String(index)}`,
+          body: [{ text: "Czech law applies." }],
+        },
+        "clauseId",
+      ),
+  );
+  const link = (clauseId: string) =>
+    ({ source: "clause", clause_id: clauseId }) as const;
+  const position = {
+    mode: "graded",
+    issue: "Governing law",
+    severity: "high",
+    tiers: { acceptable: [{ text: "Czech law applies" }] },
+  } as const;
+  const id = await created(
+    "save_playbook",
+    {
+      name: "Library terms",
+      positions: [
+        {
+          ...position,
+          tiers: {
+            ...position.tiers,
+            ideal: { ...link(first), clause_version: 1 },
+          },
+        },
+      ],
+    },
+    "playbookId",
+  );
+  const read = async () => {
+    const page = v.parse(
+      LIST_PLAYBOOKS_PROJECTION,
+      payloadOf(await call("list_playbooks", { ids: [id], detail: "full" })),
+    );
+    const detail = page.items.at(0)?.detail;
+    const item = detail?.positions.items.at(0);
+    if (
+      !detail ||
+      item?.mode !== "graded" ||
+      item.standard.source !== "tiers"
+    ) {
+      throw new TypeError("Expected the saved graded position");
+    }
+    expect(detail.positions.items).toHaveLength(1);
+    expect(
+      item.standard.tiers.acceptable.rules.map(({ text }) => text),
+    ).toEqual(["Czech law applies"]);
+    return {
+      updatedAt: detail.updatedAt,
+      sourceId: item.sourceId,
+      ideal: item.standard.tiers.acceptable.ideal,
+    };
+  };
+  const saved = await read();
+  expect(saved.ideal).toEqual({
+    source: "clause",
+    clauseId: first,
+    clauseVersion: 1,
+  });
+  const replace = async (
+    updatedAt: string,
+    ideal:
+      | (ReturnType<typeof link> & { clause_version?: number })
+      | { source: "clear" },
+  ) =>
+    await call("save_playbook", {
+      playbook_id: id,
+      expected_updated_at: updatedAt,
+      positions: [
+        {
+          ...position,
+          source_id: saved.sourceId,
+          tiers: { ...position.tiers, ideal },
+        },
+      ],
+    });
+  const error = refusalOf(
+    await replace(saved.updatedAt, link(otherOrganizationClause)),
+  );
+  expect(error["code"]).toBe("validation_error");
+  expect(error["hint"]).toContain("list_clauses");
+  expect(await read()).toEqual(saved);
+  const missingVersion = refusalOf(
+    await replace(saved.updatedAt, { ...link(first), clause_version: 2 }),
+  );
+  expect(missingVersion["code"]).toBe("validation_error");
+  expect(missingVersion["hint"]).toContain("clause_version");
+  expect(await read()).toEqual(saved);
+  payloadOf(await replace(saved.updatedAt, link(second)));
+  const replaced = await read();
+  expect(replaced.sourceId).toBe(saved.sourceId);
+  expect(replaced.ideal).toEqual({ source: "clause", clauseId: second });
+  payloadOf(await replace(replaced.updatedAt, { source: "clear" }));
+  const cleared = await read();
+  expect(cleared.sourceId).toBe(saved.sourceId);
+  expect(cleared.ideal).toBeUndefined();
 });
 
 describe("list_clauses reads one version of one clause", () => {

@@ -7,7 +7,11 @@ import {
   CONTACT_IMPORT_FIELDS,
   CONTACT_IMPORT_SCHEMA_VERSION,
 } from "@stll/api-contract";
-import { CONTACT_EXPORT_MEDIA_TYPES } from "@stll/api-contract/contact-export";
+import {
+  CONTACT_EXPORT_MEDIA_TYPES,
+  matchesContactExportVariant,
+  resolveContactExportVariant,
+} from "@stll/api-contract/contact-export";
 
 import { contactToPortableImport } from "@/api/handlers/contacts/contact-import-export";
 import {
@@ -37,6 +41,30 @@ test("the directory accepts only its advertised download formats or the default"
   }
   for (const format of ["", "pdf", "CSV", ["csv", "json"], null]) {
     expect(v.safeParse(query, { format }).success).toBe(false);
+  }
+});
+
+test("the other advertised file type cannot satisfy a directory download", () => {
+  for (const query of [{}, { format: "csv" }, { format: "json" }] as const) {
+    const variant = resolveContactExportVariant(query);
+    const json = "format" in query && query.format === "json";
+    const expected = json ? "Application/JSON; charset=utf-8" : "Text/CSV";
+    const swapped = json ? "text/csv" : "application/json";
+    const file = (contentType: string) =>
+      new Response("payload", { headers: { "content-type": contentType } });
+    expect(matchesContactExportVariant(variant, file(expected))).toBe(true);
+    for (const wrong of [
+      file(swapped),
+      file("application/octet-stream"),
+      new Response(new Uint8Array([0])),
+      new Response(null, { headers: { "content-type": expected } }),
+      new Response("payload", {
+        status: 201,
+        headers: { "content-type": expected },
+      }),
+    ]) {
+      expect(matchesContactExportVariant(variant, wrong)).toBe(false);
+    }
   }
 });
 

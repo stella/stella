@@ -99,6 +99,10 @@ export const INLINE_ENDPOINT_ALLOWLIST: Record<string, number> = {
  * registry) fails the guard.
  */
 const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
+  run_document_review:
+    "no dedicated endpoint: startDocumentReview selects playbook positions, while the internal panel endpoint requires confirmed positions",
+  read_document_review:
+    "no dedicated endpoint: document-review-tools.ts projects readDocumentReviewRunDetail for a matter and document, separate from the internal panel response",
   mint_web_handoff:
     "no dedicated REST endpoint: app-only link refresh invokes the shared handoff mint service (apps/api/src/mcp/web-handoff-links.ts)",
   search:

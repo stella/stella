@@ -3,6 +3,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   cleanFill,
+  noticeBody,
   refusal,
   templateFillFixture,
   values,
@@ -21,7 +22,6 @@ testWriteWorkflow(
             params: { templateId: id },
             body: { values, applyLetterhead: false },
           });
-        const text = "Notice to June Fenwick";
         await verify({
           read: async () => ({
             fills: await fills(),
@@ -39,8 +39,15 @@ testWriteWorkflow(
           success: {
             ...cleanFill,
             conditionDecisions: [],
-            paragraphs: [{ index: 0, text, source: "body" }],
-            charCount: text.length,
+            paragraphs: noticeBody.map((body, index) => ({
+              index,
+              source: "body",
+              ...body,
+            })),
+            charCount: noticeBody.reduce(
+              (count, { text }) => count + text.length,
+              0,
+            ),
           },
           after: {
             fills: [],

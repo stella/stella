@@ -26,12 +26,13 @@ testWriteWorkflow(
         const request = (
           json: string,
           query: { applyLetterhead?: "false" } = {},
+          source = bytes,
         ) =>
           createTestHandlerContext<Parameters<typeof fillTemplate.handler>[0]>({
             ...context,
             query,
             body: {
-              file: new File([bytes], "notice.docx", { type: DOCX_MIME_TYPE }),
+              file: new File([source], "notice.docx", { type: DOCX_MIME_TYPE }),
               values: json,
             },
           });
@@ -68,11 +69,16 @@ testWriteWorkflow(
           request(JSON.stringify(values), { applyLetterhead: "false" }),
         );
         await verifyStoredDelivery(plain, noticeDelivery(owner, []));
-        deepStrictEqual(await files(), [branded, branded, []]);
+        const court = [{ kind: "header", label: "County Court" }];
+        const authored = await fillTemplate.handler(
+          request(JSON.stringify(values), {}, await notice("header")),
+        );
+        await verifyStoredDelivery(authored, noticeDelivery(owner, court));
+        deepStrictEqual(await files(), [branded, branded, [], court]);
         // A valid linked file from another request must fail even when both
         // artifacts are present and their delivery metadata matches.
         await rejects(
-          verifyStoredDelivery(brandedCopy, noticeDelivery(owner, [])),
+          verifyStoredDelivery(brandedCopy, noticeDelivery(owner, court)),
           /download link delivered unexpected contents/u,
         );
       },

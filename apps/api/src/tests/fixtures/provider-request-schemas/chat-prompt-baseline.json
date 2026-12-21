@@ -120,6 +120,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 41008
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 41422
       }
     ],
     "anthropic/extended": [
@@ -242,6 +246,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 41510
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 41923
       }
     ],
     "bedrock/default": [
@@ -348,6 +356,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 40661
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 41069
       }
     ],
     "bedrock/extended": [
@@ -454,6 +466,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 41150
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 41557
       }
     ],
     "google/default": [
@@ -556,6 +572,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 39338
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 39740
       }
     ],
     "google/extended": [
@@ -654,6 +674,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 39816
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 40217
       }
     ],
     "mistral/default": [
@@ -760,6 +784,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 42088
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42504
       }
     ],
     "mistral/extended": [
@@ -866,6 +894,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 42613
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 43030
       }
     ],
     "openai/default": [
@@ -972,6 +1004,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 41636
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42047
       }
     ],
     "openai/extended": [
@@ -1078,6 +1114,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 42151
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42562
       }
     ],
     "openrouter-anthropic/default": [
@@ -1184,6 +1224,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 42034
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42455
       }
     ],
     "openrouter-anthropic/extended": [
@@ -1290,6 +1334,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 42546
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42966
       }
     ],
     "openrouter/default": [
@@ -1396,6 +1444,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 42034
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42455
       }
     ],
     "openrouter/extended": [
@@ -1502,6 +1554,10 @@
       {
         "reason": "spawn_subagents gains effort, document scope and run continuation",
         "tokens": 42546
+      },
+      {
+        "reason": "Expose single-document review start and findings alongside matter-wide playbook review.",
+        "tokens": 42966
       }
     ]
   },

@@ -16744,6 +16744,24 @@ describe("undeclared-argument backstop", () => {
   });
 });
 
+// timeout: initializes the PGlite tenant schema before dispatch.
+test("a document review pins one checklist, queues only its target and reads persisted findings in panel order", async () => {
+  const { exerciseDocumentReviewTools } =
+    await import("@/api/tests/helpers/mcp-document-review");
+  for (const mode of ["default", "anonymized"] as const) {
+    const tools = await listMcpTools(createBillingContext(), mode);
+    const names = tools.map((tool) => tool.name);
+    expect(names).not.toContain("run_document_review");
+    expect(names).not.toContain("read_document_review");
+    if (mode === "default") {
+      const matter = tools.find((tool) => tool.name === "run_playbook");
+      expect(matter?.description).toContain("matter-wide");
+      expect(matter?.description).not.toContain("run_document_review");
+    }
+  }
+  await exerciseDocumentReviewTools(handleMcpToolCall);
+}, 120_000);
+
 /**
  * Tools with an output schema that no test in this file has yet called to a
  * success through `handleMcpToolCall`, so no real result of theirs is read

@@ -31,9 +31,19 @@
 // parser-output-unchanged: a validation issue may name its refusal reason; parsed records are identical.
 import { panic, TaggedError } from "better-result";
 
-import type { AgentInputRefusalReason } from "@stll/agent-input";
 import type { ActionAdmissionRefusal } from "@stll/api-contract/action-admission";
-import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
+import type {
+  HandlerErrorAttachment,
+  HandlerErrorClaim,
+  HandlerErrorCode,
+  HandlerErrorConfirmationDetail,
+  HandlerErrorMatter,
+  HandlerErrorMissingRequiredField,
+  HandlerErrorStatusCode,
+  HandlerErrorStepUp,
+  HandlerErrorValidationIssue,
+  SafeErrorBody,
+} from "@stll/api-contract/handler-refusal";
 import { declareFailureClass, declareFingerprintFields } from "@stll/errors";
 
 export { FetchBoundaryError } from "@stll/errors";
@@ -44,33 +54,18 @@ export {
 } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 export { TimeoutError } from "@stll/concurrency/with-timeout";
 
-export type HandlerErrorStatusCode =
-  | 400
-  | 401
-  | 402
-  | 403
-  | 404
-  | 409
-  | 413
-  | 422
-  | 426
-  | 428
-  | 429
-  | 500
-  | 502
-  | 503;
-
-export type GatewayErrorCode =
-  | "PUBLIC_READ_TIMEOUT"
-  | "action_admission_configuration_incomplete"
-  | "action_admission_lease_lost"
-  | "action_admission_org_state_unreadable"
-  | "configuration_unavailable"
-  | "limiter_store_unavailable"
-  | "mcp_oauth_refresh_refused"
-  | "upstream_unavailable";
-
-export type HandlerErrorCode = ApiRefusalCode | GatewayErrorCode;
+export type {
+  HandlerErrorStatusCode,
+  GatewayErrorCode,
+  HandlerErrorCode,
+  HandlerErrorConfirmationDetail,
+  HandlerErrorClaim,
+  HandlerErrorStepUp,
+  HandlerErrorMissingRequiredField,
+  HandlerErrorMatter,
+  HandlerErrorAttachment,
+  HandlerErrorValidationIssue,
+} from "@stll/api-contract/handler-refusal";
 
 /**
  * Structured 402 usage-limit detail surfaced alongside the message so the
@@ -82,99 +77,6 @@ export type HandlerErrorUsageDetail = {
   reason: UsageLimitExceededReason;
   required: number;
   available: number;
-};
-
-/**
- * Structured 409 detail for a queued run whose estimated consumption
- * crosses the confirmation threshold: the client re-submits the same
- * request with `confirmedUnits >= estimatedUnits` to proceed. Distinct
- * from `usage` (the 402 over-limit detail) — this is not an over-limit
- * state, and the run may well be affordable. Answered as a 428, never a
- * 409: run initiators already use 409 for "a run is active on this
- * document", and clients resolve that by attaching the existing run.
- */
-export type HandlerErrorConfirmationDetail = {
-  estimatedUnits: number;
-  availableUnits: number;
-};
-
-/**
- * Ceremony fields of an agent-auth ID-JAG `interaction_required` step-up: a
- * human must complete the RFC 8628-style claim ceremony before a first
- * `(iss, sub)` delegation is written. The pinned guide reserves `claim` for
- * these ceremony fields only; the registration handles ride at the top level
- * via {@link HandlerErrorStepUp}, mirroring the `service_auth` registration
- * envelope so an agent parses both responses with one shape.
- */
-export type HandlerErrorClaim = {
-  user_code: string;
-  verification_uri: string;
-  verification_uri_complete: string;
-  expires_in: number;
-  interval: number;
-};
-
-/**
- * Top-level step-up handles paired with {@link HandlerErrorClaim} on an
- * agent-auth ID-JAG `interaction_required`: the registration id, its identity
- * type, the claim ceremony endpoint, the claim token plus its absolute
- * expiry, and the scopes granted once the ceremony completes.
- */
-export type HandlerErrorStepUp = {
-  registration_id: string;
-  registration_type: string;
-  claim_url: string;
-  claim_token: string;
-  claim_token_expires: string;
-  post_claim_scopes: string[];
-};
-
-/**
- * One required template field a fill rejected for being omitted or left
- * empty. Structurally mirrors `MissingRequiredField`
- * (`lib/templates/template-optional-defaults.ts`) rather than importing it,
- * so this foundational error module carries no dependency on that
- * feature-specific one; every fill route that populates
- * {@link HandlerErrorProps.requiredFields} passes that same shape through
- * unchanged.
- */
-export type HandlerErrorMissingRequiredField = {
-  path: string;
-  label: string | null;
-  inputType: string;
-  options: string[] | null;
-};
-
-/**
- * A matter a refusal names (one the caller may see), by id and name, so a
- * client renders it in its own language instead of reading `message`.
- */
-export type HandlerErrorMatter = {
-  id: string;
-  name: string;
-};
-
-/**
- * A file a request may choose from, by the id to pass back and its name, so a
- * client offers the choices without reading `message`.
- */
-export type HandlerErrorAttachment = {
-  attachmentId: string;
-  fileName: string;
-};
-
-/**
- * One field-level reason a request was rejected: the dot path of the offending
- * input (`fields.2`) and what is wrong with it. Structurally mirrors the MCP
- * envelope's issue shape rather than importing it, so this foundational module
- * stays free of transport dependencies.
- */
-export type HandlerErrorValidationIssue = {
-  path: string;
-  code?: string | undefined;
-  message: string;
-  /** Why it was refused; absent reads as a value the domain does not admit. */
-  reason?: AgentInputRefusalReason | undefined;
 };
 
 // parser-output-unchanged: retry advice only shapes HTTP and capability error responses.
@@ -190,9 +92,7 @@ type HandlerErrorBaseProps<
   message: string;
   /** Corrective action for agent and CLI clients; never requires parsing `message`. */
   hint?: string | undefined;
-  clause?:
-    | { slotKey: string; id?: string | undefined; name?: string | undefined }
-    | undefined;
+  clause?: SafeErrorBody["clause"];
   contactUrl?: ActionAdmissionRefusal["contactUrl"];
   /**
    * OAuth-style machine-readable error identifier (e.g. `login_required`,

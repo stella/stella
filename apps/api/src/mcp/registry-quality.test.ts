@@ -140,27 +140,31 @@ const toolResultErrorCode = (
   return typeof error.code === "string" ? error.code : undefined;
 };
 
-test("every declared tool permission is refused before database access", async () => {
-  for (const definition of DEFAULT_MCP_TOOL_DEFINITIONS) {
-    if (
-      definition.permissions.type === "open-read" ||
-      definition.permissions.type === "delegated"
-    ) {
-      continue;
+test.each(["default", "advanced"] as const)(
+  "%s refuses every declared tool permission before database access",
+  async (mode) => {
+    for (const definition of listStaticMcpToolDefinitions(mode)) {
+      if (
+        definition.permissions.type === "open-read" ||
+        definition.permissions.type === "delegated"
+      ) {
+        continue;
+      }
+      const result = await handleMcpToolCall({
+        mode,
+        args: {},
+        context: contextWithoutDeclaredPermissions(),
+        toolName: uncheckedMcpToolName(
+          definition.name,
+          "sends {} to each tool, refused for its permission before its input is read",
+        ),
+      });
+      expect(toolResultErrorCode(result), definition.name).toBe(
+        "permission_denied",
+      );
     }
-    const result = await handleMcpToolCall({
-      args: {},
-      context: contextWithoutDeclaredPermissions(),
-      toolName: uncheckedMcpToolName(
-        definition.name,
-        "sends {} to each tool, refused for its permission before its input is read",
-      ),
-    });
-    expect(toolResultErrorCode(result), definition.name).toBe(
-      "permission_denied",
-    );
-  }
-});
+  },
+);
 
 test("every read tool permission declaration stays visible in review", () => {
   const census = DEFAULT_MCP_TOOL_DEFINITIONS.filter(
@@ -332,6 +336,10 @@ test("every read tool permission declaration stays visible in review", () => {
       {
         "kind": "all",
         "name": "read_document",
+      },
+      {
+        "kind": "all",
+        "name": "read_document_review",
       },
       {
         "kind": "all",
