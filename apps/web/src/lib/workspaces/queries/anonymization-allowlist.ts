@@ -1,5 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import {
@@ -7,6 +9,7 @@ import {
   workspaceAnonymizationAllowlistQueryRoot,
 } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type AnonymizationAllowlistKey = {
   workspaceId: string;
@@ -50,8 +53,14 @@ export const anonymizationAllowlistOptions = ({
   workspaceId,
   entityId,
 }: AnonymizationAllowlistKey) =>
-  queryOptions({
-    queryKey: anonymizationAllowlistKeys.all({ workspaceId, entityId }),
-    queryFn: async ({ signal }) =>
-      await fetchAnonymizationAllowlist({ workspaceId, entityId }, signal),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: anonymizationAllowlistKeys.all({ workspaceId, entityId }),
+      queryFn: async ({ signal }) =>
+        await fetchAnonymizationAllowlist({ workspaceId, entityId }, signal),
+    }),
+    {
+      resources: [RESOURCE_TYPE.WORKSPACE],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
