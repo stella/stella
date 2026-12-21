@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { normalizeForExclusion } from "@stll/anonymize-chat/normalization";
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
 import {
@@ -105,6 +106,101 @@ const readManualRedaction = async (fieldId: string) => {
 // workspace endpoint accepts doc and workspace scopes only so a
 // workspace editor cannot mask data firm-wide.
 type AllowlistScope = "document" | "workspace";
+
+const IGNORE_LABELS = {
+  document: "inspector.anonymization.ignoreAction",
+  workspace: "inspector.anonymization.ignoreScopeMatter",
+} as const satisfies Record<AllowlistScope, TranslationKey>;
+
+const IgnoreActions = ({
+  hasDocument,
+  pending,
+  onIgnore,
+}: {
+  hasDocument: boolean;
+  pending: boolean;
+  onIgnore: (scope: AllowlistScope) => void;
+}) => {
+  const t = useTranslations();
+  if (!hasDocument) {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={pending}
+        disabledReason={t("common.saving")}
+        onClick={() => onIgnore("workspace")}
+      >
+        {t(IGNORE_LABELS.workspace)}
+      </Button>
+    );
+  }
+  return (
+    <SplitButton
+      menuDisabled={pending}
+      menuLabel={t("inspector.anonymization.ignoreScopeMenuAriaLabel")}
+      onPrimaryClick={() => onIgnore("document")}
+      primaryDisabledReason={pending ? t("common.saving") : undefined}
+      primaryContent="icon"
+      primaryLabel={t(IGNORE_LABELS.document)}
+      size="sm"
+      menu={
+        <MenuPopup>
+          {keysOf(IGNORE_LABELS).map((scope) => (
+            <MenuItem key={scope} onClick={() => onIgnore(scope)}>
+              {t(IGNORE_LABELS[scope])}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      }
+    >
+      <HideIcon aria-hidden="true" className="size-3.5" />
+    </SplitButton>
+  );
+};
+
+const ExceptionActions = ({
+  entries,
+  pending,
+  onRemove,
+}: {
+  entries: readonly {
+    id: string;
+    workspaceId: string | null;
+    entityId: string | null;
+  }[];
+  pending: boolean;
+  onRemove: (id: string) => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      {entries.map((entry) =>
+        entry.workspaceId === null ? (
+          <span className="text-muted-foreground text-xs" key={entry.id}>
+            {t("inspector.anonymization.organizationException")}
+          </span>
+        ) : (
+          <Button
+            key={entry.id}
+            disabled={pending}
+            disabledReason={t("common.deleting")}
+            layout="wrap"
+            className="h-auto max-w-full py-1 text-start text-xs"
+            size="sm"
+            variant="outline"
+            onClick={() => onRemove(entry.id)}
+          >
+            <RotateCcw aria-hidden="true" className="size-3.5" />
+            {entry.entityId === null
+              ? t("inspector.anonymization.removeMatterException")
+              : t("inspector.anonymization.removeDocumentException")}
+          </Button>
+        ),
+      )}
+    </div>
+  );
+};
 
 const EMPTY_ANONYMIZATION_ENTRIES = Object.freeze([]);
 
@@ -565,6 +661,7 @@ export const AnonymizationFacet = ({
         fingerprintKey: "AnonymizationFacet:failure-2",
         scope: { type: "handler", handlerId: "AnonymizationFacet:failure-2" },
       });
+      notifyUserError(error, t("errors.actionFailed"));
     },
   });
   const deleteAllowlistMutation = useMutation({
@@ -585,6 +682,7 @@ export const AnonymizationFacet = ({
         fingerprintKey: "AnonymizationFacet:failure-3",
         scope: { type: "handler", handlerId: "AnonymizationFacet:failure-3" },
       });
+      notifyUserError(error, t("errors.actionFailed"));
     },
   });
   // Restrict the visible workspace vocabulary to entries whose
@@ -692,7 +790,13 @@ export const AnonymizationFacet = ({
   const allowlistByCanonical = (() => {
     const map = new Map<string, AllowlistRow[]>();
     for (const entry of activeAllowlistEntries) {
-      const key = entry.canonical.toLocaleLowerCase();
+      if (entry.workspaceId !== null && entry.workspaceId !== workspaceId) {
+        continue;
+      }
+      if (entry.entityId !== null && entry.entityId !== entityId) {
+        continue;
+      }
+      const key = normalizeForExclusion(entry.canonical);
       const list = map.get(key);
       if (list) {
         list.push(entry);
@@ -706,22 +810,22 @@ export const AnonymizationFacet = ({
     type Row = {
       canonical: string;
       count: number;
-      isExcluded: boolean;
+      exceptions: AllowlistRow[];
     };
     const groups = new Map<string, Row[]>();
     const seen = new Set<string>();
-    const push = (
-      label: string,
-      canonical: string,
-      count: number,
-      isExcluded: boolean,
-    ) => {
-      const key = canonical.toLocaleLowerCase();
-      if (workspaceCanonicals.has(canonical) || seen.has(key)) {
+    const push = (label: string, canonical: string, count: number) => {
+      const key = normalizeForExclusion(canonical);
+      const exceptions = allowlistByCanonical.get(key) ?? [];
+      // A term added to the vocabulary later must still have a way to remove its exceptions.
+      if (
+        (!exceptions.length && workspaceCanonicals.has(canonical)) ||
+        seen.has(key)
+      ) {
         return;
       }
       seen.add(key);
-      const row = { canonical, count, isExcluded };
+      const row = { canonical, count, exceptions };
       const list = groups.get(label);
       if (list) {
         list.push(row);
@@ -730,17 +834,17 @@ export const AnonymizationFacet = ({
       }
     };
     for (const [canonical, count] of matchSnapshot.countByCanonical) {
-      const label = matchSnapshot.labelByCanonical.get(canonical) ?? "other";
-      const isExcluded = allowlistByCanonical.has(
-        canonical.toLocaleLowerCase(),
+      push(
+        matchSnapshot.labelByCanonical.get(canonical) ?? "other",
+        canonical,
+        count,
       );
-      push(label, canonical, count, isExcluded);
     }
-    // Allowlist entries that no longer show up in the live match
-    // snapshot (pipeline already dropped them) still need a row so
-    // the user can restore them.
-    for (const entry of activeAllowlistEntries) {
-      push(entry.label, entry.canonical, 0, true);
+    // Ignored terms disappear from the live detection snapshot.
+    for (const [first] of allowlistByCanonical.values()) {
+      if (first) {
+        push(first.label, first.canonical, 0);
+      }
     }
     const compareText = compareByLocale(locale);
     for (const list of groups.values()) {
@@ -1022,7 +1126,9 @@ export const AnonymizationFacet = ({
           </div>
           {detectedGroups.map(([label, rows]) => {
             const isOpen = expandedGroups.has(label);
-            const activeCount = rows.filter((r) => !r.isExcluded).length;
+            const activeCount = rows.filter(
+              (r) => r.exceptions.length === 0,
+            ).length;
             return (
               <div className="rounded-md border" key={label}>
                 <Button
@@ -1052,26 +1158,31 @@ export const AnonymizationFacet = ({
                     {rows.map((row) => (
                       <li
                         className={cn(
-                          row.isExcluded
-                            ? "text-muted-foreground hover:bg-muted/30 flex items-center justify-between gap-2 px-3 py-1.5 line-through"
+                          row.exceptions.length > 0
+                            ? "text-muted-foreground hover:bg-muted/30 flex flex-col items-start gap-1 px-3 py-1.5"
                             : "hover:bg-muted/50 flex items-center justify-between gap-2 px-3 py-1.5",
                         )}
                         data-anonymization-canonical={row.canonical}
                         key={row.canonical}
                       >
                         <Button
-                          className="min-w-0 flex-1"
+                          className="max-w-full min-w-0 flex-1"
                           onClick={() =>
                             selectFromSidebar(row.canonical, label)
                           }
                           variant="plain"
                         >
-                          <TruncatedText className="text-xs">
+                          <TruncatedText
+                            className={cn(
+                              "text-xs",
+                              row.exceptions.length > 0 && "line-through",
+                            )}
+                          >
                             {row.canonical}
                           </TruncatedText>
                         </Button>
-                        <div className="flex items-center gap-1">
-                          {!row.isExcluded && row.count > 0 && (
+                        <div className="flex max-w-full min-w-0 items-center gap-1">
+                          {row.exceptions.length === 0 && row.count > 0 && (
                             <Tooltip
                               content={t(
                                 "inspector.anonymization.termMatchCountAriaLabel",
@@ -1095,98 +1206,31 @@ export const AnonymizationFacet = ({
                               {format.number(row.count)}
                             </Tooltip>
                           )}
-                          {row.isExcluded ? (
-                            <Button
-                              aria-label={t(
-                                "inspector.anonymization.restoreAction",
-                              )}
-                              disabled={deleteAllowlistMutation.isPending}
-                              disabledReason={t("common.deleting")}
-                              onClick={() => {
-                                const matches = allowlistByCanonical.get(
-                                  row.canonical.toLocaleLowerCase(),
-                                );
-                                if (!matches) {
-                                  return;
-                                }
-                                for (const entry of matches) {
-                                  deleteAllowlistMutation.mutate({
-                                    workspaceId,
-                                    entryId: entry.id,
-                                  });
-                                }
-                              }}
-                              size="icon"
-                              title={t("inspector.anonymization.restoreAction")}
-                              variant="ghost"
-                            >
-                              <RotateCcw className="size-3.5" />
-                            </Button>
+                          {row.exceptions.length > 0 ? (
+                            <ExceptionActions
+                              entries={row.exceptions}
+                              pending={deleteAllowlistMutation.isPending}
+                              onRemove={(entryId) =>
+                                deleteAllowlistMutation.mutate({
+                                  workspaceId,
+                                  entryId,
+                                })
+                              }
+                            />
                           ) : (
-                            <SplitButton
-                              menuDisabled={createAllowlistMutation.isPending}
-                              menuLabel={t(
-                                "inspector.anonymization.ignoreScopeMenuAriaLabel",
-                              )}
-                              onPrimaryClick={() => {
+                            <IgnoreActions
+                              hasDocument={entityId !== null}
+                              pending={createAllowlistMutation.isPending}
+                              onIgnore={(scope) =>
                                 createAllowlistMutation.mutate({
                                   workspaceId,
                                   entityId,
                                   canonical: row.canonical,
                                   label,
-                                  scope: "document",
-                                });
-                              }}
-                              primaryDisabledReason={
-                                createAllowlistMutation.isPending
-                                  ? t("common.saving")
-                                  : undefined
+                                  scope,
+                                })
                               }
-                              primaryContent="icon"
-                              primaryLabel={t(
-                                "inspector.anonymization.ignoreAction",
-                              )}
-                              size="sm"
-                              menu={
-                                <MenuPopup>
-                                  <MenuItem
-                                    onClick={() => {
-                                      createAllowlistMutation.mutate({
-                                        workspaceId,
-                                        entityId,
-                                        canonical: row.canonical,
-                                        label,
-                                        scope: "document",
-                                      });
-                                    }}
-                                  >
-                                    {t(
-                                      "inspector.anonymization.ignoreScopeDocument",
-                                    )}
-                                  </MenuItem>
-                                  <MenuItem
-                                    onClick={() => {
-                                      createAllowlistMutation.mutate({
-                                        workspaceId,
-                                        entityId,
-                                        canonical: row.canonical,
-                                        label,
-                                        scope: "workspace",
-                                      });
-                                    }}
-                                  >
-                                    {t(
-                                      "inspector.anonymization.ignoreScopeAlways",
-                                    )}
-                                  </MenuItem>
-                                </MenuPopup>
-                              }
-                            >
-                              <HideIcon
-                                aria-hidden="true"
-                                className="size-3.5"
-                              />
-                            </SplitButton>
+                            />
                           )}
                         </div>
                       </li>
