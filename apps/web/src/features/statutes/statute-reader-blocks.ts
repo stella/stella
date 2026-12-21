@@ -41,11 +41,12 @@ type ProvisionCitationCount = {
  * may namespace that id below an attachment. Resolve through the same legal
  * AST rule as deep links, then key the UI by the block it actually renders.
  */
-export const provisionCitationCountByBlockAnchor = (
+const mapProvisionCitations = <T>(
   statute: StatuteBlocks<Block>,
   counts: readonly ProvisionCitationCount[],
-): ReadonlyMap<string, number> => {
-  const byAnchor = new Map<string, number>();
+  project: (count: ProvisionCitationCount) => T,
+): ReadonlyMap<string, T> => {
+  const byAnchor = new Map<string, T>();
   if (counts.length === 0) {
     return byAnchor;
   }
@@ -55,15 +56,33 @@ export const provisionCitationCountByBlockAnchor = (
   }
   for (const count of counts) {
     if (exactAnchors.has(count.anchor)) {
-      byAnchor.set(count.anchor, count.decisionCount);
+      byAnchor.set(count.anchor, project(count));
       continue;
     }
     const resolved = resolveDocumentAnchor(statute, count.anchor);
     if (resolved !== null) {
-      byAnchor.set(resolved.anchorId, count.decisionCount);
+      byAnchor.set(resolved.anchorId, project(count));
     }
   }
   return byAnchor;
+};
+
+export const provisionCitationCountByBlockAnchor = (
+  statute: StatuteBlocks<Block>,
+  counts: readonly ProvisionCitationCount[],
+) => mapProvisionCitations(statute, counts, (count) => count.decisionCount);
+
+/** Keep the local anchor with the count so all citation reads use the same key. */
+export const provisionCitationForBlock = (
+  statute: StatuteBlocks<Block> | null,
+  counts: readonly ProvisionCitationCount[],
+  anchorId: string,
+) => {
+  const exact = counts.find((count) => count.anchor === anchorId);
+  if (exact !== undefined || statute === null) {
+    return exact;
+  }
+  return mapProvisionCitations(statute, counts, (count) => count).get(anchorId);
 };
 
 /**

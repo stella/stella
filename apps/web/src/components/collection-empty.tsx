@@ -29,6 +29,8 @@ export type CollectionSearch = CollectionSearchState & {
 
 /** Filters beyond the search (a type, a status), and how to drop them all. */
 export type CollectionFilters = CollectionFiltersState & {
+  /** A direct link can open a filter before the unfiltered list is read. */
+  readonly resultsAfterClear?: "unknown" | "available";
   readonly onClear: () => void;
 };
 
@@ -132,7 +134,10 @@ export const CollectionEmpty = (props: CollectionEmptyProps): ReactNode => {
     case "filtered":
       miss = {
         line: t("workspaces.views.noFilterResults"),
-        hint: t("workspaces.views.noFilterResultsHint"),
+        hint:
+          reason.filters.resultsAfterClear === "unknown"
+            ? undefined
+            : t("workspaces.views.noFilterResultsHint"),
         clear: {
           label: t("common.clearFilters"),
           onClear: reason.filters.onClear,

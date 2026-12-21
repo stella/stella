@@ -21,7 +21,7 @@ const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { buildFormattingLocale } = await import("@/i18n/i18n-store");
-const { ProvisionCitingDecisions } =
+const { ProvisionCitingDecisions, useProvisionCitations } =
   await import("./provision-citing-decisions");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -103,11 +103,15 @@ test("citing filters update route search and the next API request, then clear bo
       }),
     });
     const filters = readProvisionCitingSearch(search);
+    const citations = useProvisionCitations({
+      anchorId: "s13",
+      eli: "/eli/cz/sb/1993/1",
+      jurisdiction: "CZE",
+      blocks: undefined,
+    });
     return (
       <ProvisionCitingDecisions
-        anchorId="s13"
-        eli="/eli/cz/sb/1993/1"
-        jurisdiction="CZE"
+        citations={citations}
         currentVersionValidFrom="2022-01-01"
         filters={filters}
         onFiltersChange={(nextFilters) => {
