@@ -6,6 +6,7 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { workspaceContacts, workspaces } from "@/api/db/schema";
+import { contactMetadataForRead } from "@/api/handlers/contacts/contact-metadata";
 import { dateOfBirthFromColumns } from "@/api/handlers/contacts/person-details";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { contactMoneyResponse } from "@/api/lib/billing/response-schemas";
@@ -140,6 +141,7 @@ const readContactById = createSafeRootHandler(
     } = contact;
     return Result.ok({
       ...contactFields,
+      metadata: contactMetadataForRead(contact.metadata),
       defaultHourlyRate: hasMemberPermission(
         memberRole,
         BILLING_MATTER_READ_PERMISSION,

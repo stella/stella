@@ -67,6 +67,23 @@ const extractLegacyCustom = (
   return Object.keys(custom).length > 0 ? custom : undefined;
 };
 
+// Older JSONB rows predate the version field. Leave every explicit version
+// to the response schema so a newer format cannot be downgraded on read.
+export const contactMetadataForRead = <T extends ContactMetadataLegacyInput>(
+  current: T,
+) => {
+  if (!isRecord(current) || "version" in current) {
+    return current;
+  }
+
+  const custom = extractLegacyCustom(current);
+  return {
+    ...current,
+    version: CONTACT_METADATA_VERSION,
+    ...(custom ? { custom } : {}),
+  } as const;
+};
+
 export const normalizeContactMetadata = (
   metadata: ContactMetadata | null | undefined,
 ): ContactPersistedMetadata | null | undefined => {
