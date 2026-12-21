@@ -558,13 +558,17 @@ describe("evidence collection", () => {
     }
   });
 
-  const artifacts = (runIds: readonly number[]) =>
+  const artifacts = (
+    runIds: readonly number[],
+    expiresAt: (id: number) => string = () => at(-5),
+  ) =>
     JSON.stringify([
       {
         total_count: runIds.length,
         artifacts: runIds.map((id) => ({
           expired: false,
           created_at: at(2),
+          expires_at: expiresAt(id),
           workflow_run: { id, head_sha: sha(id) },
         })),
       },
@@ -689,6 +693,65 @@ describe("evidence collection", () => {
     expect(
       buildHistory({ evidence: collected.value.evidence, exists })[ID],
     ).toHaveLength(1);
+  });
+
+  test("leaves out artifacts that expire before the scan can finish", async () => {
+    const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
+    roots.push(workdir);
+    const downloads: string[] = [];
+    const gh: Gh = async (args) => {
+      const [command, ...rest] = args;
+      if (command === "run") {
+        downloads.push(rest.at(1) ?? "");
+        return Result.ok("");
+      }
+      const url = rest.at(-1) ?? "";
+      if (
+        url.includes("/workflows/ci.yml/runs") &&
+        url.includes("created=2026-10-15")
+      ) {
+        return Result.ok(
+          JSON.stringify([
+            {
+              total_count: 2,
+              workflow_runs: [1, 2].map((id) => ({
+                id,
+                head_sha: sha(id),
+                head_branch: "main",
+                conclusion: "failure",
+                run_started_at: at(1),
+              })),
+            },
+          ]),
+        );
+      }
+      if (url.includes("/workflows/") || url.includes("/jobs?")) {
+        return Result.ok(
+          JSON.stringify(
+            url.includes("/jobs?")
+              ? [{ jobs: [] }]
+              : [{ total_count: 0, workflow_runs: [] }],
+          ),
+        );
+      }
+      return Result.ok(
+        url.includes("name=ci-failures")
+          ? artifacts([1, 2], (id) =>
+              id === 2
+                ? new Date(NOW.getTime() + 60 * 1000).toISOString()
+                : at(-5),
+            )
+          : artifacts([]),
+      );
+    };
+    const collected = await collectEvidence({
+      gh,
+      repository: "stella/stella",
+      now: NOW,
+      workdir,
+    });
+    expect(collected.isOk()).toBe(true);
+    expect(downloads).toEqual(["1"]);
   });
 
   test("a week of digests downloads eight at a time and keeps the listing's order", async () => {
@@ -1027,6 +1090,7 @@ describe("evidence collection", () => {
             artifacts: page.createdAt.map((createdAt) => ({
               expired: false,
               created_at: createdAt,
+              expires_at: at(-5),
               workflow_run: null,
             })),
           })),
