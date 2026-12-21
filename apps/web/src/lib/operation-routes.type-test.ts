@@ -9,32 +9,67 @@ import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
 
-// Compare every enrolled path and method. The printer still owns the common
-// refusal envelope, so select only the statuses declared by each operation.
-// Keep all request fields intact, including the optional replay header.
-type PrintedOperations<TPrinted, TShape> = TShape extends {
-  response: infer Answers;
-}
-  ? {
-      [K in keyof TPrinted]: K extends "response"
-        ? Pick<TPrinted[K], keyof Answers & keyof TPrinted[K]>
-        : TPrinted[K];
-    }
-  : {
-      [K in keyof TShape]: K extends keyof TPrinted
-        ? PrintedOperations<TPrinted[K], TShape[K]>
-        : never;
-    };
+type Method = Record<
+  "body" | "params" | "query" | "headers" | "response",
+  unknown
+>;
 
-type ClientOperations<T> = T extends { response: unknown }
+type ClientOperations<T> = T extends Method
   ? { [K in keyof T]: K extends "response" ? WireAnswer<T[K]> : T[K] }
   : { [K in keyof T]: ClientOperations<T[K]> };
 
 type Operations = OperationTree<ChatTurnResumeProbe>;
 type Client = ClientOperations<Operations>;
-expectTypeOf<Client>().toEqualTypeOf<
-  PrintedOperations<WebRoutes, Operations>
->();
+
+// Compare each method separately. Whole-tree equality can succeed before
+// the checker reaches a nested request or response field.
+type Same<A, B> =
+  (<T>(value: T) => T extends A ? 1 : 2) extends <T>(
+    value: T,
+  ) => T extends B ? 1 : 2
+    ? true
+    : false;
+type DifferentKeys<A, B> = {
+  [K in keyof A | keyof B]: K extends keyof A & keyof B
+    ? Same<Pick<A, K>, Pick<B, K>> extends true
+      ? never
+      : K
+    : K;
+}[keyof A | keyof B];
+
+// The printer adds common refusals. Check every declared answer and every
+// other non-error status without mirroring the server's refusal list.
+type CheckedStatus<
+  Code extends string | number,
+  Declared,
+> = Code extends Declared
+  ? Code
+  : `${Code}` extends `${4 | 5}${string}`
+    ? never
+    : Code;
+
+type AnswerDrift<A, B> = CheckedStatus<
+  DifferentKeys<A, B> & (string | number),
+  keyof A
+>;
+
+type Mismatches<Expected, Printed, Path extends string = ""> = [
+  Printed,
+] extends [never]
+  ? Path
+  : Expected extends Method
+    ? Printed extends Method
+      ? | `${Path}/${Exclude<DifferentKeys<Expected, Printed>, "response" | symbol>}`
+        | `${Path}/response/${AnswerDrift<Expected["response"], Printed["response"]>}`
+      : Path
+    : {
+        [K in keyof Expected & string]: K extends keyof Printed
+          ? Mismatches<Expected[K], Printed[K], `${Path}/${K}`>
+          : `${Path}/${K}`;
+      }[keyof Expected & string];
+
+type Drift = Mismatches<Client, WebRoutes>;
+expectTypeOf<never>().toEqualTypeOf<Drift>();
 
 type Contacts = Client["v1"]["contacts"];
 expectTypeOf<
