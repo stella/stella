@@ -45,11 +45,11 @@ const bunVersion = (): string => {
 /** The sed command a container script reads the Bun pin with. */
 const bunPinExtraction = (script: string): string => {
   const match =
-    /^PINNED_BUN_VERSION="\$\(sed -n '([^']+)' "\$\{REPO_DIR\}\/package\.json"\)"$/mu.exec(
+    /^pinned_bun_version="\$\(sed -n '([^']+)' "\$\{repo_dir\}\/package\.json"\)"$/mu.exec(
       script,
     );
   if (match?.[1] === undefined) {
-    throw new Error("PINNED_BUN_VERSION is not read with one sed command");
+    throw new Error("pinned_bun_version is not read with one sed command");
   }
   return match[1];
 };
@@ -135,7 +135,7 @@ describe("WebAssembly container builds", () => {
     "%s pins the repository's Bun and Rust toolchains",
     (relative) => {
       const script = builder;
-      expect(imageTag(script, "BUN_IMAGE")).toBe(`${bunVersion()}-slim`);
+      expect(imageTag(script, "bun_image")).toBe(`${bunVersion()}-slim`);
       const channel = /^channel = "([^"]+)"$/mu.exec(
         read(
           path.join(
@@ -147,7 +147,7 @@ describe("WebAssembly container builds", () => {
       if (channel === undefined) {
         throw new Error(`${relative} has no rust-toolchain.toml channel`);
       }
-      expect(imageTag(script, "RUST_IMAGE")).toBe(`${channel}-bookworm`);
+      expect(imageTag(script, "rust_image")).toBe(`${channel}-bookworm`);
     },
   );
 });
