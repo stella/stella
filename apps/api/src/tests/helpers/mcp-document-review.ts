@@ -15,10 +15,12 @@ import {
   playbookDefinitionVersions,
   properties,
 } from "@/api/db/schema";
+import { runRegistryReadTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   buildDocumentReviewFindingRow,
   writeReviewFindingBatch,
@@ -458,9 +460,7 @@ export const exerciseDocumentReviewTools = async (
     expect(payload(await read(sibling))).toMatchObject({
       error: { code: "not_found" },
     });
-    expect(payload(await read(ids.entityA1))).toEqual({
-      matterId: ids.wsA1,
-      documentId: ids.entityA1,
+    const expectedReview = {
       runId,
       status: "completed",
       playbookProvenance: "approved",
@@ -475,9 +475,45 @@ export const exerciseDocumentReviewTools = async (
         extracted: { value: "10", text: "ten days" },
         rationale: "Only ten days are allowed.",
         recommendation: "Extend notice.",
-        fix: fixFor(item),
+        fix:
+          item === high
+            ? {
+                kind: "replaceParagraphs",
+                replacements: [
+                  {
+                    blockId: "para-4",
+                    find: "4.1 Give notice within ten days.",
+                    replace: "4.1 Give notice within thirty days.",
+                  },
+                  {
+                    blockId: "para-5",
+                    find: "4.2 Deliver by post.",
+                    replace: "4.2 Deliver by email.",
+                  },
+                ],
+              }
+            : single,
       })),
+    };
+    expect(payload(await read(ids.entityA1))).toEqual({
+      ...expectedReview,
+      matterId: ids.wsA1,
+      documentId: ids.entityA1,
     });
+
+    const refRegistry = createChatRefRegistry();
+    const matterId = refRegistry.toMatterRef(ids.wsA1);
+    const documentId = refRegistry.toEntityRef({
+      workspaceId: ids.wsA1,
+      entityId: ids.entityA1,
+    });
+    const chat = await runRegistryReadTool({
+      toolName: "read_document_review",
+      args: { matter_id: matterId, document_id: documentId, run_id: runId },
+      context,
+      refRegistry,
+    });
+    expect(chat.unwrap()).toEqual({ ...expectedReview, matterId, documentId });
 
     const draftId = createSafeId<"playbookDefinition">();
     const draftPosition = position("Early renewal", "low");
