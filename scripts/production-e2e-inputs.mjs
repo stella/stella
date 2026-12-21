@@ -12,9 +12,13 @@ const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/u;
 
 // ci-plan imports this before dependency installation, so configuration
 // failures throw without importing packages; the CLI entry reports and exits.
+class ProductionE2eInputError extends Error {
+  name = "ProductionE2eInputError";
+}
+
 /** @type {(message: string) => never} */
 const fail = (message) => {
-  throw new Error(message);
+  throw new ProductionE2eInputError(message);
 };
 
 // Read inputs without executing Playwright or installing dependencies: ci-plan

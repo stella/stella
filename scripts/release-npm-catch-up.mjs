@@ -41,6 +41,10 @@ const RELEASE_PUBLICATION_EVENTS = new Set([
   "workflow_dispatch",
 ]);
 
+class ReleaseCatchUpError extends Error {
+  name = "ReleaseCatchUpError";
+}
+
 const STABLE_TAG = /^v\d+\.\d+\.\d+$/u;
 
 /** `run-name` of release.yml, before the tag. */
@@ -117,7 +121,7 @@ export const decideCatchUp = ({
     return { dispatch: false, reason: "npm already serves this CLI version." };
   }
   if (npmStatus !== 404) {
-    throw new Error(
+    throw new ReleaseCatchUpError(
       `npm did not answer for the CLI version (status ${String(npmStatus)}).`,
     );
   }
@@ -303,7 +307,7 @@ export const collectCatchUpState = async ({
     Buffer.from(manifest.content, manifest.encoding).toString("utf8"),
   );
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/u.test(version)) {
-    throw new Error(`${tag} carries no stable CLI version.`);
+    throw new ReleaseCatchUpError(`${tag} carries no stable CLI version.`);
   }
   const npmStatus = await fetchStatus(
     `https://registry.npmjs.org/@stll%2fcli/${version}`,
