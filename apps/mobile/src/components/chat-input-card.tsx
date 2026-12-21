@@ -1,4 +1,4 @@
-import { use, useState, useTransition } from "react";
+import { use, useRef, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import * as WebBrowser from "expo-web-browser";
@@ -32,6 +32,7 @@ import {
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
+  unsentOwnWords,
 } from "@stll/api-contract/chat-local-run-question";
 import {
   localRunProposedPlan,
@@ -51,6 +52,7 @@ import { Input } from "@stll/ui/input";
 import { Text } from "@stll/ui/text";
 
 import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
+import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
@@ -71,6 +73,15 @@ import type {
 } from "@/state/chat-pending-input";
 import { chatWebUrl } from "@/state/chat-references";
 import { storeToolGrant } from "@/state/chat-tool-grants";
+
+/**
+ * Sends the answer to what a turn waits for. `onNotTaken` runs when the turn
+ * did not take it, or left before saying so, also once the card is gone.
+ */
+export type AnswerPendingInput = (
+  answer: PendingAnswer,
+  onNotTaken?: () => void,
+) => void;
 
 /** Why the card's last answer did not continue the turn. */
 export type InputNotice = "failed" | "alreadyAnswered";
@@ -94,7 +105,7 @@ export const ChatInputCard = ({
 }: {
   busy: boolean;
   notice: InputNotice | undefined;
-  onAnswer: (answer: PendingAnswer) => void;
+  onAnswer: AnswerPendingInput;
   onRefresh: () => Promise<boolean>;
   pending: PendingInput | null;
   source: AccessTokenSource;
@@ -228,7 +239,7 @@ const StepsCard = ({
   threadId,
 }: {
   busy: boolean;
-  onAnswer: (answer: PendingAnswer) => void;
+  onAnswer: AnswerPendingInput;
   pending: Extract<PendingInput, { type: "steps" }>;
   source: AccessTokenSource;
   threadId: string;
@@ -647,6 +658,41 @@ const ApprovalRow = ({
 };
 
 /**
+ * Keeps words typed into a card that closes without the turn taking them (it
+ * stopped, or it was answered elsewhere): they wait in the thread's drafts.
+ * Returns what to call as the answer goes out, which returns what to call if
+ * the turn did not take it. The card may be gone by then, so that keeps the
+ * words itself.
+ */
+const useKeepUnsentWords = (words: string) => {
+  const { drafts } = useThreadDrafts();
+  const sent = useRef(false);
+  const closed = useRef(false);
+  const keepUnsent = useLatestCallback(() => {
+    if (!sent.current && words !== "") {
+      drafts.handBack(words);
+    }
+  });
+  // Only on unmount: the callback is stable, so no re-render runs it.
+  useExternalSyncEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      keepUnsent();
+    };
+  }, [keepUnsent]);
+  return () => {
+    sent.current = true;
+    return () => {
+      sent.current = false;
+      if (closed.current && words !== "") {
+        drafts.handBack(words);
+      }
+    };
+  };
+};
+
+/**
  * A coding agent's blocking question, as the web's card asks it: each
  * question with its options, the person's own words where the agent takes
  * them, and a secret typed hidden. Submit continues the agent's turn with
@@ -658,7 +704,7 @@ export const QuestionCard = ({
   pause,
 }: {
   busy: boolean;
-  onAnswer: (answer: PendingAnswer) => void;
+  onAnswer: AnswerPendingInput;
   pause: LocalRunQuestionPause;
 }) => {
   const t = useTranslations("chat");
@@ -666,6 +712,10 @@ export const QuestionCard = ({
     Readonly<Record<string, LocalRunQuestionDraft>>
   >({});
   const { questions } = pause;
+  const markSent = useKeepUnsentWords(unsentOwnWords(questions, drafts));
+  const send = (answers: Record<string, string[]> | null) => {
+    onAnswer({ type: "question", answers }, markSent());
+  };
   const draftOf = (question: ChatLocalRunQuestion): LocalRunQuestionDraft =>
     Object.hasOwn(drafts, question.id)
       ? (drafts[question.id] ?? EMPTY_LOCAL_RUN_QUESTION_DRAFT)
@@ -703,10 +753,7 @@ export const QuestionCard = ({
           disabled={busy || !canSubmitLocalRunAnswers(questions, drafts)}
           loading={busy}
           onPress={() => {
-            onAnswer({
-              type: "question",
-              answers: localRunAnswersOf(questions, drafts),
-            });
+            send(localRunAnswersOf(questions, drafts));
           }}
           size="sm"
         >
@@ -715,7 +762,7 @@ export const QuestionCard = ({
         <Button
           disabled={busy}
           onPress={() => {
-            onAnswer({ type: "question", answers: null });
+            send(null);
           }}
           size="sm"
           variant="muted"

@@ -29,7 +29,10 @@ import { useChangeListener } from "@/components/changes";
 import { ChatComposer } from "@/components/chat-composer";
 import { ChatDraftDocuments } from "@/components/chat-draft-document";
 import { ChatInputCard } from "@/components/chat-input-card";
-import type { InputNotice } from "@/components/chat-input-card";
+import type {
+  AnswerPendingInput,
+  InputNotice,
+} from "@/components/chat-input-card";
 import { ChatMessage } from "@/components/chat-message";
 import { useMessageEdit } from "@/components/chat-message-edit";
 import { ChatQueueList } from "@/components/chat-queue-list";
@@ -79,7 +82,7 @@ import {
   isSamePendingInput,
   showsPendingInput,
 } from "@/state/chat-pending-input";
-import type { PendingAnswer, PendingInput } from "@/state/chat-pending-input";
+import type { PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
 import type { ReturnDraft } from "@/state/composer-drafts";
@@ -300,7 +303,7 @@ const ThreadEnd = ({
   /** In a shared chat, the member, who the question they just sent names. */
   self: ChatThreadPerson | undefined;
   inputNotice: InputNotice | undefined;
-  onAnswer: (reply: PendingAnswer) => void;
+  onAnswer: AnswerPendingInput;
   onRefresh: () => Promise<boolean>;
   pending: PendingInput | null;
   source: AccessTokenSource;
@@ -521,20 +524,25 @@ const ThreadMessages = ({
     return true;
   };
 
-  const answer = (reply: PendingAnswer) => {
+  const answer: AnswerPendingInput = (reply, onNotTaken) => {
     if (pending === null || pending.type === "elsewhere") {
+      onNotTaken?.();
       return;
     }
     const asked = pending;
     setInputNotice(undefined);
-    turn.answer(asked, reply, {
+    const sent = turn.answer(asked, reply, {
       onAccepted: () => {
         setPending(null);
       },
+      onNotTaken,
       onRefused: () => {
         answerRefused(asked);
       },
     });
+    if (!sent) {
+      onNotTaken?.();
+    }
   };
 
   /**

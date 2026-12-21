@@ -176,7 +176,30 @@ export type LocalRunQuestionDraft = {
 };
 
 export const EMPTY_LOCAL_RUN_QUESTION_DRAFT: LocalRunQuestionDraft =
-  Object.freeze({ picked: Object.freeze([]), text: "", ownWords: false });
+  Object.freeze({
+    picked: Object.freeze([]),
+    text: "",
+    ownWords: false,
+  });
+
+/**
+ * The member's own words typed into a question card that closed without
+ * sending, one question's words per line, to keep in the composer. A
+ * secret's words are never kept.
+ */
+export const unsentOwnWords = (
+  questions: readonly ChatLocalRunQuestion[],
+  drafts: Readonly<Record<string, LocalRunQuestionDraft>>,
+): string =>
+  questions
+    .flatMap((question) => {
+      const draft = Object.hasOwn(drafts, question.id)
+        ? drafts[question.id]
+        : undefined;
+      const words = draft?.text.trim() ?? "";
+      return question.secret || words === "" ? [] : [words];
+    })
+    .join("\n");
 
 /** Whether the question takes the member's own words instead of options. */
 export const answersInOwnWords = (
