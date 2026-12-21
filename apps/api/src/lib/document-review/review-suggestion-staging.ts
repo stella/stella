@@ -163,8 +163,15 @@ export const stageReviewFixSuggestions = async ({
   }[] = [];
   const operations: FolioAIEditOperation[] = [];
   for (const row of findings) {
-    const { fix, issue, severity } = row.payload.finding;
+    const { fix, issue, severity, citations } = row.payload.finding;
     if (fix === null) {
+      continue;
+    }
+    // Older runs could store a whole clause against just the first citation.
+    if (
+      fix.kind === "replaceBlock" &&
+      citations.some(({ blockId }) => blockId !== fix.blockId)
+    ) {
       continue;
     }
     // The op id is the finding id: a replayed staging derives the same op for
