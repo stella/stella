@@ -10,18 +10,31 @@ import {
   withHeifRotation,
 } from "@/api/tests/helpers/image-fixtures";
 
-test("image tags preserve up to four bytes at the requested offset", () => {
+test("image tags require four exact bytes at a nonnegative integer offset", () => {
   assertProperty(
-    "image tags preserve up to four bytes at the requested offset",
-    fc.property(
-      fc.uint8Array({ maxLength: 32 }),
-      fc.nat(32),
-      (bytes, offset) => {
+    "image tags require four exact bytes at a nonnegative integer offset",
+    fc.property(fc.uint8Array({ minLength: 4, maxLength: 32 }), (bytes) => {
+      for (let offset = 0; offset <= bytes.length - 4; offset += 1) {
         expect(readImageTag(bytes, offset)).toBe(
           String.fromCodePoint(...bytes.subarray(offset, offset + 4)),
         );
-      },
-    ),
+        for (let available = 0; available < 4; available += 1) {
+          expect(
+            readImageTag(bytes.subarray(0, offset + available), offset),
+          ).toBeNull();
+        }
+      }
+      for (const invalid of [
+        -bytes.length,
+        -1,
+        0.5,
+        Number.NaN,
+        Infinity,
+        bytes.length + 1,
+      ]) {
+        expect(readImageTag(bytes, invalid)).toBeNull();
+      }
+    }),
   );
 });
 

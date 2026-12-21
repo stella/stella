@@ -66,6 +66,9 @@ const readChunks = (png: Uint8Array): PngLayout | null => {
   while (offset + 8 <= png.length) {
     const length = view.getUint32(offset);
     const type = readImageTag(png, offset + 4);
+    if (type === null) {
+      return null;
+    }
     const body = png.subarray(offset + 8, offset + 8 + length);
     if (body.length !== length || offset + 12 + length > png.length) {
       return null;
