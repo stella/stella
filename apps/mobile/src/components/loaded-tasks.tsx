@@ -4,6 +4,7 @@ import { Platform, RefreshControl, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTimeZone, useTranslations } from "use-intl";
 
+import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
@@ -165,13 +166,9 @@ function matching(
   tasks: readonly TaskSummary[],
   query: string,
 ): readonly TaskSummary[] {
-  const needle = query.trim().toLocaleLowerCase();
-  if (needle === "") {
-    return tasks;
-  }
-  return tasks.filter((task) =>
-    [task.name, task.matterName, task.matterReference].some(
-      (field) => field?.toLocaleLowerCase().includes(needle) === true,
-    ),
-  );
+  return filterBySearchQuery({
+    fields: (task) => [task.name, task.matterName, task.matterReference],
+    items: tasks,
+    query,
+  });
 }

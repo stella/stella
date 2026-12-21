@@ -8961,6 +8961,7 @@ const config = {
       // system's browser fixtures render primitives bare.
       files: [
         "apps/web/src/**/*.{ts,tsx}",
+        "apps/mobile/src/**/*.{ts,tsx}",
         "packages/decision-reader/src/**/*.{ts,tsx}",
         "packages/ui/src/**/*.{ts,tsx}",
         "packages/workspace-ui/src/**/*.{ts,tsx}",
