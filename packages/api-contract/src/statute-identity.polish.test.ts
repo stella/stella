@@ -9,12 +9,30 @@ import {
   POLISH_GAZETTE_SEGMENTS,
   type PolishAct,
   polishActCitation,
+  type PolishActReading,
   polishActWorkEli,
   readPolishActAddress,
-  readPolishActMentions,
+  readPolishActs,
   readPolishArticle,
-  readPolishGazetteCitations,
 } from "./statute-identity";
+
+/** Every act a reading holds, whether or not it selects one. */
+const mentionsOf = (reading: PolishActReading) => {
+  switch (reading.type) {
+    case "none":
+      return [];
+    case "one":
+      return [reading.mention];
+    case "several":
+    case "unread":
+      return reading.mentions;
+    default:
+      reading satisfies never;
+      throw new TypeError("Unhandled Polish act reading");
+  }
+};
+const actsOf = (text: string) =>
+  mentionsOf(readPolishActs(text)).map(({ act }) => act);
 
 const actArb: fc.Arbitrary<PolishAct> = fc.record({
   gazette: fc.constantFrom(...POLISH_GAZETTE_SEGMENTS),
@@ -99,9 +117,10 @@ describe("gazette citations", () => {
     assertProperty(
       "polish gazette citation round trip",
       fc.property(actArb, fc.constantFrom(...forms), (act, print) => {
-        expect(readPolishGazetteCitations(`ustawa (${print(act)})`)).toEqual([
-          act,
-        ]);
+        expect(readPolishActs(`ustawa (${print(act)})`)).toEqual({
+          type: "one",
+          mention: { act, label: null, namedBy: ["gazette"] },
+        });
       }),
     );
   });
@@ -144,23 +163,23 @@ describe("gazette citations", () => {
             )
             .join("");
           expect(
-            readPolishGazetteCitations(`${head}${list}${closing}`).map(
-              ({ year, position }) => [year, position],
-            ),
+            actsOf(`${head}${list}${closing}`).map(({ year, position }) => [
+              year,
+              position,
+            ]),
           ).toEqual(positions.map((position) => [2024, position]));
         },
       ),
     );
   });
 
-  test("a further year names a further act, and a bare year names none", () => {
+  test("a further year names a further act, and a bare year is left unread", () => {
     const read = (text: string) =>
-      readPolishGazetteCitations(text).map(({ year, position }) => [
-        year,
-        position,
-      ]);
+      actsOf(text).map(({ year, position }) => [year, position]);
     for (const text of [
       "Dz. U. z 2023 r. poz. 1610, 2024 r. poz. 5",
+      "Dz.U. 2023 poz. 1610, 2024 poz. 5",
+      "Dz.U. 2023 poz. 1610 oraz z 2024 poz. 5",
       "Dz. U. z 2023 r. poz. 1610 oraz z 2024 r. poz. 5.",
       "Dz. U. z 2023 r. Nr 3, poz. 1610, z 2024 r. Nr 1, poz. 5",
     ]) {
@@ -169,7 +188,9 @@ describe("gazette citations", () => {
         [2024, 5],
       ]);
     }
-    expect(read("Dz. U. z 2023 r. poz. 1610, 2024 r.")).toEqual([[2023, 1610]]);
+    expect(readPolishActs("Dz. U. z 2023 r. poz. 1610, 2024 r.").type).toBe(
+      "unread",
+    );
   });
 });
 
@@ -187,8 +208,8 @@ describe("codes", () => {
     ["Konstytucja RP", null, "Dz.U. 1997 poz. 483"],
   ] as const;
   const citationsOf = (text: string) =>
-    readPolishActMentions(text).map(
-      ({ act }) => `Dz.U. ${String(act.year)} poz. ${String(act.position)}`,
+    actsOf(text).map(
+      (act) => `Dz.U. ${String(act.year)} poz. ${String(act.position)}`,
     );
 
   test("the table holds these codes and no others", () => {
@@ -243,7 +264,7 @@ describe("codes", () => {
     "Kodeks karny skarbowy",
     "kodeksu karnego wykonawczego",
   ])("%s names none of them", (text) => {
-    expect(readPolishActMentions(text)).toEqual([]);
+    expect(readPolishActs(text)).toEqual({ type: "none" });
   });
 
   test("codes listed after one provision are all named", () => {
@@ -251,8 +272,149 @@ describe("codes", () => {
       "Dz.U. 1964 poz. 93",
       "Dz.U. 1964 poz. 296",
     ]);
-    // The second code is not in the table, so neither is picked for both.
-    expect(citationsOf("art. 5 k.k. i k.k.s.")).toEqual([]);
+    // The second code is not in the table, so the first is not the only act.
+    expect(readPolishActs("art. 5 k.k. i k.k.s.").type).toBe("unread");
+  });
+});
+
+describe("an act is selected only when all of the text is accounted for", () => {
+  type Reference = { eli: string; texts: readonly string[] };
+
+  const gazetteReference = fc
+    .tuple(
+      fc.integer({ min: 1918, max: 2100 }),
+      fc.integer({ min: 1, max: 9999 }),
+    )
+    .map(([year, position]): Reference => {
+      const at = `${String(year)}`;
+      const n = String(position);
+      return {
+        eli: `https://eli.gov.pl/eli/DU/${at}/${n}`,
+        texts: [
+          `Dz. U. z ${at} r. poz. ${n}`,
+          `Dz.U. ${at} poz. ${n}`,
+          `Dz. U. z ${at} r. Nr 16, poz. ${n}`,
+          `Dz.U.${at}.${n}`,
+          `(Dz. U. z ${at} r. poz. ${n} z późn. zm.)`,
+          `ustawa z dnia 7 lipca ${at} r. - Prawo budowlane (Dz. U. z ${at} r. poz. ${n})`,
+          `art. 5 ust. 2 Dz.U. ${at} poz. ${n}`,
+        ],
+      };
+    });
+  const codeReference = fc
+    .tuple(
+      fc.constantFrom(
+        ["k.c.", "Kodeks cywilny", "DU/1964/93"] as const,
+        ["k.p.c.", "Kodeks postępowania cywilnego", "DU/1964/296"] as const,
+        ["KSH", "Kodeks spółek handlowych", "DU/2000/1037"] as const,
+        ["k. p.", "Kodeks pracy", "DU/1974/141"] as const,
+      ),
+      fc.integer({ min: 1, max: 1999 }),
+    )
+    .map(([[initials, title, path], article]): Reference => {
+      const n = String(article);
+      return {
+        eli: `https://eli.gov.pl/eli/${path}`,
+        texts: [
+          `art. ${n} ${initials}`,
+          `${initials} art. ${n}`,
+          `art. ${n} § 1 pkt 2 ${initials}`,
+          `§ ${n} ${initials}`,
+          title,
+          `art. ${n} ${title}`,
+        ],
+      };
+    });
+  // What a list drops from its second reference on.
+  const shortened = (text: string): readonly string[] => [
+    text,
+    text.replace(/^(?:art\. |§ )/u, ""),
+    text.replace(/^Dz\. ?U\. ?/u, ""),
+    text.replace(/^Dz\. ?U\. ?(?:z )?/u, "").replace(" r.", ""),
+    text.replace(/^Dz\. ?U\. ?(?:z )?/u, "").replace(/ poz\./u, ""),
+    text.replace(/^Dz\. ?U\..*poz\. /u, "poz. "),
+    text.replace(/^Dz\. ?U\..*poz\. /u, ""),
+  ];
+  const referenceArb = fc
+    .oneof(gazetteReference, codeReference)
+    .chain(({ eli, texts }) =>
+      fc.record({
+        eli: fc.constant(eli),
+        text: fc.constantFrom(...texts),
+        form: fc.nat({ max: 6 }),
+      }),
+    );
+
+  test("one well-formed reference selects its act", () => {
+    assertProperty(
+      "polish single reference selects",
+      fc.property(
+        referenceArb,
+        fc.constantFrom("", ".", ","),
+        ({ eli, text }, closing) => {
+          const reading = readPolishActs(`${text}${closing}`);
+          expect({
+            text,
+            selected:
+              reading.type === "one"
+                ? polishActWorkEli(reading.mention.act)
+                : reading.type,
+          }).toEqual({ text, selected: eli });
+        },
+      ),
+    );
+  });
+
+  test("references to different acts never select one", () => {
+    assertProperty(
+      "polish several references never select",
+      fc.property(
+        fc.uniqueArray(referenceArb, {
+          minLength: 2,
+          maxLength: 3,
+          selector: ({ eli }) => eli,
+        }),
+        fc.array(fc.constantFrom(", ", " i ", " oraz ", "; ", ", a także "), {
+          minLength: 2,
+          maxLength: 2,
+        }),
+        (references, separators) => {
+          const text = references
+            .map((reference, index) =>
+              index === 0
+                ? reference.text
+                : `${separators[index - 1] ?? ""}${shortened(reference.text)[reference.form] ?? ""}`,
+            )
+            .join("");
+          expect({ text, type: readPolishActs(text).type }).not.toEqual({
+            text,
+            type: "one",
+          });
+        },
+      ),
+    );
+  });
+
+  test.each([
+    ["art. 5 k.c. i 6 k.p.c.", ["DU/1964/93", "DU/1964/296"]],
+    ["Dz.U. 2023 poz. 1610, 2024 poz. 5", ["DU/2023/1610", "DU/2024/5"]],
+    ["Dz.U. 2023 poz. 1610 oraz z 2024 poz. 5", ["DU/2023/1610", "DU/2024/5"]],
+    ["Dz.U. 1964 poz. 93 oraz art. 5 k.p.c.", ["DU/1964/93", "DU/1964/296"]],
+  ])("%s names both acts", (text, paths) => {
+    expect(readPolishActs(text).type).toBe("several");
+    expect(actsOf(text).map(polishActWorkEli)).toEqual(
+      paths.map((path) => `https://eli.gov.pl/eli/${path}`),
+    );
+  });
+
+  test.each([
+    "art. 5 k.c. i art. 3 pzp",
+    "k.c., art. 3 pzp",
+    "art. 5 k.c. i p.z.p.",
+    "Dz.U. 1964 poz. 93 i Kodeks karny skarbowy",
+    "Dz.U. 1964 poz. 93, 2024 r.",
+  ])("%s leaves an act unread", (text) => {
+    expect(readPolishActs(text).type).toBe("unread");
   });
 });
 

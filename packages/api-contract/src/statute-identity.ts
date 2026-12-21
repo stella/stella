@@ -211,19 +211,26 @@ export const POLISH_CODES = {
 /** Whitespace runs as one space, so the patterns spell a space literally. */
 const oneSpaced = (text: string): string => text.replace(/\s+/gu, " ").trim();
 
-/** The comparison form: compatibility-normalised, diacritics folded. */
-const foldCitation = (text: string): string =>
-  oneSpaced(foldToAscii(normalizeUnicode(text, "NFKC")));
+const foldLetter = (letter: string): string => {
+  const folded = foldToAscii(letter);
+  return folded.length === letter.length ? folded : letter;
+};
+
+/** Diacritics folded letter by letter, so an offset holds in both forms. */
+const foldInPlace = (text: string): string =>
+  Array.from(text, foldLetter).join("");
 
 const GAZETTE_SOURCE = String.raw`(?<![\p{L}\p{N}])(?<gazette>dz\. ?u\.?|dzu|m\. ?p\.)`;
 
 /** A position ends its number: `1237.` closes a sentence, `16.93` does not. */
 const POSITION_SOURCE = String.raw`(?<position>\d{1,5})(?![\d/]|\.\d)`;
 const ISSUE_SOURCE = String.raw`(?:nr ?\d{1,4}(?!\d),? ?)?`;
+/** `2024 r. poz.`, `2024 poz.`, `1964 r. Nr 16, poz.`: a year and its position. */
+const YEAR_SOURCE = String.raw`(?:z )?(?<year>\d{4})(?: ?r\.?)?,? ?${ISSUE_SOURCE}poz\.? ?`;
 
 /** `Dz. U. z 1964 r. Nr 16, poz. 93`, `Dz.U. 2024 poz. 1061`. */
 const PRINTED_RE = new RegExp(
-  String.raw`${GAZETTE_SOURCE} ?(?:z )?(?<year>\d{4})(?: ?r\.?)?,? ?${ISSUE_SOURCE}poz\.? ?${POSITION_SOURCE}`,
+  String.raw`${GAZETTE_SOURCE} ?${YEAR_SOURCE}${POSITION_SOURCE}`,
   "giu",
 );
 
@@ -233,23 +240,31 @@ const DOTTED_RE = new RegExp(
   "giu",
 );
 
-/** What stands between two positions one citation lists. */
-const LIST_SEPARATOR_SOURCE = String.raw`(?:[,;] ?(?:(?:i|oraz|a takze|lub|albo) )?| (?:i|oraz|a takze|lub|albo) | ?[-–—] ?)`;
+/** What stands between two references, or two numbers of one. */
+const SEPARATOR_SOURCE = String.raw`(?:[,;] ?(?:(?:i|oraz|a takze|lub|albo) )?| (?:i|oraz|a takze|lub|albo) | ?[-–—] ?)`;
 
-/**
- * The next position of a list. It may restate `poz.` or an issue, or open
- * another year of the same gazette, which then has to restate `poz.`: a bare
- * `2024 r.` is a date, not a position.
- */
+/** The next position of a list, in the year last stated or in one of its own. */
 const NEXT_POSITION_RE = new RegExp(
-  String.raw`${LIST_SEPARATOR_SOURCE}(?:(?:z )?(?<year>\d{4}) ?r\.?,? ?${ISSUE_SOURCE}poz\.? ?|${ISSUE_SOURCE}(?:poz\.? ?)?(?!\d{4} ?r(?![\p{L}])))${POSITION_SOURCE}`,
+  String.raw`${SEPARATOR_SOURCE}(?:${YEAR_SOURCE}|${ISSUE_SOURCE}(?:poz\.? ?)?(?!\d+ ?(?:poz|nr|r(?!\p{L}))))${POSITION_SOURCE}`,
   "iuy",
 );
 
-/** An act a text names, with the code's short title when it was named by one. */
-export type PolishActMention = { act: PolishAct; label: string | null };
+/** How a text names an act: by its gazette position or as a code. */
+type PolishActNaming = "gazette" | "code";
 
-type LocatedMention = PolishActMention & { offset: number };
+/** An act a text names, with the code's short title when it was named by one. */
+export type PolishActMention = {
+  act: PolishAct;
+  label: string | null;
+  namedBy: readonly PolishActNaming[];
+};
+
+type Span = { start: number; end: number };
+type LocatedMention = Span & {
+  act: PolishAct;
+  label: string | null;
+  namedBy: PolishActNaming;
+};
 
 /** Every act one citation names, from its first position to the list's end. */
 const citedActs = (
@@ -261,15 +276,14 @@ const citedActs = (
   let year = requiredGroup(citation, "year");
   let match: RegExpExecArray | null = citation;
   while (match !== null) {
-    const act = actOf({
-      gazette,
-      year,
-      position: requiredGroup(match, "position"),
-    });
+    const start = match.index;
+    const end = start + match[0].length;
+    const position = requiredGroup(match, "position");
+    const act = actOf({ gazette, year, position });
     if (act !== null) {
-      mentions.push({ offset: match.index, act, label: null });
+      mentions.push({ start, end, act, label: null, namedBy: "gazette" });
     }
-    NEXT_POSITION_RE.lastIndex = match.index + match[0].length;
+    NEXT_POSITION_RE.lastIndex = end;
     match = NEXT_POSITION_RE.exec(folded);
     // A later position belongs to the year last stated.
     year = match?.groups?.["year"] ?? year;
@@ -284,25 +298,33 @@ const gazetteMentions = (folded: string): LocatedMention[] =>
     ),
   );
 
-const namePattern = ({ names, otherActWords }: PolishCode): RegExp => {
+const nameSource = ({ names, otherActWords }: PolishCode): string => {
   const otherAct =
     otherActWords.length === 0 ? "" : `(?! (?:${otherActWords.join("|")}))`;
-  return new RegExp(
-    String.raw`(?<![\p{L}\p{N}])(?:${names.join("|")})(?![\p{L}\p{N}])${otherAct}`,
-    "giu",
-  );
+  return String.raw`(?<![\p{L}\p{N}])(?:${names.join("|")})(?![\p{L}\p{N}])${otherAct}`;
 };
 
 const CODES = Object.values<PolishCode>(POLISH_CODES);
 const CODE_NAMES = CODES.map((entry) => ({
   entry,
-  pattern: namePattern(entry),
+  pattern: new RegExp(nameSource(entry), "giu"),
 }));
 const CODE_BY_INITIALS: ReadonlyMap<string, PolishCode> = new Map(
   CODES.flatMap((entry) =>
     entry.initials === null ? [] : [[entry.initials, entry]],
   ),
 );
+
+const nameMentions = (folded: string): LocatedMention[] =>
+  CODE_NAMES.flatMap(({ entry: { act, label }, pattern }) =>
+    [...folded.matchAll(pattern)].map((match) => ({
+      start: match.index,
+      end: match.index + match[0].length,
+      act,
+      label,
+      namedBy: "code",
+    })),
+  );
 
 /** `k.p.c.`, `k. p. c.` or `kpc`, in either case. */
 const INITIALS_SOURCE = [...CODE_BY_INITIALS.keys()]
@@ -312,101 +334,182 @@ const INITIALS_SOURCE = [...CODE_BY_INITIALS.keys()]
     initials,
   ])
   .join("|");
-/** Never the start of longer initials: `k.k.` is not read in `k. k. s.`. */
-const INITIALS_END = String.raw`(?![\p{L}\p{N}]| ?\p{L}\.)`;
+/** Never part of longer initials: `k.k.` is not read in `k. k. s.`. */
+const ONE_CODE_SOURCE = String.raw`(?:${INITIALS_SOURCE})(?![\p{L}\p{N}]| ?\p{L}\.)`;
+const CODES_SOURCE = String.raw`(?<codes>${ONE_CODE_SOURCE}(?:${SEPARATOR_SOURCE}${ONE_CODE_SOURCE}){0,8})`;
 
-const WHOLE_INITIALS_RE = new RegExp(
-  String.raw`^(?<codes>${INITIALS_SOURCE})[.,;:?!]?$`,
-  "iu",
-);
-
-const UNIT_NUMBER_SOURCE = String.raw`\d[\p{L}\p{N}^[\]]{0,9}`;
-const UNIT_SEPARATOR_SOURCE = String.raw`(?:, ?| (?:i|oraz|lub|albo) | ?[-–—] ?)`;
+const UNIT_NUMBER_SOURCE = String.raw`\d[\p{L}\p{N}^[\]]{0,9}(?![\p{L}\p{N}]| ?(?:poz|nr|r(?!\p{L})))`;
+const UNIT_SEPARATOR_SOURCE = String.raw`(?:${SEPARATOR_SOURCE}| w (?:zw\.|zwiazku) z )`;
 const UNIT_MARKER_SOURCE = String.raw`(?:§{1,2}|art\.?|ust\.?|pkt\.?|zd\.?)`;
-
-/** A further code the table does not hold makes the list unreadable. */
-const NO_UNKNOWN_CODE = String.raw`(?!${UNIT_SEPARATOR_SOURCE}(?:k\. ?\p{L}\.|kks|kkw))`;
+const PROVISION_MARKER_SOURCE = String.raw`(?<![\p{L}\p{N}])(?:art\.?|§{1,2}) ?`;
+/** What follows a provision's first number: `§ 1 pkt 2 lit. a`, `i 416`. */
+const PROVISION_REST_SOURCE = String.raw`(?:${UNIT_SEPARATOR_SOURCE}(?:${UNIT_MARKER_SOURCE} ?)?${UNIT_NUMBER_SOURCE}| ?${UNIT_MARKER_SOURCE} ?${UNIT_NUMBER_SOURCE}| lit\.? ?\p{L}{1,2}(?!\p{L})\)?| zdanie \p{L}{1,12}| i nast\.?){0,8}`;
+const PROVISION_SOURCE = `${PROVISION_MARKER_SOURCE}${UNIT_NUMBER_SOURCE}${PROVISION_REST_SOURCE}`;
+const PROVISION_RE = new RegExp(PROVISION_SOURCE, "giu");
 
 /**
- * The initials a provision is cited in: `art. 415 k.c.`, `§ 2 k.p.c.`,
- * `art. 22 § 1 pkt 2 lit. a k.p.`, and every further code listed with them
- * (`art. 5 k.c. i k.p.c.`). Two letters also abbreviate units, currencies and
- * names, so initials standing free in prose name nothing.
+ * Where initials name a code. Two letters also abbreviate units, currencies
+ * and names, so they need a provision beside them, or the text to themselves:
+ * `art. 415 k.c.`, `k.c. art. 415`, `k.c.`. After a code, the next provision
+ * may drop its marker: `art. 5 k.c. i 6 k.p.c.`.
  */
-const PROVISION_INITIALS_RE = new RegExp(
-  String.raw`(?<![\p{L}\p{N}])(?:art\.?|§{1,2}) ?${UNIT_NUMBER_SOURCE}(?:${UNIT_SEPARATOR_SOURCE}(?:${UNIT_MARKER_SOURCE} ?)?${UNIT_NUMBER_SOURCE}| ?${UNIT_MARKER_SOURCE} ?${UNIT_NUMBER_SOURCE}| lit\.? ?\p{L}{1,2}\)?| zdanie \p{L}{1,12}| i nast\.?){0,8} (?<codes>(?:${INITIALS_SOURCE})${INITIALS_END}(?:${UNIT_SEPARATOR_SOURCE}(?:${INITIALS_SOURCE})${INITIALS_END}){0,8})${NO_UNKNOWN_CODE}`,
-  "giu",
-);
-
+const CODE_CONTEXTS = [
+  String.raw`(?:${PROVISION_MARKER_SOURCE}|(?<=${ONE_CODE_SOURCE}${SEPARATOR_SOURCE}))${UNIT_NUMBER_SOURCE}${PROVISION_REST_SOURCE} ${CODES_SOURCE}`,
+  String.raw`(?<![\p{L}\p{N}]|\p{L}\. ?)${CODES_SOURCE}(?=,? ?${PROVISION_MARKER_SOURCE}\d)`,
+  String.raw`^${CODES_SOURCE}(?=[.,;:?!]?$)`,
+].map((source) => new RegExp(source, "giu"));
 const INITIALS_RE = new RegExp(INITIALS_SOURCE, "giu");
 
 /**
  * Read with diacritics kept: folded, a price in `KČ` reads as `KC`, the Civil
  * Code.
  */
-const initialsMentions = (text: string): LocatedMention[] => {
-  const spaced = oneSpaced(normalizeUnicode(text, "NFKC"));
-  const whole = WHOLE_INITIALS_RE.exec(spaced);
-  const cited =
-    whole === null ? [...spaced.matchAll(PROVISION_INITIALS_RE)] : [whole];
-  return cited.flatMap((match) =>
-    [...requiredGroup(match, "codes").matchAll(INITIALS_RE)].map((initials) => {
-      const key = initials[0].replace(/[. ]/gu, "").toLowerCase();
-      const { act, label } =
-        CODE_BY_INITIALS.get(key) ??
-        panic(`No Polish code has initials ${key}`);
-      return { offset: match.index + initials.index, act, label };
+const initialsMentions = (text: string): LocatedMention[] =>
+  CODE_CONTEXTS.flatMap((pattern) =>
+    [...text.matchAll(pattern)].flatMap((match) => {
+      const codes = requiredGroup(match, "codes");
+      // The codes close every context.
+      const from = match.index + match[0].length - codes.length;
+      return [...codes.matchAll(INITIALS_RE)].map(
+        (initials): LocatedMention => {
+          const key = initials[0].replace(/[. ]/gu, "").toLowerCase();
+          const { act, label } =
+            CODE_BY_INITIALS.get(key) ??
+            panic(`No Polish code has initials ${key}`);
+          const end = from + initials.index + initials[0].length;
+          // The provision cited in the first code is read with it.
+          const start =
+            initials.index === 0 ? match.index : from + initials.index;
+          return { start, end, act, label, namedBy: "code" };
+        },
+      );
     }),
   );
-};
 
-const nameMentions = (folded: string): LocatedMention[] =>
-  CODE_NAMES.flatMap(({ entry: { act, label }, pattern }) =>
-    [...folded.matchAll(pattern)].map(({ index }) => ({
-      offset: index,
-      act,
-      label,
-    })),
-  );
+const TITLE_HEAD_SOURCE = String.raw`(?:ustaw|rozporzadz|obwieszcz|uchwal|kodeks)\p{L}*`;
+const DATED_SOURCE = String.raw`(?: z(?: dnia)? \d{1,2} \p{L}{3,12} \d{4}(?: ?r\.?)?)`;
+
+/**
+ * The official title standing before the reference it belongs to, which
+ * names no further act: `ustawa z dnia 23 kwietnia 1964 r. - Kodeks cywilny`,
+ * `Kodeks karny skarbowy (Dz. U. …`. A title joined to the reference, or to
+ * another title, is an act of its own.
+ */
+const TITLE_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])${TITLE_HEAD_SOURCE}(?:${DATED_SOURCE}[ ,:–—-]{0,4}(?=${CODES.map(nameSource).join("|")})|${DATED_SOURCE}?(?:(?!(?:,| i| oraz| lub| albo) ${TITLE_HEAD_SOURCE})[\p{L} ,:"–—-]){0,200}(?<! (?:i|oraz|lub|albo|takze) )\(?(?:t\. ?j\.:? ?)?(?=${GAZETTE_SOURCE}))`,
+  "giu",
+);
+
+/** What still names an act once every reading is taken out of the text. */
+const UNREAD_RE = new RegExp(
+  String.raw`\d|(?<![\p{L}\p{N}])(?:dz\. ?u|dzu|poz(?!\p{L})|kodeks|(?!t\. ?j\.|j\. ?t\.)\p{L}\. ?\p{L}\.|(?:${[...CODE_BY_INITIALS.keys(), "kks", "kkw"].join("|")})(?![\p{L}\p{N}]))`,
+  "iu",
+);
+
+const BEFORE_ACT_RE = /^[ ,(–—-]{0,3}(?:ustaw\p{L}* )?$/iu;
+const AFTER_ACT_RE = /^[ ,)–—-]{0,3}$/u;
+const PROVISION_CLOSED_RE = /^ ?(?:$|[.,;:)?!])/u;
+
+type ReadProvisionsOptions = { folded: string; acts: readonly Span[] };
+
+/**
+ * The provisions that belong to an act the text names: directly before it, or
+ * directly after it with no word following that could be another act
+ * (`k.c., art. 3 pzp`). Any other provision cites an act that was not read.
+ */
+const provisionsOfActs = ({ folded, acts }: ReadProvisionsOptions): Span[] =>
+  [...folded.matchAll(PROVISION_RE)]
+    .map((match) => ({
+      start: match.index,
+      end: match.index + match[0].length,
+    }))
+    .filter(({ start, end }) =>
+      acts.some(
+        (act) =>
+          (act.start >= end &&
+            BEFORE_ACT_RE.test(folded.slice(end, act.start))) ||
+          (act.end <= start &&
+            AFTER_ACT_RE.test(folded.slice(act.end, start)) &&
+            PROVISION_CLOSED_RE.test(folded.slice(end))),
+      ),
+    );
+
+const without = (text: string, spans: readonly Span[]): string => {
+  let rest = text;
+  for (const { start, end } of spans) {
+    rest = rest.slice(0, start).padEnd(end, "|") + rest.slice(end);
+  }
+  return rest;
+};
 
 const eachActOnce = (mentions: readonly LocatedMention[]) => {
   const acts = new Map<string, PolishActMention>();
-  for (const { act, label } of mentions.toSorted(
-    (left, right) => left.offset - right.offset,
+  for (const { act, label, namedBy } of mentions.toSorted(
+    (left, right) => left.start - right.start,
   )) {
     const key = polishActWorkEli(act);
-    if (!acts.has(key)) {
-      acts.set(key, { act, label });
-    }
+    const known = acts.get(key);
+    acts.set(key, {
+      act,
+      label: known === undefined ? label : known.label,
+      namedBy: [...new Set([...(known?.namedBy ?? []), namedBy])],
+    });
   }
   return [...acts.values()];
 };
 
-/** Every act a text cites by its gazette, once each, in the order it names them. */
-export const readPolishGazetteCitations = (text: string): PolishAct[] =>
-  eachActOnce(gazetteMentions(foldCitation(text))).map(({ act }) => act);
-
 /**
- * As `readPolishGazetteCitations`, with the codes named by title, or by
- * initials that are the whole text or cite a provision.
+ * What a text names, every reference in it accounted for.
+ *
+ * - `none`: no act is named.
+ * - `one`: a single act, and nothing else in the text could name another.
+ *   Only this selects an act.
+ * - `several`: different acts, in the order the text names them.
+ * - `unread`: acts are named, but a number, a gazette mark or initials beside
+ *   them were not read, so another act may be meant.
  */
-export const readPolishActMentions = (text: string): PolishActMention[] => {
-  const folded = foldCitation(text);
-  return eachActOnce([
+export type PolishActReading =
+  | { type: "none" }
+  | { type: "one"; mention: PolishActMention }
+  | { type: "several"; mentions: readonly PolishActMention[] }
+  | { type: "unread"; mentions: readonly PolishActMention[] };
+
+/** The one reading of Polish act references search and identifiers share. */
+export const readPolishActs = (raw: string): PolishActReading => {
+  const text = oneSpaced(normalizeUnicode(raw, "NFKC"));
+  const folded = foldInPlace(text);
+  const located = [
     ...gazetteMentions(folded),
     ...nameMentions(folded),
     ...initialsMentions(text),
-  ]);
+  ];
+  const mentions = eachActOnce(located);
+  const [mention, ...others] = mentions;
+  if (mention === undefined) {
+    return { type: "none" };
+  }
+  const titles = [...folded.matchAll(TITLE_RE)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+  const acts = [...located, ...titles];
+  const read = [...acts, ...provisionsOfActs({ folded, acts })];
+  if (UNREAD_RE.test(without(text, read))) {
+    return { type: "unread", mentions };
+  }
+  return others.length > 0
+    ? { type: "several", mentions }
+    : { type: "one", mention };
 };
 
-/** `art. 385¹ § 1 k.c.`: the article an entry opens with. */
+/** `art. 385¹ § 1 k.c.`, `k.c. art. 385¹`: the first article an entry names. */
 const ARTICLE_RE = new RegExp(
-  String.raw`^art\.? ?(?<number>${PROVISION_NUMBER_SOURCE.raised})(?![\p{L}\p{N}^[])`,
+  String.raw`(?<![\p{L}\p{N}])art\.? ?(?<number>${PROVISION_NUMBER_SOURCE.raised})(?![\p{L}\p{N}^[])`,
   "iu",
 );
 
 /**
- * The article an entry names ahead of its act, as the act prints it
+ * The article an entry names beside its act, as the act prints it
  * (`Art. 385¹`), or null. Read before any compatibility folding: that would
  * turn article 385¹ into article 3851.
  */

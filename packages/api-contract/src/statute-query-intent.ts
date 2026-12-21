@@ -20,7 +20,7 @@ import {
 } from "./statute-gazette";
 import {
   type PolishActMention,
-  readPolishActMentions,
+  readPolishActs,
   readPolishArticle,
 } from "./statute-identity";
 import {
@@ -249,17 +249,35 @@ const polishTarget = ({ act, label }: PolishActMention) => ({
 
 /**
  * A Polish entry naming exactly one act by its gazette position, a code's
- * title or its initials, with the article it names ahead of the act.
+ * title or its initials, with the article it names beside the act. An entry
+ * that names several, or may, is a title search.
  */
 const polishIntent = (text: string): StatuteQueryIntent | null => {
-  const [mention, ...others] = readPolishActMentions(text);
-  return mention === undefined || others.length > 0
-    ? null
-    : {
+  const reading = readPolishActs(text);
+  return reading.type === "one"
+    ? {
         type: "act",
-        ...polishTarget(mention),
+        ...polishTarget(reading.mention),
         provision: readPolishArticle(text),
-      };
+      }
+    : null;
+};
+
+/** The acts a text names, or none where it may name one that was not read. */
+const polishReferences = (text: string): readonly PolishActMention[] => {
+  const reading = readPolishActs(text);
+  switch (reading.type) {
+    case "one":
+      return [reading.mention];
+    case "several":
+      return reading.mentions;
+    case "none":
+    case "unread":
+      return [];
+    default:
+      reading satisfies never;
+      return panic("Unhandled Polish act reading");
+  }
 };
 
 /** A country whose acts are read by its gazette's own designations. */
@@ -292,7 +310,7 @@ const designationReferences = (
         label: null,
       }));
     case "pol":
-      return readPolishActMentions(text).map((mention) => ({
+      return polishReferences(text).map((mention) => ({
         country,
         ...polishTarget(mention),
       }));

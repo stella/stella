@@ -1,11 +1,14 @@
+import { panic } from "better-result";
+
 import {
   hungarianDesignationWorkEli,
   readHungarianActCitations,
 } from "@stll/api-contract/magyar-kozlony-designation";
+import type { PolishActMention } from "@stll/api-contract/statute-identity";
 import {
   polishActWorkEli,
   readPolishActAddress,
-  readPolishGazetteCitations,
+  readPolishActs,
 } from "@stll/api-contract/statute-identity";
 import {
   STATUTE_ELI_PUBLISHER_ORIGINS,
@@ -46,6 +49,36 @@ const usCodeWorks = (text: string): (string | null)[] => {
   ];
 };
 
+const gazetteCitedWorks = (mentions: readonly PolishActMention[]): string[] =>
+  mentions.some(({ namedBy }) => namedBy.includes("gazette"))
+    ? mentions.map(({ act }) => polishActWorkEli(act))
+    : [];
+
+/**
+ * The works a Polish gazette citation names, with every code named beside it.
+ * Null marks a citation whose text may name an act that was not read. A code
+ * alone is no identifier here: the input states no country, and other
+ * countries write the same initials.
+ */
+const polishWorks = (text: string): (string | null)[] => {
+  const reading = readPolishActs(text);
+  switch (reading.type) {
+    case "none":
+      return [];
+    case "one":
+      return gazetteCitedWorks([reading.mention]);
+    case "several":
+      return gazetteCitedWorks(reading.mentions);
+    case "unread": {
+      const works = gazetteCitedWorks(reading.mentions);
+      return works.length === 0 ? [] : [null, ...works];
+    }
+    default:
+      reading satisfies never;
+      return panic("Unhandled Polish act reading");
+  }
+};
+
 /**
  * A citation names one work, and the grammars already know which identifier
  * it is: a gazette number ("89/2012 Sb.", "zákon č. 89/2012 Sb.") its ELI, a
@@ -62,7 +95,7 @@ const workOfCitation = (text: string): string | undefined => {
     ...readHungarianActCitations(text, LATEST_READING).map(
       hungarianDesignationWorkEli,
     ),
-    ...readPolishGazetteCitations(text).map(polishActWorkEli),
+    ...polishWorks(text),
     ...usCodeWorks(text),
   ];
   const [work, ...others] = works;

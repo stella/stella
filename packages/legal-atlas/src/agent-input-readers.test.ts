@@ -38,6 +38,11 @@ describe("citations read as one work identifier", () => {
     "a polgári törvénykönyv",
     "Dz. U. z 2024 r. poz. 1061 i 1237",
     "Dz.U. z 2024 r. poz. 1061 i 1237.",
+    "Dz.U. 2023 poz. 1610, 2024 poz. 5",
+    "Dz.U. 2023 poz. 1610 oraz z 2024 poz. 5",
+    "Dz.U. 1964 poz. 93 oraz art. 5 k.p.c.",
+    "Dz.U. 1964 poz. 93 oraz art. 3 pzp",
+    "art. 415 k.c.",
     "89/2012 Sb. i Dz. U. z 1964 r. Nr 16, poz. 93",
     "42 U.S.C. §§ 1981-1983",
     "42 U.S.C. § 1983 et seq.",
@@ -51,6 +56,19 @@ describe("citations read as one work identifier", () => {
     "42 U.S.C.",
   ])("%s names no single work", (text) => {
     expect(readCitation(text)).toBeUndefined();
+  });
+});
+
+describe("Polish readings leave other countries' citations as they are", () => {
+  test.each([
+    ["89/2012 Sb. a art. 5 KP", "https://www.e-sbirka.cz/eli/cz/sb/2012/89"],
+    [
+      "zákon č. 89/2012 Sb., cena 100 KC",
+      "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+    ],
+    ["2013. évi V. törvény (KK)", "urn:hu:magyar-kozlony:2013-evi-v-torveny"],
+  ])("%s names %s", (text, work) => {
+    expect(readCitation(text)).toBe(work);
   });
 });
 
