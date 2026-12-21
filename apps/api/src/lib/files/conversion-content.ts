@@ -7,6 +7,7 @@ import {
   hasCompoundFileSignature,
 } from "@/api/lib/files/compound-file";
 import { DOCUMENT_METADATA_ENTRY_MAX_BYTES } from "@/api/lib/files/document-properties";
+import { readImageTag } from "@/api/lib/files/image-header";
 import type { ConvertibleMime } from "@/api/lib/files/pdf-derivative-policy";
 
 /**
@@ -135,7 +136,7 @@ const HEIF_MAJOR_BRANDS: ReadonlySet<string> = new Set([
 const isHeif = (bytes: Uint8Array): boolean =>
   startsWithBytes(bytes, ascii("ftyp"), 4) &&
   bytes.byteLength >= 12 &&
-  HEIF_MAJOR_BRANDS.has(Buffer.from(bytes.subarray(8, 12)).toString("latin1"));
+  HEIF_MAJOR_BRANDS.has(readImageTag(bytes, 8));
 
 const isImage = (bytes: Uint8Array): boolean =>
   IMAGE_SIGNATURES.some((signature) => startsWithBytes(bytes, signature)) ||

@@ -966,7 +966,9 @@ describe("confirm passthrough (capability write)", () => {
     bindCapabilityCatalog({
       status: "bound",
       digest: "a".repeat(64),
-      discard: () => Promise.resolve(),
+      discard: async () => {
+        await Promise.resolve();
+      },
     });
   });
   afterEach(() => {

@@ -164,8 +164,8 @@ await tx.update(t).set({ status: STATUS.APPROVED }).where(open);`),
 });
 
 test("only recognizes mapped key predicates from the database owner", async () => {
-  const check = (source: string, value: string) =>
-    lintSingleRule(
+  const check = async (source: string, value: string) =>
+    await lintSingleRule(
       RULE,
       `import { anyOf } from "${source}";
 async function run(tx, ids) {

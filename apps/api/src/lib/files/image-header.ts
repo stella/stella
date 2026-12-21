@@ -84,6 +84,15 @@ const header = (
 const view = (bytes: Uint8Array) =>
   new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
+// Container tags are four literal bytes, including values above 0x7f.
+export const readImageTag = (bytes: Uint8Array, offset: number) => {
+  let tag = "";
+  for (const byte of bytes.subarray(offset, offset + 4)) {
+    tag += String.fromCodePoint(byte);
+  }
+  return tag;
+};
+
 const startsWith = (bytes: Uint8Array, offset: number, ascii: string) => {
   if (offset + ascii.length > bytes.length) {
     return false;
@@ -451,9 +460,7 @@ const heifBoxes = (
       return null;
     }
     boxes.push({
-      type: Buffer.from(bytes.subarray(offset + 4, offset + 8)).toString(
-        "latin1",
-      ),
+      type: readImageTag(bytes, offset + 4),
       start: offset + headerSize,
       end: offset + size,
     });
@@ -702,9 +709,7 @@ const readHeifHeader = (bytes: Uint8Array): ImageHeader | null => {
   const colourType =
     colour === undefined || colour.start + 4 > colour.end
       ? null
-      : Buffer.from(bytes.subarray(colour.start, colour.start + 4)).toString(
-          "latin1",
-        );
+      : readImageTag(bytes, colour.start);
   const data = view(bytes);
   // ispe is a full box: version and flags, then width and height.
   return header(

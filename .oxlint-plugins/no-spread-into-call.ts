@@ -367,13 +367,12 @@ const runsInModule = (context: Context, enclosing: ESTree.Node): boolean => {
     .getDeclaredVariables(binding)
     .find((candidate) => candidate.identifiers.includes(id));
   return (
-    variable !== undefined &&
-    variable.references.every(
+    variable?.references.every(
       ({ identifier, init }) =>
         init ||
-        (identifier.parent?.type === "CallExpression" &&
+        (identifier.parent.type === "CallExpression" &&
           identifier.parent.callee === identifier),
-    )
+    ) ?? false
   );
 };
 

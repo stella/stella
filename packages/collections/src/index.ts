@@ -4,9 +4,11 @@
 /** Append in iteration order without passing one argument per item. */
 export const pushEach = <T>(target: T[], items: Iterable<NoInfer<T>>): void => {
   // An iterator may read the target itself. Finish consuming it before appending.
-  for (const item of items !== target && Array.isArray(items)
-    ? items
-    : [...items]) {
+  let source = items;
+  if (items === target || !Array.isArray(items)) {
+    source = [...items];
+  }
+  for (const item of source) {
     target.push(item);
   }
 };

@@ -1964,6 +1964,7 @@ const GENERATOR_DECLARATIONS = [
       // A new edge originates in a module already reachable in the old graph.
       return [
         "scripts/generate-cli-registry-check-inputs.ts",
+        "scripts/submodule-paths.ts",
         "scripts/generated-files-guard.ts",
         "scripts/generated-files.ts",
         "scripts/api-test-impact.ts",

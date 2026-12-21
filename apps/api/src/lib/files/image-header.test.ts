@@ -4,11 +4,26 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import type { HeaderReadableImageMimeType } from "@/api/lib/files/image-header";
-import { readImageHeader } from "@/api/lib/files/image-header";
+import { readImageHeader, readImageTag } from "@/api/lib/files/image-header";
 import {
   heicFixture,
   withHeifRotation,
 } from "@/api/tests/helpers/image-fixtures";
+
+test("image tags preserve up to four bytes at the requested offset", () => {
+  assertProperty(
+    "image tags preserve up to four bytes at the requested offset",
+    fc.property(
+      fc.uint8Array({ maxLength: 32 }),
+      fc.nat(32),
+      (bytes, offset) => {
+        expect(readImageTag(bytes, offset)).toBe(
+          String.fromCodePoint(...bytes.subarray(offset, offset + 4)),
+        );
+      },
+    ),
+  );
+});
 
 const bytesOf = (
   size: number,
