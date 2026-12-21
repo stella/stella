@@ -1,5 +1,23 @@
 # @stll/ui
 
+## 0.124.5
+
+### Patch Changes
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve decimal padding and CLI example lengths while avoiding unnecessary allocations when measuring textarea placeholders.
+
+## 0.124.4
+
+### Patch Changes
+
+- [#11720](https://github.com/stella/stella/pull/11720) [`2aad2bb`](https://github.com/stella/stella/commit/2aad2bb6cf7c9672904677c34ae0995e43490265) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the global PDF.js text layer and measurement canvas styles now that the viewer manages text layout directly.
+
+## 0.124.3
+
+### Patch Changes
+
+- [#11860](https://github.com/stella/stella/pull/11860) [`157300f`](https://github.com/stella/stella/commit/157300fd7dbdbc9e89fdb454fe4d9326ab606bd0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Grouped search fields keep the search icon clear of the reset button when the query direction changes.
+
 ## 0.124.2
 
 ### Patch Changes

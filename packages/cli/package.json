@@ -1,6 +1,6 @@
 {
   "name": "@stll/cli",
-  "version": "9.11.6",
+  "version": "9.11.9",
   "description": "Stella command-line client",
   "keywords": [
     "cli",
