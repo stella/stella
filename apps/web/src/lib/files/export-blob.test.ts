@@ -4,7 +4,7 @@ import { createApiClient } from "@stll/api-client";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
 
-import { unwrapApiResponse } from "./errors/api";
+import { unwrapApiResponse } from "../errors/api";
 import { exportBlob } from "./export-blob";
 
 const clauses = (response: Response) =>

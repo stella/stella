@@ -57,14 +57,14 @@ const createSyntheticSessionHandler = ({
     status,
   }: Pick<HandlerContext, "request" | "status">) => {
     if (keys === undefined) {
-      return new Response(null, { status: 404 });
+      return status(404, new Response(null));
     }
     const keyLabel = authorizedKeyLabel(
       request.headers.get("x-stella-synthetic-key"),
       { keys, nowMs },
     );
     if (keyLabel === undefined) {
-      return new Response(null, { status: 404 });
+      return status(404, new Response(null));
     }
     if (!(await reserveBudget())) {
       return status(429, { error: "Try again later." });
@@ -75,7 +75,7 @@ const createSyntheticSessionHandler = ({
       userAgent: request.headers.get("user-agent"),
     });
     if (session === null) {
-      return new Response(null, { status: 404 });
+      return status(404, new Response(null));
     }
     return session;
   };

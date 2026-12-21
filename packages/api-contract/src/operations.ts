@@ -16,9 +16,11 @@ type Operation =
 
 // The chat protocol owns the transcript schema. Its consumers supply the
 // inferred probe type here so this package never depends on the chat UI.
-// Both replay methods share a handler whose raw answer can also be an SSE stream.
+// Only the join can open a stream. The probe always returns JSON.
 type RawAnswer<T, TProbe> = T extends Replay
-  ? Response | TProbe
+  ? T extends typeof chatTurnJoin
+    ? Response | TProbe
+    : TProbe
   : T extends { transport: { type: "file-response" } }
     ? Response
     : never;

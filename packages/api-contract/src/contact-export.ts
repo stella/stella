@@ -1,5 +1,10 @@
 import * as v from "valibot";
 
+import type {
+  CONTACT_IMPORT_SCHEMA_VERSION,
+  ContactImportField,
+} from "./contact-import";
+
 const CONTACT_EXPORT_FORMATS = ["csv", "json"] as const;
 export type ContactExportFormat = (typeof CONTACT_EXPORT_FORMATS)[number];
 
@@ -14,6 +19,10 @@ export const contactExport = {
   query: v.object({
     format: v.optional(v.picklist(CONTACT_EXPORT_FORMATS)),
   }),
+  encodeJsonFile: (payload: {
+    version: typeof CONTACT_IMPORT_SCHEMA_VERSION;
+    contacts: Record<ContactImportField, string>[];
+  }) => JSON.stringify(payload),
   transport: {
     type: "file-response",
     response: { mediaTypes: Object.values(CONTACT_EXPORT_MEDIA_TYPES) },

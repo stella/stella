@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -313,6 +313,14 @@ const config = {
   query: fillQuerySchema,
 } satisfies HandlerConfig;
 
+function assertFillRefusal(
+  response: Response,
+): asserts response is Response & { readonly ok: false } {
+  if (response.status < 400) {
+    panic("A template fill must return the rendered document on success");
+  }
+}
+
 const fillTemplateHandler = createSafeRootHandler(
   config,
   async function* ({ safeDb, scopedDb, session, user, body, query, request }) {
@@ -335,6 +343,9 @@ const fillTemplateHandler = createSafeRootHandler(
           }),
       }),
     );
+    if (result instanceof Response) {
+      assertFillRefusal(result);
+    }
     return Result.ok(
       result instanceof Response
         ? result

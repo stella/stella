@@ -142,21 +142,61 @@ type ReplayHeaders<TConfig> = TConfig extends {
   ? { readonly "Idempotency-Key"?: string }
   : { readonly "Idempotency-Key"?: never };
 
+// Only raw bodies bypass response schemas. Preserve the handler type for
+// OperationMismatches, and project the decoded value at the browser boundary.
+type ResponseMedia<T> = T extends { responseMediaType: infer M }
+  ? M
+  : T extends { transport: { response: { mediaTypes: readonly (infer M)[] } } }
+    ? M
+    : string;
+
+type DecodedMedia<T, M> = string extends M
+  ? unknown
+  : M extends `${infer Mime};${string}`
+    ? DecodedMedia<T, Mime>
+    : M extends "text/event-stream"
+      ? ReadableStream<Uint8Array>
+      : M extends `text/${string}` | ""
+        ? string
+        : M extends "application/octet-stream"
+          ? ArrayBuffer
+          : M extends "application/json" | `${string}+json`
+            ? T extends { encodeJsonFile: (payload: infer P) => string }
+              ? P
+              : unknown
+            : Blob;
+
+type DecodedBody<T, A> = A extends Response & { readonly ok: false }
+  ? never
+  : A extends Response
+    ? DecodedMedia<T, ResponseMedia<T>>
+    : A extends Uint8Array
+      ? ArrayBuffer
+      : A extends number | boolean
+        ? string
+        : A;
+
+type ClientResponses<T, R> = {
+  [K in keyof R]: DecodedBody<T, R[K]>;
+};
+
+type Answers<T> = RouteResponses<DeclaredResponses<ConfigOf<T>>, AnswerOf<T>>;
+
 /** What one route takes and answers, as the browser client is typed from it. */
-type RouteIO<
-  TDefinition,
-  TDeclared = DeclaredResponses<ConfigOf<TDefinition>>,
-> = {
+type RouteIO<TDefinition, TResponses = Answers<TDefinition>> = {
   body: Slot<ConfigOf<TDefinition>, "body">;
   params: Slot<ConfigOf<TDefinition>, "params">;
   query: Slot<ConfigOf<TDefinition>, "query">;
   headers: Slot<ConfigOf<TDefinition>, "headers"> &
     ReplayHeaders<ConfigOf<TDefinition>>;
-  response: RouteResponses<TDeclared, AnswerOf<TDefinition>>;
+  response: TResponses;
 };
 
 /** Check the implementation before a declared schema can mask a changed answer. */
-type InferredRouteIO<TDefinition> = RouteIO<TDefinition, Record<never, never>>;
+type InferredRouteIO<TDefinition> = RouteIO<
+  TDefinition,
+  RouteResponses<Record<never, never>, AnswerOf<TDefinition>>
+>;
 
 type RelativePath<TPath extends string> = TPath extends `/${infer TRest}`
   ? TRest
@@ -201,6 +241,8 @@ type MethodRoute<TMethods, TName extends string> = {
     : never;
 }[keyof TMethods & HttpMethod];
 
+type ClientRoute<T> = RouteIO<T, ClientResponses<ConfigOf<T>, Answers<T>>>;
+
 /**
  * One path segment's routes: its methods by lower-cased name, and the
  * segments below it, a path parameter keeping its `:name`.
@@ -211,7 +253,7 @@ type RouteNode<TRoutes> = {
   ]: TKey extends MethodName<Here<TRoutes>>
     ? TKey extends Children<TRoutes>
       ? RouteTypeError<"a path segment has the name of a method on the same path">
-      : RouteIO<MethodRoute<Here<TRoutes>, TKey>>
+      : ClientRoute<MethodRoute<Here<TRoutes>, TKey>>
     : RouteNode<Below<TRoutes, TKey>>;
 };
 
@@ -246,7 +288,12 @@ type MatchesOperation<TExpected, TActual, TRefusal extends number> =
       ? Identical<
           RouteIO<TExpected>,
           WithoutRefusals<RouteIO<TActual>, TRefusal>
-        >
+        > extends true
+        ? Identical<
+            ClientRoute<TExpected>,
+            WithoutRefusals<ClientRoute<TActual>, TRefusal>
+          >
+        : false
       : false
     : false;
 

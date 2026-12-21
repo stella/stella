@@ -1,3 +1,4 @@
+import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import {
   memberSessionStreamBinding,
@@ -21,12 +22,10 @@ import {
  * token is the only source that may name it.
  */
 const userEvents = defineEndpoint.member(
-  { effect: "read" },
-  ({ request, session, user }) => {
+  { effect: "read", responseMediaType: SSE_MEDIA_TYPE },
+  ({ request, session, status, user }) => {
     if (new URL(request.url).searchParams.has("token")) {
-      return new Response("Token query parameter is not supported", {
-        status: 400,
-      });
+      return status(400, "Token query parameter is not supported");
     }
     const binding = memberSessionStreamBinding({ session, user });
     return sseResponse(

@@ -11,7 +11,12 @@ import {
 } from "./contact-write";
 import { isJsonObject, type JsonObject } from "./json-value";
 import { type SafeId, safeIdSchema } from "./safe-id";
-import { CONTACT_TYPES, WORKSPACE_CONTACT_ROLES } from "./workspace-contacts";
+import {
+  CONTACT_TYPES,
+  SANCTIONS_CONTACT_MODES,
+  TIME_BILLING_FORMATS,
+  WORKSPACE_CONTACT_ROLES,
+} from "./workspace-contacts";
 
 const optionalText = v.exactOptional(v.string());
 const nullableText = v.nullable(v.string());
@@ -97,7 +102,7 @@ export const contactDetailsSchema = v.object({
   dateOfBirth: v.nullable(persistedContactDateSchema),
   nationalityCodes: v.array(v.string()),
   organizationName: nullableText,
-  sanctionsMonitoringMode: v.picklist(["included", "excluded"]),
+  sanctionsMonitoringMode: v.picklist(SANCTIONS_CONTACT_MODES),
   displayName: v.string(),
   notes: nullableText,
   emails: v.nullable(v.array(email)),
@@ -106,7 +111,7 @@ export const contactDetailsSchema = v.object({
   tags: v.nullable(v.array(v.string())),
   metadata: v.nullable(metadata),
   color: nullableText,
-  timeBillingFormat: v.picklist(["categories", "ledes"]),
+  timeBillingFormat: v.picklist(TIME_BILLING_FORMATS),
   registrationNumber: nullableText,
   taxId: nullableText,
   vatId: nullableText,

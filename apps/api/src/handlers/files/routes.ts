@@ -7,6 +7,7 @@ import {
   parseFilePartId,
 } from "@stll/api-contract/file-parts";
 import { MARKED_PDF_EXPORT_MODES } from "@stll/api-contract/marked-pdf-export";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { readDocumentProperties } from "@/api/handlers/files/document-properties";
 import {
@@ -162,6 +163,7 @@ export const readEmailHtmlPreviewEndpoint = createSafeHandler(
 
 export const printPdfEndpoint = createSafeHandler(
   {
+    responseMediaType: PDF_MIME_TYPE,
     effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
@@ -393,6 +395,7 @@ export const scrubbedDownloadEndpoint = createSafeHandler(
  */
 export const markedDownloadEndpoint = createSafeHandler(
   {
+    responseMediaType: PDF_MIME_TYPE,
     effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -56,6 +56,7 @@ const config = {
     },
   },
   query: contactExport.query,
+  encodeJsonFile: contactExport.encodeJsonFile,
 } satisfies HandlerConfig;
 
 const serializeContactExport = (
@@ -64,7 +65,7 @@ const serializeContactExport = (
 ) => {
   if (format === "json") {
     return {
-      body: JSON.stringify({
+      body: config.encodeJsonFile({
         version: CONTACT_IMPORT_SCHEMA_VERSION,
         contacts: portable,
       }),

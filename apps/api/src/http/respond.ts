@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { applyResponseHeaders } from "@/api/http/context";
 import type { ResponseSet } from "@/api/http/context";
 import { unwrapStatus } from "@/api/http/status";
@@ -35,6 +37,12 @@ const bodyFor = (value: unknown, headers: Headers): ResponseBody => {
       headers.set("content-type", value.type);
     }
     return value;
+  }
+  if (
+    (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) &&
+    !headers.has("content-type")
+  ) {
+    headers.set("content-type", OCTET_STREAM_MIME_TYPE);
   }
   if (
     value instanceof ReadableStream ||

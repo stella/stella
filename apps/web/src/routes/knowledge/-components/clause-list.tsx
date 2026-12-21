@@ -22,7 +22,7 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { exportBlob } from "@/lib/export-blob";
+import { exportBlob } from "@/lib/files/export-blob";
 import { downloadFile } from "@/lib/utils";
 import {
   CategoryFormDialog,

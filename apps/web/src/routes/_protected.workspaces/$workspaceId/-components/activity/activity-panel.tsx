@@ -103,7 +103,7 @@ import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { exportBlob } from "@/lib/export-blob";
+import { exportBlob } from "@/lib/files/export-blob";
 import {
   formatFullTimestamp,
   FULL_DATE_LONG_TIME_FORMAT,

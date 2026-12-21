@@ -49,6 +49,21 @@ const encodeAnswer = async (
   ctx: RequestContext,
 ): Promise<unknown> => {
   const { value, code } = unwrapStatus(answer);
+  if (value instanceof Response && value.ok) {
+    const expected = entry.definition.config.responseMediaType;
+    if (
+      expected !== undefined &&
+      value.headers
+        .get("content-type")
+        ?.split(";", 1)
+        .at(0)
+        ?.trim()
+        .toLowerCase() !== expected
+    ) {
+      await value.body?.cancel();
+      throw new HttpFailureError(HTTP_FAILURE.invalidResponse);
+    }
+  }
   if (isRawAnswer(value)) {
     return answer;
   }

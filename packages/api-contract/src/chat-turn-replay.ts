@@ -27,6 +27,7 @@ export const chatTurnProbe = {
 } as const;
 
 export const chatTurnJoin = {
+  responseMediaType: "text/event-stream",
   ...request,
   path: "/v1/chat/threads/:threadId/turns/:turnId/join",
 } as const;

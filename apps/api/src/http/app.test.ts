@@ -77,6 +77,13 @@ const app = createHttpApp({
   middleware: [trace("outer"), errorBoundary, trace("inner")],
   routes: [
     ...routes({
+      "/bytes": { GET: definition(() => new Uint8Array([0, 255])) },
+      "/misdeclared": {
+        GET: definition(() => new Response("wrong media"), {
+          effect: "read",
+          responseMediaType: "text/event-stream",
+        }),
+      },
       "/ping": { GET: definition(() => "pong") },
       "/items/:itemId": {
         GET: definition(({ ctx }) => ({
@@ -238,6 +245,17 @@ describe("answers", () => {
     });
     expect(gone.status).toBe(204);
     expect(await gone.text()).toBe("");
+  });
+
+  test("raw responses agree with the client decoder", async () => {
+    const bytes = await server.fetch("http://localhost/bytes");
+    expect(bytes.headers.get("content-type")).toBe("application/octet-stream");
+    expect(new Uint8Array(await bytes.arrayBuffer())).toEqual(
+      new Uint8Array([0, 255]),
+    );
+    const mismatch = await server.fetch("http://localhost/misdeclared");
+    expect(mismatch.status).toBe(500);
+    expect(await mismatch.json()).toEqual({ kind: "invalid_response" });
   });
 
   test("null is a JSON document, not an empty body", async () => {
