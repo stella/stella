@@ -2,12 +2,18 @@ import { useMutation } from "@tanstack/react-query";
 import type { MutateOptions, UseMutationOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
-import { IDEMPOTENT_SUBMISSION } from "@/lib/idempotency/mutation-submission.logic";
+import type { HandlerExceptionScope } from "@stll/errors";
+
+import {
+  IDEMPOTENT_SUBMISSION,
+  MUTATION_HANDLER_ID,
+} from "@/lib/idempotency/mutation-submission.logic";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 
 type MutationSubmission<TVariables, TData, TError, TContext> = {
   [IDEMPOTENT_SUBMISSION]: TVariables;
+  [MUTATION_HANDLER_ID]: string | undefined;
   execute: () => Promise<TData>;
   lifecycle: {
     [
@@ -21,6 +27,7 @@ type IdempotentMutationOptions<TData, TError, TVariables, TContext> = Omit<
   "mutationFn"
 > & {
   idempotencyScope?: string;
+  failureScope?: (variables: TVariables) => HandlerExceptionScope;
   mutationFn: (
     variables: TVariables,
     request: IdempotentRequest,
@@ -104,6 +111,7 @@ export const useIdempotentMutation = <
 >({
   mutationFn,
   idempotencyScope = "mutation",
+  failureScope,
   onMutate,
   onSuccess,
   onError,
@@ -129,6 +137,7 @@ export const useIdempotentMutation = <
     const request = submit.prepare({ body: variables, operation });
     return {
       [IDEMPOTENT_SUBMISSION]: variables,
+      [MUTATION_HANDLER_ID]: failureScope?.(variables).handlerId,
       // Query observers refresh pending options on rerender. The lifecycle
       // belongs to the same render that captured the request and its target.
       lifecycle: { onMutate, onSuccess, onError, onSettled },

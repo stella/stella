@@ -209,8 +209,10 @@ const TimePolicyForm = ({
     mutationFn: saveSetting,
     declaredWriteScope:
       organizationSettingsKeys.byOrganization(activeOrganizationId),
+    errorToast: { title: t("errors.actionFailed") },
     successToast: { title: t("common.saved") },
-    onSuccess: () => {
+    onSuccess: (_data, value) => {
+      onSaved(value);
       detached(
         Promise.all([
           queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
@@ -245,14 +247,11 @@ const TimePolicyForm = ({
         if (!canEdit || conflict || mutation.isPending) {
           return;
         }
-        if (
-          Object.keys(timePolicyPatch({ original: settings, next: value }))
-            .length === 0
-        ) {
+        const patch = timePolicyPatch({ original: settings, next: value });
+        if (Object.keys(patch).length === 0) {
           return;
         }
-        await mutation.mutateAsync(value);
-        onSaved(value);
+        await mutation.submit(value);
       },
     }),
   );

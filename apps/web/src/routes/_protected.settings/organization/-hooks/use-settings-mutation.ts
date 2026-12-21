@@ -36,7 +36,7 @@ type UseSettingsMutationOptions<TVariables, TData> = {
   onError?: (error: unknown, variables: TVariables) => void;
 } & (
   | {
-      /** The declared write refreshes its own readers. This key only orders writes. */
+      /** Declared writes refresh on success. Use this key for ordering and recovery. */
       declaredWriteScope: QueryKey;
       invalidate?: never;
       invalidateOn?: never;
@@ -77,21 +77,15 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       ? options.exceptionScope(variables)
       : options.exceptionScope;
   const invalidateInBackground = (variables: TVariables): void => {
-    if (options.invalidate === undefined) {
-      return;
-    }
+    const queryKey = options.declaredWriteScope ?? options.invalidate;
     // A background refetch must not delay the toast or keep the form locked.
-    queryClient
-      .invalidateQueries({ queryKey: options.invalidate })
-      .catch((error: unknown) =>
-        analytics.captureError(error, {
-          fingerprintKey: "useSettingsMutation.invalidateInBackground:failure",
-          scope: scopeFor(variables),
-        }),
-      );
+    queryClient.invalidateQueries({ queryKey }).catch((error: unknown) =>
+      analytics.captureError(error, {
+        fingerprintKey: "useSettingsMutation.invalidateInBackground:failure",
+        scope: scopeFor(variables),
+      }),
+    );
   };
-
-  const invalidatesOnSettle = options.invalidateOn === "settled";
 
   const mutation = useIdempotentMutation({
     idempotencyScope: activeOrganizationId,
@@ -105,8 +99,9 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       readQueryResult(await checkSettingsOrganization(activeOrganizationId));
       return await options.mutationFn(variables, request);
     },
+    failureScope: scopeFor,
     onSuccess: (data, variables) => {
-      if (!invalidatesOnSettle) {
+      if (options.invalidate !== undefined) {
         invalidateInBackground(variables);
       }
       if (options.successToast) {
@@ -120,19 +115,15 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       }
       options.onSuccess?.(data, variables);
     },
-    onSettled: (_data, _error, variables) => {
-      if (invalidatesOnSettle) {
+    onError: (error, variables) => {
+      if (
+        options.declaredWriteScope !== undefined ||
+        options.invalidateOn === "settled"
+      ) {
         invalidateInBackground(variables);
       }
-    },
-    onError: (error, variables) => {
-      analytics.captureError(error, {
-        fingerprintKey: "useSettingsMutation:failure",
-        scope: scopeFor(variables),
-      });
       if (options.errorToast) {
         notifyUserError(error, options.errorToast.title, {
-          reporting: "reported",
           ...(options.errorToast.description
             ? {
                 description: userErrorFromThrown(
@@ -149,7 +140,7 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
 
   return {
     ...mutation,
-    // Blocking forms await settlement. onError already owns the refusal.
+    // Blocking forms await settlement. The mutation cache owns the refusal.
     submit: async (variables: TVariables) =>
       await Result.tryPromise(
         async () => await mutation.mutateAsync(variables),

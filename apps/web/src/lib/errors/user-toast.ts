@@ -44,7 +44,6 @@ type UserErrorToastOptions = Omit<
 };
 
 type WriteFailureOptions = UserErrorToastOptions & {
-  reporting?: "automatic" | "reported";
   /** A missing reply can mean a committed write. Avoid generic retry advice. */
   unconfirmedWriteMessage?: string;
 };
@@ -66,6 +65,23 @@ type UserVisibleErrorReportOptions = {
   occurrence?: string | number | undefined;
 };
 
+// Only the mutation cache can establish that a cause was reported before
+// the local onError callback presents it.
+let reportedMutationErrors = new WeakSet<object>();
+
+export const reportMutationFailure = (
+  error: unknown,
+  handlerId: string,
+): void => {
+  getAnalytics().captureError(error, {
+    fingerprintKey: "useSettingsMutation:failure",
+    scope: { type: "handler", handlerId },
+  });
+  if (typeof error === "object" && error !== null) {
+    reportedMutationErrors.add(error);
+  }
+};
+
 let currentRouteTemplate = "unknown";
 const REPORTED_ERROR_LIMIT = 1000;
 const reportedFingerprints = new BoundedSet<string>(REPORTED_ERROR_LIMIT);
@@ -74,6 +90,7 @@ const reportedApiErrorsWithoutNotice = new BoundedSet<string>(
 );
 
 export const resetUserErrorReportDedupeForTests = (): void => {
+  reportedMutationErrors = new WeakSet<object>();
   reportedFingerprints.clear();
   reportedApiErrorsWithoutNotice.clear();
   resetReportedErrorsForTests();
@@ -99,6 +116,9 @@ export const reportUserVisibleError = (
   { notice, occurrence }: UserVisibleErrorReportOptions = {},
 ): void => {
   if (error === undefined || error === null) {
+    return;
+  }
+  if (typeof error === "object" && reportedMutationErrors.has(error)) {
     return;
   }
   const reportable = error;
@@ -180,7 +200,6 @@ export const notifyUserError = <Cause>(
     occurrence,
     routeTemplate,
     toastId,
-    reporting = "automatic",
     unconfirmedWriteMessage,
     ...options
   }: WriteFailureOptions = {},
@@ -217,12 +236,10 @@ export const notifyUserError = <Cause>(
     (error.transportKind === "network" || error.transportKind === "timeout")
       ? unconfirmedWriteMessage
       : userErrorFromThrown(error, fallback);
-  if (reporting === "automatic") {
-    reportUserVisibleError(error, feature, routeTemplate, {
-      notice: refusal?.messageKey ?? title,
-      occurrence,
-    });
-  }
+  reportUserVisibleError(error, feature, routeTemplate, {
+    notice: refusal?.messageKey ?? title,
+    occurrence,
+  });
   if (refusal) {
     const t = getCoreTranslator();
     stellaToast.add({

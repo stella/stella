@@ -1,3 +1,4 @@
+export const MUTATION_HANDLER_ID = Symbol("mutation handler id");
 export const IDEMPOTENT_SUBMISSION = Symbol("idempotent submission");
 
 export const readMutationVariables = (value: unknown): unknown => {

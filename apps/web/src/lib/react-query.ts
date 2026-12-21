@@ -33,7 +33,11 @@ import {
 } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
-import { reportUserVisibleError } from "@/lib/errors/user-toast";
+import {
+  reportMutationFailure,
+  reportUserVisibleError,
+} from "@/lib/errors/user-toast";
+import { MUTATION_HANDLER_ID } from "@/lib/idempotency/mutation-submission.logic";
 import { endReadsWithRequest } from "@/ssr-read-lifetime";
 
 /**
@@ -424,7 +428,20 @@ const handleCacheError = (error: unknown, feature: "query" | "mutation") => {
 export const createAppQueryClient = () => {
   const queryClient = new QueryClient({
     mutationCache: new MutationCache({
-      onError: (error) => handleCacheError(error, "mutation"),
+      onError: (error, variables) => {
+        // A submission with a handler reports each refusal, including 4xx,
+        // independently of the deduplication used for generic notices.
+        if (
+          typeof variables === "object" &&
+          variables !== null &&
+          MUTATION_HANDLER_ID in variables &&
+          typeof variables[MUTATION_HANDLER_ID] === "string"
+        ) {
+          reportMutationFailure(error, variables[MUTATION_HANDLER_ID]);
+          return;
+        }
+        handleCacheError(error, "mutation");
+      },
     }),
     queryCache: new QueryCache({
       onError: (error) => handleCacheError(error, "query"),

@@ -71,7 +71,7 @@ export const OrganizationLetterheadCard = () => {
       },
     }),
     declaredWriteScope: queryKey,
-    invalidateOn: "settled",
+    successToast: { title: t("common.saved") },
     onError: (error, change: ChangeLetterhead) => {
       if (
         change.type === "remove" &&
