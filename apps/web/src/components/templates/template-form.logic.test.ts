@@ -117,7 +117,9 @@ describe("per-item field visibility", () => {
     itemAliases: ["p"],
     itemFields: [
       { path: "vip", kind: "boolean", count: 1 },
-      { path: "name", kind: "string", count: 1 },
+      { path: "name", kind: "string", count: 1, aiAdapt: true },
+      { path: "summary", kind: "string", count: 1, aiPrompt: "Summarize" },
+      { path: "total", kind: "string", count: 1, formula: "fee * 2" },
       { path: "title", kind: "string", count: 1, visibleWhen: "p.vip" },
       { path: "salutation", kind: "string", count: 1, visibleWhen: "vip" },
       { path: "closing", kind: "string", count: 1, visibleWhen: "loop.last" },

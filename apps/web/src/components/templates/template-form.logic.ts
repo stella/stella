@@ -1,3 +1,4 @@
+import { isTemplateFormInput } from "@stll/api-contract/template-recipe";
 import { evaluateCondition } from "@stll/template-conditions";
 
 import type {
@@ -212,12 +213,13 @@ export const visibleItemFields = ({
 }): ResolvedField[] =>
   optionalArray(field.itemFields).filter(
     (sub) =>
-      sub.visibleWhen === undefined ||
-      evaluateCondition(
-        sub.visibleWhen,
-        itemConditionValues(field, index, itemCount, values),
-        conditions,
-      ),
+      isTemplateFormInput(sub) &&
+      (sub.visibleWhen === undefined ||
+        evaluateCondition(
+          sub.visibleWhen,
+          itemConditionValues(field, index, itemCount, values),
+          conditions,
+        )),
   );
 
 export type FormValues = Record<string, unknown>;
