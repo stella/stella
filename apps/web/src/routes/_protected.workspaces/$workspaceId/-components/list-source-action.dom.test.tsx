@@ -679,7 +679,14 @@ test("ambiguous source retries retain each intent's key and document version", a
   };
   const toast = spyOn(stellaToast, "add").mockReturnValue("source-toast");
   spies.push(toast);
-  const mounted = await mountAction();
+  const mounted = await mountAction({ showSources: true });
+  const sourcesKey = legalListSourcesOptions({
+    workspaceId,
+    listId,
+    itemEntityId,
+    viewer: principal,
+  }).queryKey;
+  const sources = () => mounted.client.getQueryData(sourcesKey)?.items;
   await openForm(mounted);
   await pickDocument(mounted, "Signed", "Signed agreement");
   const changeQuote = (value: string) => {
@@ -691,13 +698,29 @@ test("ambiguous source retries retain each intent's key and document version", a
   await save(mounted);
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
   expect(mounted.created).toHaveLength(0);
-  expect(mounted.invalidation).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(sources()).toMatchObject([
+      {
+        sourceEntityId: documentId,
+        sourceEntityVersionId: versionId,
+        quote: "First intent",
+      },
+    ]),
+  );
 
   changeQuote("Different intent");
   await save(mounted);
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
   expect(mounted.created).toHaveLength(0);
-  expect(mounted.invalidation).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(sources()).toMatchObject([
+      {
+        sourceEntityId: documentId,
+        sourceEntityVersionId: nextVersionId,
+        quote: "Different intent",
+      },
+    ]),
+  );
 
   changeQuote("First intent");
   await save(mounted);
@@ -719,9 +742,14 @@ test("ambiguous source retries retain each intent's key and document version", a
     quote: "Different intent",
     sourceEntityVersionId: nextVersionId,
   });
-  expect(requests.filter((request) => request.method === "GET")).toHaveLength(
-    2,
-  );
+  // Refreshing committed sources must not re-resolve the version of a replay.
+  expect(
+    requests.filter(
+      (request) =>
+        request.method === "GET" &&
+        new URL(request.url).pathname.includes("/entity/"),
+    ),
+  ).toHaveLength(2);
 
   // A completed attachment is a new intent if the form is opened again.
   await openForm(mounted);
