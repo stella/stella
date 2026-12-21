@@ -11,7 +11,7 @@
   "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger after every action the page offers": [
     {
       "seed": 20260901,
-      "path": "14:1:0:1:0:3:3:3:3",
+      "path": "14",
       "note": "Mixed tool requests across page actions",
       "date": "2026-12-21"
     }
@@ -19,7 +19,7 @@
   "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger after every step of any conversation": [
     {
       "seed": 20260901,
-      "path": "6:3:3:3:3:3:3",
+      "path": "6",
       "note": "Client requests and approvals in a single step",
       "date": "2026-12-21"
     }
@@ -27,7 +27,7 @@
   "apps/api/src/handlers/chat/live-reload-parity-properties.integration.test.ts::matches a reload and the ledger when a new message is typed past waiting cards": [
     {
       "seed": 20260901,
-      "path": "4:1:3:3:3:3:3:3:3",
+      "path": "4",
       "note": "Pending cards across subsequent messages",
       "date": "2026-12-21"
     }
