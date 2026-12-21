@@ -229,6 +229,7 @@ import {
 } from "@/lib/knowledge/playbook-draft-view";
 import { knowledgeKeys, playbookDetailOptions } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
+import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
@@ -364,98 +365,73 @@ const prepareCreateDocumentDraft = async (
   }
 };
 
-type SaveDocumentDraftOptions = {
+type UploadDocumentDraftOptions = {
+  draft: PreparedCreateDocumentDraft;
   draftChatThreadId: string | null;
   draftMessageId: string;
-  input: CreateDocumentInput;
-  letterhead: DraftLetterhead;
   matterId: string;
-  queryClient: ReturnType<typeof useQueryClient>;
+  propertyId: PropertyId;
   threadRef: ChatThreadRef;
   toolCallId: string;
 };
 
-const saveDocumentDraft = async ({
+const uploadDocumentDraft = async ({
+  draft,
   draftChatThreadId,
   draftMessageId,
-  input,
-  letterhead,
   matterId,
-  queryClient,
+  propertyId,
   threadRef,
   toolCallId,
-}: SaveDocumentDraftOptions) =>
-  Result.tryPromise(async () => {
-    const draft = await prepareCreateDocumentDraft(
-      toolCallId,
-      input,
-      letterhead,
-    );
-    if (draft === null) {
-      throw new ClientOperationError({
-        action: "prepare-create-document-draft",
-        message: "Generated document source could not be compiled",
-      });
-    }
-    const properties = await queryClient.query(propertiesOptions(matterId));
-    const fileProperty = properties.find(
-      (property) => property.content.type === "file",
-    );
-    if (fileProperty === undefined) {
-      throw new ClientOperationError({
-        action: "save-create-document-draft",
-        message: "Destination matter has no file property",
-      });
-    }
-
-    const file = new File([new Uint8Array(draft.buffer)], draft.fileName, {
-      type: DOCX_MIME_TYPE,
-    });
-    const contentSha256Hex = await sha256Hex(draft.buffer);
-    const entitiesApi = api.entities({
-      workspaceId: toSafeId<"workspace">(matterId),
-    });
-
-    const response = await entitiesApi["upload-generated-document"].post({
-      file,
-      contentSha256Hex,
-      messageId: toSafeId<"chatMessage">(draftMessageId),
-      name: draft.fileName,
-      propertyId: fileProperty.id,
-      ...(draftChatThreadId === null
-        ? {}
-        : {
-            draftChatThreadId: toSafeId<"chatThread">(draftChatThreadId),
-          }),
-      threadId: toSafeId<"chatThread">(threadRef.threadId),
-      ...(threadRef.scope === "workspace"
-        ? {
-            threadWorkspaceId: toSafeId<"workspace">(threadRef.workspaceId),
-          }
-        : {}),
-      toolCallId,
-    });
-    if (response.error) {
-      throw toAPIError(response.error);
-    }
-    const created = response.data;
-    const fileName = created.fileName;
-    const href = entityReferenceHref({
-      entityId: created.entityId,
-      matterId,
-    });
-    return {
-      success: true,
-      fileName,
-      entityId: created.entityId,
-      fieldId: created.fieldId,
-      workspaceId: matterId,
-      entityRef: created.entityId,
-      matterRef: matterId,
-      href,
-      mention: `[${fileName}](${href})`,
-    } satisfies CreateDocumentMatterSuccess;
+}: UploadDocumentDraftOptions) => {
+  const file = new File([new Uint8Array(draft.buffer)], draft.fileName, {
+    type: DOCX_MIME_TYPE,
   });
+  const contentSha256Hex = await sha256Hex(draft.buffer);
+  const entitiesApi = api.entities({
+    workspaceId: toSafeId<"workspace">(matterId),
+  });
+
+  const response = await entitiesApi["upload-generated-document"].post({
+    file,
+    contentSha256Hex,
+    messageId: toSafeId<"chatMessage">(draftMessageId),
+    name: draft.fileName,
+    propertyId,
+    ...(draftChatThreadId === null
+      ? {}
+      : {
+          draftChatThreadId: toSafeId<"chatThread">(draftChatThreadId),
+        }),
+    threadId: toSafeId<"chatThread">(threadRef.threadId),
+    ...(threadRef.scope === "workspace"
+      ? {
+          threadWorkspaceId: toSafeId<"workspace">(threadRef.workspaceId),
+        }
+      : {}),
+    toolCallId,
+  });
+  if (response.error) {
+    throw toAPIError(response.error);
+  }
+  const created = response.data;
+  const fileName = created.fileName;
+  const href = entityReferenceHref({
+    entityId: created.entityId,
+    matterId,
+  });
+  return {
+    success: true,
+    fileName,
+    entityId: created.entityId,
+    fieldId: created.fieldId,
+    workspaceId: matterId,
+    entityRef: created.entityId,
+    matterRef: matterId,
+    href,
+    mention: `[${fileName}](${href})`,
+  } satisfies CreateDocumentMatterSuccess;
+};
 
 const downloadCreateDocumentDraft = async (
   toolCallId: string,
@@ -2430,15 +2406,37 @@ export const useChatSession = ({
         toolCallId,
       });
       const draftChatThreadId = persistence.boundChatThreadId;
-      const createResult = await saveDocumentDraft({
-        draftChatThreadId,
-        draftMessageId,
-        input,
-        letterhead: destination.letterhead,
-        matterId,
-        queryClient,
-        threadRef,
-        toolCallId,
+      const createResult = await Result.tryPromise(async () => {
+        const draft = await prepareCreateDocumentDraft(
+          toolCallId,
+          input,
+          destination.letterhead,
+        );
+        if (draft === null) {
+          throw new ClientOperationError({
+            action: "prepare-create-document-draft",
+            message: "Generated document source could not be compiled",
+          });
+        }
+        const properties = await queryClient.query(propertiesOptions(matterId));
+        const fileProperty = properties.find(
+          (property) => property.content.type === "file",
+        );
+        if (fileProperty === undefined) {
+          throw new ClientOperationError({
+            action: "save-create-document-draft",
+            message: "Destination matter has no file property",
+          });
+        }
+        return await uploadDocumentDraft({
+          draft,
+          draftChatThreadId,
+          draftMessageId,
+          matterId,
+          propertyId: fileProperty.id,
+          threadRef,
+          toolCallId,
+        });
       });
 
       if (Result.isError(createResult)) {
