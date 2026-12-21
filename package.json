@@ -333,7 +333,7 @@
     "stylelint": "18.2.0",
     "tailwindcss": "4.3.5",
     "temporal-polyfill": "1.0.9",
-    "tsrs": "7.1.0-rc.4",
+    "tsrs": "7.1.0-rc.5",
     "use-intl": "4.16.2",
     "icu-minify": "4.16.0",
     "valibot": "1.6.0",
