@@ -21,7 +21,8 @@ type RecordedRequest = { method: string; path: string; body: unknown };
 // assertions see exactly the save traffic.
 const requests: RecordedRequest[] = [];
 const unexpectedRequests: string[] = [];
-const answers: Response[] = [];
+const LOST_REPLY = "lost reply";
+const answers: (Response | typeof LOST_REPLY)[] = [];
 beforeEach(() => {
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
@@ -44,6 +45,9 @@ beforeEach(() => {
             `Unexpected network request: ${request.method} ${pathname}`,
           );
         }
+        if (answer === LOST_REPLY) {
+          throw new TypeError("Saved narrative response lost");
+        }
         return answer;
       },
       { preconnect: () => undefined },
@@ -58,7 +62,8 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { SavedTimeNarratives } = await import("./saved-time-narratives");
+const { SavedTimeNarratives, savedTimeNarrativesKeys } =
+  await import("./saved-time-narratives");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 const me = {
@@ -123,7 +128,11 @@ const mount = (narrative: string) => {
       </QueryClientProvider>
     </IntlProvider>,
   );
-  return { outerSubmits: () => outerSubmits };
+  const listState = () =>
+    client.getQueryState(
+      savedTimeNarrativesKeys.list(me.activeOrganizationId, me.id),
+    );
+  return { outerSubmits: () => outerSubmits, listState };
 };
 
 // happy-dom has no implicit submission; a browser submits the field's form when
@@ -231,4 +240,83 @@ describe("saving a narrative", () => {
       trigger.getAttribute("aria-disabled") ?? trigger.getAttribute("disabled"),
     ).not.toBeNull();
   });
+});
+
+describe("refreshing the saved list", () => {
+  const SAVED = {
+    id: "019b0121-9dd7-7000-8000-0000000000bb",
+    name: "Lease review",
+    narrative: NARRATIVE,
+    narrativeLanguage: "en",
+  };
+  const DELETE_SAVED = messages.common.deleteConfirmDescription.replace(
+    "{name}",
+    () => `\u2068${SAVED.name}\u2069`,
+  );
+  const OUTCOMES = [
+    {
+      outcome: "a confirmed write",
+      answer: () => Response.json(SAVED),
+      stale: true,
+    },
+    { outcome: "a lost reply", answer: () => LOST_REPLY, stale: true },
+    {
+      outcome: "a refusal",
+      answer: () => Response.json({ message: "Refused" }, { status: 409 }),
+      stale: false,
+    },
+  ] as const;
+
+  const openList = async () => {
+    answers.push(Response.json({ items: [SAVED], nextCursor: null }));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: messages.billing.savedNarratives.title,
+        }),
+      );
+    });
+    return screen.findByRole("button", { name: DELETE_SAVED });
+  };
+
+  test.each(OUTCOMES)(
+    "deleting: $outcome leaves the list stale: $stale",
+    async ({ answer, stale }) => {
+      const { listState } = mount(NARRATIVE);
+      fireEvent.click(await openList());
+      const confirm = await screen.findByRole("button", {
+        name: messages.common.delete,
+      });
+      answers.push(answer());
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
+      await waitFor(() => expect(requests).toHaveLength(2));
+      expect(requests.at(1)?.method).toBe("DELETE");
+      await waitFor(() => expect(clients.at(-1)?.isMutating()).toBe(0));
+      expect(listState()?.isInvalidated).toBe(stale);
+    },
+  );
+
+  test.each(OUTCOMES)(
+    "saving: $outcome leaves the list stale: $stale",
+    async ({ answer, stale }) => {
+      const { listState } = mount(NARRATIVE);
+      await openList();
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: messages.billing.savedNarratives.title,
+          }),
+        );
+      });
+      const name = await openSave();
+      answers.push(answer());
+      await pressEnter(name);
+      await waitFor(() => expect(requests).toHaveLength(2));
+      expect(requests.at(1)?.method).toBe("POST");
+      await waitFor(() => expect(clients.at(-1)?.isMutating()).toBe(0));
+      expect(listState()?.isInvalidated).toBe(stale);
+    },
+  );
 });
