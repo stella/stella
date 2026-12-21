@@ -47,32 +47,29 @@ type ExternalPreviewResponse = {
   url: string;
 };
 
-const config = {
-  effect: "unverified",
-  contract: "patch",
-  permissions: { workspace: ["read"] },
-  accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: { type: "internal", reason: "url_preview" },
-  access: "read",
-  aggregateMutation: {
-    type: "independent",
-    reason: "Fetches a public page or file for a preview; writes nothing.",
-  },
-  // A source URL runs to 2048 characters, more than a query string carries
-  // through the edge, so it travels in the body.
-  body: v.object({
-    url: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_URL_LENGTH)),
-  }),
-} satisfies HandlerConfig;
+// A source URL can exceed the edge query limit, so both previews accept a body.
+const previewBody = v.object({
+  url: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_URL_LENGTH)),
+});
 
 const previewExternalSource = createSafeRootHandler(
   {
-    ...config,
+    effect: "unverified",
+    contract: "patch",
+    permissions: { workspace: ["read"] },
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    mcp: { type: "internal", reason: "url_preview" },
+    access: "read",
+    aggregateMutation: {
+      type: "independent",
+      reason: "Fetches a public page for a preview; writes nothing.",
+    },
+    body: previewBody,
     contentDelivery: {
       type: "public",
       reason: "Returns text extracted from a public external source.",
     },
-  },
+  } satisfies HandlerConfig,
   async function* ({ body: { url: sourceUrl } }) {
     const target = yield* Result.await(validatePreviewUrl(sourceUrl));
     const previewFetch = yield* Result.await(
@@ -154,7 +151,17 @@ export default previewExternalSource;
 
 export const previewExternalFile = createSafeRootHandler(
   {
-    ...config,
+    effect: "unverified",
+    contract: "patch",
+    permissions: { workspace: ["read"] },
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    mcp: { type: "internal", reason: "url_preview" },
+    access: "read",
+    aggregateMutation: {
+      type: "independent",
+      reason: "Fetches a public PDF for a preview; writes nothing.",
+    },
+    body: previewBody,
     contentDelivery: {
       type: "public",
       reason: "Serves a PDF from a public external source.",
@@ -168,7 +175,7 @@ export const previewExternalFile = createSafeRootHandler(
           "The source preview returns extracted text. Only the file preview serves the PDF.",
       },
     },
-  },
+  } satisfies HandlerConfig,
   async function* ({ body: { url: sourceUrl } }) {
     const target = yield* Result.await(validatePreviewUrl(sourceUrl));
     const previewFetch = yield* Result.await(
