@@ -8,6 +8,10 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { authClient } from "@/lib/auth-client";
 import type { Role } from "@/lib/auth-client";
 import { toAuthClientError } from "@/lib/errors/auth";
+import {
+  isNativeFetchFailure,
+  isNativeFetchTimeout,
+} from "@/lib/errors/native-fetch-failure";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { organizationKeys } from "@/lib/organization/queries";
 
@@ -49,6 +53,21 @@ export const useRemoveMember = () => {
   });
 };
 
+// Better Auth exposes native fetch rejections. An interrupted reply can
+// follow a committed invitation change, so reconcile without replaying it.
+const useInvitationSettlement = () => {
+  const queryClient = useQueryClient();
+  return async (_data: unknown, error: unknown) => {
+    if (
+      error === null ||
+      isNativeFetchFailure(error) ||
+      isNativeFetchTimeout(error)
+    ) {
+      await queryClient.invalidateQueries({ queryKey: organizationKeys.all });
+    }
+  };
+};
+
 type InviteMemberVars = {
   email: string;
   role: Role;
@@ -59,7 +78,7 @@ type InviteMemberVars = {
 // Resends have no field to own an error.
 export const useInviteMember = (errorOwner: "dialog" | "toast" = "toast") => {
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const onSettled = useInvitationSettlement();
 
   return useMutation({
     mutationFn: async ({ email, role, resend }: InviteMemberVars) => {
@@ -75,9 +94,7 @@ export const useInviteMember = (errorOwner: "dialog" | "toast" = "toast") => {
 
       return result.data;
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: organizationKeys.all });
-    },
+    onSettled,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useInviteMember:failure",
@@ -93,7 +110,7 @@ export const useInviteMember = (errorOwner: "dialog" | "toast" = "toast") => {
 export const useCancelInvitation = () => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const queryClient = useQueryClient();
+  const onSettled = useInvitationSettlement();
 
   return useMutation({
     mutationFn: async (invitationId: string) => {
@@ -107,8 +124,8 @@ export const useCancelInvitation = () => {
 
       return result.data;
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: organizationKeys.all });
+    onSettled,
+    onSuccess: () => {
       stellaToast.add({
         title: t("success.invitationCanceled"),
         type: "success",
