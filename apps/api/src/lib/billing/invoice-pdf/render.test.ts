@@ -429,19 +429,19 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         errorCorrection: "M",
         scheme: "spayd",
         payload:
-          "SPD*1.0*ACC:CZ3301000000000002970297*AM:555.55*CC:CZK*X-VS:0987654321*DT:20261014",
+          "SPD*1.0*ACC:CZ3301000000000002970297*AM:555.55*CC:CZK*RN:Advokátní kancelář Černý*X-VS:0987654321*DT:20261014",
       });
     });
   });
 
   describe("invoice QR payment", () => {
-    test("matches canonical SPAYD account, amount, symbol, due date and message", () => {
+    test("matches canonical SPAYD account, amount, recipient, symbol, due date and message", () => {
       expect(buildInvoicePaymentPayload(options)?.unwrap()).toEqual({
         status: "payable",
         errorCorrection: "M",
         scheme: "spayd",
         payload:
-          "SPD*1.0*ACC:CZ3301000000000002970297*AM:555.55*CC:CZK*X-VS:0987654321*DT:20261014*MSG:2026-001",
+          "SPD*1.0*ACC:CZ3301000000000002970297*AM:555.55*CC:CZK*RN:Advokátní kancelář Černý*X-VS:0987654321*DT:20261014*MSG:2026-001",
       });
     });
 
