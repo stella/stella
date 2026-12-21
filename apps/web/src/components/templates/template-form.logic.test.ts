@@ -117,7 +117,9 @@ describe("per-item field visibility", () => {
     itemAliases: ["p"],
     itemFields: [
       { path: "vip", kind: "boolean", count: 1 },
-      { path: "name", kind: "string", count: 1 },
+      { path: "name", kind: "string", count: 1, aiAdapt: true },
+      { path: "summary", kind: "string", count: 1, aiPrompt: "Summarize" },
+      { path: "total", kind: "string", count: 1, formula: "fee * 2" },
       { path: "title", kind: "string", count: 1, visibleWhen: "p.vip" },
       { path: "salutation", kind: "string", count: 1, visibleWhen: "vip" },
       { path: "closing", kind: "string", count: 1, visibleWhen: "loop.last" },
@@ -132,6 +134,25 @@ describe("per-item field visibility", () => {
       values,
       conditions: [],
     }).map((sub) => sub.path);
+
+  test("a required row with an empty drafting prompt remains editable", () => {
+    const item = {
+      path: "role",
+      kind: "string",
+      count: 1,
+      required: true,
+      aiPrompt: "",
+    } as const;
+    expect(
+      visibleItemFields({
+        field: { ...persons, itemFields: [item] },
+        index: 0,
+        itemCount: 1,
+        values: {},
+        conditions: [],
+      }),
+    ).toEqual([item]);
+  });
 
   test("each item asks only for the fields its own branch renders", () => {
     const values = {

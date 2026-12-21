@@ -6,6 +6,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
+import { isTemplateFormInput } from "@stll/api-contract/template-recipe";
 import type { ConditionNode, Operand } from "@stll/conditions";
 import { isSafeFieldPath } from "@stll/template-conditions";
 import { Button } from "@stll/ui/button";
@@ -1473,12 +1474,6 @@ export const TemplateForm = ({
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
   const queryClient = useQueryClient();
-  // Formula fields are derived server-side at fill time, never user-entered:
-  // the form renders no input for them and submits no value.
-  // Derived fields never render as inputs: formulas compute from other
-  // values and AI-drafted fields (aiPrompt) are written by the model at fill
-  // time. Data-bound fields resolve from a matter record too, but only in a
-  // matter context (see `hasMatterContext` below).
   // Fields whose marker appears nowhere (count 0) are asked only
   // when something still consumes the answer: condition questions
   // (booleans), paths referenced by a named condition, or sources another
@@ -1511,10 +1506,7 @@ export const TemplateForm = ({
   const hasMatterContext = saveTarget !== undefined;
   const fields = allFields.filter(
     (f) =>
-      f.formula === undefined &&
-      f.aiPrompt === undefined &&
-      f.condition === undefined &&
-      f.conditionAst === undefined &&
+      isTemplateFormInput(f) &&
       (f.source === undefined || !hasMatterContext) &&
       (f.count > 0 || f.inputType === "boolean" || referencedPaths.has(f.path)),
   );

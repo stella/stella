@@ -1696,6 +1696,33 @@ test("filled clause directive trees match template body rendering", async () => 
   );
 });
 
+test("strict fills retain supplied overrides while drafting omitted fields", async () => {
+  const file = await makeDocx(
+    WRAP(
+      P('{{ summary | ai("Summarize") }}') +
+        P('{{ closing | ai("Draft the closing") }}'),
+    ),
+  );
+  const result = await fillTemplateDocxStrict({
+    source: { name: "Agreement", fileName: "agreement.docx", file },
+    values: { summary: "Terms accepted without reservation." },
+    organizationId,
+    scopedDb: stubScopedDb(),
+    thirdPartyOutboundPermit: undefined,
+    requiredFields: "enforce",
+    aiFill: admittedAiFill(async () => ({
+      generateAiValue: async () => ({ type: "drafted", value: "So agreed." }),
+    })),
+  });
+  if (!("file" in result)) {
+    panic(`strict draft override rejected: ${JSON.stringify(result)}`);
+  }
+  expect(await extractTexts(result.file)).toEqual([
+    "Terms accepted without reservation.",
+    "So agreed.",
+  ]);
+});
+
 test("strict fills discover condition and loop inputs in linked and adjusted clauses", async () => {
   const body = [
     clauseDirective("{% if x %}"),

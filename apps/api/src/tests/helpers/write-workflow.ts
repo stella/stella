@@ -117,8 +117,8 @@ type Scenario<Input> = {
       createdResponse?: {
         idKey: string;
         expected: (id: string) => unknown;
+        readStoredFieldId?: (entityId: string) => Promise<string>;
         timestampFormat?: "date" | "iso";
-        readStoredFieldId?: (id: string) => Promise<string>;
         readStoredTimestamps?: (
           id: string,
         ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
@@ -295,9 +295,15 @@ export const verifyWrite = async <Input>(
         }
         let response = responseFor(id, second);
         if (createdResponse?.readStoredFieldId) {
+          ok(
+            isRecord(response) && !("fieldId" in response),
+            "omit the generated field ID from the static response",
+          );
           const fieldId = await createdResponse.readStoredFieldId(id);
-          ok(isUuid(fieldId), "expected a saved field ID");
-          ok(isRecord(response) && !("fieldId" in response));
+          ok(
+            isUuid(fieldId) && fieldId !== id,
+            "expected a distinct persisted field ID",
+          );
           response = { ...response, fieldId };
         }
         if (createdResponse?.readStoredTimestamps) {
