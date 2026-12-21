@@ -37,7 +37,7 @@ import {
   unwrapExpression,
 } from "./utils.ts";
 
-const GUARD = "no-spread-into-call";
+const RULE_NAME = "no-spread-into-call";
 
 /**
  * The array literal of `[...] as const`, also under `satisfies`. A plain
@@ -139,11 +139,14 @@ const isBoundedList = (
     return false;
   }
   const variable = resolveVariable(context, node);
+  if (variable === null) {
+    return node.name === "arguments";
+  }
   if (node.name === "arguments") {
     // The implicit binding has no declaration; a local `arguments` does.
-    return variable === null || variable.defs.length === 0;
+    return variable.defs.length === 0;
   }
-  if (variable === null || variable.defs.length !== 1) {
+  if (variable.defs.length !== 1) {
     return false;
   }
   const definition = variable.defs.at(0);
@@ -214,9 +217,9 @@ const appliedList = (context: Context, node: AstNode): unknown => {
 };
 
 export default {
-  meta: { name: GUARD },
+  meta: { name: RULE_NAME },
   rules: {
-    [GUARD]: {
+    [RULE_NAME]: {
       meta: {
         type: "problem",
         schema: [],
@@ -230,7 +233,7 @@ export default {
       createOnce(context) {
         const enforced = (node: AstNode) =>
           guardEnforcesLine({
-            guard: GUARD,
+            guard: RULE_NAME,
             file: filenameForContext(context),
             line: context.sourceCode.getLocFromIndex(node.range[0]).line,
           });
