@@ -1,5 +1,15 @@
 # @stll/cli
 
+## 9.12.0
+
+### Minor Changes
+
+- [#11950](https://github.com/stella/stella/pull/11950) [`2ce05b4`](https://github.com/stella/stella/commit/2ce05b442448689fed44f636d3c561bb6ac36d95) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Start a playbook review of one document and read its findings. Matter-wide playbook runs now report matched documents and skips by reason.
+
+### Patch Changes
+
+- [#12032](https://github.com/stella/stella/pull/12032) [`418c921`](https://github.com/stella/stella/commit/418c92106ef1a2a0fac86f8d2913db34325ecc88) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow playbook drafts to link preferred wording to a library clause, pin a version or remove the link.
+
 ## 9.11.13
 
 ### Patch Changes
