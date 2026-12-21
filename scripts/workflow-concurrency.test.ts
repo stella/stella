@@ -6,7 +6,7 @@ import { Script } from "node:vm";
 // GitHub has no shared `concurrency` across workflows, so every workflow a
 // pull request triggers declares its own, and this is the one rule they share:
 // a top-level group keyed per pull request, cancelling in progress.
-// Main-push workflows supersede by branch; other events follow their owners.
+// Main-push workflows may supersede branch analysis or preserve per-commit checks.
 
 const WORKFLOWS_URL = new URL("../.github/workflows/", import.meta.url);
 const PULL_REQUEST_EVENTS = new Set([
@@ -371,7 +371,7 @@ describe("pull request workflow concurrency", () => {
             protectedEvents.some(
               (event) =>
                 !(
-                  file === "ci.yml" &&
+                  (file === "ci.yml" || file === "release-rehearsal.yml") &&
                   owner === workflow &&
                   event === "workflow_dispatch"
                 ) && cancel.includes(`github.event_name == '${event}'`),
@@ -594,6 +594,82 @@ const recording = {
     label: { name: "baseline:record" },
   },
 };
+
+test.each([
+  ["local-run-e2e.yml", "Local run browser suite"],
+  ["release-rehearsal.yml", "Release rehearsal"],
+])(
+  "%s keeps each main push independent of later pushes",
+  async (file, workflow) => {
+    const push = {
+      workflow,
+      event_name: "push",
+      ref: "refs/heads/main",
+      run_id: 1,
+      event: {},
+    };
+    expect(await groupFor(file, push)).not.toBe(
+      await groupFor(file, { ...push, run_id: 2 }),
+    );
+    expect(
+      String(await concurrencyValueFor(file, "cancel-in-progress", push)),
+    ).toBe("false");
+  },
+);
+
+test("local browser runs supersede only the same pull request", async () => {
+  const file = "local-run-e2e.yml";
+  const request = { ...recording, workflow: "Local run browser suite" };
+  const key = await groupFor(file, request);
+  expect(
+    await groupFor(file, {
+      ...request,
+      run_id: 2,
+      event: { pull_request: { number: 12, head: { sha: "head-two" } } },
+    }),
+  ).toBe(key);
+  expect(
+    String(await concurrencyValueFor(file, "cancel-in-progress", request)),
+  ).toBe("true");
+  expect(
+    await groupFor(file, {
+      ...request,
+      ref: "refs/pull/13/merge",
+      event: { pull_request: { number: 13, head: { sha: "head-two" } } },
+    }),
+  ).not.toBe(key);
+  expect(
+    await groupFor(file, {
+      ...request,
+      event_name: "push",
+      ref: "refs/heads/main",
+      event: {},
+      run_id: 12,
+    }),
+  ).not.toBe(key);
+});
+
+test("manual release rehearsals supersede only dispatches on the same ref", async () => {
+  const file = "release-rehearsal.yml";
+  const dispatch = {
+    workflow: "Release rehearsal",
+    event_name: "workflow_dispatch",
+    ref: "refs/heads/main",
+    run_id: 1,
+    event: {},
+  };
+  const key = await groupFor(file, dispatch);
+  expect(await groupFor(file, { ...dispatch, run_id: 2 })).toBe(key);
+  expect(
+    String(await concurrencyValueFor(file, "cancel-in-progress", dispatch)),
+  ).toBe("true");
+  expect(
+    await groupFor(file, { ...dispatch, ref: "refs/heads/topic" }),
+  ).not.toBe(key);
+  expect(await groupFor(file, { ...dispatch, event_name: "push" })).not.toBe(
+    key,
+  );
+});
 
 test("main recordings serialize without cancelling a committed baseline", async () => {
   const source = await Bun.file(

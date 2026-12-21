@@ -3,7 +3,7 @@ import type {
   BetaThinkingConfigParam,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import type { ThinkingConfig } from "@google/genai";
-import { HarmBlockThreshold, HarmCategory } from "@google/genai";
+import { HarmBlockThreshold, HarmCategory, ThinkingLevel } from "@google/genai";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { createModel, EventType, extendAdapter } from "@tanstack/ai";
 import type {
@@ -267,12 +267,8 @@ const isAnthropicReasoningEffort = (
 ): effort is ResolvedReasoningEffort & AnthropicReasoningEffort =>
   effort !== "none" && effort !== "minimal";
 
-const GOOGLE_THINKING_LEVELS = ["MINIMAL", "LOW", "MEDIUM", "HIGH"] as const;
-
-type GoogleThinkingLevel = (typeof GOOGLE_THINKING_LEVELS)[number];
-
 const resolvedGoogleThinkingLevelSchema = v.pipe(
-  v.picklist(GOOGLE_THINKING_LEVELS),
+  v.enum(ThinkingLevel),
   v.brand("ResolvedGoogleThinkingLevel"),
 );
 
@@ -3195,28 +3191,12 @@ type TanStackModelOptionsForTaskInput<TProvider extends TanStackTextProvider> =
     useTaskReasoningDefault?: boolean | undefined;
   };
 
-const GOOGLE_THINKING_LEVEL_BY_EFFORT = {
-  none: "MINIMAL",
-  minimal: "MINIMAL",
-  low: "LOW",
-  medium: "MEDIUM",
-  high: "HIGH",
-  xhigh: "HIGH",
-  max: "HIGH",
-} as const satisfies Record<ReasoningEffort, GoogleThinkingLevel>;
-
-// Capability-based constructor of the ResolvedGoogleThinkingLevel brand; the
-// input effort is already capability-checked, the mapping is
-// exhaustive over the effort ladder, and the parse revalidates it.
+// Gemini spells its supported efforts in uppercase. Validate the catalog's
+// resolved value against the SDK before sending a newly offered level.
 const googleThinkingLevelForEffort = (
   effort: ResolvedReasoningEffort,
-): ResolvedGoogleThinkingLevel => {
-  const requested: ReasoningEffort = effort;
-  return v.parse(
-    resolvedGoogleThinkingLevelSchema,
-    GOOGLE_THINKING_LEVEL_BY_EFFORT[requested],
-  );
-};
+): ResolvedGoogleThinkingLevel =>
+  v.parse(resolvedGoogleThinkingLevelSchema, effort.toUpperCase());
 
 const tanStackGoogleModelOptionsForTask = ({
   task,

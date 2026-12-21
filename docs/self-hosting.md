@@ -237,6 +237,25 @@ password. Transactional email is optional. To add email OTP, invitations, or
 security mail, configure either the documented SMTP variables or SES variables
 together. The template does not point at an unbundled local SMTP service.
 
+#### Web session lifetime
+
+By default, web sessions expire seven days after sign-in or renewal. A request
+can renew a session once a day. No renewal extends a session beyond 90 days
+from sign-in.
+
+To use a 24-hour lifetime with hourly renewal, set both API variables and
+restart the API.
+
+```dotenv
+SESSION_LIFETIME_SECONDS=86400
+SESSION_UPDATE_AGE_SECONDS=3600
+```
+
+Both values must be positive whole seconds. The API refuses to start if the
+lifetime exceeds 7776000 seconds (90 days) or the update age is greater than
+or equal to the lifetime. Requests before the update age do not reset expiry.
+Changing the settings does not rewrite existing expiration timestamps.
+
 #### Email authentication and security-mail isolation
 
 When transactional email is enabled, isolate security-critical mail (sign-in and

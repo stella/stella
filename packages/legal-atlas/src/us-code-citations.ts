@@ -27,7 +27,7 @@
  * `us-code-citations.LICENSE`) and against real opinion text.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { US_REPORTER_SPELLING_SOURCE } from "@stll/api-contract/us-reporter-citation";
@@ -217,7 +217,23 @@ const USLM_ADDRESS = /^\/us\/usc\/t(?<title>[1-9]\d?)(?<tail>.+)$/u;
 const ECFR_ADDRESS =
   /^https:\/\/www\.ecfr\.gov\/current\/title-(?<title>[1-9]\d?)(?<tail>\/.+)$/u;
 const USLM_APPENDIX = /^a\/pl\/[1-9]\d*\/[1-9]\d*\/s(?<section>[^/]+)$/u;
-const ECFR_APPENDIX = /^\/part-\d+\/appendix-(?:[\w.!'()*~-]|%[\dA-F]{2})+$/u;
+const ECFR_APPENDIX =
+  /^\/(?:part-\d[\dA-Za-z.-]*\/)?appendix-(?<heading>(?:[\w.!'()*~-]|%[\dA-F]{2})+)$/u;
+// A listed name may include a slash (Factor/Fuel), but never a second work.
+const isSingleAppendix = (tail: string) => {
+  const encoded = ECFR_APPENDIX.exec(tail)?.groups?.["heading"];
+  if (encoded === undefined) {
+    return false;
+  }
+  const heading = Result.try(() => decodeURIComponent(encoded)).unwrapOr(
+    undefined,
+  );
+  return (
+    heading !== undefined &&
+    !/(?:https?:\/\/|\bus\/usc\/t|\bcurrent\/title-)/iu.test(heading) &&
+    readUsCodeCitations(heading).citations.length === 0
+  );
+};
 const USLM_SECTION = /^\/s(?<section>[^/]+)(?<other>\/other)?$/u;
 const ECFR_SECTION = /^\/section-(?<section>[^/]+)$/u;
 
@@ -240,7 +256,7 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
     code === "usc"
       ? appendix !== undefined &&
         USC_SECTION.test(canonicalSection(code, appendix))
-      : ECFR_APPENDIX.test(tail)
+      : isSingleAppendix(tail)
   ) {
     return { type: "appendix" };
   }

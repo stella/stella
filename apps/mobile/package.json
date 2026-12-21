@@ -98,7 +98,7 @@
   },
   "devDependencies": {
     "@anomaly/tear": "catalog:",
-    "@babel/core": "^7.29.19",
+    "@babel/core": "^7.29.20",
     "@expo/fingerprint": "~0.22.0",
     "@stll/property-testing": "workspace:*",
     "@stll/scripts": "workspace:*",

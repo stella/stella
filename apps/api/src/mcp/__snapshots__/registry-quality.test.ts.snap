@@ -2785,7 +2785,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Download reformatted document does not change state.",
       "openWorldHint": "Download reformatted document is confined to the private workspace or a bounded computation."
     },
-    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Preserve text, link definite cross-references and refuse text changes. Ask about tracked_changes. Returns a DOCX download and formatting notes. Use read_file_delivery_text for more pages. To file in a matter pass download.downloadUrl as download_url to save_document. Use fill_template for field values.",
     "annotations": {
       "title": "Download reformatted document",
       "destructiveHint": false,
@@ -2807,12 +2807,12 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Reformat this version instead of the current one"
+          "description": "Version ID (default current)"
         },
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template ID from list_templates; omit to use the organisation's template tagged \\"house-style\\" that fits the document"
+          "description": "ID from list_templates. Default is the matching \\"house-style\\" template"
         },
         "numbering": {
           "enum": [
@@ -2820,17 +2820,17 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "house_scheme"
           ],
           "type": "string",
-          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "description": "Keep visible numbering or renumber per template",
           "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
+          "description": "Link clearly preferred cross-reference targets",
           "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
-          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+          "description": "Return uncertain paragraphs and possible roles"
         },
         "role_decisions": {
           "type": "array",
@@ -2862,7 +2862,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                   "body"
                 ],
                 "type": "string",
-                "description": "One of the roles the question offered"
+                "description": "An offered role"
               }
             },
             "required": [
@@ -2872,7 +2872,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "additionalProperties": false
           },
           "maxItems": 500,
-          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+          "description": "Only answers to prior role questions apply"
         },
         "tracked_changes": {
           "enum": [
@@ -2881,7 +2881,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "reject"
           ],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "Required for tracked changes. Ask the user whether to preserve, accept all or reject all."
         },
         "include_text": {
           "type": "boolean",
@@ -2903,7 +2903,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Reformat into template is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Reformat into template is confined to the private workspace or a bounded computation."
     },
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Save a separate document and return it with formatting notes. Preserves source and text, links definite cross-references and refuses text changes. Ask about tracked_changes. Deprecated. Use reformat_into_template_download then save_document.",
     "annotations": {
       "title": "Reformat into template",
       "destructiveHint": false,
@@ -2926,12 +2926,12 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Reformat this version instead of the current one"
+          "description": "Version ID (default current)"
         },
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template ID from list_templates; omit to use the organisation's template tagged \\"house-style\\" that fits the document"
+          "description": "ID from list_templates. Default is the matching \\"house-style\\" template"
         },
         "numbering": {
           "enum": [
@@ -2939,17 +2939,17 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "house_scheme"
           ],
           "type": "string",
-          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "description": "Keep visible numbering or renumber per template",
           "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
+          "description": "Link clearly preferred cross-reference targets",
           "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
-          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+          "description": "Return uncertain paragraphs and possible roles"
         },
         "role_decisions": {
           "type": "array",
@@ -2981,7 +2981,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                   "body"
                 ],
                 "type": "string",
-                "description": "One of the roles the question offered"
+                "description": "An offered role"
               }
             },
             "required": [
@@ -2991,7 +2991,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "additionalProperties": false
           },
           "maxItems": 500,
-          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+          "description": "Only answers to prior role questions apply"
         },
         "tracked_changes": {
           "enum": [
@@ -3000,7 +3000,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "reject"
           ],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "Required for tracked changes. Ask the user whether to preserve, accept all or reject all."
         }
       }
     }
@@ -5986,6 +5986,93 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     }
   },
   {
+    "name": "run_document_review",
+    "scope": "stella:knowledge_write",
+    "access": "write",
+    "annotationReasons": {
+      "readOnlyHint": "Start document review changes state or starts stateful work.",
+      "destructiveHint": "Start document review is additive and does not overwrite or remove existing state.",
+      "openWorldHint": "Start document review is confined to the private workspace or a bounded computation."
+    },
+    "description": "Review one DOCX against a playbook, as in the document review panel. Uses enabled positions from the latest approval, or the draft if never approved. Does not edit the file or create matter columns. Pass matter_id, document_id and playbook_id. Poll read_document_review using the returned runId and the same matter and document.",
+    "annotations": {
+      "title": "Start document review",
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "matter_id",
+        "document_id",
+        "playbook_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "matter_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Matter containing the document."
+        },
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "One DOCX document in this matter."
+        },
+        "playbook_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Playbook ID from list_playbooks."
+        }
+      }
+    }
+  },
+  {
+    "name": "read_document_review",
+    "scope": "stella:read",
+    "access": "read",
+    "annotationReasons": {
+      "readOnlyHint": "Read document review only retrieves or computes data.",
+      "destructiveHint": "Read document review does not change state.",
+      "openWorldHint": "Read document review is confined to the private workspace or a bounded computation."
+    },
+    "description": "Read status and findings of a single-document review by matter_id, document_id and run_id. Findings are ordered by severity. While queued or running they are incomplete. Only completed indicates a finished review. Fixes are suggestions.",
+    "annotations": {
+      "title": "Read document review",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "matter_id",
+        "document_id",
+        "run_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "matter_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Matter containing the document."
+        },
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "One DOCX document in this matter."
+        },
+        "run_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "runId from run_document_review."
+        }
+      }
+    }
+  },
+  {
     "name": "list_clauses",
     "scope": "stella:read",
     "access": "read",
@@ -6328,7 +6415,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "List playbooks does not change state.",
       "openWorldHint": "List playbooks is confined to the private workspace or a bounded computation."
     },
-    "description": "List the review playbooks in this organization (newest first). detail \\"full\\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
+    "description": "List review playbooks before reviewing a contract, even if the request does not mention a playbook. detail \\"full\\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "annotations": {
       "title": "List playbooks",
       "destructiveHint": false,
@@ -6385,7 +6472,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save playbook can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save playbook is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a review playbook or change its positions. Omit playbook_id to create (name required); to update, pass it with expected_updated_at. positions is a patch: source_id replaces one position, while no source_id adds one. Invalid entries return in issues; valid entries are saved. The result is a draft for human approval and returns the id, updatedAt for the next update, and written sourceIds.",
+    "description": "Draft a playbook for approval. Create with name; update with playbook_id and expected_updated_at. Entry issues allow partial saves; invalid links block all. Returns id, updatedAt and sourceIds. Use the editor for deterministic checks, manual graded questions and answer types, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.",
     "annotations": {
       "title": "Save playbook",
       "destructiveHint": true,
@@ -6405,7 +6492,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         },
         "expected_updated_at": {
           "type": "string",
-          "description": "The playbook's updatedAt, copied from the last list_playbooks read or save_playbook result; required when updating"
+          "description": "On update copy updatedAt from list_playbooks or save_playbook"
         },
         "name": {
           "type": "string",
@@ -6425,7 +6512,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
               "type": "string",
               "minLength": 1,
               "maxLength": 128,
-              "description": "Key read from the document-types.list capability; omit it otherwise, a guessed key is refused"
+              "description": "Only from document-types.list; never guess"
             },
             "perspective": {
               "enum": [
@@ -6434,7 +6521,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "neutral"
               ],
               "type": "string",
-              "description": "Side the review takes. Set only for a buyer, seller, or neutral side; a recipient, controller, or customer has none, so omit it. Use an advertised value; case and surrounding whitespace are normalized.",
+              "description": "Omit for other roles such as recipient, controller or customer. Use an advertised value; case and surrounding whitespace are normalized.",
               "x-stella-agent-input": {
                 "kind": "enum"
               }
@@ -6442,7 +6529,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           },
           "required": [],
           "additionalProperties": false,
-          "description": "What the playbook targets; a field left out keeps its stored value"
+          "description": "Omit fields to retain"
         },
         "positions": {
           "type": "array",
@@ -6455,38 +6542,38 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                     "enum": [
                       "extract"
                     ],
-                    "description": "Captures a value from each document; no grading",
+                    "description": "Extract only",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "ask": {
                     "type": "object",
@@ -6495,7 +6582,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 1000,
-                        "description": "Question answered from each document"
+                        "description": "Question per document"
                       },
                       "answer_type": {
                         "enum": [
@@ -6504,7 +6591,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                           "int"
                         ],
                         "type": "string",
-                        "description": "Defaults to text; omit on a replace to keep the stored type. Use an advertised value; case and surrounding whitespace are normalized.",
+                        "description": "Omit to retain (new: text). Use an advertised value; case and surrounding whitespace are normalized.",
                         "x-stella-agent-input": {
                           "kind": "enum"
                         }
@@ -6530,38 +6617,38 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                     "enum": [
                       "graded"
                     ],
-                    "description": "Grades each document's clause against tiers. Its question is derived from them, so it takes no ask",
+                    "description": "Grade tiers; retain manual questions and checks",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "severity": {
                     "enum": [
@@ -6571,7 +6658,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                       "low"
                     ],
                     "type": "string",
-                    "description": "Weight of a deviation; blocker is a walk-away term. Use an advertised value; case and surrounding whitespace are normalized.",
+                    "description": "Blocker means walk away. Use an advertised value; case and surrounding whitespace are normalized.",
                     "x-stella-agent-input": {
                       "kind": "enum"
                     }
@@ -6579,7 +6666,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                   "purpose": {
                     "type": "string",
                     "maxLength": 240,
-                    "description": "One sentence on what the term is for, from the reviewing side"
+                    "description": "Reviewing side’s goal"
                   },
                   "tiers": {
                     "type": "object",
@@ -6602,12 +6689,60 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                           "additionalProperties": false
                         },
                         "maxItems": 50,
-                        "description": "What an acceptable clause provides"
+                        "description": "Acceptable terms"
                       },
                       "ideal": {
-                        "type": "string",
-                        "maxLength": 10000,
-                        "description": "Preferred wording, inserted when a document deviates"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": [
+                                  "clause"
+                                ],
+                                "description": "Library link",
+                                "type": "string"
+                              },
+                              "clause_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "description": "Clause id from list_clauses"
+                              },
+                              "clause_version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647,
+                                "description": "Pin number; omit for latest"
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "clause_id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": [
+                                  "clear"
+                                ],
+                                "description": "Remove ideal",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "description": "Wording, link or clear. Omission keeps links only"
                       },
                       "fallback": {
                         "type": "array",
@@ -6657,7 +6792,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                     },
                     "required": [],
                     "additionalProperties": false,
-                    "description": "The grading ladder; a tier left out is empty, and at least one rule, fallback entry, or ideal is required"
+                    "description": "Include a rule, fallback or ideal. Omitted tiers reset"
                   },
                   "negotiation": {
                     "type": "object",
@@ -6665,7 +6800,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                       "rationale": {
                         "type": "string",
                         "maxLength": 2000,
-                        "description": "Why the organization holds this position"
+                        "description": "Reason for position"
                       },
                       "talking_points": {
                         "type": "array",
@@ -6699,7 +6834,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             ]
           },
           "maxItems": 200,
-          "description": "Only the positions to add or change. One with source_id replaces that stored position whole; one without is added. Stored positions not listed are untouched."
+          "description": "Each source_id replaces one whole position. Unlisted positions stay"
         },
         "remove_source_ids": {
           "type": "array",
@@ -6723,7 +6858,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Run playbook can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Run playbook is confined to the private workspace or a bounded computation."
     },
-    "description": "Run a review playbook over a matter's documents. Materializes the playbook's extraction and verdict columns onto the matter's table and starts the AI review; findings populate asynchronously. Pass matter_id and playbook_id. Returns the number of columns queued for review.",
+    "description": "Run a matter-wide playbook review. For one document use run_document_review. Adds columns to the matter table and starts asynchronous reviews. Returns counts of matched documents (including active and over-limit), reviews started and skips by reason.",
     "annotations": {
       "title": "Run playbook",
       "destructiveHint": true,
@@ -8699,7 +8834,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "list_documents": "8ddba826f0a849e6",
   "list_invoices": "a8edf0833c79a22d",
   "list_matters": "19df13282ca4ea04",
-  "list_playbooks": "649181ad68f016d8",
+  "list_playbooks": "edd29041e20c0c34",
   "list_properties": "20999a2ea128e8ac",
   "list_reader_annotations": "bd7ef36de850d904",
   "list_tasks": "60072fea12fab22a",
@@ -8724,6 +8859,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "read_contact": "4ef06989f3ad72ad",
   "read_content_across_matters": "48abc135201469e1",
   "read_document": "5ec30d35cd4197bf",
+  "read_document_review": "4ee39608990ff837",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
   "read_provision_history": "6537c2a2447275f6",
@@ -8736,7 +8872,8 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "resolve_case_law_decision": "08d1c65c6ca943eb",
   "resolve_law_citation": "08d1c65c6ca943eb",
   "resolve_rate": "abbcf8f41f0fcd97",
-  "run_playbook": "eb4b63ae55bc4b85",
+  "run_document_review": "c898ef02481a481d",
+  "run_playbook": "2b88b16eb8d63576",
   "save_clause": "636b5bfc7ea2c39a",
   "save_contact": "de7bdb96b3cac476",
   "save_document": "88d484032e0d99be",
@@ -11548,7 +11685,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Download reformatted document does not change state.",
       "openWorldHint": "Download reformatted document is confined to the private workspace or a bounded computation."
     },
-    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Preserve text, link definite cross-references and refuse text changes. Ask about tracked_changes. Returns a DOCX download and formatting notes. Use read_file_delivery_text for more pages. To file in a matter pass download.downloadUrl as download_url to save_document. Use fill_template for field values.",
     "annotations": {
       "title": "Download reformatted document",
       "destructiveHint": false,
@@ -11570,12 +11707,12 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Reformat this version instead of the current one"
+          "description": "Version ID (default current)"
         },
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template ID from list_templates; omit to use the organisation's template tagged \\"house-style\\" that fits the document"
+          "description": "ID from list_templates. Default is the matching \\"house-style\\" template"
         },
         "numbering": {
           "enum": [
@@ -11583,17 +11720,17 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "house_scheme"
           ],
           "type": "string",
-          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "description": "Keep visible numbering or renumber per template",
           "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
+          "description": "Link clearly preferred cross-reference targets",
           "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
-          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+          "description": "Return uncertain paragraphs and possible roles"
         },
         "role_decisions": {
           "type": "array",
@@ -11625,7 +11762,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                   "body"
                 ],
                 "type": "string",
-                "description": "One of the roles the question offered"
+                "description": "An offered role"
               }
             },
             "required": [
@@ -11635,7 +11772,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "additionalProperties": false
           },
           "maxItems": 500,
-          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+          "description": "Only answers to prior role questions apply"
         },
         "tracked_changes": {
           "enum": [
@@ -11644,7 +11781,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "reject"
           ],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "Required for tracked changes. Ask the user whether to preserve, accept all or reject all."
         },
         "include_text": {
           "type": "boolean",
@@ -11666,7 +11803,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Reformat into template is additive and does not overwrite or remove existing state.",
       "openWorldHint": "Reformat into template is confined to the private workspace or a bounded computation."
     },
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Save a separate document and return it with formatting notes. Preserves source and text, links definite cross-references and refuses text changes. Ask about tracked_changes. Deprecated. Use reformat_into_template_download then save_document.",
     "annotations": {
       "title": "Reformat into template",
       "destructiveHint": false,
@@ -11689,12 +11826,12 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Reformat this version instead of the current one"
+          "description": "Version ID (default current)"
         },
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template ID from list_templates; omit to use the organisation's template tagged \\"house-style\\" that fits the document"
+          "description": "ID from list_templates. Default is the matching \\"house-style\\" template"
         },
         "numbering": {
           "enum": [
@@ -11702,17 +11839,17 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "house_scheme"
           ],
           "type": "string",
-          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "description": "Keep visible numbering or renumber per template",
           "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
+          "description": "Link clearly preferred cross-reference targets",
           "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
-          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+          "description": "Return uncertain paragraphs and possible roles"
         },
         "role_decisions": {
           "type": "array",
@@ -11744,7 +11881,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                   "body"
                 ],
                 "type": "string",
-                "description": "One of the roles the question offered"
+                "description": "An offered role"
               }
             },
             "required": [
@@ -11754,7 +11891,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "additionalProperties": false
           },
           "maxItems": 500,
-          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+          "description": "Only answers to prior role questions apply"
         },
         "tracked_changes": {
           "enum": [
@@ -11763,7 +11900,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "reject"
           ],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "Required for tracked changes. Ask the user whether to preserve, accept all or reject all."
         }
       }
     }
@@ -15091,7 +15228,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "List playbooks does not change state.",
       "openWorldHint": "List playbooks is confined to the private workspace or a bounded computation."
     },
-    "description": "List the review playbooks in this organization (newest first). detail \\"full\\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
+    "description": "List review playbooks before reviewing a contract, even if the request does not mention a playbook. detail \\"full\\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "annotations": {
       "title": "List playbooks",
       "destructiveHint": false,
@@ -15148,7 +15285,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save playbook can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save playbook is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a review playbook or change its positions. Omit playbook_id to create (name required); to update, pass it with expected_updated_at. positions is a patch: source_id replaces one position, while no source_id adds one. Invalid entries return in issues; valid entries are saved. The result is a draft for human approval and returns the id, updatedAt for the next update, and written sourceIds.",
+    "description": "Draft a playbook for approval. Create with name; update with playbook_id and expected_updated_at. Entry issues allow partial saves; invalid links block all. Returns id, updatedAt and sourceIds. Use the editor for deterministic checks, manual graded questions and answer types, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.",
     "annotations": {
       "title": "Save playbook",
       "destructiveHint": true,
@@ -15168,7 +15305,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         },
         "expected_updated_at": {
           "type": "string",
-          "description": "The playbook's updatedAt, copied from the last list_playbooks read or save_playbook result; required when updating"
+          "description": "On update copy updatedAt from list_playbooks or save_playbook"
         },
         "name": {
           "type": "string",
@@ -15188,7 +15325,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
               "type": "string",
               "minLength": 1,
               "maxLength": 128,
-              "description": "Key read from the document-types.list capability; omit it otherwise, a guessed key is refused"
+              "description": "Only from document-types.list; never guess"
             },
             "perspective": {
               "enum": [
@@ -15197,7 +15334,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "neutral"
               ],
               "type": "string",
-              "description": "Side the review takes. Set only for a buyer, seller, or neutral side; a recipient, controller, or customer has none, so omit it. Use an advertised value; case and surrounding whitespace are normalized.",
+              "description": "Omit for other roles such as recipient, controller or customer. Use an advertised value; case and surrounding whitespace are normalized.",
               "x-stella-agent-input": {
                 "kind": "enum"
               }
@@ -15205,7 +15342,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           },
           "required": [],
           "additionalProperties": false,
-          "description": "What the playbook targets; a field left out keeps its stored value"
+          "description": "Omit fields to retain"
         },
         "positions": {
           "type": "array",
@@ -15218,38 +15355,38 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                     "enum": [
                       "extract"
                     ],
-                    "description": "Captures a value from each document; no grading",
+                    "description": "Extract only",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "ask": {
                     "type": "object",
@@ -15258,7 +15395,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 1000,
-                        "description": "Question answered from each document"
+                        "description": "Question per document"
                       },
                       "answer_type": {
                         "enum": [
@@ -15267,7 +15404,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                           "int"
                         ],
                         "type": "string",
-                        "description": "Defaults to text; omit on a replace to keep the stored type. Use an advertised value; case and surrounding whitespace are normalized.",
+                        "description": "Omit to retain (new: text). Use an advertised value; case and surrounding whitespace are normalized.",
                         "x-stella-agent-input": {
                           "kind": "enum"
                         }
@@ -15293,38 +15430,38 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                     "enum": [
                       "graded"
                     ],
-                    "description": "Grades each document's clause against tiers. Its question is derived from them, so it takes no ask",
+                    "description": "Grade tiers; retain manual questions and checks",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "severity": {
                     "enum": [
@@ -15334,7 +15471,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                       "low"
                     ],
                     "type": "string",
-                    "description": "Weight of a deviation; blocker is a walk-away term. Use an advertised value; case and surrounding whitespace are normalized.",
+                    "description": "Blocker means walk away. Use an advertised value; case and surrounding whitespace are normalized.",
                     "x-stella-agent-input": {
                       "kind": "enum"
                     }
@@ -15342,7 +15479,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                   "purpose": {
                     "type": "string",
                     "maxLength": 240,
-                    "description": "One sentence on what the term is for, from the reviewing side"
+                    "description": "Reviewing side’s goal"
                   },
                   "tiers": {
                     "type": "object",
@@ -15365,12 +15502,60 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                           "additionalProperties": false
                         },
                         "maxItems": 50,
-                        "description": "What an acceptable clause provides"
+                        "description": "Acceptable terms"
                       },
                       "ideal": {
-                        "type": "string",
-                        "maxLength": 10000,
-                        "description": "Preferred wording, inserted when a document deviates"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": [
+                                  "clause"
+                                ],
+                                "description": "Library link",
+                                "type": "string"
+                              },
+                              "clause_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "description": "Clause id from list_clauses"
+                              },
+                              "clause_version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647,
+                                "description": "Pin number; omit for latest"
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "clause_id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": [
+                                  "clear"
+                                ],
+                                "description": "Remove ideal",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "description": "Wording, link or clear. Omission keeps links only"
                       },
                       "fallback": {
                         "type": "array",
@@ -15420,7 +15605,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                     },
                     "required": [],
                     "additionalProperties": false,
-                    "description": "The grading ladder; a tier left out is empty, and at least one rule, fallback entry, or ideal is required"
+                    "description": "Include a rule, fallback or ideal. Omitted tiers reset"
                   },
                   "negotiation": {
                     "type": "object",
@@ -15428,7 +15613,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                       "rationale": {
                         "type": "string",
                         "maxLength": 2000,
-                        "description": "Why the organization holds this position"
+                        "description": "Reason for position"
                       },
                       "talking_points": {
                         "type": "array",
@@ -15462,7 +15647,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             ]
           },
           "maxItems": 200,
-          "description": "Only the positions to add or change. One with source_id replaces that stored position whole; one without is added. Stored positions not listed are untouched."
+          "description": "Each source_id replaces one whole position. Unlisted positions stay"
         },
         "remove_source_ids": {
           "type": "array",
@@ -15486,7 +15671,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Run playbook can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Run playbook is confined to the private workspace or a bounded computation."
     },
-    "description": "Run a review playbook over a matter's documents. Materializes the playbook's extraction and verdict columns onto the matter's table and starts the AI review; findings populate asynchronously. Pass matter_id and playbook_id. Returns the number of columns queued for review.",
+    "description": "Run a matter-wide playbook review. Adds columns to the matter table and starts asynchronous reviews. Returns counts of matched documents (including active and over-limit), reviews started and skips by reason.",
     "annotations": {
       "title": "Run playbook",
       "destructiveHint": true,
@@ -17198,7 +17383,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "list_documents": "8ddba826f0a849e6",
   "list_invoices": "a8edf0833c79a22d",
   "list_matters": "19df13282ca4ea04",
-  "list_playbooks": "649181ad68f016d8",
+  "list_playbooks": "edd29041e20c0c34",
   "list_properties": "20999a2ea128e8ac",
   "list_reader_annotations": "bd7ef36de850d904",
   "list_tasks": "60072fea12fab22a",
@@ -17234,7 +17419,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "resolve_case_law_decision": "08d1c65c6ca943eb",
   "resolve_law_citation": "08d1c65c6ca943eb",
   "resolve_rate": "abbcf8f41f0fcd97",
-  "run_playbook": "eb4b63ae55bc4b85",
+  "run_playbook": "2b88b16eb8d63576",
   "save_clause": "636b5bfc7ea2c39a",
   "save_contact": "de7bdb96b3cac476",
   "save_document": "88d484032e0d99be",
@@ -20763,7 +20948,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "destructiveHint": "List playbooks does not change state.",
       "openWorldHint": "List playbooks is confined to the private workspace or a bounded computation."
     },
-    "description": "List the review playbooks in this organization (newest first). detail \\"full\\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
+    "description": "List review playbooks before reviewing a contract, even if the request does not mention a playbook. detail \\"full\\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "annotations": {
       "title": "List playbooks",
       "destructiveHint": false,
@@ -21268,7 +21453,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "list_documents": "8ddba826f0a849e6",
   "list_invoices": "a8edf0833c79a22d",
   "list_matters": "19df13282ca4ea04",
-  "list_playbooks": "649181ad68f016d8",
+  "list_playbooks": "edd29041e20c0c34",
   "list_properties": "20999a2ea128e8ac",
   "list_reader_annotations": "bd7ef36de850d904",
   "list_tasks": "60072fea12fab22a",

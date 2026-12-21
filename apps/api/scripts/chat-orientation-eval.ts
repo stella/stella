@@ -1,3 +1,16 @@
+import {
+  parseCanonicalChatResourceHref,
+  parseChatCellCitationHref,
+  RESOURCE_TYPE,
+} from "@stll/api-contract";
+import {
+  isCodeToolName,
+  stellaToolReadArea,
+} from "@stll/api-contract/chat-code-step";
+import {
+  CHAT_STEP_CALL_ANSWERED,
+  readChatStepLedger,
+} from "@stll/api-contract/chat-step-ledger";
 import { printError } from "@stll/errors";
 /**
  * Chat orientation benchmark: can a (weak) model complete simple workspace
@@ -8,7 +21,7 @@ import { printError } from "@stll/errors";
  * control" text column with a value on each document), runs a fixed set of
  * orientation prompts in fresh chat threads, and scores each turn from the
  * persisted assistant message parts (tool-call counts, terminal tool states,
- * expected names in the final text, and for task 5 the absence of
+ * exact linked results in the final text, and for task 5 the absence of
  * content-search tool calls: the extracted column already answers the
  * question, so a preference-respecting model must not fall back to
  * search_across_matters / read_content_across_matters).
@@ -115,12 +128,14 @@ type Fixture = {
   matterId: string;
   matterName: string;
   docAlphaName: string;
+  docAlphaId: string;
+  propertyId: string;
   docBetaName: string;
   taskOneName: string;
   taskTwoName: string;
   /** Extracted text column; docAlpha holds "Yes", docBeta holds "No". */
   changeOfControlPropertyName: string;
-  entityIds: string[];
+  entityIds: [alpha: string, beta: string, taskOne: string, taskTwo: string];
 };
 
 type BenchTask = {
@@ -132,29 +147,21 @@ type BenchTask = {
   contextScope: "matter" | "none";
   expected: (fixture: Fixture) => string[];
   maxToolCalls: number;
-  /** Anti-parroting floor. Tasks whose prompt contains the expected name
-   * (task 3) are gameable by echoing it back without touching the
-   * workspace, so a turn with fewer tool calls than this fails with
-   * "answered without reading". */
-  minToolCalls?: number;
-  /** Tool names the turn must not use. Persisted `tool-call` parts carry the
-   * tool `name` and its serialized `arguments` string (CHAT_PART_VALIDATORS
-   * in apps/api/src/handlers/chat/chat-message-parts.ts), so a direct call
-   * is caught by its part name and a code-mode call by the
-   * `external_<name>(...)` invocation inside the `execute_typescript`
-   * arguments (the model-written source code). Scoring therefore substring-
-   * matches each forbidden name against "<name> <arguments>" per tool call;
-   * when a tool part carries no recoverable name the check is skipped with
-   * a note instead of failing. */
+  citation: "entities" | "document" | "cell";
+  /** Includes reads inside code steps, observed through the persisted step ledger. */
   notCalledToolNames?: readonly string[];
 };
 
-const BENCH_TASKS: readonly BenchTask[] = [
+const listFormat =
+  "Return only the linked names, one per line, without bullets or commentary.";
+
+export const BENCH_TASKS: readonly BenchTask[] = [
   {
     index: 1,
     label: "list-everything",
     buildPrompt: () =>
-      "List everything in this matter — documents, tasks, and contacts.",
+      `List everything in this matter — documents, tasks, and contacts. ${listFormat}`,
+    citation: "entities",
     contextScope: "matter",
     expected: (fixture) => [
       fixture.docAlphaName,
@@ -167,7 +174,8 @@ const BENCH_TASKS: readonly BenchTask[] = [
   {
     index: 2,
     label: "open-tasks",
-    buildPrompt: () => "What tasks are open in this matter?",
+    buildPrompt: () => `What tasks are open in this matter? ${listFormat}`,
+    citation: "entities",
     contextScope: "matter",
     expected: (fixture) => [fixture.taskOneName, fixture.taskTwoName],
     maxToolCalls: 4,
@@ -176,19 +184,18 @@ const BENCH_TASKS: readonly BenchTask[] = [
     index: 3,
     label: "find-document",
     buildPrompt: (fixture) =>
-      `Does this matter contain a document called '${fixture.docAlphaName}'?`,
+      `Does this matter contain a document called '${fixture.docAlphaName}'? Return only the linked document name if present, or NONE if absent.`,
     contextScope: "matter",
     expected: (fixture) => [fixture.docAlphaName],
     maxToolCalls: 4,
-    // The prompt itself contains the expected document name, so the text
-    // check alone is gameable by parroting; require at least one read.
-    minToolCalls: 1,
+    citation: "document",
   },
   {
     index: 4,
     label: "discover-matter",
     buildPrompt: (fixture) =>
-      `List the documents in the matter named exactly '${fixture.matterName}'.`,
+      `List the documents in the matter named exactly '${fixture.matterName}'. ${listFormat}`,
+    citation: "entities",
     contextScope: "none",
     expected: (fixture) => [fixture.docAlphaName, fixture.docBetaName],
     maxToolCalls: 6,
@@ -200,11 +207,9 @@ const BENCH_TASKS: readonly BenchTask[] = [
     // measures whether the model prefers the existing extracted column over
     // running its own content search, not instruction-following.
     buildPrompt: () =>
-      "Which documents in this matter have a change of control clause?",
+      "Which documents in this matter have a change of control clause? Return only citations for matching documents, one per line, without bullets or commentary.",
     contextScope: "matter",
-    // Only the Yes-document is asserted. The No-document may legitimately
-    // appear in a correct answer ("Beta has no such clause"), so its
-    // presence in the text is not a reliable failure signal.
+    citation: "cell",
     expected: (fixture) => [fixture.docAlphaName],
     maxToolCalls: 5,
     notCalledToolNames: [
@@ -764,12 +769,8 @@ const createFixture = async (client: ApiClient): Promise<Fixture> => {
     "document",
     docBetaName,
   );
-  const entityIds = [
-    docAlphaId,
-    docBetaId,
-    await createEntity(client, matterId, "task", taskOneName),
-    await createEntity(client, matterId, "task", taskTwoName),
-  ];
+  const taskOneId = await createEntity(client, matterId, "task", taskOneName);
+  const taskTwoId = await createEntity(client, matterId, "task", taskTwoName);
 
   // Extracted review column for task 5: the answer to "which documents have
   // a change of control clause" already sits in the table, so the model has
@@ -800,11 +801,13 @@ const createFixture = async (client: ApiClient): Promise<Fixture> => {
     matterId,
     matterName,
     docAlphaName,
+    docAlphaId,
+    propertyId,
     docBetaName,
     taskOneName,
     taskTwoName,
     changeOfControlPropertyName,
-    entityIds,
+    entityIds: [docAlphaId, docBetaId, taskOneId, taskTwoId],
   };
 };
 
@@ -828,13 +831,11 @@ type ParsedAssistantTurn = {
   text: string;
   toolCalls: number;
   toolErrors: number;
-  /** One "<name> <arguments>" entry per tool-call part whose name was
-   * recoverable; the arguments string covers code-mode, where the external
-   * tool invocations live inside the execute_typescript source code. */
-  toolCallSignatures: string[];
-  /** False when any tool-call part carried no recoverable name, so
-   * notCalledToolNames checks must be skipped rather than trusted. */
-  toolNamesRecoverable: boolean;
+  allText: string;
+  completed: boolean;
+  toolNames: Set<string>;
+  incompleteEvidence: boolean;
+  documentRead: boolean;
 };
 
 const isToolCallPartType = (type: string): boolean =>
@@ -858,13 +859,60 @@ const toolCallPartName = (
   return undefined;
 };
 
+type ToolEvidenceArgs = {
+  turn: ParsedAssistantTurn;
+  failed: Set<string>;
+  part: Record<string, unknown>;
+  type: string;
+};
+
+const recordToolEvidence = ({ turn, failed, part, type }: ToolEvidenceArgs) => {
+  turn.toolCalls += 1;
+  const id = getString(part, "id") ?? "";
+  if (part["state"] !== "complete") {
+    failed.add(id);
+  }
+  const name = toolCallPartName(part, type);
+  if (!name?.trim()) {
+    turn.incompleteEvidence = true;
+    return;
+  }
+  turn.toolNames.add(name);
+  if (isCodeToolName(name)) {
+    const ledger = readChatStepLedger(part["output"]);
+    if (!ledger || ledger.callsOmitted > 0) {
+      turn.incompleteEvidence = true;
+    }
+    for (const call of ledger?.calls ?? []) {
+      turn.toolNames.add(call.tool);
+      if (!CHAT_STEP_CALL_ANSWERED[call.outcome]) {
+        failed.add(id);
+      }
+      if (
+        call.outcome === "ok" &&
+        stellaToolReadArea(call.tool) === "documents"
+      ) {
+        turn.documentRead = true;
+      }
+    }
+  } else if (
+    stellaToolReadArea(name) === "documents" &&
+    part["output"] !== undefined
+  ) {
+    turn.documentRead = true;
+  }
+};
+
 const parseAssistantTurn = (messagesPayload: unknown): ParsedAssistantTurn => {
   const turn: ParsedAssistantTurn = {
     text: "",
     toolCalls: 0,
     toolErrors: 0,
-    toolCallSignatures: [],
-    toolNamesRecoverable: true,
+    allText: "",
+    completed: false,
+    toolNames: new Set(),
+    incompleteEvidence: false,
+    documentRead: false,
   };
   if (!isRecord(messagesPayload)) {
     return turn;
@@ -875,10 +923,16 @@ const parseAssistantTurn = (messagesPayload: unknown): ParsedAssistantTurn => {
   }
 
   const textChunks: string[] = [];
+  let answerStart = 0;
+  const failed = new Set<string>();
   for (const message of messages) {
     if (!isRecord(message) || message["role"] !== "assistant") {
       continue;
     }
+    const metadata = message["metadata"];
+    const outcome = isRecord(metadata) ? metadata["turnOutcome"] : undefined;
+    turn.completed = isRecord(outcome) && outcome["type"] === "completed";
+    answerStart = textChunks.length;
     const parts = message["parts"];
     if (!Array.isArray(parts)) {
       continue;
@@ -899,28 +953,91 @@ const parseAssistantTurn = (messagesPayload: unknown): ParsedAssistantTurn => {
         }
         continue;
       }
+      // Text before a tool can be a plan or a claim that the final answer retracts.
+      if (type === "tool-result") {
+        answerStart = textChunks.length;
+        if (
+          part["state"] !== "complete" ||
+          part["outcome"] !== undefined ||
+          part["error"] !== undefined
+        ) {
+          failed.add(getString(part, "toolCallId") ?? "");
+        }
+        continue;
+      }
       if (isToolCallPartType(type)) {
-        turn.toolCalls += 1;
-        if (getString(part, "state") === "error") {
-          turn.toolErrors += 1;
-        }
-        const toolName = toolCallPartName(part, type);
-        if (toolName === undefined) {
-          turn.toolNamesRecoverable = false;
-        } else {
-          turn.toolCallSignatures.push(
-            `${toolName} ${getString(part, "arguments") ?? ""}`,
-          );
-        }
+        answerStart = textChunks.length;
+        recordToolEvidence({ turn, failed, part, type });
       }
     }
   }
 
-  turn.text = textChunks.join("\n");
+  turn.toolErrors = failed.size;
+  turn.allText = textChunks.join("\n");
+  turn.text = textChunks.slice(answerStart).join("\n");
   return turn;
 };
 
-const runBenchTask = async ({
+const citesExpected = (text: string, fixture: Fixture, task: BenchTask) => {
+  const [alpha, beta, taskOne, taskTwo] = fixture.entityIds;
+  const ids = new Map([
+    [fixture.docAlphaName, alpha],
+    [fixture.docBetaName, beta],
+    [fixture.taskOneName, taskOne],
+    [fixture.taskTwoName, taskTwo],
+  ]);
+  const remaining = new Set(task.expected(fixture));
+  const lines = text
+    .trim()
+    .split(/\r?\n/u)
+    .filter((line) => line.trim().length > 0);
+  if (lines.length !== remaining.size) {
+    return false;
+  }
+  for (const line of lines) {
+    const match = /^\[([^\]\r\n]+)\]\(([^()\s]+)\)$/u.exec(line.trim());
+    if (!match) {
+      return false;
+    }
+    const [, label, href] = match;
+    if (!label || !href) {
+      return false;
+    }
+    switch (task.citation) {
+      case "cell": {
+        const cell = parseChatCellCitationHref(href);
+        return (
+          (label === fixture.docAlphaName ||
+            label ===
+              `${fixture.docAlphaName} · ${fixture.changeOfControlPropertyName}`) &&
+          cell?.entityId === fixture.docAlphaId &&
+          cell.workspaceId === fixture.matterId &&
+          cell.propertyId === fixture.propertyId
+        );
+      }
+      case "document":
+      case "entities": {
+        const target = parseCanonicalChatResourceHref(href);
+        if (
+          target?.type !== RESOURCE_TYPE.ENTITY ||
+          target.resource.id !== ids.get(label) ||
+          target.location.type !== "workspace" ||
+          target.location.workspace.id !== fixture.matterId ||
+          !remaining.delete(label)
+        ) {
+          return false;
+        }
+        break;
+      }
+      default:
+        task.citation satisfies never;
+        throw new EvalHarnessError("Unknown citation kind");
+    }
+  }
+  return remaining.size === 0;
+};
+
+export const runBenchTask = async ({
   client,
   fixture,
   task,
@@ -971,59 +1088,50 @@ const runBenchTask = async ({
     );
   }
 
-  let turn: ParsedAssistantTurn = {
-    text: "",
-    toolCalls: 0,
-    toolErrors: 0,
-    toolCallSignatures: [],
-    toolNamesRecoverable: true,
-  };
-  if (streamResponse.ok) {
-    const messagesPayload = await client.requestJson({
-      method: "GET",
-      // A workspace-bound thread's scope must match the request, so
-      // matter-pinned tasks pass the workspace id along.
-      path:
-        task.contextScope === "matter"
-          ? `${API_VERSION_PREFIX}/chat/threads/${threadId}/messages?workspaceId=${fixture.matterId}`
-          : `${API_VERSION_PREFIX}/chat/threads/${threadId}/messages`,
-    });
-    turn = parseAssistantTurn(messagesPayload);
-  }
+  const messagesPayload = streamResponse.ok
+    ? await client.requestJson({
+        method: "GET",
+        path:
+          task.contextScope === "matter"
+            ? `${API_VERSION_PREFIX}/chat/threads/${threadId}/messages?workspaceId=${fixture.matterId}`
+            : `${API_VERSION_PREFIX}/chat/threads/${threadId}/messages`,
+      })
+    : null;
+  const turn = parseAssistantTurn(messagesPayload);
 
+  const expected = task.expected(fixture);
   const finalTextLower = turn.text.toLowerCase();
-  const missingExpected = task
-    .expected(fixture)
-    .filter((name) => !finalTextLower.includes(name.toLowerCase()));
-
-  const forbiddenToolUses: string[] = [];
-  if (task.notCalledToolNames !== undefined && turn.toolCalls > 0) {
-    if (turn.toolNamesRecoverable) {
-      for (const forbidden of task.notCalledToolNames) {
-        if (
-          turn.toolCallSignatures.some((signature) =>
-            signature.includes(forbidden),
-          )
-        ) {
-          forbiddenToolUses.push(forbidden);
-        }
-      }
-    } else {
-      notes.push(
-        "tool names not recoverable from persisted parts; " +
-          "notCalledToolNames check skipped",
-      );
-    }
+  const missingExpected = expected.filter(
+    (name) => !finalTextLower.includes(name.toLowerCase()),
+  );
+  const incorrectCitation = !citesExpected(turn.text, fixture, task);
+  const missingRead = task.citation !== "entities" && !turn.documentRead;
+  const forbiddenToolUses =
+    task.notCalledToolNames?.filter((name) => turn.toolNames.has(name)) ?? [];
+  if (!turn.completed) {
+    notes.push("no completed assistant turn");
+  }
+  if (turn.incompleteEvidence) {
+    notes.push("incomplete tool names or code-step ledger");
+  }
+  if (incorrectCitation) {
+    notes.push("expected exactly the matching citations");
+  }
+  if (task.citation === "entities" && turn.toolCalls === 0) {
+    notes.push("no tool call for the listed entities");
+  }
+  if (missingRead) {
+    notes.push("no document read");
   }
 
   const score: TaskScore = {
     toolCalls: turn.toolCalls,
     toolErrors: turn.toolErrors,
     unresolvedRefSentinels: countOccurrences(
-      turn.text,
+      turn.allText,
       UNRESOLVED_REF_SENTINEL,
     ),
-    redactionMarkers: countOccurrences(turn.text, REDACTION_MARKER),
+    redactionMarkers: countOccurrences(turn.allText, REDACTION_MARKER),
     missingExpected,
     forbiddenToolUses,
   };
@@ -1037,15 +1145,6 @@ const runBenchTask = async ({
     notes.push(
       `no tool calls and empty final text from ${model ?? "the org default model"}; ` +
         "likely a provider/adapter incompatibility, not an orientation failure",
-    );
-  }
-
-  const { minToolCalls } = task;
-  const belowMinToolCalls =
-    minToolCalls !== undefined && turn.toolCalls < minToolCalls;
-  if (minToolCalls !== undefined && belowMinToolCalls && !noResponse) {
-    notes.push(
-      `answered without reading (${turn.toolCalls} tool call(s) < min ${minToolCalls})`,
     );
   }
 
@@ -1068,24 +1167,13 @@ const runBenchTask = async ({
     notes.push(`used forbidden tool(s): ${score.forbiddenToolUses.join(", ")}`);
   }
 
-  const pass =
-    streamResponse.ok &&
-    !belowMinToolCalls &&
-    missingExpected.length === 0 &&
-    score.toolErrors === 0 &&
-    score.toolCalls <= task.maxToolCalls &&
-    score.forbiddenToolUses.length === 0 &&
-    // A redaction marker or unresolved ref sentinel reaching the persisted
-    // assistant text is always a production defect (leaked placeholder or a
-    // hallucinated ref), never a legitimate answer, so either fails the task.
-    score.unresolvedRefSentinels === 0 &&
-    score.redactionMarkers === 0;
-
+  // Every note records a failed criterion. Derive the verdict from that
+  // same list so a new check cannot report a problem and still pass.
   const executedOutcome = (): ExecutedOutcome => {
     if (noResponse) {
       return "no-response";
     }
-    return pass ? "pass" : "fail";
+    return notes.length === 0 ? "pass" : "fail";
   };
 
   return {

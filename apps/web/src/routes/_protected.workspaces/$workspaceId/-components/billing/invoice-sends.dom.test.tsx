@@ -10,7 +10,9 @@ import type { InvoiceSends } from "@/lib/workspaces/queries/invoices";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { cleanup, render, screen } = await import("@testing-library/react");
+const originalFetch = globalThis.fetch;
+const { cleanup, fireEvent, render, screen, within } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
@@ -27,6 +29,7 @@ const { CALLER_FEATURE } =
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 
+const { rootKeys } = await import("@/lib/auth-query-options");
 const { InvoiceSendsSection } = await import("./invoice-sends");
 
 const InvoiceHistory = ({
@@ -52,6 +55,7 @@ const InvoiceHistory = ({
 
 const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
+  globalThis.fetch = originalFetch;
   cleanup();
   for (const client of clients) {
     client.clear();
@@ -61,7 +65,7 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 test.each([false, true])(
-  "an active invoice link remains revocable when sending is available: %s",
+  "revoking an invoice link updates its status even if the response is lost, sending enabled %s",
   async (canSend) => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -131,6 +135,47 @@ test.each([false, true])(
         },
       ],
     } satisfies InvoiceSends;
+    client.setQueryData(rootKeys.session, {
+      user: { id: scope.userId },
+      session: { activeOrganizationId: "invoice-org" },
+    });
+    const selected = history.items.at(0) ?? panic("Expected one active send");
+    const path = `/v1/invoices/${scope.workspaceId}/${scope.invoiceId}/sends`;
+    const calls: string[] = [];
+    let revoked = false;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request =
+          input instanceof Request ? input : new Request(input, init);
+        const pathname = new URL(request.url).pathname;
+        if (!pathname.startsWith(path)) {
+          return Response.json(null);
+        }
+        calls.push(`${request.method} ${pathname}`);
+        if (
+          request.method === "POST" &&
+          pathname === `${path}/${selected.id}/revoke`
+        ) {
+          revoked = true;
+          throw new TypeError("Revocation response lost");
+        }
+        return Response.json(
+          revoked
+            ? ({
+                ...history,
+                items: [
+                  {
+                    ...selected,
+                    linkStatus: "revoked",
+                    revokedAt: "2026-03-01T10:00:00Z",
+                  },
+                ],
+              } satisfies InvoiceSends)
+            : history,
+        );
+      },
+      { preconnect: originalFetch.preconnect },
+    );
     client.setQueryData(invoiceSendsInfiniteOptions(scope).queryKey, {
       pages: [history],
       pageParams: [undefined],
@@ -160,15 +205,23 @@ test.each([false, true])(
         </AuthenticatedUserProvider>
       </QueryClientProvider>,
     );
-    expect(
-      await screen.findByRole("button", {
-        name: messages.billing.invoices.sending.revoke,
-      }),
-    ).toBeDefined();
+    const revoke = { name: messages.billing.invoices.sending.revoke };
+    const trigger = await screen.findByRole("button", revoke);
     expect(
       screen.queryByRole("button", {
         name: messages.billing.invoices.sending.sendAgain,
       }) !== null,
     ).toBe(canSend);
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", revoke));
+    await screen.findByText(
+      messages.billing.invoices.sending.linkStatus.revoked,
+    );
+    expect(screen.queryByRole("button", revoke)).toBeNull();
+    expect(calls).toEqual([
+      `POST ${path}/${selected.id}/revoke`,
+      `GET ${path}`,
+    ]);
   },
 );

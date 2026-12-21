@@ -38,9 +38,13 @@ const MANIFEST = `{
 const lockfile = ({
   version,
   patches,
+  peers = {},
+  reversePeers = {},
 }: {
   version: string;
   patches: Record<string, string>;
+  peers?: Record<string, string>;
+  reversePeers?: Record<string, string>;
 }) =>
   `{
   "lockfileVersion": 1,
@@ -50,8 +54,8 @@ ${Object.entries(patches)
   .map(([key, file]) => `    "${key}": "${file}",\n`)
   .join("")}  },
   "packages": {
-    "${NAME}": ["${NAME}@${version}", "", {}, "sha512-AAAA=="],
-    "other": ["other@2.0.0", "", {}, "sha512-AAAA=="],
+    "${NAME}": ["${NAME}@${version}", "", { "peerDependencies": ${JSON.stringify(peers)} }, "sha512-AAAA=="],
+    "other": ["other@2.0.0", "", { "peerDependencies": ${JSON.stringify(reversePeers)} }, "sha512-AAAA=="],
   },
 }
 `;
@@ -66,6 +70,8 @@ const UNCHANGED_LOCK = lockfile({
 
 /** Dependabot's lockfile: the package moved, and bun dropped its patch. */
 const BUMPED_LOCK = lockfile({
+  peers: { other: "^2.0.0" },
+  reversePeers: { [NAME]: "^1.0.3" },
   version: "1.0.4",
   patches: { "other@2.0.0": "patches/other@2.0.0.patch" },
 });
@@ -130,6 +136,30 @@ describe("runFixPatchedDependencies", () => {
       stdout.mockRestore();
     }
   };
+
+  test("a patch move checks both directions of a patched peer pair before writing", async () => {
+    for (const pair of [
+      { peers: { other: "^2.1.0" } },
+      { reversePeers: { [NAME]: "1.0.3" } },
+    ]) {
+      const lock = lockfile({
+        version: "1.0.4",
+        patches: { "other@2.0.0": "patches/other@2.0.0.patch" },
+        ...pair,
+      });
+      await Bun.write(path.join(root, "bun.lock"), lock);
+      const { result, ports, stderr } = await run({
+        status: "ported",
+        patchText: PORTED_PATCH,
+      });
+      expect(ports).toEqual([]);
+      expect(result).toEqual({ exitCode: 1, changedPatchFiles: [] });
+      expect(stderr).toContain("Update the pair together");
+      expect(await read("package.json")).toBe(MANIFEST);
+      expect(await read("bun.lock")).toBe(lock);
+      expect(await read(OLD_FILE)).toBe(OLD_PATCH);
+    }
+  });
 
   test("moves the key and the patch when bun carries it to the bumped version", async () => {
     await Bun.write(path.join(root, "bun.lock"), BUMPED_LOCK);

@@ -1,8 +1,11 @@
 import { toServerSentEventsResponse } from "@tanstack/ai";
 import { Result, UnhandledException } from "better-result";
 import { and, eq } from "drizzle-orm";
-import * as v from "valibot";
 
+import {
+  chatTurnJoin,
+  chatTurnProbe,
+} from "@stll/api-contract/chat-turn-replay";
 import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -33,7 +36,6 @@ import {
   createChatRunLogReplay,
 } from "@/api/lib/chat/run-log";
 import { CHAT_TURN_LOG_IS_LIVE } from "@/api/lib/chat/turn-status";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   memberSessionStreamBinding,
@@ -55,21 +57,8 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
   mcp: { type: "internal", reason: "realtime_stream" },
-  params: v.object({
-    threadId: resourceIdSchema("chatThread"),
-    turnId: resourceIdSchema("chatTurn"),
-  }),
-  query: v.object({
-    workspaceId: v.optional(resourceIdSchema("workspace")),
-    runId: v.optional(v.pipe(v.string(), v.maxLength(128))),
-    lastEventId: v.optional(
-      v.pipe(
-        v.string(),
-        v.maxLength(19),
-        v.regex(/^(-1|now|[1-9][0-9]{0,18})$/u),
-      ),
-    ),
-  }),
+  params: chatTurnProbe.params,
+  query: chatTurnProbe.query,
 } satisfies HandlerConfig;
 
 type ResumeHandler = Parameters<
@@ -125,11 +114,14 @@ const readerStillReads =
       : Result.ok(read.value.length === 1);
   };
 
-const createResumeHandler = (
-  delivery: "probe" | "stream",
+const createResumeHandler = <T extends Response | ChatTurnResumeProbe>(
+  deliver: (
+    running: Extract<ChatTurnResumeProbe, { type: "running" }>,
+    open: () => SafeHandlerGenerator<Response | ChatTurnResumeProbe>,
+  ) => Result<T, never> | SafeHandlerGenerator<T>,
   { liveReaderDb }: ResumeDependencies,
 ) => {
-  const handler: ResumeHandler = async function* ({
+  const handler = async function* ({
     getWorkspaceAccess,
     params: { threadId, turnId },
     query: { workspaceId, lastEventId, runId },
@@ -139,7 +131,9 @@ const createResumeHandler = (
     memberRole,
     session,
     user,
-  }): SafeHandlerGenerator<Response | ChatTurnResumeProbe> {
+  }: Parameters<ResumeHandler>[0]): SafeHandlerGenerator<
+    T | ChatTurnResumeProbe
+  > {
     const scope = yield* resolveChatScope({
       admitted: "active-or-archived",
       getWorkspaceAccess,
@@ -243,80 +237,83 @@ const createResumeHandler = (
         ...(resumeSnapshot === undefined ? {} : { resumeSnapshot }),
       } as const satisfies ChatTurnResumeProbe);
     }
-    if (delivery === "probe") {
-      return Result.ok({
-        type: "running" as const,
-        turnId,
-        runId: record.runId,
-      } as const satisfies ChatTurnResumeProbe);
-    }
     const runningRunId = record.runId;
-    const resumeOffset =
-      request.headers.get("Last-Event-ID") ?? lastEventId ?? "-1";
-    if (!/^(-1|now|[1-9][0-9]{0,18})$/u.test(resumeOffset)) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Invalid chat run log offset",
-        }),
-      );
-    }
-    const replay = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await createChatRunLogReplay({
-            db: scopedDb,
-            organizationId: session.activeOrganizationId,
-            runId: runningRunId,
-            resumeOffset,
-            waitForStart: true,
+    const delivery = deliver(
+      { type: "running", turnId, runId: runningRunId },
+      async function* () {
+        const resumeOffset =
+          request.headers.get("Last-Event-ID") ?? lastEventId ?? "-1";
+        if (!/^(-1|now|[1-9][0-9]{0,18})$/u.test(resumeOffset)) {
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Invalid chat run log offset",
+            }),
+          );
+        }
+        const replay = yield* Result.await(
+          Result.tryPromise({
+            try: async () =>
+              await createChatRunLogReplay({
+                db: scopedDb,
+                organizationId: session.activeOrganizationId,
+                runId: runningRunId,
+                resumeOffset,
+                waitForStart: true,
+              }),
+            // A cursor this run never issued is a request error, like a
+            // malformed one; anything else stays an unhandled failure.
+            catch: (cause) =>
+              ChatRunLogOffsetBeyondTailError.is(cause)
+                ? new HandlerError({ status: 400, message: cause.message })
+                : new UnhandledException({ cause }),
           }),
-        // A cursor this run never issued is a request error, like a
-        // malformed one; anything else stays an unhandled failure.
-        catch: (cause) =>
-          ChatRunLogOffsetBeyondTailError.is(cause)
-            ? new HandlerError({ status: 400, message: cause.message })
-            : new UnhandledException({ cause }),
-      }),
+        );
+        if (replay === null) {
+          return Result.ok({
+            type: "transcript",
+            turnId,
+          } as const satisfies ChatTurnResumeProbe);
+        }
+        const source = (async function* () {
+          // Rejoin reads the existing durable producer; this viewer emits nothing.
+        })();
+        return Result.ok(
+          withSseHeartbeat(
+            toServerSentEventsResponse(source, {
+              durability: {
+                adapter: readerView
+                  ? readerRunReplay(
+                      replay,
+                      async (signalIds) =>
+                        await loadSkillLawNotices({
+                          scopedDb,
+                          organizationId: session.activeOrganizationId,
+                          memberRole,
+                          signalIds,
+                        }),
+                    )
+                  : replay,
+              },
+              abortController: new AbortController(),
+            }),
+            memberSessionStreamBinding({ session, user }),
+            // Anyone who follows it through a share, a co-worker on their own
+            // turn too, keeps the stream only while they still read the thread.
+            record.ownerUserId === user.id
+              ? null
+              : {
+                  holds: readerStillReads(
+                    liveReaderDb(reader),
+                    reader,
+                    threadId,
+                  ),
+                },
+          ),
+        );
+      },
     );
-    if (replay === null) {
-      return Result.ok({
-        type: "transcript",
-        turnId,
-      } as const satisfies ChatTurnResumeProbe);
-    }
-    const source = (async function* () {
-      // Rejoin reads the existing durable producer; this viewer emits nothing.
-    })();
-    return Result.ok(
-      withSseHeartbeat(
-        toServerSentEventsResponse(source, {
-          durability: {
-            adapter: readerView
-              ? readerRunReplay(
-                  replay,
-                  async (signalIds) =>
-                    await loadSkillLawNotices({
-                      scopedDb,
-                      organizationId: session.activeOrganizationId,
-                      memberRole,
-                      signalIds,
-                    }),
-                )
-              : replay,
-          },
-          abortController: new AbortController(),
-        }),
-        memberSessionStreamBinding({ session, user }),
-        // Anyone who follows it through a share, a co-worker on their own
-        // turn too, keeps the stream only while they still read the thread.
-        record.ownerUserId === user.id
-          ? null
-          : {
-              holds: readerStillReads(liveReaderDb(reader), reader, threadId),
-            },
-      ),
-    );
+    return "next" in delivery ? yield* delivery : delivery;
   };
   return handler;
 };
@@ -327,11 +324,11 @@ const createChatTurnResume = (
 ) => ({
   probe: createSafeRootHandler(
     config,
-    createResumeHandler("probe", dependencies),
+    createResumeHandler((running) => Result.ok(running), dependencies),
   ),
   join: createSafeRootHandler(
-    config,
-    createResumeHandler("stream", dependencies),
+    { ...config, responseMediaType: chatTurnJoin.responseMediaType },
+    createResumeHandler((_running, open) => open(), dependencies),
   ),
 });
 

@@ -1199,6 +1199,8 @@ export const LIST_PLAYBOOKS_DETAIL_PROJECTION = v.strictObject({
  */
 export const LIST_PLAYBOOKS_PROJECTION = v.strictObject({
   ...LIST_PLAYBOOKS_ROWS_PROJECTION.entries,
+  whenToUse: v.string(),
+  whenNotToUse: v.string(),
   items: v.array(
     v.strictObject({
       ...LIST_PLAYBOOKS_ROWS_PROJECTION.entries.items.item.entries,
@@ -3316,9 +3318,18 @@ export const SAVE_PLAYBOOK_PROJECTION = v.strictObject({
   ),
 });
 
-/** run_playbook returns `{ runPropertyCount }`: an integer, no id. */
+/** Matched includes active and over-limit documents. Only started runs will generate new findings. */
 export const RUN_PLAYBOOK_PROJECTION = v.strictObject({
   runPropertyCount: v.number(),
+  documentsMatched: v.number(),
+  reviewsStarted: v.number(),
+  skipped: v.strictObject({
+    notDocx: v.number(),
+    unclassified: v.number(),
+    typeMismatch: v.number(),
+    activeReview: v.number(),
+    overLimit: v.number(),
+  }),
 });
 
 /**

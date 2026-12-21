@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
-import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
+import {
+  AUTH_PROVIDER_ID_PATTERN,
+  AUTH_PROVIDER_ID_TYPES,
+} from "@stll/api-contract/safe-id";
 
 import { AUTH_DATABASE_ID_OPTIONS } from "@/api/lib/auth-adapter-options";
-import { AUTH_PROVIDER_ID_TYPES } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { userFiles } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { toResponse } from "@/api/http/respond";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
@@ -51,35 +52,33 @@ const read = async (
     request,
     server: null,
   });
-  return await fileReader.handler(
-    createTestHandlerContext<Parameters<typeof reader.handler>[0]>({
-      scopedDb: NO_DB,
-      params: { fileId },
-      session: { activeOrganizationId: ids.orgA },
-      user: { id: ids.userA1 },
-      workspaceId: ids.wsA1,
-      safeDb: createSafeDb(database, [ids.wsA1], ids.orgA, ids.userA1),
-      audit: record,
-      request,
-    }),
-  );
+  const context = createTestHandlerContext<
+    Parameters<typeof reader.handler>[0]
+  >({
+    scopedDb: NO_DB,
+    params: { fileId },
+    session: { activeOrganizationId: ids.orgA },
+    user: { id: ids.userA1 },
+    workspaceId: ids.wsA1,
+    safeDb: createSafeDb(database, [ids.wsA1], ids.orgA, ids.userA1),
+    audit: record,
+    request,
+  });
+  return toResponse(await fileReader.handler(context), context.set);
 };
 
 test("reads the owner's stored generated view", async () => {
   const response = await read(ids.userFileWorkspaceA1);
-  expect(response).toBeInstanceOf(Response);
-  if (!(response instanceof Response)) {
-    throw new TypeError("Expected a visual response");
-  }
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(await response.json()).toMatchObject(document);
+  expect(await response.json()).toEqual({ ...document, literalLinks: [] });
 });
 
 test("returns not found for an unknown file id", async () => {
-  expect(await read(createSafeId<"userFile">())).toMatchObject({
-    code: 404,
-    response: { message: "User file not found" },
+  const response = await read(createSafeId<"userFile">());
+  expect(response.status).toBe(404);
+  expect(await response.json()).toMatchObject({
+    message: "User file not found",
   });
 });
 
@@ -92,9 +91,10 @@ test.each(["Ordinary text attachment", JSON.stringify({ title: "Example" })])(
         mimeType: "text/plain",
       }),
     );
-    expect(await read(ids.userFileWorkspaceA1, fileReader)).toMatchObject({
-      code: 422,
-      response: { message: "The attachment is not a generated view" },
+    const response = await read(ids.userFileWorkspaceA1, fileReader);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      message: "The attachment is not a generated view",
     });
   },
 );
@@ -116,5 +116,5 @@ test("never renders a run's HTML output, even when it reads as a generated view"
     threadId: ids.chatThreadWorkspaceA1,
   });
   const response = await read(fileId);
-  expect(response).toMatchObject({ code: 404 });
+  expect(response.status).toBe(404);
 });

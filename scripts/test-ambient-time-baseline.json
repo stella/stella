@@ -1614,11 +1614,6 @@
     "owner": "api",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/api/src/lib/membership-role-flows.db.test.ts": {
-    "count": 1,
-    "owner": "api",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/api/src/lib/memory/persist-explicit-memory.postgres.test.ts": {
     "count": 2,
     "owner": "api",

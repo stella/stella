@@ -146,6 +146,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 
 let testDb: TestDatabase;
 let ids: TestIds;
+const sellerLegalName = "Example Law Office";
 let sellerA: SafeId<"sellerProfile">;
 let server: TestServer;
 let limitedServer: TestServer;
@@ -307,7 +308,7 @@ testState.beforeAll(async () => {
   await testDb.insert(sellerProfiles).values({
     id: sellerA,
     organizationId: ids.orgA,
-    legalName: "Example Law Office",
+    legalName: sellerLegalName,
     country: "CZ",
     registrationId: "12345678",
     registerEntry: "C 12345 vedená u Městského soudu v Praze",
@@ -3352,6 +3353,7 @@ describe("invoice payment requests", () => {
       const payload = buildCzechQrPaymentPayload({
         documentType: "invoice",
         iban: "CZ3301000000000002970297",
+        beneficiaryName: sellerLegalName,
         amountMinor: cents(outstandingAmount),
         currency: "CZK",
         dueDate: "2026-10-15",
@@ -3446,6 +3448,7 @@ describe("the amount a client page and email state as due", () => {
     const payload = buildCzechQrPaymentPayload({
       documentType: "invoice",
       iban: "CZ3301000000000002970297",
+      beneficiaryName: sellerLegalName,
       amountMinor: cents(amount),
       currency: "CZK",
       dueDate: "2026-10-15",

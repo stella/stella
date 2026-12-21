@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { deepStrictEqual, ok } from "node:assert";
 
+import { extractDocxText } from "@stll/folio-core/server";
+
 import { entities, fields, properties } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import update from "@/api/handlers/organization-settings/letterhead/update";
@@ -18,6 +20,13 @@ import {
   nextHeader,
   readHeaders,
 } from "@/api/tests/helpers/letterhead-workflow";
+
+export const readAuthoredBody = async (bytes: Uint8Array) => {
+  const { paragraphs } = await extractDocxText(bytes);
+  return paragraphs
+    .filter(({ source }) => source === "body")
+    .map(({ text }) => text);
+};
 
 const authoredDocument = async (
   fixture: EntityWorkflow,
@@ -57,22 +66,35 @@ const authoredDocument = async (
           )
           .where(eq(fields.propertyId, propertyId)),
     );
-  const read = async () => {
+  const storedFile = (
+    file: Awaited<ReturnType<typeof documents>>[number]["file"],
+  ) => {
+    ok(file.type === "file");
+    const key = createFileKey({
+      organizationId,
+      workspaceId,
+      fileId: file.id,
+      mimeType: file.mimeType,
+    });
+    const object = store.objects.get(`${envBase.S3_BUCKET}/${key}`);
+    ok(object);
+    return { bytes: object.bytes, storedName: file.fileName };
+  };
+  const readBytes = async (id: string) => {
+    const row = (await documents()).find((doc) => doc.entityId === id);
+    ok(row);
+    return storedFile(row.file).bytes;
+  };
+  const readDocuments = async () => {
     const result = [];
-    for (const { entityId, file } of await documents()) {
-      ok(file.type === "file");
-      const key = createFileKey({
-        organizationId,
-        workspaceId,
-        fileId: file.id,
-        mimeType: file.mimeType,
-      });
-      const object = store.objects.get(`${envBase.S3_BUCKET}/${key}`);
-      ok(object);
+    for (const { entityId, fieldId, file } of await documents()) {
+      const { bytes, storedName } = storedFile(file);
       result.push({
         entityId,
-        storedName: file.fileName,
-        headers: await readHeaders(object.bytes),
+        fieldId,
+        storedName,
+        headers: await readHeaders(bytes),
+        body: await readAuthoredBody(bytes),
       });
     }
     return result;
@@ -92,8 +114,13 @@ const authoredDocument = async (
   return {
     context,
     workspaceId,
-    read,
+    readDocuments,
+    read: async () =>
+      (await readDocuments()).map(
+        ({ fieldId: _fieldId, ...document }) => document,
+      ),
     readStoredFieldId,
+    readBytes,
     replace,
     seededIds: [target.id, sibling.id],
   };

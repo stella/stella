@@ -1,3 +1,4 @@
+// parser-output-unchanged: a note's place and label are passed by name instead of spread; same mark.
 /**
  * The structure one column of an opinion prints, as a list in reading order:
  * its opinions, notes and their calls, page numbers, headings, set-apart
@@ -111,7 +112,8 @@ export const printedStructure = ({
           if (note === undefined) {
             mark("link", wordsOf(plainTextOf(inline.children)));
           } else {
-            mark("call", ...note);
+            const [place, label] = note;
+            mark("call", place, label);
           }
           readInlines(inline.children);
           break;

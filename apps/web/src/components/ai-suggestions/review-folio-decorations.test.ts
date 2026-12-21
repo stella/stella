@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { ok } from "node:assert";
 
+import { REVIEW_REPLACEMENTS } from "@stll/api-contract/review-replacements";
 import { createFolioAIEditSnapshot } from "@stll/folio-core/ai-edits";
 import { schema } from "@stll/folio-core/prosemirror";
+
+import { parsePersistedDocxEdit } from "@/components/docx/operation-payload";
 
 import {
   buildFolioReviewDecorations,
@@ -60,6 +64,68 @@ describe("buildFolioReviewDecorations", () => {
         suggestedText: "45 days",
       }),
     ]);
+  });
+
+  test("a review batch decorates all passages together and never a stale subset", () => {
+    const document = schema.node("doc", undefined, [
+      schema.node("paragraph", { paraId: "A1" }, [
+        schema.text("Pay within 30 days."),
+      ]),
+      schema.node("paragraph", { paraId: "B2" }, [
+        schema.text("Renew after one year."),
+      ]),
+    ]);
+    const edit = parsePersistedDocxEdit(
+      {
+        type: REVIEW_REPLACEMENTS,
+        operations: [
+          {
+            id: "op-a",
+            blockId: "A1",
+            type: "replaceInBlock",
+            find: "Pay within 30 days.",
+            replace: "Pay within 45 days.",
+          },
+          {
+            id: "op-b",
+            blockId: "B2",
+            type: "replaceInBlock",
+            find: "Renew after one year.",
+            replace: "Renew after two years.",
+          },
+        ],
+      },
+      "review",
+    );
+    ok(edit?.pendingOperation === null);
+    const item = suggestion({
+      ...edit,
+      origin: "review",
+      snapshot: createFolioAIEditSnapshot(document),
+    });
+    const ranges = buildFolioReviewDecorations([item], document);
+    expect(
+      ranges.map(({ originalText, suggestedText, range }) => [
+        originalText,
+        suggestedText,
+        document.textBetween(range.from, range.to),
+      ]),
+    ).toEqual([
+      ["Pay within 30 days.", "Pay within 45 days.", "Pay within 30 days."],
+      [
+        "Renew after one year.",
+        "Renew after two years.",
+        "Renew after one year.",
+      ],
+    ]);
+    expect(ranges.at(0)?.id).toBe(item.id);
+    expect(new Set(ranges.map(({ id }) => id)).size).toBe(2);
+    expect(
+      buildFolioReviewDecorations([{ ...item, status: "rejected" }], document),
+    ).toEqual([]);
+    expect(buildFolioReviewDecorations([{ ...item, snapshot }], doc)).toEqual(
+      [],
+    );
   });
 
   test("omits resolved and structurally unrepresentable operations", () => {

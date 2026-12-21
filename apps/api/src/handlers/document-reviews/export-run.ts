@@ -66,6 +66,15 @@ const withoutExtension = (name: string): string => {
 };
 
 const config = {
+  transport: {
+    type: "file-response",
+    response: { mediaTypes: Object.values(CONTENT_TYPE) },
+    alternative: {
+      type: "none",
+      reason:
+        "Only the review download renders the issues table as a document, spreadsheet or CSV.",
+    },
+  },
   effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,

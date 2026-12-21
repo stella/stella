@@ -880,21 +880,6 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/document-reviews/create-run.ts::<module>::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/document-reviews/create-run.ts::<module>::status 409",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/document-reviews/create-run.ts::<module>::status 422",
-    "count": 2,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/document-reviews/decide-finding.ts::<module>::status 404",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
@@ -921,11 +906,6 @@
   },
   {
     "id": "require-refusal-code::apps/api/src/handlers/document-reviews/prepare-proposal.ts::prepareReferenceProposal::status 422",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/document-reviews/read-run.ts::<module>::status 404",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
@@ -4486,7 +4466,7 @@
   },
   {
     "id": "require-refusal-code::apps/api/src/lib/workflow/playbook-positions-validation.ts::assertPositionsValid::status 400",
-    "count": 5,
+    "count": 4,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   }
 ]

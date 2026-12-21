@@ -349,7 +349,14 @@ describe("matchCarriedDecisions when the position's rules moved", () => {
     expect(carriedAcross(base, edited)).toEqual(carried);
   });
 
-  test("keeps the decision on a reference position whose kind is unchanged", () => {
+  test("reopens a reference finding when the issue guiding the comparison changes", () => {
+    const position = referencePosition();
+    expect(
+      carriedAcross(position, { ...position, issue: "Foro competente" }),
+    ).toEqual([]);
+  });
+
+  test("keeps the decision on a reference position whose source is unchanged", () => {
     expect(
       carriedAcross(
         referencePosition("parameter"),

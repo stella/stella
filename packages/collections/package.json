@@ -1,0 +1,23 @@
+{
+  "name": "@stll/collections",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Array operations without variadic calls",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "clean": "git clean -xdf .cache .turbo node_modules",
+    "test": "bun test src",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
+    "lint": "cd ../.. && bun scripts/lint.ts packages/collections",
+    "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/collections"
+  },
+  "devDependencies": {
+    "@stll/typescript-config": "workspace:*",
+    "bun-types": "catalog:"
+  }
+}

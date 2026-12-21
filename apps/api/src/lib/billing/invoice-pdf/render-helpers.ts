@@ -222,7 +222,10 @@ export const buildInvoicePaymentPayload = ({
     }));
   }
   if (country === "CZ") {
-    return buildCzechQrPaymentPayload(payment).map((result) => ({
+    return buildCzechQrPaymentPayload({
+      ...payment,
+      beneficiaryName: seller.legalName,
+    }).map((result) => ({
       ...result,
       errorCorrection: "M" as const,
       scheme: "spayd" as const,

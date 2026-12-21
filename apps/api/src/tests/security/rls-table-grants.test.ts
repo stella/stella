@@ -224,8 +224,12 @@ const POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES = new Set([
   // role.
   "legal_holds",
 ]);
-// A save replaces the revision's complete set of citations.
-const REPLACE_ONLY_TABLES = new Set(["agent_skill_citations"]);
+const REPLACE_ONLY_TABLES = new Set([
+  // A save replaces the revision's complete set of citations.
+  "agent_skill_citations",
+  // Named letterheads are immutable. Replacements receive a new identity.
+  "organization_letterheads",
+]);
 const REPLACE_ONLY_PRIVILEGES = new Set(["select", "insert", "delete"]);
 const MUTABLE_PROJECTION_PRIVILEGES = new Set(["select", "insert", "update"]);
 
@@ -1318,17 +1322,20 @@ describe("RLS table grants", () => {
     ).toEqual([]);
   });
 
-  test("skill citations grant only the operations needed for replacement", () => {
-    const target = "ON TABLE agent_skill_citations TO stella";
-    expect(
-      explicitStellaGrantTables(`GRANT SELECT, INSERT, DELETE ${target}`),
-    ).toEqual(["agent_skill_citations"]);
-    expect(
-      explicitStellaGrantTables(
-        `GRANT SELECT, INSERT, UPDATE, DELETE ${target}`,
-      ),
-    ).toEqual([]);
-  });
+  test.each([...REPLACE_ONLY_TABLES])(
+    "%s grants only the operations needed for replacement",
+    (table) => {
+      const target = `ON TABLE ${table} TO stella`;
+      expect(
+        explicitStellaGrantTables(`GRANT SELECT, INSERT, DELETE ${target}`),
+      ).toEqual([table]);
+      expect(
+        explicitStellaGrantTables(
+          `GRANT SELECT, INSERT, UPDATE, DELETE ${target}`,
+        ),
+      ).toEqual([]);
+    },
+  );
 
   test("post-bootstrap RLS tables explicitly grant stella table privileges", () => {
     const { explicitGrantMigrationsByTable, rlsTables } =

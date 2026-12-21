@@ -161,6 +161,12 @@ export const SOURCE_ENV_READERS = {
     symbols: ["readApnsCredentials"],
     keys: schemaOf(`${API}/lib/push/apns-config.ts`, "ApnsSettings"),
   },
+  "web session timing": {
+    type: "lookup",
+    file: `${API}/env-session.ts`,
+    symbols: ["webSessionPolicy"],
+    keys: schemaOf(`${API}/env-session.ts`, "webSessionSchema"),
+  },
   "Apple sign-in": {
     type: "lookup",
     file: `${API}/env-apple-sign-in.ts`,

@@ -34,7 +34,10 @@ import {
   findingForReader,
   readableReferenceWorkspaces,
 } from "@/api/lib/document-review/reference-visibility";
-import { DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX } from "@/api/lib/document-review/run-contract";
+import {
+  DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX,
+  DOCUMENT_REVIEW_RUN_EXECUTOR,
+} from "@/api/lib/document-review/run-contract";
 import { PLAYBOOK_VERSION_SOURCE } from "@/api/lib/workflow/playbook-positions";
 
 type ReadRunDetailArgs = {
@@ -43,6 +46,7 @@ type ReadRunDetailArgs = {
   /** Whose playbook library the pinned definition is compared against. */
   organizationId: SafeId<"organization">;
   runId: SafeId<"documentReviewRun">;
+  workerDocumentId?: SafeId<"entity">;
 };
 
 /**
@@ -57,6 +61,7 @@ export const readDocumentReviewRunDetail = async function* ({
   workspaceId,
   organizationId,
   runId,
+  workerDocumentId,
 }: ReadRunDetailArgs) {
   const runs = yield* Result.await(
     safeDb((tx) =>
@@ -87,6 +92,16 @@ export const readDocumentReviewRunDetail = async function* ({
         .where(
           and(
             eq(documentReviewRuns.id, runId),
+            eq(documentReviewRuns.organizationId, organizationId),
+            workerDocumentId === undefined
+              ? undefined
+              : and(
+                  eq(documentReviewRuns.entityId, workerDocumentId),
+                  eq(
+                    documentReviewRuns.executor,
+                    DOCUMENT_REVIEW_RUN_EXECUTOR.WORKER,
+                  ),
+                ),
             eq(documentReviewRuns.workspaceId, workspaceId),
           ),
         )

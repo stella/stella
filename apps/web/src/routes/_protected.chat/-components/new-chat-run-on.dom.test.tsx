@@ -115,6 +115,9 @@ const OFFLINE: ChatLocalRunReadiness = {
 type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
 
+const storedLocalTarget = ({ folder, ...target }: ChatLocalRunTarget) =>
+  folder === undefined ? target : { ...target, folder };
+
 /** A thread nobody has written to yet, as the server reads a new chat's draft. */
 const draftThread = ({
   runTarget,
@@ -154,7 +157,10 @@ const draftThread = ({
   model: null,
   olderCursor: null,
   reasoningEffort: null,
-  runTarget: runTarget ?? { kind: "cloud", approvals: "ask" },
+  runTarget:
+    runTarget === null
+      ? { kind: "cloud", approvals: "ask" }
+      : storedLocalTarget(runTarget),
   threadExists: exists,
   threadRevision: "2026-10-10T12:00:00.000Z",
   usedAnonymization: false,

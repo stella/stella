@@ -40,11 +40,11 @@ export const Route = createFileRoute("/knowledge/styles")({
   staticData: {
     presentation: routePresentation({
       type: "label",
-      labelKey: "styleSets.title",
+      labelKey: "styleSets.compose.library",
       to: "/knowledge/styles",
     }),
   },
-  head: () => ({ meta: [{ title: pageTitle("styleSets.title") }] }),
+  head: () => ({ meta: [{ title: pageTitle("styleSets.compose.library") }] }),
   component: StyleSetsPage,
   pendingComponent: StyleSetsPending,
 });

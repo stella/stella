@@ -1,11 +1,8 @@
+import type { JsonObject, JsonValue } from "@stll/api-contract/json-value";
+
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
-type JsonPrimitive = string | number | boolean | null;
-export type JsonValue = JsonPrimitive | JsonObject | JsonArray;
-export type JsonObject = {
-  [key: string]: JsonValue;
-};
-type JsonArray = JsonValue[];
+export type { JsonObject, JsonValue };
 
 export const toJsonValue = (value: unknown): JsonValue => {
   if (

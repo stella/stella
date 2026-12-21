@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { normalizeEli } from "@stll/agent-input";
 
 import { MCP_AGENT_INPUT_READERS } from "./agent-input-readers";
+import { usSectionIdentity } from "./us-code-citations";
 
 const { readCitation } = MCP_AGENT_INPUT_READERS.eli;
 
@@ -63,6 +64,21 @@ describe("US addresses read as one work identifier", () => {
       ok: true,
       value: address,
     });
+  });
+
+  test.each([
+    "https://www.ecfr.gov/current/title-31/appendix-Appendix%20A%20to%20Chapter%20V",
+    "https://www.ecfr.gov/current/title-12/part-15b/appendix-Appendix%20A%20to%20Part%2015b",
+  ])("%s cannot absorb another work", (address) => {
+    for (const second of [
+      "/us/usc/t28/s1331",
+      "https://www.ecfr.gov/current/title-12/section-1026.18",
+      "28 U.S.C. § 1331",
+    ]) {
+      const pair = address + encodeURIComponent(` and ${second}`);
+      expect(normalizeEli(pair, MCP_AGENT_INPUT_READERS.eli).ok).toBe(false);
+      expect(usSectionIdentity(pair).type).toBe("refused");
+    }
   });
 
   test.each([

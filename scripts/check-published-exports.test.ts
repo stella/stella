@@ -104,6 +104,8 @@ const runCheck = async (packageDir: string) => {
   return { exitCode, output: stdout + stderr };
 };
 
+// timeout: each fixture builds a package and checks its packing list, then starts separate Bun
+// processes to type-check and execute the AOT consumer.
 test.each(["valid", "empty"])(
   "AOT consumers load each typed entry independently of its JS counterpart (%s)",
   async (variant) => {
@@ -140,6 +142,7 @@ test.each(["valid", "empty"])(
       await rm(directory, { recursive: true, force: true });
     }
   },
+  20_000,
 );
 
 test.each([

@@ -18,7 +18,7 @@ type DeliveryMetadata = Pick<
   "organizationId" | "userId" | "fileName" | "contentType"
 >;
 
-export type StoredDelivery = DeliveryMetadata &
+type DeliveryExpectation = DeliveryMetadata &
   (
     | {
         diagnostics: FillDiagnostics;
@@ -31,11 +31,17 @@ export type StoredDelivery = DeliveryMetadata &
       }
   );
 
+export type StoredDelivery = {
+  metadata: DeliveryExpectation;
+  readContents: (bytes: Uint8Array) => Promise<unknown>;
+  expectedContents: unknown;
+};
+
 // The grant and object key are generated per request. Follow the returned
 // link to check its ownership and bytes instead of masking dynamic fields.
 export const verifyStoredDelivery = async (
   value: unknown,
-  delivery: StoredDelivery,
+  { metadata: delivery, readContents, expectedContents }: StoredDelivery,
 ) => {
   const wrapped = "diagnostics" in delivery;
   const response = wrapped
@@ -92,4 +98,9 @@ export const verifyStoredDelivery = async (
     downloadUrl: response.downloadUrl,
     expiresAt: response.expiresAt,
   });
+  deepStrictEqual(
+    await readContents(bytes),
+    expectedContents,
+    "download link delivered unexpected contents",
+  );
 };

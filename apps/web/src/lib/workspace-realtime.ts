@@ -34,6 +34,11 @@ import {
 } from "@/lib/account/auth-query-owner";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
+import { isUnconfirmedWriteError } from "@/lib/errors/api";
+import {
+  queryResultWithExpectedRefusal,
+  readQueryResult,
+} from "@/lib/errors/query-result";
 import {
   fileContentByFieldQueryRoot,
   fileMetadataByFieldQueryRoot,
@@ -499,6 +504,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateOrganizationSettings: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateOrganizationLetterhead: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
@@ -713,7 +719,8 @@ const workspaceMutationScope = (
 };
 
 /**
- * A committed write marks every registered reader stale before it settles.
+ * A confirmed or unconfirmed write marks its registered readers stale.
+ * Reconcile a lost response without reporting success or repeating the write.
  * Workspace writes carry their workspace in the variables; organization
  * writes declare `scope: { type: "organization" }` and need none. A contract
  * naming a `changedEntity` variable refreshes only that entity's queries and
@@ -739,7 +746,10 @@ const wrapResourceMutation =
       return await mutationFn(variables, ...rest);
     }
     const owner = captureSessionQueryOwner(queryClient);
-    const data = await mutationFn(variables, ...rest);
+    const outcome = await queryResultWithExpectedRefusal({
+      run: async () => await mutationFn(variables, ...rest),
+      isExpectedRefusal: isUnconfirmedWriteError,
+    });
     if (scope?.type === "organization-projection") {
       if (
         scope.organizationId !== null &&
@@ -757,18 +767,18 @@ const wrapResourceMutation =
           }),
         );
       }
-      return data;
+    } else {
+      await invalidateAfterResourceMutation({
+        mutation,
+        queryClient,
+        scope:
+          scope?.type === "organization"
+            ? scope
+            : workspaceMutationScope(mutation, variables),
+        owner,
+      });
     }
-    await invalidateAfterResourceMutation({
-      mutation,
-      queryClient,
-      scope:
-        scope?.type === "organization"
-          ? scope
-          : workspaceMutationScope(mutation, variables),
-      owner,
-    });
-    return data;
+    return readQueryResult(outcome);
   };
 
 export function resourceMutation<

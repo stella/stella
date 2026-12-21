@@ -26,6 +26,7 @@ import { isTierStandard } from "@/api/lib/workflow/position-runtime";
 import {
   mergePlaybookPositions,
   PLAYBOOK_ANSWER_TYPES,
+  PLAYBOOK_EDITOR_FIELDS,
   playbookPositionInputSchema,
 } from "@/api/mcp/playbook-position-input";
 import type { PlaybookPositionInput } from "@/api/mcp/playbook-position-input";
@@ -104,10 +105,14 @@ const gradedArbitrary = fc.record(
                 source: fc.constant("inline" as const),
                 text: text(80),
               }),
-              fc.record({
-                source: fc.constant("clause" as const),
-                clauseId: fc.constant(CLAUSE_ID),
-              }),
+              fc.record(
+                {
+                  source: fc.constant("clause" as const),
+                  clauseId: fc.constant(CLAUSE_ID),
+                  clauseVersion: fc.integer({ min: 1, max: 100 }),
+                },
+                { requiredKeys: ["source", "clauseId"] },
+              ),
             ),
           },
           { requiredKeys: ["rules"] },
@@ -244,8 +249,8 @@ const toSnakeCase = (value: unknown): unknown => {
  * What a model does with a position it read: respell the keys in snake_case
  * flatten the ladder (each tier a plain list, the ideal wording a string,
  * `tiers` lifted out of `standard`), and drop what `save_playbook` does not take
- * (the server-owned `ask` of a graded position and `check`, an extract
- * position's `content`, a clause-linked `ideal`), and name each source by the
+ * (the editor-only `ask` of a graded position and `check`, an extract
+ * position's `content`), and name each source by the
  * document ref the read showed. The call then crosses the chat boundary as a
  * real one does: its declared refs are dehydrated to ids before the input is
  * parsed. Anything else it left behind would fail the strict input parse, so
@@ -308,7 +313,14 @@ const readBackToInput = (
         acceptable: v.object({
           rules: v.array(v.object({ text: v.string() })),
           ideal: v.optional(
-            v.object({ source: v.string(), text: v.optional(v.string()) }),
+            v.union([
+              v.object({ source: v.literal("inline"), text: v.string() }),
+              v.object({
+                source: v.literal("clause"),
+                clause_id: v.string(),
+                clause_version: v.optional(v.number()),
+              }),
+            ]),
           ),
         }),
         fallback: v.object({
@@ -329,7 +341,7 @@ const readBackToInput = (
       ...graded,
       tiers: {
         acceptable: read.acceptable.rules,
-        ...(ideal?.source === "inline" ? { ideal: ideal.text } : {}),
+        ideal: ideal?.source === "inline" ? ideal.text : ideal,
         fallback: read.fallback.entries,
         not_acceptable: read.not_acceptable.rules,
       },
@@ -495,6 +507,39 @@ describe("save_playbook position merge", () => {
       kind: "presence",
       expectation: "required",
     });
+  });
+
+  test("a linked ideal can be pinned, unpinned, replaced or explicitly cleared", () => {
+    const replace = (stored: Position, ideal: unknown) => {
+      const input = v.parse(playbookPositionInputSchema, {
+        ...gradedInput({ source_id: stored.sourceId }),
+        tiers: { acceptable: [{ text: "Cap at 12 months of fees" }], ideal },
+      });
+      const { items, issues } = merge({ stored: [stored], positions: [input] });
+      expect(issues).toEqual([]);
+      const item = items.at(0);
+      if (item?.mode !== "graded" || item.standard.source !== "tiers") {
+        throw new TypeError("Expected the graded position");
+      }
+      expect(item.sourceId).toBe(stored.sourceId);
+      return { item, result: item.standard.tiers.acceptable.ideal };
+    };
+    const link = { source: "clause", clause_id: CLAUSE_ID };
+    const pinned = replace(storedGraded(), { ...link, clause_version: 3 });
+    expect(pinned.result).toEqual({
+      source: "clause",
+      clauseId: CLAUSE_ID,
+      clauseVersion: 3,
+    });
+    expect(replace(pinned.item, link).result).toEqual({
+      source: "clause",
+      clauseId: CLAUSE_ID,
+    });
+    expect(replace(pinned.item, "New wording").result).toEqual({
+      source: "inline",
+      text: "New wording",
+    });
+    expect(replace(pinned.item, { source: "clear" }).result).toBeUndefined();
   });
 
   test("an omitted ideal keeps a stored clause link and drops a stored inline ideal", () => {
@@ -837,16 +882,9 @@ describe("save_playbook position sources", () => {
  * The conversion returns `Position`, so a renamed or newly required stored
  * field already breaks compilation. A new OPTIONAL field compiles and would
  * simply never be writable: this census makes it fail here until the input
- * either takes it or lists it as server-owned.
+ * either takes it or advertises it as editor-only.
  */
 describe("save_playbook position input mirrors positionSchema", () => {
-  const SERVER_OWNED_KEYS = {
-    extract: [],
-    // Neither is in the input: the ask is derived from the tier rules, and a
-    // deterministic check is an editor-only override. Both are carried over.
-    graded: ["ask", "check"],
-  } as const satisfies Record<Position["mode"], readonly string[]>;
-
   const camelCaseKey = (key: string): string =>
     key.replaceAll(/_([a-z])/gu, (_match, letter: string) =>
       letter.toUpperCase(),
@@ -878,12 +916,12 @@ describe("save_playbook position input mirrors positionSchema", () => {
   };
 
   test.each(["extract", "graded"] as const)(
-    "every %s field is writable or declared server-owned",
+    "every %s field is writable or advertised as editor-only",
     (mode) => {
       const inputKeys = Object.keys(inputBranch(mode).entries).map(storedKeyOf);
-      expect([...inputKeys, ...SERVER_OWNED_KEYS[mode]].toSorted()).toEqual(
-        Object.keys(storedBranch(mode).entries).toSorted(),
-      );
+      expect(
+        [...inputKeys, ...Object.keys(PLAYBOOK_EDITOR_FIELDS[mode])].toSorted(),
+      ).toEqual(Object.keys(storedBranch(mode).entries).toSorted());
     },
   );
 

@@ -1209,6 +1209,7 @@
       "redLinePlaceholder": "Wording that is never acceptable",
       "referenceStandard": "From the reference",
       "removeCheck": "Remove check",
+      "removeGuidance": "Remove review instructions",
       "removeIdeal": "Remove ideal language",
       "removeSource": "Remove source {documentName}",
       "reorderPosition": "Reorder position",

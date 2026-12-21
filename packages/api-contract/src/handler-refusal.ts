@@ -1,0 +1,198 @@
+import * as v from "valibot";
+
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+
+import type { API_VALIDATION_ERROR_CODE, ApiValidationIssue } from "./error";
+import type { ProviderDiagnostic } from "./provider-setup";
+import type { ApiRefusalCode } from "./refusal-codes";
+
+export const safeHandlerErrorResponseSchemas = <TErrorSchema>(
+  errorSchema: TErrorSchema,
+) =>
+  ({
+    400: errorSchema,
+    401: errorSchema,
+    402: errorSchema,
+    403: errorSchema,
+    404: errorSchema,
+    409: errorSchema,
+    413: errorSchema,
+    422: errorSchema,
+    426: errorSchema,
+    428: errorSchema,
+    429: errorSchema,
+    500: errorSchema,
+    502: errorSchema,
+    503: errorSchema,
+  }) as const;
+
+export type HandlerErrorStatusCode = keyof ReturnType<
+  typeof safeHandlerErrorResponseSchemas
+>;
+export type HandlerRefusals = Record<HandlerErrorStatusCode, SafeErrorBody>;
+
+/** Request parsing can refuse a field before a handler runs. */
+export type InvalidRequestBody = {
+  code: typeof API_VALIDATION_ERROR_CODE;
+  message: string;
+  issues: ApiValidationIssue[];
+};
+
+export type GatewayErrorCode =
+  | "PUBLIC_READ_TIMEOUT"
+  | "action_admission_configuration_incomplete"
+  | "action_admission_lease_lost"
+  | "action_admission_org_state_unreadable"
+  | "configuration_unavailable"
+  | "limiter_store_unavailable"
+  | "mcp_oauth_refresh_refused"
+  | "upstream_unavailable";
+
+export type HandlerErrorCode = ApiRefusalCode | GatewayErrorCode;
+
+/**
+ * Structured 428 detail for a queued run whose estimated consumption
+ * crosses the confirmation threshold: the client re-submits the same
+ * request with `confirmedUnits >= estimatedUnits` to proceed. Distinct
+ * from `usage` (the 402 over-limit detail) — this is not an over-limit
+ * state, and the run may well be affordable. Answered as a 428, never a
+ * 409: run initiators already use 409 for "a run is active on this
+ * document", and clients resolve that by attaching the existing run.
+ */
+export type HandlerErrorConfirmationDetail = {
+  estimatedUnits: number;
+  availableUnits: number;
+};
+
+/**
+ * Ceremony fields of an agent-auth ID-JAG `interaction_required` step-up: a
+ * human must complete the RFC 8628-style claim ceremony before a first
+ * `(iss, sub)` delegation is written. The pinned guide reserves `claim` for
+ * these ceremony fields only; the registration handles ride at the top level
+ * via {@link HandlerErrorStepUp}, mirroring the `service_auth` registration
+ * envelope so an agent parses both responses with one shape.
+ */
+export type HandlerErrorClaim = {
+  user_code: string;
+  verification_uri: string;
+  verification_uri_complete: string;
+  expires_in: number;
+  interval: number;
+};
+
+/**
+ * Top-level step-up handles paired with {@link HandlerErrorClaim} on an
+ * agent-auth ID-JAG `interaction_required`: the registration id, its identity
+ * type, the claim ceremony endpoint, the claim token plus its absolute
+ * expiry, and the scopes granted once the ceremony completes.
+ */
+export type HandlerErrorStepUp = {
+  registration_id: string;
+  registration_type: string;
+  claim_url: string;
+  claim_token: string;
+  claim_token_expires: string;
+  post_claim_scopes: string[];
+};
+
+/** One field a template fill requires. */
+export type HandlerErrorMissingRequiredField = {
+  path: string;
+  label: string | null;
+  inputType: string;
+  options: string[] | null;
+};
+
+/**
+ * A matter a refusal names (one the caller may see), by id and name, so a
+ * client renders it in its own language instead of reading `message`.
+ */
+export type HandlerErrorMatter = {
+  id: string;
+  name: string;
+};
+
+/**
+ * A file a request may choose from, by the id to pass back and its name, so a
+ * client offers the choices without reading `message`.
+ */
+export type HandlerErrorAttachment = {
+  attachmentId: string;
+  fileName: string;
+};
+
+/** A rejected input and its field path. */
+export type HandlerErrorValidationIssue = {
+  path: string;
+  code?: string | undefined;
+  message: string;
+  /** Why it was refused; absent reads as a value the domain does not admit. */
+  reason?: AgentInputRefusalReason | undefined;
+};
+
+export type SafeErrorBody = {
+  providerDiagnostic?: ProviderDiagnostic;
+  code?: HandlerErrorCode;
+  message: string;
+  /** Corrective next step for programmatic clients. */
+  hint?: string;
+  clause?:
+    | { slotKey: string; id?: string | undefined; name?: string | undefined }
+    | undefined;
+  contactUrl?: string;
+  retryable?: boolean;
+  /** Advised wait before retrying, in milliseconds. */
+  retryAfterMs?: number;
+  /** Field-scoped reasons the request was rejected. */
+  issues?: HandlerErrorValidationIssue[];
+  /** Matter destination for a scope correction the caller may follow. */
+  workspaceId?: string;
+  /**
+   * Structured fields surfaced on specific error responses. Today
+   * only the 402 UsageLimitExceeded path uses them so the
+   * frontend can render an "x of y units left" modal without
+   * parsing the human-readable message. Optional everywhere so
+   * other handlers don't have to populate them.
+   */
+  reason?: string;
+  required?: number;
+  available?: number;
+  /**
+   * Structured 428 detail when a queued run's estimated consumption
+   * needs an explicit go-ahead (see HandlerErrorConfirmationDetail).
+   */
+  confirmation?: HandlerErrorConfirmationDetail;
+  /**
+   * OAuth-style machine-readable error identifier surfaced on the
+   * agent-auth ID-JAG path (e.g. `login_required`,
+   * `interaction_required`, `issuer_not_enabled`). Optional everywhere.
+   */
+  error?: string;
+  /**
+   * Step-up ceremony fields on an ID-JAG `interaction_required`. Per the
+   * pinned guide `claim` carries ceremony fields only; the registration
+   * handles below ride at the top level (spread from the error's `stepUp`),
+   * mirroring the `service_auth` registration envelope. Optional everywhere.
+   */
+  claim?: HandlerErrorClaim;
+  registration_id?: string;
+  registration_type?: string;
+  claim_url?: string;
+  claim_token?: string;
+  claim_token_expires?: string;
+  post_claim_scopes?: string[];
+  /** Every required field a rejected fill was missing, in full (see
+   *  HandlerErrorMissingRequiredField). Optional everywhere. */
+  requiredFields?: HandlerErrorMissingRequiredField[];
+  /** The matters a refusal is about, by id and name (see HandlerErrorMatter).
+   *  Optional everywhere. */
+  matters?: HandlerErrorMatter[];
+  /** The files a request must choose between (see HandlerErrorAttachment).
+   *  Optional everywhere. */
+  attachments?: HandlerErrorAttachment[];
+};
+
+export const safeHandlerErrorResponseSchema = v.looseObject({
+  message: v.string(),
+  code: v.optional(v.string()),
+});

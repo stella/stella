@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { parsePersistedDocxOperation } from "./operation-payload";
+import { REVIEW_REPLACEMENTS } from "@stll/api-contract/review-replacements";
+
+import {
+  parsePersistedDocxEdit,
+  parsePersistedDocxOperation,
+} from "./operation-payload";
 
 describe("parsePersistedDocxOperation", () => {
   test("accepts a Folio operation payload", () => {
@@ -71,5 +76,72 @@ describe("parsePersistedDocxOperation", () => {
         parties,
       }),
     ).toMatchObject({ type: "insertSignatureTable", parties });
+  });
+});
+
+describe("persisted review replacements", () => {
+  const first = {
+    id: "op-a",
+    type: "replaceInBlock",
+    blockId: "a",
+    find: "30 days",
+    replace: "45 days",
+  } as const;
+  const last = {
+    id: "op-b",
+    type: "replaceInBlock",
+    blockId: "b",
+    find: "one year",
+    replace: "two years",
+  } as const;
+  const payload = { type: REVIEW_REPLACEMENTS, operations: [first, last] };
+
+  test("one decision keeps every change in order for preview and dismissal even without the original paragraphs", () => {
+    expect(parsePersistedDocxEdit(payload, "review")).toEqual({
+      pendingOperation: null,
+      reviewBatch: [first, last],
+      reviewPreviews: [
+        {
+          type: "replaceInBlock",
+          before: "30 days",
+          after: "45 days",
+          contextBefore: "",
+          contextAfter: "",
+        },
+        {
+          type: "replaceInBlock",
+          before: "one year",
+          after: "two years",
+          contextBefore: "",
+          contextAfter: "",
+        },
+      ],
+    });
+  });
+
+  test("a malformed second operation cannot leave the first available for acceptance", () => {
+    for (const invalid of [
+      { ...last, blockId: first.blockId },
+      { ...last, id: first.id },
+      { ...last, find: " " },
+      { ...last, type: "deleteBlock" },
+    ]) {
+      expect(
+        parsePersistedDocxEdit(
+          { ...payload, operations: [first, invalid] },
+          "review",
+        ),
+      ).toBeNull();
+    }
+  });
+
+  test("only reviews can batch operations, single edits keep their original path", () => {
+    expect(parsePersistedDocxEdit(payload, "chat")).toBeNull();
+    expect(parsePersistedDocxEdit(first, "chat")).toEqual({
+      pendingOperation: first,
+    });
+    expect(parsePersistedDocxEdit(first, "review")).toEqual({
+      pendingOperation: first,
+    });
   });
 });

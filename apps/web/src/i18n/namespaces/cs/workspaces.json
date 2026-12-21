@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Uložené koncepty se nepodařilo načíst.",
     "redlinePreview": "Sledované změny",
     "removeLabel": "Odebrat označení",
+    "restoredFromVersion": "Obnoveno z verze {version}",
     "saveComparison": "Uložit porovnání",
     "savingComparison": "Ukládání porovnání…",
     "selectVersion": "Vyberte verzi",
@@ -1532,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Zahrnout shrnutí od AI",
         "completed": "Zpráva je připravena",
-        "customize": "Přizpůsobit",
         "customized": "Zkopírováno do vašich vzorů",
         "deliveryLabel": "Doručení",
         "description": "Vytvořte dokument se zprávou z tohoto zobrazení pomocí vzoru zprávy.",

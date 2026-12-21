@@ -72,6 +72,10 @@ export const stormWatchBenches = {
 
 // Browser tests share the fixture census without importing the app graph.
 export const visualRegistry = {
+  "anonymized-export": {
+    label: "Anonymized export page choices",
+    layout: "plain",
+  },
   "appeal-reviews": {
     label: "Synthetic appeal review evidence",
     layout: "plain",

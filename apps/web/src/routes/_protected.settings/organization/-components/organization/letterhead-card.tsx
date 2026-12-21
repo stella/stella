@@ -13,8 +13,8 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isDocxFile } from "@/lib/consts";
-import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
@@ -72,9 +72,19 @@ export const OrganizationLetterheadCard = () => {
     }),
     invalidate: queryKey,
     invalidateOn: "settled",
-    errorToast: {
-      title: t("errors.actionFailed"),
-      description: t("common.letterhead.description"),
+    onError: (error, change: ChangeLetterhead) => {
+      if (
+        change.type === "remove" &&
+        APIError.is(error) &&
+        error.status === 409 &&
+        error.code === "conflict"
+      ) {
+        notifyUserProblem("expected", t("styleSets.compose.inUse"));
+        return;
+      }
+      notifyUserError(error, t("errors.actionFailed"), {
+        description: t("common.letterhead.description"),
+      });
     },
   });
 

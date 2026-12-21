@@ -116,7 +116,7 @@ export const singleArgumentCall = () => text.replace(pattern);
 
 // Allowed — spread call is not checked (not a syntactically-visible
 // two-argument pair).
-export const spreadArgumentsCall = (args: [string, string]) =>
+export const spreadArgumentsCall = (...args: [string, string]) =>
   text.replace(...args);
 
 // Allowed — an object-expression second argument means this is not

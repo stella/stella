@@ -1974,6 +1974,13 @@
       }
     },
     {
+      "id": "DELETE /v1/organization-settings/document-designs",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Remove an unused design or letterhead and record the setting change."
+      }
+    },
+    {
       "id": "DELETE /v1/organization-settings/letterhead",
       "reason": {
         "type": "awaits-write-harness",
@@ -3943,6 +3950,20 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/document-designs",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Save bounded design options under the organization settings lock."
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/document-designs/letterheads",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Scan and store a normalized named letterhead."
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/letterhead",
       "reason": {
         "type": "awaits-write-harness",
@@ -4407,6 +4428,13 @@
       "id": "POST /v1/style-sets/:styleSetId/source",
       "reason": {
         "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/style-sets/preview-design",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "The preview records audited access to the selected document design assets."
       }
     },
     {

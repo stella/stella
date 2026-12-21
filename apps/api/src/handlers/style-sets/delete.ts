@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
-import { styleSets } from "@/api/db/schema";
+import { organizationSettings, styleSets } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -57,6 +57,32 @@ export default createSafeRootHandler(
 
         if (existing.deletedAt) {
           return Result.ok();
+        }
+
+        // Saving a design takes the same style lock. Read its committed
+        // references after acquiring that lock, before writing the tombstone.
+        const [settings] = await tx
+          .select({ designs: organizationSettings.savedDesigns })
+          .from(organizationSettings)
+          .where(
+            eq(
+              organizationSettings.organizationId,
+              session.activeOrganizationId,
+            ),
+          )
+          .limit(1);
+        if (
+          settings?.designs.some(
+            ({ options }) => options.styleSetId === existing.id,
+          )
+        ) {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: "conflict",
+              message: "A saved design still uses this style set.",
+            }),
+          );
         }
 
         // The row is the durable cleanup request: it retains the exact current

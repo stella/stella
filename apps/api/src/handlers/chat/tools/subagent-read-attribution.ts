@@ -72,6 +72,7 @@ export const SUBAGENT_REGISTRY_READ_ATTRIBUTION = {
   list_properties: unattributable,
   list_tasks: refs,
   list_clauses: unattributable,
+  read_document_review: refs,
   list_playbooks: unattributable,
   list_reader_annotations: unattributable,
   list_time_entries: refs,

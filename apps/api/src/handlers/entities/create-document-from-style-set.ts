@@ -1,19 +1,26 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { createBlankDocument } from "@/api/handlers/entities/create-blank-document-service";
+import {
+  blankDocumentFields,
+  createBlankDocument,
+  oneStationeryChoice,
+} from "@/api/handlers/entities/create-blank-document-service";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { readStyleSetFile } from "@/api/lib/style-sets";
 
-const bodySchema = v.object({
-  applyLetterhead: v.exactOptional(v.boolean()),
-  name: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
-  parentId: v.optional(v.nullable(resourceIdSchema("entity"))),
-  styleSetId: resourceIdSchema("styleSet"),
-});
+const bodySchema = v.pipe(
+  v.object({
+    ...blankDocumentFields,
+    styleSetId: resourceIdSchema("styleSet"),
+  }),
+  v.check(
+    (value) => oneStationeryChoice(value),
+    "Choose either stationery or applyLetterhead.",
+  ),
+);
 
 const config = {
   effect: "write",
@@ -34,22 +41,15 @@ const config = {
 export default createSafeHandler(
   config,
   async function* ({
-    safeDb,
     scopedDb,
+    safeDb,
+    memberRole,
     session,
     user,
     workspaceId,
     body,
     recordAuditEvent,
   }) {
-    const styleSet = yield* Result.await(
-      readStyleSetFile({
-        safeDb,
-        organizationId: session.activeOrganizationId,
-        styleSetId: body.styleSetId,
-      }),
-    );
-
     const created = yield* Result.await(
       createBlankDocument({
         scopedDb,
@@ -57,7 +57,10 @@ export default createSafeHandler(
         workspaceId,
         userId: user.id,
         recordAuditEvent,
-        buffer: styleSet.bytes,
+        safeDb,
+        memberRole,
+        starter: body.starter,
+        stationery: body.stationery,
         applyLetterhead: body.applyLetterhead,
         name: body.name,
         parentId: body.parentId ?? null,

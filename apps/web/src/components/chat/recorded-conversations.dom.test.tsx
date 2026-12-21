@@ -12,8 +12,13 @@ import {
 } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  CHAT_TOOL_GRANT_SCOPES,
+  externalMcpConnectorSlugOf,
+} from "@stll/api-contract/chat-tool-grants";
 import { compareCodeUnit } from "@stll/collation";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -207,6 +212,7 @@ const createRecordedServer = (
   const exchanges = recording.steps.flatMap((step) => step.exchanges);
   /** The approvals the API holds for this conversation. */
   const grants = [...initialGrants];
+  const grantWrites: unknown[] = [];
   const posted: Posted[] = [];
   const unexpected: string[] = [];
   let page = recording.initialPage;
@@ -404,13 +410,12 @@ const createRecordedServer = (
       url.pathname === "/v1/chat/tool-grants/coverage"
     ) {
       const toolName = url.searchParams.get("toolName") ?? "";
-      const asked = storedToolGrant(recording.threadId, toolName);
+      const connector = externalMcpConnectorSlugOf(toolName);
       return Response.json({
         covered: grants.some((grant) =>
-          asked.mcpConnectorId === null
+          connector === null
             ? grant.toolName === toolName
-            : grant.mcpConnectorToolNamespace ===
-              asked.mcpConnectorToolNamespace,
+            : grant.mcpConnectorToolNamespace === connector,
         ),
       });
     }
@@ -421,12 +426,20 @@ const createRecordedServer = (
       const text =
         typeof init?.body === "string" ? init.body : await request?.text();
       const body: unknown = JSON.parse(text ?? "null");
-      const toolName = isJsonObject(body) ? body["toolName"] : undefined;
-      if (typeof toolName !== "string") {
-        unexpected.push("POST /chat/tool-grants without a tool");
+      grantWrites.push(body);
+      const parsed = v.safeParse(
+        v.strictObject({
+          scope: v.picklist(CHAT_TOOL_GRANT_SCOPES),
+          threadId: v.literal(recording.threadId),
+          toolName: v.string(),
+        }),
+        body,
+      );
+      if (method !== "POST" || !parsed.success) {
+        unexpected.push("Invalid chat tool grant");
         return Response.json({}, { status: 400 });
       }
-      const grant = storedToolGrant(recording.threadId, toolName);
+      const grant = storedToolGrant(parsed.output);
       grants.push(grant);
       return Response.json({
         created: true,
@@ -480,6 +493,7 @@ const createRecordedServer = (
     idAliases: new Map<string, string>(),
     /** The approvals the API holds now; a page opens with them loaded. */
     grants,
+    grantWrites,
     dropConnection: () => {
       (drop ?? expect.unreachable("No response is streaming"))();
     },
@@ -820,7 +834,7 @@ const comparableRequests = (
 // --- Replaying a recording -----------------------------------------------------
 
 const RELOAD_ORGANIZATION_ID = "00000000-0000-7000-8000-00000000fffd";
-/** A conversation grant as the API lists it. */
+/** A stored grant as the API lists it. */
 type StoredToolGrant = ChatToolGrantsResponse["grants"][number];
 
 const EXTERNAL_CONNECTOR_ID = "00000000-0000-7000-8000-00000000c0de";
@@ -828,23 +842,29 @@ let storedToolGrantCount = 0;
 
 /** What the API stores for a grant on `toolName`: a connector tool is
  *  covered through its connector, any other tool by name. */
-const storedToolGrant = (
-  threadId: string,
-  toolName: string,
-): StoredToolGrant => {
-  const [namespace, connector] = toolName.split("__");
-  const external = namespace === "mcp" && connector !== undefined;
+const storedToolGrant = ({
+  threadId,
+  toolName,
+  scope,
+}: {
+  threadId: string;
+  toolName: string;
+  scope: StoredToolGrant["scope"];
+}): StoredToolGrant => {
+  const connector = externalMcpConnectorSlugOf(toolName);
   return {
     id: toSafeId<"chatToolGrant">(
       `00000000-0000-7000-8000-${String((storedToolGrantCount += 1)).padStart(12, "0")}`,
     ),
-    scope: "conversation",
-    chatThreadId: toSafeId<"chatThread">(threadId),
-    toolName: external ? null : toolName,
-    mcpConnectorId: external
-      ? toSafeId<"mcpConnector">(EXTERNAL_CONNECTOR_ID)
-      : null,
-    mcpConnectorToolNamespace: external ? connector : null,
+    scope,
+    chatThreadId:
+      scope === "conversation" ? toSafeId<"chatThread">(threadId) : null,
+    toolName: connector === null ? toolName : null,
+    mcpConnectorId:
+      connector !== null
+        ? toSafeId<"mcpConnector">(EXTERNAL_CONNECTOR_ID)
+        : null,
+    mcpConnectorToolNamespace: connector,
   };
 };
 
@@ -882,28 +902,26 @@ const storedToolCalls = (recording: RecordedConversation) =>
       return Array.isArray(parts) ? parts.filter(isPageToolCall) : [];
     });
 
-/**
- * The grants the API holds before the conversation starts: the tools whose
- * approvals the recording answers without a click, allowed for this
- * conversation earlier.
- */
-const grantConversationTools = (
-  recording: RecordedConversation,
-): StoredToolGrant[] => {
+/** Derive both the opening grants and the expected writes from the recorded user decisions. */
+const grantPlan = (recording: RecordedConversation) => {
   const calls = storedToolCalls(recording);
   const toolOf = (toolCallId: string) =>
     (
       calls.find(({ id }) => id === toolCallId) ??
       expect.unreachable(`No stored call ${toolCallId}`)
     ).name;
-  /** Tools the user allows for the conversation during the recording. */
-  const allowedOnScreen = new Set(
-    recording.steps.flatMap(({ action }) =>
-      action.type === "approve" && action.decision === "allow-in-conversation"
-        ? [toolOf(action.toolCallId)]
-        : [],
-    ),
+  const writes = recording.steps.flatMap(({ action }) =>
+    action.type === "approve" && action.decision === "allow-in-conversation"
+      ? [
+          {
+            scope: "conversation",
+            threadId: recording.threadId,
+            toolName: toolOf(action.toolCallId),
+          },
+        ]
+      : [],
   );
+  const allowedOnScreen = new Set(writes.map(({ toolName }) => toolName));
   const granted = new Set(
     recording.steps.flatMap(({ action }) =>
       action.type === "auto-approve" &&
@@ -912,11 +930,16 @@ const grantConversationTools = (
         : [],
     ),
   );
-  return [...granted].map((name) =>
+  const initial = [...granted].map((name) =>
     isApprovalToolName(name)
-      ? storedToolGrant(recording.threadId, name)
+      ? storedToolGrant({
+          threadId: recording.threadId,
+          toolName: name,
+          scope: "conversation",
+        })
       : expect.unreachable(`${name} is not an approval tool`),
   );
+  return { initial, writes };
 };
 
 /** The requests a posted body answers: the interrupt ids it resumes. */
@@ -1106,10 +1129,8 @@ const replay = async (
   firstSend: FirstSend = FIRST_SEND.threadPage,
 ) => {
   const recording = readRecording(scenario);
-  const server = createRecordedServer(
-    recording,
-    grantConversationTools(recording),
-  );
+  const { initial, writes } = grantPlan(recording);
+  const server = createRecordedServer(recording, initial);
   routeRequest = server.fetch;
   openGrants = server.grants;
   let live = await openPage(
@@ -1198,6 +1219,7 @@ const replay = async (
   for (const outcome of await Promise.all(pendingActions)) {
     expect(outcome, scenario).toEqual(Result.ok(undefined));
   }
+  expect(server.grantWrites, scenario).toEqual(writes);
   // The page posted what the recorded page posted, request for request.
   expect(
     comparableRequests(
@@ -1245,7 +1267,9 @@ const RECORDED_ACTIONS: Record<string, RecordedCoverage> = {
   "allow-website-for-run": notRecorded(
     "Only a run on the member's computer asks it, and the recorder runs cloud turns only; tool-approval-card.dom.test.tsx drives it through the card.",
   ),
-  "always-allow": recordedAs(({ type }) => type === "auto-approve"),
+  "always-allow": notRecorded(
+    "The recorder only grants for a conversation. The always-allow test clicks the same waiting card directly.",
+  ),
   "answer-local-question": notRecorded(
     "The recorder runs cloud turns only; local-run-question-card.dom.test.tsx drives a local run's question through the page.",
   ),
@@ -1398,6 +1422,36 @@ describe("a recorded conversation, rendered", () => {
     );
   });
 
+  test("always-allow sends the tool and thread of the waiting card with persistent scope", async () => {
+    const recording = readRecording("allow-in-conversation");
+    const server = createRecordedServer(recording, []);
+    routeRequest = server.fetch;
+    openGrants = server.grants;
+    const live = await openPage(recording, {
+      routeHandoff: routeHandoffMessage(recording),
+    });
+    fireEvent.click(
+      await live.view.findByRole("button", {
+        name: messages.chat.approval.alwaysAllow,
+      }),
+    );
+    await waitFor(() => {
+      expect(server.posted).toHaveLength(
+        recording.steps.flatMap(({ exchanges }) => exchanges).length,
+      );
+      expect(server.streaming()).toBe(0);
+    });
+    await flush();
+    expect(server.grantWrites).toEqual([
+      {
+        scope: "always",
+        threadId: recording.threadId,
+        toolName: "mcp__external__delete",
+      },
+    ]);
+    expect(server.unexpected).toEqual([]);
+  });
+
   test("a conversation grant answers each matching approval exactly once, without a click", async () => {
     const { recording, server } = await replay("conversation-grant");
     const autoApproved = recording.steps.flatMap(({ action }) =>
@@ -1428,7 +1482,7 @@ describe("a recorded conversation, rendered", () => {
     // The page opens the thread as the first turn left it: call-1 waits,
     // and the conversation grant covers its tool.
     const reopened = { ...recording, initialPage: waiting, steps: later };
-    const grants = grantConversationTools(recording);
+    const grants = grantPlan(recording).initial;
     // The fixture must reach the fault: a grant, and the page answered
     // the same card on its own while it watched the turn ask.
     expect(grants).not.toEqual([]);
@@ -1482,7 +1536,7 @@ describe("a recorded conversation, rendered", () => {
     // The user leaves without answering; the registry keeps the runtime that
     // still waits on the card. Then a grant comes to cover its tool.
     first.view.unmount();
-    server.grants.push(...grantConversationTools(recording));
+    server.grants.push(...grantPlan(recording).initial);
     const posted = server.posted.length;
     const reopened = await openPage(recording);
     await flush();

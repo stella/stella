@@ -1,8 +1,12 @@
-import { useId, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import type {
+  DocumentStarter,
+  Stationery,
+} from "@stll/api-contract/document-design";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import {
@@ -22,7 +26,6 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { BlockingFields } from "@/components/blocking-form";
-import { useDocumentLetterhead } from "@/components/letterhead/use-document-letterhead";
 import { styleSetsOptions } from "@/features/style-sets/style-set-queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -42,12 +45,17 @@ type TemplatePickerProps = PickerProps & {
   onCreate: (name: string, style: StyleSelection) => Promise<boolean>;
 };
 
-type DocumentPickerProps = PickerProps & {
+export type DocumentDesign = {
+  stationery: Stationery;
+  starter?: DocumentStarter;
+};
+
+export type DocumentPickerProps = PickerProps & {
   kind: "document";
   onCreate: (
     name: string,
     style: StyleSelection,
-    applyLetterhead: boolean,
+    design: DocumentDesign,
   ) => Promise<boolean>;
 };
 
@@ -55,35 +63,36 @@ type StyleSetPickerDialogProps = (TemplatePickerProps | DocumentPickerProps) & {
   open: boolean;
 };
 
+const DocumentComposer = lazy(async () => {
+  const module = await import("./document-composer");
+  return { default: module.DocumentComposer };
+});
+
 export const StyleSetPickerDialog = ({
   open,
   ...picker
-}: StyleSetPickerDialogProps) => (
-  <Dialog onOpenChange={picker.onOpenChange} open={open}>
-    {open &&
-      (picker.kind === "document" ? (
-        <DocumentStyleSetPicker {...picker} />
-      ) : (
-        <StyleSetPickerDialogBody {...picker} />
-      ))}
-  </Dialog>
-);
-
-// The library stores a reusable template. Only a document made from it
-// receives stationery, so later fills can opt out or use a replacement.
-const DocumentStyleSetPicker = ({
-  onCreate,
-  ...props
-}: DocumentPickerProps) => {
-  const letterhead = useDocumentLetterhead(false);
-  const createDocument = async (name: string, selection: StyleSelection) =>
-    await onCreate(name, selection, letterhead.applyLetterhead);
+}: StyleSetPickerDialogProps) => {
+  const t = useTranslations();
   return (
-    <StyleSetPickerDialogBody
-      {...props}
-      letterhead={letterhead}
-      onCreate={createDocument}
-    />
+    <Dialog onOpenChange={picker.onOpenChange} open={open}>
+      {open &&
+        (picker.kind === "document" ? (
+          <Suspense
+            fallback={
+              <DialogPopup>
+                <DialogHeader>
+                  <DialogTitle>{picker.title}</DialogTitle>
+                  <DialogDescription>{t("common.loading")}</DialogDescription>
+                </DialogHeader>
+              </DialogPopup>
+            }
+          >
+            <DocumentComposer {...picker} />
+          </Suspense>
+        ) : (
+          <StyleSetPickerDialogBody {...picker} />
+        ))}
+    </Dialog>
   );
 };
 
@@ -114,13 +123,11 @@ const styleSetCreateDisabledReason = ({
 
 const StyleSetPickerDialogBody = ({
   initialName,
-  letterhead,
   onCreate,
   onOpenChange,
   title,
 }: PickerProps & {
   onCreate: TemplatePickerProps["onCreate"];
-  letterhead?: ReturnType<typeof useDocumentLetterhead>;
 }) => {
   const t = useTranslations();
   const nameId = useId();
@@ -228,7 +235,6 @@ const StyleSetPickerDialogBody = ({
               )}
             </div>
           </div>
-          {letterhead?.control}
         </BlockingFields>
       </DialogPanel>
       <DialogFooter>
@@ -237,12 +243,11 @@ const StyleSetPickerDialogBody = ({
         </DialogClose>
         <Button
           disabled={
-            (letterhead !== undefined && letterhead.disabledReason !== null) ||
             creating ||
             name.trim() === "" ||
             (selection.type === "custom" && isError)
           }
-          disabledReason={letterhead?.disabledReason ?? createDisabledReason}
+          disabledReason={createDisabledReason}
           onClick={handleSubmit}
         >
           {creating ? t("common.loading") : t("styleSets.create")}

@@ -21,14 +21,12 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedSignalId } from "@/api/lib/safe-id-boundaries";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { getSignalRequestFixture } from "@/api/tests/helpers/signal-request-fixture";
-import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
-testWriteWorkflow(
+testRlsWriteWorkflow(
   create,
   "a corrected inbox request saves one signal and its creation event",
-  async (verify) => {
-    const { testDb, ids } = getSignalRequestFixture();
+  async (verify, { testDb, ids }) => {
     const organizationId = ids.orgA;
     const userId = ids.userAdmin;
     const title = "Review the filing";

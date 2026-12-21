@@ -1,6 +1,6 @@
-import { Result } from "better-result";
+import { Result, UnhandledException } from "better-result";
 import type { InferErr, InferOk } from "better-result";
-import { TransactionRollbackError } from "drizzle-orm";
+import { DrizzleQueryError, TransactionRollbackError } from "drizzle-orm";
 
 import type {
   SafeDb,
@@ -13,8 +13,16 @@ import type { Transaction } from "@/api/db/types";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { abortTransaction, boxRefusal } from "@/api/lib/db/transaction-abort";
 import type { RefusalBox } from "@/api/lib/db/transaction-abort";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { PG_ERROR } from "@/api/lib/pg-error";
+import {
+  DatabaseError,
+  DatabaseRlsError,
+  HandlerError,
+} from "@/api/lib/errors/tagged-errors";
+import {
+  getPgDriverErrorCode,
+  getPgErrorCode,
+  PG_ERROR,
+} from "@/api/lib/pg-error";
 
 export { abortTransaction };
 export type { SafeDb, SafeDbError, SafeDbOrTx, SafeDbRetryConfig, ScopedDb };
@@ -31,11 +39,49 @@ export const defaultDatabaseRetry: SafeDbRetryConfig = {
   },
 };
 
+export const toSafeDbError = (cause: unknown): SafeDbError => {
+  const code = getPgErrorCode(cause);
+  const driverCode = getPgDriverErrorCode(cause);
+
+  if (code === PG_ERROR.INSUFFICIENT_PRIVILEGE) {
+    return new DatabaseRlsError({
+      code,
+      message: "Database row-level security rejected the request",
+      cause,
+    });
+  }
+
+  // A SQLSTATE is proof the database rejected the work, whether or not the
+  // driver error reached here inside a `DrizzleQueryError`: only failures
+  // raised during prepared-query execution are wrapped, while the transaction
+  // lifecycle rejects with the bare driver error. Classifying on the wrapper
+  // alone files a `COMMIT`-time serialization failure or deadlock as an
+  // unhandled exception, which then never matches the retry predicate in
+  // `safe-db.ts` that exists for exactly those codes. The wrapper still
+  // classifies a query failure that carries no SQLSTATE.
+  if (
+    code !== undefined ||
+    driverCode !== undefined ||
+    cause instanceof DrizzleQueryError
+  ) {
+    return new DatabaseError({
+      message: "Database query failed",
+      cause,
+      code,
+    });
+  }
+
+  return new UnhandledException({ cause });
+};
+
 /** The same scoped handle, failing with a `Result` instead of a throw. */
 export const safeDbFromScoped =
   (scopedDb: ScopedDb): SafeDb =>
   async <T>(run: (tx: Transaction) => Promise<T>) =>
-    await Result.tryPromise(async () => await scopedDb(run));
+    await Result.tryPromise({
+      try: async () => await scopedDb(run),
+      catch: toSafeDbError,
+    });
 
 /**
  * Recover the failure a transaction callback threw to abort itself.

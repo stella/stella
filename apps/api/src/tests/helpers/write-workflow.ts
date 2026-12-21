@@ -117,8 +117,8 @@ type Scenario<Input> = {
       createdResponse?: {
         idKey: string;
         expected: (id: string) => unknown;
+        readStoredFieldId?: (entityId: string) => Promise<string>;
         timestampFormat?: "date" | "iso";
-        readStoredFieldId?: (id: string) => Promise<string>;
         readStoredTimestamps?: (
           id: string,
         ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
@@ -131,6 +131,15 @@ type Scenario<Input> = {
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
+
+// Only the byte reader is executable. Snapshot all expected values before the write.
+const snapshotDelivery = (delivery: StoredDelivery | undefined) => {
+  if (delivery === undefined) {
+    return undefined;
+  }
+  const { readContents, ...expectation } = delivery;
+  return { ...structuredClone(expectation), readContents };
+};
 
 const observeAttempt = async <Input>(
   run: Subject<Input>["handler"],
@@ -211,13 +220,13 @@ export const verifyWrite = async <Input>(
       };
       // A handler can mutate a fixture by reference. Freeze the expected
       // projections before either invocation can change the oracle.
+      const expectedDelivery = snapshotDelivery(delivery);
       const expected = structuredClone({
         before,
         seededIds: new Set(seededIds),
         refusal: expectedRefusal(refusal),
         replay: typeof replay === "object" ? expectedRefusal(replay) : replay,
         success: unwrapStatus(success),
-        delivery,
         response:
           created || createdPair ? responseFor(probe, secondProbe) : undefined,
         after: stateFor(probe, secondProbe),
@@ -295,9 +304,15 @@ export const verifyWrite = async <Input>(
         }
         let response = responseFor(id, second);
         if (createdResponse?.readStoredFieldId) {
+          ok(
+            isRecord(response) && !("fieldId" in response),
+            "omit the generated field ID from the static response",
+          );
           const fieldId = await createdResponse.readStoredFieldId(id);
-          ok(isUuid(fieldId), "expected a saved field ID");
-          ok(isRecord(response) && !("fieldId" in response));
+          ok(
+            isUuid(fieldId) && fieldId !== id,
+            "expected a distinct persisted field ID",
+          );
           response = { ...response, fieldId };
         }
         if (createdResponse?.readStoredTimestamps) {
@@ -368,11 +383,11 @@ export const verifyWrite = async <Input>(
             value: response,
           };
         }
-      } else if (expected.delivery) {
+      } else if (expectedDelivery) {
         const { verifyStoredDelivery } =
           await import("./verify-stored-delivery");
         deepStrictEqual(result.code, undefined);
-        await verifyStoredDelivery(result.value, expected.delivery);
+        await verifyStoredDelivery(result.value, expectedDelivery);
       } else {
         deepStrictEqual(result, expected.success);
       }

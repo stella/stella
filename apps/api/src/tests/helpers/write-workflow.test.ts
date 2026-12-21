@@ -418,6 +418,42 @@ test("creation checks a named ID and the entire response against persisted state
   );
 });
 
+test("a document creation receipt must name its persisted file field", async () => {
+  const entityId = Bun.randomUUIDv7();
+  const fieldId = Bun.randomUUIDv7();
+  const exercise = async (returned: string) => {
+    const saved = new Map<string, string>();
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          saved.set(entityId, fieldId);
+          return { entityId, fieldId: returned };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => saved,
+          before: new Map(),
+          seededIds: [],
+          created: (id) => new Map([[id, fieldId]]),
+          createdResponse: {
+            idKey: "entityId",
+            expected: (id) => ({ entityId: id }),
+            readStoredFieldId: async (id) => saved.get(id) ?? "",
+          },
+        }),
+    );
+  };
+  await exercise(fieldId);
+  await rejects(exercise(Bun.randomUUIDv7()), /unexpected creation response/u);
+});
+
 test("creation binds exactly the stored timestamps to the returned ID without accepting other stored fields", async () => {
   const id = Bun.randomUUIDv7();
   const createdAt = new Date("2026-03-01T10:00:00Z");

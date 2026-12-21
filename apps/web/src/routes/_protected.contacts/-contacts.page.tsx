@@ -79,6 +79,7 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { exportBlob } from "@/lib/files/export-blob";
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
@@ -213,15 +214,12 @@ const fetchContactsCsv = async (selectedIds: readonly string[]) =>
           ),
         ),
       );
-      return new Blob([csv], { type: "text/csv;charset=utf-8" });
+      return exportBlob("csv", csv);
     }
     const response = await api.contacts.export.get({
       query: { format: "csv" },
     });
-    const exportData = unwrapApiResponse(response);
-    return exportData instanceof Response
-      ? await exportData.blob()
-      : new Blob([String(exportData)], { type: "text/csv;charset=utf-8" });
+    return exportBlob("csv", unwrapApiResponse(response));
   });
 
 const useContactExport = (selectedIds: readonly string[]) => {

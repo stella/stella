@@ -18,6 +18,20 @@ import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 testWriteWorkflow(archive, "archive a matter", async verify => { await verify(fixture); });
 `;
 
+test("suite fixtures retain the real verifier and cannot replace gated Postgres", () => {
+  const suite = valid
+    .replaceAll("testWriteWorkflow", "testRlsWriteWorkflow")
+    .replace("helpers/write-workflow", "helpers/rls-write-workflow");
+  expect(registeredWorkflow(id, file, suite)).toBe(true);
+  expect(
+    registeredWorkflow(id, file, suite.replace("await verify", "verify")),
+  ).toBe(false);
+  expect(
+    registeredWorkflow(id, file, suite.replace("rls-write-workflow", "other")),
+  ).toBe(false);
+  expect(registeredWorkflow(id, workflowTest(id, true), suite)).toBe(false);
+});
+
 test("the public catalog distinguishes reads, writes and destructive writes", () => {
   const markdown = [
     "| `tasks.get` | read |",

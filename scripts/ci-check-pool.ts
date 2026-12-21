@@ -1177,6 +1177,15 @@ export const selectChecks = (
   return checks.filter(({ name }) => selected.has(name));
 };
 
+// These suites repeatedly derive or plan generator outputs. Seed separate
+// runners before balancing by p95 so a large conditional check cannot pack
+// all of them together on another runner, even when that check gets skipped.
+const GENERATOR_SUITE_IDS = new Set([
+  "capability_parity",
+  "cli_runtime_parity",
+  "remaining_scripts",
+]);
+
 /** Split a manifest into stable, disjoint CI matrix partitions. */
 export const partitionChecks = (
   checks: readonly PoolCheck[],
@@ -1208,11 +1217,14 @@ export const partitionChecks = (
   const ordered = checks
     .map((check, checkIndex) => ({
       checkIndex,
+      seed: check.id !== undefined && GENERATOR_SUITE_IDS.has(check.id),
       weight: Math.max(0, weight(check)),
     }))
     .toSorted(
       (left, right) =>
-        right.weight - left.weight || left.checkIndex - right.checkIndex,
+        Number(right.seed) - Number(left.seed) ||
+        right.weight - left.weight ||
+        left.checkIndex - right.checkIndex,
     );
   for (const item of ordered) {
     let bestBin = 0;

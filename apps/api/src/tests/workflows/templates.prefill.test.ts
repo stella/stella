@@ -20,7 +20,9 @@ testWriteWorkflow(
     const organizationId = toSafeId<"organization">("org_test");
     const templateId = createSafeId<"template">();
     const s3Key = `${organizationId}/templates/${templateId}.docx`;
-    const bytes = await letterheadTemplate("{{firm}}");
+    const bytes = await letterheadTemplate(
+      '{{ abstract | ai("Draft the abstract") }} {{ firm | hint("Registered name") }}',
+    );
     const db = createScopedDbMock({
       query: {
         templates: {
@@ -48,7 +50,11 @@ testWriteWorkflow(
       await verify({
         read: async () =>
           model.prompts.map((prompt) => ({
-            firm: prompt.includes("f1: firm"),
+            firm: prompt.includes(
+              'f1: firm (text) — hint: \\"Registered name\\"',
+            ),
+            source: prompt.includes(value),
+            drafted: prompt.includes("abstract"),
             obsolete: prompt.includes("obsolete"),
           })),
         before: [],
@@ -61,7 +67,7 @@ testWriteWorkflow(
         },
         retry: request(value),
         success: { fields: [{ path: "firm", value, sourceSnippet: value }] },
-        after: [{ firm: true, obsolete: false }],
+        after: [{ firm: true, source: true, drafted: false, obsolete: false }],
       });
     } finally {
       model.restore();
