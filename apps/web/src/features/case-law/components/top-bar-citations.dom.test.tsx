@@ -90,13 +90,21 @@ for (const [locale, catalog] of Object.entries({
   en: messages,
   ar: arabicMessages,
 })) {
-  test(`${locale}: citation summary read exposes pending, retry, and an authoritative empty result`, async () => {
+  test(`${locale}: citation summary read exposes pending, retry, and a scan without eligible rows`, async () => {
     const pending = Promise.withResolvers<Response>();
     let attempts = 0;
     globalThis.fetch = Object.assign(
       async () => {
         attempts += 1;
-        return attempts === 1 ? pending.promise : Response.json(summary(0));
+        return attempts === 1
+          ? pending.promise
+          : Response.json({
+              ...summary(0),
+              precision: {
+                status: "bounded",
+                capped: { incoming: true, outgoing: false },
+              },
+            });
       },
       { preconnect: () => undefined },
     );

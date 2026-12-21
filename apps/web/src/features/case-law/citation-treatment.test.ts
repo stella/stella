@@ -54,7 +54,7 @@ test("a decision is cited later once any later decision cites it", () => {
       }),
     ),
   ).toBe(false);
-  // A capped count is a lower bound that already passed zero.
+  // A capped scan may have no eligible references.
   expect(
     hasIncomingCitations(
       summary(0, {
@@ -62,5 +62,5 @@ test("a decision is cited later once any later decision cites it", () => {
         capped: { incoming: true, outgoing: false },
       }),
     ),
-  ).toBe(true);
+  ).toBe(false);
 });

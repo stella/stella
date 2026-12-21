@@ -140,13 +140,7 @@ export const knownTotalCitations = (
   direction: CitationDirection,
 ): number | null => trackedCitationCount(totalCitations(summary[direction]));
 
-/**
- * Whether any later decision cites this one. A capped count is a lower bound
- * that already passed zero. Everything that speaks of later citing decisions
- * (the citation strip, the later-treatment note) asks this one question.
- */
+/** A capped scan can consist entirely of procedural references. */
 export const hasIncomingCitations = (
   summary: DecisionCitationSummary,
-): boolean =>
-  totalCitations(summary.incoming) > 0 ||
-  citationSummaryIsCapped(summary, "incoming");
+): boolean => knownTotalCitations(summary, "incoming") !== null;
