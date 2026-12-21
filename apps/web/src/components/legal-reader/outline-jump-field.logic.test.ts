@@ -38,7 +38,9 @@ const items: OutlineItem[] = [
 ];
 
 const matchedIds = (query: string): string[] =>
-  rankOutlineMatches(items, query).matches.map((match) => match.item.id);
+  rankOutlineMatches(items, query, "plain").matches.map(
+    (match) => match.item.id,
+  );
 
 describe("rankOutlineMatches", () => {
   test("puts the section a bare number names above the ones containing it", () => {
@@ -50,18 +52,18 @@ describe("rankOutlineMatches", () => {
       "cast-1",
       "p-210",
     ]);
-    expect(rankOutlineMatches(items, "10").exactId).toBe("p-10");
+    expect(rankOutlineMatches(items, "10", "plain").exactId).toBe("p-10");
   });
 
   test("spelling out the marker keeps the numbering, drops the incidental", () => {
     // § 210 and the part whose range prints `310` state the digits `10`
     // without being about § 10; a spelled-out designation is not a substring.
     expect(matchedIds("§ 10")).toEqual(["p-10", "p-10a", "p-100", "p-105"]);
-    expect(rankOutlineMatches(items, "§10").exactId).toBe("p-10");
+    expect(rankOutlineMatches(items, "§10", "plain").exactId).toBe("p-10");
   });
 
   test("a suffixed section is named exactly, not as a prefix", () => {
-    expect(rankOutlineMatches(items, "10a").exactId).toBe("p-10a");
+    expect(rankOutlineMatches(items, "10a", "plain").exactId).toBe("p-10a");
     expect(matchedIds("10a").at(0)).toBe("p-10a");
   });
 
@@ -70,11 +72,11 @@ describe("rankOutlineMatches", () => {
       { id: "art-10", label: "Art. 10", level: 0 },
     ];
 
-    expect(rankOutlineMatches(items, "čl. 10")).toEqual({
+    expect(rankOutlineMatches(items, "čl. 10", "plain")).toEqual({
       exactId: null,
       matches: [],
     });
-    expect(rankOutlineMatches(articles, "§ 10").matches).toEqual([]);
+    expect(rankOutlineMatches(articles, "§ 10", "plain").matches).toEqual([]);
   });
 
   test("a bare number reaches whichever marker the act prints", () => {
@@ -82,32 +84,49 @@ describe("rankOutlineMatches", () => {
       { id: "art-10", label: "Art. 10", level: 0 },
     ];
 
-    expect(rankOutlineMatches(articles, "10").exactId).toBe("art-10");
+    expect(rankOutlineMatches(articles, "10", "plain").exactId).toBe("art-10");
   });
 
   test("a raised index names another article than the digits read flat", () => {
     const articles: OutlineItem[] = [
       { id: "arti_385", label: "Art. 385", level: 0 },
-      { id: "arti_385_1", label: "Art. 385¹", level: 0 },
+      { id: "arti_385_1", label: "Art. 385^1", level: 0 },
+      { id: "arti_385_2", label: "Art. 385²", level: 0 },
       { id: "arti_3851", label: "Art. 3851", level: 0 },
     ];
     for (const [query, id] of [
       ["385", "arti_385"],
       ["art. 385", "arti_385"],
       ["385¹", "arti_385_1"],
+      ["385^1", "arti_385_1"],
+      ["385[1]", "arti_385_1"],
       ["Art. 385¹", "arti_385_1"],
       ["art. 385^1", "arti_385_1"],
+      ["art. 385[1]", "arti_385_1"],
+      ["art. 385[2]", "arti_385_2"],
       ["3851", "arti_3851"],
     ] as const) {
       expect({
         query,
-        id: rankOutlineMatches(articles, query).exactId,
+        id: rankOutlineMatches(articles, query, "raised").exactId,
       }).toEqual({ query, id });
     }
   });
 
+  test("a footnote mark on a section leaves it the section it names", () => {
+    const sections: OutlineItem[] = [
+      { id: "p-10", label: "§ 10¹", level: 0 },
+      { id: "p-101", label: "§ 101", level: 0 },
+    ];
+    expect(rankOutlineMatches(sections, "§ 10", "plain").exactId).toBe("p-10");
+    expect(rankOutlineMatches(sections, "10", "plain").exactId).toBe("p-10");
+    expect(rankOutlineMatches(sections, "§ 101", "plain").exactId).toBe(
+      "p-101",
+    );
+  });
+
   test("titles match without their diacritics, and name nothing exactly", () => {
-    const byTitle = rankOutlineMatches(items, "zastoupeni clenem");
+    const byTitle = rankOutlineMatches(items, "zastoupeni clenem", "plain");
 
     expect(byTitle.matches.map((match) => match.item.id)).toEqual(["p-10"]);
     expect(byTitle.exactId).toBeNull();
@@ -142,31 +161,33 @@ describe("rankOutlineMatches", () => {
         { id: "words", label: "Čapek a Novák", level: 0 },
       ];
       expect(
-        rankOutlineMatches(entries, query).matches.map(({ item }) => item.id),
+        rankOutlineMatches(entries, query, "plain").matches.map(
+          ({ item }) => item.id,
+        ),
       ).toEqual(expected);
-      expect(rankOutlineMatches([], query).matches).toEqual([]);
+      expect(rankOutlineMatches([], query, "plain").matches).toEqual([]);
     },
   );
 
   test("an empty field leaves the outline to the caller", () => {
-    expect(rankOutlineMatches(items, "   ")).toEqual({
+    expect(rankOutlineMatches(items, "   ", "plain")).toEqual({
       exactId: null,
       matches: [],
     });
   });
 
   test("a query the act has no answer for matches nothing", () => {
-    expect(rankOutlineMatches(items, "§ 9999")).toEqual({
+    expect(rankOutlineMatches(items, "§ 9999", "plain")).toEqual({
       exactId: null,
       matches: [],
     });
-    expect(rankOutlineMatches(items, "zzz").matches).toEqual([]);
+    expect(rankOutlineMatches(items, "zzz", "plain").matches).toEqual([]);
   });
 });
 
 describe("outlineMatchItems", () => {
   test("flattens the results and steps back everything but the named one", () => {
-    const result = outlineMatchItems(rankOutlineMatches(items, "10"));
+    const result = outlineMatchItems(rankOutlineMatches(items, "10", "plain"));
 
     expect(result.map((item) => item.level)).toEqual([0, 0, 0, 0, 0, 0]);
     expect(result.map((item) => item.emphasis)).toEqual([
@@ -181,14 +202,14 @@ describe("outlineMatchItems", () => {
 
   test("leaves every result primary when the query names nothing", () => {
     const result = outlineMatchItems(
-      rankOutlineMatches(items, "zastoupeni clenem"),
+      rankOutlineMatches(items, "zastoupeni clenem", "plain"),
     );
 
     expect(result.map((item) => item.emphasis)).toEqual([undefined]);
   });
 
   test("carries the entry's own text through to the row", () => {
-    const [first] = outlineMatchItems(rankOutlineMatches(items, "10"));
+    const [first] = outlineMatchItems(rankOutlineMatches(items, "10", "plain"));
 
     expect(first?.label).toBe("§ 10");
     expect(first?.title).toBe("Zastoupení členem domácnosti");
@@ -255,7 +276,9 @@ test("outline literal engine agrees with folded substring oracle", () => {
               fold(`entry ${title} `).includes(fold(query.trim())),
             );
       expect(
-        rankOutlineMatches(entries, query).matches.map(({ item }) => item),
+        rankOutlineMatches(entries, query, "plain").matches.map(
+          ({ item }) => item,
+        ),
       ).toEqual(expected);
     }),
   );
@@ -263,7 +286,11 @@ test("outline literal engine agrees with folded substring oracle", () => {
 
 test("drops queries that fold to an empty search key", () => {
   expect(
-    rankOutlineMatches([{ id: "astral", label: "😀", level: 0 }], "\u030c"),
+    rankOutlineMatches(
+      [{ id: "astral", label: "😀", level: 0 }],
+      "\u030c",
+      "plain",
+    ),
   ).toEqual({ exactId: null, matches: [] });
 });
 
@@ -274,6 +301,8 @@ test("matches a long literal query across outline entries", () => {
     { id: "other", label: "entry", level: 0, title: "Čapkův návrh" },
   ];
   expect(
-    rankOutlineMatches(entries, query).matches.map(({ item }) => item.id),
+    rankOutlineMatches(entries, query, "plain").matches.map(
+      ({ item }) => item.id,
+    ),
   ).toEqual(["long"]);
 });

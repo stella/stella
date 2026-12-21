@@ -1,4 +1,9 @@
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
+import {
+  PROVISION_NUMBER_SOURCE,
+  provisionNumberText,
+} from "@stll/legal-ast/provision-numbering";
+import type { ProvisionNumbering } from "@stll/legal-ast/provision-numbering";
 import type { ProvisionUnit } from "@stll/legal-ast/provision-reference";
 import type { OutlineItem } from "@stll/ui/outline-rail";
 
@@ -152,11 +157,19 @@ export type ProvisionDesignation = {
  * A provision designation opening a heading: `§ 265b`, `§265b`, `Čl. 10`,
  * `Art. 5a`, `par. 3`. Anchored at the start because that is where a
  * publisher puts it; whatever follows (a title on the same line) is not
- * part of the designation. A raised index is: Art. 385¹ is another article
- * than Art. 385. A reader without a raised key types it `385^1`.
+ * part of the designation. Whether a raised index is part of it depends on
+ * how the publisher numbers provisions.
  */
-const PROVISION_DESIGNATION_RE =
-  /^(§|[cč]l|art|par)\.?\s*(\d+(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\^\d+)?[a-z]*)/iu;
+const designationPattern = (numbering: ProvisionNumbering): RegExp =>
+  new RegExp(
+    String.raw`^(§|[cč]l|art|par)\.?\s*(${PROVISION_NUMBER_SOURCE[numbering]})`,
+    "iu",
+  );
+
+const PROVISION_DESIGNATION_RE = {
+  plain: designationPattern("plain"),
+  raised: designationPattern("raised"),
+} as const satisfies Record<ProvisionNumbering, RegExp>;
 
 /** `par.` is the section sign spelled out, not an article. */
 const isSectionMarker = (marker: string): boolean =>
@@ -168,9 +181,10 @@ const isSectionMarker = (marker: string): boolean =>
  */
 export const parseProvisionDesignation = (
   label: string,
+  numbering: ProvisionNumbering,
 ): ProvisionDesignation | null => {
-  const trimmed = label.trim();
-  const match = PROVISION_DESIGNATION_RE.exec(trimmed);
+  const trimmed = provisionNumberText(label.trim(), numbering);
+  const match = PROVISION_DESIGNATION_RE[numbering].exec(trimmed);
   const designation = match?.[0];
   const number = match?.[2];
 
@@ -190,9 +204,8 @@ export const parseProvisionDesignation = (
   };
 };
 
-/** The designation a heading opens a provision with, and where it is stated. */
+/** The line a heading opens a provision with, and where it is stated. */
 export type ProvisionHeadingLine = {
-  designation: ProvisionDesignation;
   /** Index of the line among the heading's lines, in document order. */
   index: number;
   /** The line as printed: what the provision is named by. */
@@ -212,10 +225,9 @@ export const provisionHeadingLine = (
   block: HeadingBlock,
 ): ProvisionHeadingLine | null => {
   for (const [index, line] of headingTextLines(block).entries()) {
-    const designation = parseProvisionDesignation(line);
-
-    if (designation !== null) {
-      return { designation, index, text: line.trim() };
+    // Only whether the line opens a provision is read, which no numbering changes.
+    if (parseProvisionDesignation(line, "plain") !== null) {
+      return { index, text: line.trim() };
     }
   }
 
@@ -262,14 +274,17 @@ const descendantsOf = (
  */
 export const withProvisionRanges = (
   items: readonly OutlineItem[],
+  numbering: ProvisionNumbering,
 ): OutlineItem[] =>
   items.map((item, index) => {
-    if (parseProvisionDesignation(item.label) !== null) {
+    if (parseProvisionDesignation(item.label, numbering) !== null) {
       return item;
     }
 
     const provisions = descendantsOf(items, index)
-      .map((descendant) => parseProvisionDesignation(descendant.label))
+      .map((descendant) =>
+        parseProvisionDesignation(descendant.label, numbering),
+      )
       .filter((designation) => designation !== null);
 
     const first = provisions.at(0);
@@ -290,10 +305,12 @@ export const withProvisionRanges = (
  */
 export const statuteOutlineFromHeadings = (
   blocks: readonly Block[],
+  numbering: ProvisionNumbering,
 ): OutlineItem[] =>
-  withProvisionRanges(outlineFromHeadings(blocks)).filter(
+  withProvisionRanges(outlineFromHeadings(blocks), numbering).filter(
     (item) =>
-      parseProvisionDesignation(item.label) !== null || item.meta !== undefined,
+      parseProvisionDesignation(item.label, numbering) !== null ||
+      item.meta !== undefined,
   );
 
 /**

@@ -1,4 +1,9 @@
 import { parseProvisionDesignation } from "@stll/decision-reader/reader-outline";
+import {
+  PROVISION_NUMBER_SOURCE,
+  provisionNumberText,
+} from "@stll/legal-ast/provision-numbering";
+import type { ProvisionNumbering } from "@stll/legal-ast/provision-numbering";
 import type { ProvisionUnit } from "@stll/legal-ast/provision-reference";
 import {
   foldSearchMatchText,
@@ -61,25 +66,35 @@ type OutlineQuery =
   | { number: string; text: string; type: "provision"; unit?: ProvisionUnit }
   | { text: string; type: "text" };
 
-/** Digits plus any raised index and letter suffix: `10`, `265b`, `385¹`. */
-const BARE_NUMBER_RE = /^\d+(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\^\d+)?[a-z]*$/iu;
+/** A provision's number alone, as an act prints it: `10`, `265b`, `385¹`. */
+const BARE_NUMBER_RE = {
+  plain: new RegExp(`^${PROVISION_NUMBER_SOURCE.plain}$`, "iu"),
+  raised: new RegExp(`^${PROVISION_NUMBER_SOURCE.raised}$`, "iu"),
+} as const satisfies Record<ProvisionNumbering, RegExp>;
 
 /**
  * Fold used for every comparison here, the app-wide search key: case,
- * accents and letters such as `ł` or `ß` are not meant. A raised index stays
- * apart from its number, so `385¹` is not `3851`.
+ * accents and letters such as `ł` or `ß` are not meant. Where a raised index
+ * numbers a provision it stays apart from its number, so `385¹` is not `3851`.
  */
-const foldForMatch = (value: string): string =>
-  foldSearchMatchText(normalizeNumericIndices(value.toWellFormed()));
+const foldForMatch = (value: string, numbering: ProvisionNumbering): string => {
+  const text = provisionNumberText(value.toWellFormed(), numbering);
+  return foldSearchMatchText(
+    numbering === "raised" ? normalizeNumericIndices(text) : text,
+  );
+};
 
-const parseOutlineQuery = (raw: string): OutlineQuery => {
-  const text = raw.trim();
+const parseOutlineQuery = (
+  raw: string,
+  numbering: ProvisionNumbering,
+): OutlineQuery => {
+  const text = provisionNumberText(raw.trim(), numbering);
 
-  if (foldForMatch(text) === "") {
+  if (foldForMatch(text, numbering) === "") {
     return { type: "empty" };
   }
 
-  const designation = parseProvisionDesignation(text);
+  const designation = parseProvisionDesignation(text, numbering);
 
   if (designation !== null) {
     return {
@@ -90,21 +105,29 @@ const parseOutlineQuery = (raw: string): OutlineQuery => {
     };
   }
 
-  return BARE_NUMBER_RE.test(text)
+  return BARE_NUMBER_RE[numbering].test(text)
     ? { number: text, text, type: "provision" }
     : { text, type: "text" };
 };
 
+type RankOfOptions = {
+  item: OutlineItem;
+  numbering: ProvisionNumbering;
+  query: Exclude<OutlineQuery, { type: "empty" }>;
+  matcher: AhoCorasick;
+};
+
 /** How closely the entry's own designation answers the query, if at all. */
-const designationRank = (
-  item: OutlineItem,
-  query: OutlineQuery,
-): OutlineMatchRank | null => {
+const designationRank = ({
+  item,
+  numbering,
+  query,
+}: Omit<RankOfOptions, "matcher">): OutlineMatchRank | null => {
   if (query.type !== "provision") {
     return null;
   }
 
-  const designation = parseProvisionDesignation(item.label);
+  const designation = parseProvisionDesignation(item.label, numbering);
 
   if (
     designation === null ||
@@ -113,8 +136,8 @@ const designationRank = (
     return null;
   }
 
-  const number = foldForMatch(designation.number);
-  const wanted = foldForMatch(query.number);
+  const number = foldForMatch(designation.number, numbering);
+  const wanted = foldForMatch(query.number, numbering);
 
   if (number === wanted) {
     return OUTLINE_MATCH_RANKS.designation;
@@ -125,18 +148,13 @@ const designationRank = (
     : null;
 };
 
-type RankOfOptions = {
-  item: OutlineItem;
-  query: Exclude<OutlineQuery, { type: "empty" }>;
-  matcher: AhoCorasick;
-};
-
 const rankOf = ({
   item,
+  numbering,
   query,
   matcher,
 }: RankOfOptions): OutlineMatchRank | null => {
-  const byDesignation = designationRank(item, query);
+  const byDesignation = designationRank({ item, numbering, query });
 
   if (byDesignation !== null) {
     return byDesignation;
@@ -144,6 +162,7 @@ const rankOf = ({
 
   const haystack = foldForMatch(
     `${item.label} ${item.title ?? ""} ${item.meta ?? ""}`,
+    numbering,
   );
 
   return matcher.isMatch(haystack) ? OUTLINE_MATCH_RANKS.text : null;
@@ -166,16 +185,17 @@ const outlineTextMatcher = (needle: string): AhoCorasick => {
 export const rankOutlineMatches = (
   items: readonly OutlineItem[],
   rawQuery: string,
+  numbering: ProvisionNumbering,
 ): OutlineMatches => {
-  const query = parseOutlineQuery(rawQuery);
+  const query = parseOutlineQuery(rawQuery, numbering);
   if (query.type === "empty") {
     return { exactId: null, matches: [] };
   }
-  const matcher = outlineTextMatcher(foldForMatch(query.text));
+  const matcher = outlineTextMatcher(foldForMatch(query.text, numbering));
   const matches: OutlineMatch[] = [];
 
   for (const item of items) {
-    const rank = rankOf({ item, query, matcher });
+    const rank = rankOf({ item, numbering, query, matcher });
 
     if (rank !== null) {
       matches.push({ item, rank });

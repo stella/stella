@@ -7,7 +7,7 @@
 // parser-output-unchanged: The Hungarian gazette grammar and its annex spelling serve statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: The Polish gazette grammar serves provision citations and statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: The optional paragraph level and section designators serve provision citations and statute reads only; decision parsers still call none of this module.
-// parser-output-unchanged: Polish unnumbered wording and annex spellings serve statute reads only; decision parsers still call none of this module.
+// parser-output-unchanged: Polish unnumbered wording, annex spellings and provision numbering serve statute reads only; decision parsers still call none of this module.
 /**
  * The grammar a publisher writes statute anchors in, and every reading of an
  * anchor's path that the readers, previews and provision reads make.
@@ -27,6 +27,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { regExpEscape, stripDiacritics } from "@stll/text-normalize";
 
 import type { ParagraphListDepth } from "./document-ast.js";
+import type { ProvisionNumbering } from "./provision-numbering.js";
 
 /** The provision levels a publisher names in an anchor segment's kind. */
 export type StatuteAnchorLevel =
@@ -98,7 +99,10 @@ const DEFAULT_SECTION_DESIGNATOR = {
  *   (`par_5-pism_e-frag_6070235`, `odsek-1.text2`, `paragraf-5.text`).
  *   `annexAnchors` match the anchor of an annex heading, each capturing the
  *   annex's designator (`3` of `pril_3`) as `designator`, or capturing
- *   nothing for an act's one unnumbered annex.
+ *   nothing for an act's one unnumbered annex. `annexNames` spells, folded,
+ *   what the publisher's readers call an annex beyond the names every scheme
+ *   shares. `provisionNumbering` says whether a raised index numbers a
+ *   provision of its own; absent, it is a footnote mark.
  * - `path`: anchors nest on `segmentSeparator`, but their segments name no
  *   list the reader can draw; `reason` says why.
  * - `whole`: anchors are read whole, so none nests under another; `reason`
@@ -117,6 +121,8 @@ export type StatuteAnchorScheme =
       unnumberedAnchor: RegExp | null;
       unnumberedSegment: RegExp;
       annexAnchors: readonly RegExp[];
+      annexNames?: string;
+      provisionNumbering?: ProvisionNumbering;
     }
   | { type: "path"; reason: string; segmentSeparator: string }
   | { type: "whole"; reason: string };
@@ -254,6 +260,8 @@ export const PL_SEJM_ANCHORS = {
   unnumberedAnchor: null,
   unnumberedSegment: /^(?:p|item|formula|note|cite|text|table)_\d+$/u,
   annexAnchors: [/^zal_(?<designator>[^-]+)$/u],
+  annexNames: "za[lł](?:acznik)?",
+  provisionNumbering: "raised",
 } as const satisfies StatuteAnchorScheme;
 
 /**
@@ -653,16 +661,10 @@ export const annexDesignator = (
   return null;
 };
 
-/**
- * The annex a caller's spelling names, whatever grammar it was written in:
- * `priloha_3`, `příloha č. 3`, `Příloha 3`, `pril_3`, `annex-3`,
- * `prilohy.priloha-3`, `1. melléklet`, `melléklet 1`, `Załącznik nr 2`, or a
- * bare `priloha` or `melléklet` for an act's one annex. Returns the designator
- * lower-cased, or null when the spelling names no annex. A designator that
- * the `č.`/`no.` prefix could also have eaten (`pril_c`) is read as the
- * designator.
- */
-export const requestedAnnexDesignator = (requested: string): string | null => {
+/** What an annex is called under every scheme, folded. */
+const SHARED_ANNEX_NAMES = "priloha|pril|melleklet|annex|appendix";
+
+const readAnnexRequest = (requested: string, names: string): string | null => {
   const folded = stripDiacritics(requested).toLowerCase().trim();
   // Hungarian prints the number first: `1. melléklet`.
   const numberFirst =
@@ -672,10 +674,10 @@ export const requestedAnnexDesignator = (requested: string): string | null => {
   if (numberFirst !== undefined) {
     return numberFirst;
   }
-  const match =
-    /^(?:prilohy[ ._-]*)?(?:priloha|pril|za[lł]acznik|zal|melleklet|annex|appendix)(?<prefix>[ ._-]*(?:c|cislo|no|nr)\.?)?[ ._-]*(?<designator>[0-9a-z]+(?:[/:][0-9a-z]+)?)?$/u.exec(
-      folded,
-    );
+  const match = new RegExp(
+    String.raw`^(?:prilohy[ ._-]*)?(?:${names})(?<prefix>[ ._-]*(?:c|cislo|no|nr)\.?)?[ ._-]*(?<designator>[0-9a-z]+(?:[/:][0-9a-z]+)?)?$`,
+    "u",
+  ).exec(folded);
   if (match === null) {
     return null;
   }
@@ -686,3 +688,36 @@ export const requestedAnnexDesignator = (requested: string): string | null => {
   const prefix = match.groups?.["prefix"]?.replace(/[ ._-]/gu, "");
   return prefix === "c" ? "c" : "";
 };
+
+/**
+ * The annex a caller's spelling names, whatever grammar it was written in:
+ * `priloha_3`, `příloha č. 3`, `Příloha 3`, `pril_3`, `annex-3`,
+ * `prilohy.priloha-3`, `1. melléklet`, `melléklet 1`, or a bare
+ * `priloha` or `melléklet` for an act's one annex. Returns the designator
+ * lower-cased, or null when the spelling names no annex. A designator that
+ * the `č.`/`no.` prefix could also have eaten (`pril_c`) is read as the
+ * designator.
+ */
+export const requestedAnnexDesignator = (requested: string): string | null =>
+  readAnnexRequest(requested, SHARED_ANNEX_NAMES);
+
+/**
+ * As `requestedAnnexDesignator`, also reading the scheme's own annex names:
+ * `Załącznik nr 2` or `zał. 2` of a Polish act.
+ */
+export const requestedAnnexDesignatorIn = (
+  scheme: StatuteAnchorScheme,
+  requested: string,
+): string | null =>
+  readAnnexRequest(
+    requested,
+    scheme.type === "listed" && scheme.annexNames !== undefined
+      ? `${SHARED_ANNEX_NAMES}|${scheme.annexNames}`
+      : SHARED_ANNEX_NAMES,
+  );
+
+/** How the scheme's publisher numbers provisions. */
+export const provisionNumberingOf = (
+  scheme: StatuteAnchorScheme,
+): ProvisionNumbering =>
+  scheme.type === "listed" ? (scheme.provisionNumbering ?? "plain") : "plain";

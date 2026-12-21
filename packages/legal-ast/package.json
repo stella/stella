@@ -179,6 +179,10 @@
       "types": "./src/passage-locate.ts",
       "import": "./src/passage-locate.ts"
     },
+    "./provision-numbering": {
+      "types": "./src/provision-numbering.ts",
+      "import": "./src/provision-numbering.ts"
+    },
     "./provision-reference": {
       "types": "./src/provision-reference.ts",
       "import": "./src/provision-reference.ts"

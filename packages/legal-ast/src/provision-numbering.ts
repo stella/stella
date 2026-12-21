@@ -1,0 +1,44 @@
+// parser-output-unchanged: Raised provision numbers serve statute reads and search only; decision parsers call none of this module.
+/**
+ * How the provisions of an act are numbered beyond a number and a letter.
+ *
+ * - `plain`: `§ 265b`. A raised digit after a number is a footnote mark, so
+ *   `§ 10¹` names § 10.
+ * - `raised`: a raised index numbers a provision of its own, so `Art. 385¹`
+ *   is neither Art. 385 nor Art. 3851.
+ *
+ * This module is the one owner of how a raised index is written: as printed
+ * (`385¹`), or as `385^1` or `385[1]` where the keyboard has no raised digit.
+ */
+export type ProvisionNumbering = "plain" | "raised";
+
+const RAISED_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
+const TYPED_RAISED_INDEX_RE = /(?<=\d)(?:\^\d{1,2}(?!\d)|\[\d{1,2}\])/gu;
+
+/**
+ * Text with every typed raised index as an act prints it: `385^1` and
+ * `385[1]` both become `385¹`. Run before any compatibility folding, which
+ * would turn `385¹` into `3851`.
+ */
+export const printRaisedIndices = (text: string): string =>
+  text.replace(TYPED_RAISED_INDEX_RE, (typed) =>
+    typed
+      .replace(/\D/gu, "")
+      .replace(/\d/gu, (digit) => RAISED_DIGITS.charAt(Number(digit))),
+  );
+
+/**
+ * A provision's number as a pattern reads it, for text `provisionNumberText`
+ * has prepared.
+ */
+export const PROVISION_NUMBER_SOURCE = {
+  plain: String.raw`\d+[a-z]*`,
+  raised: String.raw`\d+[${RAISED_DIGITS}]*[a-z]*`,
+} as const satisfies Record<ProvisionNumbering, string>;
+
+/** Text as `PROVISION_NUMBER_SOURCE` reads it under the same numbering. */
+export const provisionNumberText = (
+  text: string,
+  numbering: ProvisionNumbering,
+): string => (numbering === "raised" ? printRaisedIndices(text) : text);

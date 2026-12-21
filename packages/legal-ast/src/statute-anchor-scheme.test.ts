@@ -14,8 +14,10 @@ import {
   MAGYAR_KOZLONY_ANCHORS,
   optionalStatuteAnchorKindPrefix,
   PL_SEJM_ANCHORS,
+  provisionNumberingOf,
   readStatuteSectionDesignator,
   requestedAnnexDesignator,
+  requestedAnnexDesignatorIn,
   SLOV_LEX_ANCHORS,
   statuteSectionDesignator,
   US_CODE_ANCHORS,
@@ -445,6 +447,45 @@ describe("annex anchors", () => {
     expect(annexDesignator(US_CODE_ANCHORS, "pril_3")).toBeNull();
   });
 
+  test("the Polish annex names are read in a Polish act and nowhere else", () => {
+    const spellings = [
+      ["Załącznik nr 2", "2"],
+      ["ZAŁĄCZNIK NR 2A", "2a"],
+      ["zał. 2", "2"],
+      ["zał. nr 2", "2"],
+      ["zal_2", "2"],
+      ["załącznik", ""],
+    ] as const;
+    for (const [spelling, designator] of spellings) {
+      expect({
+        spelling,
+        pl: requestedAnnexDesignatorIn(PL_SEJM_ANCHORS, spelling),
+        cz: requestedAnnexDesignatorIn(E_SBIRKA_ANCHORS, spelling),
+        sk: requestedAnnexDesignatorIn(SLOV_LEX_ANCHORS, spelling),
+        hu: requestedAnnexDesignatorIn(MAGYAR_KOZLONY_ANCHORS, spelling),
+        shared: requestedAnnexDesignator(spelling),
+      }).toEqual({
+        spelling,
+        pl: designator,
+        cz: null,
+        sk: null,
+        hu: null,
+        shared: null,
+      });
+    }
+  });
+
+  test("only a Polish act numbers provisions with a raised index", () => {
+    expect(
+      [
+        PL_SEJM_ANCHORS,
+        E_SBIRKA_ANCHORS,
+        SLOV_LEX_ANCHORS,
+        MAGYAR_KOZLONY_ANCHORS,
+      ].map(provisionNumberingOf),
+    ).toEqual(["raised", "plain", "plain", "plain"]);
+  });
+
   test("a caller's spelling of an annex is read whatever grammar it uses", () => {
     expect(
       [
@@ -464,10 +505,6 @@ describe("annex anchors", () => {
         "melléklet 1",
         "melleklet_2A",
         "Melléklet",
-        "Załącznik nr 2",
-        "ZAŁĄCZNIK NR 2A",
-        "zal_2",
-        "zalacznik",
         "par_3",
         "frag_3",
         "1. bekezdés",
@@ -488,10 +525,6 @@ describe("annex anchors", () => {
       "1",
       "1",
       "2a",
-      "",
-      "2",
-      "2a",
-      "2",
       "",
       null,
       null,
