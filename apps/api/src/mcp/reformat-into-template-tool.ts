@@ -129,38 +129,30 @@ const refusalHint = (
 
 const reformatIntoTemplateInput = {
   document_id: uuidInputSchema("Document ID to reformat"),
-  version_id: v.optional(
-    uuidInputSchema("Reformat this version instead of the current one"),
-  ),
+  version_id: v.optional(uuidInputSchema("Version ID (default current)")),
   template_id: v.optional(
     uuidInputSchema(
-      `Template ID from list_templates; omit to use the organisation's template tagged "${HOUSE_STYLE_TEMPLATE_TAG}" that fits the document`,
+      `ID from list_templates. Default is the matching "${HOUSE_STYLE_TEMPLATE_TAG}" template`,
     ),
   ),
   numbering: v.optional(
     v.pipe(
       v.picklist(REFORMAT_NUMBERING_MODES),
-      v.description(
-        "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
-      ),
+      v.description("Keep visible numbering or renumber per template"),
     ),
     "keep_source",
   ),
   accept_suggested_decisions: v.optional(
     v.pipe(
       v.boolean(),
-      v.description(
-        "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
-      ),
+      v.description("Link clearly preferred cross-reference targets"),
     ),
     false,
   ),
   ask_role_questions: v.optional(
     v.pipe(
       v.boolean(),
-      v.description(
-        "Also return the paragraphs whose role was uncertain, with the roles each may take",
-      ),
+      v.description("Return uncertain paragraphs and possible roles"),
     ),
   ),
   role_decisions: v.optional(
@@ -174,21 +166,19 @@ const reformatIntoTemplateInput = {
           ),
           role: v.pipe(
             v.picklist(REFORMAT_PARAGRAPH_ROLES),
-            v.description("One of the roles the question offered"),
+            v.description("An offered role"),
           ),
         }),
       ),
       v.maxLength(LIMITS.reformatRoleDecisionsMax),
-      v.description(
-        "Answers to the role questions of an earlier call; any other answer is ignored",
-      ),
+      v.description("Only answers to prior role questions apply"),
     ),
   ),
   tracked_changes: v.optional(
     v.pipe(
       v.picklist(TRACKED_CHANGE_DISPOSITIONS),
       v.description(
-        "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose",
+        "Required for tracked changes. Ask the user whether to preserve, accept all or reject all.",
       ),
     ),
   ),
@@ -207,18 +197,8 @@ const reformatIntoTemplateDownloadArgsSchema = nullAsAbsent(
 export const REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   consumesServices: true,
   description:
-    "Apply an organisation template's house style to a stored DOCX and save " +
-    "the result as a new document beside it; the source is not changed. " +
-    "The text is carried over verbatim: styles, numbering, headers and " +
-    "footers come from the template, and a cross-reference whose target is " +
-    "certain becomes a field. " +
-    "Omit template_id to use the matching template tagged " +
-    `"${HOUSE_STYLE_TEMPLATE_TAG}". A document with tracked changes needs ` +
-    "tracked_changes (ask the user). A document that cannot be reformatted " +
-    "without changing its text (a number the template would not show) is " +
-    "refused and nothing is saved. Returns the new " +
-    "document and a formatting note: counts, what stayed text, template " +
-    `findings. Deprecated. Use ${FILE_DELIVERY_LEGACY_PATHS.reformat.replacement} then save_document.`,
+    "Apply the house style, numbering, headers and footers to a stored DOCX. Save a separate document and return it with formatting notes. Preserves source and text, links definite cross-references and refuses text changes. Ask about tracked_changes. " +
+    `Deprecated. Use ${FILE_DELIVERY_LEGACY_PATHS.reformat.replacement} then save_document.`,
   inputSchema: reformatIntoTemplateArgsSchema,
   annotations: {
     title: "Reformat into template",
@@ -257,17 +237,7 @@ export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION =
   defineValibotMcpTool({
     consumesServices: true,
     description:
-      "Apply an organisation template's house style to a stored DOCX. " +
-      "The text is carried over verbatim: styles, numbering, headers and " +
-      "footers come from the template, and a cross-reference whose target is " +
-      "certain becomes a field. " +
-      "Omit template_id to use the matching template tagged " +
-      `"${HOUSE_STYLE_TEMPLATE_TAG}". A document with tracked changes needs ` +
-      "tracked_changes (ask the user). A document that cannot be reformatted " +
-      "without changing its text (a number the template would not show) is " +
-      "refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template " +
-      "to populate a template from field values. To file the reformatted DOCX " +
-      "into a matter, pass download.downloadUrl as download_url to save_document.",
+      "Apply the house style, numbering, headers and footers to a stored DOCX. Preserve text, link definite cross-references and refuse text changes. Ask about tracked_changes. Returns a DOCX download and formatting notes. Use read_file_delivery_text for more pages. To file in a matter pass download.downloadUrl as download_url to save_document. Use fill_template for field values.",
     inputSchema: reformatIntoTemplateDownloadArgsSchema,
     annotations: {
       title: "Download reformatted document",

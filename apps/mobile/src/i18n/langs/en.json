@@ -512,6 +512,7 @@
       "show_visual": "Generated view",
       "skill-edit": "Edit",
       "spawn_subagents": "Delegating to subagents",
+      "run_document_review": "Start document review",
       "suggest_changes": "Preparing document edits",
       "suggest_template_fields": "Suggesting template fields",
       "unknown": "Using tool",

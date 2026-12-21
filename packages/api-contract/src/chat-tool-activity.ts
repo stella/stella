@@ -145,6 +145,10 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
   remember: { category: "mutation", label: "remember" },
   reply_comment: { category: "mutation", label: "reply_comment" },
   resolve_comment: { category: "mutation", label: "resolve_comment" },
+  run_document_review: {
+    category: "mutation",
+    label: "run_document_review",
+  },
   run_playbook: { category: "mutation", label: "run_playbook" },
   save_clause: { category: "mutation", label: "save_clause" },
   save_playbook: { category: "mutation", label: "save_playbook" },

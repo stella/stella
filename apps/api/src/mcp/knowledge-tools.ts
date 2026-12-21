@@ -40,6 +40,10 @@ import { captureError } from "@/api/lib/analytics/capture";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  READ_DOCUMENT_REVIEW_PROJECTION,
+  START_DOCUMENT_REVIEW_PROJECTION,
+} from "@/api/lib/chat/document-review-projections";
+import {
   DELETED_TRUE_PROJECTION,
   LIST_CLAUSES_PROJECTION,
   LIST_PLAYBOOKS_PROJECTION,
@@ -94,6 +98,12 @@ import type {
   PositionSource,
 } from "@/api/lib/workflow/playbook-positions";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
+import {
+  handleReadDocumentReviewTool,
+  handleStartDocumentReviewTool,
+  readDocumentReviewDefinition,
+  startDocumentReviewDefinition,
+} from "@/api/mcp/document-review-tools";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import { refusalIssues } from "@/api/mcp/error-codes";
 import {
@@ -1119,6 +1129,10 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
   }
 
   const payload = projectionPayload(LIST_PLAYBOOKS_PROJECTION, {
+    whenToUse:
+      "For contract review, match the description and check the scope with detail full. Review only the requested document unless the user asks for a matter-wide review.",
+    whenNotToUse:
+      "Skip playbooks for drafting or summarizing. Never substitute a matter-wide run for an unavailable single-document review.",
     items,
     nextCursor: listed.value.nextCursor,
   });
@@ -1808,10 +1822,24 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
     );
   }
 
+  const { tableRuns } = outcome;
+  const report = projectionPayload(RUN_PLAYBOOK_PROJECTION, {
+    runPropertyCount: outcome.materializedPropertyIds.length,
+    documentsMatched:
+      tableRuns.runs.length +
+      tableRuns.skippedActiveCount +
+      tableRuns.uncoveredCount,
+    reviewsStarted: tableRuns.runs.length,
+    skipped: {
+      notDocx: tableRuns.skippedNotDocxCount,
+      unclassified: tableRuns.skippedUnclassifiedCount,
+      typeMismatch: tableRuns.skippedTypeMismatchCount,
+      activeReview: tableRuns.skippedActiveCount,
+      overLimit: tableRuns.uncoveredCount,
+    },
+  });
   if (outcome.materializedPropertyIds.length === 0) {
-    return toolDataResult(
-      projectionPayload(RUN_PLAYBOOK_PROJECTION, { runPropertyCount: 0 }),
-    );
+    return toolDataResult(report);
   }
 
   const started = await Result.tryPromise({
@@ -1853,14 +1881,12 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
     userId: context.userId,
     uses: use === null ? [] : [use],
   });
-  return toolDataResult(
-    projectionPayload(RUN_PLAYBOOK_PROJECTION, {
-      runPropertyCount: outcome.materializedPropertyIds.length,
-    }),
-  );
+  return toolDataResult(report);
 };
 
 export const KNOWLEDGE_TOOL_DEFINITIONS = [
+  startDocumentReviewDefinition,
+  readDocumentReviewDefinition,
   defineValibotMcpTool({
     consumesServices: false,
     annotations: {
@@ -1958,7 +1984,7 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List the review playbooks in this organization (newest first). " +
+      "List review playbooks before reviewing a contract, even if the request does not mention a playbook. " +
       'detail "full" adds the playbook\'s positions (the issues it ' +
       "reviews, their questions, tiered rules, and ideal language) and scope.",
     inputSchema: listPlaybooksArgsSchema,
@@ -2023,10 +2049,9 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: true,
     description:
-      "Run a review playbook over a matter's documents. Materializes the " +
-      "playbook's extraction and verdict columns onto the matter's table " +
-      "and starts the AI review; findings populate asynchronously. Pass " +
-      "matter_id and playbook_id. Returns the number of columns queued for review.",
+      "Run a matter-wide playbook review. For one document use run_document_review. " +
+      "Adds columns to the matter table and starts asynchronous reviews. " +
+      "Returns counts of matched documents (including active and over-limit), reviews started and skips by reason.",
     inputSchema: runPlaybookArgsSchema,
     annotations: {
       title: "Run playbook",
@@ -2045,6 +2070,8 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
 ] as const satisfies readonly McpToolDefinition[];
 
 export const KNOWLEDGE_TOOL_HANDLERS = {
+  run_document_review: handleStartDocumentReviewTool,
+  read_document_review: handleReadDocumentReviewTool,
   delete_clause: handleDeleteClauseTool,
   list_clauses: handleListClausesTool,
   list_playbooks: handleListPlaybooksTool,
@@ -2064,6 +2091,12 @@ export const KNOWLEDGE_TOOL_SET = defineMcpToolSet(
     list_clauses: defineChatProjectionMcpToolOutput(LIST_CLAUSES_PROJECTION),
     list_playbooks: defineChatProjectionMcpToolOutput(
       LIST_PLAYBOOKS_PROJECTION,
+    ),
+    run_document_review: defineChatProjectionMcpToolOutput(
+      START_DOCUMENT_REVIEW_PROJECTION,
+    ),
+    read_document_review: defineChatProjectionMcpToolOutput(
+      READ_DOCUMENT_REVIEW_PROJECTION,
     ),
     run_playbook: defineChatProjectionMcpToolOutput(RUN_PLAYBOOK_PROJECTION),
     save_clause: defineChatProjectionMcpToolOutput(SAVE_CLAUSE_PROJECTION),

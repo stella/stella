@@ -35,7 +35,7 @@ import {
 } from "@/api/mcp/feature-access-prose";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
-  getStaticMcpToolDefinition,
+  getChatRegistryToolDefinition,
   MODEL_VISIBLE_MCP_TOOL_DEFINITIONS,
 } from "@/api/mcp/static-tool-definitions";
 import {
@@ -129,7 +129,7 @@ export const buildChatWriteTools = (
     const entry = WRITE_TOOL_REF_FIELD_MAP[toolName];
     const definition = projectMcpFeatureInput(
       context,
-      getStaticMcpToolDefinition(toolName) ??
+      getChatRegistryToolDefinition(toolName) ??
         panic(
           `Chat write tool ${toolName} is missing from the static registry`,
         ),

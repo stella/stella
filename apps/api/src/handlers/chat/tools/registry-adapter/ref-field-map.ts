@@ -5,6 +5,10 @@ import { mcpDeprecatedSingleReadFor } from "@stll/api-contract/mcp-deprecated-al
 import { MCP_LIST_IDS_INPUT } from "@stll/api-contract/mcp-list-selection";
 
 import {
+  READ_DOCUMENT_REVIEW_PROJECTION,
+  START_DOCUMENT_REVIEW_PROJECTION,
+} from "@/api/lib/chat/document-review-projections";
+import {
   LEGAL_RESOLVE_PROJECTION,
   VERIFY_QUOTE_PROJECTION,
 } from "@/api/lib/chat/legal-verification-projections";
@@ -329,6 +333,14 @@ export const READ_TOOL_REF_FIELD_MAP = {
     inputRefs: [],
     projection: LIST_CLAUSES_PROJECTION,
   },
+  read_document_review: {
+    chatProjectable: true,
+    inputRefs: [
+      { kind: "matter", param: "matter_id" },
+      { kind: "entity", param: "document_id" },
+    ],
+    projection: READ_DOCUMENT_REVIEW_PROJECTION,
+  },
   list_playbooks: {
     chatProjectable: true,
     inputRefs: [],
@@ -644,6 +656,15 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     directIds: ["clause_id"],
     inputRefs: [],
     projection: DELETED_TRUE_PROJECTION,
+  },
+  run_document_review: {
+    directIds: ["playbook_id"],
+    chatProjectable: true,
+    inputRefs: [
+      { kind: "matter", param: "matter_id" },
+      { kind: "entity", param: "document_id" },
+    ],
+    projection: START_DOCUMENT_REVIEW_PROJECTION,
   },
   run_playbook: {
     chatProjectable: true,

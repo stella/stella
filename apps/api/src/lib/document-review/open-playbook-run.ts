@@ -128,7 +128,10 @@ export const openPlaybookRun = async ({
 
   // A projected run is audited by the materializer; an unprojected one writes
   // no column, so its execution is recorded here.
-  if (projection === PLAYBOOK_RUN_PROJECTION.NONE) {
+  if (
+    projection === PLAYBOOK_RUN_PROJECTION.NONE &&
+    tableRuns.uncoveredCount === 0
+  ) {
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.EXECUTE,
       resourceType: AUDIT_RESOURCE_TYPE.PLAYBOOK,

@@ -512,6 +512,7 @@
       "show_visual": "Vista generata",
       "skill-edit": "Modifica",
       "spawn_subagents": "Delega ai sottoagenti",
+      "run_document_review": "Avvia revisione del documento",
       "suggest_changes": "Preparazione delle modifiche al documento",
       "suggest_template_fields": "Suggerimento dei campi del modello",
       "unknown": "Utilizzo di uno strumento",

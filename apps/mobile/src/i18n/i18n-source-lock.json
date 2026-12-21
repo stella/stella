@@ -462,6 +462,7 @@
   "chat.tool.show_visual": "Generated view",
   "chat.tool.skill-edit": "Edit",
   "chat.tool.spawn_subagents": "Delegating to subagents",
+  "chat.tool.run_document_review": "Start document review",
   "chat.tool.suggest_changes": "Preparing document edits",
   "chat.tool.suggest_template_fields": "Suggesting template fields",
   "chat.tool.unknown": "Using tool",

@@ -323,7 +323,7 @@ describe("MCP knowledge tools", () => {
     createPlaybookTableRunsMock.mockReset();
   });
 
-  test("read tools project onto the anonymized surface; writes do not", async () => {
+  test("anonymized discovery lists playbooks without review execution or findings", async () => {
     const names = (await listMcpTools(createContext(), "anonymized")).map(
       (tool) => tool.name,
     );
@@ -332,6 +332,8 @@ describe("MCP knowledge tools", () => {
     expect(names).not.toContain("save_clause");
     expect(names).not.toContain("delete_clause");
     expect(names).not.toContain("run_playbook");
+    expect(names).not.toContain("run_document_review");
+    expect(names).not.toContain("read_document_review");
   });
 
   test("list_clauses declares tenant text fields that redact the payload in place", async () => {
@@ -931,6 +933,8 @@ describe("MCP knowledge tools", () => {
     expect(result.isError).toBeFalsy();
     const payload = parseToolPayload(result);
     expect(payload).toMatchObject({
+      whenToUse: expect.stringContaining("requested document"),
+      whenNotToUse: expect.stringContaining("matter-wide run"),
       items: [
         {
           detail: {
@@ -1278,7 +1282,10 @@ describe("MCP knowledge tools", () => {
     });
     createPlaybookTableRunsMock.mockResolvedValue({
       runs: [{ runId: toSafeId<"documentReviewRun">("run_1"), entityId: "e1" }],
-      skippedActiveCount: 0,
+      skippedNotDocxCount: 2,
+      skippedUnclassifiedCount: 3,
+      skippedTypeMismatchCount: 4,
+      skippedActiveCount: 1,
       uncoveredCount: 0,
       expectedFindingCount: 1,
     });
@@ -1298,7 +1305,18 @@ describe("MCP knowledge tools", () => {
     });
 
     expect(result.isError).toBeFalsy();
-    expect(parseToolPayload(result)).toEqual({ runPropertyCount: 2 });
+    expect(parseToolPayload(result)).toEqual({
+      runPropertyCount: 2,
+      documentsMatched: 2,
+      reviewsStarted: 1,
+      skipped: {
+        notDocx: 2,
+        unclassified: 3,
+        typeMismatch: 4,
+        activeReview: 1,
+        overLimit: 0,
+      },
+    });
 
     // Columns still materialize, but from the snapshot rather than the live
     // definition: the cell a lawyer reads on the table and the finding the run
@@ -1449,7 +1467,10 @@ describe("MCP knowledge tools", () => {
     });
     createPlaybookTableRunsMock.mockResolvedValue({
       runs: [{ runId: toSafeId<"documentReviewRun">("run_1"), entityId: "e1" }],
-      skippedActiveCount: 0,
+      skippedNotDocxCount: 2,
+      skippedUnclassifiedCount: 3,
+      skippedTypeMismatchCount: 4,
+      skippedActiveCount: 1,
       uncoveredCount: 0,
       expectedFindingCount: 1,
     });
