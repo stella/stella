@@ -2939,7 +2939,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "letterhead-get"],
-    "description": "Check whether this organization has a letterhead. Pass revision to organization-settings.letterhead.update or organization-settings.letterhead.delete to change it.",
+    "description": "Check whether this organization has a letterhead. Pass revision to organization-settings.letterhead.delete to remove it. To replace it, upload a DOCX in organization settings.",
     "name": "capability:organization-settings.letterhead.get",
     "title": "organization-settings.letterhead.get"
   },

@@ -50,6 +50,7 @@ import type {
 import { withLocalRunLimitResetsAt } from "@/features/chat/chat-local-run-limit";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
+import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { ChatThreadTestRouter } from "@/lib/chat-thread-test-router";
 import { APIError, toAPIError } from "@/lib/errors/api";
@@ -103,7 +104,20 @@ const withProviders = (
           >
             <ChatApprovalContext value={testChatApprovalContextValue}>
               <FormattingProvider locale="en" timeZone="UTC">
-                <ChatEditorProvider>{children}</ChatEditorProvider>
+                <AuthenticatedUserProvider
+                  user={{
+                    activeOrganizationId: "org-1",
+                    email: "member@example.test",
+                    id: "user-1",
+                    image: null,
+                    name: "Member",
+                    preferredName: null,
+                    timezoneId: "UTC",
+                    wordEditShortcut: null,
+                  }}
+                >
+                  <ChatEditorProvider>{children}</ChatEditorProvider>
+                </AuthenticatedUserProvider>
               </FormattingProvider>
             </ChatApprovalContext>
           </ChatMattersContext>

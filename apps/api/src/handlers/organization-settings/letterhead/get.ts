@@ -13,7 +13,7 @@ export default createSafeRootHandler(
     contract: "patch",
     access: "read",
     description:
-      "Check whether this organization has a letterhead. Pass revision to organization-settings.letterhead.update or organization-settings.letterhead.delete to change it.",
+      "Check whether this organization has a letterhead. Pass revision to organization-settings.letterhead.delete to remove it. To replace it, upload a DOCX in organization settings.",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.standard,
     mcp: {

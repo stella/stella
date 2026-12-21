@@ -54,8 +54,8 @@ testPostgresWriteWorkflow(
           seededIds,
           refused: request({ name, parentId: createSafeId<"entity">() }),
           refusal: {
-            code: 422,
-            response: { message: "Parent entity not found in this workspace" },
+            code: 404,
+            response: { message: "Not found" },
           },
           retry: request({ name }),
           createdResponse: {
