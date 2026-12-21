@@ -693,6 +693,7 @@ describe("reading a Polish entry", () => {
     ["k.c.", { ...civilCode, label: "Kodeks cywilny", provision: null }],
     ["art. 415 kc", { ...civilCode, provision: "Art. 415" }],
     // The raised index is another article: never 3854, never 385.
+    ["art.  385⁴ K.C.", { ...civilCode, provision: "Art. 385⁴" }],
     ["art. 385⁴ § 1 k.c.", { ...civilCode, provision: "Art. 385⁴" }],
     ["art. 385^4 k.c.", { ...civilCode, provision: "Art. 385⁴" }],
     ["art. 385[4] k.c.", { ...civilCode, provision: "Art. 385⁴" }],
@@ -715,6 +716,12 @@ describe("reading a Polish entry", () => {
     "Kodeks karny skarbowy",
     "Dz. U. z 2024 r. poz. 1061 i 1237",
     "k.c. i k.p.c.",
+    "Dz.U. z 2024 r. poz. 1061 i 1237.",
+    "Dz. U. z 2024 r. poz. 1061 i poz. 1237",
+    "art. 5 k.c. i k.p.c.",
+    "100 KČ",
+    "500 kpa",
+    "k. k. c.",
   ])("%s searches titles", (entry) => {
     expect(parseStatuteQuery("pol", entry)).toEqual({
       type: "text",

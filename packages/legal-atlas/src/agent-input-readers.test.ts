@@ -37,6 +37,7 @@ describe("citations read as one work identifier", () => {
     "123/2020. Korm. rendelet",
     "a polgári törvénykönyv",
     "Dz. U. z 2024 r. poz. 1061 i 1237",
+    "Dz.U. z 2024 r. poz. 1061 i 1237.",
     "89/2012 Sb. i Dz. U. z 1964 r. Nr 16, poz. 93",
     "42 U.S.C. §§ 1981-1983",
     "42 U.S.C. § 1983 et seq.",

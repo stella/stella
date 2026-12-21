@@ -1,4 +1,10 @@
+import { panic } from "better-result";
+
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import {
+  PROVISION_NUMBER_SOURCE,
+  provisionNumberText,
+} from "@stll/legal-ast/provision-numbering";
 import {
   foldToAscii,
   normalizeUnicode,
@@ -49,21 +55,19 @@ const ACT_YEARS = { min: 1918, max: 2100 };
 const POSITIONS = { min: 1, max: 99_999 };
 
 const digitsOf = (
-  text: string | undefined,
+  text: string,
   bounds: { min: number; max: number },
 ): number | null =>
-  text === undefined
-    ? null
-    : parseIntegerToken(text, { sign: "unsigned", ...bounds }).unwrapOr(null);
+  parseIntegerToken(text, { sign: "unsigned", ...bounds }).unwrapOr(null);
 
-type PolishActParts = {
-  gazette: string | undefined;
-  year: string | undefined;
-  position: string | undefined;
-};
+/** A capture the pattern cannot match without; its absence is a defect in it. */
+const requiredGroup = (match: RegExpExecArray, name: string): string =>
+  match.groups?.[name] ?? panic(`Pattern matched without its ${name}`);
+
+type PolishActParts = { gazette: string; year: string; position: string };
 
 const actOf = (parts: PolishActParts): PolishAct | null => {
-  const gazette = parts.gazette?.replace(/[^a-z]/giu, "").toUpperCase() ?? "";
+  const gazette = parts.gazette.replace(/[^a-z]/giu, "").toUpperCase();
   // `Dz. U.` is the printed form of the segment `DU`.
   const segment = gazette === "DZU" ? "DU" : gazette;
   const year = digitsOf(parts.year, ACT_YEARS);
@@ -94,13 +98,13 @@ const ADDRESS_RE = new RegExp(
  * names one text of it.
  */
 export const readPolishActAddress = (text: string): PolishAct | null => {
-  const groups = ADDRESS_RE.exec(text.trim())?.groups;
-  return groups === undefined
+  const match = ADDRESS_RE.exec(text.trim());
+  return match === null
     ? null
     : actOf({
-        gazette: groups["gazette"],
-        year: groups["year"],
-        position: groups["position"],
+        gazette: requiredGroup(match, "gazette"),
+        year: requiredGroup(match, "year"),
+        position: requiredGroup(match, "position"),
       });
 };
 
@@ -204,28 +208,42 @@ export const POLISH_CODES = {
   }),
 } as const satisfies Record<string, PolishCode>;
 
-/**
- * The comparison form: compatibility-normalised, diacritics folded, runs of
- * whitespace one space, so the patterns spell a space literally.
- */
+/** Whitespace runs as one space, so the patterns spell a space literally. */
+const oneSpaced = (text: string): string => text.replace(/\s+/gu, " ").trim();
+
+/** The comparison form: compatibility-normalised, diacritics folded. */
 const foldCitation = (text: string): string =>
-  foldToAscii(normalizeUnicode(text, "NFKC")).replace(/\s+/gu, " ").trim();
+  oneSpaced(foldToAscii(normalizeUnicode(text, "NFKC")));
 
 const GAZETTE_SOURCE = String.raw`(?<![\p{L}\p{N}])(?<gazette>dz\. ?u\.?|dzu|m\. ?p\.)`;
 
-/**
- * `Dz. U. z 1964 r. Nr 16, poz. 93`, `Dz.U. 2024 poz. 1061`. Several
- * positions under one year (`poz. 1061 i 1237`) are several acts.
- */
+/** A position ends its number: `1237.` closes a sentence, `16.93` does not. */
+const POSITION_SOURCE = String.raw`(?<position>\d{1,5})(?![\d/]|\.\d)`;
+const ISSUE_SOURCE = String.raw`(?:nr ?\d{1,4}(?!\d),? ?)?`;
+
+/** `Dz. U. z 1964 r. Nr 16, poz. 93`, `Dz.U. 2024 poz. 1061`. */
 const PRINTED_RE = new RegExp(
-  String.raw`${GAZETTE_SOURCE} ?(?:z )?(?<year>\d{4})(?: ?r\.?)?,?(?: ?nr ?\d{1,4},?)? ?poz\.? ?(?<positions>\d{1,5}(?:(?:, ?| i | oraz )\d{1,5}(?![\d./]| r[. ]))*)(?![\d/])`,
+  String.raw`${GAZETTE_SOURCE} ?(?:z )?(?<year>\d{4})(?: ?r\.?)?,? ?${ISSUE_SOURCE}poz\.? ?${POSITION_SOURCE}`,
   "giu",
 );
 
 /** The databases' dotted form: `Dz.U.2024.1061`, `Dz.U.1964.16.93`. */
 const DOTTED_RE = new RegExp(
-  String.raw`${GAZETTE_SOURCE} ?(?<year>\d{4})\.(?:\d{1,4}\.)?(?<positions>\d{1,5})(?![\d/])`,
+  String.raw`${GAZETTE_SOURCE} ?(?<year>\d{4})\.(?:\d{1,4}\.)?${POSITION_SOURCE}`,
   "giu",
+);
+
+/** What stands between two positions one citation lists. */
+const LIST_SEPARATOR_SOURCE = String.raw`(?:[,;] ?(?:(?:i|oraz|a takze|lub|albo) )?| (?:i|oraz|a takze|lub|albo) | ?[-–—] ?)`;
+
+/**
+ * The next position of a list. It may restate `poz.` or an issue, or open
+ * another year of the same gazette, which then has to restate `poz.`: a bare
+ * `2024 r.` is a date, not a position.
+ */
+const NEXT_POSITION_RE = new RegExp(
+  String.raw`${LIST_SEPARATOR_SOURCE}(?:(?:z )?(?<year>\d{4}) ?r\.?,? ?${ISSUE_SOURCE}poz\.? ?|${ISSUE_SOURCE}(?:poz\.? ?)?(?!\d{4} ?r(?![\p{L}])))${POSITION_SOURCE}`,
+  "iuy",
 );
 
 /** An act a text names, with the code's short title when it was named by one. */
@@ -233,37 +251,38 @@ export type PolishActMention = { act: PolishAct; label: string | null };
 
 type LocatedMention = PolishActMention & { offset: number };
 
+/** Every act one citation names, from its first position to the list's end. */
+const citedActs = (
+  folded: string,
+  citation: RegExpExecArray,
+): LocatedMention[] => {
+  const gazette = requiredGroup(citation, "gazette");
+  const mentions: LocatedMention[] = [];
+  let year = requiredGroup(citation, "year");
+  let match: RegExpExecArray | null = citation;
+  while (match !== null) {
+    const act = actOf({
+      gazette,
+      year,
+      position: requiredGroup(match, "position"),
+    });
+    if (act !== null) {
+      mentions.push({ offset: match.index, act, label: null });
+    }
+    NEXT_POSITION_RE.lastIndex = match.index + match[0].length;
+    match = NEXT_POSITION_RE.exec(folded);
+    // A later position belongs to the year last stated.
+    year = match?.groups?.["year"] ?? year;
+  }
+  return mentions;
+};
+
 const gazetteMentions = (folded: string): LocatedMention[] =>
   [PRINTED_RE, DOTTED_RE].flatMap((pattern) =>
-    [...folded.matchAll(pattern)].flatMap((match) =>
-      [...(match.groups?.["positions"] ?? "").matchAll(/\d+/gu)].flatMap(
-        ([position], index) => {
-          const act = actOf({
-            gazette: match.groups?.["gazette"],
-            year: match.groups?.["year"],
-            position,
-          });
-          return act === null
-            ? []
-            : [{ offset: match.index + index, act, label: null }];
-        },
-      ),
+    [...folded.matchAll(pattern)].flatMap((citation) =>
+      citedActs(folded, citation),
     ),
   );
-
-/**
- * `k.p.c.` or `kpc`, never the start or the end of longer initials: `k.k.`
- * is not in `k.k.s.`, and `k. p.` is not in `k. p. c.`.
- */
-const initialsPattern = (initials: string): RegExp => {
-  const dotted = [...initials]
-    .map((letter) => String.raw`${letter}\.`)
-    .join(" ?");
-  return new RegExp(
-    String.raw`(?<![\p{L}\p{N}]\.?)(?:${dotted}|${initials}|${initials.toUpperCase()})(?![\p{L}\p{N}]| ?\p{L}\.)`,
-    "gu",
-  );
-};
 
 const namePattern = ({ names, otherActWords }: PolishCode): RegExp => {
   const otherAct =
@@ -274,23 +293,80 @@ const namePattern = ({ names, otherActWords }: PolishCode): RegExp => {
   );
 };
 
-const CODE_PATTERNS = Object.values<PolishCode>(POLISH_CODES).map((entry) => ({
+const CODES = Object.values<PolishCode>(POLISH_CODES);
+const CODE_NAMES = CODES.map((entry) => ({
   entry,
-  patterns: [
-    namePattern(entry),
-    ...(entry.initials === null ? [] : [initialsPattern(entry.initials)]),
-  ],
+  pattern: namePattern(entry),
 }));
+const CODE_BY_INITIALS: ReadonlyMap<string, PolishCode> = new Map(
+  CODES.flatMap((entry) =>
+    entry.initials === null ? [] : [[entry.initials, entry]],
+  ),
+);
 
-const codeMentions = (folded: string): LocatedMention[] =>
-  CODE_PATTERNS.flatMap(({ entry: { act, label }, patterns }) =>
-    patterns.flatMap((pattern) =>
-      [...folded.matchAll(pattern)].map(({ index }) => ({
-        offset: index,
-        act,
-        label,
-      })),
-    ),
+/** `k.p.c.`, `k. p. c.` or `kpc`, in either case. */
+const INITIALS_SOURCE = [...CODE_BY_INITIALS.keys()]
+  .toSorted((left, right) => right.length - left.length)
+  .flatMap((initials) => [
+    [...initials].map((letter) => String.raw`${letter}\.`).join(" ?"),
+    initials,
+  ])
+  .join("|");
+/** Never the start of longer initials: `k.k.` is not read in `k. k. s.`. */
+const INITIALS_END = String.raw`(?![\p{L}\p{N}]| ?\p{L}\.)`;
+
+const WHOLE_INITIALS_RE = new RegExp(
+  String.raw`^(?<codes>${INITIALS_SOURCE})[.,;:?!]?$`,
+  "iu",
+);
+
+const UNIT_NUMBER_SOURCE = String.raw`\d[\p{L}\p{N}^[\]]{0,9}`;
+const UNIT_SEPARATOR_SOURCE = String.raw`(?:, ?| (?:i|oraz|lub|albo) | ?[-–—] ?)`;
+const UNIT_MARKER_SOURCE = String.raw`(?:§{1,2}|art\.?|ust\.?|pkt\.?|zd\.?)`;
+
+/** A further code the table does not hold makes the list unreadable. */
+const NO_UNKNOWN_CODE = String.raw`(?!${UNIT_SEPARATOR_SOURCE}(?:k\. ?\p{L}\.|kks|kkw))`;
+
+/**
+ * The initials a provision is cited in: `art. 415 k.c.`, `§ 2 k.p.c.`,
+ * `art. 22 § 1 pkt 2 lit. a k.p.`, and every further code listed with them
+ * (`art. 5 k.c. i k.p.c.`). Two letters also abbreviate units, currencies and
+ * names, so initials standing free in prose name nothing.
+ */
+const PROVISION_INITIALS_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:art\.?|§{1,2}) ?${UNIT_NUMBER_SOURCE}(?:${UNIT_SEPARATOR_SOURCE}(?:${UNIT_MARKER_SOURCE} ?)?${UNIT_NUMBER_SOURCE}| ?${UNIT_MARKER_SOURCE} ?${UNIT_NUMBER_SOURCE}| lit\.? ?\p{L}{1,2}\)?| zdanie \p{L}{1,12}| i nast\.?){0,8} (?<codes>(?:${INITIALS_SOURCE})${INITIALS_END}(?:${UNIT_SEPARATOR_SOURCE}(?:${INITIALS_SOURCE})${INITIALS_END}){0,8})${NO_UNKNOWN_CODE}`,
+  "giu",
+);
+
+const INITIALS_RE = new RegExp(INITIALS_SOURCE, "giu");
+
+/**
+ * Read with diacritics kept: folded, a price in `KČ` reads as `KC`, the Civil
+ * Code.
+ */
+const initialsMentions = (text: string): LocatedMention[] => {
+  const spaced = oneSpaced(normalizeUnicode(text, "NFKC"));
+  const whole = WHOLE_INITIALS_RE.exec(spaced);
+  const cited =
+    whole === null ? [...spaced.matchAll(PROVISION_INITIALS_RE)] : [whole];
+  return cited.flatMap((match) =>
+    [...requiredGroup(match, "codes").matchAll(INITIALS_RE)].map((initials) => {
+      const key = initials[0].replace(/[. ]/gu, "").toLowerCase();
+      const { act, label } =
+        CODE_BY_INITIALS.get(key) ??
+        panic(`No Polish code has initials ${key}`);
+      return { offset: match.index + initials.index, act, label };
+    }),
+  );
+};
+
+const nameMentions = (folded: string): LocatedMention[] =>
+  CODE_NAMES.flatMap(({ entry: { act, label }, pattern }) =>
+    [...folded.matchAll(pattern)].map(({ index }) => ({
+      offset: index,
+      act,
+      label,
+    })),
   );
 
 const eachActOnce = (mentions: readonly LocatedMention[]) => {
@@ -310,25 +386,24 @@ const eachActOnce = (mentions: readonly LocatedMention[]) => {
 export const readPolishGazetteCitations = (text: string): PolishAct[] =>
   eachActOnce(gazetteMentions(foldCitation(text))).map(({ act }) => act);
 
-/** As `readPolishGazetteCitations`, with the codes named by title or initials. */
+/**
+ * As `readPolishGazetteCitations`, with the codes named by title, or by
+ * initials that are the whole text or cite a provision.
+ */
 export const readPolishActMentions = (text: string): PolishActMention[] => {
   const folded = foldCitation(text);
-  return eachActOnce([...gazetteMentions(folded), ...codeMentions(folded)]);
+  return eachActOnce([
+    ...gazetteMentions(folded),
+    ...nameMentions(folded),
+    ...initialsMentions(text),
+  ]);
 };
 
-const SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
-
-/**
- * `art. 385¹ § 1 k.c.`: the article an entry opens with. A raised number is
- * typed as printed, or as `385^1` or `385[1]` where the keyboard has none.
- */
+/** `art. 385¹ § 1 k.c.`: the article an entry opens with. */
 const ARTICLE_RE = new RegExp(
-  String.raw`^\s*art\.?\s?(?<number>\d{1,5})(?:(?<raised>[${SUPERSCRIPT_DIGITS}]{1,2})|\^(?<caret>\d{1,2})|\[(?<bracketed>\d{1,2})\])?(?<suffix>[a-z]{0,3})(?![\p{L}\p{N}^\[${SUPERSCRIPT_DIGITS}])`,
+  String.raw`^art\.? ?(?<number>${PROVISION_NUMBER_SOURCE.raised})(?![\p{L}\p{N}^[])`,
   "iu",
 );
-
-const raised = (digits: string): string =>
-  digits.replace(/\d/gu, (digit) => SUPERSCRIPT_DIGITS.charAt(Number(digit)));
 
 /**
  * The article an entry names ahead of its act, as the act prints it
@@ -336,14 +411,10 @@ const raised = (digits: string): string =>
  * turn article 385¹ into article 3851.
  */
 export const readPolishArticle = (text: string): string | null => {
-  const groups = ARTICLE_RE.exec(text)?.groups;
-  if (groups === undefined) {
-    return null;
-  }
-  const { number, suffix } = groups;
-  const index =
-    groups["raised"] ?? raised(groups["caret"] ?? groups["bracketed"] ?? "");
-  return `Art. ${number ?? ""}${index}${suffix?.toLowerCase() ?? ""}`;
+  const match = ARTICLE_RE.exec(provisionNumberText(oneSpaced(text), "raised"));
+  return match === null
+    ? null
+    : `Art. ${requiredGroup(match, "number").toLowerCase()}`;
 };
 
 /**
