@@ -42,6 +42,7 @@ import type { AnyServerTool, TokenUsage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
 import { ZipArchive } from "@stll/docx-core/zip";
 import type { FieldMeta, TemplateManifest } from "@stll/docx-engine/types";
 import { filtersFromFieldConfig, formatDate } from "@stll/template-conditions";
@@ -70,7 +71,6 @@ import {
   fillTemplateDocx,
   type FillTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
-import { isFillableTemplateInputField } from "@/api/lib/templates/template-input-contract";
 import type { MissingRequiredField } from "@/api/lib/templates/template-optional-defaults";
 import { isTemplateFieldRequired } from "@/api/lib/templates/template-optional-defaults";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
