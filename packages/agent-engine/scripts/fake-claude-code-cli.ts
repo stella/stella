@@ -550,6 +550,40 @@ export const FAKE_SCENARIOS = {
     toolResult("toolu-structured", "Structured output provided successfully"),
     result({ structured_output: FAKE_STRUCTURED_ANSWER }),
   ],
+  /** A `--json-schema` run whose reply stopped before the structured answer. */
+  structured_answer_missing: [
+    initialize(),
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [{ type: "text", text: "Warehouse" }]),
+    result(),
+  ],
+  /** As `structured_answer`, but its result comes before a dropped steer. */
+  structured_answer_steer_dropped: [
+    initialize(),
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [
+      toolUse("toolu-structured", "StructuredOutput", FAKE_STRUCTURED_ANSWER),
+    ]),
+    { expectUser: true },
+    toolResult("toolu-structured", "Structured output provided successfully"),
+    result({ structured_output: FAKE_STRUCTURED_ANSWER }),
+    { aboutUser: "cancelled" },
+  ],
+  /** As `structured_answer_missing`, with a dropped steer after the result. */
+  structured_answer_missing_steer_dropped: [
+    initialize(),
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [
+      toolUse("toolu-structured", "StructuredOutput", FAKE_STRUCTURED_ANSWER),
+    ]),
+    { expectUser: true },
+    toolResult("toolu-structured", "Output does not match the schema"),
+    result(),
+    { aboutUser: "cancelled" },
+  ],
   /** A completion run without an output schema: the answer is its text. */
   plain_answer: [
     initialize(),
