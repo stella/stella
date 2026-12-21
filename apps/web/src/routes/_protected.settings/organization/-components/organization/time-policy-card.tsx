@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
@@ -202,18 +203,39 @@ const TimePolicyConflict = ({ onReload }: { onReload: () => void }) => {
   );
 };
 
-type TimePolicySaveOptions = Pick<
-  TimePolicyFormProps,
-  "settings" | "onUnconfirmed"
->;
+const refreshTimeEntries = (
+  queryClient: QueryClient,
+  organizationId: string,
+) => {
+  detached(
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
+      queryClient.invalidateQueries({
+        queryKey: myTimeEntriesKeys.all(organizationId),
+      }),
+    ]),
+    "time-policy.invalidate-entries",
+  );
+};
 
-const useTimePolicySave = ({
+const TimePolicyForm = ({
   settings,
+  canEdit,
+  conflict,
+  onEdit,
   onUnconfirmed,
-}: TimePolicySaveOptions) => {
+  onSaved,
+  release,
+}: TimePolicyFormProps) => {
   const t = useTranslations();
+  const format = useFormatter();
+  const id = useId();
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
+  // The server judges a lock month on the organization's day; so do the
+  // picker and the form, at one instant.
+  const at = Temporal.Now.instant();
+  const today = todayFor(settings.timeZone, at);
   const savePolicy = resourceMutation({
     mutation: "updateOrganizationSettings",
     queryClient,
@@ -225,7 +247,7 @@ const useTimePolicySave = ({
         ),
       ),
   });
-  return useSettingsMutation({
+  const mutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: "TimePolicyForm.mutation.useSettingsMutation",
@@ -241,36 +263,9 @@ const useTimePolicySave = ({
     ),
     successToast: { title: t("common.saved") },
     onSuccess: () => {
-      detached(
-        Promise.all([
-          queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
-          queryClient.invalidateQueries({
-            queryKey: myTimeEntriesKeys.all(user.activeOrganizationId),
-          }),
-        ]),
-        "time-policy.invalidate-entries",
-      );
+      refreshTimeEntries(queryClient, user.activeOrganizationId);
     },
   });
-};
-
-const TimePolicyForm = ({
-  settings,
-  canEdit,
-  conflict,
-  onEdit,
-  onUnconfirmed,
-  onSaved,
-  release,
-}: TimePolicyFormProps) => {
-  const t = useTranslations();
-  const format = useFormatter();
-  const id = useId();
-  // The server judges a lock month on the organization's day; so do the
-  // picker and the form, at one instant.
-  const at = Temporal.Now.instant();
-  const today = todayFor(settings.timeZone, at);
-  const mutation = useTimePolicySave({ settings, onUnconfirmed });
   const form = useForm(
     schemaFormOptions({
       defaultValues: {
