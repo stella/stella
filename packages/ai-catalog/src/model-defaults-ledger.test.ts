@@ -5,13 +5,11 @@ import {
   type AIProvider,
   BYOK_DEFAULT_MODELS,
   isTanStackDeploymentAIProvider,
-  type ReasoningEffort,
   resolveReasoningEffort,
   TANSTACK_DEPLOYMENT_AI_PROVIDERS,
   type TanStackDeploymentAIProvider,
 } from "./index";
 import {
-  GOOGLE_THINKING_LEVEL_BY_EFFORT,
   inheritedOverrideGroup,
   MODEL_DEFAULTS_LEDGER,
   MODEL_OVERRIDE_GROUP_TASK,
@@ -349,11 +347,7 @@ describe("task default migration", () => {
       if (effort === null) {
         continue;
       }
-      const resolvedEffort: ReasoningEffort = effort;
-      expect(
-        candidate.mode.thinkingLevel ===
-          GOOGLE_THINKING_LEVEL_BY_EFFORT[resolvedEffort],
-      ).toBe(true);
+      expect(candidate.mode.thinkingLevel.toLowerCase()).toBe(effort);
     }
   });
 });

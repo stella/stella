@@ -2,8 +2,8 @@ import type {
   BetaOutputConfig,
   BetaThinkingConfigParam,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
-import type { ThinkingConfig, ThinkingLevel } from "@google/genai";
-import { HarmBlockThreshold, HarmCategory } from "@google/genai";
+import type { ThinkingConfig } from "@google/genai";
+import { HarmBlockThreshold, HarmCategory, ThinkingLevel } from "@google/genai";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { createModel, EventType, extendAdapter } from "@tanstack/ai";
 import type {
@@ -98,10 +98,7 @@ import type {
   OpenAICompatibleDeploymentModel,
   RuntimeCapability,
 } from "@stll/ai-catalog/deployment-capabilities";
-import {
-  GOOGLE_THINKING_LEVEL_BY_EFFORT,
-  MODEL_DEFAULTS_LEDGER,
-} from "@stll/ai-catalog/model-defaults-ledger";
+import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
 import type { ModelDefaultCandidate } from "@stll/ai-catalog/model-defaults-ledger";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import { createSha256 } from "@stll/sha256/bun";
@@ -270,12 +267,8 @@ const isAnthropicReasoningEffort = (
 ): effort is ResolvedReasoningEffort & AnthropicReasoningEffort =>
   effort !== "none" && effort !== "minimal";
 
-const GOOGLE_THINKING_LEVELS = Object.values(
-  GOOGLE_THINKING_LEVEL_BY_EFFORT,
-) satisfies `${ThinkingLevel}`[];
-
 const resolvedGoogleThinkingLevelSchema = v.pipe(
-  v.picklist(GOOGLE_THINKING_LEVELS),
+  v.enum(ThinkingLevel),
   v.brand("ResolvedGoogleThinkingLevel"),
 );
 
@@ -3198,18 +3191,12 @@ type TanStackModelOptionsForTaskInput<TProvider extends TanStackTextProvider> =
     useTaskReasoningDefault?: boolean | undefined;
   };
 
-// Capability-based constructor of the ResolvedGoogleThinkingLevel brand; the
-// input effort is already capability-checked, the mapping is
-// exhaustive over the effort ladder, and the parse revalidates it.
+// Gemini spells its supported efforts in uppercase. Validate the catalog's
+// resolved value against the SDK before sending a newly offered level.
 const googleThinkingLevelForEffort = (
   effort: ResolvedReasoningEffort,
-): ResolvedGoogleThinkingLevel => {
-  const requested: ReasoningEffort = effort;
-  return v.parse(
-    resolvedGoogleThinkingLevelSchema,
-    GOOGLE_THINKING_LEVEL_BY_EFFORT[requested],
-  );
-};
+): ResolvedGoogleThinkingLevel =>
+  v.parse(resolvedGoogleThinkingLevelSchema, effort.toUpperCase());
 
 const tanStackGoogleModelOptionsForTask = ({
   task,
