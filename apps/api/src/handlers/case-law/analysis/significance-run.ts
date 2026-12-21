@@ -55,8 +55,8 @@ import type { CitationGraphFacts } from "./significance";
  */
 const inFlight = new Set<string>();
 
-const SIGNIFICANCE_NONE_SAVE_FAILED_SINK = failureSink({
-  event: "case_law.analysis.significance_none_save_failed",
+const SIGNIFICANCE_CLEAR_FAILED_SINK = failureSink({
+  event: "case_law.analysis.significance_clear_failed",
   expected: [],
 });
 
@@ -94,6 +94,36 @@ const readPublicGraphFacts = async (decisionId: SafeId<"caseLawDecision">) =>
 const asV4 = (analysis: DecisionAnalysis): DecisionAnalysisV4 | null =>
   analysis.version === 4 ? analysis : null;
 
+/** A document fingerprint cannot establish that its graph layer still applies.
+ * Reuse the same graph read for the background refresh and keep the original
+ * stored revision for the conditional write. */
+export const readAnalysisSignificance = async (
+  analysis: DecisionAnalysis,
+  decisionId: SafeId<"caseLawDecision">,
+  readGraphFacts = readPublicGraphFacts,
+) => {
+  if (analysis.version !== 4 || analysis.significance === undefined) {
+    return { analysis, readGraphFacts };
+  }
+  const { significance, ...layers } = analysis;
+  if (significance.kind === "none") {
+    return { analysis: layers, readGraphFacts };
+  }
+  const facts = await readGraphFacts(decisionId);
+  const current =
+    facts !== null &&
+    facts.citedByCount > 0 &&
+    isSignificanceCurrent({
+      analysis,
+      graphFingerprint: graphFingerprintOf(facts),
+      promptVersion: SIGNIFICANCE_PROMPT_VERSION,
+    });
+  return {
+    analysis: current ? analysis : layers,
+    readGraphFacts: async () => facts,
+  };
+};
+
 export const refreshSignificance = async ({
   admitModelAction,
   analysis,
@@ -120,35 +150,15 @@ export const refreshSignificance = async ({
   if (facts === null) {
     return;
   }
-  // An empty graph where some citing decisions are not read shows nothing about
-  // the decisions citing this one: no statement, and no model to make one up.
-  if (facts.citedByCount === 0 && facts.incomingTracking !== "tracked") {
-    return;
-  }
-  const graphFingerprint = graphFingerprintOf(facts);
-  // No later decision cites this one: the graph already says so, so `none` is
-  // stored without asking a model, and a statement an earlier run wrote over
-  // the empty graph is replaced by it.
   if (facts.citedByCount === 0) {
-    if (
-      current.significance?.kind === "none" &&
-      current.significance.graphFingerprint === graphFingerprint
-    ) {
+    const { significance, ...layers } = current;
+    if (significance === undefined || significance.kind === "none") {
       return;
     }
     const saved = await Result.tryPromise(
       async () =>
         await store.save({
-          analysis: {
-            ...current,
-            significance: {
-              kind: "none",
-              graphFingerprint,
-              generatedAt: Temporal.Now.instant().toString({
-                fractionalSecondDigits: 3,
-              }),
-            },
-          },
+          analysis: layers,
           contentHash,
           decisionId,
           ownership: { type: "revision", expected: analysis },
@@ -156,14 +166,13 @@ export const refreshSignificance = async ({
     );
     if (Result.isError(saved)) {
       observeFailure(saved.error, {
-        sink: SIGNIFICANCE_NONE_SAVE_FAILED_SINK,
+        sink: SIGNIFICANCE_CLEAR_FAILED_SINK,
         ctx: { decisionId },
       });
     }
     return;
   }
-  // Only the positive-citation path needs an available classify model. The
-  // empty graph above is corpus-wide state and can be stored for every reader.
+  const graphFingerprint = graphFingerprintOf(facts);
   if (
     Result.isError(
       requireTanStackAIAvailableForTask({

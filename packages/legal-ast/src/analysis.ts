@@ -132,11 +132,7 @@ export type AnalysisSignificanceStatement = {
   promptVersion: number;
 };
 
-/**
- * No later decision cites this one, read from the graph itself: there is
- * nothing to say, so no model is asked and nothing is shown. Fenced on the
- * graph like a statement, so the first citing decision makes it stale.
- */
+/** Legacy empty-graph marker retained only to parse stored rows. */
 export type AnalysisSignificanceNone = {
   kind: "none";
   graphFingerprint: AnalysisGraphFingerprint;
@@ -426,7 +422,7 @@ export type AnalysisLayers = {
   holding: AnalysisHolding | null;
   abstract: AnalysisAbstract | null;
   topics: string[];
-  significance: AnalysisSignificance | null;
+  significance: AnalysisSignificanceStatement | null;
 };
 
 const NO_LAYERS: AnalysisLayers = {
@@ -447,7 +443,7 @@ export const analysisLayersOf = (
         holding: analysis.holding,
         abstract: analysis.abstract,
         topics: analysis.topics,
-        significance: analysis.significance ?? null,
+        significance: significanceStatementOf(analysis.significance ?? null),
       };
     default:
       analysis satisfies never;
@@ -477,10 +473,7 @@ export const isSignificanceCurrent = ({
   if (significance?.graphFingerprint !== graphFingerprint) {
     return false;
   }
-  // `none` was read from the graph, not written by a prompt.
-  return (
-    significance.kind === "none" || significance.promptVersion === promptVersion
-  );
+  return significance.promptVersion === promptVersion;
 };
 
 /** The statement a reader is shown: none when there is nothing to say. */

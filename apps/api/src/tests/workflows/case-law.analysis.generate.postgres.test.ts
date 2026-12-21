@@ -231,7 +231,7 @@ testPostgresWriteWorkflow(
 
 testPostgresWriteWorkflow(
   generate,
-  "opening an uncited decision stores that nothing cites it only where every citing country is read",
+  "opening a decision with no recorded citations preserves its document layers without asserting absence",
   async (verify, databaseUrl) => {
     await withAnalysisWorkflow(
       databaseUrl,
@@ -286,7 +286,10 @@ testPostgresWriteWorkflow(
           after: {
             refreshes: 1,
             stored: new Map<string, unknown>([
-              [tracked.id, { layers: tracked.analysis, significance: "none" }],
+              [
+                tracked.id,
+                { layers: tracked.analysis, significance: "absent" },
+              ],
               ...unread,
             ]),
           },

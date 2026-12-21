@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { DecisionAnalysisV4 } from "@stll/legal-ast/analysis";
-import { isSignificanceCurrent } from "@stll/legal-ast/analysis";
+import {
+  analysisLayersOf,
+  isSignificanceCurrent,
+} from "@stll/legal-ast/analysis";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -15,7 +18,10 @@ import {
   graphFingerprintOf,
   SIGNIFICANCE_PROMPT_VERSION,
 } from "./significance";
-import { refreshSignificance } from "./significance-run";
+import {
+  readAnalysisSignificance,
+  refreshSignificance,
+} from "./significance-run";
 
 // A finished current-format analysis with no significance yet: exactly what a
 // refresh would otherwise go on to write.
@@ -70,11 +76,10 @@ describe("refreshing a decision's significance", () => {
   const decisionId = toSafeId<"caseLawDecision">(
     "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
   );
-  // A decision no later court has cited.
+  // No incoming link is recorded.
   const uncited: CitationGraphFacts = {
     decisionId,
     citedByCount: 0,
-    incomingTracking: "tracked",
     treatmentCounts: asTestRaw({}),
     countsByCourtTier: [],
     laterNegativeCount: 0,
@@ -113,47 +118,32 @@ describe("refreshing a decision's significance", () => {
     return saved;
   };
 
-  test("with no citing decision, stores none from the graph without a model", async () => {
-    const saved = await refreshUncited(analysis);
-
-    expect(saved).toHaveLength(1);
-    expect(saved[0]?.significance).toMatchObject({
-      kind: "none",
-      graphFingerprint: uncitedFingerprint,
-    });
-    expect(saved[0]?.holding).toEqual(analysis.holding);
+  test("an empty graph stores no significance and calls no model", async () => {
+    expect(await refreshUncited(analysis)).toEqual([]);
   });
 
-  test.each(["partly_tracked", "not_tracked"] as const)(
-    "an empty graph whose citing decisions are %s states nothing",
-    async (incomingTracking) => {
-      const saved = await refreshUncited(analysis, {
-        ...uncited,
-        incomingTracking,
-      });
-
-      expect(saved).toEqual([]);
-    },
-  );
-
-  test("replaces a statement a model wrote over an empty graph", async () => {
+  test("clears a stale statement when the graph becomes empty", async () => {
     const filler = {
       ...analysis,
       significance: {
         text: "Toto rozhodnutí nebylo dosud citováno.",
         language: "cs",
-        graphFingerprint: uncitedFingerprint,
+        graphFingerprint: "a-different-graph",
         generatedAt: "2026-10-12T09:00:00.000Z",
         model: "test-model",
         promptVersion: SIGNIFICANCE_PROMPT_VERSION,
       },
     } satisfies DecisionAnalysisV4;
 
+    const read = await readAnalysisSignificance(
+      filler,
+      decisionId,
+      async () => uncited,
+    );
+    expect(read.analysis).toEqual(analysis);
     const saved = await refreshUncited(filler);
 
-    expect(saved.map(({ significance }) => significance?.kind)).toEqual([
-      "none",
-    ]);
+    expect(saved).toEqual([analysis]);
   });
 
   test("replaces a legacy statement when the organization has no classify model", async () => {
@@ -194,12 +184,10 @@ describe("refreshing a decision's significance", () => {
       }),
     });
 
-    expect(saved.map(({ significance }) => significance?.kind)).toEqual([
-      "none",
-    ]);
+    expect(saved).toEqual([analysis]);
   });
 
-  test("a stored none over the same graph stands and is not written again", async () => {
+  test("a stored none is absent on read and is not written again", async () => {
     const none = {
       ...analysis,
       significance: {
@@ -210,13 +198,16 @@ describe("refreshing a decision's significance", () => {
     } satisfies DecisionAnalysisV4;
 
     expect(await refreshUncited(none)).toEqual([]);
+    const read = await readAnalysisSignificance(none, decisionId);
+    expect(read.analysis).toEqual(analysis);
+    expect(analysisLayersOf(none).significance).toBeNull();
     expect(
       isSignificanceCurrent({
         analysis: none,
         graphFingerprint: uncitedFingerprint,
         promptVersion: SIGNIFICANCE_PROMPT_VERSION,
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isSignificanceCurrent({
         analysis: none,

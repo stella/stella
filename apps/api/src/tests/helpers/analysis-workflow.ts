@@ -43,14 +43,14 @@ const documentAst = {
 const usaCourt =
   legacyTrustedUsaCourts().at(0) ?? panic("Expected a United States court");
 
-/** Every jurisdiction that may cite a Czech decision is read. */
+/** Czech decisions participate in the citation graph. */
 const TRACKED = {
   country: "CZE",
   language: "cs",
   court: "Nejvyšší soud",
   courtId: null,
 } as const;
-/** No citation of a United States decision is read. */
+/** United States decisions are outside the citation graph. */
 const UNTRACKED = {
   country: "USA",
   language: "en",
