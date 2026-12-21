@@ -143,6 +143,7 @@ const mount = async ({
   filters = initialFilters,
   onFiltersChange = () => undefined,
   holdsFilters = false,
+  nextAnchor,
 }: {
   client: InstanceType<typeof QueryClient>;
   locale?: UiLocale;
@@ -151,6 +152,7 @@ const mount = async ({
   onFiltersChange?: (filters: ProvisionCitingSearch) => void;
   /** Feed each change back as the new filters, as the page's address does. */
   holdsFilters?: boolean;
+  nextAnchor?: string;
 }) => {
   const formattingLocale = buildFormattingLocale({
     lang: locale,
@@ -168,17 +170,25 @@ const mount = async ({
   });
   const Host = () => {
     const [held, setHeld] = useState(filters);
-    const citations = useProvisionCitations(provision);
+    const [anchorId, setAnchorId] = useState(provision.anchorId);
+    const citations = useProvisionCitations({ ...provision, anchorId });
     return (
-      <ProvisionCitingDecisions
-        citations={citations}
-        currentVersionValidFrom={currentVersionValidFrom}
-        filters={holdsFilters ? held : filters}
-        onFiltersChange={(next) => {
-          onFiltersChange(next);
-          setHeld(next);
-        }}
-      />
+      <>
+        {nextAnchor !== undefined && (
+          <button type="button" onClick={() => setAnchorId(nextAnchor)}>
+            {nextAnchor}
+          </button>
+        )}
+        <ProvisionCitingDecisions
+          citations={citations}
+          currentVersionValidFrom={currentVersionValidFrom}
+          filters={holdsFilters ? held : filters}
+          onFiltersChange={(next) => {
+            onFiltersChange(next);
+            setHeld(next);
+          }}
+        />
+      </>
     );
   };
   const root = router.createRootRoute({ component: Host });
@@ -511,6 +521,75 @@ test("a year in the address can be cleared even when ready counts omit the ancho
   expect(ui.queryByText(en.workspaces.views.noFilterResultsHint)).toBeNull();
   fireEvent.click(ui.getByRole("button", { name: en.common.clearFilters }));
   await waitFor(() => expect(ui.container.textContent).toBe(""));
+});
+
+test("retry after a failed second page requests its cursor and appends the rows", async () => {
+  const client = createClient();
+  seed(client, [firstDecision], "page-2");
+  const cursors: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = input instanceof Request ? await input.text() : init?.body;
+      const body: unknown = typeof raw === "string" ? JSON.parse(raw) : {};
+      const cursor =
+        typeof body === "object" && body !== null && "cursor" in body
+          ? body.cursor
+          : null;
+      cursors.push(cursor);
+      if (cursors.length === 1) {
+        return Response.json({ message: "Read unavailable" }, { status: 503 });
+      }
+      return Response.json(
+        cursor === "page-2"
+          ? page([leadingDecision])
+          : page([firstDecision], "page-2"),
+      );
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const ui = await mount({ client });
+  fireEvent.click(ui.getByRole("button", { name: en.common.loadMore }));
+  await ui.findByRole("alert");
+  fireEvent.click(ui.getByRole("button", { name: en.common.retry }));
+  await waitFor(() => expect(ui.queryByRole("alert") === null).toBe(true));
+  expect(cursors).toEqual(["page-2", "page-2"]);
+  const rows = ui.getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(rows.at(0)?.textContent).toContain(firstDecision.caseNumber);
+  expect(rows.at(1)?.textContent).toContain(leadingDecision.caseNumber);
+});
+
+test("changing provision drops an unsubmitted court draft and year validation", async () => {
+  const client = createClient();
+  seed(client, [firstDecision]);
+  const next = { ...citingDecisionKey, anchor: "s14" };
+  client.setQueryData(topCitingDecisionsOptions(next).queryKey, []);
+  client.setQueryData(
+    citingDecisionsInfiniteOptions(next, initialFilters).queryKey,
+    {
+      pageParams: [null],
+      pages: [page([leadingDecision])],
+    },
+  );
+  const ui = await mount({ client, nextAnchor: next.anchor });
+  const year = ui.getByRole("spinbutton", {
+    name: en.statutes.citingDecisionsYear,
+  });
+  fireEvent.change(year, {
+    target: { value: String(PROVISION_CITING_FILTER_LIMITS.yearMax + 1) },
+  });
+  fireEvent.click(ui.getByRole("button", { name: en.common.filter }));
+  await ui.findByRole("alert");
+  const court = ui.getByRole("searchbox", { name: en.common.court });
+  fireEvent.change(court, { target: { value: "District Court" } });
+  expect(court instanceof HTMLInputElement && court.value).toBe(
+    "District Court",
+  );
+  fireEvent.click(ui.getByRole("button", { name: next.anchor }));
+  await ui.findByText(leadingDecision.caseNumber);
+  const nextCourt = ui.getByRole("searchbox", { name: en.common.court });
+  expect(nextCourt instanceof HTMLInputElement && nextCourt.value).toBe("");
+  expect(ui.queryByRole("alert")).toBeNull();
 });
 
 test("a list failure keeps its retry when counts become ready without the anchor", async () => {

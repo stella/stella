@@ -253,6 +253,7 @@ export const ProvisionCitingDecisions = ({
     fetchNextPage,
     hasNextPage,
     status,
+    isFetchNextPageError,
     isFetchingNextPage,
     refetch,
   } = useInfiniteQuery(citingDecisionsInfiniteOptions(key, filters));
@@ -292,6 +293,7 @@ export const ProvisionCitingDecisions = ({
       {projectionRetry}
       <ProvisionSection count={view.count} title={t("caseLaw.viewer.citedBy")}>
         <CitingDecisionsFilters
+          key={JSON.stringify([key.jurisdiction, key.eli, key.anchor])}
           courtFieldRef={courtFieldRef}
           filters={filters}
           onFiltersChange={onFiltersChange}
@@ -309,7 +311,10 @@ export const ProvisionCitingDecisions = ({
         {view.retryList && (
           <ReadRetry
             onRetry={() =>
-              detached(refetch(), "statutes.citing-decisions-retry")
+              detached(
+                isFetchNextPageError ? fetchNextPage() : refetch(),
+                "statutes.citing-decisions-retry",
+              )
             }
           />
         )}
