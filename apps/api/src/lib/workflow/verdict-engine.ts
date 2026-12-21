@@ -20,6 +20,7 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import { reviewerLanguageLine } from "@/api/lib/document-review/target-language";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { recordText } from "@/api/lib/fields/record-text";
 import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
@@ -314,7 +315,10 @@ const TIER_MATCH_SYSTEM_PROMPT =
   "omit matched. Do not use not-applicable merely because a clause is absent " +
   '(that is a "missing" gap). Judge by legal substance and effect, not wording. ' +
   "Apply reviewer guidance only to the interpretation of its own item's rules. " +
-  "Give a short one-sentence rationale. Some values come with contract " +
+  "Give a one-sentence rationale in the item's reviewer language. " +
+  "The reviewer cannot see ranks, item numbers or passage labels, so never " +
+  "cite them in the rationale. Name the rule in words or quote the relevant " +
+  "contract wording. Return ranks only in matched. Some values come with contract " +
   "passages, listed by label: the passages are the contract's exact wording and " +
   "the value is only a summary of them. When a value has passages, grade what " +
   "the passages say, so a term they state counts even when the summary leaves it " +
@@ -337,7 +341,17 @@ export const buildTierMatchUserMessage = ({
   passageLabels: readonly string[];
 }): string => {
   unhandled satisfies Record<string, never>;
-  const lines: string[] = [];
+  const rules = [...acceptableRules, ...notAcceptableRules];
+  const lines = [
+    reviewerLanguageLine({
+      guidance,
+      standard:
+        rules.length > 0
+          ? rules.map(({ text }) => text).join("\n")
+          : [ideal, ...fallbacks.map(({ text }) => text)].join("\n"),
+    }),
+    "",
+  ];
 
   if (guidance) {
     lines.push("Reviewer guidance:", guidance, "");

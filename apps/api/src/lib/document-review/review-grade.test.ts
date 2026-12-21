@@ -346,8 +346,10 @@ describe("document review grading", () => {
   });
 
   test("a document review scopes guidance to its position even with shared evidence", async () => {
-    const first = "Consider the court selection clause.";
-    const last = "Check the arbitration exception.";
+    const first =
+      "Verificare che il contratto preveda la competenza esclusiva del tribunale concordato tra le parti e che la scelta della legge applicabile sia espressamente indicata.";
+    const last =
+      "Check whether the arbitration exception applies to the parties under the terms of this agreement.";
     const positions = [first, undefined, last].map((guidance, i) => ({
       ...position(i + 1),
       guidance,
@@ -373,6 +375,12 @@ describe("document review grading", () => {
         panic("Expected a grading prompt");
       const [, one, two, three] = prompt.split(/Item [0-9]+:/u);
       expect(one).toContain(first);
+      expect(one).toContain("Reviewer language: Italian");
+      expect(two).not.toContain("Reviewer language: Italian");
+      expect(three).toContain("Reviewer language: British English");
+      expect(model.mock.calls.at(0)?.at(0)?.system).toContain(
+        "ranks, item numbers or passage labels",
+      );
       expect(three).toContain(last);
       expect(two).not.toContain("Reviewer guidance");
       expect(prompt.split(first)).toHaveLength(2);
