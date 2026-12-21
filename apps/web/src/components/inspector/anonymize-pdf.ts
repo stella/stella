@@ -182,6 +182,7 @@ const runPipelineAndCommit = async ({
     return "no-text";
   }
   const terms = await detectFileAnonymizationTerms({
+    purpose: "preview",
     text: extraction.text,
     workspaceId,
     entityId,
