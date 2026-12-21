@@ -180,5 +180,7 @@ export const documentContainerFormat = (
 ): DocumentContainerFormat | null => FORMAT_BY_MIME_TYPE.get(mimeType) ?? null;
 
 /** Whether this format carries embedded properties worth reading or removing. */
-export const hasDocumentProperties = (mimeType: string): boolean =>
+export const hasDocumentProperties = (
+  mimeType: string,
+): mimeType is keyof typeof DOCUMENT_PROPERTY_MIME_TYPES =>
   documentContainerFormat(mimeType) !== null;

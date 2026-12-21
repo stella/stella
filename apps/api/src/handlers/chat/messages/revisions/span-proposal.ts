@@ -1,5 +1,6 @@
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { RevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
 import { preservesMarkdownOutsideSpan } from "@/api/handlers/chat/messages/revisions/span-markdown";
 import type { PersistedChatMessageContentV3 } from "@/api/handlers/chat/types";
 
@@ -72,8 +73,8 @@ export const spliceSpanProposal = ({
   content: PersistedChatMessageContentV3;
   anchor: NonNullable<ReturnType<typeof findAnchoredSpan>>;
   replacement: string;
-}) => ({
-  version: 3 as const,
+}): RevisionSnapshot => ({
+  version: 3,
   data: content.data.map((part, index) =>
     part.type === "text" && index === anchor.partIndex
       ? {

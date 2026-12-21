@@ -1,6 +1,9 @@
 import { expectTypeOf } from "bun:test";
 
 import type { ApiClient } from "@stll/api-client";
+import type { FeedbackSubmitResponse } from "@stll/api-contract/feedback";
+import type { GeneratedVisualPage } from "@stll/api-contract/generated-visual";
+import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
 import type { OperationTree, WireAnswer } from "@stll/api-contract/operations";
 import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
@@ -49,6 +52,41 @@ expectTypeOf<Exclude<ExportData, string>["version"]>().toEqualTypeOf<1>();
 expectTypeOf<Export["response"]>().toEqualTypeOf<Response>();
 
 type V1 = WebRoutes["v1"];
+type Resolved = WireAnswer<{ 200: LegalResolveResponse }>[200];
+type Feedback = WebRoutes["public"]["feedback"]["post"]["response"];
+expectTypeOf<Feedback[200]>().toEqualTypeOf<FeedbackSubmitResponse>();
+expectTypeOf<Feedback[400]["error"]["hint"]>().toEqualTypeOf<string>();
+expectTypeOf<Feedback[422]["error"]["hint"]>().toEqualTypeOf<string>();
+expectTypeOf<Feedback[429]["error"]["hint"]>().toEqualTypeOf<string>();
+expectTypeOf<
+  V1["user-files"][":fileId"]["visual"]["get"]["response"][200]
+>().toEqualTypeOf<GeneratedVisualPage>();
+expectTypeOf<
+  V1["case"][":country"]["decisions"]["resolve"]["get"]["response"][200]
+>().toEqualTypeOf<Resolved>();
+expectTypeOf<
+  V1["law"][":country"]["citations"]["resolve"]["get"]["response"][200]
+>().toEqualTypeOf<Resolved>();
+expectTypeOf<
+  V1["external-preview"]["file"]["post"]["response"][200]
+>().toEqualTypeOf<Blob>();
+expectTypeOf<
+  V1["chat"]["threads"][":threadId"]["messages"][":messageId"]["files.zip"]["get"]["response"][200]
+>().toEqualTypeOf<Blob>();
+type Downloads = V1["files"][":workspaceId"];
+expectTypeOf<
+  Downloads["scrubbed"][":fieldId"]["get"]["response"][200]
+>().toEqualTypeOf<Blob>();
+expectTypeOf<
+  Downloads["stamped"][":fieldId"]["get"]["response"][200]
+>().toEqualTypeOf<Blob>();
+expectTypeOf<
+  V1["lists"][":workspaceId"]["verifications"]["chronology"]["export"]["get"]["response"][200]
+>().toEqualTypeOf<string | Blob>();
+expectTypeOf<
+  V1["workspaces"][":workspaceId"]["document-reviews"]["runs"][":runId"]["export"]["get"]["response"][200]
+>().toEqualTypeOf<string | Blob>();
+
 type CreatedKey = V1["api-keys"]["post"]["response"][200];
 expectTypeOf<Pick<CreatedKey, "audience">>().toExtend<{
   audience?: string;

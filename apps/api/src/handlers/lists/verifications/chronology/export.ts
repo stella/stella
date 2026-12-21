@@ -58,6 +58,15 @@ const overflowsCell = (rows: readonly ChronologyRow[]) =>
   );
 
 const config = {
+  transport: {
+    type: "file-response",
+    response: { mediaTypes: Object.values(CONTENT_TYPE) },
+    alternative: {
+      type: "none",
+      reason:
+        "Only the chronology download renders verified facts as a document or CSV.",
+    },
+  },
   effect: "write",
   contract: "patch",
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },

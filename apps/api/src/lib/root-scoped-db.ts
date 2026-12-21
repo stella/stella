@@ -71,7 +71,7 @@ const databaseOrRoot = (database: RlsDatabase<Transaction> = rlsDb) => database;
 export const createRootScopedDb = (
   options: RootScopedDbOptions,
   database?: RlsDatabase<Transaction>,
-) => {
+): ScopedDb => {
   // This helper exists only because some modules are not allowed
   // to import the RLS database handle directly.
   if ("workspaceScope" in options) {
@@ -119,7 +119,7 @@ export const createRootOrganizationBackgroundDb = (
 export const createRootSafeDb = (
   options: RootScopedDbOptions,
   database?: RlsDatabase<Transaction>,
-) => {
+): SafeDb => {
   // This helper exists only because some modules are not allowed
   // to import the RLS database handle directly.
   if ("workspaceScope" in options) {

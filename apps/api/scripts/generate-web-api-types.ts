@@ -680,17 +680,9 @@ export const printContract = async ({
     const aliasPackage =
       aliasFile === undefined ? undefined : packageOfFile(aliasFile);
     if (
-      symbol !== undefined &&
-      (aliasPackage === undefined || !webDependencies.has(aliasPackage)) &&
-      type.isTypeReference()
+      type.isTypeReference() &&
+      (aliasPackage === undefined || !webDependencies.has(aliasPackage))
     ) {
-      const target = await compiler.target(type);
-      if (target.isObjectType() && isInterfaceOrClass(target.objectFlags)) {
-        symbol = await compiler.symbol(target);
-        typeArguments = await referenceArguments(type, target);
-      }
-    }
-    if (symbol === undefined && type.isTypeReference()) {
       const target = await compiler.target(type);
       if (target.isObjectType() && isInterfaceOrClass(target.objectFlags)) {
         symbol = await compiler.symbol(target);
@@ -760,6 +752,11 @@ export const printContract = async ({
   // A type printed inside a response, where its dates are strings, is a
   // different node from the same type printed as declared.
   const wireNodeIds = new Map<number, number>();
+  // A status map keeps its keys and projects only its values. Optional
+  // properties lose missing members, unlike the same union in an array.
+  const statusNodeIds = new Map<number, number>();
+  const optionalNodeIds = new Map<number, number>();
+  const wireOptionalNodeIds = new Map<number, number>();
   const onStack = new Set<number>();
   const pathStack: string[] = [];
   // Every reach of a node, relative to the node whose body is printing, so
@@ -802,8 +799,8 @@ export const printContract = async ({
   const memo = async (
     type: Type,
     body: () => Promise<string>,
+    ids = wire ? wireNodeIds : nodeIds,
   ): Promise<string> => {
-    const ids = wire ? wireNodeIds : nodeIds;
     const existing = ids.get(type.id);
     if (existing !== undefined) {
       const node = nodes[existing] ?? panic(`missing node ${existing}`);
@@ -1103,6 +1100,7 @@ export const printContract = async ({
         `${info.isReadonly ? "readonly " : ""}[key: ${key}]: ${await at(`[${key}]`, async () => print(info.valueType))}`,
       );
     }
+    const optionalIds = wire ? wireOptionalNodeIds : optionalNodeIds;
     for (const property of await compiler.properties(type)) {
       const key = await propertyKey(property);
       const propertyType = await compiler.typeOfSymbol(property);
@@ -1126,7 +1124,11 @@ export const printContract = async ({
       const printed = await at(key, async () => {
         // The status map itself is metadata. Only its values are serialized.
         if (wireResponse && key === "response") {
-          return await objectBody(propertyType, "statuses");
+          return await memo(
+            propertyType,
+            async () => objectBody(propertyType, "statuses"),
+            statusNodeIds,
+          );
         }
         if (position === "statuses") {
           return await withWire(true, async () => print(propertyType));
@@ -1135,7 +1137,14 @@ export const printContract = async ({
           return await print(propertyType);
         }
         const kept = defined ?? (await withoutMissing(propertyType));
-        return kept.length === 0 ? "never" : await unionBody(kept);
+        if (kept.length < 2) {
+          return kept.length === 0 ? "never" : await unionBody(kept);
+        }
+        return await memo(
+          propertyType,
+          async () => unionBody(kept),
+          optionalIds,
+        );
       });
       members.push(
         `${(await isReadonlyProperty(property)) ? "readonly " : ""}${key}${optional ? "?" : ""}: ${printed}`,
@@ -1203,28 +1212,8 @@ export const printContract = async ({
     return `${target.readonly ? "readonly " : ""}[${elements.join(", ")}]`;
   };
 
-  const print = async (type: Type): Promise<string> => {
-    if (wire && !(await needsWireProjection(type))) {
-      return await withWire(false, async () => print(type));
-    }
-    if (wire && (await isDate(type))) {
-      return "string";
-    }
+  const printPrimitive = (type: Type) => {
     const { flags } = type;
-    if (
-      !wire &&
-      (hasFlag(flags, TypeFlags.Object) ||
-        hasFlag(flags, TypeFlags.Union) ||
-        hasFlag(flags, TypeFlags.Intersection)) &&
-      (await globalNameOf(await compiler.aliasSymbol(type))) === undefined &&
-      !(await compiler.isArray(type)) &&
-      !compiler.isTuple(type)
-    ) {
-      const reference = await packageReference(type);
-      if (reference !== undefined) {
-        return reference;
-      }
-    }
     if (hasFlag(flags, TypeFlags.Any)) {
       return "any";
     }
@@ -1259,7 +1248,7 @@ export const printContract = async ({
       return "object";
     }
     if (hasFlag(flags, TypeFlags.EnumLiteral)) {
-      return await fallback("enum literal", type);
+      return fallback("enum literal", type);
     }
     if (type.isStringLiteralType()) {
       return JSON.stringify(type.value);
@@ -1272,6 +1261,35 @@ export const printContract = async ({
     }
     if (type.isBooleanLiteralType()) {
       return String(type.value);
+    }
+    return undefined;
+  };
+
+  const print = async (type: Type): Promise<string> => {
+    if (wire && !(await needsWireProjection(type))) {
+      return await withWire(false, async () => print(type));
+    }
+    if (wire && (await isDate(type))) {
+      return "string";
+    }
+    const { flags } = type;
+    if (
+      !wire &&
+      (hasFlag(flags, TypeFlags.Object) ||
+        hasFlag(flags, TypeFlags.Union) ||
+        hasFlag(flags, TypeFlags.Intersection)) &&
+      (await globalNameOf(await compiler.aliasSymbol(type))) === undefined &&
+      !(await compiler.isArray(type)) &&
+      !compiler.isTuple(type)
+    ) {
+      const reference = await packageReference(type);
+      if (reference !== undefined) {
+        return reference;
+      }
+    }
+    const primitive = printPrimitive(type);
+    if (primitive !== undefined) {
+      return await primitive;
     }
     if (hasFlag(flags, TypeFlags.UniqueESSymbol)) {
       return `typeof ${await uniqueSymbolLocal(type)}`;

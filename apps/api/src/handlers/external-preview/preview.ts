@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
@@ -36,7 +37,6 @@ const GENERIC_BINARY_CONTENT_TYPES = new Set([
   "application/octet-stream",
   "binary/octet-stream",
 ]);
-const PDF_CONTENT_TYPES = new Set(["application/pdf"]);
 const PDF_MAGIC_BYTES = "%PDF-";
 
 type ExternalPreviewResponse = {
@@ -151,7 +151,18 @@ const previewExternalSource = createSafeRootHandler(
 export default previewExternalSource;
 
 export const previewExternalFile = createSafeRootHandler(
-  config,
+  {
+    ...config,
+    transport: {
+      type: "file-response",
+      response: { mediaTypes: [PDF_MIME_TYPE] as const },
+      alternative: {
+        type: "none",
+        reason:
+          "The source preview returns extracted text. Only the file preview serves the PDF.",
+      },
+    },
+  },
   async function* ({ body: { url: sourceUrl } }) {
     const target = yield* Result.await(validatePreviewUrl(sourceUrl));
     const previewFetch = yield* Result.await(
@@ -192,7 +203,7 @@ export const previewExternalFile = createSafeRootHandler(
     return Result.ok(
       secureDocumentResponse({
         body,
-        contentType: "application/pdf",
+        contentType: PDF_MIME_TYPE,
         disposition: "inline",
         fileName: sanitizeFilename("preview.pdf"),
       }),
@@ -514,7 +525,7 @@ const isSupportedContentType = (contentType: string | null): boolean =>
   (HTML_CONTENT_TYPES.has(contentType) || contentType.startsWith("text/"));
 
 export const isPdfPreview = (contentType: string | null, url: URL): boolean =>
-  (contentType !== null && PDF_CONTENT_TYPES.has(contentType)) ||
+  contentType === PDF_MIME_TYPE ||
   ((contentType === null || GENERIC_BINARY_CONTENT_TYPES.has(contentType)) &&
     url.pathname.toLowerCase().endsWith(".pdf"));
 

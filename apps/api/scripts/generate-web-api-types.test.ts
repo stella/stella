@@ -145,7 +145,7 @@ test("projects undefined at the JSON boundary without changing requests or statu
   expect(text).toContain(
     "body: { readonly audience: (string | null | undefined)",
   );
-  expect(text).toContain("readonly audience?: string | null;");
+  expect(text).toContain("readonly audience?: (string | null);");
   expect(text).toContain("nested: { only?: never; when: string }");
   expect(text).toContain("list: Array<number | null>");
   expect(text).toContain("tuple: (readonly [null, number, (string | null)?])");
@@ -158,6 +158,36 @@ test("projects undefined at the JSON boundary without changing requests or statu
   expect(declared.aliases.map(({ text: alias }) => alias).join(" ")).toContain(
     "readonly audience: (string | null | undefined)",
   );
+});
+
+test("shares projected unions and status maps without changing request or array values", async () => {
+  const program = await programOf(`
+    type Code = "open" | "closed" | undefined;
+    type Statuses = { 200: { first: Code; second: Code; list: Code[] }; 204: undefined };
+    export type WebApiContract = {
+      keys: {
+        get: { body: unknown; params: unknown; query: unknown; headers: unknown; response: Statuses };
+        post: { body: Code; params: unknown; query: unknown; headers: unknown; response: Statuses };
+      };
+    };
+  `);
+  const { aliases, declarations } = await printSource(program);
+  const routes = declarations.at(0)?.text;
+  const statuses = aliases.find(({ text }) => text.includes("204: undefined"));
+  const codes = aliases.find(
+    ({ text }) =>
+      text.includes('"closed"') &&
+      !text.includes("null") &&
+      !text.includes("undefined"),
+  );
+  expect(statuses).toBeDefined();
+  expect(codes).toBeDefined();
+  expect(routes?.split(`response: ${statuses?.name}`)).toHaveLength(3);
+  expect(statuses?.text).toContain(
+    `first?: ${codes?.name}; second?: ${codes?.name}`,
+  );
+  expect(statuses?.text).toContain(" | null>");
+  expect(routes).toContain(" | undefined)");
 });
 
 test("prints only the selected browser contract and refuses a missing export", async () => {
@@ -414,7 +444,7 @@ describe("generate-web-api-types union member order", () => {
     const [routes] = (await printed(false)).result.declarations;
     const text = routes?.text ?? "";
     expect(text).toContain(
-      'impact?: "favourable" | "neutral" | "unfavourable" | "unknown" | undefined;',
+      'impact?: ("favourable" | "neutral" | "unfavourable" | "unknown" | undefined);',
     );
     expect(text).toContain("score: (1 | 2 | 3 | 10 | null | undefined);");
     expect(text).toContain("size: (2n | 10n);");

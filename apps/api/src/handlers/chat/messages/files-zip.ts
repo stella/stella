@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import { ZIP_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { streamWithConcurrency } from "@stll/concurrency";
 import { createZipStream } from "@stll/docx-core/zip/stream";
 
@@ -284,7 +285,7 @@ const downloadMessageFilesZipHandler = async function* ({
   return Result.ok(
     secureDocumentResponse({
       body: createZipStream(archiveEntries()),
-      contentType: "application/zip",
+      contentType: ZIP_FILE_FORMAT.mimeType,
       disposition: "attachment",
       fileName: zipFileName,
     }),
@@ -303,6 +304,15 @@ const config = {
   permissions: CHAT_TURN_PERMISSIONS,
   access: "read",
   mcp: { type: "internal", reason: "chat_thread_ui" },
+  transport: {
+    type: "file-response",
+    response: { mediaTypes: [ZIP_FILE_FORMAT.mimeType] as const },
+    alternative: {
+      type: "none",
+      reason:
+        "Only the chat download assembles the generated files of one message into an archive.",
+    },
+  },
   params: messageFilesZipParamsSchema,
 } satisfies HandlerConfig;
 
