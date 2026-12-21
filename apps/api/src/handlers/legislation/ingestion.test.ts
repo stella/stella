@@ -640,15 +640,14 @@ test("a document URL off the adapter's declared origins is nulled, not dropped",
 });
 
 test("a document naming a foreign source is stored under the source being run", async () => {
+  // Simulate an adapter returning a wider object than its page contract.
+  const foreign = {
+    ...runnerDocument("SVK/act/3", `${PUBLISHER_ORIGIN}/act/3`),
+    sourceId,
+  };
   const result = await runLegislationIngestion({
     adapter: runnerAdapter({
-      documents: [
-        {
-          ...runnerDocument("SVK/act/3", `${PUBLISHER_ORIGIN}/act/3`),
-          // What an adapter that guessed its own identity would emit.
-          sourceId,
-        },
-      ],
+      documents: [foreign],
       nextCursor: null,
     }),
     source: { id: runnerSourceId, syncCursor: null },
@@ -814,7 +813,7 @@ test.each([
     lastSyncAt: previousSync,
   });
   const remaining = [...pages];
-  await runLegislationIngestion({
+  const outcome = await runLegislationIngestion({
     adapter: {
       ...runnerAdapter({ documents: [], nextCursor: null }),
       fetchPage: async () =>
@@ -828,6 +827,9 @@ test.each([
   });
 
   expect(remaining).toEqual([]);
+  expect(outcome.pageFailure).toBe(
+    pages.some((page) => page.isErr()) ? "fetch" : null,
+  );
   const source = (
     await db
       .select({ lastSyncAt: legislationSources.lastSyncAt })
@@ -1143,6 +1145,7 @@ test("a real raw-object failure on B still visits C and holds its page for retry
   expect(result).toMatchObject({
     inserted: 2,
     nextCursor: "object-page-1",
+    pageFailure: "write",
     countryRefreshRefused: 1,
   });
   expect(

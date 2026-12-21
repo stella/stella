@@ -4,6 +4,8 @@ import type {
   LegislationSourceAdapter,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 
+import { polishEliAdapter } from "./pl-eli";
+
 /**
  * Which legislation adapter serves which source row's `adapter_key`.
  *
@@ -30,8 +32,9 @@ export type LegislationAdapterRegistry<
   readonly [TKey in TKeys]: LegislationSourceAdapter & { readonly key: TKey };
 };
 
-const LEGISLATION_ADAPTER_REGISTRY =
-  {} as const satisfies LegislationAdapterRegistry;
+const LEGISLATION_ADAPTER_REGISTRY = {
+  [polishEliAdapter.key]: polishEliAdapter,
+} as const satisfies LegislationAdapterRegistry;
 
 /**
  * The registry read as the `adapter_key` column addresses it: an arbitrary

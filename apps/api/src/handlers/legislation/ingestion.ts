@@ -1651,6 +1651,7 @@ export type RunLegislationIngestionOptions =
   };
 
 export type RunLegislationIngestionResult = {
+  pageFailure: "fetch" | "write" | null;
   inserted: number;
   skipped: number;
   /**
@@ -1688,6 +1689,7 @@ export const runLegislationIngestion = async ({
   writeSourceRaw,
 }: RunLegislationIngestionOptions): Promise<RunLegislationIngestionResult> => {
   let cursor = source.syncCursor;
+  let pageFailure: RunLegislationIngestionResult["pageFailure"] = null;
   let inserted = 0;
   let skipped = 0;
   let urlsRefused = 0;
@@ -1739,6 +1741,7 @@ export const runLegislationIngestion = async ({
     // db-await-in-loop: one observation order per page, taken before its paced fetch
     const { observation, pageResult } = await fetchPagePaced(page, cursor);
     if (Result.isError(pageResult)) {
+      pageFailure = "fetch";
       // Hold the cursor: the page this cursor names was never read, so
       // advancing past it would skip whatever it held, permanently.
       logger.error("legislation.ingestion.page_fetch_failed", {
@@ -1824,6 +1827,7 @@ export const runLegislationIngestion = async ({
       }
     }
     if (uploadFailed) {
+      pageFailure = "write";
       // A cursor source may never emit this page again once acknowledged.
       break;
     }
@@ -1858,6 +1862,7 @@ export const runLegislationIngestion = async ({
   cursor = checkpoint.cursor;
 
   return {
+    pageFailure,
     inserted,
     skipped,
     urlsRefused,

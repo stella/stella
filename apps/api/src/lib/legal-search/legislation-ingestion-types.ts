@@ -328,7 +328,7 @@ export type LegislationDocumentInput = {
  * ending.
  */
 export type LegislationSyncPage = {
-  documents: LegislationDocumentInput[];
+  documents: Omit<LegislationDocumentInput, "sourceId">[];
   nextCursor: string | null;
   /**
    * What the source itself says the slice this page completes holds, against
@@ -363,21 +363,8 @@ type LegislationReconciliationUnsupported = {
   reason: string;
 };
 
-/**
- * Every legislation source that may be registered.
- *
- * Empty: no adapter exists yet. Adding a key here is a compile error until
- * its adapter is registered, because the registry is a total
- * `Record<LegislationAdapterKey, …>` — and that ordering is the point: the
- * key is the declaration that a source exists, and a declared source with no
- * adapter is one the runner looks up and does not find.
- *
- * An array rather than case law's named-constant object, for the same reason
- * `CASE_LAW_JURISDICTIONS` is one: at zero members `Object.values` over an
- * empty `as const` object has no useful element type, while `[number]` over
- * an empty tuple is `never`, which is the truth.
- */
-export const LEGISLATION_ADAPTER_KEYS = [] as const;
+export const PL_ELI = "pl-eli";
+export const LEGISLATION_ADAPTER_KEYS = [PL_ELI] as const;
 
 export type LegislationAdapterKey = (typeof LEGISLATION_ADAPTER_KEYS)[number];
 
@@ -395,13 +382,6 @@ export type LegislationAdapterKey = (typeof LEGISLATION_ADAPTER_KEYS)[number];
 export type LegislationSourceAdapter = {
   /**
    * The `legislation_sources.adapter_key` this adapter serves.
-   *
-   * `string` rather than `LegislationAdapterKey`, unlike `SourceAdapter`:
-   * that union is empty until the first key is declared, which would make
-   * this whole contract uninhabitable and untestable before an adapter
-   * exists. Nothing is lost — the registry's mapped type is what binds a key
-   * to its slot, so a registered adapter still cannot carry a key other than
-   * the one it is registered under.
    */
   key: string;
   name: string;
