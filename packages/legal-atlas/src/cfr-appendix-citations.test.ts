@@ -127,3 +127,21 @@ describe("readCfrAppendixCitation", () => {
     expect(read(citation)).toBe("not_appendix");
   });
 });
+
+test("the standalone reader requires the entire appendix span", () => {
+  const citation = "12 CFR §1026, Supp. I";
+  const expected = readCfrAppendixCitation(citation);
+  expect(expected.type).toBe("appendix");
+  for (const suffix of [
+    " and the",
+    " and the commentary",
+    ", the court held",
+    ", Appendix A to Chapter V, Title 31",
+  ]) {
+    const text = citation + suffix;
+    expect(readCfrAppendixCitation(text).type).toBe("unplaced");
+    expect([...locateCfrAppendices(text)].at(0)).toEqual(
+      expected.type === "appendix" ? expected.target : null,
+    );
+  }
+});

@@ -14,7 +14,6 @@ import { panic } from "better-result";
 
 import {
   cfrAppendixAliasIdentities,
-  type CfrAppendixTarget,
   cfrAppendixWorkIdentifier,
 } from "@stll/legal-atlas/cfr-appendix";
 import { locateCfrAppendices } from "@stll/legal-atlas/cfr-appendix-citations";
@@ -203,8 +202,8 @@ const keysWithRanges = ({ links, ranges }: DistinctCitations): ExpandedKeys => {
 };
 
 /** Mint the same bounded term for a cited appendix and a search for it. */
-export const appendixTermOf = (target: CfrAppendixTarget) => {
-  const provision = appendixRefOf(cfrAppendixWorkIdentifier(target));
+export const appendixTermOf = (workIdentifier: string) => {
+  const provision = appendixRefOf(workIdentifier);
   if (provision === null) {
     return null;
   }
@@ -240,27 +239,36 @@ export const usProvisionKeysOfTexts = (
   let droppedCitations = citations.dropped;
   for (const text of texts) {
     for (const target of locateCfrAppendices(text)) {
-      const term = appendixTermOf(target);
-      if (term === null) {
-        refused += 1;
-      } else if (appendices.size < US_CITATIONS_MAX_DISTINCT) {
-        appendices.add(term.key);
-      } else if (!appendices.has(term.key)) {
+      const identifier = cfrAppendixWorkIdentifier(target);
+      if (appendices.size < US_CITATIONS_MAX_DISTINCT) {
+        appendices.add(identifier);
+      } else if (!appendices.has(identifier)) {
         droppedCitations += 1;
       }
     }
   }
-  const retained = [...appendices].slice(
-    0,
-    PROVISION_KEYS_MAX_COUNT - sections.keys.length,
-  );
+  const retained: string[] = [];
+  let dropped = sections.dropped;
+  for (const identifier of appendices) {
+    const term = appendixTermOf(identifier);
+    if (term === null) {
+      refused += 1;
+    } else if (
+      sections.keys.length + retained.length <
+      PROVISION_KEYS_MAX_COUNT
+    ) {
+      retained.push(term.key);
+    } else {
+      dropped += 1;
+    }
+  }
   return {
     ...sections,
     keys:
       retained.length === 0
         ? sections.keys
         : [...sections.keys, ...retained].toSorted(),
-    dropped: sections.dropped + appendices.size - retained.length,
+    dropped,
     droppedCitations,
     ranges,
     refused: refused + citations.refused,
@@ -292,6 +300,8 @@ const builderSamples = (): Record<string, readonly string[]> => {
     appendices: [
       "See 12 C.F.R. pt. 1026, Supp. I, 42 U.S.C. § 1983 (10 CFR pt. 2, app. B).",
       "Appendix A to Chapter V, Title 31. 14 CFR pt. 91, SFAR No. 108.",
+      "12 CFR §1026, Supp. I and the commentary. 12 CFR pt. 1026, Supp. I, the court held.",
+      "12 CFR pt. 1026, Supp. I, Appendix A to Chapter V, Title 31.",
     ],
     appendixAtCapacity: ["12 CFR Supplement I to Part 1026.", ...sections],
     appendixWithRange: [

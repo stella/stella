@@ -222,3 +222,32 @@ test("an overlong appendix term is refused by both lookup and projection", () =>
     refused: 1,
   });
 });
+
+describe("appendix boundaries", () => {
+  const supplement = "12 CFR pt. 1026, Supp. I";
+  const chapter = "Appendix A to Chapter V, Title 31";
+  test.each([
+    " and the commentary",
+    ", the court held",
+    " and held",
+    ", however,",
+  ])("stops before %s", (suffix) => {
+    const prose = supplement + suffix;
+    expect(usProvisionKeysOfTexts([prose]).keys).toEqual([
+      filterKeyOf(supplement),
+    ]);
+    expect(readUsProvisionFilter(prose).type).toBe("refused");
+  });
+  test("a comma between two appendix citations preserves both", () => {
+    const text = `${supplement}, ${chapter}`;
+    expect(usProvisionKeysOfTexts([text]).keys).toEqual([
+      filterKeyOf(supplement),
+      filterKeyOf(chapter),
+    ]);
+    expect(readUsProvisionFilter(text).type).toBe("refused");
+  });
+  test("a section sign may touch the part number", () => {
+    const text = "12 CFR §1026, Supp. I";
+    expect(usProvisionKeysOfTexts([text]).keys).toEqual([filterKeyOf(text)]);
+  });
+});

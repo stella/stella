@@ -15,6 +15,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import {
   CFR_DESIGNATION,
+  CFR_DESIGNATION_ITEM,
   CFR_LEVEL,
   type CfrAppendixLabel,
   type CfrAppendixParent,
@@ -298,10 +299,7 @@ const readAfterTitle = (
 };
 
 /** One CFR appendix a citation names alone. */
-export const readCfrAppendixCitation = (
-  citation: string,
-): CfrAppendixCitationRead => {
-  const text = citation.trim().replaceAll(/\s+/gu, " ");
+const readCandidate = (text: string): CfrAppendixCitationRead => {
   const groups =
     LEADING_TITLE.exec(text)?.groups ?? TRAILING_TITLE.exec(text)?.groups;
   const digits = groups?.["title"];
@@ -315,23 +313,37 @@ export const readCfrAppendixCitation = (
     : readAfterTitle(title.value, rest);
 };
 
-/** Candidate spans only. The standalone reader owns placement and identity. */
 const label = Object.keys({ ...LABEL_WORDS, ...PLURAL_WORDS }).join("|");
-const level = Object.keys(LEVEL_WORDS).join("|");
-const place = String.raw`(?:${level})\.?\s+${CFR_LEVEL}`;
-const places = String.raw`${place}(?:(?:,?\s+|\s+of\s+)${place}){0,4}`;
-const named = String.raw`(?:(?:${label})\b\.?(?:\s+${CFR_DESIGNATION})?|(?:SFAR|Special Federal Aviation Regulation) No\.\s?\d{1,3}(?:-\d{1,2})?)`;
-const namedFirst = String.raw`${named}\s+to\s+${places}`;
-const leadingCode = String.raw`[1-9]\d?\s+${CODE}\s+`;
+const level = Object.keys(LEVEL_WORDS)
+  .filter((word) => word !== "§")
+  .join("|");
+const place = String.raw`(?:(?:${level})\.? |§ ?)${CFR_LEVEL}`;
+const places = String.raw`${place}(?:(?:,? | of )${place}){0,4}`;
+const sfar = String.raw`(?:SFAR|Special Federal Aviation Regulation) No\. ?\d{1,3}(?:-\d{1,2})?`;
+const kind = String.raw`(?:${label})\b\.?`;
+const namedFirst = String.raw`(?:${kind}(?: ${CFR_DESIGNATION})?|${sfar}) to ${places}`;
 const spans = new RegExp(
-  String.raw`\b(?:${leadingCode}(?:${places},?\s+${named}(?!\s+(?:U\.S\.C\.|USC|${CODE}))|${namedFirst})|${namedFirst},?\s+(?:of\s+)?Title\s+[1-9]\d?)(?![\w-])`,
+  String.raw`\b(?:[1-9]\d? ${CODE} (?:${places},? (?:${sfar}|(?<kind>${kind}))|${namedFirst})|${namedFirst},? (?:of )?Title [1-9]\d?(?: (?:of the )?${CODE})?)(?![\w-])`,
   "giu",
 );
 
-export function* locateCfrAppendices(text: string) {
+// Only a plural label introduces a list. A singular designation ends before
+// the conjunction or comma introducing prose or the next citation.
+const single = new RegExp(
+  String.raw` (?:No\. )?${CFR_DESIGNATION_ITEM}(?: \([A-Z][a-z]{1,15}\))?(?![\w-])`,
+  "uy",
+);
+const multiple = new RegExp(String.raw` ${CFR_DESIGNATION}(?![\w-])`, "uy");
+
+function* appendixSpans(text: string) {
   for (const match of text.matchAll(spans)) {
-    // A closing parenthesis may enclose the citation or belong to A(1).
-    const span = match[0].replace(/\.$/u, "");
+    let span = match[0];
+    const labelText = match.groups?.["kind"];
+    if (labelText !== undefined) {
+      const designation = labelWord(labelText)?.plural ? multiple : single;
+      designation.lastIndex = match.index + span.length;
+      span += designation.exec(text)?.[0] ?? "";
+    }
     let depth = 0;
     for (const char of span) {
       if (char === "(") {
@@ -340,9 +352,33 @@ export function* locateCfrAppendices(text: string) {
         depth -= 1;
       }
     }
-    const citation =
-      depth < 0 && span.endsWith(")") ? span.slice(0, depth) : span;
-    const read = readCfrAppendixCitation(citation);
+    // A closing parenthesis may enclose the citation or belong to A(1).
+    if (depth < 0) {
+      span = span.replace(/\.$/u, "").slice(0, depth);
+    }
+    yield span;
+  }
+}
+
+const normalized = (text: string) => text.trim().replaceAll(/\s+/gu, " ");
+
+export const readCfrAppendixCitation = (
+  citation: string,
+): CfrAppendixCitationRead => {
+  const text = normalized(citation);
+  const read = readCandidate(text);
+  if (read.type !== "appendix") {
+    return read;
+  }
+  const span = appendixSpans(text).next().value;
+  return span === text || (span !== undefined && `${span}.` === text)
+    ? read
+    : { type: "unplaced" };
+};
+
+export function* locateCfrAppendices(text: string) {
+  for (const span of appendixSpans(normalized(text))) {
+    const read = readCandidate(span);
     if (read.type === "appendix") {
       yield read.target;
     }

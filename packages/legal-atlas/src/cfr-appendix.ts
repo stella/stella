@@ -76,7 +76,8 @@ const LEVEL_ID = new RegExp(`^${CFR_LEVEL}$`, "u");
  * An appendix's own designation: `A`, `I`, `1a`, `A-4`, `A(1)`, `No. 1`,
  * `Nos. 1-3`, `1 and 2`, `I through VIII`, `1 (North)`.
  */
-export const CFR_DESIGNATION = String.raw`(?:Nos?\. )?[0-9A-Z][0-9A-Za-z().\-]{0,15}(?:(?:, | and | through )[0-9A-Za-z().\-]{1,16}){0,4}(?: \([A-Z][a-z]{1,15}\))?`;
+export const CFR_DESIGNATION_ITEM = String.raw`[0-9A-Z][0-9A-Za-z().\-]{0,15}`;
+export const CFR_DESIGNATION = String.raw`(?:Nos?\. )?${CFR_DESIGNATION_ITEM}(?:(?:, | and | through )${CFR_DESIGNATION_ITEM}){0,4}(?: \([A-Z][a-z]{1,15}\))?`;
 const DESIGNATION_ID = new RegExp(`^${CFR_DESIGNATION}$`, "u");
 
 const LABEL_WORD = LABELS.flatMap(({ one, many }) => [many, one]).join("|");

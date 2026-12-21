@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
+import * as identities from "@stll/legal-atlas/provision-key";
 import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -328,4 +329,18 @@ test("the appendix budget is distinct, bounded and subordinate to sections", () 
   expect(result.dropped).toBe(
     US_CITATIONS_MAX_DISTINCT - PROVISION_KEYS_MAX_COUNT + 1,
   );
+});
+
+test("one appendix printed repeatedly is minted once across editions", () => {
+  const mint = spyOn(identities, "appendixRefOf");
+  try {
+    const { keys } = usProvisionKeysOfTexts([
+      "12 CFR pt. 1026, Supp. I. ".repeat(10_000),
+      "12 CFR Supplement I to Part 1026.",
+    ]);
+    expect(keys).toEqual(['[12,"1026","Supplement I to Part 1026"]|']);
+    expect(mint).toHaveBeenCalledTimes(1);
+  } finally {
+    mint.mockRestore();
+  }
 });
