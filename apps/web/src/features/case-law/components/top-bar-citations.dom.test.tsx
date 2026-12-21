@@ -67,8 +67,8 @@ const summary = (positive: number) =>
       unclassified: 0,
     },
     precision: { status: "exact" },
-    incomingTracking: "tracked",
-    outgoingTracking: "tracked",
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "partly_tracked",
     incomingByYear: [],
   }) satisfies DecisionCitationSummary;
 const defaultLocaleOptions = { locale: "en", messages };

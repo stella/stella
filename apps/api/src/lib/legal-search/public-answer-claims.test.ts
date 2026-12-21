@@ -285,7 +285,7 @@ test("a new claim without a basis is reported", () => {
   ]);
 });
 
-/** Counts of citing decisions, which are zero only where those were read. */
+/** Counts of citing decisions can be unknown even on a successful read. */
 const CITATION_COUNTS = new Set(["citationCount", "citationCaseCount"]);
 
 /**

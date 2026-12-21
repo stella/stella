@@ -22,15 +22,15 @@ const summary = (
   ({
     precision,
     incoming: { ...counts, neutral: incoming },
-    incomingTracking: "tracked",
-    outgoingTracking: "tracked",
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "partly_tracked",
     incomingByYear: [],
     outgoing: { ...counts, positive: 3 },
   }) satisfies DecisionCitationSummary;
 
-test("a zero total is told only where that side's citations are tracked", () => {
+test("both directions withhold an empty total", () => {
   const read = summary(0, { status: "exact" });
-  expect(knownTotalCitations(read, "incoming")).toBe(0);
+  expect(knownTotalCitations(read, "incoming")).toBeNull();
   expect(knownTotalCitations(read, "outgoing")).toBe(3);
 
   const untracked = {

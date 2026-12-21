@@ -519,7 +519,7 @@ describe("runRegistryReadTool", () => {
     {
       const kept: TurnAppRead[] = [];
       const answer = {
-        tracking: "tracked",
+        tracking: "partly_tracked",
         linkedOnlyByEcli: [],
         doctrineAvailability: "unavailable",
         appealReviews: noDecisionReviewFound(),

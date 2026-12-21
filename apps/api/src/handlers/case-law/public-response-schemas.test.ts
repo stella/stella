@@ -138,7 +138,7 @@ test("every public case-law response family bounds serialized multibyte response
 
 test("the REST citation response preserves the text withholding reason", () => {
   const input = {
-    tracking: "tracked",
+    tracking: "partly_tracked",
     linkedOnlyByEcli: [],
     doctrineAvailability: "unavailable",
     items: [

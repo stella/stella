@@ -29,15 +29,15 @@ describe("decisionCitationTracking", () => {
   test("national courts' citations to the European Court of Human Rights are not counted as read", () => {
     expect(decisionCitationTracking("COE")).toEqual({
       incoming: "partly_tracked",
-      outgoing: "tracked",
+      outgoing: "partly_tracked",
     });
   });
 
-  test("a country whose every citing jurisdiction is in the graph is tracked", () => {
+  test("support for every citing jurisdiction is still partial evidence", () => {
     for (const country of ["CZE", "SVK", "EU"]) {
       expect(decisionCitationTracking(country)).toEqual({
-        incoming: "tracked",
-        outgoing: "tracked",
+        incoming: "partly_tracked",
+        outgoing: "partly_tracked",
       });
     }
   });
@@ -58,9 +58,9 @@ test("a jurisdiction linked only by ECLI is named from both ends", () => {
   expect(ecliOnlyCitationJurisdictions("XXX", "outgoing")).toEqual([]);
 });
 
-test("a decision is cited zero times only where its citing decisions are read", () => {
-  expect(servedCitationCount({ country: "CZE", count: 0 })).toBe(0);
-  expect(servedCitationCount({ country: "USA", count: 0 })).toBeNull();
-  expect(servedCitationCount({ country: "COE", count: 0 })).toBeNull();
-  expect(servedCitationCount({ country: "COE", count: 2 })).toBe(2);
+test("all decision answers withhold zero and retain positive lower bounds", () => {
+  for (const country of [...CASE_LAW_JURISDICTIONS, "XXX"]) {
+    expect(servedCitationCount({ country, count: 0 })).toBeNull();
+    expect(servedCitationCount({ country, count: 2 })).toBe(2);
+  }
 });

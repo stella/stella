@@ -29,7 +29,7 @@ import { contentText, passthroughId, publicUrl } from "./projection-fields";
  */
 export const READ_CASE_LAW_CITATIONS_PROJECTION = v.strictObject({
   appealReviews: DECISION_REVIEWS_PROJECTION,
-  // An empty list means that nothing is cited only where this is `tracked`.
+  // Tracking describes link support, never the completeness of a page.
   tracking: v.picklist(CITATION_TRACKINGS),
   // Their citations by number stay text, so one without a decision is not missing.
   linkedOnlyByEcli: v.pipe(

@@ -135,20 +135,10 @@ export const totalCitations = (counts: CitationTreatmentCounts): number =>
     0,
   );
 
-/**
- * The total a reader may be told: null where a zero would only say that the
- * decisions on that side are not read.
- */
 export const knownTotalCitations = (
   summary: DecisionCitationSummary,
   direction: CitationDirection,
-): number | null =>
-  trackedCitationCount(
-    totalCitations(summary[direction]),
-    direction === "incoming"
-      ? summary.incomingTracking
-      : summary.outgoingTracking,
-  );
+): number | null => trackedCitationCount(totalCitations(summary[direction]));
 
 /**
  * Whether any later decision cites this one. A capped count is a lower bound

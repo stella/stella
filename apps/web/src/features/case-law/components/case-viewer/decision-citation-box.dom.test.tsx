@@ -63,8 +63,8 @@ const summary = {
     unclassified: 0,
   },
   precision: { status: "exact" },
-  incomingTracking: "tracked",
-  outgoingTracking: "tracked",
+  incomingTracking: "partly_tracked",
+  outgoingTracking: "partly_tracked",
   incomingByYear: [
     {
       year: 2024,
@@ -146,7 +146,7 @@ const mount = (
           items: itemsByDirection[direction],
           nextCursor: null,
           limit: 20,
-          tracking: "tracked",
+          tracking: "partly_tracked",
           linkedOnlyByEcli: [],
           doctrineAvailability: "unavailable",
         },
@@ -337,7 +337,7 @@ test("collapses treatment groups with more than 5 rows behind a localized show m
   });
 });
 
-test("a side whose citations are not tracked shows no zero", async () => {
+test("both citation tabs retain their labels without a zero or note", async () => {
   const none = {
     mixed: 0,
     negative: 0,
@@ -350,9 +350,7 @@ test("a side whose citations are not tracked shows no zero", async () => {
     ...summary,
     incoming: none,
     incomingByYear: [],
-    incomingTracking: "not_tracked",
     outgoing: none,
-    outgoingTracking: "not_tracked",
   });
 
   expect(

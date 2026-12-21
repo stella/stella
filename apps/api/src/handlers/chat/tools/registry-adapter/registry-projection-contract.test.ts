@@ -2294,8 +2294,8 @@ const CONTRACT_CORPUS = {
               status: "bounded",
               capped: { incoming: false, outgoing: false },
             },
-            incomingTracking: "tracked",
-            outgoingTracking: "tracked",
+            incomingTracking: "partly_tracked",
+            outgoingTracking: "partly_tracked",
             incomingByYear: [],
           },
           topCiting: {
@@ -2339,7 +2339,7 @@ const CONTRACT_CORPUS = {
           type: "page",
           decisionId: toSafeId<"caseLawDecision">(uid(54)),
           page: {
-            tracking: "tracked",
+            tracking: "partly_tracked",
             linkedOnlyByEcli: [],
             doctrineAvailability: "available",
             items: [
@@ -3459,8 +3459,8 @@ describe("decision text in chat projection", () => {
         incoming: noCitations,
         outgoing: noCitations,
         precision: { status: "exact" },
-        incomingTracking: "tracked",
-        outgoingTracking: "tracked",
+        incomingTracking: "partly_tracked",
+        outgoingTracking: "partly_tracked",
         incomingByYear: [],
       },
       topCiting: { precision: "exact", items: [] },

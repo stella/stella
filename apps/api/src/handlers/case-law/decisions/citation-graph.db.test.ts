@@ -1445,8 +1445,8 @@ test("exact empty projections report zero totals without falling back", async ()
     CITATION_TREATMENTS.map(() => 0),
   );
   expect(exact.incomingByYear).toEqual([]);
-  expect(exact.incomingTracking).toBe("tracked");
-  expect(exact.outgoingTracking).toBe("tracked");
+  expect(exact.incomingTracking).toBe("partly_tracked");
+  expect(exact.outgoingTracking).toBe("partly_tracked");
 });
 
 test("an empty list and summary say when the country's citations are not tracked", async () => {

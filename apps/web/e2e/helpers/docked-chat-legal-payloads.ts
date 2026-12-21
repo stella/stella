@@ -146,13 +146,13 @@ const noCitations = {
   nextCursor: null,
   limit: 50,
   items: [],
-  tracking: "tracked" as const,
+  tracking: "partly_tracked" as const,
   linkedOnlyByEcli: [],
   doctrineAvailability: "unavailable" as const,
 };
 const noLeadingCitations = {
   items: [],
-  tracking: "tracked" as const,
+  tracking: "partly_tracked" as const,
 };
 const treatmentCounts = {
   negative: 0,
@@ -166,8 +166,8 @@ const citationSummary = {
   incoming: treatmentCounts,
   outgoing: treatmentCounts,
   precision: { status: "exact" as const },
-  incomingTracking: "tracked" as const,
-  outgoingTracking: "tracked" as const,
+  incomingTracking: "partly_tracked" as const,
+  outgoingTracking: "partly_tracked" as const,
   incomingByYear: [],
 };
 const {

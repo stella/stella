@@ -23,7 +23,7 @@ const validCitation = {
 } satisfies CitationPage["citations"][number];
 
 const validPage = {
-  tracking: "tracked",
+  tracking: "partly_tracked",
   linkedOnlyByEcli: [],
   doctrineAvailability: "unavailable",
   appealReviews: noDecisionReviewFound(),

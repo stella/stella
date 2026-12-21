@@ -78,7 +78,5 @@ type ServedCitationCountOptions = { country: string; count: number };
 
 /** How many decisions cite one, as any answer states it. */
 export const servedCitationCount = ({
-  country,
   count,
-}: ServedCitationCountOptions): number | null =>
-  trackedCitationCount(count, decisionCitationTracking(country).incoming);
+}: ServedCitationCountOptions): number | null => trackedCitationCount(count);

@@ -270,20 +270,14 @@ export const rankCitingDecisions = (
     .slice(0, TOP_CITING_DECISIONS);
 };
 
-/**
- * How a direction's citations treat the decision. A zero means "no citation
- * does that", so the counts stand only where some citation was read for it, or
- * where the direction is read in full and holds none; and a zero is stated
- * only where every decision that could hold such a citation is read.
- */
+/** Report recorded treatments, withholding any category without evidence. */
 const doctrineCountsOutput = (
-  { doctrineSummary, summary }: DecisionCitationDigest,
+  { doctrineSummary }: DecisionCitationDigest,
   direction: "incoming" | "outgoing",
 ) => {
   if (doctrineSummary.status === "unavailable") {
     return { status: "unavailable" as const };
   }
-  const tracking = summary[`${direction}Tracking`];
   const { distinguishes, limits, not_stated, unread } =
     doctrineSummary.counts[direction];
   const window = {
@@ -291,21 +285,20 @@ const doctrineCountsOutput = (
     candidateWindow: doctrineSummary.candidateWindow,
   };
   const anyRead = distinguishes + limits + not_stated > 0;
-  const holdsNone = unread === 0 && tracking === "tracked";
-  if (!anyRead && !holdsNone) {
+  if (!anyRead) {
     return {
       status: "not_read" as const,
-      unread: trackedCitationCount(unread, tracking),
+      unread: trackedCitationCount(unread),
       ...window,
     };
   }
   return {
     status: "available" as const,
     counts: {
-      distinguishes: trackedCitationCount(distinguishes, tracking),
-      limits: trackedCitationCount(limits, tracking),
-      not_stated: trackedCitationCount(not_stated, tracking),
-      unread: trackedCitationCount(unread, tracking),
+      distinguishes: trackedCitationCount(distinguishes),
+      limits: trackedCitationCount(limits),
+      not_stated: trackedCitationCount(not_stated),
+      unread: trackedCitationCount(unread),
     },
     ...window,
   };
@@ -394,10 +387,7 @@ export const citationSummaryOutput = (
   return {
     citedBy: {
       doctrineCounts: doctrineCountsOutput(digest, "incoming"),
-      count: trackedCitationCount(
-        citedByCount,
-        digest.summary.incomingTracking,
-      ),
+      count: trackedCitationCount(citedByCount),
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.incoming
         ? { capped: true as const }
@@ -409,10 +399,7 @@ export const citationSummaryOutput = (
     },
     cites: {
       doctrineCounts: doctrineCountsOutput(digest, "outgoing"),
-      count: trackedCitationCount(
-        totalOf(digest.summary.outgoing),
-        digest.summary.outgoingTracking,
-      ),
+      count: trackedCitationCount(totalOf(digest.summary.outgoing)),
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.outgoing
         ? { capped: true as const }

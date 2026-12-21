@@ -128,8 +128,8 @@ const digestOf = (
       status: "bounded",
       capped: { incoming: false, outgoing: false },
     },
-    incomingTracking: "tracked",
-    outgoingTracking: "tracked",
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "partly_tracked",
     incomingByYear: [],
   },
   topCiting: { precision: "exact", items: [] },
@@ -282,8 +282,8 @@ describe("citation summary", () => {
             status: "bounded",
             capped: { incoming: true, outgoing: false },
           },
-          incomingTracking: "tracked",
-          outgoingTracking: "tracked",
+          incomingTracking: "partly_tracked",
+          outgoingTracking: "partly_tracked",
           incomingByYear: [],
         },
       }),
@@ -302,7 +302,7 @@ describe("citation summary", () => {
     });
   });
 
-  test("a zero is a count only in a direction whose citations are tracked", () => {
+  test("neither direction claims absence", () => {
     const { summary } = digestOf();
     const output = citationSummaryOutput(
       digestOf({
@@ -318,15 +318,15 @@ describe("citation summary", () => {
     expect(output.cites.count).toBeNull();
 
     const tracked = citationSummaryOutput(digestOf(), appUrlOf);
-    expect(tracked.citedBy.count).toBe(0);
-    expect(tracked.cites.count).toBe(0);
+    expect(tracked.citedBy.count).toBeNull();
+    expect(tracked.cites.count).toBeNull();
   });
 
   describe("doctrine counts", () => {
     const none = { distinguishes: 0, limits: 0, not_stated: 0, unread: 0 };
     const doctrineOf = (
       incoming: typeof none,
-      incomingTracking: CitationTracking = "tracked",
+      incomingTracking: CitationTracking = "partly_tracked",
     ) =>
       citationSummaryOutput(
         digestOf({
@@ -354,7 +354,7 @@ describe("citation summary", () => {
       });
     });
 
-    test("each direction is judged by its own tracking", () => {
+    test("an empty doctrine sample makes no claim in either direction", () => {
       const output = citationSummaryOutput(
         digestOf({
           doctrineSummary: {
@@ -365,13 +365,13 @@ describe("citation summary", () => {
           },
           summary: {
             ...digestOf().summary,
-            incomingTracking: "tracked",
+            incomingTracking: "partly_tracked",
             outgoingTracking: "not_tracked",
           },
         }),
         appUrlOf,
       );
-      expect(output.citedBy.doctrineCounts.status).toBe("available");
+      expect(output.citedBy.doctrineCounts.status).toBe("not_read");
       expect(output.cites.doctrineCounts.status).toBe("not_read");
     });
 
@@ -385,13 +385,15 @@ describe("citation summary", () => {
       expect(doctrineOf(none, "not_tracked").status).toBe("not_read");
     });
 
-    test("one read citation, or none to read, states the counts", () => {
-      for (const counted of [{ ...none, limits: 1, unread: 4 }, none]) {
-        expect(doctrineOf(counted)).toMatchObject({
-          status: "available",
-          counts: counted,
-        });
-      }
+    test("only recorded treatments state counts", () => {
+      expect(doctrineOf({ ...none, limits: 1, unread: 4 })).toMatchObject({
+        status: "available",
+        counts: { distinguishes: null, limits: 1, not_stated: null, unread: 4 },
+      });
+      expect(doctrineOf(none)).toMatchObject({
+        status: "not_read",
+        unread: null,
+      });
     });
   });
 
@@ -402,8 +404,8 @@ describe("citation summary", () => {
           incoming: counts({ positive: 51 }),
           outgoing: counts({ neutral: 3 }),
           precision: { status: "exact" },
-          incomingTracking: "tracked",
-          outgoingTracking: "tracked",
+          incomingTracking: "partly_tracked",
+          outgoingTracking: "partly_tracked",
           incomingByYear: [],
         },
       }),
@@ -421,14 +423,14 @@ describe("citation summary", () => {
     });
   });
 
-  test("an uncited decision says so in one field", () => {
+  test("an empty graph states no directional count", () => {
     expect(citationSummaryOutput(digestOf(), appUrlOf)).toEqual({
       citedBy: {
         doctrineCounts: { status: "unavailable" },
-        count: 0,
+        count: null,
         top: { precision: "exact", items: [] },
       },
-      cites: { doctrineCounts: { status: "unavailable" }, count: 0 },
+      cites: { doctrineCounts: { status: "unavailable" }, count: null },
     });
   });
 

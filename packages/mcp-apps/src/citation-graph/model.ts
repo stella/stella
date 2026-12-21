@@ -130,14 +130,19 @@ export const graphElements = (model: GraphModel) => {
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 };
 
-/**
- * Whether an empty list means that there is no citation: every page was read
- * to its end, from citations that are tracked.
- */
-export const readsAsNoCitation = ({ pages }: GraphModel): boolean =>
+/** Only a completed filtered search can report a miss. */
+export const isCitationFilterMiss = ({
+  pages,
+  doctrine,
+  polarity,
+  passageQuery,
+}: GraphModel): boolean =>
+  (doctrine !== undefined ||
+    polarity !== undefined ||
+    passageQuery !== undefined) &&
   pages.every(
-    ({ citations, nextCursor, tracking }) =>
-      citations.length === 0 && nextCursor === null && tracking === "tracked",
+    ({ citations, nextCursor }) =>
+      citations.length === 0 && nextCursor === null,
   );
 
 export const POLARITY_DASH = {

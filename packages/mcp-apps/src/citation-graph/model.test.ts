@@ -10,9 +10,9 @@ import {
   createGraph,
   EXPANSION_LIMIT,
   graphElements,
+  isCitationFilterMiss,
   layoutGraph,
   mergePage,
-  readsAsNoCitation,
 } from "./model";
 import type { CitationPage } from "./parse";
 
@@ -26,7 +26,7 @@ const citationPage = ({
   citations?: CitationPage["citations"];
 } = {}) =>
   ({
-    tracking: "tracked",
+    tracking: "partly_tracked",
     linkedOnlyByEcli: [],
     doctrineAvailability: "unavailable",
     appealReviews: noDecisionReviewFound(),
@@ -229,10 +229,10 @@ describe("citation graph model", () => {
     const last = mergePage(empty, citationPage());
 
     expect(graphElements(empty).edges).toEqual([]);
-    expect(readsAsNoCitation(empty)).toBe(false);
-    expect(readsAsNoCitation(last)).toBe(true);
+    expect(isCitationFilterMiss(empty)).toBe(false);
+    expect(isCitationFilterMiss(last)).toBe(false);
     expect(
-      readsAsNoCitation(
+      isCitationFilterMiss(
         mergePage(createGraph(citationPage()), {
           ...citationPage({ decisionId: "synthetic-expanded" }),
           nextCursor: "synthetic-cursor",
@@ -301,18 +301,23 @@ describe("citation graph model", () => {
   });
 });
 
-test("an empty list reads as no citation only from a tracked, finished read", () => {
+test("only terminal empty filtered pages report a miss", () => {
   const empty = citationPage();
-  expect(readsAsNoCitation(createGraph(empty))).toBe(true);
-  for (const tracking of ["partly_tracked", "not_tracked"] as const) {
-    expect(readsAsNoCitation(createGraph({ ...empty, tracking }))).toBe(false);
+  expect(isCitationFilterMiss(createGraph(empty))).toBe(false);
+  for (const filter of [
+    { doctrine: "limits" },
+    { polarity: "negative" },
+    { passageQuery: "damages" },
+  ] as const) {
+    const page = { ...empty, ...filter };
+    expect(isCitationFilterMiss(createGraph(page))).toBe(true);
+    expect(
+      isCitationFilterMiss(createGraph({ ...page, nextCursor: "next" })),
+    ).toBe(false);
+    expect(
+      isCitationFilterMiss(
+        createGraph({ ...page, citations: [citation({ citationId: "one" })] }),
+      ),
+    ).toBe(false);
   }
-  expect(readsAsNoCitation(createGraph({ ...empty, nextCursor: "next" }))).toBe(
-    false,
-  );
-  expect(
-    readsAsNoCitation(
-      createGraph({ ...empty, citations: [citation({ citationId: "one" })] }),
-    ),
-  ).toBe(false);
 });

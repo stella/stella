@@ -755,7 +755,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       "text_version; versionChanged flags changes. " +
       `\`full: true\`: ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars max. ` +
       "`query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: " +
-      "reader/publisher URLs, metadata, textFields, citation summaries (top " +
+      "reader/publisher URLs, metadata, textFields, recorded citations (top " +
       `citers of ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
       "appealReviews not_read: check court records. doctrineCounts null: not read. " +
       "More: read_case_law_citations. One id adds outline. " +
@@ -799,7 +799,7 @@ export const STELLA_TOOL_DEFINITIONS = [
     // polarity vocabulary and the two readings a model would otherwise guess
     // at, the passage's bounds, and the next call spelled out.
     description:
-      "Read `cited_by`: citers, `cites`: citations. appealReviews: not_read means check court records. " +
+      "Recorded citations: `cited_by` incoming, `cites` outgoing. appealReviews: not_read means check court records. " +
       "`doctrine` AND `polarity` filters. `polarity`: " +
       "'unclassified': unread; 'mixed': mentions disagreed. " +
       "`doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. " +

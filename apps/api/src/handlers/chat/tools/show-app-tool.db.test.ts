@@ -56,7 +56,7 @@ const citationsRead = {
         direction: "cites",
         citations: [],
         nextCursor: null,
-        tracking: "tracked",
+        tracking: "partly_tracked",
         linkedOnlyByEcli: [],
         doctrineAvailability: "unavailable",
       },

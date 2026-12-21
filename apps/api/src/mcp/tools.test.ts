@@ -809,8 +809,8 @@ const createCitationDigest = (
       status: "bounded",
       capped: { incoming: false, outgoing: false },
     },
-    incomingTracking: "tracked",
-    outgoingTracking: "tracked",
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "partly_tracked",
     incomingByYear: [],
   },
   topCiting: {
@@ -1989,7 +1989,7 @@ describe("OpenAI-compatible MCP tools", () => {
           type: "string",
           enum: [...CITATION_READ_DIRECTIONS],
           description:
-            "cites: decisions this decision cites; cited_by: its citers. Citing is not agreeing: both sides carry negative treatments.",
+            "Recorded citations: cites points to cited decisions, cited_by to citing decisions. Either may include negative treatment.",
         },
         doctrine: {
           type: "string",
@@ -2018,7 +2018,7 @@ describe("OpenAI-compatible MCP tools", () => {
           {
             type: "integer",
             default: 20,
-            description: "Citations per page, at most 50.",
+            description: "Recorded citations per page, at most 50.",
             minimum: 1,
             maximum: LIMITS.caseLawDecisionCitationPageSize,
           },
@@ -4188,7 +4188,7 @@ describe("OpenAI-compatible MCP tools", () => {
         {
           ...createCaseLawHit(DECISION_ID, "holding"),
           country: "CZE",
-          citationCount: 0,
+          citationCount: 2,
         },
         {
           ...createCaseLawHit(CITING_DECISION_ID, "holding"),
@@ -4210,7 +4210,7 @@ describe("OpenAI-compatible MCP tools", () => {
     );
     expect(payload).toMatchObject({
       results: [
-        { country: "CZE", citationCount: 0 },
+        { country: "CZE", citationCount: 2 },
         { country: "USA", citationCount: 0 },
       ],
       searches: [
@@ -6103,7 +6103,7 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [],
         nextCursor: null,
         limit: 5,
-        tracking: "tracked",
+        tracking: "partly_tracked",
         linkedOnlyByEcli: [],
         doctrineAvailability: "available",
       },
@@ -6153,7 +6153,7 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
-        tracking: "tracked",
+        tracking: "partly_tracked",
         linkedOnlyByEcli: [],
         doctrineAvailability: "available",
         items: [
@@ -6240,7 +6240,7 @@ describe("OpenAI-compatible MCP tools", () => {
       decisionId: DECISION_ID,
       appealReviews: noDecisionReviewFound(),
       direction: "cited_by",
-      tracking: "tracked",
+      tracking: "partly_tracked",
       linkedOnlyByEcli: [],
       doctrineAvailability: "available",
       doctrine: "limits",
@@ -6300,7 +6300,7 @@ describe("OpenAI-compatible MCP tools", () => {
       page: {
         items: [],
         nextCursor: null,
-        tracking: "tracked",
+        tracking: "partly_tracked",
         linkedOnlyByEcli: [],
         doctrineAvailability: "available",
       },
@@ -6332,7 +6332,7 @@ describe("OpenAI-compatible MCP tools", () => {
       page: {
         items: [],
         nextCursor: null,
-        tracking: "tracked",
+        tracking: "partly_tracked",
         linkedOnlyByEcli: [],
         doctrineAvailability: "available",
       },
@@ -6409,7 +6409,7 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
-        tracking: "tracked",
+        tracking: "partly_tracked",
         linkedOnlyByEcli: [],
         doctrineAvailability: "unavailable",
         items: [],
@@ -6448,7 +6448,7 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
-        tracking: "tracked",
+        tracking: "partly_tracked",
         linkedOnlyByEcli: [],
         doctrineAvailability: "unavailable",
         items: [],
