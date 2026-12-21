@@ -403,12 +403,14 @@ const collectionOperation = (context: Context, node: ESTree.CallExpression) => {
   if (method !== "push" && method !== "min" && method !== "max") {
     return undefined;
   }
-  if (
-    !sourceCode
-      .getAncestors(node)
-      .every((parent) => runsInModule(context, parent))
+  for (
+    let parent: ESTree.Node | null = node.parent;
+    parent;
+    parent = parent.parent
   ) {
-    return undefined;
+    if (!runsInModule(context, parent)) {
+      return undefined;
+    }
   }
   return { receiver, method, list };
 };
