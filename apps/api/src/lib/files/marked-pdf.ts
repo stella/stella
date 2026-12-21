@@ -200,7 +200,9 @@ export const writeMarksIntoPdf = async ({
         };
       }
       const current = new Set(written.map(({ mark }) => mark.pageNumber));
-      const writable = await Result.tryPromise(() => openSigningEditor(source));
+      const writable = await Result.tryPromise(
+        async () => await openSigningEditor(source),
+      );
       if (writable.isErr()) {
         return {
           status: "unchanged",

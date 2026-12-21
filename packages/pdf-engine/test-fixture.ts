@@ -42,7 +42,7 @@ type TextOptions = {
   rotate?: number;
 };
 class FixturePage {
-  private commands: string[] = [];
+  private readonly commands: string[] = [];
   private rotation = 0;
   private crop = "";
   private image = "";
@@ -96,9 +96,9 @@ class FixturePage {
 }
 
 export class PdfFixture {
-  private pages: FixturePage[] = [];
-  private files = new Map<string, Uint8Array>();
-  private extra = new Map<string, number>();
+  private readonly pages: FixturePage[] = [];
+  private readonly files = new Map<string, Uint8Array>();
+  private readonly extra = new Map<string, number>();
   addPage(options?: { size: "a4" | "letter" } | Pick<Box, "width" | "height">) {
     const sizes = {
       letter: { width: 612, height: 792 },

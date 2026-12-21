@@ -32,9 +32,9 @@ describe("reading a certification's modification permission", () => {
 
   test("treats an absent or out-of-range P as the default of 2", async () => {
     for (const permission of [null, 0, 7] as const) {
-      expect(await read(await signedPdfFixture(`certify-${permission}`))).toBe(
-        2,
-      );
+      expect(
+        await read(await signedPdfFixture(`certify-${permission ?? "null"}`)),
+      ).toBe(2);
     }
   });
 
@@ -50,8 +50,8 @@ describe("reading a certification's modification permission", () => {
   });
 
   test("reports an unreadable input separately from an unsigned PDF", async () => {
-    const result = await Result.tryPromise(() =>
-      read(new TextEncoder().encode("not a pdf")),
+    const result = await Result.tryPromise(
+      async () => await read(new TextEncoder().encode("not a pdf")),
     );
     expect(result.isErr()).toBe(true);
   });

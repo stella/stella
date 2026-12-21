@@ -74,8 +74,8 @@ const geometryBytes = ({
   ]);
 };
 
-const buildGeometry = (geometry: PageGeometry) =>
-  openSigningEditor(geometryBytes(geometry));
+const buildGeometry = async (geometry: PageGeometry) =>
+  await openSigningEditor(geometryBytes(geometry));
 
 /** One page 600x800 whose CropBox sits at (10, 20), turned by `rotation`. */
 const buildPage = (rotation: StampRotation) =>

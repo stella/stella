@@ -342,7 +342,10 @@ describe("a downloaded PDF with the reader's marks", () => {
     const read = await readPageOne(source);
     // Historical anchors indexed each row across both columns.
     const legacy = left
-      .map((text, index) => `${text} ${right[index]}`)
+      .map(
+        (text, index) =>
+          `${text} ${right[index] ?? panic("Missing right column")}`,
+      )
       .join("\n");
     const quote = "goods The buyer";
     expect(legacy).toContain(quote);
@@ -447,7 +450,7 @@ describe("the plain Download's copy, with highlights only", () => {
 describe("a signed PDF with the reader's marks", () => {
   const signedTextPdf = async (certify?: 1 | 2 | 3 | null) =>
     await signedPdfFixture(
-      certify === undefined ? "text" : `text-certify-${certify}`,
+      certify === undefined ? "text" : `text-certify-${certify ?? "null"}`,
     );
 
   const expectSignaturesIntact = async (
@@ -577,11 +580,11 @@ test("exports legacy and Darkline marks together with the original geometry of e
     (annotation) => annotation.type === "Highlight",
   );
   expectSameQuads(
-    annotations?.[0]?.quadPoints ?? [],
+    annotations[0]?.quadPoints ?? [],
     await expectedQuads(source, original),
   );
   expectSameQuads(
-    annotations?.[1]?.quadPoints ?? [],
+    annotations[1]?.quadPoints ?? [],
     rectsToQuadPoints(
       mergePdfTextBoxes(
         glyphs.boxesByOffset

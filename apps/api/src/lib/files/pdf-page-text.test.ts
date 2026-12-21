@@ -146,8 +146,8 @@ const pageOne = (extracted: ReturnType<typeof historicalPage>) => {
 };
 
 describe("historical PDF anchor coordinates", () => {
-  test("columns read in order whatever order the PDF draws its text in", async () => {
-    await assertProperty(
+  test("columns read in order whatever order the PDF draws its text in", () => {
+    assertProperty(
       "columns read in order whatever order the PDF draws its text in",
       fc.property(
         columnPageArb.chain(({ draws, expected }) =>

@@ -158,7 +158,10 @@ describe("locateClaimsOnPages", () => {
     // What the server stored before reading order: LibPDF's own lines,
     // which join the columns line by line.
     const legacy = columns[0]
-      .map((line, index) => `${line} ${columns[1][index]}`)
+      .map(
+        (line, index) =>
+          `${line} ${columns[1][index] ?? panic("Missing right column")}`,
+      )
       .join("\n");
     const words = "both parties Rent fell due";
     const start = legacy.indexOf(words);
