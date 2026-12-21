@@ -269,6 +269,7 @@ export const MembersPage = () => {
                 ),
                 role: (
                   <RoleCell
+                    key={member.role}
                     currentUserRole={currentUserRole}
                     isSelf={isSelf}
                     memberEmail={member.user.email}
