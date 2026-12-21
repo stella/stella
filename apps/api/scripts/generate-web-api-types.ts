@@ -1774,6 +1774,14 @@ const printWithProgram = async ({
   });
   const printed = await Result.tryPromise(async () => {
     const programCreated = performance.now();
+    // A missing dispatch import can widen keyof to every property key.
+    // Comparing two printouts of the same broken source cannot detect that.
+    if (validation.type === "print") {
+      const diagnostics = await program.diagnosticsOf([CONTRACT_PATH]);
+      if (diagnostics.length > 0) {
+        panic(formatDiagnostics(diagnostics, readFile));
+      }
+    }
     const result = await printContract({
       program,
       webDependencies,
