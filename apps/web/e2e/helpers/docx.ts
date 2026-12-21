@@ -4,8 +4,10 @@ import { panic } from "better-result";
 import { parseStreamingXml, type XmlElement } from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { readDownload } from "../core/evidence";
 import { apiGet } from "./api";
 import type { ApiOk } from "./route-mock";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "./wait-budgets";
 
 type EntityFileField = {
   id: string;
@@ -77,4 +79,32 @@ export const plainDocumentText = (xml: string) => {
     return children.map(text).join("");
   };
   return text(parsed.value);
+};
+
+export const readSavedTemplate = async (
+  request: APIRequestContext,
+  templateId: string,
+) => {
+  const saved = await apiGet<ApiOk<"v1/templates/:templateId", "get">>(
+    request,
+    `/templates/${templateId}`,
+  );
+  if (saved.id !== templateId) {
+    return panic("Saved template has a different id");
+  }
+  const bytes = await readDownload(async () => {
+    const response = await request.get(saved.download.downloadUrl, {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+    });
+    if (!response.ok()) {
+      return panic(
+        `Template download failed with status ${String(response.status())}`,
+      );
+    }
+    return response;
+  });
+  return {
+    fieldCount: saved.fieldCount,
+    text: plainDocumentText(await readDocumentXml(bytes)),
+  };
 };
