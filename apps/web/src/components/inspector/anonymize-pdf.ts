@@ -41,10 +41,12 @@ const anonymizePdf = async ({
   workspaceId,
   fieldId,
   policy,
+  signal,
 }: {
   workspaceId: string;
   fieldId: string;
   policy: FilePreviewPolicy;
+  signal: AbortSignal;
 }) => {
   const run = pipelineRuns.start(fieldId);
   // Tell the inspector facet a producer is in flight so
@@ -59,10 +61,11 @@ const anonymizePdf = async ({
         workspaceId,
         fieldId,
         policy,
+        signal,
         run,
       }),
   );
-  if (pipelineRuns.canCommit(fieldId, run)) {
+  if (!signal.aborted && pipelineRuns.canCommit(fieldId, run)) {
     const store = useInspectorAnonymizationStore.getState();
     if (Result.isError(result)) {
       store.markAnonymizationPipelineFailed(fieldId);
@@ -130,12 +133,16 @@ export const useFileAnonymizationPipeline = ({
     queryFn:
       policy === null
         ? skipToken
-        : async () => {
+        : async ({ signal }) => {
             const result = await runPipeline({
               workspaceId,
               fieldId,
               policy,
+              signal,
             });
+            if (signal.aborted) {
+              return "cancelled";
+            }
             if (Result.isError(result)) {
               captureQueryError(result.error, {
                 fingerprintKey: "useFileAnonymizationPipeline.queryFn:failure",
@@ -158,7 +165,12 @@ export const useFileAnonymizationPipeline = ({
         policy,
       },
     ],
-    staleTime: Infinity,
+    // The cached outcome cannot restore the viewer's single overlay slot.
+    // Re-entering a policy must scan again, even if it succeeded before.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retryOnMount: false,
     retry: false,
   });
@@ -168,14 +180,16 @@ const runPipelineAndCommit = async ({
   workspaceId,
   fieldId,
   policy,
+  signal,
   run,
 }: {
   workspaceId: string;
   fieldId: string;
   policy: FilePreviewPolicy;
+  signal: AbortSignal;
   run: PipelineRun;
 }): Promise<AnonymizePdfOutcome> => {
-  const buffer = await fetchPrintPdf({ workspaceId, fieldId });
+  const buffer = await fetchPrintPdf({ workspaceId, fieldId, signal });
   const extraction = await extractPdfAnonymizationText(buffer);
   if (!extraction.text.trim()) {
     return "no-text";
@@ -210,7 +224,7 @@ const runPipelineAndCommit = async ({
     overlayEntities.push(...located.value);
   }
 
-  if (!pipelineRuns.canCommit(fieldId, run)) {
+  if (signal.aborted || !pipelineRuns.canCommit(fieldId, run)) {
     return "complete";
   }
 
