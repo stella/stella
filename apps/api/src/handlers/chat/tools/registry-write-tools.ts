@@ -149,13 +149,10 @@ export const buildChatWriteTools = (
     ) {
       continue;
     }
-    const inputSchema =
-      "unavailableInputParams" in entry
-        ? toToolInputSchema(
-            definition.inputSchema,
-            entry.unavailableInputParams,
-          )
-        : toToolInputSchema(definition.inputSchema);
+    if (!entry.chatProjectable) {
+      return panic(`Chat write tool ${toolName} is not projectable`);
+    }
+    const inputSchema = toToolInputSchema(definition.inputSchema, entry);
     const description =
       "chatDescription" in entry
         ? entry.chatDescription

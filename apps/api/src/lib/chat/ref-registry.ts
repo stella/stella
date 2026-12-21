@@ -401,7 +401,7 @@ const resolveRefs = <TTarget>({
       return Result.err(
         new ChatToolError({
           kind: "invalid-input",
-          message: `Unknown ${kind} ref "${ref}". Use refs returned by stella tools.`,
+          message: `Unknown ${kind} ref "${ref}". Use a ${state.prefix}_N ref returned by stella tools.`,
         }),
       );
     }
