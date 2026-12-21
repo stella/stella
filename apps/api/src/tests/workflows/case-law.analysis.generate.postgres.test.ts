@@ -13,9 +13,11 @@ import {
   isAnalysisGenerating,
 } from "@stll/legal-ast/analysis";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import generate from "@/api/handlers/case-law/analysis/generate";
+import { getSystemPrompt } from "@/api/handlers/case-law/analysis/prompts/prompt-registry";
 import * as store from "@/api/lib/case-law/analysis-store";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import * as admission from "@/api/lib/rate-limit/model-action-admission";
@@ -65,9 +67,20 @@ testPostgresWriteWorkflow(
               },
             ],
           }) satisfies DocumentAst;
+        const documentAst = judgment("Dovolání se zamítá.");
+        const [paragraph] = documentAst.blocks;
+        ok(paragraph);
+        const expectedInput = [
+          getSystemPrompt(decision.language).unwrap(),
+          `Court: ${decision.court}`,
+          `Country: ${decision.country}`,
+          "Type: unknown",
+          "",
+          `[${paragraph.anchorId}] ${paragraph.plainText}`,
+        ].join("\n");
         await db
           .update(caseLawDecisions)
-          .set({ documentAst: judgment("Dovolání se zamítá.") })
+          .set({ documentAst })
           .where(eq(caseLawDecisions.id, decisionId));
         const input = () =>
           createTestHandlerContext<Parameters<typeof generate.handler>[0]>({
@@ -165,6 +178,11 @@ testPostgresWriteWorkflow(
           });
           const [first, poll] = claims;
           ok(first && poll);
+          strictEqual(
+            first.inputFingerprint,
+            sha256Hex(expectedInput),
+            "initial claim must fingerprint the prompt, decision metadata and anchored judgment",
+          );
           strictEqual(
             poll.runId,
             first.runId,
