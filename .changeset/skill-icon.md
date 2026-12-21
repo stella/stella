@@ -2,4 +2,4 @@
 "@stll/ui": minor
 ---
 
-`SkillIcon` draws a graduation cap, separate from the case-law book. The plain `GraduationCapIcon` export is replaced by `SkillIcon`.
+`SkillIcon` draws a graduation cap, separate from the case-law book. `@stll/ui/icons` no longer exports the plain `GraduationCapIcon`; use `SkillIcon`.
