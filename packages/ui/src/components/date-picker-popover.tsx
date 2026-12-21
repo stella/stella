@@ -600,7 +600,8 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
   });
   const { month: viewMonth, year: viewYear } = resolveCalendarViewMonth({
     override: viewMonthOverride,
-    openingDate,
+    today,
+    value: openingDate,
   });
   const [view, setView] = useState<PickerView>("days");
   const [decadeBaseOverride, setDecadeBaseOverride] = useState<number | null>(

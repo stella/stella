@@ -62,19 +62,22 @@ describe("date picker clock", () => {
     expect(
       resolveCalendarViewMonth({
         override,
-        openingDate: "1970-01-01",
+        today: "1970-01-01",
+        value: "",
       }),
     ).toEqual({ month: 0, year: 1970 });
     expect(
       resolveCalendarViewMonth({
         override,
-        openingDate: "2026-08-31",
+        today: "2026-08-31",
+        value: "",
       }),
     ).toEqual({ month: 7, year: 2026 });
     expect(
       resolveCalendarViewMonth({
         override,
-        openingDate: "2026-09-01",
+        today: "2026-09-01",
+        value: "",
       }),
     ).toEqual({ month: 8, year: 2026 });
 
@@ -82,7 +85,8 @@ describe("date picker clock", () => {
     expect(
       resolveCalendarViewMonth({
         override,
-        openingDate: "2026-09-02",
+        today: "2026-09-02",
+        value: "",
       }),
     ).toEqual(override);
   });

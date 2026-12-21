@@ -52,11 +52,13 @@ export const resolveCalendarOpeningDate = ({
 
 export const resolveCalendarViewMonth = ({
   override,
-  openingDate,
+  today,
+  value,
 }: {
   override: CalendarMonth | null;
-  openingDate: string;
-}): CalendarMonth => override ?? calendarMonthFromDate(openingDate);
+  today: string;
+  value: string;
+}): CalendarMonth => override ?? calendarMonthFromDate(value || today);
 
 export const shiftCalendarDate = (
   date: string,
