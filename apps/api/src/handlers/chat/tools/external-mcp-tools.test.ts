@@ -171,6 +171,9 @@ describe("external MCP chat tools", () => {
     ]);
     for (const policy of [askPolicy, readOnlyPolicy]) {
       for (const exposed of Object.values(policy.tools)) {
+        if (!exposed) {
+          expect.unreachable("Expected an exposed connector tool");
+        }
         expect(exposed.needsApproval).toBe(true);
         expect(getChatToolPolicy(exposed)).toMatchObject({
           kind: CHAT_TOOL_POLICY_KIND.external,
