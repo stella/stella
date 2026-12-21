@@ -1,6 +1,8 @@
+import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { deferred } from "@stll/test-kit";
 
 import { isTransientRedisConnectionError } from "@/api/lib/redis-client";
 import {
@@ -34,109 +36,81 @@ const createReadinessClient = () => ({ send: readinessSend });
  * each one would send its own lease write the moment the socket came back.
  */
 describe("readiness heartbeat scheduling", () => {
-  /** A beat whose work and caller-visible deadline settle independently. */
-  const pendingBeat = () => {
-    const state = {
-      releaseConnect: (): void => undefined,
-      sends: 0,
-      starts: 0,
-      timeOut: (_error: Error): void => undefined,
-    };
+  test("a beat whose caller timed out keeps the slot until its write settles", async () => {
+    const connect = deferred();
+    const deadline = deferred();
+    const timeout = new Error(
+      "document OCR readiness heartbeat exceeded 2000ms",
+    );
+    let starts = 0;
+    let sends = 0;
+    const writes: Promise<number>[] = [];
     const beat = createSingleFlightBeat(() => {
-      state.starts += 1;
-      const connected = new Promise<void>((resolve) => {
-        state.releaseConnect = resolve;
+      starts += 1;
+      const chain = connect.promise.then(() => {
+        sends += 1;
+        return sends;
       });
-      const chain = connected.then((): number => {
-        state.sends += 1;
-        return state.sends;
-      });
-      const observed = new Promise<never>((_resolve, reject) => {
-        state.timeOut = reject;
-      });
-      // The chain is what holds the slot; `observed` is only the caller's
-      // view of it, exactly as `withTimeout` leaves them in production.
+      writes.push(chain);
+      const observed =
+        starts === 1 ? Promise.race([chain, deadline.promise]) : chain;
       return { chain, observed };
     });
-    return { beat, state };
-  };
 
-  test("a beat whose caller timed out keeps the slot until its write settles", async () => {
-    const { beat, state } = pendingBeat();
-
-    const first = beat.start();
-    expect(first).not.toBeNull();
-    // The interval gives up after its deadline while the connect is still
-    // climbing. Nothing about the underlying write has changed.
-    state.timeOut(
-      new Error("document OCR readiness heartbeat exceeded 2000ms"),
-    );
-    // swallow-ok: injected caller timeout precedes assertions that the underlying write retains its slot
-    await first?.catch(() => undefined);
-
+    const first = beat.start() ?? panic("Initial heartbeat did not start");
+    deadline.reject(timeout);
+    expect(await rejectionOf(first)).toBe(timeout);
     expect(beat.start()).toBeNull();
-    expect(state.starts).toBe(1);
-    expect(state.sends).toBe(0);
+    expect(starts).toBe(1);
+    expect(sends).toBe(0);
 
-    // The connect comes back: exactly one write, from the one retained beat.
-    state.releaseConnect();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(state.sends).toBe(1);
-
-    // The work settled, so the next interval beats again.
-    const next = beat.start();
-    expect(next).not.toBeNull();
-    expect(state.starts).toBe(2);
-    state.timeOut(new Error("done"));
-    // swallow-ok: final drain of the second heartbeat after its start count has been asserted
-    await next?.catch(() => undefined);
+    connect.resolve();
+    await Promise.all(writes);
+    expect(sends).toBe(1);
+    expect(await beat.start()).toBe(2);
+    expect(starts).toBe(2);
   });
 
   test("a beat that is still connecting blocks the next interval", async () => {
+    const connection = deferred();
     let starts = 0;
-    let releaseConnect: () => void = () => undefined;
     const beat = createSingleFlightBeat(() => {
       starts += 1;
-      const chain = new Promise<void>((resolve) => {
-        releaseConnect = resolve;
-      });
-      return { chain, observed: chain };
+      return { chain: connection.promise, observed: connection.promise };
     });
 
-    const first = beat.start();
-    // Two more intervals fire while the first beat is still connecting.
-    expect(first).not.toBeNull();
+    const first = beat.start() ?? panic("Initial heartbeat did not start");
     expect(beat.start()).toBeNull();
     expect(beat.start()).toBeNull();
     expect(starts).toBe(1);
 
-    releaseConnect();
+    connection.resolve();
     await first;
 
-    const fourth = beat.start();
-    expect(fourth).not.toBeNull();
-    expect(starts).toBe(2);
-    releaseConnect();
+    const fourth = beat.start() ?? panic("Heartbeat did not resume");
     await fourth;
+    expect(starts).toBe(2);
   });
 
-  test("a failed beat still releases the next interval", async () => {
+  test("a failed beat reports each failure and releases the next interval", async () => {
+    const failures = [
+      new Error("connect ECONNREFUSED"),
+      new Error("connection reset"),
+    ];
     let starts = 0;
     const beat = createSingleFlightBeat(() => {
+      const chain = Promise.reject(
+        failures.at(starts) ?? panic("Unexpected heartbeat"),
+      );
       starts += 1;
-      const chain = Promise.reject(new Error("connect ECONNREFUSED"));
       return { chain, observed: chain };
     });
 
-    // A rejection that left the slot taken would silence the heartbeat for
-    // the life of the process, which the lease TTL cannot survive.
-    // swallow-ok: injected connection rejection exercises release of the single-flight slot, asserted below
-    await beat.start()?.catch(() => undefined);
-    // swallow-ok: second injected connection rejection is followed by the next-start count assertion
-    await beat.start()?.catch(() => undefined);
-
-    expect(starts).toBe(2);
+    for (const failure of failures) {
+      const attempt = beat.start() ?? panic("Heartbeat unexpectedly blocked");
+      expect(await rejectionOf(attempt)).toBe(failure);
+    }
+    expect(starts).toBe(failures.length);
   });
 });
 
