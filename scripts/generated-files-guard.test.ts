@@ -907,14 +907,25 @@ test("each unchanged plan output covers its family's inputs, outputs and check",
   }
 });
 
-test("registry check inputs follow added and removed imports to a fixed point", async () => {
+const withRegistry = async (
+  exercise: (fixture: {
+    root: string;
+    output: ReturnType<typeof Bun.file>;
+    run: (write: boolean) => Promise<number>;
+    census: (patterns: string[]) => string[];
+  }) => Promise<void>,
+) => {
   const root = await mkdtemp(path.join(tmpdir(), "registry-inputs-"));
   try {
     await mkdir(path.join(root, "scripts"));
     const command = "scripts/check.ts";
     const output = Bun.file(path.join(root, CLI_REGISTRY_SUPPLEMENT));
     const prerequisite = {
-      ...generator("capability-catalog"),
+      ...CLI_REGISTRY,
+      id: "catalog",
+      write: ["bun", "catalog.ts"],
+      checkedWith: ["bun", "catalog.ts"],
+      after: [],
       outputs: ["catalog.ts"],
     };
     const registry = {
@@ -942,30 +953,77 @@ test("registry check inputs follow added and removed imports to a fixed point", 
     ]) {
       await writeFile(path.join(root, file), "export {};\n");
     }
-    const original = 'import "../data/items.ts"; import "../catalog.ts";\n';
-    await writeFile(path.join(root, command), original);
-    expect(await run(true)).toBe(0);
-    expect(await output.text()).toBe("");
     await writeFile(
       path.join(root, command),
-      `${original}import "../z.ts"; import "../a.ts";\n`,
+      'import "../data/items.ts"; import "../catalog.ts"; import "../z.ts";\n',
     );
-    expect(await run(false)).toBe(1);
-    expect(await output.text()).toBe("");
+    const census = (patterns: string[]) =>
+      generatorInputCensus(
+        [
+          prerequisite,
+          { ...registry, checkInputs: [...registry.checkInputs, ...patterns] },
+        ],
+        root,
+      ).filter((issue) => issue.startsWith("cli-registry:"));
+    await exercise({ root, output, run, census });
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+};
+
+test("registry check inputs follow transitive imports to a fixed point", async () => {
+  await withRegistry(async ({ root, output, run }) => {
+    const child = path.join(root, "z.ts");
+    await writeFile(child, 'import "./a.ts";\n');
     expect(await run(true)).toBe(0);
-    expect(await run(false)).toBe(0);
     const once = await output.text();
     expect(once).toBe("a.ts\nz.ts\n");
     expect(await run(true)).toBe(0);
     expect(await output.text()).toBe(once);
-    await writeFile(path.join(root, command), original);
+    await writeFile(child, "export {};\n");
+    expect(await run(false)).toBe(1);
+    expect(await output.text()).toBe(once);
+    expect(await run(true)).toBe(0);
+    expect(await run(false)).toBe(0);
+    expect(await output.text()).toBe("z.ts\n");
+    await writeFile(child, 'import "./a.ts";\n');
     expect(await run(false)).toBe(1);
     expect(await run(true)).toBe(0);
     expect(await run(false)).toBe(0);
-    expect(await output.text()).toBe("");
-  } finally {
-    await rm(root, { force: true, recursive: true });
-  }
+    expect(await output.text()).toBe(once);
+  });
+});
+
+test("registry check inputs reject incomplete graphs without overwriting the supplement", async () => {
+  await withRegistry(async ({ root, output, run, census }) => {
+    expect(await run(true)).toBe(0);
+    const before = await output.text();
+    for (const missing of ["z.ts", "scripts/check.ts"]) {
+      await rm(path.join(root, missing));
+      expect(await run(true)).toBe(1);
+      expect(await output.text()).toBe(before);
+      expect(await run(false)).toBe(1);
+      expect(census(["z.ts"])).toContain(
+        "cli-registry: incomplete import graph at scripts/check.ts",
+      );
+    }
+  });
+});
+
+test("registry check inputs match bracketed file names literally", async () => {
+  await withRegistry(async ({ root, output, run, census }) => {
+    await writeFile(path.join(root, "[id].ts"), "export {};\n");
+    await writeFile(
+      path.join(root, "scripts/check.ts"),
+      'import "../[id].ts";\n',
+    );
+    expect(await run(true)).toBe(0);
+    const patterns = (await output.text()).trim().split("\n");
+    expect(census(patterns)).toEqual([]);
+    expect(
+      patterns.some((pattern) => matchesGeneratedGlob(pattern, "i.ts")),
+    ).toBe(false);
+  });
 });
 
 test("PR Autofix refreshes registry check inputs when a reachable module changes", () => {

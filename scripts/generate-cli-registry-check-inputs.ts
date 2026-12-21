@@ -24,11 +24,18 @@ export const generateRegistryCheckInputs = async ({
   write,
 }: RegistryOptions) => {
   const files = deriveCheckInputs(registry, generators, root);
+  if (files.isErr()) {
+    console.error(files.error.message);
+    return 1;
+  }
   const status = await writeOrCheckArtifacts(
     [
       {
         path: path.join(root, CLI_REGISTRY_SUPPLEMENT),
-        contents: files.map((file) => `${file}\n`).join(""),
+        // Manifest inputs are Bun globs. A module name is a literal path.
+        contents: files.value
+          .map((file) => `${file.replaceAll(/[\\*?[\]{}!]/gu, "\\$&")}\n`)
+          .join(""),
       },
     ],
     { matched: "the CLI registry import graph", write },
