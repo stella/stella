@@ -76,6 +76,40 @@ type ListCaseFileOptions = {
   cursor?: string | null | undefined;
 };
 
+const caseFileCourtCondition = ({ tx, decision }: ListCaseFileOptions) => {
+  if (decision.courtId !== null) {
+    return eq(publishedCaseLawDecisions.courtId, decision.courtId);
+  }
+  const exactCourt = eq(publishedCaseLawDecisions.court, decision.court);
+  // Only versions of the same work can supply another spelling of its court.
+  if (decision.languageGroupKey === null) {
+    return exactCourt;
+  }
+  const localizedCourts = tx
+    .select({ court: publishedCaseLawDecisions.court })
+    .from(publishedCaseLawDecisions)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+    )
+    .where(
+      and(
+        eq(publishedCaseLawDecisions.sourceId, decision.sourceId),
+        redistributableCaseLawSourceFor(caseLawSources.descriptor),
+        eq(publishedCaseLawDecisions.country, decision.country),
+        eq(
+          publishedCaseLawDecisions.languageGroupKey,
+          decision.languageGroupKey,
+        ),
+      ),
+    );
+  // sql-perf-allow: bounded by indexed namedPublishedDecisionsCondition membership for this one docket
+  return or(
+    exactCourt,
+    inArray(publishedCaseLawDecisions.court, localizedCourts),
+  );
+};
+
 /** One document per language group, inside the subject's court. */
 export const listCaseFileDocuments = async ({
   tx,
@@ -119,26 +153,6 @@ export const listCaseFileDocuments = async ({
     country: decision.country,
     locator,
   });
-  const localizedCourts = tx
-    .select({ court: publishedCaseLawDecisions.court })
-    .from(publishedCaseLawDecisions)
-    .innerJoin(
-      caseLawSources,
-      eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
-    )
-    .where(
-      and(
-        eq(publishedCaseLawDecisions.sourceId, decision.sourceId),
-        redistributableCaseLawSourceFor(caseLawSources.descriptor),
-        eq(publishedCaseLawDecisions.country, decision.country),
-        decision.languageGroupKey === null
-          ? eq(publishedCaseLawDecisions.court, decision.court)
-          : eq(
-              publishedCaseLawDecisions.languageGroupKey,
-              decision.languageGroupKey,
-            ),
-      ),
-    );
   const documentKey = sql<string>`CASE
     WHEN ${publishedCaseLawDecisions.languageGroupKey} IS NULL THEN 'document:' || ${publishedCaseLawDecisions.id}::text
     ELSE 'language:' || ${publishedCaseLawDecisions.languageGroupKey}
@@ -178,13 +192,7 @@ export const listCaseFileDocuments = async ({
           tx,
         }),
         eq(publishedCaseLawDecisions.country, decision.country),
-        decision.courtId !== null
-          ? eq(publishedCaseLawDecisions.courtId, decision.courtId)
-          : // sql-perf-allow: bounded by indexed namedPublishedDecisionsCondition membership for this one docket
-            or(
-              eq(publishedCaseLawDecisions.court, decision.court),
-              inArray(publishedCaseLawDecisions.court, localizedCourts),
-            ),
+        caseFileCourtCondition({ tx, decision }),
         redistributableCaseLawSourceFor(caseLawSources.descriptor),
       ),
     )

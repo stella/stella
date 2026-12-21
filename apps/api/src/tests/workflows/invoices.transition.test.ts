@@ -14,20 +14,18 @@ import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { invoiceTransitionFixture } from "@/api/tests/helpers/invoice-transition-fixture";
 import {
   ISSUABLE_BUYER_PARTICULARS,
   removeIssuingSeller,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
+import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
-import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
-testWriteWorkflow(
+testRlsWriteWorkflow(
   transitionInvoice,
   "an exhausted period preserves its draft and the next period issues once",
-  async (verify) => {
-    const { testDb, ids } = invoiceTransitionFixture();
+  async (verify, { testDb, ids }) => {
     const { orgA: organizationId, wsA1: workspaceId, userA1: userId } = ids;
     const seriesId = createSafeId<"numberSeries">();
     const blocked = createSafeId<"invoice">();

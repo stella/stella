@@ -1,4 +1,8 @@
 import {
+  isFillableTemplateInputField,
+  isTemplateFormInput,
+} from "@stll/api-contract/template-recipe";
+import {
   findRepeatableContainer,
   readRowSubPath,
 } from "@stll/docx-engine/repeatable-paths";
@@ -6,11 +10,9 @@ import { resolvePath } from "@stll/template-conditions";
 
 import { isRecord } from "@/api/lib/type-guards";
 
-type TemplateFieldRequiredness = {
-  aiPrompt?: string | undefined;
-  condition?: unknown;
-  conditionAst?: unknown;
-  formula?: unknown;
+type TemplateFieldRequiredness = Parameters<
+  typeof isFillableTemplateInputField
+>[0] & {
   path: string;
   required?: boolean | undefined;
   source?: unknown;
@@ -60,13 +62,7 @@ export const isTemplateFieldRequired = (
 ): boolean => field.required ?? field.validation?.required ?? false;
 
 const isUserEnteredField = (field: TemplateFieldRequiredness): boolean =>
-  field.formula === undefined &&
-  field.condition === undefined &&
-  field.conditionAst === undefined &&
-  field.source === undefined;
-
-const isAiFillableField = (field: TemplateFieldRequiredness): boolean =>
-  field.aiPrompt !== undefined && field.aiPrompt !== "";
+  isFillableTemplateInputField(field) && field.source === undefined;
 
 /** A required value counts as missing when it is entirely absent, or (for
  *  text) when it is empty once surrounding whitespace is trimmed — matching
@@ -110,8 +106,8 @@ export const isMissingRequiredFieldValue = ({
 }): boolean => {
   if (
     !isTemplateFieldRequired(field) ||
-    !isUserEnteredField(field) ||
-    isAiFillableField(field)
+    field.source !== undefined ||
+    !isTemplateFormInput(field)
   ) {
     return false;
   }

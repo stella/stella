@@ -276,11 +276,11 @@ export type SafeIdType =
 export const isSafeIdValue = (value: string): boolean =>
   value.length > 0 && !/[\uD800-\uDFFF]/u.test(value);
 
-/**
- * The one validator behind every brander: a consumer that narrows the id set
- * (the api closes `SafeIdType`) parses with this schema rather than restating
- * the check and its message.
- */
+export const AUTH_PROVIDER_ID_TYPES = [
+  "organization",
+  "user",
+] as const satisfies readonly SafeIdType[];
+
 /**
  * Widest shape any supported auth id generator emits (`AUTH_DATABASE_ID_OPTIONS`
  * declares none, so the default base62 applies; a configured generator may
@@ -288,6 +288,15 @@ export const isSafeIdValue = (value: string): boolean =>
  * `safe-id-boundaries.test.ts`.
  */
 export const AUTH_PROVIDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
+
+/**
+ * The id of a row the auth provider writes (a user, a member, an OAuth
+ * consent): base62 from its default generator, or a UUID.
+ */
+export const authProviderIdSchema = v.pipe(
+  v.string(),
+  v.regex(AUTH_PROVIDER_ID_PATTERN),
+);
 
 /**
  * A user id as the auth provider issues it: an opaque string, not a UUID, so
@@ -299,6 +308,11 @@ export const userIdSchema = v.pipe(
   v.maxLength(128),
 );
 
+/**
+ * The one validator behind every brander: a consumer that narrows the id set
+ * (the api closes `SafeIdType`) parses with this schema rather than restating
+ * the check and its message.
+ */
 export const safeIdSchema = v.pipe(
   v.string(),
   v.check(isSafeIdValue, "Expected a non-empty, well-formed identifier"),

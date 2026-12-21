@@ -611,20 +611,6 @@ export const releaseCaseLawBulkLoadFence = async (
   }
 };
 
-/** Projection append, generation changes and fenced pruning use this key.
- * This lock ends with the caller’s bounded transaction. */
-export const tryHoldCorpusProjectionWritersForMaintenance = async (
-  connection: Pick<OnlineMigrationConnection, "query">,
-) =>
-  v.parse(
-    grantedLock,
-    (
-      await connection.query(
-        "SELECT pg_try_advisory_xact_lock(1937007986, 1) AS granted",
-      )
-    ).at(0),
-  ).granted;
-
 type OrganizationFencedRepairBatchOptions = {
   connection: Pick<OnlineMigrationConnection, "query">;
   query: string;

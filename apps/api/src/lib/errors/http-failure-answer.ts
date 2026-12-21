@@ -7,6 +7,7 @@
 import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
 import type { ApiValidationIssue } from "@stll/api-contract";
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
+import type { InvalidRequestBody } from "@stll/api-contract/handler-refusal";
 
 import { HTTP_FAILURE, isHttpFailure } from "@/api/http/errors";
 import type { HttpFailureKind } from "@/api/http/errors";
@@ -99,7 +100,11 @@ export const httpFailureBody = ({
     return { ...httpError(message, code), retryable, hint };
   }
   if (issues !== undefined && issues.length > 0) {
-    return { ...httpError(message, API_VALIDATION_ERROR_CODE), issues };
+    return {
+      message,
+      code: API_VALIDATION_ERROR_CODE,
+      issues: [...issues],
+    } satisfies InvalidRequestBody;
   }
   return httpError(message);
 };

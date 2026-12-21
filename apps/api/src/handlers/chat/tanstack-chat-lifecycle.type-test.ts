@@ -15,6 +15,7 @@ export const TANSTACK_CHAT_MIDDLEWARE_SEAM = {
   name: "configuration",
   onAbort: "terminal",
   onAfterToolCall: "nonterminal",
+  onBeforeModelCall: "nonterminal",
   onBeforeToolCall: "nonterminal",
   onChunk: "nonterminal",
   onConfig: "nonterminal",
@@ -29,6 +30,8 @@ export const TANSTACK_CHAT_MIDDLEWARE_SEAM = {
   onShouldContinue: "nonterminal",
   onStart: "nonterminal",
   onStructuredOutputConfig: "nonterminal",
+  // A child reporting usage does not end the parent run.
+  onSubagentUsage: "nonterminal",
   onToolPhaseComplete: "nonterminal",
   onUsage: "nonterminal",
   optionalRequires: "configuration",

@@ -247,6 +247,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "organization_settings.practice_jurisdictions",
   "organization_settings.native_tool_overrides",
   "organization_settings.disabled_native_tools",
+  // Saved designs reference only organization styles and stationery.
+  "organization_settings.saved_designs",
   "pdf_signing_sessions.signer_certificate_chain",
   "pdf_signing_sessions.stamp",
   "pending_uploads.purpose_data",

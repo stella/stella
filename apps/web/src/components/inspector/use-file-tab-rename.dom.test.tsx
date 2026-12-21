@@ -26,6 +26,7 @@ import type { FileTab } from "@/components/inspector/inspector-store-types";
 import englishMessages from "@/i18n/langs/en.json";
 import { browserStorage } from "@/lib/account/browser-storage";
 import { userStorageKey } from "@/lib/account/user-scoped-storage";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 import type { InspectorTabsStore } from "./inspector-store-types";
 
@@ -39,7 +40,7 @@ const React = await import("react");
 const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { act, cleanup, renderHook, waitFor } =
+const { act, cleanup, fireEvent, render, renderHook, waitFor } =
   await import("@testing-library/react");
 const { useFileTabRename } = await import("./use-file-tab-rename");
 const { useInspectorCommandStore } = await import("./inspector-command-store");
@@ -828,13 +829,7 @@ describe("confirmed file rename state", () => {
         }),
       ]),
     );
-    const downloads: string[] = [];
-    const click = spyOn(
-      HTMLAnchorElement.prototype,
-      "click",
-    ).mockImplementation(function (this: HTMLAnchorElement) {
-      downloads.push(this.download);
-    });
+    using downloads = observeDownloads();
     if (!renamed) {
       throw new Error("Confirmed tab missing");
     }
@@ -847,17 +842,16 @@ describe("confirmed file rename state", () => {
         throw new Error(message);
       },
     });
-    expect(downloads).toEqual(["canonical_name.md"]);
-    click.mockRestore();
+    expect(await downloads.singleBlob("canonical_name.md").text()).toBe(
+      "bytes",
+    );
     stopBroadcast();
   });
 });
 
 test("an unreadable DOCX waits for an explicit download decision", async () => {
   const toast = spyOn(stellaToast, "warning").mockReturnValue("inspection");
-  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-    () => {},
-  );
+  using downloads = observeDownloads();
   try {
     await downloadTabFile({
       fieldId: "field-A",
@@ -866,14 +860,20 @@ test("an unreadable DOCX waits for an explicit download decision", async () => {
       variant: "original",
       onError: (message) => panic(message),
     });
-    expect(click).not.toHaveBeenCalled();
-    expect(toast.mock.calls.at(0)?.[1]).toMatchObject({
-      timeout: 0,
-      action: { onClick: expect.any(Function) },
-    });
+    expect(downloads.clicks).toEqual([]);
+    const warning = toast.mock.calls.at(0)?.[1];
+    expect(warning?.timeout).toBe(0);
+    const onClick =
+      warning?.action?.onClick ?? panic("Missing download decision");
+    const prompt = render(
+      <button type="button" onClick={onClick}>
+        {englishMessages.common.download}
+      </button>,
+    );
+    fireEvent.click(prompt.getByRole("button"));
+    expect(await downloads.singleBlob("draft.docx").text()).toBe("bytes");
   } finally {
     toast.mockRestore();
-    click.mockRestore();
   }
 });
 

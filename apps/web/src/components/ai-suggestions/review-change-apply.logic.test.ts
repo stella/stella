@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import { createFolioAIEditSnapshot } from "@stll/folio-core/ai-edits";
+import { schema } from "@stll/folio-core/prosemirror";
 import type { DocxEditorRef, FolioAIEditOperation } from "@stll/folio-react";
 
 import {
   applyReviewChange,
   skipEveryMember,
+  undoAcceptedMembers,
 } from "./review-change-apply.logic";
 import type { ReviewChangeApplyEditor } from "./review-change-apply.logic";
 import { settleSkippedApplies } from "./review-change-resolution.logic";
@@ -128,6 +131,156 @@ describe("accepting a deletion run", () => {
       ["skipped", "atomicBatchRejected", null, null],
       ["skipped", "changedBlock", null, null],
     ]);
+  });
+});
+
+describe("one finding affecting several clauses", () => {
+  const payment = {
+    id: "payment",
+    type: "replaceInBlock",
+    blockId: "A1",
+    find: "1. Pay in 30 days.",
+    replace: "1. Pay in 45 days.",
+  } as const;
+  const notice = {
+    id: "notice",
+    type: "replaceInBlock",
+    blockId: "B2",
+    find: "2. Give notice by mail.",
+    replace: "2. Give notice by email.",
+  } as const;
+  const current = createFolioAIEditSnapshot(
+    schema.node("doc", undefined, [
+      schema.node("paragraph", { paraId: payment.blockId }, [
+        schema.text(` ${payment.find}`),
+      ]),
+      schema.node("paragraph", { paraId: "C3" }, [
+        schema.text("Separate agreement."),
+      ]),
+      schema.node("paragraph", { paraId: notice.blockId }, [
+        schema.text(notice.find),
+      ]),
+    ]),
+  );
+  const finding = {
+    ...deletion("finding", payment.blockId),
+    origin: "review",
+    pendingOperation: null,
+    type: payment.type,
+    summary: "Update payment and notice",
+    preview: {
+      type: payment.type,
+      before: payment.find,
+      after: payment.replace,
+      contextBefore: "",
+      contextAfter: "",
+    },
+    reviewBatch: [payment, notice],
+    snapshot: current,
+  } as const satisfies ReviewSuggestion;
+
+  test("submits only the targeted paragraphs together and reverts every tracked mark", () => {
+    const { editor, batches } = fakeEditor(() => true);
+    editor.createAIEditSnapshot = () => current;
+    const rejected: number[][] = [];
+    editor.rejectAIEditOperation = (ids) => {
+      rejected.push(typeof ids === "number" ? [ids] : [...ids]);
+      return true;
+    };
+    const [{ outcome }] = applyReviewChange({
+      editor,
+      members: [finding],
+      mode: "tracked-changes",
+      author: "",
+    });
+    expect(batches).toHaveLength(1);
+    expect(batches.at(0)?.batch).toMatchObject({
+      atomic: true,
+      mode: "tracked-changes",
+      operations: [payment, notice],
+    });
+    expect(outcome).toMatchObject({
+      status: "accepted",
+      revisionIds: [1, 2, 3, 4],
+    });
+    expect(undoAcceptedMembers(editor, [outcome])).toBe(true);
+    expect(rejected).toEqual([[1, 2, 3, 4]]);
+  });
+
+  test("a direct edit reverts with one handle for both clauses", () => {
+    const { editor, undone } = fakeEditor(() => true);
+    editor.createAIEditSnapshot = () => current;
+    editor.applyDocumentOperations = ({ batch }) => ({
+      applied: batch.operations.map(({ id }) => ({ id })),
+      skipped: [],
+      undoHandle: UNDO,
+    });
+    const [{ outcome }] = applyReviewChange({
+      editor,
+      members: [finding],
+      mode: "direct",
+      author: "",
+    });
+    expect(outcome).toMatchObject({
+      status: "accepted",
+      revisionIds: null,
+      appliedMode: "direct",
+    });
+    expect(undoAcceptedMembers(editor, [outcome])).toBe(true);
+    expect(undone).toEqual([UNDO]);
+  });
+
+  test("a changed or missing paragraph blocks every write even when the old text still occurs", () => {
+    const { editor, batches } = fakeEditor(() => true);
+    for (const blocks of [
+      current.blocks.filter(({ id }) => id !== notice.blockId),
+      current.blocks.map((block) =>
+        block.id === notice.blockId
+          ? { ...block, text: `${notice.find} Except in March.` }
+          : block,
+      ),
+    ]) {
+      editor.createAIEditSnapshot = () => ({ ...current, blocks });
+      const [{ outcome }] = applyReviewChange({
+        editor,
+        members: [finding],
+        mode: "tracked-changes",
+        author: "",
+      });
+      expect(outcome.status).toBe("skipped");
+    }
+    expect(batches).toEqual([]);
+  });
+
+  test("duplicate ids and repeated targets cannot collapse into one edit", () => {
+    const { editor, batches } = fakeEditor(() => true);
+    editor.createAIEditSnapshot = () => current;
+    for (const second of [
+      { ...notice, id: payment.id },
+      { ...payment, id: notice.id },
+    ]) {
+      const [{ outcome }] = applyReviewChange({
+        editor,
+        members: [{ ...finding, reviewBatch: [payment, second] }],
+        mode: "direct",
+        author: "",
+      });
+      expect(outcome.status).toBe("skipped");
+    }
+    expect(batches).toEqual([]);
+  });
+
+  test("rolls a partial result back before returning one refusal", () => {
+    const { editor, undone } = fakeEditor(({ id }) => id === payment.id);
+    editor.createAIEditSnapshot = () => current;
+    const outcomes = applyReviewChange({
+      editor,
+      members: [finding],
+      mode: "tracked-changes",
+      author: "",
+    });
+    expect(undone).toEqual([UNDO]);
+    expect(outcomes.map(({ outcome }) => outcome.status)).toEqual(["skipped"]);
   });
 });
 

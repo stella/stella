@@ -9,6 +9,7 @@ import { panic } from "better-result";
 
 import { stableStringify } from "@stll/stable-stringify";
 
+import type { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import {
   hasErrors,
@@ -17,7 +18,6 @@ import {
   normalizePosition,
   type PlaybookPerspective,
   type PlaybookPositionSources,
-  type PlaybookPositionsValue,
   type PlaybookTrigger,
   type Position,
   validatePosition,
@@ -135,10 +135,12 @@ export const buildPlaybookSavePayload = ({
           ...(perspective !== null ? { perspective } : {}),
           trigger: resolvedTrigger,
         };
-  const positionsPayload: PlaybookPositionsValue = {
+  const positionsPayload = {
     version: 3,
     items: savedPositions({ positions, persistedIds }).map(normalizePosition),
-  };
+  } satisfies Parameters<
+    ReturnType<typeof api.playbooks>["put"]
+  >[0]["positions"];
 
   return {
     name: name.trim(),

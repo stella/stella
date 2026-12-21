@@ -4,128 +4,140 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## business_registry_credentials · `businessRegistryCredentials` · workspace-admin.ts:60 · rls
+## business_registry_credentials · `businessRegistryCredentials` · workspace-admin.ts:61 · rls
 
 ```text
-business_registry_credentials.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:63
-business_registry_credentials.registry         text                not null          workspace-admin.ts:64
-business_registry_credentials.ciphertext       bytea               not null          workspace-admin.ts:67
-business_registry_credentials.iv               bytea               not null          workspace-admin.ts:68
-business_registry_credentials.updated_at       timestamptz         default,not null  workspace-admin.ts:69
+business_registry_credentials.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:64
+business_registry_credentials.registry         text                not null          workspace-admin.ts:65
+business_registry_credentials.ciphertext       bytea               not null          workspace-admin.ts:68
+business_registry_credentials.iv               bytea               not null          workspace-admin.ts:69
+business_registry_credentials.updated_at       timestamptz         default,not null  workspace-admin.ts:70
 ```
 
-## matter_counters · `matterCounters` · workspace-admin.ts:130 · rls
+## matter_counters · `matterCounters` · workspace-admin.ts:131 · rls
 
 ```text
-matter_counters.id               pUuid               pk,not null       workspace-admin.ts:133
-matter_counters.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:134
-matter_counters.scope_key        varchar             not null          workspace-admin.ts:137
-matter_counters.last_value       integer             default,not null  workspace-admin.ts:138
+matter_counters.id               pUuid               pk,not null       workspace-admin.ts:134
+matter_counters.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:135
+matter_counters.scope_key        varchar             not null          workspace-admin.ts:138
+matter_counters.last_value       integer             default,not null  workspace-admin.ts:139
 ```
 
-## document_counters · `documentCounters` · workspace-admin.ts:148
+## document_counters · `documentCounters` · workspace-admin.ts:149
 
 ```text
-document_counters.id            pUuid            pk,not null       workspace-admin.ts:151
-document_counters.workspace_id  safeWorkspaceId  fk,not null       workspace-admin.ts:152
-document_counters.last_value    integer          default,not null  workspace-admin.ts:155
+document_counters.id            pUuid            pk,not null       workspace-admin.ts:152
+document_counters.workspace_id  safeWorkspaceId  fk,not null       workspace-admin.ts:153
+document_counters.last_value    integer          default,not null  workspace-admin.ts:156
 ```
 
-## document_reference_counters · `documentReferenceCounters` · workspace-admin.ts:178 · rls
+## document_reference_counters · `documentReferenceCounters` · workspace-admin.ts:179 · rls
 
 Every matter reference documents have been numbered under, with the matter that owns it and how far its numbering has run.
 
 ```text
-document_reference_counters.id               pUuid               pk,not null       workspace-admin.ts:181
-document_reference_counters.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:182
-document_reference_counters.reference        varchar             not null          workspace-admin.ts:183
-document_reference_counters.workspace_id     safeWorkspaceId     fk,null           workspace-admin.ts:189  The matter that first numbered documents under this reference.
-document_reference_counters.last_value       integer             default,not null  workspace-admin.ts:190
+document_reference_counters.id               pUuid               pk,not null       workspace-admin.ts:182
+document_reference_counters.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:183
+document_reference_counters.reference        varchar             not null          workspace-admin.ts:184
+document_reference_counters.workspace_id     safeWorkspaceId     fk,null           workspace-admin.ts:190  The matter that first numbered documents under this reference.
+document_reference_counters.last_value       integer             default,not null  workspace-admin.ts:191
 ```
 
-## organization_settings · `organizationSettings` · workspace-admin.ts:217 · rls
+## organization_letterheads · `organizationLetterheads` · workspace-admin.ts:220 · rls
+
+Immutable named alternatives to the organization default.
 
 ```text
-organization_settings.id                                   pUuid               pk,not null             workspace-admin.ts:220
-organization_settings.organization_id                      safeOrganizationId  fk,unique,not null      workspace-admin.ts:221
-organization_settings.letterhead_docx                      bytea               null                    workspace-admin.ts:226  A normalized, body-free DOCX for new documents, never the administrator's original file.
-organization_settings.letterhead_revision                  text                default,not null        workspace-admin.ts:228  Changes on removal too, so clearing and uploading again invalidates earlier edits.
-organization_settings.ai_billing_drafts_mode               text                default,not null        workspace-admin.ts:229
-organization_settings.personal_api_key_policy              text                default,not null        workspace-admin.ts:233
-organization_settings.local_run_max_approval_mode          text                default,not null        workspace-admin.ts:242  The most a chat turn run on a member's computer may do without asking (`ask < auto < full_auto`).
-organization_settings.local_run_network_mode               text                default,not null        workspace-admin.ts:255  What the coding agents on members' computers may reach on the internet beyond their model and stella: `open` (no limit), `closed` (nothing), `allowlist` (`loca…
-organization_settings.local_run_network_domains            text                array,default,not null  workspace-admin.ts:264  The hosts an `allowlist` network reaches (at least one) and an `ask` network reaches without asking (any number), each a lowercase DNS name, optionally led by…
-organization_settings.desktop_ai_actions                   text                default,not null        workspace-admin.ts:274  Whether AI actions run on the acting member's connected computer when it can take them (`preferred`), or never on members' computers, chats run there included…
-organization_settings.invoice_language                     text                null                    workspace-admin.ts:279  Default document language for invoices; null derives it from the seller.
-organization_settings.sanctions_monitoring_mode            text                default,not null        workspace-admin.ts:280
-organization_settings.matter_number_pattern                varchar             default,not null        workspace-admin.ts:284
-organization_settings.document_name_pattern                varchar             null                    workspace-admin.ts:292  Token pattern new uploads are renamed to in matters that opt in; null leaves uploaded names alone.
-organization_settings.matter_number_padding                integer             default,not null        workspace-admin.ts:293
-organization_settings.matter_numbering_enabled             boolean             default,not null        workspace-admin.ts:302  When true, matter titles show the allocated reference beside the name.
-organization_settings.notification_details_hidden          boolean             default,not null        workspace-admin.ts:312  When true, notification emails and push alerts say only what kind of thing happened, never which task, matter, person or workflow it was about.
-organization_settings.time_minimum_unit_minutes            integer             default,not null        workspace-admin.ts:316
-organization_settings.time_edit_window_days                integer             default,not null        workspace-admin.ts:320
-organization_settings.time_locked_through_month            date                null                    workspace-admin.ts:324
-organization_settings.time_narrative_required              boolean             default,not null        workspace-admin.ts:325
-organization_settings.time_zone                            text                null                    workspace-admin.ts:336  IANA zone whose calendar decides the organization's "today" (lock months, invoice dates, due work).
-organization_settings.document_stamp_enabled               boolean             default,not null        workspace-admin.ts:337
-organization_settings.document_processing_mode             text                default,not null        workspace-admin.ts:346  Whether uploaded documents may receive additional processing beyond their native text layer.
-organization_settings.practice_jurisdictions               jsonb               default,not null        workspace-admin.ts:352
-organization_settings.data_box_ids                         jsonb               default,not null        workspace-admin.ts:358  The organization's own data-box IDs (lowercase); they decide whether a filed data-box message is outgoing or incoming.
-organization_settings.native_tool_overrides                jsonb               default,not null        workspace-admin.ts:366  Per-slug overrides for built-in native tools (e.g. ARES).
-organization_settings.disabled_native_tools                jsonb               default,not null        workspace-admin.ts:376  Legacy disable list that nothing reads or writes any more.
-organization_settings.ai_config_encrypted                  bytea               null                    workspace-admin.ts:381  Encrypted OrgAIConfig JSON (AES-256-GCM).
-organization_settings.ai_config_iv                         bytea               null                    workspace-admin.ts:383  AES-GCM initialization vector for aiConfigEncrypted.
-organization_settings.deepl_api_key_encrypted              bytea               null                    workspace-admin.ts:385  Encrypted DeepL API key (single opaque string, AES-256-GCM).
-organization_settings.deepl_api_key_iv                     bytea               null                    workspace-admin.ts:387  AES-GCM initialization vector for deeplApiKeyEncrypted.
-organization_settings.web_search_api_key_encrypted         bytea               null                    workspace-admin.ts:389  Encrypted web-search provider (Tavily) BYOK key, AES-256-GCM.
-organization_settings.web_search_api_key_iv                bytea               null                    workspace-admin.ts:391  AES-GCM initialization vector for webSearchApiKeyEncrypted.
-organization_settings.url_fetch_api_key_encrypted          bytea               null                    workspace-admin.ts:393  Encrypted url-fetch provider (Jina) BYOK key, AES-256-GCM.
-organization_settings.url_fetch_api_key_iv                 bytea               null                    workspace-admin.ts:395  AES-GCM initialization vector for urlFetchApiKeyEncrypted.
-organization_settings.managed_ai_residency                 text                default,not null        workspace-admin.ts:396
-organization_settings.ai_instructions                      text                default,not null        workspace-admin.ts:401  Admin-authored instructions applied to every organization chat turn.
-organization_settings.prompt_caching_enabled               boolean             default,not null        workspace-admin.ts:409  Whether stella may annotate AI requests with prompt-cache markers (Anthropic `cacheControl`, OpenAI `promptCacheKey`).
-organization_settings.verification_decision_model_enabled  boolean             default,not null        workspace-admin.ts:418  Whether Anchor Verification asks the decision model for each claim's verdict (`lists/verification/verdict-decider.ts`).
-organization_settings.sharepoint_connection_enabled        boolean             default,not null        workspace-admin.ts:427  File-read opt-in for the delegated Microsoft Graph connection.
-organization_settings.microsoft365_calendar_read_enabled   boolean             default,not null        workspace-admin.ts:432  Calendar reads require their own organization opt-in.
-organization_settings.sharepoint_file_write_enabled        boolean             default,not null        workspace-admin.ts:441  File-write opt-in: members may grant writing file content back to SharePoint.
-organization_settings.sharepoint_access_policy             text                default,not null        workspace-admin.ts:450  Whether bringing a SharePoint file into a matter asks the member to confirm who will be able to read it there.
-organization_settings.memory_extraction_enabled            boolean             default,not null        workspace-admin.ts:460  Whether stella may run background memory extraction over this organization's compacted chat threads.
-organization_settings.template_packs_hidden                boolean             default,not null        workspace-admin.ts:469  Whether the bundled template-pack catalogue is offered in this organization's template library.
-organization_settings.memory_extraction_enabled_at         timestamptz         null                    workspace-admin.ts:474  Start of the current opt-in window; null while extraction is off.
-organization_settings.memory_extraction_scheduled_at       timestamptz         null                    workspace-admin.ts:479  Durable tenant queue position for background extraction.
-organization_settings.updated_at                           timestamptz         default,not null        workspace-admin.ts:480
+organization_letterheads.organization_id  safeOrganizationId  fk,not null  workspace-admin.ts:223
+organization_letterheads.id               uuid                not null     workspace-admin.ts:226
+organization_letterheads.name             varchar             not null     workspace-admin.ts:227
+organization_letterheads.docx             bytea               not null     workspace-admin.ts:228
 ```
 
-## anonymization_allowlist_entries · `anonymizationAllowlistEntries` · workspace-admin.ts:608 · rls
+## organization_settings · `organizationSettings` · workspace-admin.ts:239 · rls
+
+```text
+organization_settings.id                                   pUuid               pk,not null             workspace-admin.ts:242
+organization_settings.organization_id                      safeOrganizationId  fk,unique,not null      workspace-admin.ts:243
+organization_settings.letterhead_docx                      bytea               null                    workspace-admin.ts:248  A normalized, body-free DOCX for new documents, never the administrator's original file.
+organization_settings.saved_designs                        jsonb               default,not null        workspace-admin.ts:250  Reusable choices only.
+organization_settings.letterhead_revision                  text                default,not null        workspace-admin.ts:255  Changes on removal too, so clearing and uploading again invalidates earlier edits.
+organization_settings.ai_billing_drafts_mode               text                default,not null        workspace-admin.ts:256
+organization_settings.personal_api_key_policy              text                default,not null        workspace-admin.ts:260
+organization_settings.local_run_max_approval_mode          text                default,not null        workspace-admin.ts:269  The most a chat turn run on a member's computer may do without asking (`ask < auto < full_auto`).
+organization_settings.local_run_network_mode               text                default,not null        workspace-admin.ts:282  What the coding agents on members' computers may reach on the internet beyond their model and stella: `open` (no limit), `closed` (nothing), `allowlist` (`loca…
+organization_settings.local_run_network_domains            text                array,default,not null  workspace-admin.ts:291  The hosts an `allowlist` network reaches (at least one) and an `ask` network reaches without asking (any number), each a lowercase DNS name, optionally led by…
+organization_settings.desktop_ai_actions                   text                default,not null        workspace-admin.ts:301  Whether AI actions run on the acting member's connected computer when it can take them (`preferred`), or never on members' computers, chats run there included…
+organization_settings.invoice_language                     text                null                    workspace-admin.ts:306  Default document language for invoices; null derives it from the seller.
+organization_settings.sanctions_monitoring_mode            text                default,not null        workspace-admin.ts:307
+organization_settings.matter_number_pattern                varchar             default,not null        workspace-admin.ts:311
+organization_settings.document_name_pattern                varchar             null                    workspace-admin.ts:319  Token pattern new uploads are renamed to in matters that opt in; null leaves uploaded names alone.
+organization_settings.matter_number_padding                integer             default,not null        workspace-admin.ts:320
+organization_settings.matter_numbering_enabled             boolean             default,not null        workspace-admin.ts:329  When true, matter titles show the allocated reference beside the name.
+organization_settings.notification_details_hidden          boolean             default,not null        workspace-admin.ts:339  When true, notification emails and push alerts say only what kind of thing happened, never which task, matter, person or workflow it was about.
+organization_settings.time_minimum_unit_minutes            integer             default,not null        workspace-admin.ts:343
+organization_settings.time_edit_window_days                integer             default,not null        workspace-admin.ts:347
+organization_settings.time_locked_through_month            date                null                    workspace-admin.ts:351
+organization_settings.time_narrative_required              boolean             default,not null        workspace-admin.ts:352
+organization_settings.time_zone                            text                null                    workspace-admin.ts:363  IANA zone whose calendar decides the organization's "today" (lock months, invoice dates, due work).
+organization_settings.document_stamp_enabled               boolean             default,not null        workspace-admin.ts:364
+organization_settings.document_processing_mode             text                default,not null        workspace-admin.ts:373  Whether uploaded documents may receive additional processing beyond their native text layer.
+organization_settings.practice_jurisdictions               jsonb               default,not null        workspace-admin.ts:379
+organization_settings.data_box_ids                         jsonb               default,not null        workspace-admin.ts:385  The organization's own data-box IDs (lowercase); they decide whether a filed data-box message is outgoing or incoming.
+organization_settings.native_tool_overrides                jsonb               default,not null        workspace-admin.ts:393  Per-slug overrides for built-in native tools (e.g. ARES).
+organization_settings.disabled_native_tools                jsonb               default,not null        workspace-admin.ts:403  Legacy disable list that nothing reads or writes any more.
+organization_settings.ai_config_encrypted                  bytea               null                    workspace-admin.ts:408  Encrypted OrgAIConfig JSON (AES-256-GCM).
+organization_settings.ai_config_iv                         bytea               null                    workspace-admin.ts:410  AES-GCM initialization vector for aiConfigEncrypted.
+organization_settings.deepl_api_key_encrypted              bytea               null                    workspace-admin.ts:412  Encrypted DeepL API key (single opaque string, AES-256-GCM).
+organization_settings.deepl_api_key_iv                     bytea               null                    workspace-admin.ts:414  AES-GCM initialization vector for deeplApiKeyEncrypted.
+organization_settings.web_search_api_key_encrypted         bytea               null                    workspace-admin.ts:416  Encrypted web-search provider (Tavily) BYOK key, AES-256-GCM.
+organization_settings.web_search_api_key_iv                bytea               null                    workspace-admin.ts:418  AES-GCM initialization vector for webSearchApiKeyEncrypted.
+organization_settings.url_fetch_api_key_encrypted          bytea               null                    workspace-admin.ts:420  Encrypted url-fetch provider (Jina) BYOK key, AES-256-GCM.
+organization_settings.url_fetch_api_key_iv                 bytea               null                    workspace-admin.ts:422  AES-GCM initialization vector for urlFetchApiKeyEncrypted.
+organization_settings.managed_ai_residency                 text                default,not null        workspace-admin.ts:423
+organization_settings.ai_instructions                      text                default,not null        workspace-admin.ts:428  Admin-authored instructions applied to every organization chat turn.
+organization_settings.prompt_caching_enabled               boolean             default,not null        workspace-admin.ts:436  Whether stella may annotate AI requests with prompt-cache markers (Anthropic `cacheControl`, OpenAI `promptCacheKey`).
+organization_settings.verification_decision_model_enabled  boolean             default,not null        workspace-admin.ts:445  Whether Anchor Verification asks the decision model for each claim's verdict (`lists/verification/verdict-decider.ts`).
+organization_settings.sharepoint_connection_enabled        boolean             default,not null        workspace-admin.ts:454  File-read opt-in for the delegated Microsoft Graph connection.
+organization_settings.microsoft365_calendar_read_enabled   boolean             default,not null        workspace-admin.ts:459  Calendar reads require their own organization opt-in.
+organization_settings.sharepoint_file_write_enabled        boolean             default,not null        workspace-admin.ts:468  File-write opt-in: members may grant writing file content back to SharePoint.
+organization_settings.sharepoint_access_policy             text                default,not null        workspace-admin.ts:477  Whether bringing a SharePoint file into a matter asks the member to confirm who will be able to read it there.
+organization_settings.memory_extraction_enabled            boolean             default,not null        workspace-admin.ts:487  Whether stella may run background memory extraction over this organization's compacted chat threads.
+organization_settings.template_packs_hidden                boolean             default,not null        workspace-admin.ts:496  Whether the bundled template-pack catalogue is offered in this organization's template library.
+organization_settings.memory_extraction_enabled_at         timestamptz         null                    workspace-admin.ts:501  Start of the current opt-in window; null while extraction is off.
+organization_settings.memory_extraction_scheduled_at       timestamptz         null                    workspace-admin.ts:506  Durable tenant queue position for background extraction.
+organization_settings.updated_at                           timestamptz         default,not null        workspace-admin.ts:507
+```
+
+## anonymization_allowlist_entries · `anonymizationAllowlistEntries` · workspace-admin.ts:635 · rls
 
 Anonymization allowlist — entries that the detection pipeline should NOT mask.
 
 ```text
-anonymization_allowlist_entries.{...entityFeatureGateColumns()}           spread                                workspace-admin.ts:611
-anonymization_allowlist_entries.{...entityFeatureWorkspaceGateColumns()}  spread                                workspace-admin.ts:612
-anonymization_allowlist_entries.id                                        pUuid               pk,not null       workspace-admin.ts:613
-anonymization_allowlist_entries.organization_id                           safeOrganizationId  fk,not null       workspace-admin.ts:614
-anonymization_allowlist_entries.workspace_id                              safeWorkspaceId     fk,null           workspace-admin.ts:615
-anonymization_allowlist_entries.entity_id                                 safeUuid            fk,null           workspace-admin.ts:619
-anonymization_allowlist_entries.label                                     varchar             not null          workspace-admin.ts:622
-anonymization_allowlist_entries.canonical                                 varchar             not null          workspace-admin.ts:623
-anonymization_allowlist_entries.created_by                                text                fk,null           workspace-admin.ts:624
-anonymization_allowlist_entries.created_at                                timestamptz         default,not null  workspace-admin.ts:627
+anonymization_allowlist_entries.{...entityFeatureGateColumns()}           spread                                workspace-admin.ts:638
+anonymization_allowlist_entries.{...entityFeatureWorkspaceGateColumns()}  spread                                workspace-admin.ts:639
+anonymization_allowlist_entries.id                                        pUuid               pk,not null       workspace-admin.ts:640
+anonymization_allowlist_entries.organization_id                           safeOrganizationId  fk,not null       workspace-admin.ts:641
+anonymization_allowlist_entries.workspace_id                              safeWorkspaceId     fk,null           workspace-admin.ts:642
+anonymization_allowlist_entries.entity_id                                 safeUuid            fk,null           workspace-admin.ts:646
+anonymization_allowlist_entries.label                                     varchar             not null          workspace-admin.ts:649
+anonymization_allowlist_entries.canonical                                 varchar             not null          workspace-admin.ts:650
+anonymization_allowlist_entries.created_by                                text                fk,null           workspace-admin.ts:651
+anonymization_allowlist_entries.created_at                                timestamptz         default,not null  workspace-admin.ts:654
 ```
 
-## anonymization_blacklist_entries · `anonymizationBlacklistEntries` · workspace-admin.ts:683 · rls
+## anonymization_blacklist_entries · `anonymizationBlacklistEntries` · workspace-admin.ts:710 · rls
 
 ```text
-anonymization_blacklist_entries.id               pUuid               pk,not null       workspace-admin.ts:686
-anonymization_blacklist_entries.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:687
-anonymization_blacklist_entries.workspace_id     safeWorkspaceId     fk,null           workspace-admin.ts:694  When set, the entry is scoped to a single workspace and is only consulted by detection runs for that workspace.
-anonymization_blacklist_entries.label            varchar             not null          workspace-admin.ts:698
-anonymization_blacklist_entries.canonical        varchar             not null          workspace-admin.ts:699
-anonymization_blacklist_entries.variants         jsonb               default,not null  workspace-admin.ts:700
-anonymization_blacklist_entries.enabled          boolean             default,not null  workspace-admin.ts:701
-anonymization_blacklist_entries.created_by       text                fk,null           workspace-admin.ts:702
-anonymization_blacklist_entries.updated_by       text                fk,null           workspace-admin.ts:705
-anonymization_blacklist_entries.created_at       timestamptz         default,not null  workspace-admin.ts:708
-anonymization_blacklist_entries.updated_at       timestamptz         default,not null  workspace-admin.ts:709
+anonymization_blacklist_entries.id               pUuid               pk,not null       workspace-admin.ts:713
+anonymization_blacklist_entries.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:714
+anonymization_blacklist_entries.workspace_id     safeWorkspaceId     fk,null           workspace-admin.ts:721  When set, the entry is scoped to a single workspace and is only consulted by detection runs for that workspace.
+anonymization_blacklist_entries.label            varchar             not null          workspace-admin.ts:725
+anonymization_blacklist_entries.canonical        varchar             not null          workspace-admin.ts:726
+anonymization_blacklist_entries.variants         jsonb               default,not null  workspace-admin.ts:727
+anonymization_blacklist_entries.enabled          boolean             default,not null  workspace-admin.ts:728
+anonymization_blacklist_entries.created_by       text                fk,null           workspace-admin.ts:729
+anonymization_blacklist_entries.updated_by       text                fk,null           workspace-admin.ts:732
+anonymization_blacklist_entries.created_at       timestamptz         default,not null  workspace-admin.ts:735
+anonymization_blacklist_entries.updated_at       timestamptz         default,not null  workspace-admin.ts:736
 ```

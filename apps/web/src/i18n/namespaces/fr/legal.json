@@ -1209,6 +1209,7 @@
       "redLinePlaceholder": "Formulation qui n'est jamais acceptable",
       "referenceStandard": "De la référence",
       "removeCheck": "Supprimer la vérification",
+      "removeGuidance": "Supprimer les instructions de contrôle",
       "removeIdeal": "Supprimer la formulation idéale",
       "removeSource": "Retirer la source {documentName}",
       "reorderPosition": "Réorganiser le critère",

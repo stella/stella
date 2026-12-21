@@ -62,9 +62,10 @@ export const verifyDocumentSave = async ({
   const buffer = await readFile(
     path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
   );
-  expect(plainDocumentText(await readDocumentXml(buffer))).not.toContain(
-    editToken,
-  );
+  const originalText = plainDocumentText(await readDocumentXml(buffer));
+  const firstLine = "Stella E2E test document.";
+  expect(originalText).toContain(firstLine);
+  expect(originalText).not.toContain(editToken);
   const fileName = "Retainer agreement.docx";
   const uploaded = await apiUploadDocx(
     request,
@@ -77,18 +78,30 @@ export const verifyDocumentSave = async ({
     },
   );
   const secondFile = "Engagement terms.docx";
-  if (surface === "switchFile") {
-    await apiUploadDocx(request, workspace.id, workspace.filePropertyId, {
-      name: secondFile,
-      mimeType: DOCX_MIME_TYPE,
-      buffer,
-    });
-  }
-  const currentField = async () =>
+  const sibling =
+    surface === "switchFile"
+      ? await apiUploadDocx(request, workspace.id, workspace.filePropertyId, {
+          name: secondFile,
+          mimeType: DOCX_MIME_TYPE,
+          buffer,
+        })
+      : undefined;
+  const currentField = async (entityId = uploaded.entityId) =>
     findFileFieldForProperty(
-      await readEntity(request, workspace.id, uploaded.entityId),
+      await readEntity(request, workspace.id, entityId),
       workspace.filePropertyId,
     );
+  const expectUnchanged = async ({ entityId, fieldId }: typeof uploaded) => {
+    const current =
+      (await currentField(entityId)) ?? panic("Unedited file missing");
+    expect(current.id).toBe(fieldId);
+    const untouched = await apiDownloadFileField(
+      request,
+      workspace.id,
+      current.id,
+    );
+    expect(untouched.equals(buffer)).toBe(true);
+  };
   const entityPath = `/entities/${workspace.id}/entity/${uploaded.entityId}`;
   const previousVersions = await readDocumentVersionIds(request, entityPath);
   const original =
@@ -146,7 +159,7 @@ export const verifyDocumentSave = async ({
     await moveToMain();
   }
   const paragraph = page.locator(".layout-run-text", {
-    hasText: "Stella E2E test document.",
+    hasText: firstLine,
   });
   await expect(paragraph).toBeVisible(ready);
   await paragraph.click();
@@ -164,7 +177,7 @@ export const verifyDocumentSave = async ({
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(
       previousVersions,
     );
-    expect((await currentField())?.id).toBe(original.id);
+    await expectUnchanged(uploaded);
     return;
   }
   const waitForCheckpoint = async () =>
@@ -181,6 +194,9 @@ export const verifyDocumentSave = async ({
       : undefined;
   await snap?.("before-edit");
   await paragraph.click();
+  // Put the caret before the full stop independently of font metrics.
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowLeft");
   await page.keyboard.type(editToken);
   const edited = () => page.locator(".layout-run-text", { hasText: editToken });
   await expect(edited()).toBeVisible({
@@ -287,6 +303,7 @@ export const verifyDocumentSave = async ({
           .getByRole("button", { exact: true, name: secondFile })
           .filter({ hasText: secondFile })
           .click(ready);
+        await expect(paragraph).toBeVisible(ready);
       } else {
         await closePanel();
       }
@@ -317,10 +334,15 @@ export const verifyDocumentSave = async ({
   expect(versions).toHaveLength(previousVersions.length + 1);
   const bytes = await apiDownloadFileField(request, workspace.id, saved.id);
   const text = plainDocumentText(await readDocumentXml(bytes));
-  expect(text).toContain(editToken);
-  if (surface === "handoff") {
-    expect(text).toContain("CONTINUED");
-  }
+  const typed =
+    surface === "checkpoints" ? `${editToken}SECONDPASSLASTKEYS` : editToken;
+  const continued = surface === "handoff" ? "CONTINUED" : "";
+  expect(text).toBe(
+    originalText.replace(
+      firstLine,
+      () => `${firstLine.slice(0, -1)}${typed}.${continued}`,
+    ),
+  );
   await openInInspector();
   await expect(edited()).toBeVisible(ready);
   if (surface === "pageExit" || surface === "resume") {
@@ -328,12 +350,14 @@ export const verifyDocumentSave = async ({
   }
   if (surface === "checkpoints") {
     for (const token of ["SECONDPASS", "LASTKEYS"]) {
-      expect(text).toContain(token);
       await expect(
         page.locator(".layout-run-text", { hasText: token }),
       ).toBeVisible(ready);
     }
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(versions);
+  }
+  if (sibling) {
+    await expectUnchanged(sibling);
   }
   await snap?.("reopened-saved-version");
 };

@@ -49,6 +49,7 @@ import {
   finalizeReviewRun,
   finalizeWorkerRun,
 } from "@/api/lib/document-review/run-finalize";
+import { buildGroundedReviewFix } from "@/api/lib/grounded-review-fix";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -340,6 +341,123 @@ afterAll(async () => {
 });
 
 describe("review fixes staged as folio suggestions", () => {
+  test("queues only the changed paragraph of a numbered clause", async () => {
+    const target = reviewTarget();
+    const runId = await seedRunningRun(target, 1);
+    const invoices = "4.1 Send invoices by email.";
+    const payment = "4.2 Payment is due in 60 days.";
+    const proposed = "4.2 Payment is due in 30 days.";
+    const citations = [
+      { blockId: "para-1", text: invoices },
+      { blockId: "para-2", text: payment },
+    ];
+    const delta = { kind: "language" } as const;
+    const findingId = await seedFinding(runId, target, {
+      finding: {
+        ...payloadWithoutFix.finding,
+        issue: "Payment terms",
+        verdict: "deviation",
+        citations,
+        delta,
+        fix: buildGroundedReviewFix({
+          delta,
+          targetAnchors: citations,
+          proposedText: `${invoices}\n${proposed}`,
+          supportingEvidenceVerified: true,
+          targetLanguage: "EN-GB",
+        }),
+      },
+    });
+    await finalize(runId, target, 1);
+    const staged = await suggestionsFor(findingId);
+    expect(staged).toHaveLength(1);
+    expect(staged.at(0)?.opPayload).toEqual({
+      id: findingId,
+      type: "replaceInBlock",
+      blockId: "para-2",
+      find: payment,
+      replace: proposed,
+    });
+  });
+
+  test("a multi-paragraph change persists as one replayable decision", async () => {
+    const target = reviewTarget();
+    const runId = await seedRunningRun(target, 1);
+    const invoices = "4.1 Send invoices by email.";
+    const payment = "4.2 Payment is due in 60 days.";
+    const updatedInvoices = "4.1 Send invoices by post.";
+    const updatedPayment = "4.2 Payment is due in 30 days.";
+    const citations = [
+      { blockId: "para-2", text: payment },
+      { blockId: "para-1", text: invoices },
+    ];
+    const delta = { kind: "language" } as const;
+    const findingId = await seedFinding(runId, target, {
+      finding: {
+        ...payloadWithoutFix.finding,
+        verdict: "deviation",
+        citations,
+        delta,
+        fix: buildGroundedReviewFix({
+          delta,
+          targetAnchors: citations,
+          proposedText: `${updatedInvoices}\n${updatedPayment}`,
+          supportingEvidenceVerified: true,
+          targetLanguage: "EN-GB",
+        }),
+      },
+    });
+    expect(await finalize(runId, target, 1)).toMatchObject({ staged: 1 });
+    expect(await finalize(runId, target, 1)).toMatchObject({ staged: 0 });
+    const staged = await suggestionsFor(findingId);
+    expect(staged).toHaveLength(1);
+    expect(staged.at(0)?.opPayload).toEqual({
+      type: "reviewReplacements",
+      operations: [
+        {
+          id: `${findingId}:0`,
+          type: "replaceInBlock",
+          blockId: "para-1",
+          find: invoices,
+          replace: updatedInvoices,
+        },
+        {
+          id: `${findingId}:1`,
+          type: "replaceInBlock",
+          blockId: "para-2",
+          find: payment,
+          replace: updatedPayment,
+        },
+      ],
+    });
+  });
+
+  test("does not stage an older whole clause fix over the first of several cited blocks", async () => {
+    const target = reviewTarget();
+    const runId = await seedRunningRun(target, 1);
+    const findingId = await seedFinding(runId, target, {
+      finding: {
+        ...payloadWithoutFix.finding,
+        verdict: "deviation",
+        citations: [
+          { blockId: "para-1", text: "Send invoices by email." },
+          { blockId: "para-2", text: "Payment is due in 60 days." },
+        ],
+        fix: {
+          kind: "replaceBlock",
+          blockId: "para-1",
+          text: "Pay all invoices within 30 days.",
+        },
+      },
+    });
+    expect(await finalize(runId, target, 1)).toMatchObject({
+      type: "completed",
+      committed: 1,
+      staged: 0,
+    });
+    expect(await suggestionsFor(findingId)).toHaveLength(0);
+  });
+
   test("completing a run stages one suggestion per grounded fix, and only once", async () => {
     const target = reviewTarget();
     const runId = await seedRunningRun(target, 2);

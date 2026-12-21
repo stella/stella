@@ -10,18 +10,16 @@ import {
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import resolveSuggestion from "@/api/handlers/docx-suggestions/resolve";
 import { createSafeId } from "@/api/lib/branded-types";
-import { docxDecisionFixture } from "@/api/tests/helpers/docx-decision-fixture";
 import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
-import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
-testWriteWorkflow(
+testRlsWriteWorkflow(
   resolveSuggestion,
   "a lost redline acceptance replays its receipt and another decision leaves the accepted suggestion intact",
-  async (verify) => {
-    const { testDb, ids } = docxDecisionFixture();
+  async (verify, { testDb, ids }) => {
     const {
       orgA: organizationId,
       wsA1: workspaceId,

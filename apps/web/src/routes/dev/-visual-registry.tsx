@@ -10,6 +10,13 @@ type VisualLoader = {
 };
 
 const visualLoaders = {
+  "anonymized-export": {
+    load: async () => {
+      const { AnonymizedExportPlayground } =
+        await import("./-components/anonymized-export-playground");
+      return { default: AnonymizedExportPlayground };
+    },
+  },
   "browser-extension-chip": {
     load: async () => {
       const { BrowserExtensionChipPlayground } =

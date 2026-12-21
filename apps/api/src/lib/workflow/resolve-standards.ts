@@ -1,19 +1,16 @@
-import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { clauses, clauseVariants, clauseVersions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { clauseBodyToPlainText } from "@/api/lib/clauses/clause-to-patch";
 import { LIMITS } from "@/api/lib/limits";
-import { brandPersistedClauseId } from "@/api/lib/safe-id-boundaries";
+import { playbookClauseRefs } from "@/api/lib/workflow/playbook-clause-refs";
 import type {
   Position,
   ResolvedTiers,
 } from "@/api/lib/workflow/playbook-positions";
-import {
-  gradingGuidance,
-  isTierStandard,
-} from "@/api/lib/workflow/position-runtime";
+import { gradingGuidance } from "@/api/lib/workflow/position-runtime";
 import type {
   GradingContext,
   TierStandardPosition,
@@ -36,10 +33,6 @@ const MAX_FALLBACKS = 10;
 const capText = (text: string): string =>
   text.length > MAX_STANDARD_TEXT ? text.slice(0, MAX_STANDARD_TEXT) : text;
 
-const tierStandardPositions = (
-  positions: readonly Position[],
-): TierStandardPosition[] => positions.filter(isTierStandard);
-
 type ClauseSnapshot = {
   preferredBody: string;
   pinnedBodyByVersion: Map<number, string>;
@@ -53,43 +46,16 @@ export const loadClauseSnapshots = async (
   organizationId: SafeId<"organization">,
   positions: readonly Position[],
 ): Promise<Map<string, ClauseSnapshot>> => {
-  const graded = tierStandardPositions(positions);
-  const clauseIds = [
-    ...new Set(
-      graded.flatMap((position) =>
-        position.standard.tiers.acceptable.ideal?.source === "clause"
-          ? [position.standard.tiers.acceptable.ideal.clauseId]
-          : [],
-      ),
-    ),
-  ].map((id) => brandPersistedClauseId(id));
-
+  const { clauseIds, versionFilter } = playbookClauseRefs(
+    positions,
+    organizationId,
+  );
   if (clauseIds.length === 0) {
     return new Map();
   }
 
-  // Only pinned `(clauseId, version)` pairs are ever read (resolveTiers uses the
-  // latest body when an ideal has no pinned version), so restrict the history
-  // read to those exact pairs instead of every version of each clause.
-  const pinnedVersionPairs = graded.flatMap((position) => {
-    const ideal = position.standard.tiers.acceptable.ideal;
-    return ideal?.source === "clause" && ideal.clauseVersion !== undefined
-      ? [
-          {
-            clauseId: brandPersistedClauseId(ideal.clauseId),
-            version: ideal.clauseVersion,
-          },
-        ]
-      : [];
-  });
-  const versionConditions = pinnedVersionPairs.map((pair) =>
-    and(
-      eq(clauseVersions.clauseId, pair.clauseId),
-      eq(clauseVersions.version, pair.version),
-    ),
-  );
   const versionRowsPromise =
-    versionConditions.length > 0
+    versionFilter !== undefined
       ? tx
           .select({
             clauseId: clauseVersions.clauseId,
@@ -97,12 +63,7 @@ export const loadClauseSnapshots = async (
             body: clauseVersions.body,
           })
           .from(clauseVersions)
-          .where(
-            and(
-              eq(clauseVersions.organizationId, organizationId),
-              or(...versionConditions),
-            ),
-          )
+          .where(versionFilter)
       : Promise.resolve<
           Pick<
             typeof clauseVersions.$inferSelect,
@@ -209,14 +170,13 @@ export const resolveTiers = (
     if (snapshot) {
       const body =
         idealCfg.clauseVersion !== undefined
-          ? (snapshot.pinnedBodyByVersion.get(idealCfg.clauseVersion) ??
-            snapshot.preferredBody)
+          ? snapshot.pinnedBodyByVersion.get(idealCfg.clauseVersion)
           : snapshot.preferredBody;
-      const trimmed = body.trim();
-      if (trimmed.length > 0) {
+      const trimmed = body?.trim();
+      if (trimmed) {
         ideal = capText(trimmed);
       }
-      idealClauseVariants = snapshot.variants;
+      idealClauseVariants = body === undefined ? [] : snapshot.variants;
     }
   }
 

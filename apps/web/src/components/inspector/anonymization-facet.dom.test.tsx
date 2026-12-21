@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { panic, Result } from "better-result";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -8,7 +8,7 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -16,14 +16,65 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useInspectorAnonymizationStore } =
   await import("./inspector-anonymization-store");
+const { AnonymizedExportNotice } = await import("./anonymized-export-notice");
+const { useInspectorCommandStore } = await import("./inspector-command-store");
 const { AnonymizationFacet } = await import("./anonymization-facet");
 
 afterEach(() => {
   cleanup();
+  useInspectorCommandStore.getState().clearPendingPdfPageScroll();
   globalThis.fetch = originalFetch;
   useInspectorAnonymizationStore.setState(
     useInspectorAnonymizationStore.getInitialState(),
   );
+});
+
+const renderNotice = (pdfTabId: string | null, pageNumbers = [2, 3, 5]) =>
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <AnonymizedExportNotice
+        blockedPages={{ pageCount: 5, pageNumbers }}
+        pdfTabId={pdfTabId}
+        disabledReason={undefined}
+        onBlackout={() => panic("unexpected download")}
+      />
+    </IntlProvider>,
+  );
+
+test("blocked page ranges jump to the first affected page in the exporting PDF", async () => {
+  const view = await act(async () => renderNotice(FIELD));
+  expect(view.getByRole("alert").textContent).toContain(
+    messages.inspector.anonymization.blackoutHint,
+  );
+  expect(view.getAllByRole("button")).toHaveLength(3);
+  fireEvent.click(view.getByRole("button", { name: "pp. 2–3" }));
+  expect(useInspectorCommandStore.getState().pendingPdfPageScroll).toEqual({
+    tabId: FIELD,
+    pageNumber: 2,
+  });
+  fireEvent.click(view.getByRole("button", { name: "p. 5" }));
+  expect(useInspectorCommandStore.getState().pendingPdfPageScroll).toEqual({
+    tabId: FIELD,
+    pageNumber: 5,
+  });
+});
+
+test("a document with no printable pages offers no blackout download", async () => {
+  const view = await act(async () => renderNotice(null, [1, 2, 3, 4, 5]));
+  expect(view.queryByRole("button")).toBeNull();
+  expect(view.getByRole("alert").textContent).toContain(
+    messages.inspector.anonymization.unsupportedVisualContent,
+  );
+});
+
+test("a Word printout lists the same pages without PDF navigation", async () => {
+  const view = await act(async () => renderNotice(null));
+  expect(view.getAllByRole("button")).toHaveLength(1);
+  expect(view.getByRole("button").textContent).toContain(
+    messages.inspector.anonymization.blackoutAction,
+  );
+  expect(view.getByRole("alert").textContent).toContain("pp. 2–3");
+  expect(view.getByRole("alert").textContent).toContain("p. 5");
 });
 
 afterAll(async () => {
@@ -32,7 +83,11 @@ afterAll(async () => {
 
 const FIELD = "active";
 
-const mountTerms = () => {
+const mountTerms = (
+  exceptions: readonly unknown[] = [],
+  entityId: string | null = "document",
+) => {
+  const removed: string[] = [];
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -57,6 +112,18 @@ const mountTerms = () => {
         }
         return Response.json({ inserted: 1 });
       }
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/anonymization-allowlist")) {
+        if (request.method === "PUT") {
+          writes.push(await request.json());
+          return Response.json({ inserted: 1 });
+        }
+        return Response.json({ entries: exceptions });
+      }
+      if (request.method === "DELETE") {
+        removed.push(path);
+        return Response.json({ deleted: 1 });
+      }
       return Response.json({ entries: [] });
     },
     { preconnect: originalFetch.preconnect },
@@ -68,7 +135,7 @@ const mountTerms = () => {
           <AnonymizationFacet
             activeFieldId={FIELD}
             workspaceId="workspace"
-            entityId="document"
+            entityId={entityId}
           />
         </FormattingProvider>
       </IntlProvider>
@@ -104,8 +171,106 @@ const mountTerms = () => {
       panic("Expected the active document menu to be registered");
     act(() => add(text));
   };
-  return { input, select, submit, settle, writes, addFromMenu };
+  const openPeople = async (detected = true) => {
+    act(() => {
+      const store = useInspectorAnonymizationStore.getState();
+      if (detected) {
+        store.publishAnonymizationMatches(FIELD, {
+          totalMatches: 1,
+          countByCanonical: new Map([["Maya Ellis", 1]]),
+          labelByCanonical: new Map([["Maya Ellis", "person"]]),
+        });
+      }
+      store.markAnonymizationPipelineRan(FIELD);
+    });
+    const group = await view.findByRole("button", { name: /Person/u });
+    if (group.getAttribute("aria-expanded") === "false") {
+      fireEvent.click(group);
+    }
+  };
+  return {
+    input,
+    select,
+    submit,
+    settle,
+    writes,
+    addFromMenu,
+    view,
+    openPeople,
+    removed,
+  };
 };
+
+test.each(["during", "after"])(
+  "an export refused %s a rescan identifies the blocked pages",
+  async (timing) => {
+    const download = await import("./anonymized-file-download");
+    const { UnsupportedAnonymizedExportError } =
+      await import("@/lib/pdf/anonymized-export-errors");
+    const finish = Promise.withResolvers<undefined>();
+    const attempt = spyOn(
+      download,
+      "downloadAnonymizedFile",
+    ).mockImplementation(async () => {
+      await finish.promise;
+      return Result.err(
+        new UnsupportedAnonymizedExportError({
+          message: "Unsupported page",
+          pageNumbers: [5],
+          pageCount: 6,
+        }),
+      );
+    });
+    try {
+      mountTerms();
+      const store = useInspectorAnonymizationStore.getState();
+      act(() => store.markAnonymizationPipelineRan(FIELD));
+      const button = screen.getByRole("button", {
+        name: messages.inspector.anonymization.downloadAction,
+      });
+      await waitFor(() =>
+        expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+      );
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
+      act(() => store.markAnonymizationPipelineStarted(FIELD));
+      if (timing === "after") {
+        act(() => store.markAnonymizationPipelineRan(FIELD));
+      }
+      await act(async () => {
+        finish.resolve(undefined);
+        await finish.promise;
+      });
+      expect((await screen.findByRole("alert")).textContent).toContain("p. 5");
+      const confirm = screen.getByRole("button", {
+        name: messages.inspector.anonymization.blackoutAction,
+      });
+      expect(
+        attempt.mock.calls.at(0)?.at(0)?.confirmedBlackout,
+      ).toBeUndefined();
+      if (timing === "during") {
+        expect(confirm.getAttribute("aria-disabled")).toBe("true");
+        fireEvent.click(confirm);
+        expect(attempt).toHaveBeenCalledTimes(1);
+        act(() => store.markAnonymizationPipelineRan(FIELD));
+        expect(screen.getByRole("alert").textContent).toContain("p. 5");
+      }
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
+      await waitFor(() => expect(attempt).toHaveBeenCalledTimes(2));
+      expect(attempt.mock.calls.at(1)?.at(0)).toMatchObject({
+        fieldId: FIELD,
+        confirmedBlackout: { pageNumbers: [5], pageCount: 6 },
+      });
+    } finally {
+      finish.resolve(undefined);
+      attempt.mockRestore();
+    }
+  },
+);
 
 test("a term saved from the document menu keeps the next selection available for submission", async () => {
   const { input, select, submit, settle, writes, addFromMenu } = mountTerms();
@@ -163,3 +328,67 @@ test("a refused save retains the term until a corrected retry succeeds", async (
     { entries: [{ canonical: "Corrected term", label: "misc" }] },
   ]);
 });
+
+const term = { canonical: "Maya Ellis", label: "person" };
+const doc = { ...term, scope: "document", entityId: "document" };
+const matter = { ...term, scope: "workspace" };
+for (const [action, expected] of [
+  ["Ignore in this document", doc],
+  ["Ignore in this matter", matter],
+] as const) {
+  test(`the menu writes the scope promised by ${action}`, async () => {
+    const { view, openPeople, writes } = mountTerms();
+    await openPeople();
+    fireEvent.click(view.getByRole("button", { name: "Ignore scope" }));
+    fireEvent.click(await view.findByRole("menuitem", { name: action }));
+    await waitFor(() => expect(writes).toEqual([expected]));
+  });
+}
+
+test("the shortcut only ignores the name in the open document", async () => {
+  const { view, openPeople, writes } = mountTerms();
+  await openPeople();
+  fireEvent.click(
+    view.getByRole("button", { name: "Ignore in this document" }),
+  );
+  await waitFor(() => expect(writes).toEqual([doc]));
+});
+
+test("without a document the only available action explicitly names the matter", async () => {
+  const { view, openPeople, writes } = mountTerms([], null);
+  await openPeople();
+  expect(
+    view.queryByRole("button", { name: "Ignore in this document" }),
+  ).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Ignore in this matter" }));
+  await waitFor(() => expect(writes).toEqual([matter]));
+});
+
+for (const [action, id] of [
+  ["Remove document exception", "local"],
+  ["Remove matter exception", "shared"],
+] as const) {
+  test(`${action} leaves overlapping exceptions alone`, async () => {
+    const { view, openPeople, removed } = mountTerms([
+      { ...term, id: "shared", workspaceId: "workspace", entityId: null },
+      {
+        ...term,
+        id: "local",
+        workspaceId: "workspace",
+        entityId: "document",
+        canonical: "MAYA  ELLIS",
+      },
+      { ...term, id: "firm", workspaceId: null, entityId: null },
+    ]);
+    await openPeople(false);
+    expect(
+      view.getByText("Ignored across the organization").closest("button"),
+    ).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: action }));
+    await waitFor(() =>
+      expect(removed).toEqual([
+        `/v1/workspaces/workspace/anonymization-allowlist/${id}`,
+      ]),
+    );
+  });
+}

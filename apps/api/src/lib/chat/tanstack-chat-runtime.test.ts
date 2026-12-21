@@ -307,6 +307,62 @@ test("sequential gated and ungated calls execute in document order after approva
   );
 });
 
+test("resumes server input before asking for a later approval", async () => {
+  const inputs: unknown[] = [];
+  const chunks: PublicStreamChunk[] = [];
+  for await (const chunk of streamChatChunks({
+    threadId: "test-thread",
+    parentRunId: "first-run",
+    resume: [
+      {
+        interruptId: "mcp_input_lookup",
+        status: "resolved",
+        payload: { id: 7 },
+      },
+    ],
+    adapter: {
+      ...scriptedAdapterBase,
+      chatStream: () => panic("Approval must precede another model call"),
+      structuredOutput: () => panic("No structured output in this test"),
+    },
+    messages: [
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: ["lookup", "write"].map((name) => ({
+          id: name,
+          type: "function" as const,
+          function: { name, arguments: "{}" },
+        })),
+      },
+    ],
+    tools: [
+      toolDefinition({
+        name: "lookup",
+        description: "Look up a document",
+      }).server((_input, context) => {
+        inputs.push(context?.inputResponse);
+        return "found";
+      }),
+      toolDefinition({
+        name: "write",
+        description: "Write a document",
+        needsApproval: true,
+      }).server(() => panic("Write needs approval")),
+    ],
+  })) {
+    chunks.push(chunk);
+  }
+  expect(inputs).toEqual([{ status: "resolved", payload: { id: 7 } }]);
+  expect(chunks.at(-1)).toMatchObject({
+    type: EventType.RUN_FINISHED,
+    outcome: {
+      type: "interrupt",
+      interrupts: [{ toolCallId: "write", reason: "tool_call" }],
+    },
+  });
+});
+
 test("SDK-resolved MCP tools retain server ownership behind approval, including lazy discovery", async () => {
   for (const lazy of [false, true]) {
     let iteration = 0;

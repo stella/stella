@@ -106,6 +106,8 @@ describe.skipIf(!enabled)("review reset policy census", () => {
           GRANT SELECT ON workspaces, member TO stella;
           CREATE TABLE user_files (id uuid, thread_id uuid);
           CREATE TABLE organization (id text PRIMARY KEY);
+          CREATE TABLE organization_settings (LIKE public.organization_settings);
+          ALTER TABLE organization_settings OWNER TO ${owner};
           CREATE TABLE legal_holds (LIKE public.legal_holds INCLUDING ALL);
           ALTER TABLE workspaces OWNER TO ${owner}; ALTER TABLE member OWNER TO ${owner}; ALTER TABLE user_files OWNER TO ${owner};
           ALTER TABLE organization OWNER TO ${owner}; ALTER TABLE legal_holds OWNER TO ${owner}`);

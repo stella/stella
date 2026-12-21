@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Could not load saved drafts.",
     "redlinePreview": "Tracked changes",
     "removeLabel": "Remove label",
+    "restoredFromVersion": "Restored from v{version}",
     "saveComparison": "Save comparison",
     "savingComparison": "Saving comparison…",
     "selectVersion": "Select a version",
@@ -1532,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Include AI summaries",
         "completed": "Report ready",
-        "customize": "Customize",
         "customized": "Copied to your templates",
         "deliveryLabel": "Delivery",
         "description": "Generate a report document from this view using a report template.",

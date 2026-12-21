@@ -24,6 +24,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   getModelDefaultReasoningEffort,
   getOutputTokenLimit,
+  REASONING_EFFORTS,
 } from "@stll/ai-catalog";
 import type {
   ModelOverrideGroup,
@@ -3051,12 +3052,7 @@ const REASONING_RESERVATION_BY_EFFORT = {
   max: 32_768,
 } as const satisfies Record<ReasoningEffort, number>;
 
-const REASONING_EFFORT_BY_GOOGLE_LEVEL = {
-  MINIMAL: "minimal",
-  LOW: "low",
-  MEDIUM: "medium",
-  HIGH: "high",
-} as const satisfies Record<string, ReasoningEffort>;
+const reasoningEffortSchema = v.picklist(REASONING_EFFORTS);
 
 type ReasoningCeilingModel = Extract<
   GenerationOptionsModel,
@@ -3079,11 +3075,10 @@ const requestReasoningEffort = (
   if (model.provider !== "google") {
     return model.modelOptions.reasoning?.effort ?? fallback;
   }
-  const level: keyof typeof REASONING_EFFORT_BY_GOOGLE_LEVEL | undefined =
-    model.modelOptions.thinkingConfig?.thinkingLevel;
+  const level = model.modelOptions.thinkingConfig?.thinkingLevel;
   return level === undefined
     ? fallback
-    : REASONING_EFFORT_BY_GOOGLE_LEVEL[level];
+    : v.parse(reasoningEffortSchema, level.toLowerCase());
 };
 
 /**

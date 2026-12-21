@@ -15,6 +15,10 @@
 import { panic } from "better-result";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
+import {
+  readReviewReplacements,
+  REVIEW_REPLACEMENTS,
+} from "@stll/api-contract/review-replacements";
 import type { FolioAIEditOperation } from "@stll/folio-core/ai-edits";
 
 import { documentReviewFindings, docxSuggestions } from "@/api/db/schema";
@@ -57,7 +61,7 @@ const AREA_MAX_LENGTH = 128;
  * nothing has to be invented here.
  */
 const suggestionOperation = (
-  fix: GroundedReviewFix,
+  fix: Exclude<GroundedReviewFix, { kind: "replaceParagraphs" }>,
   id: string,
 ): FolioAIEditOperation => {
   switch (fix.kind) {
@@ -82,6 +86,31 @@ const suggestionOperation = (
       fix satisfies never;
       return panic("Unhandled review fix kind");
   }
+};
+
+// The unique finding link and pending capacity both count decisions. Keep
+// every change for one finding in one row, even across a capacity boundary.
+const reviewPayload = (fix: GroundedReviewFix, id: string) => {
+  if (fix.kind === "replaceParagraphs") {
+    const operations = validateDocxSuggestionOperations(
+      fix.replacements.map(({ blockId, find, replace }, index) => ({
+        id: `${id}:${index}`,
+        type: "replaceInBlock",
+        blockId,
+        find,
+        replace,
+      })),
+    );
+    const batch = { type: REVIEW_REPLACEMENTS, operations };
+    const validated =
+      readReviewReplacements(batch) ??
+      panic("A derived paragraph batch is not a valid review suggestion");
+    return { type: REVIEW_REPLACEMENTS, operations: validated };
+  }
+  return (
+    validateDocxSuggestionOperations([suggestionOperation(fix, id)])?.at(0) ??
+    panic("A derived review fix is not a valid folio operation")
+  );
 };
 
 export const REVIEW_FIX_STAGING = {
@@ -160,17 +189,24 @@ export const stageReviewFixSuggestions = async ({
     findingId: SafeId<"documentReviewFinding">;
     severity: PositionSeverity;
     issue: string;
+    fix: GroundedReviewFix;
   }[] = [];
-  const operations: FolioAIEditOperation[] = [];
+
   for (const row of findings) {
-    const { fix, issue, severity } = row.payload.finding;
+    const { fix, issue, severity, citations } = row.payload.finding;
     if (fix === null) {
+      continue;
+    }
+    // Older runs could store a whole clause against just the first citation.
+    if (
+      fix.kind === "replaceBlock" &&
+      citations.some(({ blockId }) => blockId !== fix.blockId)
+    ) {
       continue;
     }
     // The op id is the finding id: a replayed staging derives the same op for
     // the same finding, so nothing downstream has to tell two attempts apart.
-    operations.push(suggestionOperation(fix, row.id));
-    staged.push({ findingId: row.id, issue, severity });
+    staged.push({ findingId: row.id, issue, severity, fix });
   }
   if (staged.length === 0) {
     return {
@@ -195,23 +231,14 @@ export const stageReviewFixSuggestions = async ({
   }
   const { sourceDataWorkspaceIds } = fixStaging;
 
-  // The engine built these, so a rejection is a bug in the fix derivation, not
-  // untrusted input: fail loudly rather than persisting an op no reader of the
-  // entity can hydrate.
-  const validated =
-    validateDocxSuggestionOperations(operations) ??
-    panic("A derived review fix is not a valid folio operation");
-
-  const rows = staged.map((item, index) => ({
+  const rows = staged.map((item) => ({
     id: createSafeId<"docxSuggestion">(),
     workspaceId,
     entityId,
     originThreadId: null,
     originReviewFindingId: item.findingId,
     sourceDataWorkspaceIds,
-    opPayload:
-      validated[index] ??
-      panic("Folio operation validation returned fewer operations than staged"),
+    opPayload: reviewPayload(item.fix, item.findingId),
     // Never a rationale. The reasoning behind a review finding is internal and
     // its standard is often another client's negotiated deal; a comment on this
     // row can end up in the document, so nothing but a reviewer's own words

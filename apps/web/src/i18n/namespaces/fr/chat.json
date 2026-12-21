@@ -1124,6 +1124,7 @@
       "show_app": "Affichage de la vue interactive",
       "show_in_document": "Affichage dans le document",
       "spawn_subagents": "Délégation à des sous-agents",
+      "run_document_review": "Lancer la révision du document",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
       "suggestChangesAuthorNameDialogDescription": "Les modifications automatiques du document vous sont attribuées en tant qu’auteur des modifications suivies. Définissez un nom préféré pour continuer.",

@@ -1,5 +1,11 @@
 # @stll/agent-input
 
+## 0.7.4
+
+### Patch Changes
+
+- [#11927](https://github.com/stella/stella/pull/11927) [`4ae8ffe`](https://github.com/stella/stella/commit/4ae8ffe6785a3617cd80535c3b46c5397940e165) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `normalizeEli` takes an optional `readAddress` reader for work addresses that are neither an ELI nor a URN.
+
 ## 0.7.3
 
 ### Patch Changes

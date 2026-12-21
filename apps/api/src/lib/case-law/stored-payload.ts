@@ -1,4 +1,4 @@
-// parser-output-unchanged: Adds the shared current-supplement merge predicate; existing decision document predicates and parser output are unchanged.
+// parser-output-unchanged: Only public document presence evaluation order changes. Ingestion predicates and parser output stay unchanged.
 /**
  * One definition of "this decision holds a document", shared by
  * everything that has to decide whether a payload is safe to overwrite,
@@ -131,17 +131,17 @@ export const supplementIsMergedFor = ({
  * Public reads cannot inspect the normalized corpus key. Confirm the readable
  * pointers instead: completed corpus writes persist all keys atomically, and
  * an isolated normalized key is never a confirmed document write.
+ * CASE keeps PostgreSQL from loading large inline values for every language
+ * version when the corpus pointers already establish document presence.
  */
 export const publicRowHoldsDocumentFor = (
   table: Omit<DecisionPayloadColumns, "normalizedS3Key">,
 ): SQL<boolean> => sql<boolean>`(
-  ${pgPayloadCarriesDocumentFor(table)}
-  or (
-    ${table.textS3Key} is not null
+  case when ${table.textS3Key} is not null
     and ${table.astS3Key} is not null
     and ${table.contentHash} is not null
     and ${notInArray(table.contentHash, [...EMPTY_CORPUS_CONTENT_HASHES])}
-  )
+  then true else ${pgPayloadCarriesDocumentFor(table)} end
 )`;
 
 /**

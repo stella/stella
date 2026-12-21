@@ -421,6 +421,10 @@
     "scripts/plan-output-codec.test.ts": ["**"],
     "scripts/post-staging-verification.test.ts": ["**"],
     "scripts/postgres-test-maintenance-workflow.test.ts": ["**"],
+    "scripts/pr-lint-workflow.test.ts": [
+      ".github/ci-job-classification-sources.json",
+      ".github/workflows/pr-lint.yml"
+    ],
     "scripts/pr-regeneration.test.ts": ["**"],
     "scripts/pre-push-affected.test.ts": ["**"],
     "scripts/pre-push-job-classification.test.ts": ["**"],

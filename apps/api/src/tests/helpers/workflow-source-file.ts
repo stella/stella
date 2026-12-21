@@ -19,6 +19,21 @@ export const seedWorkflowSourceFile = async ({
   const propertyId = createSafeId<"property">();
   const sourceFileId = createSafeId<"userFile">();
 
+  const file = {
+    propertyId,
+    entityVersionId,
+    content: {
+      version: 1 as const,
+      type: "file" as const,
+      id: sourceFileId,
+      fileName: sourceFileName,
+      mimeType: sourceMimeType,
+      sizeBytes: 1024,
+      encrypted: false,
+      sha256Hex: "a".repeat(64),
+      pdfFileId: null,
+    },
+  };
   await scopedDb(async (tx) => {
     await tx.insert(properties).values({
       id: propertyId,
@@ -28,24 +43,8 @@ export const seedWorkflowSourceFile = async ({
       tool: { type: "manual-input", version: 1 },
       status: "fresh",
     });
-    await tx.insert(fields).values({
-      id: fieldId,
-      workspaceId,
-      propertyId,
-      entityVersionId,
-      content: {
-        version: 1,
-        type: "file",
-        id: sourceFileId,
-        fileName: sourceFileName,
-        mimeType: sourceMimeType,
-        sizeBytes: 1024,
-        encrypted: false,
-        sha256Hex: "a".repeat(64),
-        pdfFileId: null,
-      },
-    });
+    await tx.insert(fields).values({ id: fieldId, workspaceId, ...file });
   });
 
-  return { fieldId, sourceFileId };
+  return { fieldId, sourceFileId, file };
 };

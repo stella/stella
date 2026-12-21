@@ -5,6 +5,8 @@
  */
 import * as v from "valibot";
 
+import { reviewReplacementSchema } from "@stll/api-contract/review-replacements";
+
 import { UNGRADED_RATIONALE } from "@/api/lib/document-review/review-grade";
 import { CUT_DOCUMENT_RATIONALE } from "@/api/lib/workflow/verdict-engine";
 import { VERDICT_TIERS } from "@/api/lib/workflow/verdict-tiers";
@@ -63,6 +65,10 @@ const nonEmpty = v.pipe(v.string(), v.minLength(1));
 
 /** An executable redline, in the shape `GroundedReviewFix` gives it. */
 const fixSchema = v.variant("kind", [
+  v.object({
+    kind: v.literal("replaceParagraphs"),
+    replacements: v.pipe(v.array(reviewReplacementSchema), v.minLength(2)),
+  }),
   v.object({
     kind: v.literal("replaceInBlock"),
     blockId: nonEmpty,

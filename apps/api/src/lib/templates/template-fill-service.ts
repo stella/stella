@@ -11,6 +11,7 @@ import { panic, Result } from "better-result";
  * options here (see `requiredFields`).
  */
 
+import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
 import { compareCodeUnit } from "@stll/collation";
 import { loopContext } from "@stll/docx-engine/block-directives";
 import { manifestNamedConditions } from "@stll/docx-engine/manifest-conditions";
@@ -114,7 +115,6 @@ import {
   collectRawTemplateInputSources,
   collectTemplateInputKeys,
   findUnusedTemplateValueKeys,
-  isFillableTemplateInputField,
 } from "./template-input-contract";
 import {
   applyOmittedOptionalPlaceholderDefaults,

@@ -1,3 +1,11 @@
+import type {
+  HandlerRefusals,
+  InvalidRequestBody,
+} from "@stll/api-contract/handler-refusal";
+import type { OperationRoutes } from "@stll/api-contract/operations";
+import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
+import type { OperationMismatches } from "@stll/http-wire/route-types";
+
 import type { apiRoutes } from "@/api/api-routes";
 import type {
   ChatAnonRestoration,
@@ -41,7 +49,14 @@ import type { CAPABILITY_DISPATCH } from "@/api/mcp/generated/capability-dispatc
  * development routes are in it too: the browser's Dev menu calls them in an
  * open runtime.
  */
-type WebRoutes = RouteTree<RoutesOf<typeof apiRoutes>>;
+type WebRoutes = RouteTree<RoutesOf<typeof apiRoutes>, InvalidRequestBody>;
+
+type Drift = OperationMismatches<
+  OperationRoutes<ChatTurnResumeProbe>,
+  RoutesOf<typeof apiRoutes>,
+  HandlerRefusals
+>;
+true satisfies [Drift] extends [never] ? true : Drift;
 
 /**
  * Every served route keeps its type: a group the compiler cannot read (a path

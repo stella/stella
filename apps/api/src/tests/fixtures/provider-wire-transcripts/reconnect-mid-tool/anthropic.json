@@ -179,6 +179,10 @@
               "cache_control": null
             },
             {
+              "name": "run_document_review",
+              "cache_control": null
+            },
+            {
               "name": "save_clause",
               "cache_control": null
             },
@@ -437,6 +441,10 @@
             },
             {
               "name": "link_matter_contact",
+              "cache_control": null
+            },
+            {
+              "name": "run_document_review",
               "cache_control": null
             },
             {

@@ -7328,7 +7328,7 @@
       "scope": "read"
     },
     "name": "reformat_into_template_download",
-    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Preserve text, link definite cross-references and refuse text changes. Ask about tracked_changes. Returns a DOCX download and formatting notes. Use read_file_delivery_text for more pages. To file in a matter pass download.downloadUrl as download_url to save_document. Use fill_template for field values.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -7342,27 +7342,27 @@
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Reformat this version instead of the current one"
+          "description": "Version ID (default current)"
         },
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template ID from list_templates; omit to use the organisation's template tagged \"house-style\" that fits the document"
+          "description": "ID from list_templates. Default is the matching \"house-style\" template"
         },
         "numbering": {
           "enum": ["keep_source", "house_scheme"],
           "type": "string",
-          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "description": "Keep visible numbering or renumber per template",
           "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
+          "description": "Link clearly preferred cross-reference targets",
           "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
-          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+          "description": "Return uncertain paragraphs and possible roles"
         },
         "role_decisions": {
           "type": "array",
@@ -7394,19 +7394,19 @@
                   "body"
                 ],
                 "type": "string",
-                "description": "One of the roles the question offered"
+                "description": "An offered role"
               }
             },
             "required": ["block_id", "role"],
             "additionalProperties": false
           },
           "maxItems": 500,
-          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+          "description": "Only answers to prior role questions apply"
         },
         "tracked_changes": {
           "enum": ["keep", "accept", "reject"],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "Required for tracked changes. Ask the user whether to preserve, accept all or reject all."
         },
         "include_text": {
           "type": "boolean",
@@ -7648,7 +7648,7 @@
       "scope": "documents_write"
     },
     "name": "reformat_into_template",
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Save a separate document and return it with formatting notes. Preserves source and text, links definite cross-references and refuses text changes. Ask about tracked_changes. Deprecated. Use reformat_into_template_download then save_document.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -7662,27 +7662,27 @@
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Reformat this version instead of the current one"
+          "description": "Version ID (default current)"
         },
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template ID from list_templates; omit to use the organisation's template tagged \"house-style\" that fits the document"
+          "description": "ID from list_templates. Default is the matching \"house-style\" template"
         },
         "numbering": {
           "enum": ["keep_source", "house_scheme"],
           "type": "string",
-          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "description": "Keep visible numbering or renumber per template",
           "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
+          "description": "Link clearly preferred cross-reference targets",
           "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
-          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+          "description": "Return uncertain paragraphs and possible roles"
         },
         "role_decisions": {
           "type": "array",
@@ -7714,19 +7714,19 @@
                   "body"
                 ],
                 "type": "string",
-                "description": "One of the roles the question offered"
+                "description": "An offered role"
               }
             },
             "required": ["block_id", "role"],
             "additionalProperties": false
           },
           "maxItems": 500,
-          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+          "description": "Only answers to prior role questions apply"
         },
         "tracked_changes": {
           "enum": ["keep", "accept", "reject"],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "Required for tracked changes. Ask the user whether to preserve, accept all or reject all."
         }
       }
     },
@@ -12570,6 +12570,240 @@
   },
   {
     "cli": {
+      "command": ["document", "start-review"],
+      "scope": "knowledge_write"
+    },
+    "name": "run_document_review",
+    "description": "Review one DOCX against a playbook, as in the document review panel. Uses enabled positions from the latest approval, or the draft if never approved. Does not edit the file or create matter columns. Pass matter_id, document_id and playbook_id. Poll read_document_review using the returned runId and the same matter and document.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["matter_id", "document_id", "playbook_id"],
+      "additionalProperties": false,
+      "properties": {
+        "matter_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Matter containing the document."
+        },
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "One DOCX document in this matter."
+        },
+        "playbook_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Playbook ID from list_playbooks."
+        }
+      }
+    },
+    "outputSchema": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "matterId": {
+              "type": "string"
+            },
+            "documentId": {
+              "type": "string"
+            },
+            "runId": {
+              "type": "string"
+            },
+            "playbookId": {
+              "type": "string"
+            }
+          },
+          "required": ["matterId", "documentId", "runId", "playbookId"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "applied": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "resultOmitted": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "reason": {
+              "examples": ["result_too_large"],
+              "type": "string"
+            }
+          },
+          "required": ["applied", "resultOmitted", "reason"]
+        }
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Start document review",
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "cli": {
+      "command": ["document", "read-review"],
+      "scope": "read"
+    },
+    "name": "read_document_review",
+    "description": "Read status and findings of a single-document review by matter_id, document_id and run_id. Findings are ordered by severity. While queued or running they are incomplete. Only completed indicates a finished review. Fixes are suggestions.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["matter_id", "document_id", "run_id"],
+      "additionalProperties": false,
+      "properties": {
+        "matter_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Matter containing the document."
+        },
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "One DOCX document in this matter."
+        },
+        "run_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "runId from run_document_review."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "matterId": {
+          "type": "string"
+        },
+        "documentId": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "status": {
+          "examples": ["queued", "running", "completed", "failed", "cancelled"],
+          "type": "string"
+        },
+        "playbookProvenance": {
+          "examples": ["approved", "draft", "ephemeral"],
+          "type": "string"
+        },
+        "errorCode": {
+          "anyOf": [
+            {
+              "examples": [
+                "pin_unresolved",
+                "pin_content_changed",
+                "unsupported_format",
+                "ai_unavailable",
+                "document_too_large",
+                "playbook_check_failed",
+                "reference_check_failed",
+                "enqueue_failed",
+                "internal"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completed": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "positionId": {
+                "type": "string"
+              },
+              "positionTitle": {
+                "type": "string"
+              },
+              "severity": {
+                "examples": ["blocker", "high", "medium", "low"],
+                "type": "string"
+              },
+              "verdict": {
+                "anyOf": [
+                  {
+                    "examples": [
+                      "compliant",
+                      "fallback",
+                      "deviation",
+                      "missing",
+                      "additional",
+                      "not-applicable"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "extracted": {
+                "type": ["object", "null"],
+                "additionalProperties": true
+              },
+              "rationale": {
+                "type": ["string", "null"]
+              },
+              "recommendation": {
+                "type": ["string", "null"]
+              },
+              "fix": {
+                "type": ["object", "null"],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "positionId",
+              "positionTitle",
+              "severity",
+              "verdict",
+              "extracted",
+              "rationale",
+              "recommendation",
+              "fix"
+            ]
+          }
+        }
+      },
+      "required": [
+        "matterId",
+        "documentId",
+        "runId",
+        "status",
+        "playbookProvenance",
+        "errorCode",
+        "completed",
+        "total",
+        "findings"
+      ]
+    },
+    "annotations": {
+      "title": "Read document review",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "cli": {
       "command": ["clause", "list"],
       "scope": "read",
       "itemsKey": "clauses"
@@ -13037,7 +13271,7 @@
       "itemsKey": "items"
     },
     "name": "list_playbooks",
-    "description": "List the review playbooks in this organization (newest first). detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
+    "description": "List review playbooks before reviewing a contract, even if the request does not mention a playbook. detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13118,9 +13352,15 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
+        },
+        "whenToUse": {
+          "type": "string"
+        },
+        "whenNotToUse": {
+          "type": "string"
         }
       },
-      "required": ["items", "nextCursor"]
+      "required": ["items", "nextCursor", "whenToUse", "whenNotToUse"]
     },
     "annotations": {
       "title": "List playbooks",
@@ -13135,7 +13375,7 @@
       "scope": "knowledge_write"
     },
     "name": "save_playbook",
-    "description": "Create a review playbook or change its positions. Omit playbook_id to create (name required); to update, pass it with expected_updated_at. positions is a patch: source_id replaces one position, while no source_id adds one. Invalid entries return in issues; valid entries are saved. The result is a draft for human approval and returns the id, updatedAt for the next update, and written sourceIds.",
+    "description": "Draft a playbook for approval. Create with name; update with playbook_id and expected_updated_at. Entry issues allow partial saves; invalid links block all. Returns id, updatedAt and sourceIds. Use the editor for deterministic checks, manual graded questions and answer types, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13148,7 +13388,7 @@
         },
         "expected_updated_at": {
           "type": "string",
-          "description": "The playbook's updatedAt, copied from the last list_playbooks read or save_playbook result; required when updating"
+          "description": "On update copy updatedAt from list_playbooks or save_playbook"
         },
         "name": {
           "type": "string",
@@ -13168,12 +13408,12 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128,
-              "description": "Key read from the document-types.list capability; omit it otherwise, a guessed key is refused"
+              "description": "Only from document-types.list; never guess"
             },
             "perspective": {
               "enum": ["buyer", "seller", "neutral"],
               "type": "string",
-              "description": "Side the review takes. Set only for a buyer, seller, or neutral side; a recipient, controller, or customer has none, so omit it. Use an advertised value; case and surrounding whitespace are normalized.",
+              "description": "Omit for other roles such as recipient, controller or customer. Use an advertised value; case and surrounding whitespace are normalized.",
               "x-stella-agent-input": {
                 "kind": "enum"
               }
@@ -13181,7 +13421,7 @@
           },
           "required": [],
           "additionalProperties": false,
-          "description": "What the playbook targets; a field left out keeps its stored value"
+          "description": "Omit fields to retain"
         },
         "positions": {
           "type": "array",
@@ -13192,38 +13432,38 @@
                 "properties": {
                   "mode": {
                     "enum": ["extract"],
-                    "description": "Captures a value from each document; no grading",
+                    "description": "Extract only",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "ask": {
                     "type": "object",
@@ -13232,12 +13472,12 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 1000,
-                        "description": "Question answered from each document"
+                        "description": "Question per document"
                       },
                       "answer_type": {
                         "enum": ["text", "date", "int"],
                         "type": "string",
-                        "description": "Defaults to text; omit on a replace to keep the stored type. Use an advertised value; case and surrounding whitespace are normalized.",
+                        "description": "Omit to retain (new: text). Use an advertised value; case and surrounding whitespace are normalized.",
                         "x-stella-agent-input": {
                           "kind": "enum"
                         }
@@ -13255,43 +13495,43 @@
                 "properties": {
                   "mode": {
                     "enum": ["graded"],
-                    "description": "Grades each document's clause against tiers. Its question is derived from them, so it takes no ask",
+                    "description": "Grade tiers; retain manual questions and checks",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "severity": {
                     "enum": ["blocker", "high", "medium", "low"],
                     "type": "string",
-                    "description": "Weight of a deviation; blocker is a walk-away term. Use an advertised value; case and surrounding whitespace are normalized.",
+                    "description": "Blocker means walk away. Use an advertised value; case and surrounding whitespace are normalized.",
                     "x-stella-agent-input": {
                       "kind": "enum"
                     }
@@ -13299,7 +13539,7 @@
                   "purpose": {
                     "type": "string",
                     "maxLength": 240,
-                    "description": "One sentence on what the term is for, from the reviewing side"
+                    "description": "Reviewing side’s goal"
                   },
                   "tiers": {
                     "type": "object",
@@ -13320,12 +13560,51 @@
                           "additionalProperties": false
                         },
                         "maxItems": 50,
-                        "description": "What an acceptable clause provides"
+                        "description": "Acceptable terms"
                       },
                       "ideal": {
-                        "type": "string",
-                        "maxLength": 10000,
-                        "description": "Preferred wording, inserted when a document deviates"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": ["clause"],
+                                "description": "Library link",
+                                "type": "string"
+                              },
+                              "clause_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "description": "Clause id from list_clauses"
+                              },
+                              "clause_version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647,
+                                "description": "Pin number; omit for latest"
+                              }
+                            },
+                            "required": ["source", "clause_id"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": ["clear"],
+                                "description": "Remove ideal",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["source"],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "description": "Wording, link or clear. Omission keeps links only"
                       },
                       "fallback": {
                         "type": "array",
@@ -13371,7 +13650,7 @@
                     },
                     "required": [],
                     "additionalProperties": false,
-                    "description": "The grading ladder; a tier left out is empty, and at least one rule, fallback entry, or ideal is required"
+                    "description": "Include a rule, fallback or ideal. Omitted tiers reset"
                   },
                   "negotiation": {
                     "type": "object",
@@ -13379,7 +13658,7 @@
                       "rationale": {
                         "type": "string",
                         "maxLength": 2000,
-                        "description": "Why the organization holds this position"
+                        "description": "Reason for position"
                       },
                       "talking_points": {
                         "type": "array",
@@ -13408,7 +13687,7 @@
             ]
           },
           "maxItems": 200,
-          "description": "Only the positions to add or change. One with source_id replaces that stored position whole; one without is added. Stored positions not listed are untouched."
+          "description": "Each source_id replaces one whole position. Unlisted positions stay"
         },
         "remove_source_ids": {
           "type": "array",
@@ -13533,7 +13812,7 @@
       "scope": "knowledge_write"
     },
     "name": "run_playbook",
-    "description": "Run a review playbook over a matter's documents. Materializes the playbook's extraction and verdict columns onto the matter's table and starts the AI review; findings populate asynchronously. Pass matter_id and playbook_id. Returns the number of columns queued for review.",
+    "description": "Run a matter-wide playbook review. For one document use run_document_review. Adds columns to the matter table and starts asynchronous reviews. Returns counts of matched documents (including active and over-limit), reviews started and skips by reason.",
     "inputSchema": {
       "type": "object",
       "required": ["matter_id", "playbook_id"],
@@ -13558,9 +13837,47 @@
           "properties": {
             "runPropertyCount": {
               "type": "number"
+            },
+            "documentsMatched": {
+              "type": "number"
+            },
+            "reviewsStarted": {
+              "type": "number"
+            },
+            "skipped": {
+              "type": "object",
+              "properties": {
+                "notDocx": {
+                  "type": "number"
+                },
+                "unclassified": {
+                  "type": "number"
+                },
+                "typeMismatch": {
+                  "type": "number"
+                },
+                "activeReview": {
+                  "type": "number"
+                },
+                "overLimit": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "notDocx",
+                "unclassified",
+                "typeMismatch",
+                "activeReview",
+                "overLimit"
+              ]
             }
           },
-          "required": ["runPropertyCount"]
+          "required": [
+            "runPropertyCount",
+            "documentsMatched",
+            "reviewsStarted",
+            "skipped"
+          ]
         },
         {
           "type": "object",

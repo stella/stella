@@ -50,9 +50,11 @@ export const assertInvoicePaymentRequest = ({
         : (invoice.invoice.invoiceNumber ?? ""),
     reference: invoice.invoice.reference,
   });
+  const seller = invoice.seller ?? panic("Payment fixture needs a seller");
   const payload = buildCzechQrPaymentPayload({
     documentType: invoice.invoice.documentType,
-    iban: invoice.seller?.iban ?? panic("Payment fixture needs an IBAN"),
+    beneficiaryName: seller.legalName,
+    iban: seller.iban ?? panic("Payment fixture needs an IBAN"),
     amountMinor: cents(outstandingAmount),
     currency: invoice.invoice.currency,
     ...(invoice.invoice.dueDate === null

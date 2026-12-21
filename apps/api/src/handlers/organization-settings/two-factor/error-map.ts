@@ -17,6 +17,7 @@ export const mapTwoFactorPolicyError = (
         code: error.reason,
         message: error.message,
       });
+    case TWO_FACTOR_SETTINGS_REFUSAL_CODE.signInRequired:
     case TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberRoleOutranks:
     case TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberInOtherOrganizations:
     case TWO_FACTOR_SETTINGS_REFUSAL_CODE.actorNotPermitted:

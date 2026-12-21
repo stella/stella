@@ -156,30 +156,23 @@ export const useDocxAnonymizationHighlights = ({
     detectionRef.current?.run();
   }, [excludedCanonicalsSet]);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const mergedAnonymizationTerms = useMemo<FolioAnonymizationTerm[]>(
-    () =>
-      mergeAnonymizationTerms({
-        isAnonymizationActive,
-        workspaceTerms:
-          workspaceTermEntries === null
-            ? []
-            : workspaceTermEntries
-                .filter((entry) => entry.enabled)
-                .map((entry) => ({
-                  canonical: entry.canonical,
-                  label: entry.label,
-                  variants: entry.variants,
-                })),
-        detectedTerms: detectedAnonymizationTerms,
-        excludedCanonicals: excludedCanonicalsSet,
-      }),
-    [
+  const mergedAnonymizationTerms = useMemo<FolioAnonymizationTerm[]>(() => {
+    if (!policyReady || workspaceTermEntries === null) {
+      return NO_DETECTED_TERMS;
+    }
+    return mergeAnonymizationTerms({
       isAnonymizationActive,
-      workspaceTermEntries,
-      detectedAnonymizationTerms,
-      excludedCanonicalsSet,
-    ],
-  );
+      workspaceTerms: workspaceTermEntries,
+      detectedTerms: detectedAnonymizationTerms,
+      excludedCanonicals: excludedCanonicalsSet,
+    });
+  }, [
+    policyReady,
+    isAnonymizationActive,
+    workspaceTermEntries,
+    detectedAnonymizationTerms,
+    excludedCanonicalsSet,
+  ]);
   // Publish Folio's match list to the inspector facet so it can
   // show counts and filter the workspace vocabulary list. Folio
   // reports it through `onAnonymizationMatchesChange` each time

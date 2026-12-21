@@ -18,6 +18,7 @@ import {
 } from "@/components/ai-suggestions/review-session-writes";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import { parsePersistedDocxEdit } from "@/components/docx/operation-payload";
 import { toSafeId } from "@/lib/safe-id";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 
@@ -188,6 +189,41 @@ describe("docx suggestion hydration cache", () => {
     expect(
       queryClient.getQueryData(listQueryKey())?.items.map((item) => item.id),
     ).toEqual(["s1", "s2", "s3"].map((id) => toSafeId<"docxSuggestion">(id)));
+  });
+
+  test("reverting one finding restores all its paragraph edits together", () => {
+    const payload = {
+      type: "reviewReplacements",
+      operations: [
+        {
+          type: "replaceInBlock",
+          id: "one",
+          blockId: "p1",
+          find: "1. Net 60",
+          replace: "1. Net 30",
+        },
+        {
+          type: "replaceInBlock",
+          id: "two",
+          blockId: "p2",
+          find: "2. By post",
+          replace: "2. By email",
+        },
+      ],
+    };
+    const edit =
+      parsePersistedDocxEdit(payload, "review") ??
+      panic("Expected a grouped proposal");
+    const restored = revertedDocxSuggestionRow({
+      ...suggestion("server-1"),
+      ...edit,
+      origin: "review",
+      createdAt: CREATED_AT,
+      status: "accepted",
+    });
+    expect(restored?.opPayload).toEqual(payload);
+    expect(restored?.status).toBe("pending");
+    expect(parsePersistedDocxEdit(restored?.opPayload, "review")).toEqual(edit);
   });
 
   test("a created batch shares the server createdAt, and a revert keeps it", async () => {

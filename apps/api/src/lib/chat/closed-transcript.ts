@@ -109,9 +109,17 @@ export const buildClosedTranscript = ({
     const previous = drops.get(key);
     drops.set(key, { ...dimensions, count: (previous?.count ?? 0) + 1 });
   };
-  const accepts = (raw: unknown): boolean => {
+  // Direct Anthropic thinking belongs to the prompt and tools that produced
+  // it. Both may change between user turns. Tool results continue the same
+  // turn, whose signed blocks must still accompany the calls.
+  const turnStart =
+    target.provider === "anthropic"
+      ? messages.findLastIndex(({ role }) => role === "user")
+      : -1;
+  const accepts = (raw: unknown, index: number): boolean => {
     const provenance = provenanceOf(raw);
     const compatible =
+      index >= turnStart &&
       provenance !== undefined &&
       capabilities?.replayCompatibility.some(
         (entry) =>
@@ -132,9 +140,9 @@ export const buildClosedTranscript = ({
     }
     return compatible;
   };
-  const bound = messages.map((message) => {
+  const bound = messages.map((message, index) => {
     const thinking = message.thinking?.filter((item) =>
-      accepts(Reflect.get(item, "provenance")),
+      accepts(Reflect.get(item, "provenance"), index),
     );
     let result = message;
     if (
@@ -157,7 +165,7 @@ export const buildClosedTranscript = ({
           ) {
             return call;
           }
-          if (accepts(metadata["reasoningProvenance"])) {
+          if (accepts(metadata["reasoningProvenance"], index)) {
             return call;
           }
           const {

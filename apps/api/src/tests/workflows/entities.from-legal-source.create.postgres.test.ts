@@ -32,7 +32,7 @@ testPostgresWriteWorkflow(
               body: {
                 name: "Notice",
                 source:
-                  "@title Notice\n\n@clause Delivery\nSend written notice by post.",
+                  "@title Delivery notice\n\n@clause Delivery\nSend written notice by post.\n\n@clause Receipt\nConfirm receipt within 10 days.",
               },
             },
           );
@@ -64,7 +64,18 @@ testPostgresWriteWorkflow(
             readStoredFieldId,
           },
           created: (entityId) => [
-            { entityId, storedName: fileName, headers: [initialHeader] },
+            {
+              entityId,
+              storedName: fileName,
+              headers: [initialHeader],
+              body: [
+                "Delivery notice",
+                "Delivery",
+                "Send written notice by post.",
+                "Receipt",
+                "Confirm receipt within 10 days.",
+              ],
+            },
           ],
         });
       },

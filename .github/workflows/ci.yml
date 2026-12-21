@@ -3266,10 +3266,17 @@ jobs:
 
       - *configure_flaky_quarantine
 
-      - name: Test .claude/mcp
-        # Outside the workspace, so no shard filter selects it: one shard owns
-        # it outright.
+      - name: Install the docs MCP server
+        id: docs_mcp
+        # The standalone server owns a separate lockfile outside the workspace.
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && matrix.shard == 'rest') }}
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bun run setup:mcp
+        env:
+          NPM_TOKEN: ""
+
+      - name: Test .claude/mcp
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && matrix.shard == 'rest') && steps.docs_mcp.outcome == 'success' }}
         run: bun --cwd .claude/mcp test
 
       # The agent engine's installed-CLI suites run against the CLIs the
@@ -3428,7 +3435,8 @@ jobs:
         with:
           name: flaky-test-quarantine-${{ matrix.shard }}
           path: ${{ runner.temp }}/flaky-test-quarantine/*.jsonl
-          retention-days: 7
+          # Keep the oldest day available through the seven-day history scan.
+          retention-days: 8
           if-no-files-found: ignore
 
       - name: Upload test diagnostics
@@ -4121,11 +4129,9 @@ jobs:
           cd ../web
           cp .env.example .env
 
-      - name: Install the docs MCP server
-        # tsconfig.tooling.json typechecks .claude/mcp against the packages
-        # installed there, which are outside the root lockfile. Install them
-        # so this job checks the same graph a checkout with `bun run
-        # setup:mcp` has.
+      # Tooling checks the server against its own lockfile.
+      - &install_docs_mcp
+        name: Install the docs MCP server
         timeout-minutes: 5
         run: bash scripts/retry.sh bun run setup:mcp
         env:
@@ -4936,13 +4942,7 @@ jobs:
         env:
           NPM_TOKEN: ""
 
-      - name: Install the docs MCP server
-        # typecheck:repo checks .claude/mcp against the packages installed
-        # there, which are outside the root lockfile.
-        timeout-minutes: 5
-        run: bash scripts/retry.sh bun run setup:mcp
-        env:
-          NPM_TOKEN: ""
+      - *install_docs_mcp
 
       - name: Full release typecheck
         # Avoid overlapping compiler heaps for tasks that compile API sources.
@@ -8233,7 +8233,8 @@ jobs:
           name: ci-failures
           overwrite: true
           path: ${{ runner.temp }}/ci-failures/ci-failures.json
-          retention-days: 7
+          # Keep the oldest day available through the seven-day history scan.
+          retention-days: 8
           if-no-files-found: ignore
 
       # Only an actual validated PR run publishes evidence; reuse never renews

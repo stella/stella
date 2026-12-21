@@ -100,12 +100,10 @@ const wordDiff = (oldText: string, newText: string): Diff[] => {
 
 // ── Diff → DocxEdit conversion ───────────────────────────
 
-const diffSingleParagraph = (
+const editsFromDiff = (
   paragraphIndex: number,
-  oldText: string,
-  newText: string,
+  diffs: readonly Diff[],
 ): DocxEdit[] => {
-  const diffs = wordDiff(oldText, newText);
   const edits: DocxEdit[] = [];
   let charOffset = 0;
 
@@ -184,7 +182,6 @@ export const diffParagraphs = (
       continue;
     }
 
-    // Count word-level changes from the raw diff
     const diffs = wordDiff(para.text, rewrite.newText);
     for (const d of diffs) {
       if (d.kind === "insert") {
@@ -194,13 +191,7 @@ export const diffParagraphs = (
       }
     }
 
-    edits.push(
-      ...diffSingleParagraph(
-        rewrite.paragraphIndex,
-        para.text,
-        rewrite.newText,
-      ),
-    );
+    edits.push(...editsFromDiff(rewrite.paragraphIndex, diffs));
   }
 
   return { edits, skippedRewrites, stats };

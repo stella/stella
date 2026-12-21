@@ -295,35 +295,30 @@ const awaitsVerification = (
   );
 };
 
+const workflowOwner = (register: string, postgres: boolean) => {
+  if (postgres) {
+    return register === "testPostgresWriteWorkflow" ? helper : undefined;
+  }
+  switch (register) {
+    case "testWriteWorkflow":
+      return helper;
+    case "testRlsWriteWorkflow":
+      return "@/api/tests/helpers/rls-write-workflow";
+    default:
+      return undefined;
+  }
+};
+
 export const registeredWorkflow = (
   id: string,
   file: string,
   source: string,
 ) => {
-  const register =
-    file === workflowTest(id, true)
-      ? "testPostgresWriteWorkflow"
-      : "testWriteWorkflow";
+  const postgres = file === workflowTest(id, true);
   const { program } = parseSource(file, source);
   const imports = program.body.filter(
     (node) => node.type === "ImportDeclaration",
   );
-  const bound = imports.some(
-    (node) =>
-      node.importKind === "value" &&
-      node.source.value === helper &&
-      node.specifiers.some(
-        (spec) =>
-          spec.type === "ImportSpecifier" &&
-          spec.importKind === "value" &&
-          spec.local.name === register &&
-          spec.imported.type === "Identifier" &&
-          spec.imported.name === register,
-      ),
-  );
-  if (!bound) {
-    return false;
-  }
   const subjects = new Set<string>();
   for (const node of imports) {
     const path = node.source.value;
@@ -352,11 +347,28 @@ export const registeredWorkflow = (
     return false;
   }
   const call = statement.expression;
-  if (
-    call.type !== "CallExpression" ||
-    call.callee.type !== "Identifier" ||
-    call.callee.name !== register
-  ) {
+  if (call.type !== "CallExpression" || call.callee.type !== "Identifier") {
+    return false;
+  }
+  const register = call.callee.name;
+  const owner = workflowOwner(register, postgres);
+  if (!owner) {
+    return false;
+  }
+  const bound = imports.some(
+    (node) =>
+      node.importKind === "value" &&
+      node.source.value === owner &&
+      node.specifiers.some(
+        (spec) =>
+          spec.type === "ImportSpecifier" &&
+          spec.importKind === "value" &&
+          spec.local.name === register &&
+          spec.imported.type === "Identifier" &&
+          spec.imported.name === register,
+      ),
+  );
+  if (!bound) {
     return false;
   }
   const [subject, title, setup, gate] = call.arguments;
@@ -364,7 +376,7 @@ export const registeredWorkflow = (
   // right runtime value while never being selected by the runner.
   const postgresGate = apiPackage.ciGateTestRunners["test:postgres"].gate;
   if (
-    register === "testPostgresWriteWorkflow" &&
+    postgres &&
     (gate?.type !== "Literal" ||
       gate.value !== postgresGate ||
       !source.includes(postgresGate))
@@ -382,7 +394,7 @@ export const registeredWorkflow = (
   ) {
     return false;
   }
-  return awaitsVerification(setup, register === "testPostgresWriteWorkflow");
+  return awaitsVerification(setup, postgres);
 };
 
 type Inventory = {

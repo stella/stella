@@ -1,5 +1,20 @@
 # @stll/chat
 
+## 0.6.63
+
+### Patch Changes
+
+- [#11930](https://github.com/stella/stella/pull/11930) [`0dddcf5`](https://github.com/stella/stella/commit/0dddcf53dcfa86de14f0aea7669f355abf361ff0) Thanks [@dependabot](https://github.com/apps/dependabot)! - Refresh Lucide icons, drag autoscroll, and chat link parsing dependencies.
+- Updated dependencies [[`0dddcf5`](https://github.com/stella/stella/commit/0dddcf53dcfa86de14f0aea7669f355abf361ff0)]:
+  - @stll/ui@0.124.6
+
+## 0.6.62
+
+### Patch Changes
+
+- Updated dependencies [[`7047de6`](https://github.com/stella/stella/commit/7047de6e58a32461f731aaf2fe6f5b9abd31da7a)]:
+  - @stll/ai-catalog@0.29.0
+
 ## 0.6.61
 
 ### Patch Changes

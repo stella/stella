@@ -444,13 +444,16 @@ const replayedReasoning = {
   openai: '"type":"reasoning"',
 } satisfies Record<ReasoningProvider, string>;
 
+type AnthropicTestModel = Parameters<typeof createAnthropicChat>[0];
+
 const reasoningAdapter = (
   provider: ReasoningProvider,
   fetch: ProviderFetch,
+  anthropicModel: AnthropicTestModel = "claude-sonnet-4-6",
 ): AnyTextAdapter =>
   withProviderStreamContract(
     provider === "anthropic"
-      ? createAnthropicChat("claude-sonnet-4-6", "test-anthropic-key", {
+      ? createAnthropicChat(anthropicModel, "test-anthropic-key", {
           fetch,
         })
       : createOpenaiChat("gpt-5.2", "test-openai-key", { fetch }),
@@ -458,9 +461,12 @@ const reasoningAdapter = (
   );
 
 /** The signed reasoning `provider`'s adapter reads from its answer. */
-const reasoningSignedBy = async (provider: ReasoningProvider) => {
+const reasoningSignedBy = async (
+  provider: ReasoningProvider,
+  anthropicModel?: AnthropicTestModel,
+) => {
   const { fetch } = recordingFetch(reasoningAnswers[provider]);
-  const adapter = reasoningAdapter(provider, fetch);
+  const adapter = reasoningAdapter(provider, fetch, anthropicModel);
   const signatures: string[] = [];
   for await (const chunk of adapter.chatStream({
     threadId: "provider-stream-contract-thread",
@@ -515,7 +521,7 @@ const requestWithReasoning = async (
 describe("signed reasoning in a thread's history", () => {
   for (const origin of REASONING_PROVIDERS) {
     for (const target of REASONING_PROVIDERS) {
-      const kept = origin === target;
+      const kept = origin === target && target !== "anthropic";
       test(`${origin} reasoning is ${kept ? "sent back to" : "left out of"} the ${target} request`, async () => {
         const body = await requestWithReasoning(
           target,
@@ -846,6 +852,49 @@ describe("a resumed tool-use turn whose reasoning cannot be replayed", () => {
     );
     expect(body["reasoning"]).toMatchObject({ effort: "medium" });
     expect(body["thinking"]).toBeUndefined();
+  });
+
+  test("a follow-up after a document edit keeps the tool exchange without its prior thinking", async () => {
+    const thinking = await reasoningSignedBy("anthropic", "claude-sonnet-5-5");
+    const { bodies, fetch } = recordingFetch(refused);
+    const adapter = reasoningAdapter("anthropic", fetch, "claude-sonnet-5-5");
+    for await (const _chunk of adapter.chatStream({
+      threadId: "provider-stream-contract-thread",
+      logger: resolveDebugOption(false),
+      tools: [
+        {
+          name: "edit_document",
+          description: "Edit document version 2",
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
+      systemPrompts: ["Editable document version 2"],
+      messages: [
+        { role: "user", content: "Delete the draft." },
+        {
+          role: "assistant",
+          content: null,
+          toolCalls: [openCall],
+          thinking: [thinking],
+        },
+        { role: "tool", toolCallId: openCall.id, content: "Version 2 saved" },
+        { role: "assistant", content: "Done." },
+        { role: "user", content: "What changed?" },
+      ],
+      model: adapter.model,
+      modelOptions: anthropicThinking,
+    })) {
+      // The recording transport stops after the real adapter serializes the request.
+    }
+    const body = onlyBody(bodies);
+    const wire = JSON.stringify(body);
+    expect(wire).toContain("Editable document version 2");
+    expect(wire).toContain("Edit document version 2");
+    expect(wire).toContain("Version 2 saved");
+    expect(wire).toContain("What changed?");
+    expect(wire).not.toContain(thinking.signature);
+    expect(wire).not.toContain(REASONING);
+    expect(body["thinking"]).toEqual({ type: "adaptive" });
   });
 
   test("Anthropic keeps thinking when the turn's own reasoning is replayed", async () => {

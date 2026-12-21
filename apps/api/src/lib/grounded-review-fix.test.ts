@@ -165,6 +165,147 @@ describe("buildGroundedReviewFix", () => {
     });
   });
 
+  test("targets the one changed numbered paragraph regardless of citation order", () => {
+    const payment = { blockId: "p-2", text: "4.2 Payment is due in 60 days." };
+    const invoices = { blockId: "p-1", text: "4.1 Send invoices by email." };
+    const costs = { blockId: "p-3", text: "4.3 Each party bears its costs." };
+    const replacement = "4.2 Payment is due in 30 days.";
+    for (const targetAnchors of [
+      [invoices, payment, costs],
+      [costs, invoices, payment, invoices],
+      [payment, costs, invoices],
+    ]) {
+      expect(
+        buildGroundedReviewFix({
+          delta: { kind: "language" },
+          targetAnchors,
+          proposedText: [invoices.text, replacement, costs.text].join(
+            "\r\n\r\n",
+          ),
+          supportingEvidenceVerified: true,
+          targetLanguage: "EN-GB",
+        }),
+      ).toEqual({
+        kind: "replaceInBlock",
+        blockId: payment.blockId,
+        find: payment.text,
+        replace: replacement,
+      });
+    }
+  });
+
+  test("pairs every changed clause by label independently of citation order", () => {
+    const original = Array.from({ length: 17 }, (_, index) => ({
+      blockId: `p-${index}`,
+      text: `4.${index + 1} Payment is due in 60 days.`,
+    }));
+    for (const length of [3, 5, 17]) {
+      const blocks = original.slice(0, length);
+      const paragraphs = blocks.map(({ text }, index) =>
+        index === 1 ? text : text.replace("60", "30"),
+      );
+      const replacements = blocks.flatMap(({ blockId, text }, index) =>
+        index === 1
+          ? []
+          : [
+              {
+                blockId,
+                find: text,
+                replace: `4.${index + 1} Payment is due in 30 days.`,
+              },
+            ],
+      );
+      for (const targetAnchors of [
+        blocks,
+        blocks.toReversed(),
+        [...blocks, ...blocks],
+      ]) {
+        expect(
+          buildGroundedReviewFix({
+            delta: { kind: "language" },
+            targetAnchors,
+            proposedText: paragraphs.join("\r\n"),
+            supportingEvidenceVerified: true,
+            targetLanguage: "EN-GB",
+          }),
+        ).toEqual({ kind: "replaceParagraphs", replacements });
+      }
+    }
+  });
+
+  test("reused local labels only disqualify an edit to that label", () => {
+    const first = { blockId: "p-1", text: "(a) Send invoices by email." };
+    const last = { blockId: "p-3", text: "(a) Send notices by post." };
+    const term = { blockId: "p-2", text: "4.2 Payment is due in 60 days." };
+    const replace = "4.2 Payment is due in 30 days.";
+    const propose = (proposedText: string) =>
+      buildGroundedReviewFix({
+        delta: { kind: "language" },
+        targetAnchors: [last, first, term],
+        proposedText,
+        supportingEvidenceVerified: true,
+        targetLanguage: "EN-GB",
+      });
+    expect(propose([first.text, replace, last.text].join("\n"))).toEqual({
+      kind: "replaceInBlock",
+      blockId: term.blockId,
+      find: term.text,
+      replace,
+    });
+    expect(
+      propose([first.text, replace, "(a) Send notices by email."].join("\n")),
+    ).toBeNull();
+  });
+
+  test("keeps ambiguous or incomplete wording changes out of the suggestion queue", () => {
+    const first = { blockId: "p-1", text: "4.1 Send invoices by email." };
+    const last = { blockId: "p-2", text: "4.2 Payment is due in 60 days." };
+    const changed = "4.2 Payment is due in 30 days.";
+    for (const [targetAnchors, proposedText] of [
+      [[first, last], changed],
+      [[first, last], `${first.text}\n${last.text}`],
+      [[first], `4.1 Send invoices by post.\n${changed}`],
+      [[first, last], `4.2 Send invoices by post.\n${changed}`],
+      [
+        [first, { ...last, text: "4.1 Other text." }],
+        `4.1 Send invoices by post.\n${changed}`,
+      ],
+      [[first, last], `4.3 Send invoices by post.\n${changed}`],
+      [[first, last], `${first.text}\n4.3 Interest accrues daily.`],
+      [[first, last], `${first.text}\n${changed}\n4.3 Interest accrues daily.`],
+      [[first, last], `${first.text}\n${first.text}`],
+      [[first, { ...last, text: first.text }], `${first.text}\n${changed}`],
+      [[first, last, { ...first, text: changed }], `${first.text}\n${changed}`],
+      [
+        [first, { ...last, text: "Payment is due in 60 days." }],
+        `${first.text}\nPayment is due in 30 days.`,
+      ],
+    ] as const) {
+      expect(
+        buildGroundedReviewFix({
+          delta: { kind: "language" },
+          targetAnchors,
+          proposedText,
+          supportingEvidenceVerified: true,
+          targetLanguage: "EN-GB",
+        }),
+      ).toBeNull();
+    }
+  });
+
+  test("repeated citations of one block still permit a single wording edit", () => {
+    const proposedText = "Claims must be notified promptly.";
+    expect(
+      buildGroundedReviewFix({
+        delta: { kind: "language" },
+        targetAnchors: [...anchors, ...anchors],
+        proposedText,
+        supportingEvidenceVerified: true,
+        targetLanguage: "EN-GB",
+      }),
+    ).toEqual({ kind: "replaceBlock", blockId: "p-1", text: proposedText });
+  });
+
   test("a language delta replaces the whole block", () => {
     expect(
       buildGroundedReviewFix({

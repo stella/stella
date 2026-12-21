@@ -3,13 +3,13 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import {
   CHAT_LOCAL_RUN_HARNESSES,
-  type ChatLocalHarnessReadiness,
   type ChatLocalRunHarness,
-  type ChatLocalRunReadiness,
   type ChatLocalRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import type { WebApiRoutes } from "@/lib/api-contract";
 
 GlobalRegistrator.register({ url: "https://app.example.test/chat" });
 const previousFetch = globalThis.fetch;
@@ -40,13 +40,16 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+type LocalRunnersResponse =
+  WebApiRoutes["chat"]["local-runners"]["get"]["response"][200];
+
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 
 /**
  * One connected computer: Codex runs in its one mode and offers no effort
  * choice, and Claude Code can plan but cannot use its sandbox here.
  */
-const READINESS: ChatLocalRunReadiness = {
+const READINESS: LocalRunnersResponse = {
   status: "enabled",
   runners: [
     {
@@ -104,7 +107,7 @@ const CODEX: ChatRunTarget = {
 
 const renderMenu = (
   selected: ChatRunTarget,
-  readiness: ChatLocalRunReadiness = READINESS,
+  readiness: LocalRunnersResponse = READINESS,
 ) => {
   const client = new QueryClient();
   client.setQueryData(localRunnersOptions(ORGANIZATION_ID).queryKey, readiness);
@@ -421,7 +424,7 @@ test("picking another agent starts it on its recommended model, and the chosen a
 });
 
 test("choosing an agent on a computer that is not connected opens stella desktop once, and the agent is offered once it connects", async () => {
-  const offline: ChatLocalRunReadiness = {
+  const offline: LocalRunnersResponse = {
     ...READINESS,
     runners: READINESS.runners.map((runner) => ({
       ...runner,
@@ -500,11 +503,16 @@ test("choosing an agent on a computer that is not connected opens stella desktop
 type SetupState =
   "needs_login" | "not_installed" | "unsupported" | "unavailable";
 
+type HarnessReport = Extract<
+  LocalRunnersResponse,
+  { status: "enabled" }
+>["runners"][number]["harnesses"][number];
+
 /** A report of `harness` in `state`, as its computer sends it. */
 const setupReport = (
   id: ChatLocalRunHarness,
   state: SetupState,
-): ChatLocalHarnessReadiness => {
+): HarnessReport => {
   switch (state) {
     case "needs_login":
       return { id, state, version: "0.50.0" };
@@ -523,7 +531,7 @@ const setupReport = (
 /** READINESS with each harness reported in its state of `states`. */
 const withHarnessStates = (
   states: Partial<Record<ChatLocalRunHarness, SetupState>>,
-): ChatLocalRunReadiness => ({
+): LocalRunnersResponse => ({
   ...READINESS,
   runners: READINESS.runners.map((runner) => ({
     ...runner,

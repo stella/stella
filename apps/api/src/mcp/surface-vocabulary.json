@@ -37,10 +37,10 @@
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
     "connectBudgetCeilings": {
-      "modelVisibleTokens": 59580,
+      "modelVisibleTokens": 58795,
       "modelVisibleTools": 80,
       "perToolConnectCharacters": 8110,
-      "totalConnectCharacters": 156234
+      "totalConnectCharacters": 155629
     },
     "dateInputsThatAreNotACalendarDate": {
       "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
@@ -776,10 +776,7 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {
-      "idInputNames.run_id": "read_document_review takes the run returned by run_document_review",
-      "outputIdNames.positionId": "read_document_review identifies the playbook position for each finding"
-    },
+    "awaitingFirstUse": {},
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
@@ -995,7 +992,6 @@
       "reviewedDecisionId": "the decision an appeal reviewed",
       "reviewingDecisionId": "the decision that reviewed another on appeal",
       "ruleId": "the rule a citation's polarity was read by",
-      "runId": "one indexing or extraction run",
       "sellerProfileId": "the billing profile an invoice was issued from",
       "sourceDocumentId": "the publisher record a decision's text came from",
       "sourceEntryId": "one entry of a sanctions list",

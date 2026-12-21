@@ -31,6 +31,10 @@ import checkDictationVocabulary from "@/api/handlers/organization-settings/dicta
 import deleteDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/delete";
 import exportDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/export";
 import listDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/list";
+import getDesigns from "@/api/handlers/organization-settings/document-designs/get";
+import removeDesign from "@/api/handlers/organization-settings/document-designs/remove";
+import saveDesign from "@/api/handlers/organization-settings/document-designs/save";
+import uploadDesignLetterhead from "@/api/handlers/organization-settings/document-designs/upload";
 import getDocumentOcrAvailability from "@/api/handlers/organization-settings/document-ocr-availability/get";
 import getFeatureAccess from "@/api/handlers/organization-settings/feature-access/get";
 import enrolFeature from "@/api/handlers/organization-settings/feature-enrolments/enrol";
@@ -221,6 +225,12 @@ export const organizationSettingsRoute = mount(
         GET: readAnonymizationBlacklist,
         PUT: updateAnonymizationBlacklist,
       },
+      "/document-designs": {
+        GET: getDesigns,
+        POST: saveDesign,
+        DELETE: removeDesign,
+      },
+      "/document-designs/letterheads": { POST: uploadDesignLetterhead },
       "/letterhead": {
         GET: getLetterhead,
         POST: updateLetterhead,

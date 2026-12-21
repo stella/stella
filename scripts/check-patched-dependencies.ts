@@ -193,7 +193,11 @@ const readUnpatchedCopies = (
   return result;
 };
 
-type ResolvedCopy = { key: string; version: string };
+type ResolvedCopy = {
+  key: string;
+  version: string;
+  peers: Readonly<Record<string, unknown>>;
+};
 
 /** Patched versions per package name, from package.json. */
 const groupPatchedVersions = (
@@ -234,7 +238,13 @@ const resolvedCopies = (
       continue;
     }
     const entries = resolved.get(parsed.name) ?? [];
-    entries.push({ key, version: parsed.version });
+    const metadata: unknown = Array.isArray(entry) ? entry.at(2) : undefined;
+    const peers = isRecord(metadata) ? metadata["peerDependencies"] : undefined;
+    entries.push({
+      key,
+      version: parsed.version,
+      peers: isRecord(peers) ? peers : {},
+    });
     resolved.set(parsed.name, entries);
   }
   return resolved;
@@ -559,6 +569,41 @@ export type StalePatchPlan =
   | { readonly status: "planned"; readonly stale: readonly StalePatch[] }
   | { readonly status: "invalid"; readonly errors: readonly string[] };
 
+// The scratch install omits peers. A clean patch application cannot establish
+// compatibility if no locked copy of a patched peer satisfies the new pair.
+const incompatiblePatchPeers = (
+  state: PatchState,
+  stale: readonly StalePatch[],
+) => {
+  const moving = new Set(
+    stale.flatMap((item) => (item.status === "rekey" ? [item.rekey.name] : [])),
+  );
+  const conflicts = new Set<string>();
+  for (const [name, copies] of state.resolved) {
+    for (const { version, peers } of copies) {
+      for (const [peer, range] of Object.entries(peers)) {
+        if (!moving.has(name) && !moving.has(peer)) {
+          continue;
+        }
+        const locked = state.resolved.get(peer);
+        if (locked === undefined || typeof range !== "string") {
+          continue;
+        }
+        if (locked.some((copy) => Bun.semver.satisfies(copy.version, range))) {
+          continue;
+        }
+        const versions = [...new Set(locked.map((copy) => copy.version))].join(
+          ", ",
+        );
+        conflicts.add(
+          `${name}@${version} requires ${peer}@${range}, but bun.lock resolves ${versions}. Update the pair together or hold the bump.`,
+        );
+      }
+    }
+  }
+  return [...conflicts];
+};
+
 /** Every package.json patch key whose version bun.lock no longer resolves. */
 export const planStalePatches = (inputs: PatchStateInputs): StalePatchPlan => {
   const errors: string[] = [];
@@ -579,7 +624,10 @@ export const planStalePatches = (inputs: PatchStateInputs): StalePatchPlan => {
       stale.push(stalePatch({ state, patch, fromFile }));
     }
   }
-  return { status: "planned", stale };
+  const conflicts = incompatiblePatchPeers(state, stale);
+  return conflicts.length === 0
+    ? { status: "planned", stale }
+    : { status: "invalid", errors: conflicts };
 };
 
 /**

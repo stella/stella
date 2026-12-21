@@ -43,6 +43,7 @@ import { linkIconOptions } from "@/features/chat/link-icons";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
+import { APIError } from "@/lib/errors/api";
 import { fileMetadataOptions } from "@/lib/files/file-metadata-query";
 import { fileMetadataByFieldQueryRoot } from "@/lib/files/file-metadata-query.logic";
 import { fileOptions, textFileOptions } from "@/lib/files/queries";
@@ -1666,6 +1667,57 @@ test("a committed entity rename marks actual file, text and metadata readers sta
     queryClient.clear();
   }
 });
+
+test.each([
+  { transportKind: "network", status: 0, committed: true, refresh: true },
+  { transportKind: "network", status: 0, committed: false, refresh: true },
+  { transportKind: "timeout", status: 0, committed: true, refresh: true },
+  { transportKind: "aborted", status: 0, committed: false, refresh: false },
+  { transportKind: undefined, status: 409, committed: false, refresh: false },
+] as const)(
+  "a failed rename ($transportKind, $status, committed $committed) preserves the failure and reconciles only uncertain results in its own matter",
+  async ({ transportKind, status, committed, refresh }) => {
+    const fixture = await fileReaderFixture();
+    const { queryClient, readers, otherReaders } = fixture;
+    const failure = new APIError({
+      status,
+      transportKind,
+      message: "Rename not confirmed",
+    });
+    try {
+      const rename = resourceMutation({
+        mutation: "renameEntity",
+        queryClient,
+        mutationFn: async () => {
+          if (committed) {
+            fixture.rename("Renamed.pdf");
+          }
+          throw failure;
+        },
+      });
+      const rejected = await rejectionOf(
+        rename({ workspaceId: WORKSPACE_ID, entityId: ENTITY_ID }),
+      );
+      expect(rejected).toBe(failure);
+      for (const { queryKey } of readers) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(
+          refresh,
+        );
+      }
+      for (const { queryKey } of otherReaders) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+      }
+      await queryClient.refetchQueries({ stale: true });
+      for (const { queryKey } of readers) {
+        expect(queryClient.getQueryData(queryKey)?.fileName).toBe(
+          committed ? "Renamed.pdf" : "Original.pdf",
+        );
+      }
+    } finally {
+      queryClient.clear();
+    }
+  },
+);
 
 test("a rejected rename leaves every actual file reader fresh", async () => {
   const { queryClient, readers, otherReaders } = await fileReaderFixture();

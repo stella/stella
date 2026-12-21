@@ -40,6 +40,7 @@ import {
   invoices,
   organizationGroupMembers,
   organizationGroups,
+  organizationLetterheads,
   organizationSettings,
   outboundActions,
   playbookDefinitions,
@@ -1032,10 +1033,42 @@ describe("review organization seed and reset", () => {
         version: 1,
       }),
     });
-    await testDb
-      .insert(organizationSettings)
-      .values({ organizationId: fixture.reviewOrgId })
-      .onConflictDoNothing();
+    const letterheadId = Bun.randomUUIDv7();
+    const revision = Bun.randomUUIDv7();
+    const stationery = await actor.safeDb(async (tx) => {
+      await tx.insert(organizationLetterheads).values({
+        id: letterheadId,
+        organizationId: fixture.reviewOrgId,
+        name: "Review letterhead",
+        docx: Buffer.from("named"),
+      });
+      const design = {
+        id: Bun.randomUUIDv7(),
+        name: "Review design",
+        isDefault: true,
+        options: {
+          stationery: { type: "named", id: letterheadId },
+          body: "blank",
+          styleSetId: null,
+          cover: false,
+          annex: false,
+          contents: false,
+        },
+      } as const;
+      const settings = {
+        letterheadDocx: Buffer.from("default"),
+        letterheadRevision: revision,
+        savedDesigns: [design],
+      };
+      await tx
+        .insert(organizationSettings)
+        .values({ organizationId: fixture.reviewOrgId, ...settings })
+        .onConflictDoUpdate({
+          target: organizationSettings.organizationId,
+          set: settings,
+        });
+    });
+    stationery.unwrap("Expected review stationery to be stored");
     // Billing records a matter deletion refuses: the reset clears them before
     // the matters, so they never hold one back.
     const [workItem] = await testDb
@@ -1175,12 +1208,18 @@ describe("review organization seed and reset", () => {
         eq(savedSearches.organizationId, fixture.reviewOrgId),
       ),
     ).toBe(0);
-    expect(
-      await testDb.$count(
-        organizationSettings,
-        eq(organizationSettings.organizationId, fixture.reviewOrgId),
-      ),
-    ).toBe(1);
+    expect(report.swept.get("organization_letterheads")).toBe(1);
+    const settings = await testDb
+      .select({
+        savedDesigns: organizationSettings.savedDesigns,
+        revision: organizationSettings.letterheadRevision,
+        empty: isNull(organizationSettings.letterheadDocx).mapWith(Boolean),
+      })
+      .from(organizationSettings)
+      .where(eq(organizationSettings.organizationId, fixture.reviewOrgId));
+    expect(settings).toHaveLength(1);
+    expect(settings.at(0)).toMatchObject({ savedDesigns: [], empty: true });
+    expect(settings.at(0)?.revision).not.toBe(revision);
     report.seed.unwrap("Expected the reseed to succeed");
     expect(await countRows(fixture.reviewOrgId)).toEqual({ ...SAMPLE_COUNTS });
     expect(

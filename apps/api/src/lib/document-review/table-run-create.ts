@@ -8,7 +8,9 @@
  * `PlaybookRunProjection`.
  */
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { panic } from "better-result";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -22,6 +24,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { NEUTRAL_PERSPECTIVE } from "@/api/lib/document-review/contract";
 import {
   DOCUMENT_REVIEW_RUN_ACTIVE_STATUSES,
@@ -58,6 +61,9 @@ export type CreatePlaybookTableRunsResult = {
   /** Documents already holding an active review; a second one would spend
    *  twice and race the first to the same findings. */
   skippedActiveCount: number;
+  skippedNotDocxCount: number;
+  skippedUnclassifiedCount: number;
+  skippedTypeMismatchCount: number;
   /** Documents past `PLAYBOOK_RUN_DOCUMENTS_MAX` that this run does not cover.
    *  Never silently zero: the caller reports or refuses. */
   uncoveredCount: number;
@@ -89,31 +95,23 @@ type LoadTargetDocumentsOptions = {
   workspaceId: SafeId<"workspace">;
   docTypeGate: DocTypeGate | null;
   projection: PlaybookRunProjection;
-  limit: number;
 };
 
+const gate = alias(fields, "gate");
 const loadTargetDocuments = async ({
   tx,
   workspaceId,
   docTypeGate,
   projection,
-  limit,
-}: LoadTargetDocumentsOptions): Promise<TargetDocument[]> => {
-  // A scoped playbook reviews only the documents its classifier already routed
-  // to it, mirroring the gate the materialized columns carry. A document whose
-  // type has not been classified yet is not reviewed rather than reviewed
-  // against the wrong standard.
-  const gateCondition =
+}: LoadTargetDocumentsOptions) => {
+  const gateValue = sql`nullif(${gate.content}->>'value', '')`;
+  const classification =
     docTypeGate === null
-      ? undefined
-      : sql`EXISTS (
-          SELECT 1
-            FROM ${fields} AS gate_field
-           WHERE gate_field.entity_version_id = ${entities.currentVersionId}
-             AND gate_field.workspace_id = ${workspaceId}
-             AND gate_field.property_id = ${docTypeGate.propertyId}
-             AND gate_field.content->>'value' = ${docTypeGate.label}
-        )`;
+      ? sql`null`
+      : sql`case
+    when ${gateValue} is null then 'unclassified'
+    when ${gateValue} <> ${docTypeGate.label} then 'mismatch'
+    end`;
 
   // Materialized columns read only the system file column, so a run on any other
   // file would never receive its findings. The review worker reads the run's own
@@ -134,37 +132,86 @@ const loadTargetDocuments = async ({
         )
       : undefined;
 
-  const rows = await tx
+  // The totals and the bounded selection must describe the same snapshot,
+  // including when no document qualifies for a run.
+  const candidates = tx.$with("candidates").as(
+    tx
+      .select({
+        entityId: sql`${entities.id}`.mapWith(entities.id).as("entity_id"),
+        createdAt: entities.createdAt,
+        reason:
+          sql`case when ${fields.content}->>'mimeType' is distinct from ${DOCX_MIME_TYPE}
+        then 'not_docx' else ${classification} end`.as("reason"),
+        entityVersionId: fields.entityVersionId,
+        fileFieldId: fields.id,
+        content: fields.content,
+      })
+      .from(entities)
+      .innerJoin(
+        fields,
+        and(
+          eq(fields.entityVersionId, entities.currentVersionId),
+          eq(fields.workspaceId, workspaceId),
+          columnsReadCondition,
+          sql`${fields.content}->>'type' = 'file'`,
+        ),
+      )
+      .leftJoin(
+        gate,
+        docTypeGate === null
+          ? sql`false`
+          : and(
+              eq(gate.entityVersionId, entities.currentVersionId),
+              eq(gate.workspaceId, workspaceId),
+              eq(gate.propertyId, docTypeGate.propertyId),
+            ),
+      )
+      .where(
+        and(
+          eq(entities.workspaceId, workspaceId),
+          eq(entities.kind, "document"),
+        ),
+      ),
+  );
+  const totals = tx
     .select({
-      entityId: entities.id,
-      entityVersionId: fields.entityVersionId,
-      fileFieldId: fields.id,
-      content: fields.content,
+      skippedNotDocxCount:
+        sql`count(*) filter (where ${candidates.reason} = 'not_docx')`
+          .mapWith(Number)
+          .as("not_docx"),
+      skippedTypeMismatchCount:
+        sql`count(*) filter (where ${candidates.reason} = 'mismatch')`
+          .mapWith(Number)
+          .as("mismatch"),
+      skippedUnclassifiedCount:
+        sql`count(*) filter (where ${candidates.reason} = 'unclassified')`
+          .mapWith(Number)
+          .as("unclassified"),
+      uncoveredCount:
+        sql`greatest(count(*) filter (where ${candidates.reason} is null) - ${PLAYBOOK_RUN_DOCUMENTS_MAX}, 0)`
+          .mapWith(Number)
+          .as("uncovered"),
     })
-    .from(entities)
-    .innerJoin(
-      fields,
-      and(
-        eq(fields.entityVersionId, entities.currentVersionId),
-        eq(fields.workspaceId, workspaceId),
-        columnsReadCondition,
-        sql`${fields.content}->>'type' = 'file'`,
-        sql`${fields.content}->>'mimeType' = ${DOCX_MIME_TYPE}`,
-      ),
-    )
-    .where(
-      and(
-        eq(entities.workspaceId, workspaceId),
-        eq(entities.kind, "document"),
-        gateCondition,
-      ),
-    )
-    .orderBy(entities.createdAt, entities.id, fields.id)
-    .limit(limit);
-
+    .from(candidates)
+    .as("totals");
+  const targets = tx
+    .select()
+    .from(candidates)
+    .where(isNull(candidates.reason))
+    .as("targets");
+  const query = tx
+    .with(candidates)
+    .select()
+    .from(totals)
+    .leftJoin(targets, sql`true`)
+    .orderBy(targets.createdAt, targets.entityId, targets.fileFieldId);
+  const { rows, truncated } = await readCapped(
+    query,
+    PLAYBOOK_RUN_DOCUMENTS_MAX,
+  );
   const documents: TargetDocument[] = [];
-  for (const row of rows) {
-    if (row.content.type !== "file") {
+  for (const { targets: row } of rows) {
+    if (!row || row.content.type !== "file") {
       continue;
     }
     documents.push({
@@ -174,7 +221,13 @@ const loadTargetDocuments = async ({
       contentSha256: row.content.sha256Hex,
     });
   }
-  return documents;
+  const counts =
+    rows.at(0)?.totals ??
+    panic("Missing document totals from ungrouped aggregate");
+  if (truncated !== counts.uncoveredCount > 0) {
+    panic("Document selection and coverage totals disagree");
+  }
+  return { covered: documents, counts };
 };
 
 export const createPlaybookTableRuns = async ({
@@ -208,29 +261,26 @@ export const createPlaybookTableRuns = async ({
       runs: [],
       skippedActiveCount: 0,
       uncoveredCount: 0,
+      skippedNotDocxCount: 0,
+      skippedUnclassifiedCount: 0,
+      skippedTypeMismatchCount: 0,
       expectedFindingCount: 0,
     };
   }
 
-  // One row past the cap is what makes "there are more" a fact rather than a
-  // guess, without counting the whole table.
-  const documents = await loadTargetDocuments({
+  const { covered, counts } = await loadTargetDocuments({
     tx,
     workspaceId,
     docTypeGate,
     projection,
-    limit: PLAYBOOK_RUN_DOCUMENTS_MAX + 1,
   });
-  const uncoveredCount = Math.max(
-    documents.length - PLAYBOOK_RUN_DOCUMENTS_MAX,
-    0,
-  );
-  const covered = documents.slice(0, PLAYBOOK_RUN_DOCUMENTS_MAX);
-  if (covered.length === 0) {
+  // The worker dispatcher refuses partial batches. An inserted queued run
+  // would have no job and would block a later review of the same document.
+  if (covered.length === 0 || (!startsClaimed && counts.uncoveredCount > 0)) {
     return {
       runs: [],
       skippedActiveCount: 0,
-      uncoveredCount,
+      ...counts,
       expectedFindingCount,
     };
   }
@@ -259,7 +309,7 @@ export const createPlaybookTableRuns = async ({
     return {
       runs: [],
       skippedActiveCount: covered.length,
-      uncoveredCount,
+      ...counts,
       expectedFindingCount,
     };
   }
@@ -343,8 +393,8 @@ export const createPlaybookTableRuns = async ({
 
   return {
     runs: created,
-    skippedActiveCount: covered.length - pending.length,
-    uncoveredCount,
+    skippedActiveCount: covered.length - created.length,
+    ...counts,
     expectedFindingCount,
   };
 };

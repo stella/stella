@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Impossibile caricare le bozze salvate.",
     "redlinePreview": "Revisioni",
     "removeLabel": "Rimuovi etichetta",
+    "restoredFromVersion": "Ripristinata dalla versione {version}",
     "saveComparison": "Salva il confronto",
     "savingComparison": "Salvataggio del confronto…",
     "selectVersion": "Seleziona una versione",
@@ -1532,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Includi i riepiloghi AI",
         "completed": "Report pronto",
-        "customize": "Personalizza",
         "customized": "Copiato nei tuoi modelli",
         "deliveryLabel": "Consegna",
         "description": "Genera un documento di report da questa vista usando un modello di report.",

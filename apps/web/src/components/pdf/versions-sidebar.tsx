@@ -38,6 +38,7 @@ import { cn } from "@stll/ui/utils";
 import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
 import { isMenuNavigationKey } from "@/components/menu-input-keys";
 import Tooltip from "@/components/tooltip";
+import { versionDisplayLabel } from "@/components/versions/version-label";
 import { VersionList, VersionRow } from "@/components/versions/version-list";
 import type { VersionDiffSegment } from "@/components/versions/version-list";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -574,7 +575,9 @@ const VersionItem = ({
                       labelDotColor,
                     )}
                   />
-                  <TruncatedText>{version.label}</TruncatedText>
+                  <TruncatedText>
+                    {versionDisplayLabel(version, t)}
+                  </TruncatedText>
                 </span>
               )}
             </div>
