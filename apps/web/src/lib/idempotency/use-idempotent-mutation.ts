@@ -1,15 +1,23 @@
 import { useMutation } from "@tanstack/react-query";
 import type { MutateOptions, UseMutationOptions } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import type { HandlerExceptionScope } from "@stll/errors";
 
+import { readQueryResult } from "@/lib/errors/query-result";
 import {
   IDEMPOTENT_SUBMISSION,
   MUTATION_HANDLER_ID,
 } from "@/lib/idempotency/mutation-submission.logic";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+
+export class MutationPreparationError extends TaggedError(
+  "MutationPreparationError",
+)<{
+  message: string;
+  cause: unknown;
+}> {}
 
 type MutationSubmission<TVariables, TData, TError, TContext> = {
   [IDEMPOTENT_SUBMISSION]: TVariables;
@@ -134,15 +142,33 @@ export const useIdempotentMutation = <
   const captureSubmission = (variables: TVariables) => {
     const operation = idempotencyScope;
     const send = mutationFn;
-    const request = submit.prepare({ body: variables, operation });
+    const prepare = () => ({
+      request: submit.prepare({ body: variables, operation }),
+      handlerId: failureScope?.(variables).handlerId,
+    });
+    // Scoped failures must reach the cache and callbacks even when no request can be sent.
+    const prepared = failureScope
+      ? Result.try({
+          try: prepare,
+          catch: (cause) =>
+            new MutationPreparationError({
+              message: "Failed to prepare mutation",
+              cause,
+            }),
+        })
+      : Result.ok(prepare());
     return {
       [IDEMPOTENT_SUBMISSION]: variables,
-      [MUTATION_HANDLER_ID]: failureScope?.(variables).handlerId,
+      [MUTATION_HANDLER_ID]: Result.isError(prepared)
+        ? "useIdempotentMutation.prepare"
+        : prepared.value.handlerId,
       // Query observers refresh pending options on rerender. The lifecycle
       // belongs to the same render that captured the request and its target.
       lifecycle: { onMutate, onSuccess, onError, onSettled },
-      execute: async () =>
-        await submit.run({ body: variables, operation, request, send }),
+      execute: async () => {
+        const { request } = readQueryResult(prepared);
+        return await submit.run({ body: variables, operation, request, send });
+      },
     };
   };
   const actions = {

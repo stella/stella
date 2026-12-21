@@ -38,7 +38,6 @@ import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
@@ -365,13 +364,6 @@ export const AnonymizationDenyListCard = () => {
       catch: (error) => error,
     });
     if (Result.isError(saved)) {
-      getAnalytics().captureError(saved.error, {
-        fingerprintKey: "AnonymizationDenyListCard.submitTerm:failure",
-        scope: {
-          type: "handler",
-          handlerId: "AnonymizationDenyListCard.submitTerm:failure",
-        },
-      });
       notifyUserError(saved.error, t("errors.actionFailed"));
       return;
     }

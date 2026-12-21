@@ -438,6 +438,7 @@ export const createAppQueryClient = () => {
           typeof variables[MUTATION_HANDLER_ID] === "string"
         ) {
           reportMutationFailure(error, variables[MUTATION_HANDLER_ID]);
+          notifySessionExpired(error);
           return;
         }
         handleCacheError(error, "mutation");

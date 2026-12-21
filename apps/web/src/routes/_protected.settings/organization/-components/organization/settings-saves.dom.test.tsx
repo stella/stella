@@ -116,6 +116,10 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { stellaToast } = await import("@stll/ui/toast");
+const { APIError } = await import("@/lib/errors/api");
+const { setSessionMemberSeen } = await import("@/lib/errors/session-expired");
+const { useSettingsMutation } =
+  await import("../../-hooks/use-settings-mutation");
 const { OrganizationInstructionsCard } =
   await import("./organization-instructions-card");
 const { TimePolicyCard } = await import("./time-policy-card");
@@ -123,6 +127,7 @@ const { OrganizationLetterheadCard } = await import("./letterhead-card");
 
 afterEach(() => {
   cleanup();
+  setSessionMemberSeen(false);
   mock.restore();
   reads.length = 0;
   writes.length = 0;
@@ -172,7 +177,7 @@ const mount = async (card: React.ReactNode) => {
       reads: reads.length - 1,
     }).toEqual({ captures: 1, toasts: count, reads: count });
   };
-  return { view, settled };
+  return { view, settled, capture, toast };
 };
 
 test("instructions retain the refused draft and refresh once per save", async () => {
@@ -247,4 +252,81 @@ test("a refused letterhead upload reports once and refreshes the revision before
   await settled();
   expect(writes).toEqual(["1", "2"]);
   await view.findByRole("button", { name: messages.common.letterhead.replace });
+});
+
+type FailedSaveOptions = {
+  cause?: unknown;
+  variables?: object;
+  errorToast?: { title: string };
+};
+
+const failedSave = async ({
+  cause,
+  variables = {},
+  errorToast,
+}: FailedSaveOptions) => {
+  const done = mock(() => undefined);
+  const send = mock(async (_variables: object) => {
+    throw cause;
+  });
+  const Save = () => {
+    const mutation = useSettingsMutation({
+      exceptionScope: { type: "handler", handlerId: "SettingsSave.test" },
+      invalidate: ["settings"],
+      mutationFn: send,
+      ...(errorToast && { errorToast }),
+    });
+    return (
+      <button
+        type="button"
+        onClick={async () => {
+          await mutation.submit(variables);
+          done();
+        }}
+      >
+        {messages.common.save}
+      </button>
+    );
+  };
+  const { view, capture, toast } = await mount(<Save />);
+  fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+  expect({
+    captures: capture.mock.calls.length,
+    toasts: toast.mock.calls.length,
+  }).toEqual({ captures: 1, toasts: 1 });
+  return { toast, send };
+};
+
+test("a settings save without a local toast still offers sign-in on session expiry", async () => {
+  setSessionMemberSeen(true);
+  const { toast } = await failedSave({
+    cause: new APIError({
+      code: "permission_denied",
+      message: "Sign in to continue.",
+      status: 401,
+    }),
+  });
+  expect(toast.mock.calls.at(0)?.[0]).toMatchObject({
+    id: "session-expired",
+    action: { label: messages.session.signIn },
+  });
+});
+
+test("a string rejection is captured once even with a local error toast", async () => {
+  await failedSave({
+    cause: "offline",
+    errorToast: { title: messages.errors.actionFailed },
+  });
+});
+
+test("a blocking save reports a request preparation failure once", async () => {
+  const { send } = await failedSave({
+    variables: {
+      get value() {
+        throw new TypeError("Cannot fingerprint request");
+      },
+    },
+  });
+  expect(send).not.toHaveBeenCalled();
 });

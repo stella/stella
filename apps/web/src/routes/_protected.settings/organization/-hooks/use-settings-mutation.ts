@@ -1,16 +1,20 @@
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { Result, UnhandledException } from "better-result";
 
 import type { HandlerExceptionScope } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
 
+import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import {
+  MutationPreparationError,
+  useIdempotentMutation,
+} from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { checkSettingsOrganization } from "@/lib/organization/settings-write";
 
@@ -95,9 +99,18 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       ),
     },
     mutationFn: async (variables: TVariables, request) => {
-      // A changed organization rejects before the write is sent.
-      readQueryResult(await checkSettingsOrganization(activeOrganizationId));
-      return await options.mutationFn(variables, request);
+      const result = await Result.tryPromise({
+        try: async () => {
+          readQueryResult(
+            await checkSettingsOrganization(activeOrganizationId),
+          );
+          return await options.mutationFn(variables, request);
+        },
+        // The cache and local notices share one object identity for each rejection.
+        catch: (cause) =>
+          cause instanceof Error ? cause : new UnhandledException({ cause }),
+      });
+      return readQueryResult(result);
     },
     failureScope: scopeFor,
     onSuccess: (data, variables) => {
@@ -133,6 +146,8 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
               }
             : {}),
         });
+      } else if (MutationPreparationError.is(error)) {
+        notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
       }
       options.onError?.(error, variables);
     },
