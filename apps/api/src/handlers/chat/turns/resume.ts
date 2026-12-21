@@ -61,8 +61,8 @@ const config = {
   query: chatTurnProbe.query,
 } satisfies HandlerConfig;
 
-type ResumeHandler<T extends Response | ChatTurnResumeProbe> = Parameters<
-  typeof createSafeRootHandler<typeof config, T | ChatTurnResumeProbe>
+type ResumeHandler = Parameters<
+  typeof createSafeRootHandler<typeof config, Response | ChatTurnResumeProbe>
 >[1];
 
 type ChatThreadReader = {
@@ -121,7 +121,7 @@ const createResumeHandler = <T extends Response | ChatTurnResumeProbe>(
   ) => Result<T, never> | SafeHandlerGenerator<T>,
   { liveReaderDb }: ResumeDependencies,
 ) => {
-  const handler: ResumeHandler<T> = async function* ({
+  const handler = async function* ({
     getWorkspaceAccess,
     params: { threadId, turnId },
     query: { workspaceId, lastEventId, runId },
@@ -131,7 +131,9 @@ const createResumeHandler = <T extends Response | ChatTurnResumeProbe>(
     memberRole,
     session,
     user,
-  }): SafeHandlerGenerator<T | ChatTurnResumeProbe> {
+  }: Parameters<ResumeHandler>[0]): SafeHandlerGenerator<
+    T | ChatTurnResumeProbe
+  > {
     const scope = yield* resolveChatScope({
       admitted: "active-or-archived",
       getWorkspaceAccess,
