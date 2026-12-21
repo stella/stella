@@ -1,4 +1,4 @@
-import { deepStrictEqual, ok } from "node:assert";
+import { deepStrictEqual, ok, throws } from "node:assert";
 
 import type {
   DocumentStarter,
@@ -11,6 +11,7 @@ import previewDesign from "@/api/handlers/style-sets/preview-design";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withAuthoredDocument } from "@/api/tests/helpers/authored-document-workflow";
+import { verifyCreatedDocument } from "@/api/tests/helpers/created-document";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   initialHeader,
@@ -29,6 +30,7 @@ testPostgresWriteWorkflow(
         context,
         workspaceId,
         read,
+        readDocuments,
         readStoredFieldId,
         readBytes,
         seededIds,
@@ -79,7 +81,7 @@ testPostgresWriteWorkflow(
             { entityId, storedName: fileName, headers: [initialHeader] },
           ],
         });
-        const [original] = await read();
+        const [original] = await readDocuments();
         ok(original);
         await replace();
         const plain = await blank.handler(
@@ -128,21 +130,29 @@ testPostgresWriteWorkflow(
           ok(xml?.includes(design.starter.body.paragraph));
           ok(xml?.includes("<w:numPr>"));
         }
+        const saved = await readDocuments();
+        deepStrictEqual(saved.length, 3);
         deepStrictEqual(
-          new Set(await read()),
-          new Set([
-            original,
-            {
-              entityId: plain.entityId,
-              storedName: "Plain notice.docx",
-              headers: [],
-            },
-            {
-              entityId: branded.entityId,
-              storedName: "New notice.docx",
-              headers: [nextHeader],
-            },
-          ]),
+          saved.find((row) => row.entityId === original.entityId),
+          original,
+        );
+        verifyCreatedDocument(saved, plain, {
+          storedName: "Plain notice.docx",
+          headers: [],
+        });
+        const expected = {
+          storedName: "New notice.docx",
+          headers: [nextHeader],
+        };
+        verifyCreatedDocument(saved, branded, expected);
+        throws(
+          () =>
+            verifyCreatedDocument(
+              saved,
+              { ...branded, fieldId: plain.fieldId },
+              expected,
+            ),
+          /returned field belongs to another document/u,
         );
       },
     );
