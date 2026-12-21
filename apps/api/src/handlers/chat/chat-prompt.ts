@@ -44,6 +44,10 @@ import type {
   LegislationWindowDisposition,
 } from "@stll/api-contract/legislation-expression";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import {
+  LIBRARY_EDITION_LABEL_MAX_LENGTH,
+  LIBRARY_WORK_TITLE_MAX_LENGTH,
+} from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
 import { describeSuggestChangesCapabilities } from "@stll/folio-agents";
@@ -175,7 +179,7 @@ import {
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
@@ -3192,6 +3196,14 @@ const readActiveStatuteFulltext = async (
 
 const ACTIVE_LIBRARY_OUTLINE_LIMIT = 40;
 const ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS = 6000;
+const ACTIVE_LIBRARY_METADATA_MAX_CHARS = 2000;
+const ACTIVE_LIBRARY_SECTION_TITLE_MAX_CHARS = 300;
+
+const librarySectionTitleLine = (title: string): string =>
+  sanitizePromptLine({
+    maxLength: ACTIVE_LIBRARY_SECTION_TITLE_MAX_CHARS,
+    text: title,
+  });
 
 type ActiveLibraryEditionSectionProps = {
   activeLibraryEdition: IncomingActiveLibraryEdition | undefined;
@@ -3243,13 +3255,11 @@ const buildActiveLibraryEditionSection = async ({
         }
         const outlineRead =
           row.activeRevisionId === null
-            ? { type: "complete" as const, rows: [] }
-            : await readBounded(
+            ? { rows: [], truncated: false }
+            : await readCapped(
                 tx
                   .select({
-                    headingLevel: librarySections.headingLevel,
                     id: librarySections.id,
-                    sectionIndex: librarySections.sectionIndex,
                     title: librarySections.title,
                   })
                   .from(librarySections)
@@ -3263,7 +3273,20 @@ const buildActiveLibraryEditionSection = async ({
                   .orderBy(asc(librarySections.sectionIndex)),
                 ACTIVE_LIBRARY_OUTLINE_LIMIT,
               );
-        const outline = outlineRead.type === "complete" ? outlineRead.rows : [];
+        const sectionCount =
+          row.activeRevisionId !== null && outlineRead.truncated
+            ? ((
+                await tx
+                  .select({ total: count() })
+                  .from(librarySections)
+                  .where(
+                    and(
+                      eq(librarySections.organizationId, organizationId),
+                      eq(librarySections.revisionId, row.activeRevisionId),
+                    ),
+                  )
+              ).at(0)?.total ?? panic("A count returns one row"))
+            : outlineRead.rows.length;
         const currentSection =
           row.activeRevisionId !== null &&
           activeLibraryEdition.sectionId !== undefined
@@ -3286,7 +3309,12 @@ const buildActiveLibraryEditionSection = async ({
                   .limit(1)
               ).at(0) ?? null)
             : null;
-        return { currentSection, outline, row };
+        return {
+          currentSection,
+          outline: outlineRead.rows,
+          remainingSectionCount: sectionCount - outlineRead.rows.length,
+          row,
+        };
       }),
     );
 
@@ -3294,7 +3322,7 @@ const buildActiveLibraryEditionSection = async ({
       return Result.ok("");
     }
 
-    const { currentSection, outline, row } = resolved;
+    const { currentSection, outline, remainingSectionCount, row } = resolved;
     const metadataParts: string[] = [`Work kind: ${row.workKind}`];
     if (row.authors.length > 0) {
       metadataParts.push(`Authors: ${row.authors.join(", ")}`);
@@ -3310,24 +3338,29 @@ const buildActiveLibraryEditionSection = async ({
     }
 
     const lines = [
-      `The user is currently reading the internal library book "${row.title}" (${row.editionLabel}, editionId=${row.editionId}).`,
-      `${metadataParts.join("; ")}.`,
-      `Use the library tools with editionId "${row.editionId}" to search or read other sections of this book before quoting.`,
+      `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${sanitizePromptLine({ maxLength: LIBRARY_EDITION_LABEL_MAX_LENGTH, text: row.editionLabel })}, editionId=${row.editionId}).`,
+      `${sanitizePromptLine({ maxLength: ACTIVE_LIBRARY_METADATA_MAX_CHARS, text: metadataParts.join("; ") })}.`,
     ];
     if (currentSection) {
-      const excerpt =
-        currentSection.plainText.length > ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS
-          ? `${currentSection.plainText.slice(0, ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS)}…`
-          : currentSection.plainText;
       lines.push(
-        `Currently open section: "${currentSection.title}" (sectionId=${currentSection.id}):`,
-        excerpt,
+        `Currently open section: "${librarySectionTitleLine(currentSection.title)}" (sectionId=${currentSection.id}):`,
+        sanitizePromptBlock({
+          maxLength: ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS,
+          text: currentSection.plainText,
+        }),
       );
     }
     if (outline.length > 0) {
       lines.push("Outline:");
       for (const section of outline) {
-        lines.push(`- ${section.title} (sectionId=${section.id})`);
+        lines.push(
+          `- ${librarySectionTitleLine(section.title)} (sectionId=${section.id})`,
+        );
+      }
+      if (remainingSectionCount > 0) {
+        lines.push(
+          `(${String(remainingSectionCount)} more sections are not listed here.)`,
+        );
       }
     }
     return Result.ok(lines.join("\n"));

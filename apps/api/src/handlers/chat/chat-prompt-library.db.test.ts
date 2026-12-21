@@ -1,0 +1,130 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { inArray } from "drizzle-orm";
+
+import { UNTRUSTED_CONTENT_OPEN } from "@stll/api-contract/untrusted-content-fence";
+
+import { libraryWorks } from "@/api/db/schema";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { buildChatSystemPromptParts } from "@/api/handlers/chat/chat-prompt";
+import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { seedLibraryBook } from "@/api/tests/helpers/library-book";
+import {
+  executeRowsSafeDb,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+let testDb: TestDatabase;
+let ids: TestIds;
+const workIds: SafeId<"libraryWork">[] = [];
+
+beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+});
+
+afterAll(async () => {
+  if (workIds.length > 0) {
+    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, workIds));
+  }
+  await releaseRlsFixture();
+});
+
+const seedBook = async (sectionCount: number) => {
+  const book = await seedLibraryBook({
+    organizationId: ids.orgA,
+    scopedDb: executeRowsScopedDb(
+      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+    ),
+    userId: ids.userA1,
+    title: "Example Commentary",
+    revisions: [
+      Array.from({ length: sectionCount }, (_, index) => ({
+        title: `Chapter ${String(index + 1)}`,
+        plainText: `Text of chapter ${String(index + 1)}.`,
+      })),
+    ],
+  });
+  workIds.push(book.workId);
+  return book;
+};
+
+const promptFor = async (activeLibraryEdition: {
+  editionId: SafeId<"libraryEdition">;
+  sectionId?: SafeId<"librarySection">;
+}) =>
+  (
+    await buildChatSystemPromptParts({
+      activeDecision: undefined,
+      activeExternal: undefined,
+      activeFile: undefined,
+      activeLibraryEdition,
+      activeSkillContext: null,
+      activeStatute: undefined,
+      contextMatterIds: [],
+      hasReachableMatter: true,
+      messages: [],
+      offeredToolNamesForSkills: () => new Set(),
+      organizationId: ids.orgA,
+      practiceJurisdictions: [],
+      refRegistry: createChatRefRegistry(),
+      requestedSkillNames: new Set(),
+      safeDb: executeRowsSafeDb(
+        createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+      ),
+      skillBindingScope: NO_SKILL_BINDING_SCOPE,
+      threadId: createSafeId<"chatThread">(),
+      toolAvailability: {
+        docxEditMode: null,
+        templateAuthoring: false,
+        webResearch: false,
+        folioAgentDocTools: false,
+        subagents: false,
+      },
+      userContext: undefined,
+      userId: ids.userA1,
+      workspaceId: null,
+    })
+  ).unwrap().untrustedSuffix;
+
+const listedChapters = (prompt: string): string[] =>
+  [...prompt.matchAll(/^- (Chapter \d+) \(sectionId=/gmu)].flatMap(
+    ([, title]) => title ?? [],
+  );
+
+describe("the open library book in the prompt", () => {
+  test("lists every section of a book that fits the outline", async () => {
+    const { editionId } = await seedBook(40);
+    const prompt = await promptFor({ editionId });
+    expect(listedChapters(prompt)).toHaveLength(40);
+    expect(prompt).not.toContain("more sections are not listed");
+  });
+
+  test("lists the first sections of a longer book and counts the rest", async () => {
+    const { editionId } = await seedBook(57);
+    const prompt = await promptFor({ editionId });
+    const chapters = listedChapters(prompt);
+    expect(chapters).toHaveLength(40);
+    expect(chapters.at(0)).toBe("Chapter 1");
+    expect(chapters.at(-1)).toBe("Chapter 40");
+    expect(prompt).toContain("(17 more sections are not listed here.)");
+  });
+
+  test("fences the open section's text", async () => {
+    const { editionId, sectionIds } = await seedBook(2);
+    const sectionId = sectionIds.at(0)?.at(1);
+    if (sectionId === undefined) {
+      expect.unreachable("The book has two sections");
+    }
+    const prompt = await promptFor({ editionId, sectionId });
+    expect(prompt).toContain(
+      `Currently open section: "Chapter 2" (sectionId=${sectionId}):\n${UNTRUSTED_CONTENT_OPEN}\nText of chapter 2.`,
+    );
+  });
+});
