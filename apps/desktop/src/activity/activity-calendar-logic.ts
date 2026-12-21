@@ -708,6 +708,15 @@ export const suggestionSummary = (
   };
 };
 
+/** Earliest start first; of two starting together, the one ending first. */
+const inDayOrder = (
+  left: Pick<ActivitySuggestion, "endMs" | "id" | "startMs">,
+  right: Pick<ActivitySuggestion, "endMs" | "id" | "startMs">,
+) =>
+  left.startMs - right.startMs ||
+  left.endMs - right.endMs ||
+  left.id.localeCompare(right.id);
+
 /** Every matched group not yet drafted and not left out, in day order. */
 export const matchedSuggestions = (
   groups: readonly DayReviewGroup[],
@@ -716,13 +725,13 @@ export const matchedSuggestions = (
   groups
     .filter((group) => group.matter !== null && !leftOut.has(group.id))
     .map(toSuggestion)
-    .sort((left, right) => left.startMs - right.startMs);
+    .sort(inDayOrder);
 
 /**
  * The day's work to review: every group not drafted and not skipped, a
  * matter's time and each piece of work no matter claimed, each with exactly
- * the ranges it recorded. Most recent first, so new work appears on top and
- * the rows below keep their place.
+ * the ranges it recorded. In day order, earliest start first, as the
+ * calendar reads.
  */
 export const reviewSuggestions = (
   groups: readonly DayReviewGroup[],
@@ -731,10 +740,7 @@ export const reviewSuggestions = (
   groups
     .filter((group) => !skipped.has(group.id))
     .map(toSuggestion)
-    .sort(
-      (left, right) =>
-        right.endMs - left.endMs || left.id.localeCompare(right.id),
-    );
+    .sort(inDayOrder);
 
 /** The parts of `range` no drafted entry covers, in time order; an empty or
  * backwards range has none. */

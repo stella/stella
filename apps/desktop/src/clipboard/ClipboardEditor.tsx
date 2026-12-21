@@ -116,7 +116,7 @@ const closeEditor = async () => {
 };
 
 const blankEditor = (
-  <main className="clipboard-editor-window bg-background min-h-dvh" />
+  <main className="clipboard-editor-window bg-background h-dvh" />
 );
 
 type FormatCommand =
@@ -955,7 +955,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
 
   if (state.type === "error") {
     return (
-      <main className="clipboard-editor-window text-foreground bg-background grid min-h-dvh place-items-center p-8">
+      <main className="clipboard-editor-window text-foreground bg-background grid h-dvh place-items-center p-8">
         <p className="text-destructive text-sm">{state.message}</p>
       </main>
     );
@@ -997,7 +997,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   ] as const;
 
   return (
-    <main className="clipboard-editor-window text-foreground bg-background flex h-dvh min-h-dvh flex-col overflow-hidden">
+    <main className="clipboard-editor-window text-foreground bg-background flex h-dvh flex-col overflow-hidden">
       <header
         className={cn(
           "border-border flex h-14 shrink-0 items-center gap-3 border-b pe-5",
