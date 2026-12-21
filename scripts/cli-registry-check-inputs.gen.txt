@@ -165,6 +165,7 @@ packages/chat-limits/src/index.ts
 packages/chat/src/html-to-markdown.ts
 packages/collation/src/collation.ts
 packages/collation/src/index.ts
+packages/collections/src/index.ts
 packages/country-codes/src/alpha3.ts
 packages/country-codes/src/codes.ts
 packages/country-codes/src/index.ts

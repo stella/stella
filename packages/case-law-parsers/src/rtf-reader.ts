@@ -1,4 +1,5 @@
 // parser-output-unchanged: the non-breaking hyphen is read from its shared owner; the emitted character is the same U+2011.
+// parser-output-unchanged: a paragraph and what follows it are appended through pushEach instead of spread into push; same blocks, same order.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 /**
  * An RTF reader that answers in folio's document model.
@@ -29,6 +30,7 @@
 
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import type {
   BlockContent,
   ColorValue,
@@ -906,13 +908,15 @@ const readRtfInto = (
       case "skipped":
         return;
       case "embedded-container":
-        state.destination.content.push(...following);
+        pushEach(state.destination.content, following);
         return;
       case "embedded-text":
-        state.destination.content.push(built, ...following);
+        state.destination.content.push(built);
+        pushEach(state.destination.content, following);
         return;
       case "footnote":
-        state.destination.note.content.push(built, ...following);
+        state.destination.note.content.push(built);
+        pushEach(state.destination.note.content, following);
         return;
       case "body":
         if (!state.paragraph.inTable) {
@@ -929,10 +933,12 @@ const readRtfInto = (
             });
             return;
           }
-          cell.content.push(built, ...following);
+          cell.content.push(built);
+          pushEach(cell.content, following);
           return;
         }
-        blocks.push(built, ...following);
+        blocks.push(built);
+        pushEach(blocks, following);
         return;
       default:
         state.destination satisfies never;
@@ -963,7 +969,8 @@ const readRtfInto = (
       tableCells.push({ type: "tableCell", content: [built, ...following] });
       return;
     }
-    cell.content.push(built, ...following);
+    cell.content.push(built);
+    pushEach(cell.content, following);
   };
 
   const endRow = (): void => {
@@ -1268,7 +1275,7 @@ const readRtfInto = (
           endParagraph();
         }
         paragraph = frame.heldParagraph;
-        paragraph.following.push(...embedded);
+        pushEach(paragraph.following, embedded);
       }
       state = frame.state;
       pendingFormatting = formattingOf(state.character, colors);
@@ -1386,7 +1393,7 @@ const readRtfInto = (
   if (trailing.content.length > 0) {
     blocks.push(trailing);
   }
-  blocks.push(...following);
+  pushEach(blocks, following);
   closeTable();
 
   for (const { content, id } of openFootnotes) {

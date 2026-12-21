@@ -1040,6 +1040,7 @@
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/docx-core": "catalog:",
         "@stll/errors": "workspace:*",
         "@stll/html": "workspace:*",
@@ -1168,6 +1169,14 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
+      },
+    },
+    "packages/collections": {
+      "name": "@stll/collections",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
       },
     },
     "packages/concurrency": {
@@ -3712,6 +3721,8 @@
     "@stll/collab": ["@stll/collab@workspace:apps/collab"],
 
     "@stll/collation": ["@stll/collation@workspace:packages/collation"],
+
+    "@stll/collections": ["@stll/collections@workspace:packages/collections"],
 
     "@stll/concurrency": ["@stll/concurrency@workspace:packages/concurrency"],
 

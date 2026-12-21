@@ -1,3 +1,4 @@
+// parser-output-unchanged: span bounds read in a loop (from Infinity and -Infinity) instead of spread Math.min/max arguments; same values.
 /** Shared court text layer. Preserve the font, position and baseline of
  * each printed character for the paragraph and footnote readers. */
 import { panic, Result, TaggedError } from "better-result";
@@ -138,8 +139,12 @@ const withoutChars = (
   if (first === undefined) {
     return undefined;
   }
-  const x = Math.min(...chars.map((char) => char.bbox.x));
-  const right = Math.max(...chars.map((char) => char.bbox.x + char.bbox.width));
+  let x = Infinity;
+  let right = -Infinity;
+  for (const char of chars) {
+    x = Math.min(x, char.bbox.x);
+    right = Math.max(right, char.bbox.x + char.bbox.width);
+  }
   return {
     ...span,
     text: chars.map((char) => char.char).join(""),
