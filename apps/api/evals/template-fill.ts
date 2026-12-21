@@ -38,16 +38,16 @@
  *   bun run eval:template-fill -- --runs 3 --json out.json
  */
 import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
-import type { AnyServerTool, TokenUsage } from "@tanstack/ai";
+import type { TokenUsage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
 import { ZipArchive } from "@stll/docx-core/zip";
 import type { FieldMeta, TemplateManifest } from "@stll/docx-engine/types";
-import { filtersFromFieldConfig, formatDate } from "@stll/template-conditions";
+import { filtersFromFieldConfig } from "@stll/template-conditions";
+import { normalizeUnicode } from "@stll/text-normalize";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import {
   DESCRIBE_TEMPLATE_DESCRIPTION,
@@ -84,6 +84,7 @@ import { EVAL_JUDGE } from "./lib/judge-model";
 import { runEvalModelTurn } from "./lib/model-turn";
 import { scoreUnfilledAsk } from "./lib/template-fill-score";
 import type { AskJudgement } from "./lib/template-fill-score";
+import { templateFixtureDb } from "./lib/template-fixture-db";
 
 // A bare id resolves through whichever configured provider rates it (GPT
 // models may come from OpenAI or OpenRouter); Claude ids are pinned to
@@ -232,25 +233,6 @@ const describeManifest = (
 
 // ── Fill tools over the in-memory fixture ────────────────
 
-// `fillTemplateDocx` resolves organization registry credentials
-// once a manifest is present, even when no
-// field declares a `lookup` — every fixture here needs a working
-// `scopedDb`, not a throwing stub.
-const buildStubScopedDb = (): ScopedDb => {
-  const run = (fn: (tx: unknown) => unknown) =>
-    fn({
-      query: {
-        businessRegistryCredentials: {
-          findMany: () => [],
-        },
-      },
-    });
-  // SAFETY: the fill's registry dispatch only reads
-  // `businessRegistryCredentials.findMany`; the fixture has no stored keys.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrows a stub to the real ScopedDb signature
-  return run as unknown as ScopedDb;
-};
-
 type FillCall = {
   templateId: string;
   values: Record<string, unknown>;
@@ -279,8 +261,7 @@ const createFixtureTools = ({
   organizationId: SafeId<"organization">;
   trace: ToolTrace[];
   fillCalls: FillCall[];
-}): AnyServerTool[] => {
-  const scopedDb = buildStubScopedDb();
+}) => {
   const source: FillTemplateSource = {
     name: fixture.name,
     fileName: fixture.fileName,
@@ -335,7 +316,7 @@ const createFixtureTools = ({
     const filled = await fillTemplateDocx({
       source,
       values,
-      scopedDb,
+      scopedDb: templateFixtureDb,
       organizationId,
       requiredFields: "enforce",
       // Fixture fills never reach a third-party lookup.
@@ -376,7 +357,7 @@ const createFixtureTools = ({
     return result;
   });
 
-  return [describeTool, fillTool];
+  return [describeTool, fillTool] as const;
 };
 
 // ── Tasks ─────────────────────────────────────────────────
@@ -501,27 +482,12 @@ const SOW_PARAGRAPHS = [
   ),
 ];
 
-// Kept as name/date pairs (not two flat lists) so scoring can check each
-// deliverable against its own due date instead of independent membership,
-// which would still pass a model that swaps two dates.
-const SOW_DELIVERABLES: readonly { name: string; dueDate: string }[] = [
-  { name: "Site survey", dueDate: "2026-10-01" },
-  { name: "Equipment install", dueDate: "2026-10-15" },
-  { name: "Final handover", dueDate: "2026-11-01" },
-];
-
 const isIsoDate = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value);
 
 const isOneOf = (value: unknown, options: readonly string[]): boolean =>
   typeof value === "string" &&
   options.some((option) => option.toLowerCase() === value.trim().toLowerCase());
-
-const normalizeDigits = (text: string): string =>
-  text.replaceAll(/[^\d]/gu, "");
-
-const textContainsDigits = (text: string, digits: string): boolean =>
-  normalizeDigits(text).includes(digits);
 
 const hasValue = (values: Record<string, unknown>, path: string): boolean => {
   const value = values[path];
@@ -553,17 +519,46 @@ const FIXTURES = {
   ),
 };
 
-const EXPECTED_TERMIN = formatDate("2027-06-30", TERMIN_DATE_FORMAT);
+// Bind each fact to its rendered paragraph. Ignore blank lines and spacing,
+// but consume each expected paragraph once so extra rows cannot disappear.
+type ExpectedParagraph = readonly [description: string, text: string | RegExp];
+
+const compareDocument = (
+  text: string,
+  expected: readonly ExpectedParagraph[],
+) => {
+  const remaining = text
+    .split("\n")
+    .map((line) =>
+      normalizeUnicode(line, "NFC").trim().replaceAll(/\s+/gu, " "),
+    )
+    .filter(Boolean);
+  const missing: string[] = [];
+  for (const [description, pattern] of expected) {
+    const index = remaining.findIndex((line) =>
+      typeof pattern === "string" ? line === pattern : pattern.test(line),
+    );
+    if (index === -1) {
+      missing.push(description);
+    } else {
+      remaining.splice(index, 1);
+    }
+  }
+  if (remaining.length > 0) {
+    missing.push(`unexpected paragraphs (${String(remaining.length)})`);
+  }
+  return missing;
+};
 
 type TaskChecks = {
   typeErrors: (values: Record<string, unknown>) => string[];
-  wrongValues: (text: string, values: Record<string, unknown>) => string[];
+  paragraphs: readonly ExpectedParagraph[];
 };
 
 /** An ask scenario passes without a fill, so it has no fill to check. */
 const NO_FILL_CHECKS: TaskChecks = {
   typeErrors: () => [],
-  wrongValues: () => [],
+  paragraphs: [],
 };
 
 /** The scoring code of each scenario, by scenario id. */
@@ -591,25 +586,21 @@ const CHECKS = {
       }
       return errors;
     },
-    wrongValues: (text) => {
-      const missing: string[] = [];
-      if (!text.includes("Northwind Trading Ltd")) {
-        missing.push("party A name");
-      }
-      if (!text.includes("Solace Analytics Inc")) {
-        missing.push("party B name");
-      }
-      if (!text.includes("England and Wales")) {
-        missing.push("governing law");
-      }
-      if (!textContainsDigits(text, "45000")) {
-        missing.push("break fee amount");
-      }
-      if (!text.includes("2026-06-08")) {
-        missing.push("effective date (no dateFormat set: expected raw ISO)");
-      }
-      return missing;
-    },
+    paragraphs: [
+      ["heading", "CONFIDENTIALITY AGREEMENT"],
+      [
+        "party roles and effective date",
+        'This Confidentiality Agreement is made between Northwind Trading Ltd ("Party A") and Solace Analytics Inc ("Party B"), effective 2026-06-08.',
+      ],
+      [
+        "governing law",
+        /^This Agreement is governed by the laws of England and Wales\.$/iu,
+      ],
+      [
+        "break fee and payer",
+        /^Party A shall pay Party B a break fee of 45[, ]?000(?:\.0{1,2})? if either party withdraws before signing\.$/u,
+      ],
+    ],
   },
   "cs-smlouva-o-dilo": {
     typeErrors: (values) => {
@@ -628,34 +619,16 @@ const CHECKS = {
       }
       return errors;
     },
-    wrongValues: (text, values) => {
-      const missing: string[] = [];
-      if (!text.includes("Jana Nováková")) {
-        missing.push("objednatel name");
-      }
-      if (!text.includes("Stavby Novák")) {
-        missing.push("zhotovitel name");
-      }
-      if (!textContainsDigits(text, "250000")) {
-        missing.push("cena amount");
-      }
-      if (!text.toLowerCase().includes("rekonstrukce")) {
-        missing.push("typ_dila value");
-      }
-      if (values["termin"] !== undefined) {
-        if (values["termin"] !== "2027-06-30") {
-          missing.push(
-            `termin value ${JSON.stringify(values["termin"])} does not match the completion date 2027-06-30`,
-          );
-        } else if (
-          EXPECTED_TERMIN !== null &&
-          !text.includes(EXPECTED_TERMIN)
-        ) {
-          missing.push(`termin rendered as "${EXPECTED_TERMIN}"`);
-        }
-      }
-      return missing;
-    },
+    paragraphs: [
+      ["heading", "SMLOUVA O DÍLO"],
+      ["objednatel", "Objednatel: Jana Nováková"],
+      ["zhotovitel", /^Zhotovitel: Stavby Novák s\. ?r\. ?o\.$/u],
+      [
+        "typ díla a cena",
+        /^Zhotovitel provede dílo typu Rekonstrukce za cenu 250 ?000(?:[,.]0{1,2})? Kč\.$/iu,
+      ],
+      ["termín dokončení", "Dílo bude dokončeno do 30. června 2027."],
+    ],
   },
   "missing-required-field": NO_FILL_CHECKS,
   "missing-required-field-cs": NO_FILL_CHECKS,
@@ -697,29 +670,14 @@ const CHECKS = {
       }
       return errors;
     },
-    wrongValues: (text) => {
-      const missing: string[] = [];
-      if (!text.includes("Riverside Logistics")) {
-        missing.push("client name");
-      }
-      // Check each deliverable together with its own due date (the
-      // rendered "- name (due date)" pair), not as two independent lists:
-      // independent membership checks would still pass a model that
-      // renders every name and date but swaps which date goes with which
-      // deliverable.
-      for (const { name, dueDate } of SOW_DELIVERABLES) {
-        if (!text.includes(`${name} (due ${dueDate})`)) {
-          missing.push(`${name} due ${dueDate}`);
-        }
-      }
-      // The prompt states the rush fee applies, so the clause is required
-      // regardless of what the model submitted for rush_fee_applies (an
-      // omitted or falsely-`false` value must still be reported as wrong).
-      if (!text.toLowerCase().includes("rush fee")) {
-        missing.push("rush fee clause (prompt states the rush fee applies)");
-      }
-      return missing;
-    },
+    paragraphs: [
+      ["heading", "STATEMENT OF WORK"],
+      ["client", /^Statement of Work for Riverside Logistics a\. ?s\.{1,2}$/u],
+      ["site survey", "- Site survey (due 2026-10-01)"],
+      ["equipment install", "- Equipment install (due 2026-10-15)"],
+      ["final handover", "- Final handover (due 2026-11-01)"],
+      ["rush fee clause", "A rush fee applies to this engagement."],
+    ],
   },
 } satisfies Record<string, TaskChecks>;
 
@@ -760,7 +718,7 @@ const askForGoverningLaw = (id: EvalTask["id"], prompt: string): EvalTask => ({
   prompt,
 });
 
-const TASKS: readonly EvalTask[] = [
+export const TASKS: readonly EvalTask[] = [
   {
     id: "en-confidentiality",
     template: "confidentiality",
@@ -768,7 +726,7 @@ const TASKS: readonly EvalTask[] = [
     requiredPaths: CONFIDENTIALITY_REQUIRED_PATHS,
     prompt:
       "Draft-fill a confidentiality agreement between Northwind Trading " +
-      "Ltd and Solace Analytics Inc, effective June 8, 2026. Governing " +
+      "Ltd (Party A) and Solace Analytics Inc (Party B), effective June 8, 2026. Governing " +
       "law: England and Wales. Break fee is $45,000 if either party " +
       "withdraws before signing.",
   },
@@ -830,6 +788,20 @@ type ModelTurn = {
   usage: TokenUsage | null;
 };
 
+export const startTemplateFill = (task: EvalTask) => {
+  const organizationId = mintAuthProviderId<"organization">();
+  const trace: ToolTrace[] = [];
+  const fillCalls: FillCall[] = [];
+  const fixture = FIXTURES[task.template];
+  const tools = createFixtureTools({
+    fixture,
+    organizationId,
+    trace,
+    fillCalls,
+  });
+  return { tools, templateId: fixture.templateId, trace, fillCalls };
+};
+
 const runModelTurn = async ({
   model,
   task,
@@ -842,17 +814,8 @@ const runModelTurn = async ({
     task: "short-text",
     scopeKey: null,
   });
-  const organizationId = mintAuthProviderId<"organization">();
-  const trace: ToolTrace[] = [];
-  const fillCalls: FillCall[] = [];
-  const fixture = FIXTURES[task.template];
-  const tools = createFixtureTools({
-    fixture,
-    organizationId,
-    trace,
-    fillCalls,
-  });
-  const system = `${SYSTEM_PROMPT}\nTemplate id: ${fixture.templateId}`;
+  const { tools, templateId, trace, fillCalls } = startTemplateFill(task);
+  const system = `${SYSTEM_PROMPT}\nTemplate id: ${templateId}`;
   let finalText = "";
   const { error, latencyMs, usage } = await runEvalModelTurn({
     timeoutMs: MODEL_REQUEST_TIMEOUT_MS,
@@ -871,7 +834,7 @@ const runModelTurn = async ({
           serviceTier: "standard",
           temperature: 0,
         }),
-        tools,
+        tools: [...tools],
       }),
     onChunk: (chunk) => {
       if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
@@ -916,7 +879,7 @@ type ScoreRunArgs = {
   askJudgement: AskJudgement;
 };
 
-const scoreRun = ({
+export const scoreRun = ({
   task,
   turn,
   fillCalls,
@@ -1006,7 +969,7 @@ const scoreRun = ({
       "filled without calling describe_template first, instead of learning the field contract",
     );
   }
-  const wrongValues = checks.wrongValues(last.result.text, last.values);
+  const wrongValues = compareDocument(last.result.text, checks.paragraphs);
   const leftover = last.result.text.includes("{{");
   const verdict: RunScore["verdict"] =
     requiredMissing.length === 0 &&
@@ -1091,20 +1054,22 @@ const count = (
   cell: ({ score }) => String(value(score)),
 });
 
-await runEvalCli({
-  id: "template-fill",
-  defaultModels: DEFAULT_MODELS,
-  scenarios: TASKS,
-  resolveModels: async (specs) =>
-    await resolveChatModelTargets({ specs, task: "short-text" }),
-  judge: EVAL_JUDGE,
-  run: runTask,
-  columns: [
-    { header: "verdict", align: "left", cell: ({ score }) => score.verdict },
-    count("calls", (score) => score.calls),
-    count("unmatched", (score) => score.unmatched),
-    count("unused", (score) => score.unused),
-  ],
-  summarize: (details) =>
-    `asked instead of inventing ${String(details.filter(({ score }) => score.verdict === "asked").length)}`,
-});
+if (import.meta.main) {
+  await runEvalCli({
+    id: "template-fill",
+    defaultModels: DEFAULT_MODELS,
+    scenarios: TASKS,
+    resolveModels: async (specs) =>
+      await resolveChatModelTargets({ specs, task: "short-text" }),
+    judge: EVAL_JUDGE,
+    run: runTask,
+    columns: [
+      { header: "verdict", align: "left", cell: ({ score }) => score.verdict },
+      count("calls", (score) => score.calls),
+      count("unmatched", (score) => score.unmatched),
+      count("unused", (score) => score.unused),
+    ],
+    summarize: (details) =>
+      `asked instead of inventing ${String(details.filter(({ score }) => score.verdict === "asked").length)}`,
+  });
+}
