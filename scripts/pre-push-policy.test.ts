@@ -165,3 +165,13 @@ test("the lockfile hook runs for every kind of file its check reads", () => {
   }
   expect(glob.match("docs/note.md")).toBe(false);
 });
+
+test("hooks skip Git LFS only while no attribute sends files through it", () => {
+  const config = readYaml("../lefthook.yml");
+  expect(isRecord(config) ? config["skip_lfs"] : undefined).toBe(true);
+  const attributes = readFileSync(
+    new URL("../.gitattributes", import.meta.url),
+    "utf-8",
+  );
+  expect(attributes).not.toMatch(/\b(?:filter|diff|merge)=lfs\b/u);
+});
