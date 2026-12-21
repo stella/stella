@@ -54,6 +54,7 @@ export function PublicToolDetail() {
           className="mt-0.5 shrink-0"
           icon={entry.icon}
           iconUrl={entry.iconUrl ?? null}
+          kind={entry.kind}
           size={32}
           slug={entry.slug}
           tone="muted"

@@ -52,14 +52,8 @@ const SEMANTIC_REWRITES: Readonly<Record<string, SemanticRewrite>> = {
   WandSparkles: { default: "AiActionIcon" },
   MessageSquarePlus: { default: "NewChatIcon" },
   MessageSquareQuote: { default: "AddCommentIcon" },
-  BookOpen: {
-    default: null,
-    byFile: {
-      "apps/web/src/components/workspace-primary-nav.ts": "CaseLawIcon",
-      "apps/web/src/routes/law/index.tsx": "CaseLawIcon",
-      "apps/web/src/routes/tools/-index.pending.tsx": "CaseLawIcon",
-    },
-  },
+  BookOpen: { default: "CaseLawIcon" },
+  GraduationCap: { default: "SkillIcon" },
 };
 
 const lucide: Readonly<Record<string, unknown>> = await import(
@@ -452,7 +446,7 @@ const modulePath = path.join(REPO_ROOT, ICON_MODULE);
 const moduleSource = readFileSync(modulePath, "utf-8");
 
 // The semantic entries the module declares by hand, e.g.
-// `export { BookOpenIcon as SkillIcon } from "lucide-react";`.
+// `export { GraduationCapIcon as SkillIcon } from "lucide-react";`.
 const semanticEntries = Array.from(
   moduleSource.matchAll(
     /^export \{ (?<glyph>\w+) as (?<name>\w+) \} from "lucide-react";$/gmu,
