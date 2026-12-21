@@ -72,10 +72,14 @@ const timed = async <T>(work: () => Promise<T> | T) => {
 };
 
 const pdfFacts = async (bytes: Uint8Array) => {
-  const pdf = (await openDarklineDocument(bytes)).unwrap();
+  const pdf = (await openDarklineDocument(bytes)).unwrap(
+    "Typst must produce a readable invoice PDF",
+  );
   try {
     const text = Array.from({ length: pdf.pageCount }, (_, index) =>
-      pdf.text(index).unwrap(),
+      pdf
+        .text(index)
+        .unwrap("Every rendered invoice page must expose its text"),
     ).join("\n");
     return { pages: pdf.pageCount, diacritics: text.includes(CEE_DIACRITICS) };
   } finally {

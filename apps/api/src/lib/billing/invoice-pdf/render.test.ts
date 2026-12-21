@@ -103,8 +103,8 @@ const renderText = async (value: RenderInvoicePdfOptions) => {
     pages,
     text: pages
       .map(({ text }) => text)
-      .join("\n")
-      .replace(/[  ]/gu, " "),
+      .join(" ")
+      .replace(/\s+/gu, " "),
   };
 };
 
@@ -297,7 +297,6 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         spaced(
           formatMoneyCents({ amountCents, currency: "CZK", locale: "cs-CZ" }),
         );
-      const flat = spaced(text);
       // Clarity: one row per line, the figures under column headers printed
       // once. Chambers: quantity times price under each description, with no
       // header to name them.
@@ -311,11 +310,11 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         InvoiceLayout,
         number
       >;
-      expect(flat).toContain(quantityLine[layout]("2,5 h", price(22_222)));
-      expect(flat).toContain(quantityLine[layout]("1 234,5", price(100)));
-      expect(flat).toContain(quantityLine[layout]("3 ks", price(300)));
-      expect(flat.match(/množství/giu) ?? []).toHaveLength(headerCount[layout]);
-      expect(flat).not.toMatch(/množství:/iu);
+      expect(text).toContain(quantityLine[layout]("2,5 h", price(22_222)));
+      expect(text).toContain(quantityLine[layout]("1 234,5", price(100)));
+      expect(text).toContain(quantityLine[layout]("3 ks", price(300)));
+      expect(text.match(/množství/giu) ?? []).toHaveLength(headerCount[layout]);
+      expect(text).not.toMatch(/množství:/iu);
     });
 
     test("names countries in the invoice language and gives the payer amount, due date and reference", async () => {

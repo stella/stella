@@ -4,7 +4,9 @@ import { inflateSync } from "node:zlib";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 const imageInteger = (token: string | undefined) =>
-  parseIntegerToken(token, { sign: "unsigned" }).unwrap();
+  parseIntegerToken(token, { sign: "unsigned" }).unwrap(
+    "The editor must emit unsigned integers for scan image dimensions, bit depth and length",
+  );
 
 // Inspect the editor's emitted Flate stream directly. Rendering would hide
 // extra channels, bit depth and data retained underneath transparent pixels.
