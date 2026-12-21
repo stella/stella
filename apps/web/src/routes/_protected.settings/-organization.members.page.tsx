@@ -127,17 +127,9 @@ export const MembersPage = () => {
 
   const manageableRoles = assignableRoles(currentUserRole);
   const removeMember = useRemoveMember();
-  const canManage = (member: (typeof filteredMembers)[number]) =>
-    member.userId !== userId && manageableRoles.includes(member.role);
-  const [removalId, setRemovalId] = useState<string | null>(null);
-  const removal = filteredMembers.find(
-    (member) => member.id === removalId && canManage(member),
-  );
-  const [twoFactorReset, setTwoFactorReset] = useState<{
-    memberId: string;
-    memberName: string;
-  } | null>(null);
-  const canResetTwoFactor = usePermissions({ member: ["update"] });
+  const managementAccess = usePermissions({ member: ["update"] })
+    ? "manage-and-reset"
+    : "manage";
   const cancelInvitation = useCancelInvitation();
   const timeBilling = useTimeBillingPreviewEnabled();
   const inviteMember = useInviteMember();
@@ -254,34 +246,16 @@ export const MembersPage = () => {
     >
       {filteredMembers.map((member) => {
         const isSelf = member.userId === userId;
-        const rowActions: readonly EntityAction[] = !canManage(member)
-          ? []
-          : [
-              ...(canResetTwoFactor
-                ? [
-                    {
-                      label: t("settings.organization.twoFactor.resetAction"),
-                      onClick: () =>
-                        setTwoFactorReset({
-                          memberId: member.id,
-                          memberName: member.user.name,
-                        }),
-                    },
-                  ]
-                : []),
-              {
-                label: t("common.removeMember"),
-                variant: "destructive",
-                disabled: removeMember.isPending,
-                onClick: () => setRemovalId(member.id),
-              },
-            ];
+        const access =
+          isSelf || !manageableRoles.includes(member.role)
+            ? "view"
+            : managementAccess;
         return (
-          <EntityActions
-            actions={rowActions}
-            key={member.id}
-            label={t("common.actions")}
-            render={<TableRow className="group" />}
+          <MemberActions
+            key={`${member.id}:${access}`}
+            access={access}
+            member={member}
+            mutation={removeMember}
           >
             <MemberRowCells
               cells={{
@@ -332,7 +306,7 @@ export const MembersPage = () => {
                 actions: <EntityActionsButton />,
               }}
             />
-          </EntityActions>
+          </MemberActions>
         );
       })}
       {filteredMembers.length === 0 && (
@@ -342,66 +316,82 @@ export const MembersPage = () => {
           </TableCell>
         </TableRow>
       )}
-      {removal && (
-        <MemberRemovalDialog
-          key={removal.id}
-          member={removal}
-          mutation={removeMember}
-          onClose={() => setRemovalId(null)}
-        />
-      )}
-      {twoFactorReset !== null && (
-        <ResetMemberTwoFactorDialog
-          memberId={twoFactorReset.memberId}
-          memberName={twoFactorReset.memberName}
-          onOpenChange={(open) => {
-            if (!open) {
-              setTwoFactorReset(null);
-            }
-          }}
-          open
-        />
-      )}
     </MembersShell>
   );
 };
 
-type MemberRemovalDialogProps = {
+type MemberActionsProps = {
   member: { id: string; user: { name: string; email: string } };
   mutation: ReturnType<typeof useRemoveMember>;
-  onClose: () => void;
+  access: "view" | "manage" | "manage-and-reset";
+  children: React.ReactNode;
 };
 
-const MemberRemovalDialog = ({
+const MemberActions = ({
   member: {
     id,
     user: { email, name },
   },
   mutation,
-  onClose,
-}: MemberRemovalDialogProps) => {
+  access,
+  children,
+}: MemberActionsProps) => {
   const t = useTranslations();
+  const [dialog, setDialog] = useState<"remove" | "reset" | null>(null);
   const handleConfirm = async () => {
     await mutation.mutateAsync(id);
   };
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      setDialog(null);
+    }
+  };
+  const actions: EntityAction[] = [];
+  if (access === "manage-and-reset") {
+    actions.push({
+      label: t("settings.organization.twoFactor.resetAction"),
+      onClick: () => setDialog("reset"),
+    });
+  }
+  if (access !== "view") {
+    actions.push({
+      label: t("common.removeMember"),
+      variant: "destructive",
+      disabled: mutation.isPending,
+      onClick: () => setDialog("remove"),
+    });
+  }
   return (
-    <DestructiveConfirmDialog
-      cancelLabel={t("common.cancel")}
-      confirmation={email}
-      confirmLabel={t("common.removeMember")}
-      description={name}
-      inputLabel={t("organization.members.typeEmailToConfirm", {
-        email,
-      })}
-      loading={mutation.isPending}
-      onConfirm={handleConfirm}
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      open
-      title={t("common.removeMember")}
-    />
+    <>
+      <EntityActions
+        actions={actions}
+        label={t("common.actions")}
+        render={<TableRow className="group" />}
+      >
+        {children}
+      </EntityActions>
+      {dialog === "reset" && (
+        <ResetMemberTwoFactorDialog
+          memberId={id}
+          memberName={name}
+          onOpenChange={handleOpenChange}
+          open
+        />
+      )}
+      {dialog === "remove" && (
+        <DestructiveConfirmDialog
+          cancelLabel={t("common.cancel")}
+          confirmation={email}
+          confirmLabel={t("common.removeMember")}
+          description={name}
+          inputLabel={t("organization.members.typeEmailToConfirm", { email })}
+          loading={mutation.isPending}
+          onConfirm={handleConfirm}
+          onOpenChange={handleOpenChange}
+          open
+          title={t("common.removeMember")}
+        />
+      )}
+    </>
   );
 };

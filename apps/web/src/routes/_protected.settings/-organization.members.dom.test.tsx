@@ -37,7 +37,10 @@ afterAll(async () => {
 
 const withDirectory = async (
   actor: (typeof ORGANIZATION_ROLE_NAMES)[number],
-  exercise: (requests: readonly unknown[]) => Promise<void>,
+  exercise: (
+    requests: readonly unknown[],
+    history: ReturnType<typeof router.createMemoryHistory>,
+  ) => Promise<void>,
 ) => {
   const user = {
     activeOrganizationId: "00000000-0000-7000-8000-00000000ffff",
@@ -185,7 +188,7 @@ const withDirectory = async (
       </AnalyticsContext>,
     );
     await screen.findByText(user.name);
-    await exercise(requests);
+    await exercise(requests, app.history);
     expect(client.getQueryState(options.queryKey)?.fetchStatus).toBe(
       "fetching",
     );
@@ -224,26 +227,52 @@ test.each(ORGANIZATION_ROLE_NAMES)(
     }),
 );
 
+const selectedMemberRow = () => {
+  const memberRow = screen.getByText("Directory member").closest("tr");
+  if (!memberRow) {
+    throw new TypeError("Expected a member row");
+  }
+
+  return memberRow;
+};
+
+const openRemoval = async () => {
+  fireEvent.click(
+    within(selectedMemberRow()).getByRole("button", {
+      name: messages.common.actions,
+    }),
+  );
+  const item = await screen.findByRole("menuitem", {
+    name: messages.common.removeMember,
+  });
+  await act(async () => {
+    fireEvent.click(item);
+  });
+  return await screen.findByRole("alertdialog");
+};
+
+test("returning to a filtered-out member leaves removal closed", async () => {
+  await withDirectory("owner", async (requests, history) => {
+    await openRemoval();
+    await act(async () => {
+      history.push("/settings/organization/members?q=intern");
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Directory member") === null).toBe(true),
+    );
+    expect(screen.getByText("Directory intern")).toBeTruthy();
+    await act(async () => {
+      history.back();
+    });
+    await screen.findAllByText("Directory member");
+    expect(screen.queryByRole("alertdialog") === null).toBe(true);
+    expect(requests).toEqual([]);
+  });
+});
+
 test("only typed confirmation removes the selected member and preserves other rows", async () => {
   await withDirectory("owner", async (requests) => {
-    const memberRow = screen.getByText("Directory member").closest("tr");
-    if (!memberRow) {
-      throw new TypeError("Expected a member row");
-    }
-    const openRemoval = async () => {
-      fireEvent.click(
-        within(memberRow).getByRole("button", {
-          name: messages.common.actions,
-        }),
-      );
-      const item = await screen.findByRole("menuitem", {
-        name: messages.common.removeMember,
-      });
-      await act(async () => {
-        fireEvent.click(item);
-      });
-      return await screen.findByRole("alertdialog");
-    };
+    const memberRow = selectedMemberRow();
     const dialog = within(await openRemoval());
     expect(requests).toEqual([]);
     const submit = dialog.getByRole("button", {
