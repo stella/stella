@@ -8,6 +8,7 @@
 // parser-output-unchanged: The Polish gazette grammar serves provision citations and statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: The optional paragraph level and section designators serve provision citations and statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: Polish unnumbered wording, annex spellings and provision numbering serve statute reads only; decision parsers still call none of this module.
+// parser-output-unchanged: [case-law-citations] Polish unnumbered wording, annex spellings and provision numbering serve statute reads only; citation extraction calls none of this module.
 /**
  * The grammar a publisher writes statute anchors in, and every reading of an
  * anchor's path that the readers, previews and provision reads make.
