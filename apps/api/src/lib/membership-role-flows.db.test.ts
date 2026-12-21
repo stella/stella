@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { roles } from "@stll/permissions";
+import { systemClock } from "@stll/test-kit";
 
 import {
   member,
@@ -254,7 +255,7 @@ describe("live organization ownership", () => {
     const userId = brandPersistedUserId(departing.userId);
     const entryId = createSafeId<"timeEntry">();
     const timerId = createSafeId<"timeTimer">();
-    const startedAt = new Date(Date.now() - 60_000);
+    const startedAt = new Date(systemClock.now() - 60_000);
     await getTestDatabase()
       .insert(timeEntries)
       .values({
