@@ -1976,10 +1976,22 @@ const saveTaskArgsSchema = nullAsAbsent(
       ["name"],
     ),
     v.partialCheck(
-      [["task_id"], ["description"]],
-      ({ task_id, description }) =>
-        task_id === undefined || description === undefined,
-      "description applies when creating",
+      [["task_id"], ["list_id"], ["list_section_id"], ["description"]],
+      ({ task_id, list_id, list_section_id, description }) =>
+        task_id === undefined ||
+        (list_id === undefined &&
+          list_section_id === undefined &&
+          description === undefined),
+      "list_id, list_section_id and description apply only when creating a task",
+    ),
+    v.forward(
+      v.partialCheck(
+        [["list_id"], ["list_section_id"]],
+        ({ list_id, list_section_id }) =>
+          list_section_id === undefined || list_id !== undefined,
+        "list_section_id requires list_id",
+      ),
+      ["list_section_id"],
     ),
     v.forward(
       v.partialCheck(

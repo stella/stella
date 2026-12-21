@@ -6,20 +6,31 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
-import { clauses, invoices, templates } from "@/api/db/schema";
+import {
+  clauses,
+  entities,
+  invoices,
+  legalListItems,
+  legalLists,
+  legalListSections,
+  templates,
+} from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
 } from "@/api/db/scoped";
+import { runRegistryWriteTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-write-tool";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIST_PLAYBOOKS_PROJECTION } from "@/api/lib/chat/projections";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   createFeatureAccessSnapshot,
   decideFeatureAccess,
@@ -165,7 +176,7 @@ const otherOrganizationClause = toSafeId<"clause">(Bun.randomUUIDv7());
 
 /** Resolved per call, as one MCP request does: matters change between calls. */
 const requestContext = async (
-  legalLists = false,
+  includeLegalLists = false,
 ): Promise<AuthorizedMcpRequestContext> => {
   const { organizationId, userId } = caller;
   const identity = {
@@ -174,7 +185,9 @@ const requestContext = async (
     userId,
     // A Legal Lists caller's scope reads every list item; without the
     // feature, the database keeps a scope to work tasks.
-    ...(legalLists ? { featureAccessSnapshot: legalListsSnapshot() } : {}),
+    ...(includeLegalLists
+      ? { featureAccessSnapshot: legalListsSnapshot() }
+      : {}),
   };
   const scopedDb = driverScopedDb(createMembershipScopedDb(testDb, identity));
   const safeDb = asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity));
@@ -202,7 +215,7 @@ const requestContext = async (
     toolConfirmation: TOOL_CONFIRMATION.caller,
     userId,
     userEmail: "owner@example.test",
-    featureAccessSnapshot: legalLists
+    featureAccessSnapshot: includeLegalLists
       ? legalListsSnapshot()
       : enrolledTimeBillingSnapshot({ organizationId, userId }),
   });
@@ -944,6 +957,85 @@ describe.each(NARROWING)(
     });
   },
 );
+
+test("save_task preserves the name and list placement after a refused chat update", async () => {
+  const workspaceId = toSafeId<"workspace">(matterId);
+  const placement = async (name: string) => {
+    const listId = toSafeId<"legalList">(Bun.randomUUIDv7());
+    const sectionId = toSafeId<"legalListSection">(Bun.randomUUIDv7());
+    await testDb.insert(legalLists).values({ id: listId, workspaceId, name });
+    await testDb.insert(legalListSections).values({
+      id: sectionId,
+      workspaceId,
+      listId,
+      name: "Open",
+      position: "a",
+    });
+    return { list_id: listId, list_section_id: sectionId };
+  };
+  const initial = await placement("Original");
+  const other = await placement("Destination");
+  const name = "Review lease";
+  const missingList = refusalOf(
+    await callWithLegalLists("save_task", {
+      matter_id: workspaceId,
+      name,
+      list_section_id: initial.list_section_id,
+    }),
+  );
+  expect(missingList["code"]).toBe("validation_error");
+  const id = payloadOf(
+    await callWithLegalLists("save_task", {
+      matter_id: workspaceId,
+      name,
+      ...initial,
+    }),
+  )["taskId"];
+  if (typeof id !== "string") {
+    throw new TypeError("save_task returned no taskId");
+  }
+  const entityId = toSafeId<"entity">(id);
+  const readTask = async () =>
+    await testDb
+      .select({
+        name: entities.name,
+        list_id: legalListItems.listId,
+        list_section_id: legalListItems.sectionId,
+      })
+      .from(entities)
+      .innerJoin(legalListItems, eq(entities.id, legalListItems.entityId))
+      .where(eq(entities.id, entityId));
+  expect(await readTask()).toEqual([{ name, ...initial }]);
+
+  const refRegistry = createChatRefRegistry();
+  const taskId = refRegistry.toEntityRef({ entityId, workspaceId });
+  for (const fields of [
+    other,
+    { list_id: other.list_id },
+    { list_section_id: other.list_section_id },
+    { ...other, description: "Amended text" },
+  ]) {
+    const result = await runRegistryWriteTool({
+      context: await requestContext(true),
+      refRegistry,
+      toolName: "save_task",
+      args: { task_id: taskId, name: "Revised lease", ...fields },
+    });
+    expect(await readTask()).toEqual([{ name, ...initial }]);
+    expect(result.isErr() && result.error.kind).toBe("invalid-input");
+    expect(result.isErr() && result.error.message).toContain(
+      "only when creating a task",
+    );
+  }
+  const update = await runRegistryWriteTool({
+    context: await requestContext(true),
+    refRegistry,
+    toolName: "save_task",
+    args: { task_id: taskId, name: "Revised lease" },
+  });
+  expect(update.isOk()).toBe(true);
+  expect(await readTask()).toEqual([{ name: "Revised lease", ...initial }]);
+});
 
 describe("list_tasks reads a list item of any type by its id", () => {
   /** A fact on the matter's list, which only a Legal Lists caller sees. */
