@@ -1,5 +1,11 @@
 # @stll/docx-utils
 
+## 0.4.5
+
+### Patch Changes
+
+- [#11939](https://github.com/stella/stella/pull/11939) [`5cb3e31`](https://github.com/stella/stella/commit/5cb3e315deccd9b6ab55799c875cd4acd78b70ac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.59.0 for DOCX package operations.
+
 ## 0.4.4
 
 ### Patch Changes
