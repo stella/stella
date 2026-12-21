@@ -5,10 +5,8 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 
-import type {
-  ReviewTarget,
-  TimeReview,
-} from "@/features/time-review/use-time-review";
+import type { TimeReview } from "@/features/time-review/use-time-review";
+import type { ReviewTarget } from "@/lib/workspaces/mutations/time-entries";
 
 /**
  * Returns the checked entries to their owners together, with one reason,

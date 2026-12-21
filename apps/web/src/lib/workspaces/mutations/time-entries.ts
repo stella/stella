@@ -8,7 +8,7 @@ import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { APIError } from "@/lib/errors/api";
+import { APIError, isUnconfirmedWriteError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -30,30 +30,46 @@ import {
   updateTimeEntry,
 } from "@/lib/workspaces/time-entries-api";
 
-// A review decision changes the matters' time and what they can invoice, and
-// every approver's queue. A batch the API refused entirely changed nothing.
-const refreshReviewedTime = async (
-  queryClient: QueryClient,
-  workspaceIds: readonly string[],
-  batch: { results: readonly { status: string }[] },
-) => {
-  if (batch.results.every(({ status }) => status === "refused")) {
-    return;
-  }
-  await Promise.all([
-    ...[...new Set(workspaceIds)].flatMap((workspaceId) => [
-      queryClient.invalidateQueries({
-        queryKey: timeEntriesKeys.all(workspaceId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: invoicesKeys.all(workspaceId),
-      }),
-    ]),
-    queryClient.invalidateQueries({ queryKey: timeApprovalsKeys.root }),
-    // A reviewed entry can be the reviewer's own, shown in their week.
-    queryClient.invalidateQueries({ queryKey: myTimeEntriesKeys.root() }),
-  ]);
-};
+/** The selection determines both the write and the readers affected by it. */
+export type ReviewTarget = { id: string; workspaceId: string | null };
+type ReviewSelection = { targets: readonly ReviewTarget[] };
+type ReviewBatch = Awaited<
+  ReturnType<typeof approveTimeEntries | typeof returnTimeEntries>
+>;
+
+const refreshReviewedTime =
+  (queryClient: QueryClient) =>
+  async (
+    batch: ReviewBatch | undefined,
+    error: unknown,
+    { targets }: ReviewSelection,
+  ) => {
+    // A lost response leaves the whole selection uncertain. A complete refusal
+    // changes neither the queue nor the matters' invoiceable time.
+    if (
+      batch === undefined
+        ? !isUnconfirmedWriteError(error)
+        : batch.results.every(({ status }) => status === "refused")
+    ) {
+      return;
+    }
+    const workspaceIds = targets.flatMap(({ workspaceId }) =>
+      workspaceId === null ? [] : [workspaceId],
+    );
+    await Promise.all([
+      ...[...new Set(workspaceIds)].flatMap((workspaceId) => [
+        queryClient.invalidateQueries({
+          queryKey: timeEntriesKeys.all(workspaceId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: invoicesKeys.all(workspaceId),
+        }),
+      ]),
+      queryClient.invalidateQueries({ queryKey: timeApprovalsKeys.root }),
+      // A reviewed entry can be the reviewer's own, shown in their week.
+      queryClient.invalidateQueries({ queryKey: myTimeEntriesKeys.root() }),
+    ]);
+  };
 
 /**
  * Approves a selection in one call. The API answers per entry, so a refusal
@@ -64,16 +80,9 @@ export const useApproveTimeEntries = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      ids,
-    }: {
-      /** The matters the entries belong to, whose time and invoices refresh. */
-      workspaceIds: readonly string[];
-      ids: readonly string[];
-    }) => await approveTimeEntries(ids),
-    onSuccess: async (batch, { workspaceIds }) => {
-      await refreshReviewedTime(queryClient, workspaceIds, batch);
-    },
+    mutationFn: async ({ targets }: ReviewSelection) =>
+      await approveTimeEntries(targets.map(({ id }) => id)),
+    onSettled: refreshReviewedTime(queryClient),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useApproveTimeEntries:failure",
@@ -93,17 +102,11 @@ export const useReturnTimeEntries = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({
-      ids,
+      targets,
       comment,
-    }: {
-      /** The matters the entries belong to, whose time and invoices refresh. */
-      workspaceIds: readonly string[];
-      ids: readonly string[];
-      comment: string;
-    }) => await returnTimeEntries({ ids, comment }),
-    onSuccess: async (batch, { workspaceIds }) => {
-      await refreshReviewedTime(queryClient, workspaceIds, batch);
-    },
+    }: ReviewSelection & { comment: string }) =>
+      await returnTimeEntries({ ids: targets.map(({ id }) => id), comment }),
+    onSettled: refreshReviewedTime(queryClient),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useReturnTimeEntries:failure",

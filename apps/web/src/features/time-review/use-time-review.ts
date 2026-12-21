@@ -13,6 +13,7 @@ import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import {
+  type ReviewTarget,
   useApproveTimeEntries,
   useReturnTimeEntries,
 } from "@/lib/workspaces/mutations/time-entries";
@@ -41,9 +42,6 @@ const RETURN_REFUSAL_KEYS = {
 
 const isRefusal = (code: string | undefined): code is TimeApprovalRefusal =>
   code !== undefined && Object.hasOwn(REFUSAL_KEYS, code);
-
-/** An entry under review: its id and the matter it belongs to, if any. */
-export type ReviewTarget = { id: string; workspaceId: string | null };
 
 /**
  * The rows with a request in flight. Each row action awaits its own request
@@ -90,11 +88,6 @@ export const useItemErrors = () => {
       })),
   };
 };
-
-const matterIdsOf = (targets: readonly ReviewTarget[]) =>
-  targets.flatMap(({ workspaceId }) =>
-    workspaceId === null ? [] : [workspaceId],
-  );
 
 /** A review call's answer: one outcome per entry, refused ones with why. */
 type ReviewBatch<TRefusal extends string> = {
@@ -169,10 +162,9 @@ export const useTimeReview = () => {
       start < targets.length;
       start += TIME_ENTRIES_APPROVAL_BATCH_MAX
     ) {
-      const batch = targets.slice(
-        start,
-        start + TIME_ENTRIES_APPROVAL_BATCH_MAX,
-      );
+      const batch = targets
+        .slice(start, start + TIME_ENTRIES_APPROVAL_BATCH_MAX)
+        .map(({ id, workspaceId }) => ({ id, workspaceId }));
       const ids = batch.map(({ id }) => id);
       requests.push(pending.track(ids, settle(ids, send(batch), refusalText)));
     }
@@ -201,8 +193,7 @@ export const useTimeReview = () => {
         targets,
         async (batch) =>
           await approve.mutateAsync({
-            workspaceIds: matterIdsOf(batch),
-            ids: batch.map(({ id }) => id),
+            targets: batch,
           }),
         itemErrors.refusalText,
       );
@@ -216,8 +207,7 @@ export const useTimeReview = () => {
         targets,
         async (batch) =>
           await returnEntries.mutateAsync({
-            workspaceIds: matterIdsOf(batch),
-            ids: batch.map(({ id }) => id),
+            targets: batch,
             comment: comment.trim(),
           }),
         itemErrors.returnRefusalText,
