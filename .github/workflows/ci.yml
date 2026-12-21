@@ -3435,7 +3435,8 @@ jobs:
         with:
           name: flaky-test-quarantine-${{ matrix.shard }}
           path: ${{ runner.temp }}/flaky-test-quarantine/*.jsonl
-          retention-days: 7
+          # Keep the oldest day available through the seven-day history scan.
+          retention-days: 8
           if-no-files-found: ignore
 
       - name: Upload test diagnostics
@@ -8232,7 +8233,8 @@ jobs:
           name: ci-failures
           overwrite: true
           path: ${{ runner.temp }}/ci-failures/ci-failures.json
-          retention-days: 7
+          # Keep the oldest day available through the seven-day history scan.
+          retention-days: 8
           if-no-files-found: ignore
 
       # Only an actual validated PR run publishes evidence; reuse never renews

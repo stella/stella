@@ -1403,7 +1403,14 @@ export const collectEvidence = async ({
         "--dir",
         dir,
       ]);
-      return response.map((): Located => ({ ...source, dir }));
+      if (response.isErr()) {
+        return Result.err(
+          new GhCommandError({
+            message: `Failed to download ${name} for run ${runId}: ${response.error.message}`,
+          }),
+        );
+      }
+      return Result.ok({ ...source, dir });
     });
   };
 
