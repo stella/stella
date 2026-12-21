@@ -7,8 +7,9 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import type { SafeId } from "@/api/lib/branded-types";
-import { errorTag } from "@/api/lib/errors/utils";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 import {
   createLazyRedisClient,
@@ -16,6 +17,10 @@ import {
 } from "@/api/lib/redis-client";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 
+const OBSERVATION_FAILURE = failureSink({
+  event: "auth.matter_observation_unavailable",
+  expected: [],
+});
 const WINDOW_MS = 5 * 60_000;
 const REVIEW_MS = 24 * 60 * 60_000;
 const DISTINCT_MATTERS = 5;
@@ -98,10 +103,10 @@ export const createAccessObservations = () => {
               String(REVIEW_MS),
             ]),
           ),
-        catch: (error: unknown) => errorTag(error),
+        catch: (error: unknown) => error,
       });
       if (result.isErr()) {
-        return { status: "unavailable", reason: result.error } as const;
+        return { status: "unavailable", error: result.error } as const;
       }
       if (result.value === 0) {
         return { status: "quiet" } as const;
@@ -156,7 +161,7 @@ export const observeMatterMiss = async (miss: Miss) => {
     case "quiet":
       return;
     case "review":
-      logger.warn("auth.matter_access_review", {
+      logger.info("auth.matter_access_review", {
         reference: outcome.reference,
         surface: miss.surface,
         distinctMatters: DISTINCT_MATTERS,
@@ -164,12 +169,10 @@ export const observeMatterMiss = async (miss: Miss) => {
       });
       return;
     case "unavailable":
-      logger.warn("auth.matter_observation_unavailable", {
-        "error.type": outcome.reason,
-      });
+      observeFailure(outcome.error, { sink: OBSERVATION_FAILURE });
       return;
     default:
       outcome satisfies never;
-      return panic("Unknown observation outcome");
+      panic("Unknown observation outcome");
   }
 };
