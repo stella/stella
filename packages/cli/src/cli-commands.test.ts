@@ -14,7 +14,7 @@ import { readCapabilityCatalog } from "./capability-catalog-data.js";
 import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
 import { generatedToolAnnotations } from "./generated/tool-annotations.js";
-import { EXIT_CODES } from "./mcp-constants.js";
+import { EXIT_CODES, MAX_ALL_PAGES } from "./mcp-constants.js";
 import { validateFetchedToolsList } from "./registry-trust.js";
 import { sha256Hex } from "./sha256.js";
 
@@ -975,7 +975,102 @@ describe("list rendering and pagination (S4)", () => {
     await server.stop();
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain("--all truncated");
-    expect(server.requests).toHaveLength(50);
+    expect(server.requests).toHaveLength(MAX_ALL_PAGES);
+  });
+
+  for (const format of ["--table", "--json"]) {
+    test(`--all keeps the resume cursor at the page ceiling after empty pages (${format})`, async () => {
+      const server = startMockServer((_body, index) => ({
+        toolPayload:
+          index < MAX_ALL_PAGES
+            ? { matters: [], nextCursor: `page-${index + 2}` }
+            : { matters: [{ id: "lease" }], nextCursor: null },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", "--all", format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      const resume = `page-${MAX_ALL_PAGES + 1}`;
+      expect(result.exitCode).toBe(0);
+      expect(server.requests).toHaveLength(MAX_ALL_PAGES);
+      expect(result.stderr).toContain("--all truncated");
+      expect(result.stderr).toContain(`resume with --cursor ${resume}`);
+      if (format === "--json") {
+        expect(JSON.parse(result.stdout)).toEqual({
+          matters: [],
+          nextCursor: resume,
+        });
+      } else {
+        expect(result.stdout.trim()).toBe("(no results on this page)");
+      }
+    });
+  }
+
+  test("--all bounds repeated partial-match stops at the page ceiling and preserves the retry cursor", async () => {
+    const stopped = { type: "truncated", reason: "partial_matches_budget" };
+    const server = startMockServer(() => ({
+      toolPayload: {
+        results: [],
+        paginationOutcome: stopped,
+        nextCursor: "partial-retry",
+      },
+    }));
+    const result = await runCli({
+      args: [
+        "case-law",
+        "search",
+        "--country",
+        "CZE",
+        "--queries",
+        "contract damages",
+        "--all",
+        "--json",
+      ],
+      url: server.url,
+      token: makeToken(["search"]),
+    });
+    await server.stop();
+    expect(result.exitCode).toBe(0);
+    expect(server.requests).toHaveLength(MAX_ALL_PAGES);
+    expect(result.stderr).toContain("stopped:");
+    expect(result.stderr).toContain("resume with --cursor partial-retry");
+    expect(JSON.parse(result.stdout)).toEqual({
+      results: [],
+      paginationOutcome: stopped,
+      nextCursor: "partial-retry",
+    });
+  });
+
+  test("--all preserves the next text window at the page ceiling in JSON", async () => {
+    const server = startMockServer((_body, index) => ({
+      toolPayload: {
+        statute: { text: "A", truncated: true },
+        nextCursor: `window-${index + 2}`,
+      },
+    }));
+    const result = await runCli({
+      args: [
+        "legislation",
+        "read",
+        "--eli",
+        "/eli/cz/sb/2012/89",
+        "--all",
+        "--json",
+      ],
+      url: server.url,
+      token: READ,
+    });
+    await server.stop();
+    expect(result.exitCode).toBe(0);
+    expect(server.requests).toHaveLength(MAX_ALL_PAGES);
+    const resume = `window-${MAX_ALL_PAGES + 1}`;
+    expect(result.stderr).toContain(`resume with --cursor ${resume}`);
+    expect(JSON.parse(result.stdout)).toEqual({
+      text: "A".repeat(MAX_ALL_PAGES),
+      nextCursor: resume,
+    });
   });
 
   test("a full read sends ids and detail and returns the page's one record", async () => {

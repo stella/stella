@@ -752,6 +752,9 @@ export const renderResult = ({
   if (plan.kind === "windowed-text") {
     const textResult = {
       text: plan.text,
+      ...(allActive && plan.nextCursor !== null
+        ? { nextCursor: plan.nextCursor }
+        : {}),
       ...(plan.url === undefined ? {} : { url: plan.url }),
       ...(plan.source_url === undefined ? {} : { source_url: plan.source_url }),
     };

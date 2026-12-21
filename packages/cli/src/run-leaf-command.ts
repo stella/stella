@@ -968,12 +968,12 @@ const followAll = async ({
       ? {
           ...withLastPageEnd(firstPayload, lastPayload),
           [itemsKey ?? "items"]: items,
-          nextCursor: null,
+          nextCursor: cursor,
         }
       : {
           ...citationFields,
           [MERGED_TEXT_PATH]: text,
-          nextCursor: null,
+          nextCursor: cursor,
         };
 
   const itemCount = stream === undefined ? items.length : streamedCount;
