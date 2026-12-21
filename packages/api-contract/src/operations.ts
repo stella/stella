@@ -39,12 +39,33 @@ export type OperationRoutes<TProbe> = {
 
 export type OperationTree<TProbe> = RouteTree<OperationRoutes<TProbe>>;
 
+// An undefined slot in an array becomes null. In an object the key disappears.
+// Required removes only a tuple's implicit missing element under exactOptionalPropertyTypes.
+type WireElement<T> = T extends undefined ? null : WireValue<T>;
+
+type CanOmit<T> = Extract<T, undefined> extends never ? false : true;
+
+type WireObject<T> = {
+  [K in keyof T as CanOmit<T[K]> extends true ? never : K]: WireValue<T[K]>;
+} & {
+  [K in keyof T as CanOmit<T[K]> extends true ? K : never]?: WireValue<
+    Exclude<T[K], undefined>
+  >;
+};
+
+type Flatten<T> = { [K in keyof T]: T[K] };
+
 // Stop at already serializable subtrees. Recursing through arbitrary JSON
 // would expand recursive metadata and erase intersections and primitive brands.
-export type WireAnswer<T> = T extends Date
+type WireValue<T> = T extends Date
   ? string
-  : T extends JsonValue | Response
+  : T extends JsonValue | ReadableStream | Blob | ArrayBuffer
     ? T
-    : T extends object
-      ? { [K in keyof T]: WireAnswer<T[K]> }
-      : T;
+    : T extends readonly unknown[]
+      ? { [K in keyof T]: WireElement<Required<T>[K]> }
+      : T extends object
+        ? Flatten<WireObject<T>>
+        : T;
+
+// A status key belongs to the contract even if the body is empty.
+export type WireAnswer<T> = { [Code in keyof T]: WireValue<T[Code]> };
