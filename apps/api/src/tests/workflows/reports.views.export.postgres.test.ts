@@ -2,6 +2,7 @@ import { spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import {
+  entities,
   reportExports as exportsTable,
   templates,
   workspaceViews,
@@ -22,6 +23,7 @@ testPostgresWriteWorkflow(
       databaseUrl,
       async ({
         context,
+        target,
         scopedDb,
         userId,
         organizationId,
@@ -34,14 +36,25 @@ testPostgresWriteWorkflow(
         const layout = {
           type: "table",
           version: 1,
-          filters: [],
-          sorts: [],
+          filters: [
+            {
+              type: "compare",
+              left: { type: "builtin", field: "status" },
+              op: "eq",
+              right: { type: "literal", value: "open" },
+            },
+          ],
+          sorts: [{ propertyId: "_created-at", desc: true }],
           hiddenProperties: [],
           calculations: [],
           columnOrder: [],
           columnPinning: [],
         } satisfies typeof workspaceViews.$inferInsert.layout;
         await scopedDb(async (tx) => {
+          await tx
+            .update(entities)
+            .set({ status: "open" })
+            .where(eq(entities.id, target.id));
           await tx.insert(workspaceViews).values({
             id: viewId,
             workspaceId,
@@ -65,12 +78,12 @@ testPostgresWriteWorkflow(
           format: "pdf",
           aiNarrative: false,
         } as const;
-        const input = (target: typeof templateId) =>
+        const input = (id: typeof templateId) =>
           createTestHandlerContext<Parameters<typeof exportReport.handler>[0]>({
             ...context(),
             body: {
               viewId,
-              templateRef: { type: "stored", templateId: target },
+              templateRef: { type: "stored", templateId: id },
               ...options,
             },
           });

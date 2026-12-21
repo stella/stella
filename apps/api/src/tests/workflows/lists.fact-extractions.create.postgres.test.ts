@@ -64,6 +64,7 @@ testPostgresWriteWorkflow(
                       id: runs.id,
                       listId: runs.listId,
                       requestedBy: runs.requestedBy,
+                      producer: runs.producer,
                       instruction: runs.instruction,
                       status: runs.status,
                     })
@@ -107,6 +108,7 @@ testPostgresWriteWorkflow(
                   id: runId,
                   listId,
                   requestedBy: userId,
+                  producer: "stella",
                   instruction,
                   status: "queued",
                 },

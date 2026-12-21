@@ -7,6 +7,7 @@ import {
   auditLogs,
   libraryCitationOccurrences,
   libraryEditions,
+  libraryRevisionParts,
   libraryRevisions,
   librarySections,
   librarySourceFiles,
@@ -106,6 +107,25 @@ testPostgresWriteWorkflow(
                   .from(libraryRevisions)
                   .where(eq(libraryRevisions.organizationId, organizationId)),
                 objects: store.objects.size,
+                parts: await tx
+                  .select({
+                    revisionId: libraryRevisionParts.revisionId,
+                    part: libraryRevisionParts.logicalPartId,
+                    ordinal: libraryRevisionParts.ordinal,
+                    name: librarySourceFiles.filename,
+                  })
+                  .from(libraryRevisionParts)
+                  .innerJoin(
+                    librarySourceFiles,
+                    eq(
+                      libraryRevisionParts.sourceFileId,
+                      librarySourceFiles.id,
+                    ),
+                  )
+                  .where(
+                    eq(libraryRevisionParts.organizationId, organizationId),
+                  )
+                  .orderBy(libraryRevisionParts.ordinal),
                 sections: sections.map(({ key, ...row }) => ({
                   ...row,
                   bytes: store.objects.get(`${envBase.S3_BUCKET}/${key}`)
@@ -151,6 +171,7 @@ testPostgresWriteWorkflow(
             ]),
             revisions: [],
             objects: 0,
+            parts: [],
             sections: [],
             citations: [],
             events: [],
@@ -188,6 +209,10 @@ testPostgresWriteWorkflow(
               },
             ],
             objects: 2,
+            parts: [
+              { revisionId, part: "intro", ordinal: 0, name: "intro.docx" },
+              { revisionId, part: "cases", ordinal: 1, name: "cases.docx" },
+            ],
             sections: [
               {
                 revisionId,
