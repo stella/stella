@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { chatLocalRunExitCodeSchema } from "@stll/api-contract/chat-local-run-tool";
+
 /**
  * The part of the `codex app-server` protocol (JSON-RPC over stdio, one JSON
  * object per line, no `jsonrpc` member) this adapter consumes. Unknown fields
@@ -178,7 +180,7 @@ export const CodexItemSchema = v.variant("type", [
     command: v.string(),
     status: v.picklist(["inProgress", "completed", "failed", "declined"]),
     aggregatedOutput: v.nullish(v.string()),
-    exitCode: v.nullish(v.number()),
+    exitCode: v.nullish(chatLocalRunExitCodeSchema),
   }),
   v.object({
     type: v.literal("fileChange"),
