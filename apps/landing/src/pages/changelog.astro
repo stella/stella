@@ -881,7 +881,9 @@ const formatReleaseDate = (publishedAt: string) =>
       const body = document.createElement("div");
       body.className = "changelog-maintenance-list px-5 pb-2 sm:px-6";
       body.style.borderTop = "1px solid var(--border)";
-      body.append(...releases.map(renderMaintenanceItem));
+      for (const release of releases) {
+        body.append(renderMaintenanceItem(release));
+      }
 
       details.append(summary, body);
       return details;
@@ -1053,9 +1055,11 @@ const formatReleaseDate = (publishedAt: string) =>
           start,
           start + CHANGELOG_ENTRIES_PER_PAGE,
         );
-        releasesContainer.replaceChildren(
-          ...pageEntries.map(renderReleaseEntry),
-        );
+        const fragment = document.createDocumentFragment();
+        for (const entry of pageEntries) {
+          fragment.append(renderReleaseEntry(entry));
+        }
+        releasesContainer.replaceChildren(fragment);
         updatePageUrl(page);
         renderPagination();
         if (scrollTop) {
