@@ -18,6 +18,7 @@ import {
 import type { AliasQuality, EntityType, SanctionsEntry } from "./entry";
 import { nameReading, nameReadings, readingKey } from "./normalise";
 import type { NameReading, NameToken } from "./normalise";
+import { queryPreparationWork } from "./screening-work-bound";
 
 /** What the name index reads of a screened record: its names and its kind. */
 export type NamedRecord = Pick<SanctionsEntry, "names" | "entityType">;
@@ -881,6 +882,9 @@ export const matchNames = ({
   cutoff,
   work,
 }: MatchNamesOptions): NameMatches | undefined => {
+  if (!spendScreeningWork(work, queryPreparationWork(reading))) {
+    return undefined;
+  }
   const initials = reading.tokens.map(
     (token) => Array.from(token.raw).length === 1,
   );
