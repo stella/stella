@@ -304,6 +304,7 @@
       "Fetch comparison blobs",
       "Install dependencies",
       "Install pinned harness CLIs",
+      "Install the docs MCP server",
       "Prepare environment",
       "Repeat changed tests",
       "Report route effect proofs",
