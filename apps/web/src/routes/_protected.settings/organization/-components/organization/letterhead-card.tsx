@@ -70,7 +70,7 @@ export const OrganizationLetterheadCard = () => {
         }
       },
     }),
-    invalidate: queryKey,
+    declaredWriteScope: queryKey,
     invalidateOn: "settled",
     onError: (error, change: ChangeLetterhead) => {
       if (

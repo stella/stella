@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
@@ -33,13 +33,22 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const testing = await import("@testing-library/react");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { SettingsOrganizationChangedError } =
   await import("@/lib/organization/settings-write");
+const { resourceMutation } = await import("@/lib/workspace-realtime");
+const { organizationSettingsOptions, organizationSettingsKeys } =
+  await import("@/queries/organization-settings");
+const { BlockingForm } = await import("@/components/blocking-form");
+const { getAnalytics } = await import("@/lib/analytics/provider");
+const { Input } = await import("@stll/ui/input");
+const { stellaToast } = await import("@stll/ui/toast");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { useState } = await import("react");
 const { useSettingsMutation } = await import("./use-settings-mutation");
 
 afterEach(() => {
@@ -75,19 +84,9 @@ const step: fc.Arbitrary<Step> = fc.oneof(
 const drain = async () =>
   await testing.act(async () => await Promise.resolve());
 
-const mountSettingsMutation = () => {
-  const client = new QueryClient({
-    defaultOptions: { mutations: { retry: false } },
-  });
-  const inFlight: InFlight[] = [];
-  // Values the fake server has committed, in commit order.
-  const applied: number[] = [];
-  // Values in the order the transport sent them.
-  const sent: number[] = [];
-  let maxConcurrent = 0;
-  // Errors the hook reported through `onError`, in order.
-  const errors: unknown[] = [];
-  const wrapper = ({ children }: { children: ReactNode }) => (
+const settingsWrapper =
+  (client: InstanceType<typeof QueryClient>) =>
+  ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <AuthenticatedUserProvider
         user={{
@@ -105,6 +104,109 @@ const mountSettingsMutation = () => {
       </AuthenticatedUserProvider>
     </QueryClientProvider>
   );
+
+const mountDeclaredSave = async () => {
+  const client = new QueryClient();
+  await client.fetchQuery(sessionOptions);
+  const write = Promise.withResolvers<undefined>();
+  const submitted: string[] = [];
+  const readSettings = mock(async () => 1);
+  const Form = () => {
+    const [draft, setDraft] = useState("");
+    const { queryKey, meta } = organizationSettingsOptions({
+      organizationId: ORGANIZATION,
+      userId: "user",
+    });
+    useQuery({
+      queryKey,
+      meta,
+      staleTime: Infinity,
+      queryFn: readSettings,
+      initialData: 0,
+    });
+    const mutation = useSettingsMutation({
+      exceptionScope: {
+        type: "handler",
+        handlerId: "OrganizationInstructionsEditor.save",
+      },
+      mutationFn: resourceMutation({
+        mutation: "updateOrganizationSettings",
+        queryClient: client,
+        scope: { type: "organization" },
+        mutationFn: async (value: string) => {
+          submitted.push(value);
+          await write.promise;
+        },
+      }),
+      declaredWriteScope: organizationSettingsKeys.all,
+      errorToast: { title: "Unable to save instructions" },
+    });
+    return (
+      <BlockingForm
+        aria-label="Instructions"
+        layout="stack"
+        density="compact"
+        busy={mutation.isPending}
+        onSubmit={async () => await mutation.submit(draft)}
+      >
+        <Input
+          value={draft}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+        />
+      </BlockingForm>
+    );
+  };
+  const view = testing.render(<Form />, { wrapper: settingsWrapper(client) });
+  const input = view.getByRole("textbox");
+  testing.fireEvent.input(input, { target: { value: "Keep citations" } });
+  testing.fireEvent.submit(view.getByRole("form"));
+  const blocked = () => input.closest("fieldset")?.disabled;
+  await drain();
+  expect(submitted).toEqual(["Keep citations"]);
+  expect(blocked()).toBe(true);
+  return { write, readSettings, input, blocked };
+};
+
+test("a declared save refreshes the active settings reader once", async () => {
+  const { write, readSettings, blocked } = await mountDeclaredSave();
+  await testing.act(async () => write.resolve(undefined));
+  await testing.waitFor(() => expect(blocked()).toBe(false));
+  expect(readSettings).toHaveBeenCalledTimes(1);
+});
+
+test("a refused blocking save reports once and keeps the draft", async () => {
+  const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  try {
+    const { write, input, blocked } = await mountDeclaredSave();
+    await testing.act(async () => write.reject(new Error("Save refused")));
+    await testing.waitFor(() => expect(blocked()).toBe(false));
+    expect(input instanceof HTMLInputElement && input.value).toBe(
+      "Keep citations",
+    );
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
+  } finally {
+    capture.mockRestore();
+    toast.mockRestore();
+  }
+});
+
+const mountSettingsMutation = () => {
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  });
+  const inFlight: InFlight[] = [];
+  // Values the fake server has committed, in commit order.
+  const applied: number[] = [];
+  // Values in the order the transport sent them.
+  const sent: number[] = [];
+  let maxConcurrent = 0;
+  // Errors the hook reported through `onError`, in order.
+  const errors: unknown[] = [];
+  const wrapper = settingsWrapper(client);
   const { result, unmount } = testing.renderHook(
     () =>
       useSettingsMutation({

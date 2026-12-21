@@ -315,7 +315,7 @@ const SharepointFileWriteRow = ({
       handlerId: "SharepointFileWrite.update:failure",
     },
     mutationFn: saveCapabilities,
-    invalidate: sharepointKeys.root(),
+    declaredWriteScope: sharepointKeys.root(),
     invalidateOn: "settled",
     successToast: { title: t("common.saved") },
     errorToast: { title: t("errors.actionFailed") },

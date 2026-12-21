@@ -1,5 +1,6 @@
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import type { QueryKey } from "@tanstack/react-query";
+import { Result } from "better-result";
 
 import type { HandlerExceptionScope } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
@@ -27,33 +28,32 @@ type UseSettingsMutationOptions<TVariables, TData> = {
     variables: TVariables,
     request: IdempotentRequest,
   ) => Promise<TData>;
-  /** Key to invalidate once the mutation resolves. */
-  invalidate: QueryKey;
-  /**
-   * Whether to invalidate on success only (default) or on settle. Use
-   * `"settled"` for optimistic reorders that must refetch even after an error.
-   */
-  invalidateOn?: "success" | "settled";
   successToast?: SuccessToast;
   errorToast?: ErrorToast;
   /** Extra success side effect, e.g. clearing an input. */
   onSuccess?: (data: TData, variables: TVariables) => void;
   /** Extra error side effect, e.g. reverting an optimistic draft. */
   onError?: (error: unknown, variables: TVariables) => void;
-};
+} & (
+  | {
+      /** The declared write refreshes its own readers. This key only orders writes. */
+      declaredWriteScope: QueryKey;
+      invalidate?: never;
+      invalidateOn?: never;
+    }
+  | {
+      declaredWriteScope?: never;
+      invalidate: QueryKey;
+      /** Optimistic reorders must refetch even after an error. */
+      invalidateOn?: "success" | "settled";
+    }
+);
 
-/** Scope id shared by every settings write that invalidates `key`. */
 const settingsMutationScopeId = (key: QueryKey): string =>
   `settings:${hashKey(key)}`;
 
 /**
- * Shared plumbing for organization-settings mutations: always captures the
- * error (telemetry) and invalidates the affected query, and optionally shows a
- * success/error toast. Each card supplies its mutation fn, invalidation key, and
- * toast copy; the helper owns the identical `captureError + invalidate + toast`
- * boilerplate and makes the missing-`onError` class structurally impossible.
- *
- * Writes to the same settings resource (same `invalidate` key) share one
+ * Writes to the same settings resource share one
  * mutation scope, so they reach the server strictly in submission order and
  * the latest submitted value is the one persisted last. A write submitted
  * while an earlier one is in flight waits (paused, `isPending`) until the
@@ -72,32 +72,34 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
   const queryClient = useQueryClient();
   const { activeOrganizationId } = useAuthenticatedUser();
 
-  const invalidate = async () =>
-    await queryClient.invalidateQueries({ queryKey: options.invalidate });
-
-  // Fire-and-forget: awaiting invalidation here would keep the mutation
-  // `isPending` until the refetch resolves, delaying the success toast and
-  // re-enabling of the triggering control. The `.catch` on the same line
-  // keeps this out of the detached-promise ratchet and routes a failed
-  // refetch to telemetry instead of an unhandled rejection.
   const scopeFor = (variables: TVariables) =>
     typeof options.exceptionScope === "function"
       ? options.exceptionScope(variables)
       : options.exceptionScope;
   const invalidateInBackground = (variables: TVariables): void => {
-    invalidate().catch((error: unknown) =>
-      analytics.captureError(error, {
-        fingerprintKey: "useSettingsMutation.invalidateInBackground:failure",
-        scope: scopeFor(variables),
-      }),
-    );
+    if (options.invalidate === undefined) {
+      return;
+    }
+    // A background refetch must not delay the toast or keep the form locked.
+    queryClient
+      .invalidateQueries({ queryKey: options.invalidate })
+      .catch((error: unknown) =>
+        analytics.captureError(error, {
+          fingerprintKey: "useSettingsMutation.invalidateInBackground:failure",
+          scope: scopeFor(variables),
+        }),
+      );
   };
 
   const invalidatesOnSettle = options.invalidateOn === "settled";
 
-  return useIdempotentMutation({
+  const mutation = useIdempotentMutation({
     idempotencyScope: activeOrganizationId,
-    scope: { id: settingsMutationScopeId(options.invalidate) },
+    scope: {
+      id: settingsMutationScopeId(
+        options.declaredWriteScope ?? options.invalidate,
+      ),
+    },
     mutationFn: async (variables: TVariables, request) => {
       // A changed organization rejects before the write is sent.
       readQueryResult(await checkSettingsOrganization(activeOrganizationId));
@@ -130,6 +132,7 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       });
       if (options.errorToast) {
         notifyUserError(error, options.errorToast.title, {
+          reporting: "reported",
           ...(options.errorToast.description
             ? {
                 description: userErrorFromThrown(
@@ -143,4 +146,13 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       options.onError?.(error, variables);
     },
   });
+
+  return {
+    ...mutation,
+    // Blocking forms await settlement. onError already owns the refusal.
+    submit: async (variables: TVariables) =>
+      await Result.tryPromise(
+        async () => await mutation.mutateAsync(variables),
+      ),
+  };
 };

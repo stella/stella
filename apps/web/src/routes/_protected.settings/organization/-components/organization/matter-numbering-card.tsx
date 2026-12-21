@@ -171,7 +171,7 @@ const MatterNumberingCardBody = ({
       handlerId: "MatterNumberingCardBody.numberingToggle.useSettingsMutation",
     },
     mutationFn: saveEnabled,
-    invalidate: organizationSettingsKeys.all,
+    declaredWriteScope: organizationSettingsKeys.all,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });
@@ -195,14 +195,14 @@ const MatterNumberingCardBody = ({
       handlerId: "MatterNumberingCardBody.updateMutation.useSettingsMutation",
     },
     mutationFn: savePatterns,
-    invalidate: organizationSettingsKeys.all,
+    declaredWriteScope: organizationSettingsKeys.all,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });
 
   const submission = useBlockingSubmission({
     busy: updateMutation.isPending,
-    onSubmit: async () => await updateMutation.mutateAsync(),
+    onSubmit: updateMutation.submit,
   });
   const selectedPreset =
     PATTERN_PRESETS.find((p) => p.value === pattern)?.value ?? "custom";

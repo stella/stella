@@ -207,7 +207,8 @@ const TimePolicyForm = ({
       handlerId: "TimePolicyForm.mutation.useSettingsMutation",
     },
     mutationFn: saveSetting,
-    invalidate: organizationSettingsKeys.byOrganization(activeOrganizationId),
+    declaredWriteScope:
+      organizationSettingsKeys.byOrganization(activeOrganizationId),
     successToast: { title: t("common.saved") },
     onSuccess: () => {
       detached(

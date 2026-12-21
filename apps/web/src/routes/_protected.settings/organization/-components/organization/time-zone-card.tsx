@@ -59,7 +59,7 @@ export const OrganizationTimeZoneCard = () => {
       handlerId: "OrganizationTimeZoneCard.mutation.useSettingsMutation",
     },
     mutationFn: saveSetting,
-    invalidate: organizationSettingsKeys.all,
+    declaredWriteScope: organizationSettingsKeys.all,
     successToast: { title: t("settings.organization.timeZone.updated") },
     errorToast: { title: t("errors.actionFailed") },
   });

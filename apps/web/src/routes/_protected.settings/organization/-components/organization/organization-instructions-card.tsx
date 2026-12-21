@@ -112,7 +112,7 @@ const OrganizationInstructionsEditor = ({
       handlerId: "OrganizationInstructionsEditor.save",
     },
     mutationFn: saveSetting,
-    invalidate: organizationSettingsKeys.all,
+    declaredWriteScope: organizationSettingsKeys.all,
     successToast: { title: t("common.saved") },
     errorToast: { title: t("errors.actionFailed") },
     onSuccess: (_data, aiInstructions) => {
@@ -133,7 +133,7 @@ const OrganizationInstructionsEditor = ({
         setEditorRevision((revision) => revision + 1);
         return;
       }
-      await mutation.mutateAsync(next);
+      await mutation.submit(next);
     },
   });
 

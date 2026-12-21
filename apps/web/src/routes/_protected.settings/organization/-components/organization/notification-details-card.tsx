@@ -79,7 +79,7 @@ export const OrganizationNotificationDetailsCard = () => {
         "OrganizationNotificationDetailsCard.mutation.useSettingsMutation",
     },
     mutationFn: saveSetting,
-    invalidate: organizationSettingsKeys.all,
+    declaredWriteScope: organizationSettingsKeys.all,
     errorToast: { title: t("errors.actionFailed") },
   });
 

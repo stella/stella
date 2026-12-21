@@ -59,7 +59,7 @@ export const SellerLogoRow = ({
       scope: { type: "organization" },
       mutationFn: sendSellerLogoCommand,
     }),
-    invalidate: sellerProfilesKeys.all(organizationId),
+    declaredWriteScope: sellerProfilesKeys.all(organizationId),
     onSuccess: (_data, command) => {
       stellaToast.add({
         title: t(SUCCESS_KEYS[command.type]),

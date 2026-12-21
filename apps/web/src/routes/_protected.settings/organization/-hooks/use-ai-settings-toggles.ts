@@ -87,7 +87,7 @@ const useToggleSection = (section: ToggleSection) => {
       type: "handler",
       handlerId: `settings.toggle.${section}`,
     },
-    invalidate: organizationSettingsKeys.all,
+    declaredWriteScope: organizationSettingsKeys.all,
     mutationFn: saveToggle,
     onSuccess: (_, next) => {
       queryClient.setQueryData(options.queryKey, (current) => {

@@ -44,6 +44,7 @@ type UserErrorToastOptions = Omit<
 };
 
 type WriteFailureOptions = UserErrorToastOptions & {
+  reporting?: "automatic" | "reported";
   /** A missing reply can mean a committed write. Avoid generic retry advice. */
   unconfirmedWriteMessage?: string;
 };
@@ -179,6 +180,7 @@ export const notifyUserError = <Cause>(
     occurrence,
     routeTemplate,
     toastId,
+    reporting = "automatic",
     unconfirmedWriteMessage,
     ...options
   }: WriteFailureOptions = {},
@@ -215,10 +217,12 @@ export const notifyUserError = <Cause>(
     (error.transportKind === "network" || error.transportKind === "timeout")
       ? unconfirmedWriteMessage
       : userErrorFromThrown(error, fallback);
-  reportUserVisibleError(error, feature, routeTemplate, {
-    notice: refusal?.messageKey ?? title,
-    occurrence,
-  });
+  if (reporting === "automatic") {
+    reportUserVisibleError(error, feature, routeTemplate, {
+      notice: refusal?.messageKey ?? title,
+      occurrence,
+    });
+  }
   if (refusal) {
     const t = getCoreTranslator();
     stellaToast.add({
