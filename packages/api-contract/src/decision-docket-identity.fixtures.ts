@@ -567,11 +567,10 @@ export const DECISION_DOCKET_IDENTITY_FIXTURES = {
   },
 } as const satisfies Record<DecisionDocketJurisdiction, DocketIdentityFixture>;
 
-const fromValues = <T>(values: readonly T[]): fc.Arbitrary<T> =>
-  fc.integer({ min: 0, max: values.length - 1 }).map((index) => {
-    const value = values.at(index);
-    return value === undefined ? panic("Missing docket fixture value") : value;
-  });
+const fromValues = <T extends string>(values: readonly T[]): fc.Arbitrary<T> =>
+  fc
+    .integer({ min: 0, max: values.length - 1 })
+    .map((index) => values.at(index) ?? panic("Missing docket fixture value"));
 
 const LETTER_CASES = [
   (text: string) => text,

@@ -309,8 +309,8 @@
       "status": "active",
       "rerecord": true,
       "file": "src/handlers/chat/stream-message-identity.ts",
-      "search": "      group.copies.push(message);\n      group.reasoning.push(...reasoning);",
-      "replace": "      order.push(...reasoning, message);",
+      "search": "      group.copies.push(message);\n      pushEach(group.reasoning, reasoning);",
+      "replace": "      pushEach(order, reasoning);\n      order.push(message);",
       "scenario": {
         "file": "../web/src/components/chat/recorded-conversations.dom.test.tsx",
         "test": "approval-after-tool-result shows what the server stored, live and in a second tab"

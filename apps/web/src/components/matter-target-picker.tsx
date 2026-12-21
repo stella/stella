@@ -213,7 +213,7 @@ const FolderDragDropRow = ({
       return undefined;
     }
 
-    const registrations = [];
+    const registrations: (() => void)[] = [];
     if (
       targetEnabled &&
       targetParentId !== undefined &&

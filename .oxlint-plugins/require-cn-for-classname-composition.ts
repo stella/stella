@@ -1261,6 +1261,65 @@ export default {
           return finiteStaticPropertyNames(stableValue, nextVisited);
         };
 
+        const spreadArraySelectionValues = (
+          flattenedValues: unknown[],
+          writes: readonly LocalPropertyWrite[],
+          selectedPropertyNames?: ReadonlySet<string>,
+        ) => {
+          const propertyNames: Set<string> =
+            selectedPropertyNames === undefined
+              ? new Set(flattenedValues.map((_, index) => String(index)))
+              : new Set(selectedPropertyNames);
+          for (const write of writes) {
+            if (
+              selectedPropertyNames === undefined &&
+              write.propertyName !== null &&
+              /^(?:0|[1-9]\d*)$/.test(write.propertyName)
+            ) {
+              propertyNames.add(write.propertyName);
+            }
+          }
+          const values: unknown[] = [];
+          for (const propertyName of propertyNames) {
+            const propertyWrites = writes.filter(
+              (write) => write.propertyName === propertyName,
+            );
+            const lastUnconditionalWrite = propertyWrites.findLast(
+              (write) => write.context === "unconditional" && !write.opaque,
+            );
+            const basePosition =
+              lastUnconditionalWrite?.position ?? Number.NEGATIVE_INFINITY;
+            const index = Number(propertyName);
+            const baseValue =
+              lastUnconditionalWrite?.value ??
+              flattenedValues.at(index) ??
+              LOCAL_ABSENT_VALUE;
+            const candidateValues: unknown[] = [baseValue];
+            for (const item of propertyWrites
+              .filter(
+                (write) =>
+                  write.position > basePosition &&
+                  write.context === "conditional" &&
+                  !write.opaque,
+              )
+              .map((write) => write.value)) {
+              candidateValues.push(item);
+            }
+            if (
+              propertyWrites.some(
+                (write) => write.position > basePosition && write.opaque,
+              ) ||
+              writes.some((write) => write.propertyName === null)
+            ) {
+              candidateValues.push(LOCAL_OPAQUE_VALUE);
+            }
+            for (const item of candidateValues) {
+              values.push(item);
+            }
+          }
+          return values;
+        };
+
         const finiteLocalSelectionValues = (
           source: unknown,
           readPosition: number,
@@ -1335,59 +1394,11 @@ export default {
               if (flattenedValues === null) {
                 return null;
               }
-              const writes = localPropertyWrites(variable, readPosition);
-              const propertyNames: Set<string> =
-                selectedPropertyNames === undefined
-                  ? new Set(flattenedValues.map((_, index) => String(index)))
-                  : new Set(selectedPropertyNames);
-              for (const write of writes) {
-                if (
-                  selectedPropertyNames === undefined &&
-                  write.propertyName !== null &&
-                  /^(?:0|[1-9]\d*)$/.test(write.propertyName)
-                ) {
-                  propertyNames.add(write.propertyName);
-                }
-              }
-              const values: unknown[] = [];
-              for (const propertyName of propertyNames) {
-                const propertyWrites = writes.filter(
-                  (write) => write.propertyName === propertyName,
-                );
-                const lastUnconditionalWrite = propertyWrites.findLast(
-                  (write) => write.context === "unconditional" && !write.opaque,
-                );
-                const basePosition =
-                  lastUnconditionalWrite?.position ?? Number.NEGATIVE_INFINITY;
-                const index = Number(propertyName);
-                const baseValue =
-                  lastUnconditionalWrite?.value ??
-                  flattenedValues.at(index) ??
-                  LOCAL_ABSENT_VALUE;
-                const candidateValues: unknown[] = [baseValue];
-                for (const item of propertyWrites
-                  .filter(
-                    (write) =>
-                      write.position > basePosition &&
-                      write.context === "conditional" &&
-                      !write.opaque,
-                  )
-                  .map((write) => write.value)) {
-                  candidateValues.push(item);
-                }
-                if (
-                  propertyWrites.some(
-                    (write) => write.position > basePosition && write.opaque,
-                  ) ||
-                  writes.some((write) => write.propertyName === null)
-                ) {
-                  candidateValues.push(LOCAL_OPAQUE_VALUE);
-                }
-                for (const item of candidateValues) {
-                  values.push(item);
-                }
-              }
-              return values;
+              return spreadArraySelectionValues(
+                flattenedValues,
+                localPropertyWrites(variable, readPosition),
+                selectedPropertyNames,
+              );
             }
           }
           if (expression.type === "ArrayExpression") {

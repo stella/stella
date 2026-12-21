@@ -1843,7 +1843,7 @@ const clearMemberConnectorAuthorization = async ({
     !readers ||
     clearedSettings.length !== 5
   ) {
-    return panic("Every member setting must have a clearing CTE");
+    panic("Every member setting must have a clearing CTE");
   }
   await tx
     .with(tools, reminders, notes, shares, readers)
