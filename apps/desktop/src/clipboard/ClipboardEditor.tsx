@@ -25,7 +25,6 @@ import {
   ListOrderedIcon,
   StrikethroughIcon,
   UnderlineIcon,
-  XIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -1046,16 +1045,6 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             </Tooltip>
           ) : null}
         </div>
-        <Button
-          aria-label={t("close")}
-          className="size-11 rounded-full"
-          onClick={requestClose}
-          size="icon"
-          title={t("close")}
-          variant="ghost"
-        >
-          <XIcon aria-hidden="true" className="size-4" />
-        </Button>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-5">
