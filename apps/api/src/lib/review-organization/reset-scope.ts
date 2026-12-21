@@ -8,6 +8,7 @@ import {
   chatThreads,
   CORRESPONDENCE_REVIEW_RESET_SETTING,
   invoiceAdvanceDeductions,
+  organizationSettings,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -39,7 +40,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
   audit_logs: "Audit trail: append-only, and it records the reset itself.",
   account_exports:
     "Account-owned export ledger: an organization audit archive belongs to the requesting account and keeps no reference to the organization.",
-  organization_settings: "Organization settings, not reviewer content.",
+  organization_settings:
+    "Keep operator settings. The sweep clears document designs and uploaded stationery separately.",
   sso_provider: "Sign-in configuration set by operators, not reviewer content.",
   organization_sso_policy:
     "Sign-in policy set by operators, not reviewer content.",
@@ -234,6 +236,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "office_file_evidence",
   "organization_data_exports",
   "organization_groups", // Group memberships cascade with their group.
+  "organization_letterheads",
   "pending_uploads",
   "playbook_definition_versions",
   "playbook_definitions",
@@ -492,6 +495,16 @@ export const sweepReviewOrganization = async (
   }
   // audit: skip - the reset sweep; the run's totals go to the system audit
   const removed = new Map<string, number>();
+  // Clear references before deleting the named letterheads and style sets.
+  await tx
+    .update(organizationSettings)
+    .set({
+      savedDesigns: [],
+      letterheadDocx: null,
+      letterheadRevision: Bun.randomUUIDv7(),
+      updatedAt: new Date(),
+    })
+    .where(eq(organizationSettings.organizationId, organizationId));
   // Chat attachments name no organization; their rows hold their threads
   // (`user_files.thread_id` restricts), and the storage census already
   // recorded their objects. The organization deletion removes them the same way.
