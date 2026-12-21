@@ -95,6 +95,7 @@ import {
   describeProposedDocxEdits,
   describeSuggestChangesApplyOutcome,
   hasAutomaticApproval,
+  type ProposedDocxInput,
 } from "@/components/chat/tool-approval-card.logic";
 import {
   buildRegistryWriteSummaryRows,
@@ -208,17 +209,17 @@ const UpdateSummary = ({ input }: UpdateSummaryProps) => {
 // -- Active DOCX edit summary --
 
 type SuggestChangesSummaryProps = {
-  operations: readonly unknown[];
+  input: ProposedDocxInput;
   /** The active file the batch targets, when the surface knows it. */
   activeFileName?: string | undefined;
 };
 
 const SuggestChangesSummary = ({
   activeFileName,
-  operations,
+  input,
 }: SuggestChangesSummaryProps) => {
   const t = useTranslations("chat.tool");
-  const edits = describeProposedDocxEdits(operations);
+  const edits = describeProposedDocxEdits(input);
   const previewEdits = edits.slice(0, 3);
   // Only describable operations can be "more"; the count line above still
   // reports every operation the model sent.
@@ -235,7 +236,7 @@ const SuggestChangesSummary = ({
         </TruncatedText>
       )}
       <div className="text-muted-foreground">
-        {t("docxEditSummary", { count: operations.length })}
+        {t("docxEditSummary", { count: input.operations.length })}
       </div>
       {previewEdits.map((edit, index) => (
         <div
@@ -1168,7 +1169,7 @@ const ToolApprovalSummary = ({
       {part.name === "suggest_changes" && part.input !== undefined && (
         <SuggestChangesSummary
           activeFileName={activeFileName}
-          operations={part.input.operations}
+          input={part.input}
         />
       )}
       {part.name === "suggest_changes" &&

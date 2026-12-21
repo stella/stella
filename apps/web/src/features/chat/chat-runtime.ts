@@ -2543,9 +2543,9 @@ const toChatSendDocxEditSnapshot = (
     id: block.id,
     kind: block.kind,
     text: block.text,
-    ...(block.blockTextHash === undefined
+    ...(block.blockContentHash === undefined
       ? {}
-      : { blockTextHash: block.blockTextHash }),
+      : { blockContentHash: block.blockContentHash }),
     ...(block.displayLabel === undefined
       ? {}
       : { displayLabel: block.displayLabel }),

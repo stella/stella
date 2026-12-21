@@ -163,7 +163,13 @@ test("only the target block's snapshot hash can satisfy a review precondition", 
   const blockId = "A1";
   const target = snapshot.anchors[blockId];
   const other = snapshot.anchors["B2"];
-  if (!target || !other) {
+  const range = createFolioAITextRangeHandle({
+    blockId,
+    text: "Fee",
+    startOffset: 0,
+    endOffset: 3,
+  });
+  if (!target || !other || !range) {
     expect.unreachable("Expected both paragraph anchors");
   }
   const operations = [
@@ -185,14 +191,7 @@ test("only the target block's snapshot hash can satisfy a review precondition", 
     },
     {
       type: "replaceRange",
-      range: {
-        type: "textRange",
-        story: "main",
-        blockId,
-        startOffset: 0,
-        endOffset: 3,
-        selectedTextHash: target.textHash,
-      },
+      range,
       replace: "Cost",
       id: "range",
     },
@@ -201,15 +200,17 @@ test("only the target block's snapshot hash can satisfy a review precondition", 
     expect(
       reviewOperationSkipReason(operation, blocks, snapshot.anchors),
     ).toBeNull();
-    for (const blockTextHash of [
-      target.textHash,
-      other.textHash,
-      "h00000001",
+    for (const blockContentHash of [
+      target.contentHash,
+      other.contentHash,
+      "0123456789abcdef0123456789abcdef",
     ]) {
-      const proposed = { ...operation, precondition: { blockTextHash } };
+      const proposed = { ...operation, precondition: { blockContentHash } };
       expect(
         reviewOperationSkipReason(proposed, blocks, snapshot.anchors),
-      ).toBe(blockTextHash === target.textHash ? null : "preconditionFailed");
+      ).toBe(
+        blockContentHash === target.contentHash ? null : "preconditionFailed",
+      );
       expect(reviewOperationSkipReason(proposed, blocks, {})).toBe(
         "preconditionFailed",
       );
