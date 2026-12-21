@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Impossibile caricare le bozze salvate.",
     "redlinePreview": "Revisioni",
     "removeLabel": "Rimuovi etichetta",
+    "restoredFromVersion": "Ripristinata dalla versione {version}",
     "saveComparison": "Salva il confronto",
     "savingComparison": "Salvataggio del confronto…",
     "selectVersion": "Seleziona una versione",

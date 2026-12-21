@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Nem sikerült betölteni a mentett piszkozatokat.",
     "redlinePreview": "Követett módosítások",
     "removeLabel": "Címke eltávolítása",
+    "restoredFromVersion": "A(z) {version}. verzióból visszaállítva",
     "saveComparison": "Összehasonlítás mentése",
     "savingComparison": "Összehasonlítás mentése…",
     "selectVersion": "Válasszon verziót",

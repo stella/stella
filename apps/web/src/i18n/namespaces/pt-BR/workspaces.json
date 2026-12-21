@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Não foi possível carregar os rascunhos salvos.",
     "redlinePreview": "Controle de alterações",
     "removeLabel": "Remover rótulo",
+    "restoredFromVersion": "Restaurada a partir da versão {version}",
     "saveComparison": "Salvar comparação",
     "savingComparison": "Salvando comparação…",
     "selectVersion": "Selecione uma versão",

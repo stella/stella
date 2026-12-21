@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "No se pudieron cargar los borradores guardados.",
     "redlinePreview": "Cambios controlados",
     "removeLabel": "Eliminar etiqueta",
+    "restoredFromVersion": "Restaurada a partir de la versión {version}",
     "saveComparison": "Guardar comparación",
     "savingComparison": "Guardando comparación…",
     "selectVersion": "Seleccione una versión",

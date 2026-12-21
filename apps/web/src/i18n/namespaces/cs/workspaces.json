@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Uložené koncepty se nepodařilo načíst.",
     "redlinePreview": "Sledované změny",
     "removeLabel": "Odebrat označení",
+    "restoredFromVersion": "Obnoveno z verze {version}",
     "saveComparison": "Uložit porovnání",
     "savingComparison": "Ukládání porovnání…",
     "selectVersion": "Vyberte verzi",
