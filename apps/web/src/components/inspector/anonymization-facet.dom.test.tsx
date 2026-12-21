@@ -169,9 +169,10 @@ test("a rescan during export still tells the user which pages prevented the down
     fireEvent.click(button);
     await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
     act(() => store.markAnonymizationPipelineStarted(FIELD));
-    act(() => store.markAnonymizationPipelineRan(FIELD));
     finish.resolve(undefined);
     expect((await screen.findByRole("alert")).textContent).toContain("p. 5");
+    act(() => store.markAnonymizationPipelineRan(FIELD));
+    expect(screen.getByRole("alert").textContent).toContain("p. 5");
   } finally {
     finish.resolve(undefined);
     attempt.mockRestore();
