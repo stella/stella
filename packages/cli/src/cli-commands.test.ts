@@ -975,7 +975,7 @@ describe("list rendering and pagination (S4)", () => {
     await server.stop();
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain("--all truncated");
-    expect(server.requests).toHaveLength(MAX_ALL_PAGES);
+    expect(server.requests).toHaveLength(50);
   });
 
   for (const format of ["--table", "--json"]) {
