@@ -31,7 +31,7 @@ export const isFillableTemplateInputField = (
 
 /** Drafts and decisions run at fill time. AI-assisted inputs still ask the person. */
 export const isTemplateFormInput = (field: TemplateInputField): boolean =>
-  isFillableTemplateInputField(field) && field.aiPrompt === undefined;
+  isFillableTemplateInputField(field) && !field.aiPrompt;
 
 export type TemplateRecipeDefinition = {
   fields: {

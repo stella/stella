@@ -1,4 +1,7 @@
-import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
+import {
+  isFillableTemplateInputField,
+  isTemplateFormInput,
+} from "@stll/api-contract/template-recipe";
 import {
   findRepeatableContainer,
   readRowSubPath,
@@ -61,9 +64,6 @@ export const isTemplateFieldRequired = (
 const isUserEnteredField = (field: TemplateFieldRequiredness): boolean =>
   isFillableTemplateInputField(field) && field.source === undefined;
 
-const isAiFillableField = (field: TemplateFieldRequiredness): boolean =>
-  field.aiPrompt !== undefined && field.aiPrompt !== "";
-
 /** A required value counts as missing when it is entirely absent, or (for
  *  text) when it is empty once surrounding whitespace is trimmed — matching
  *  the web fill form, which already classifies `value.trim() === ""` as
@@ -106,8 +106,8 @@ export const isMissingRequiredFieldValue = ({
 }): boolean => {
   if (
     !isTemplateFieldRequired(field) ||
-    !isUserEnteredField(field) ||
-    isAiFillableField(field)
+    field.source !== undefined ||
+    !isTemplateFormInput(field)
   ) {
     return false;
   }

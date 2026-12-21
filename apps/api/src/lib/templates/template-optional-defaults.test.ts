@@ -177,24 +177,24 @@ describe("isMissingRequiredFieldValue", () => {
         fieldPath,
         fc.boolean(),
         fc.boolean(),
-        fc.boolean(),
+        fc.constantFrom(undefined, "", "Draft it."),
         // undefined = the key is omitted from `values` entirely.
         fc.option(fc.string(), { nil: undefined }),
-        (path, required, isDerived, isAiFillable, value) => {
+        (path, required, isDerived, aiPrompt, value) => {
           const field = {
             path,
             required,
             source: isDerived
               ? { kind: "matter", field: "reference" }
               : undefined,
-            aiPrompt: isAiFillable ? "Draft it." : undefined,
+            aiPrompt,
           };
           const values = value === undefined ? {} : { [path]: value };
 
           const expected =
             required &&
             !isDerived &&
-            !isAiFillable &&
+            (aiPrompt === undefined || aiPrompt === "") &&
             (value === undefined || value.trim() === "");
 
           expect(isMissingRequiredFieldValue({ field, values })).toBe(expected);

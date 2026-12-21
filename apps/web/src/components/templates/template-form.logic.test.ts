@@ -135,6 +135,25 @@ describe("per-item field visibility", () => {
       conditions: [],
     }).map((sub) => sub.path);
 
+  test("a required row with an empty drafting prompt remains editable", () => {
+    const item = {
+      path: "role",
+      kind: "string",
+      count: 1,
+      required: true,
+      aiPrompt: "",
+    } as const;
+    expect(
+      visibleItemFields({
+        field: { ...persons, itemFields: [item] },
+        index: 0,
+        itemCount: 1,
+        values: {},
+        conditions: [],
+      }),
+    ).toEqual([item]);
+  });
+
   test("each item asks only for the fields its own branch renders", () => {
     const values = {
       "persons[0].vip": true,
