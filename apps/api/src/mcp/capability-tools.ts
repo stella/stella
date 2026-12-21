@@ -2117,12 +2117,15 @@ const resolveCapabilityWorkspace = async ({
   if (!branded) {
     const workspaceId = brandValidatedWorkspaceId(rawId);
     if (workspaceId) {
-      await observeMatterMiss({
-        userId: context.userId,
-        organizationId: context.organizationId,
-        workspaceId,
-        surface: "mcp",
-      });
+      await observeMatterMiss(
+        {
+          userId: context.userId,
+          organizationId: context.organizationId,
+          workspaceId,
+          surface: "mcp",
+        },
+        context.scopedDb,
+      );
     }
     return {
       ok: false,

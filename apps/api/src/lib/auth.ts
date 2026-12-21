@@ -5525,12 +5525,15 @@ export const authorizeWorkspace = async (
 ): Promise<CallerOutcome<WorkspaceCaller>> => {
   const workspace = await memberCaller.getWorkspaceAccess(workspaceId);
   if (!workspace) {
-    await observeMatterMiss({
-      userId: memberCaller.user.id,
-      organizationId: memberCaller.session.activeOrganizationId,
-      workspaceId,
-      surface: "http",
-    });
+    await observeMatterMiss(
+      {
+        userId: memberCaller.user.id,
+        organizationId: memberCaller.session.activeOrganizationId,
+        workspaceId,
+        surface: "http",
+      },
+      memberCaller.scopedDb,
+    );
   }
   if (!admitsWorkspaceStatus(workspace?.status, admitted)) {
     return { ok: false, answer: status(404, AUTH_REJECTION_BODY[404]) };

@@ -1,5 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
+import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   resetLogSinkForTesting,
@@ -7,6 +8,10 @@ import {
 } from "@/api/lib/observability/logger";
 import type { LogRecord } from "@/api/lib/observability/logger";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
 
 import {
   createAccessObservations,
@@ -15,34 +20,59 @@ import {
 
 const enabled = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 describe.skipIf(!enabled)("account observations", () => {
+  let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
+  // timeout: the shared PGlite schema is initialized on first use
+  beforeAll(async () => {
+    fixture = await getRlsFixture();
+  }, 120_000);
   const first = createAccessObservations();
   const second = createAccessObservations();
-  afterAll(() => {
+  afterAll(async () => {
     first.close();
     second.close();
+    await releaseRlsFixture();
   });
   test("the operator log points to the review without identifying the membership or matters", async () => {
-    const actor = {
-      userId: mintAuthProviderId<"user">(),
-      organizationId: mintAuthProviderId<"organization">(),
-    };
+    const { testDb, ids } = fixture;
+    const actor = { userId: ids.userA1, organizationId: ids.orgA };
+    const scopedDb = createScopedDb(
+      testDb,
+      [],
+      actor.organizationId,
+      actor.userId,
+    );
     const matters = Array.from({ length: 6 }, () =>
       createSafeId<"workspace">(),
     );
     const logs: LogRecord[] = [];
     setLogSinkForTesting((record) => {
-      if (record.message === "auth.matter_access_review") {
+      if (
+        record.message === "auth.matter_access_review" ||
+        record.message === "auth.matter_access_priority_review"
+      ) {
         logs.push(record);
       }
     });
     try {
-      for (const workspaceId of matters) {
-        await observeMatterMiss({ ...actor, workspaceId, surface: "http" });
+      for (const [index, workspaceId] of matters.entries()) {
+        await observeMatterMiss(
+          { ...actor, workspaceId, surface: index === 2 ? "mcp" : "http" },
+          scopedDb,
+        );
+        await observeMatterMiss(
+          { ...actor, workspaceId, surface: "http" },
+          scopedDb,
+        );
+        expect(logs).toHaveLength(Number(index >= 2) + Number(index >= 4));
       }
     } finally {
       resetLogSinkForTesting();
     }
-    expect(logs).toHaveLength(1);
+    expect(logs.map((record) => record.message)).toEqual([
+      "auth.matter_access_priority_review",
+      "auth.matter_access_review",
+    ]);
+    expect(logs.at(0)?.attributes?.["surface"]).toBe("mcp");
     const reference = logs.at(0)?.attributes?.["reference"];
     if (typeof reference !== "string") {
       expect.unreachable("Missing review reference");
@@ -66,13 +96,12 @@ describe.skipIf(!enabled)("account observations", () => {
     for (let i = 0; i < 6; i++) {
       expect(await first.record(miss, now)).toEqual({ status: "quiet" });
     }
-    for (let i = 0; i < 3; i++) {
-      expect(
-        await second.record(
-          { ...miss, surface: "mcp", workspaceId: createSafeId<"workspace">() },
-          now,
-        ),
-      ).toEqual({ status: "quiet" });
+    for (const status of ["quiet", "assess", "quiet"] as const) {
+      const recorded = await second.record(
+        { ...miss, surface: "mcp", workspaceId: createSafeId<"workspace">() },
+        now,
+      );
+      expect(recorded.status).toBe(status);
     }
     for (const other of [
       { organizationId: mintAuthProviderId<"organization">() },
