@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 
 import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { classifyFailure, type FailureReason } from "@stll/errors";
+import { invoicePaymentState } from "@stll/invoicing/payment-amounts";
 
 import { INVOICE_BILLING_PURPOSE, INVOICE_STATUS } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -11,7 +12,6 @@ import {
   INVOICE_SELLER_COLUMNS,
 } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceDocumentLines } from "@/api/lib/billing/invoice-lines";
-import { invoicePaymentState } from "@/api/lib/billing/invoice-payment-amounts";
 import { INVOICE_CREDITED_AMOUNT_EXTRA } from "@/api/lib/billing/invoice-payments";
 import type {
   InvoiceLineKind,

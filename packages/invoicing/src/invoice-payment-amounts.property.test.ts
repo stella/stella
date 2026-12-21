@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import type { InvoiceDocumentType } from "@stll/invoicing";
+import { INVOICE_STATUSES } from "@stll/api-contract/billing";
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
-
-import { INVOICE_STATUS, type InvoiceStatus } from "@/api/db/schema";
 
 import {
   amountDueCents,
@@ -16,15 +14,9 @@ import {
   isInvoiceSettled,
   paidAmountOf,
 } from "./invoice-payment-amounts";
+import type { InvoiceDocumentType } from "./types";
 
-const ALL_INVOICE_STATUSES: InvoiceStatus[] = [
-  INVOICE_STATUS.DRAFT,
-  INVOICE_STATUS.FINALIZED,
-  INVOICE_STATUS.SENT,
-  INVOICE_STATUS.PAID,
-  INVOICE_STATUS.VOID,
-];
-const statusArb = fc.constantFrom(...ALL_INVOICE_STATUSES);
+const statusArb = fc.constantFrom(...INVOICE_STATUSES);
 const documentTypeArb = fc.constantFrom<InvoiceDocumentType>(
   "invoice",
   "credit_note",

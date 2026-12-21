@@ -5,9 +5,8 @@ import { encode } from "uqr";
 import { INVOICE_LAYOUTS } from "@stll/api-contract";
 import type { InvoiceLayout } from "@stll/api-contract";
 import { INVOICE_PDF_LABELS } from "@stll/invoicing";
+import { invoicePaymentState } from "@stll/invoicing/payment-amounts";
 import { cents } from "@stll/money";
-
-import { invoicePaymentState } from "@/api/lib/billing/invoice-payment-amounts";
 
 import { buildInvoicePaymentPayload } from "../render-helpers";
 import type { RenderInvoicePdfOptions } from "../render-helpers";
