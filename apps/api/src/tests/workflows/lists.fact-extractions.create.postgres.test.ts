@@ -13,6 +13,10 @@ import * as queue from "@/api/lib/lists/generation/run-queue";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withMatterWrite } from "@/api/tests/helpers/matter-write-workflow";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import {
+  wireChatModel,
+  wireOrgAIConfig,
+} from "@/api/tests/helpers/provider-wire-contract";
 import { seedWorkflowSourceFile } from "@/api/tests/helpers/workflow-source-file";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
@@ -44,6 +48,11 @@ testPostgresWriteWorkflow(
         const input = (entityIds: (typeof entityId)[]) =>
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({
             ...context(),
+            orgAIConfig: wireOrgAIConfig({
+              provider: "openai",
+              apiKey: "test-api-key",
+              chatModel: wireChatModel("openai"),
+            }),
             modelAdmission: testModelAdmission(
               organizationId,
               "list-fact-extraction.start",
