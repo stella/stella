@@ -38,13 +38,18 @@ const user = {
   wordEditShortcut: null,
 };
 
-const mount = async (role: "owner" | "member") => {
+const mount = async (
+  role: "owner" | "member",
+  styleActions?: { onImport: () => void; onCreate: () => void },
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   client.setQueryData(roleOptions.queryKey, role);
   const routes = router.createRootRoute({
-    component: () => <DocumentDesignLibrary styles={[]} />,
+    component: () => (
+      <DocumentDesignLibrary styles={[]} styleActions={styleActions} />
+    ),
   });
   const app = router.createRouter({
     history: router.createMemoryHistory({
@@ -118,6 +123,38 @@ test("saved designs lead the library and their default is distinct from the defa
   ok(design && style);
   expect(within(design).getByText(compose.defaultDesign)).toBeTruthy();
   expect(within(style).getByText(compose.defaultStyle)).toBeTruthy();
+  client.clear();
+});
+
+test("the style menu distinguishes creating a set from importing a DOCX", async () => {
+  globalThis.fetch = Object.assign(
+    async () =>
+      Response.json({ configured: false, designs: [], letterheads: [] }),
+    { preconnect: originalFetch.preconnect },
+  );
+  const actions: string[] = [];
+  const client = await mount("owner", {
+    onCreate: () => {
+      actions.push("create");
+    },
+    onImport: () => {
+      actions.push("import");
+    },
+  });
+  const trigger = await screen.findByRole("button", {
+    name: messages.common.add,
+  });
+  for (const name of [
+    messages.styleSets.editor.createTitle,
+    messages.styleSets.import,
+  ]) {
+    fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+    await waitFor(() =>
+      expect(trigger.getAttribute("aria-expanded")).toBe("false"),
+    );
+  }
+  expect(actions).toEqual(["create", "import"]);
   client.clear();
 });
 

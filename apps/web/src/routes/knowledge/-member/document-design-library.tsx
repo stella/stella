@@ -21,6 +21,7 @@ import { Field, FieldLabel } from "@stll/ui/field";
 import { FileInput } from "@stll/ui/file-input";
 import { CogIcon, PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
@@ -187,16 +188,22 @@ export const DocumentDesignLibrary = ({
       title={t("styleSets.title")}
       actions={
         styleActions && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={styleActions.onImport} size="sm" variant="outline">
-              <UploadIcon />
-              {t("styleSets.import")}
-            </Button>
-            <Button onClick={styleActions.onCreate} size="sm">
+          <Menu>
+            <MenuTrigger render={<Button size="xs" variant="ghost" />}>
               <PlusIcon />
-              {t("styleSets.editor.createTitle")}
-            </Button>
-          </div>
+              {t("common.add")}
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={styleActions.onCreate}>
+                <PlusIcon />
+                {t("styleSets.editor.createTitle")}
+              </MenuItem>
+              <MenuItem onClick={styleActions.onImport}>
+                <UploadIcon />
+                {t("styleSets.import")}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
         )
       }
     >
@@ -300,12 +307,13 @@ export const DocumentDesignLibrary = ({
           actions={
             catalog.canManage && (
               <Button
-                variant="outline"
-                size="sm"
+                aria-label={t("styleSets.compose.addLetterhead")}
+                variant="ghost"
+                size="xs"
                 onClick={() => setAdding(true)}
               >
                 <PlusIcon />
-                {t("styleSets.compose.addLetterhead")}
+                {t("common.add")}
               </Button>
             )
           }

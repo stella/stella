@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
-import { CogIcon, FileTextIcon, PlusIcon, UploadIcon } from "@stll/ui/icons";
+import { CogIcon, FileTextIcon, PlusIcon } from "@stll/ui/icons";
 import { InlineSkeleton } from "@stll/ui/skeleton";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
-import { ActionFace } from "@/features/knowledge/views/knowledge-list.pending";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
@@ -41,7 +40,7 @@ export const StyleSetSection = ({
 }) => (
   <section className="border-t py-4 first:border-t-0">
     <div className="flex flex-wrap items-center justify-between gap-3 px-6">
-      <h2 className="text-sm font-medium">{title}</h2>
+      <h2 className="text-sm font-semibold">{title}</h2>
       {actions}
     </div>
     {children}
@@ -121,20 +120,10 @@ export const StyleSetsPending = framePendingView(() => {
           title={<PendingText barClassName="w-24" id="styleSets.title" />}
           actions={
             canCreate && (
-              <div className="flex flex-wrap items-center gap-2">
-                <ActionFace
-                  icon={<UploadIcon />}
-                  label="styleSets.import"
-                  variant="outline"
-                  width="w-12"
-                />
-                <ActionFace
-                  icon={<PlusIcon />}
-                  label="styleSets.editor.createTitle"
-                  variant="default"
-                  width="w-16"
-                />
-              </div>
+              <ButtonFace size="xs" variant="ghost">
+                <PlusIcon />
+                <PendingText barClassName="w-8" id="common.add" />
+              </ButtonFace>
             )
           }
         >
