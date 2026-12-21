@@ -295,6 +295,13 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
     // Clear both independent anonymization lists in one owner statement.
     ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     ["clipboard_pin_envelopes", "dictation_learned_fixes"],
+    // Independent document review rows share the owner scope. Delete the
+    // runs afterwards so their cascades cannot affect the per-table counts.
+    [
+      "document_review_findings",
+      "document_review_parties",
+      "document_review_reference_passages",
+    ],
     // A desktop's presence and its runner rows: device bookkeeping the owner
     // removes directly, with the runs' commands and events by cascade.
     [
