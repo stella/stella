@@ -67,7 +67,7 @@ const wholeRefSchema = v.pipe(
 
 export const appendixRefOf = (workIdentifier: string) => {
   const work = PROVISION_CITATION_GRAMMARS.USA.gazette.parse(workIdentifier);
-  if (work === null || !("type" in work) || work.type !== "whole-work") {
+  if (work === null || !("type" in work)) {
     return null;
   }
   const ref = v.safeParse(wholeRefSchema, {
