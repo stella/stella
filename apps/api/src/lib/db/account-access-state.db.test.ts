@@ -6,7 +6,7 @@ import {
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
 
-import { session } from "@/api/db/auth-schema";
+import { session, user } from "@/api/db/auth-schema";
 import { accountAuditLogs } from "@/api/db/schema";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
@@ -202,6 +202,43 @@ test("operator history samples only earlier entries for the observed membership"
   expect(
     await readAccessReview(testDb, { ...review, priorTo: new Date(0) }),
   ).toMatchObject({ priorEntriesSampled: 0 });
+  const [account] = await testDb
+    .select({ createdAt: user.createdAt })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!account) {
+    expect.unreachable("Missing fixture account");
+  }
+  const day = 24 * 60 * 60_000;
+  for (const [age, tier] of [
+    [-1, "standard"],
+    [0, "probation"],
+    [day - 1, "probation"],
+    [day, "standard"],
+  ] as const) {
+    const observedAt = account.createdAt.getTime() + age;
+    expect(
+      await readAccessReview(testDb, {
+        ...review,
+        observedAt,
+        priorTo: new Date(observedAt - 300_000),
+      }),
+    ).toMatchObject({ reviewTier: tier });
+  }
+  const hourAfterCreation = account.createdAt.getTime() + 3_600_000;
+  const recent = {
+    ...review,
+    observedAt: hourAfterCreation,
+    priorTo: new Date(hourAfterCreation - 300_000),
+  };
+  expect(await readAccessReview(testDb, recent)).toMatchObject({
+    reviewTier: "probation",
+    priorUserEntriesInSample: 1,
+  });
+  expect(
+    await readAccessReview(testDb, { ...recent, userId: ids.userAdmin }),
+  ).toMatchObject({ reviewTier: "standard", historyTruncated: true });
   const result = await readAccessReview(testDb, review);
   expect(result).toMatchObject({
     status: "active",
@@ -211,6 +248,34 @@ test("operator history samples only earlier entries for the observed membership"
     priorUserEntriesInSample: 1,
     historyTruncated: false,
   });
+  const addHistory = createAuditRecorder({
+    organizationId,
+    userId,
+    workspaceId: ids.wsA1,
+    request: new Request("https://example.test/"),
+    server: null,
+  });
+  for (const [entries, reviewTier] of [
+    [2, "probation"],
+    [3, "standard"],
+  ] as const) {
+    await fixture.scopedQuery(
+      [ids.wsA1],
+      organizationId,
+      async (tx) => {
+        await addHistory(tx, {
+          action: AUDIT_ACTION.CREATE,
+          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+          resourceId: ids.wsA1,
+        });
+      },
+      userId,
+    );
+    expect(await readAccessReview(testDb, recent)).toMatchObject({
+      reviewTier,
+      priorUserEntriesInSample: entries,
+    });
+  }
   expect(result).not.toHaveProperty("resourceId");
   expect(
     await readAccessReview(testDb, { ...review, userId: ids.userAdmin }),
@@ -218,6 +283,7 @@ test("operator history samples only earlier entries for the observed membership"
     priorEntriesSampled: 10,
     priorUserEntriesInSample: 10,
     historyTruncated: true,
+    reviewTier: "standard",
   });
   expect(
     await readAccessReview(testDb, { ...review, userId: ids.userB1 }),

@@ -7,6 +7,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { readCapped } from "@/api/lib/db/read-bounded";
 
 const HISTORY_SAMPLE = 10;
+const PROBATION_HOURS = 24;
+const ESTABLISHED_USER_ENTRIES = 3;
 const HOUR_MS = 60 * 60_000;
 
 type Review = {
@@ -57,23 +59,33 @@ export const readAccessReview = async (
       .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id)),
     HISTORY_SAMPLE,
   );
+  const accountAgeHours = Math.max(
+    0,
+    Math.floor((observedAt - account.createdAt.getTime()) / HOUR_MS),
+  );
+  const priorUserEntriesInSample = sample.filter(
+    ({ performer, actor }) =>
+      performer === "user" && (actor === null || actor === userId),
+  ).length;
+  // A truncated sample cannot establish that the account has little history.
+  const earlyReview =
+    account.pauseId === null &&
+    account.createdAt.getTime() <= observedAt &&
+    accountAgeHours < PROBATION_HOURS &&
+    !truncated &&
+    priorUserEntriesInSample < ESTABLISHED_USER_ENTRIES;
   return {
     status: account.pauseId === null ? "active" : "paused",
+    reviewTier: earlyReview ? "probation" : "standard",
     userId,
     organizationId,
-    accountAgeHours: Math.max(
-      0,
-      Math.floor((observedAt - account.createdAt.getTime()) / HOUR_MS),
-    ),
+    accountAgeHours,
     membershipAgeHours: Math.max(
       0,
       Math.floor((observedAt - account.joinedAt.getTime()) / HOUR_MS),
     ),
     priorEntriesSampled: sample.length,
-    priorUserEntriesInSample: sample.filter(
-      ({ performer, actor }) =>
-        performer === "user" && (actor === null || actor === userId),
-    ).length,
+    priorUserEntriesInSample,
     historyTruncated: truncated,
     sampleLimit: HISTORY_SAMPLE,
   } as const;
