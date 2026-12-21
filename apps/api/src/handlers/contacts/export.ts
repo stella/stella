@@ -12,6 +12,7 @@ import {
   matchesContactExportVariant,
   resolveContactExportVariant,
 } from "@stll/api-contract/contact-export";
+import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
@@ -220,10 +221,13 @@ export default createSafeRootHandler(
     });
     if (!matchesContactExportVariant(variant, response)) {
       return Result.err(
-        new HandlerError({
-          status: 500,
-          message: "Contact export did not match the requested format",
-        }),
+        classifyFailure(
+          new HandlerError({
+            status: 500,
+            message: "Contact export did not match the requested format",
+          }),
+          "response_invalid",
+        ),
       );
     }
     return Result.ok(response);
