@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { deepStrictEqual } from "node:assert";
+import * as v from "valibot";
 
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 
 import { AUTH_DATABASE_ID_OPTIONS } from "@/api/lib/auth-adapter-options";
+import { AUTH_PROVIDER_ID_TYPES } from "@/api/lib/branded-types";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
 
@@ -31,6 +35,26 @@ describe("auth-provider id pattern", () => {
   test("rejects separators that could smuggle a second identifier", () => {
     expect(AUTH_PROVIDER_ID_PATTERN.test("not/an/id")).toBe(false);
     expect(AUTH_PROVIDER_ID_PATTERN.test("")).toBe(false);
+  });
+});
+
+describe("resource identifiers follow the issuing generator", () => {
+  for (const kind of AUTH_PROVIDER_ID_TYPES) {
+    test(`${kind} references preserve opaque identifiers and case`, () => {
+      const schema = resourceIdSchema(kind);
+      for (const id of [mintAuthProviderIdValue(), UUID_ID.toUpperCase()]) {
+        deepStrictEqual(v.parse(schema, id), id);
+      }
+      for (const malformed of ["", "not/an/id", "a".repeat(129)]) {
+        expect(v.safeParse(schema, malformed).success).toBe(false);
+      }
+    });
+  }
+
+  test("application identifiers still require and normalize UUIDs", () => {
+    const schema = resourceIdSchema("entity");
+    expect(v.safeParse(schema, mintAuthProviderIdValue()).success).toBe(false);
+    deepStrictEqual(v.parse(schema, UUID_ID.toUpperCase()), UUID_ID);
   });
 });
 

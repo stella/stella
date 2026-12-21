@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import createFolder from "@/api/handlers/entities/folder-from-selection/create";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { SEARCH_PROJECTION_KIND } from "@/api/lib/search/projection-repair-queue";
@@ -35,7 +37,13 @@ testPostgresWriteWorkflow(
             ),
             "/v1/entities/:workspaceId/folder-from-selection",
           ),
-          body: { name: "  Bundle  ", parentId: null, entityIds },
+          params: { workspaceId },
+          query: {},
+          body: v.parse(createFolder.config.body, {
+            name: "  Bundle  ",
+            parentId: null,
+            entityIds,
+          }),
         });
       const unchanged = { fields: before.fields, documents: before.entities };
       const name = "Bundle";
@@ -52,7 +60,8 @@ testPostgresWriteWorkflow(
         },
         refused: input([...selected, sibling.id]),
         refusal: { code: 409, response: { message: "Entity is read-only" } },
-        retry: input(selected),
+        retry: () => input(selected),
+        replay: "stored-response",
         seededIds: tree.map(({ id }) => id),
         createdResponse: {
           idKey: "entityId",

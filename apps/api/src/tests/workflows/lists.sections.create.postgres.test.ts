@@ -53,12 +53,7 @@ testPostgresWriteWorkflow(
         const input = (name: string, compete?: () => Promise<unknown>) =>
           createTestHandlerContext<Parameters<typeof createSection.handler>[0]>(
             {
-              ...context("owner", compete),
-              request: new Request(
-                `https://example.test/v1/lists/${workspaceId}/sections`,
-                { method: "POST" },
-              ),
-              route: "/v1/lists/:workspaceId/sections",
+              ...context("owner", compete, "/sections"),
               body: { listId: target.id, name, position: "closing" },
             },
           );
@@ -74,10 +69,12 @@ testPostgresWriteWorkflow(
             code: 404,
             response: { message: "Active List not found" },
           },
-          retry: input(
-            name,
-            async () => await createSection.handler(input("Warranties")),
-          ),
+          replay: "stored-response",
+          retry: () =>
+            input(
+              name,
+              async () => await createSection.handler(input("Warranties")),
+            ),
           seededIds: sections.map(({ id }) => id),
           created: (id) => ({
             ...before,

@@ -1257,6 +1257,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/lib/data-export/manifest-values.ts",
       "apps/api/src/lib/data-export/problem-schema.ts",
       "apps/api/src/lib/data-export/version-scope.ts",
+      "apps/api/src/lib/branded-types.ts",
       "apps/api/src/lib/custom-schema.ts",
       "apps/api/src/lib/json-schema/utf8-byte-length.ts",
       "apps/api/src/lib/type-guards.ts",

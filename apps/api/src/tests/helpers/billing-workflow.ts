@@ -303,3 +303,18 @@ export const withBillingWorkflow = async (
         .where(inArray(user.id, Object.values(scope.actors)));
     }
   });
+
+export const withClientBilling = async (
+  databaseUrl: string,
+  run: (fixture: BillingWorkflow) => Promise<void>,
+) =>
+  await withBillingWorkflow(databaseUrl, "invoices", async (fixture) => {
+    try {
+      await run(fixture);
+    } finally {
+      // Client drafts have no single owning matter.
+      await deleteMatterBillingRecords(fixture.db, {
+        organizationIds: [fixture.organizationId],
+      });
+    }
+  });

@@ -77,13 +77,8 @@ testPostgresWriteWorkflow(
           compete?: () => Promise<unknown>,
         ) =>
           createTestHandlerContext<Parameters<typeof createColumn.handler>[0]>({
-            ...context("owner", compete),
-            request: new Request(
-              `https://example.test/v1/lists/${workspaceId}/columns`,
-              { method: "POST" },
-            ),
-            route: "/v1/lists/:workspaceId/columns",
-            body: binding,
+            ...context("owner", compete, "/columns"),
+            body: { ...binding },
           });
         await verify({
           read: readState,
@@ -93,13 +88,15 @@ testPostgresWriteWorkflow(
             code: 404,
             response: { message: "List or property not found" },
           },
-          retry: input(
-            body,
-            async () =>
-              await createColumn.handler(
-                input({ ...body, required: false, position: 1 }),
-              ),
-          ),
+          replay: "stored-response",
+          retry: () =>
+            input(
+              body,
+              async () =>
+                await createColumn.handler(
+                  input({ ...body, required: false, position: 1 }),
+                ),
+            ),
           seededIds: [neighbor.id],
           created: (id) => ({
             ...before,

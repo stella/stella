@@ -51,7 +51,7 @@ testPostgresWriteWorkflow(
           defaultHourlyRate: cents(12_345),
         };
         const input = (responsibleAttorneyId: string) => {
-          const request = new Request("https://example.test/contacts", {
+          const request = new Request("https://example.test/v1/contacts", {
             method: "PUT",
           });
           return createTestHandlerContext<
@@ -59,7 +59,7 @@ testPostgresWriteWorkflow(
           >({
             ...owner,
             request,
-            route: "/contacts",
+            route: "/v1/contacts",
             params: {},
             query: {},
             audit: createAuditRecorder({
@@ -162,7 +162,8 @@ testPostgresWriteWorkflow(
             code: 400,
             response: { message: "User is not a member of this organization" },
           },
-          retry: input(userId),
+          retry: () => input(userId),
+          replay: "stored-response",
           seededIds: [...before.contacts].map((row) => row.id),
           createdResponse: {
             idKey: "id",

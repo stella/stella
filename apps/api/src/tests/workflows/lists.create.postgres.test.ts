@@ -32,10 +32,12 @@ testPostgresWriteWorkflow(
             code: 403,
             response: { code: "forbidden", message: "Forbidden" },
           },
-          retry: input(
-            "owner",
-            async () => await createList.handler(input("owner")),
-          ),
+          replay: "stored-response",
+          retry: () =>
+            input(
+              "owner",
+              async () => await createList.handler(input("owner")),
+            ),
           seededIds: lists.map(({ id }) => id),
           created: (id) => ({
             lists: new Set([

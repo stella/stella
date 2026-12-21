@@ -4,6 +4,7 @@ import { deepStrictEqual, notDeepStrictEqual, ok } from "node:assert";
 
 import { isUuid } from "@stll/uuid-codec";
 
+import type { HandlerConfig } from "@/api/http/handler-config-types";
 import { unwrapStatus } from "@/api/http/status";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -26,6 +27,27 @@ const expectedRefusal = ({ code, response, fault }: Refusal) => {
     "server failure requires an injected fault",
   );
   return { code, value: response };
+};
+
+const receiptHeader = "Idempotency-Key";
+
+const prepareReceipt = (
+  input: unknown,
+  first?: { request: Request; key: string },
+) => {
+  ok(
+    isRecord(input) && input["request"] instanceof Request,
+    "expected a request for receipt replay",
+  );
+  const { request } = input;
+  const supplied = request.headers.get(receiptHeader);
+  const key = supplied ?? first?.key ?? Bun.randomUUIDv7();
+  if (first) {
+    ok(request !== first.request, "replay requires a fresh Request");
+    deepStrictEqual(key, first.key, "replay changed the idempotency key");
+  }
+  request.headers.set(receiptHeader, key);
+  return { request, key };
 };
 
 export const verifyStoredResponse = async (
@@ -62,6 +84,7 @@ type Scenario<Input> = {
       after: unknown;
       created?: never;
       createdResponse?: never;
+      createdPair?: never;
       seededIds?: never;
     })
   | {
@@ -72,10 +95,24 @@ type Scenario<Input> = {
       after: unknown;
       created?: never;
       createdResponse?: never;
+      createdPair?: never;
       seededIds?: never;
     }
   | (Attempt<Input, "stored-response"> & {
       delivery?: never;
+      created?: never;
+      createdResponse?: never;
+      createdPair: {
+        keys: readonly [string, string];
+        state: (first: string, second: string) => unknown;
+      };
+      seededIds: readonly string[];
+      success?: never;
+      after?: never;
+    })
+  | (Attempt<Input, "stored-response"> & {
+      delivery?: never;
+      createdPair?: never;
       created: (id: string) => unknown;
       createdResponse?: {
         idKey: string;
@@ -121,10 +158,13 @@ const observeAttempt = async <Input>(
 // Keep the oracle outside fixture code. A fixture owns setup and cleanup, but
 // cannot substitute a successful response for an actual call to the handler.
 export const verifyWrite = async <Input>(
-  subject: Subject<Input>,
+  subject: Subject<Input> & {
+    config?: Pick<HandlerConfig, "effect" | "idempotency">;
+  },
   setup: Setup<Input>,
 ) => {
   const run = subject.handler.bind(subject);
+  const receipts = subject.config?.idempotency?.type === "replay";
   let started = 0;
   let completed = 0;
   await setup(
@@ -139,16 +179,36 @@ export const verifyWrite = async <Input>(
       delivery,
       after,
       created,
+      createdPair,
       createdResponse,
       seededIds,
     }) => {
       started++;
+      if (receipts) {
+        deepStrictEqual(
+          replay,
+          "stored-response",
+          "receipt-enabled handler requires stored-response replay",
+        );
+      }
       // Snapshot the creation oracle with a probe ID before the handler can
       // mutate its inputs. Database timestamps are checked separately by ID.
       const probe = "<generated-id>";
-      const idKey = createdResponse?.idKey ?? "id";
-      const responseFor =
-        createdResponse?.expected ?? ((id: string) => ({ id }));
+      const secondProbe = "<second-generated-id>";
+      const idKey = createdPair?.keys[0] ?? createdResponse?.idKey ?? "id";
+      const secondKey = createdPair?.keys[1];
+      const responseFor = (id: string, second: string) => {
+        if (secondKey !== undefined) {
+          return { [idKey]: id, [secondKey]: second };
+        }
+        return createdResponse ? createdResponse.expected(id) : { id };
+      };
+      const stateFor = (id: string, second: string) => {
+        if (createdPair) {
+          return createdPair.state(id, second);
+        }
+        return created ? created(id) : after;
+      };
       // A handler can mutate a fixture by reference. Freeze the expected
       // projections before either invocation can change the oracle.
       const expected = structuredClone({
@@ -158,8 +218,9 @@ export const verifyWrite = async <Input>(
         replay: typeof replay === "object" ? expectedRefusal(replay) : replay,
         success: unwrapStatus(success),
         delivery,
-        response: created ? responseFor(probe) : undefined,
-        after: created ? created(probe) : after,
+        response:
+          created || createdPair ? responseFor(probe, secondProbe) : undefined,
+        after: stateFor(probe, secondProbe),
       });
       // A missing target can make a no-op delete look successful when the
       // audit event alone changes. Check the seed through the same read path.
@@ -197,8 +258,9 @@ export const verifyWrite = async <Input>(
         "refusal changed saved state",
       );
       const first = replay === undefined ? retry : retry();
+      const receipt = receipts ? prepareReceipt(first) : undefined;
       const result = unwrapStatus(await run(first));
-      if (created) {
+      if (created || createdPair) {
         const { value } = result;
         ok(
           isRecord(value) && Object.hasOwn(value, idKey),
@@ -212,7 +274,7 @@ export const verifyWrite = async <Input>(
           "creation must succeed",
         );
         deepStrictEqual(
-          responseFor(probe),
+          responseFor(probe, secondProbe),
           expected.response,
           "creation response oracle changed",
         );
@@ -220,7 +282,18 @@ export const verifyWrite = async <Input>(
           isRecord(expected.response) && expected.response[idKey] === probe,
           "expected response must include the returned ID",
         );
-        let response = responseFor(id);
+        let second = secondProbe;
+        if (secondKey !== undefined) {
+          const candidate = value[secondKey];
+          ok(
+            typeof candidate === "string" && isUuid(candidate),
+            "expected a second generated UUID",
+          );
+          ok(candidate !== id, "creation reused the first ID");
+          ok(!expected.seededIds.has(candidate), "creation reused a seeded ID");
+          second = candidate;
+        }
+        let response = responseFor(id, second);
         if (createdResponse?.readStoredFieldId) {
           const fieldId = await createdResponse.readStoredFieldId(id);
           ok(isUuid(fieldId), "expected a saved field ID");
@@ -261,11 +334,23 @@ export const verifyWrite = async <Input>(
         deepStrictEqual(value, response, "unexpected creation response");
         ok(!expected.seededIds.has(id), "creation reused a seeded ID");
         deepStrictEqual(
-          created(probe),
+          stateFor(probe, secondProbe),
           expected.after,
           "creation oracle changed",
         );
-        const saved = created(id);
+        const saved = stateFor(id, second);
+        if (createdPair) {
+          notDeepStrictEqual(
+            saved,
+            stateFor(probe, second),
+            "expected state must include the first ID",
+          );
+          notDeepStrictEqual(
+            saved,
+            stateFor(id, secondProbe),
+            "expected state must include the second ID",
+          );
+        }
         notDeepStrictEqual(
           saved,
           expected.after,
@@ -298,6 +383,9 @@ export const verifyWrite = async <Input>(
       );
       if (replay !== undefined) {
         const repeated = retry();
+        if (receipt) {
+          prepareReceipt(repeated, receipt);
+        }
         ok(
           typeof first !== "object" || first === null || repeated !== first,
           "replay requires a fresh request context",
