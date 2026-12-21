@@ -282,10 +282,12 @@ for (const [locale, messages] of [
     );
     const ui = await mount({ client, locale, messages });
     await ui.findByRole("alert");
-    expect(ui.queryByRole("heading")).toBeNull();
-    expect(ui.queryByText(firstDecision.caseNumber)).toBeNull();
+    expect(ui.getByRole("heading").textContent).toBe(
+      messages.caseLaw.viewer.citedBy,
+    );
+    expect(ui.getByText(firstDecision.caseNumber)).toBeTruthy();
     fireEvent.click(ui.getByRole("button", { name: messages.common.retry }));
-    await ui.findByText(firstDecision.caseNumber);
+    await ui.findByText(locale === "ar" ? "١" : "1");
     expect(ui.queryByRole("alert")).toBeNull();
     expect(attempts).toBe(2);
   });
@@ -365,6 +367,7 @@ for (const [locale, messages] of [
 
   test(`${locale}: an explicit zero hides the citing section without a note`, async () => {
     const client = createClient();
+    seed(client, []);
     client.setQueryData(statuteCitationCountsOptions(provision).queryKey, {
       status: "ready",
       tracking: "partly_tracked",
@@ -493,6 +496,7 @@ test("a court in the address can be cleared before any links are seen", async ()
 
 test("a year in the address can be cleared even when ready counts omit the anchor", async () => {
   const client = createClient();
+  seed(client, []);
   client.setQueryData(statuteCitationCountsOptions(provision).queryKey, {
     status: "ready",
     tracking: "partly_tracked",
@@ -507,6 +511,46 @@ test("a year in the address can be cleared even when ready counts omit the ancho
   expect(ui.queryByText(en.workspaces.views.noFilterResultsHint)).toBeNull();
   fireEvent.click(ui.getByRole("button", { name: en.common.clearFilters }));
   await waitFor(() => expect(ui.container.textContent).toBe(""));
+});
+
+test("a list failure keeps its retry when counts become ready without the anchor", async () => {
+  const client = createClient();
+  const countsKey = statuteCitationCountsOptions(provision).queryKey;
+  const leadingKey = topCitingDecisionsOptions(citingDecisionKey).queryKey;
+  client.setQueryData(countsKey, { status: "building" });
+  client.removeQueries({ queryKey: leadingKey });
+  const leading = Promise.withResolvers<Response>();
+  let attempts = 0;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = input instanceof Request ? await input.text() : init?.body;
+      if (typeof body === "string" && body.includes('"excerpt":"required"')) {
+        return leading.promise;
+      }
+      return ++attempts === 1
+        ? Response.json({ message: "Read unavailable" }, { status: 503 })
+        : Response.json(page([firstDecision]));
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const ui = await mount({ client });
+  await ui.findByRole("alert");
+  expect(client.getQueryState(leadingKey)?.status).toBe("pending");
+  await act(async () => {
+    client.setQueryData(countsKey, {
+      status: "ready",
+      tracking: "partly_tracked",
+      provisions: [],
+    });
+    leading.resolve(Response.json(page([])));
+  });
+  await waitFor(() =>
+    expect(client.getQueryState(leadingKey)?.status).toBe("success"),
+  );
+  fireEvent.click(ui.getByRole("button", { name: en.common.retry }));
+  await ui.findByText(firstDecision.caseNumber);
+  expect(ui.queryByRole("alert")).toBeNull();
+  expect(attempts).toBe(2);
 });
 
 test("a failed leading read stays retryable when ready counts omit the anchor", async () => {

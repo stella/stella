@@ -42,3 +42,52 @@ export const orderCitingDecisions = <T extends CitingDecision>({
   }
   return ordered;
 };
+
+type CitationRead = {
+  status: "pending" | "error" | "success";
+  hasRows: boolean;
+};
+
+type CitationSectionReads = {
+  filtered: boolean;
+  counts: {
+    status: "building" | "ready" | "error";
+    value: number | undefined;
+  };
+  list: CitationRead & { hasNextPage: boolean };
+  leading: CitationRead;
+};
+
+/** A projection without the anchor can suppress the initial loader only. */
+export const citationSectionView = ({
+  filtered,
+  counts,
+  list,
+  leading,
+}: CitationSectionReads) => {
+  const emptyPage =
+    list.status === "success" && !list.hasRows && !list.hasNextPage;
+  const waitingWithoutCount =
+    counts.status === "ready" &&
+    counts.value === undefined &&
+    list.status === "pending" &&
+    leading.status === "pending" &&
+    !list.hasRows &&
+    !list.hasNextPage;
+  const hidden =
+    !filtered &&
+    !leading.hasRows &&
+    leading.status !== "error" &&
+    (emptyPage || waitingWithoutCount);
+  return {
+    visible: !hidden,
+    count: counts.value !== undefined && counts.value > 0 ? counts.value : null,
+    loading:
+      list.status === "pending" || (!filtered && leading.status === "pending"),
+    retryCounts: counts.status === "error",
+    retryList: list.status === "error",
+    retryLeading: leading.status === "error",
+    loadMore: list.hasNextPage,
+    filteredEmpty: filtered && emptyPage,
+  };
+};

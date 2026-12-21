@@ -25,7 +25,10 @@ import {
 } from "@/components/collection-empty.logic";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { CitingDecisionItem } from "@/features/statutes/components/citing-decision-item";
-import { orderCitingDecisions } from "@/features/statutes/components/provision-citing-decisions.logic";
+import {
+  citationSectionView,
+  orderCitingDecisions,
+} from "@/features/statutes/components/provision-citing-decisions.logic";
 import {
   citingDecisionsInfiniteOptions,
   statuteCitationCountsOptions,
@@ -38,7 +41,6 @@ import type { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import type { PublicLawData } from "@/lib/public-law-api";
-import { queryView } from "@/lib/query-view.logic";
 
 import { ProvisionSection } from "./provision-section";
 
@@ -216,69 +218,33 @@ export const useProvisionCitations = ({
   eli,
   jurisdiction,
 }: ProvisionCitationTarget) => {
-  const counts = queryView(
-    useQuery(statuteCitationCountsOptions({ eli, jurisdiction })),
-  );
-  const ready =
-    counts.type === "items" && counts.items.status === "ready"
-      ? counts.items
-      : null;
+  const counts = useQuery(statuteCitationCountsOptions({ eli, jurisdiction }));
+  const ready = counts.data?.status === "ready" ? counts.data : null;
   const row = ready?.provisions.find((item) => item.anchor === anchorId);
   const key = { anchor: anchorId, eli, jurisdiction };
   const leadingQuery = useQuery(topCitingDecisionsOptions(key));
-  const count =
-    row !== undefined && row.decisionCount > 0 ? row.decisionCount : null;
   return {
     counts,
     key,
     leadingQuery,
-    count,
-    unread: ready !== null && count === null,
+    count: row?.decisionCount,
+    ready: ready !== null,
   };
 };
 
-export const ProvisionCitingDecisions = (
-  props: ProvisionCitingDecisionsProps,
-) => {
-  const { counts, unread, leadingQuery } = props.citations;
-  const court = toSearchQuery(props.filters.citingCourt ?? "");
+export const ProvisionCitingDecisions = ({
+  citations: { key, count, counts, ready, leadingQuery },
+  currentVersionValidFrom,
+  filters: requestedFilters,
+  onFiltersChange,
+}: ProvisionCitingDecisionsProps) => {
+  const court = toSearchQuery(requestedFilters.citingCourt ?? "");
   const filters = readProvisionCitingSearch({
-    ...props.filters,
+    ...requestedFilters,
     citingCourt: searchQueryParam(court),
   });
   const filtered =
     filters.citingCourt !== undefined || filters.citingYear !== undefined;
-  // The leading read can fail or return rows even when the projection has no count.
-  const showList =
-    !unread ||
-    filtered ||
-    leadingQuery.isError ||
-    optionalArray(leadingQuery.data).length > 0;
-  return (
-    <>
-      {(counts.type === "error" ||
-        (counts.type === "items" && counts.refetchError !== undefined)) && (
-        <ReadRetry
-          onRetry={() =>
-            detached(counts.retry(), "statutes.citation-counts-retry")
-          }
-        />
-      )}
-      {showList && (
-        <CitingDecisionsList {...props} filters={filters} filtered={filtered} />
-      )}
-    </>
-  );
-};
-
-/** Wait for the leading decisions before settling the order of the list. */
-const CitingDecisionsList = ({
-  citations: { key, count, leadingQuery },
-  filtered,
-  currentVersionValidFrom,
-  filters,
-  onFiltersChange,
-}: ProvisionCitingDecisionsProps & { filtered: boolean }) => {
   const t = useTranslations();
   const format = useFormatter();
   const courtFieldRef = useRef<HTMLInputElement>(null);
@@ -286,115 +252,138 @@ const CitingDecisionsList = ({
     data,
     fetchNextPage,
     hasNextPage,
-    isError,
+    status,
     isFetchingNextPage,
-    isPending,
     refetch,
   } = useInfiniteQuery(citingDecisionsInfiniteOptions(key, filters));
   // A filtered list keeps leading marks, but only matching rows belong in it.
   const pinLeading = !filtered;
   const loaded = optionalArray(data?.pages).flatMap((page) => page.items);
+  const leadingRows = optionalArray(leadingQuery.data);
   const decisions = orderCitingDecisions({
-    leading: optionalArray(leadingQuery.data),
+    leading: leadingRows,
     pinLeading,
     rest: loaded,
   });
-  const listPending = isPending || (pinLeading && leadingQuery.isPending);
   const firstPage = data?.pages.at(0);
   const snapshot = firstPage?.snapshot;
-  const empty =
-    !listPending && !isError && !hasNextPage && decisions.length === 0;
-  if (empty && !leadingQuery.isError && !filtered) {
-    return null;
+  const projectionStatus = ready ? "ready" : "building";
+  const view = citationSectionView({
+    filtered,
+    counts: {
+      status: counts.isError ? "error" : projectionStatus,
+      value: count,
+    },
+    list: { status, hasRows: loaded.length > 0, hasNextPage },
+    leading: { status: leadingQuery.status, hasRows: leadingRows.length > 0 },
+  });
+  const projectionRetry = view.retryCounts && (
+    <ReadRetry
+      onRetry={() =>
+        detached(counts.refetch(), "statutes.citation-counts-retry")
+      }
+    />
+  );
+  if (!view.visible) {
+    return projectionRetry;
   }
   return (
-    <ProvisionSection count={count} title={t("caseLaw.viewer.citedBy")}>
-      <CitingDecisionsFilters
-        courtFieldRef={courtFieldRef}
-        filters={filters}
-        onFiltersChange={onFiltersChange}
-      />
-      {snapshot?.type === "capped" && (
-        <p className="text-muted-foreground text-xs">
-          {t("statutes.citingDecisionsSnapshotCapped", {
-            count: new Set(loaded.map((decision) => decision.decisionId)).size,
-            limit: format.number(snapshot.limit),
-          })}
-        </p>
-      )}
-      {listPending && <CitingDecisionsLoader />}
-      {isError && (
-        <ReadRetry
-          onRetry={() => detached(refetch(), "statutes.citing-decisions-retry")}
+    <>
+      {projectionRetry}
+      <ProvisionSection count={view.count} title={t("caseLaw.viewer.citedBy")}>
+        <CitingDecisionsFilters
+          courtFieldRef={courtFieldRef}
+          filters={filters}
+          onFiltersChange={onFiltersChange}
         />
-      )}
-      {/* Without the leading read the list still stands; it only loses its
+        {snapshot?.type === "capped" && (
+          <p className="text-muted-foreground text-xs">
+            {t("statutes.citingDecisionsSnapshotCapped", {
+              count: new Set(loaded.map((decision) => decision.decisionId))
+                .size,
+              limit: format.number(snapshot.limit),
+            })}
+          </p>
+        )}
+        {view.loading && <CitingDecisionsLoader />}
+        {view.retryList && (
+          <ReadRetry
+            onRetry={() =>
+              detached(refetch(), "statutes.citing-decisions-retry")
+            }
+          />
+        )}
+        {/* Without the leading read the list still stands; it only loses its
           head until the retry brings it back. */}
-      {leadingQuery.isError && (
-        <ReadRetry
-          onRetry={() =>
-            detached(leadingQuery.refetch(), "statutes.leading-decisions-retry")
-          }
-        />
-      )}
-      {empty && filtered && (
-        <CollectionEmpty
-          filters={{
-            active: filters.citingYear !== undefined,
-            resultsAfterClear: "unknown",
-            onClear: () =>
-              onFiltersChange(
-                readProvisionCitingSearch({
-                  ...filters,
-                  citingYear: undefined,
-                }),
-              ),
-          }}
-          elsewhere={null}
-          layout="inline"
-          noRecords=""
-          search={{
-            // The court field: the text filter the list was read with.
-            query: toSearchQuery(filters.citingCourt ?? ""),
-            onClear: () =>
-              onFiltersChange(
-                readProvisionCitingSearch({
-                  ...filters,
-                  citingCourt: undefined,
-                }),
-              ),
-            field: courtFieldRef,
-          }}
-        />
-      )}
-      {!listPending && !isError && decisions.length > 0 && (
-        <ul className="divide-border/60 m-0 flex list-none flex-col divide-y p-0">
-          {decisions.map(({ decision, leading }) => (
-            <li key={decision.decisionId}>
-              <CitingDecisionItem
-                currentVersionValidFrom={currentVersionValidFrom}
-                decision={decision}
-                leading={leading}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {hasNextPage && (
-        <Button
-          className="self-start"
-          disabled={isFetchingNextPage}
-          disabledReason={t("common.loading")}
-          onClick={() =>
-            detached(fetchNextPage(), "statutes.citing-decisions-more")
-          }
-          size="sm"
-          variant="ghost"
-        >
-          {t("common.loadMore")}
-        </Button>
-      )}
-    </ProvisionSection>
+        {view.retryLeading && (
+          <ReadRetry
+            onRetry={() =>
+              detached(
+                leadingQuery.refetch(),
+                "statutes.leading-decisions-retry",
+              )
+            }
+          />
+        )}
+        {view.filteredEmpty && (
+          <CollectionEmpty
+            filters={{
+              active: filters.citingYear !== undefined,
+              resultsAfterClear: "unknown",
+              onClear: () =>
+                onFiltersChange(
+                  readProvisionCitingSearch({
+                    ...filters,
+                    citingYear: undefined,
+                  }),
+                ),
+            }}
+            elsewhere={null}
+            layout="inline"
+            noRecords=""
+            search={{
+              // The court field: the text filter the list was read with.
+              query: court,
+              onClear: () =>
+                onFiltersChange(
+                  readProvisionCitingSearch({
+                    ...filters,
+                    citingCourt: undefined,
+                  }),
+                ),
+              field: courtFieldRef,
+            }}
+          />
+        )}
+        {!view.loading && decisions.length > 0 && (
+          <ul className="divide-border/60 m-0 flex list-none flex-col divide-y p-0">
+            {decisions.map(({ decision, leading }) => (
+              <li key={decision.decisionId}>
+                <CitingDecisionItem
+                  currentVersionValidFrom={currentVersionValidFrom}
+                  decision={decision}
+                  leading={leading}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {view.loadMore && (
+          <Button
+            className="self-start"
+            disabled={isFetchingNextPage}
+            disabledReason={t("common.loading")}
+            onClick={() =>
+              detached(fetchNextPage(), "statutes.citing-decisions-more")
+            }
+            size="sm"
+            variant="ghost"
+          >
+            {t("common.loadMore")}
+          </Button>
+        )}
+      </ProvisionSection>
+    </>
   );
 };
 
