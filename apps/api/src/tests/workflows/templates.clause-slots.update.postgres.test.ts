@@ -11,7 +11,7 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   updateSlot,
-  "after an occupied slot is refused, renaming a template slot preserves its variant, pin and neighboring assignment",
+  "after an occupied slot is refused, renaming a template slot preserves its order, variant, pin and neighboring assignment",
   async (verify, databaseUrl) => {
     await withClauseWorkflow(
       databaseUrl,
@@ -30,6 +30,7 @@ testPostgresWriteWorkflow(
           templateId,
           clauseId: sibling.id,
           slotName: "notice",
+          sortOrder: 1,
           clauseVariantId: null,
           clauseVariantLabel: null,
           clauseVersionId: null,
@@ -38,7 +39,7 @@ testPostgresWriteWorkflow(
         await scopedDb(async (tx) => {
           await tx
             .insert(templateClauses)
-            .values({ ...neighbor, organizationId, sortOrder: 1 });
+            .values({ ...neighbor, organizationId });
         });
         const input = (slotName: string) =>
           createTestHandlerContext<Parameters<typeof updateSlot.handler>[0]>({
