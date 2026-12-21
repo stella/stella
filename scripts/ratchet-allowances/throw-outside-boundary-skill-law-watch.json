@@ -1,5 +1,0 @@
-{
-  "metric": "throw-outside-boundary",
-  "delta": 1,
-  "reason": "The proposal review transaction must abort with a retryable conflict if its locked body differs from the text resolved before locking. The existing base revision override cannot authorize a different proposal body."
-}

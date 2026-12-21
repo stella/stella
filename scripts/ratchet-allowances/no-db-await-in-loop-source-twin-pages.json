@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/scripts/link-source-twins-plan.ts",
-  "delta": 2,
-  "reason": "The command walks its pair file in pages sized by the load governor. Each page is one survey statement and one write transaction under the exclusive graph gate, so the statements grow with pages, not pairs, and no transaction holds the gate for more than a page."
-}
