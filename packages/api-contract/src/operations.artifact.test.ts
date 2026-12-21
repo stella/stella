@@ -40,9 +40,10 @@ test("Bun declarations preserve browser operations and closed refusal codes", ()
   try {
     const codes = path.join(dir, "codes");
     build(codes, "src/refusal-codes.ts");
-    const emitted = readdirSync(codes, { recursive: true }).filter((file) =>
-      file.endsWith(".d.ts"),
-    );
+    const emitted = readdirSync(codes, {
+      encoding: "utf-8",
+      recursive: true,
+    }).filter((file) => file.endsWith(".d.ts"));
     expect(emitted).toContain("refusal-codes.d.ts");
     expect(
       emitted.filter((file) =>
