@@ -476,55 +476,36 @@ const TranslationSession = (
         ...(commentPolicy === null ? {} : { commentPolicy }),
         targetLang,
       };
-      const data = await (async () => {
+      const body = (() => {
         switch (choice) {
           case "translated:deepl":
-            return unwrapApiResponse(
-              await idempotentSubmit.run({
-                operation: `translations.${workspaceId}.create`,
-                body: {
-                  ...common,
-                  output: "translated" as const,
-                  engine: "deepl" as const,
-                },
-                send: async (body) => {
-                  const reply = await client.post(body);
-                  unwrapApiResponse(reply);
-                  return reply;
-                },
-              }),
-            );
+            return {
+              ...common,
+              output: "translated",
+              engine: "deepl",
+            } as const;
           case "translated:ai":
-          case "bilingual:ai": {
-            const entityVersionId =
-              preparationQuery.data?.entityVersionId ??
-              panic("AI translation started without a prepared version");
-            return unwrapApiResponse(
-              await idempotentSubmit.run({
-                operation: `translations.${workspaceId}.create`,
-                body: {
-                  ...common,
-                  output:
-                    choice === "translated:ai"
-                      ? ("translated" as const)
-                      : ("bilingual" as const),
-                  engine: "ai" as const,
-                  entityVersionId,
-                },
-                send: async (body) => {
-                  const reply = await client.post(body);
-                  unwrapApiResponse(reply);
-                  return reply;
-                },
-              }),
-            );
-          }
-          default: {
+          case "bilingual:ai":
+            return {
+              ...common,
+              output: choice === "translated:ai" ? "translated" : "bilingual",
+              engine: "ai",
+              entityVersionId:
+                preparationQuery.data?.entityVersionId ??
+                panic("AI translation started without a prepared version"),
+            } as const;
+          default:
             choice satisfies never;
             return panic(`Unhandled choice: ${String(choice)}`);
-          }
         }
       })();
+      const data = unwrapApiResponse(
+        await idempotentSubmit.run({
+          operation: `translations.${workspaceId}.create`,
+          body,
+          send: client.post,
+        }),
+      );
       return {
         data,
         origin: dialog,

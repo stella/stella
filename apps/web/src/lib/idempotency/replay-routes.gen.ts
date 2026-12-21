@@ -75,6 +75,10 @@ export const REPLAY_CAPABLE_ROUTES = [
   },
   {
     method: "POST",
+    path: "/v1/workspaces/:workspaceId/document-translations/runs",
+  },
+  {
+    method: "POST",
     path: "/v1/workspaces/:workspaceId/recording-transcriptions/runs",
   },
   { method: "PUT", path: "/v1/billing-codes/:workspaceId" },
