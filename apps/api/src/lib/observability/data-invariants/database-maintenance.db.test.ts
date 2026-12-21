@@ -94,7 +94,7 @@ test("an unfinished maintenance unit is reported from its seventh day", async ()
         expected: expect.stringContaining(`--maintenance-unit=${unit}`),
       },
     ],
-  };
+  } as const satisfies Awaited<ReturnType<typeof checkAt>>;
 
   expect(await checkAt(invariant, "2026-12-19T23:59:59.000Z")).toEqual({
     status: "held",
