@@ -1142,7 +1142,8 @@ export const settleReservedCaseLawCorpusUpload = async <
 
     if (
       written !== null &&
-      (await readCorpusCopyServiceTx(tx, written)).type === "refused"
+      (await readCorpusCopyServiceTx(tx, written, { type: "uploaded" }))
+        .type === "refused"
     ) {
       await retireReservationTx(tx, intentId);
       return { type: "refused" };
