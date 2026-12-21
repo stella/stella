@@ -563,26 +563,29 @@ describe("scrubDocumentProperties", () => {
     expect(malformed.status).toBe("unreadable");
   });
 
-  it("reads PDF Info, document language and displayed page count", async () => {
-    const doc = propertyFixture(
-      "/Lang (cs-CZ)",
-      [
-        "<< /Title <FEFF0050015900ED006C006F00680061> /Keywords (alpha, beta) /CreationDate (D:20240301091500Z) >>",
-      ],
-      "/Info 4 0 R",
-    );
-    const properties = await availableProperties(
-      toArrayBuffer(doc),
-      PDF_MIME_TYPE,
-    );
-    expect(valueOf(properties, "title")?.value).toBe("Příloha");
-    expect(valueOf(properties, "keywords")?.value).toBe("alpha, beta");
-    expect(valueOf(properties, "language")?.value).toBe("cs-CZ");
-    expect(valueOf(properties, "createdAt")?.value).toBe(
-      "2024-03-01T09:15:00.000Z",
-    );
-    expect(valueOf(properties, "pages")?.value).toBe(1);
-  });
+  it.each(["alpha beta", "alpha, beta", "alpha,beta"])(
+    "reads PDF Info, document language and displayed page count with keywords %s",
+    async (keywords) => {
+      const doc = propertyFixture(
+        "/Lang (cs-CZ)",
+        [
+          `<< /Title <FEFF0050015900ED006C006F00680061> /Keywords (${keywords}) /CreationDate (D:20240301091500Z) >>`,
+        ],
+        "/Info 4 0 R",
+      );
+      const properties = await availableProperties(
+        toArrayBuffer(doc),
+        PDF_MIME_TYPE,
+      );
+      expect(valueOf(properties, "title")?.value).toBe("Příloha");
+      expect(valueOf(properties, "keywords")?.value).toBe("alpha, beta");
+      expect(valueOf(properties, "language")?.value).toBe("cs-CZ");
+      expect(valueOf(properties, "createdAt")?.value).toBe(
+        "2024-03-01T09:15:00.000Z",
+      );
+      expect(valueOf(properties, "pages")?.value).toBe(1);
+    },
+  );
 
   it("removes PDF Info and the XMP packet that duplicates it", async () => {
     const source = toArrayBuffer(
