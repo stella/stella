@@ -259,6 +259,20 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/invoices/:workspaceId/:invoiceId/sends/:sendId/revoke",
     },
   ],
+  updateInvoiceLine: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/invoices/:workspaceId/:invoiceId/lines/:lineId",
+    },
+  ],
+  deleteInvoiceLine: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/invoices/:workspaceId/:invoiceId/lines/:lineId",
+    },
+  ],
   openInvoiceLinkFile: [
     {
       type: "handler-route",
