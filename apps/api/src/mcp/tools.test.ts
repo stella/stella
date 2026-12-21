@@ -11025,12 +11025,12 @@ describe("OpenAI-compatible MCP tools", () => {
         },
       });
       expect(v.parse(RELEASED_DECISION_PROJECTION, released)).toEqual(released);
-      expect(citationBasis).toMatchObject({
+      expect(citationBasis).toEqual({
         citedBy: {
-          count: count === 0 ? null : count,
-          doctrineCounts: { status: count === 0 ? "not_read" : "available" },
+          tracking: "partly_tracked",
+          doctrine: count === 0 ? "not_read" : "read",
         },
-        cites: { count: null, doctrineCounts: { status: "not_read" } },
+        cites: { tracking: "partly_tracked", doctrine: "not_read" },
       });
     }
   });
@@ -11082,13 +11082,11 @@ describe("OpenAI-compatible MCP tools", () => {
             citationBasis: {
               citedBy: {
                 tracking: "partly_tracked",
-                count: 1,
-                doctrineCounts: { status: "unavailable" },
+                doctrine: "unavailable",
               },
               cites: {
                 tracking: "partly_tracked",
-                count: 1,
-                doctrineCounts: { status: "unavailable" },
+                doctrine: "unavailable",
               },
             },
             citations: {

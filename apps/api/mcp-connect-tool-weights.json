@@ -392,18 +392,18 @@
     {
       "name": "read_case_law_citations",
       "nameChars": 23,
-      "descriptionChars": 737,
+      "descriptionChars": 657,
       "inputSchemaChars": 1471,
-      "totalChars": 2231,
-      "estimatedTokens": 867
+      "totalChars": 2151,
+      "estimatedTokens": 840
     },
     {
       "name": "read_case_law_decision",
       "nameChars": 22,
-      "descriptionChars": 549,
+      "descriptionChars": 570,
       "inputSchemaChars": 3098,
-      "totalChars": 3669,
-      "estimatedTokens": 1482
+      "totalChars": 3690,
+      "estimatedTokens": 1489
     },
     {
       "name": "read_case_law_decision_blocks",
@@ -743,7 +743,7 @@
     }
   ],
   "totals": {
-    "characters": 155638,
-    "estimatedTokens": 61950
+    "characters": 155579,
+    "estimatedTokens": 61930
   }
 }

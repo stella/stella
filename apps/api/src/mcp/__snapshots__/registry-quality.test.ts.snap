@@ -569,7 +569,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, recorded citations (top citers of 2048 edges). appealReviews not_read: check court records. citationBasis: positive lower bounds, null if unstated. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -679,7 +679,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Recorded citations: \`cited_by\` incoming, \`cites\` outgoing. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by \`doctrine\` AND \`polarity\`. 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. \`passage.evidenceQuote\`: verbatim when available. \`passage.text\` max 1200 chars. \`passage.truncated\` flags cuts. \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -9469,7 +9469,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, recorded citations (top citers of 2048 edges). appealReviews not_read: check court records. citationBasis: positive lower bounds, null if unstated. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -9579,7 +9579,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Recorded citations: \`cited_by\` incoming, \`cites\` outgoing. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by \`doctrine\` AND \`polarity\`. 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. \`passage.evidenceQuote\`: verbatim when available. \`passage.text\` max 1200 chars. \`passage.truncated\` flags cuts. \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -19260,7 +19260,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, recorded citations (top citers of 2048 edges). appealReviews not_read: check court records. citationBasis: positive lower bounds, null if unstated. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -19370,7 +19370,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Recorded citations: \`cited_by\` incoming, \`cites\` outgoing. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by \`doctrine\` AND \`polarity\`. 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. \`passage.evidenceQuote\`: verbatim when available. \`passage.text\` max 1200 chars. \`passage.truncated\` flags cuts. \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -21909,7 +21909,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, recorded citations (top citers of 2048 edges). appealReviews not_read: check court records. citationBasis: positive lower bounds, null if unstated. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -22019,7 +22019,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Recorded citations: \`cited_by\` incoming, \`cites\` outgoing. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by \`doctrine\` AND \`polarity\`. 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. \`passage.evidenceQuote\`: verbatim when available. \`passage.text\` max 1200 chars. \`passage.truncated\` flags cuts. \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,

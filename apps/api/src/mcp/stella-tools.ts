@@ -756,9 +756,10 @@ export const STELLA_TOOL_DEFINITIONS = [
       "text_version; versionChanged flags changes. " +
       `\`full: true\`: ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars max. ` +
       "`query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: " +
-      "reader/publisher URLs, metadata, textFields, recorded citations (top " +
-      `citers of ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
-      "appealReviews not_read: check court records. citationBasis: positive lower bounds, null if unstated. " +
+      "reader/publisher URLs, metadata, textFields, top " +
+      `citers of ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges. ` +
+      "Counts are recorded citations. citationBasis says how far they were read, " +
+      "never proof of absence. appealReviews not_read: check court records. " +
       "More: read_case_law_citations. One id adds outline. " +
       "`include`: fields; []: text/identity.",
     inputSchema: readCaseLawDecisionArgsSchema,
@@ -800,15 +801,15 @@ export const STELLA_TOOL_DEFINITIONS = [
     // polarity vocabulary and the two readings a model would otherwise guess
     // at, the passage's bounds, and the next call spelled out.
     description:
-      "Recorded citations: `cited_by` incoming, `cites` outgoing. appealReviews: not_read means check court records. " +
-      "`doctrine` AND `polarity` filters. `polarity`: " +
+      "Recorded citations. appealReviews not_read: check court records. " +
+      "Filter by `doctrine` AND `polarity`. " +
       "'unclassified': unread; 'mixed': mentions disagreed. " +
       "`doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. " +
-      "'not_stated' does not mean followed; 'unread': none " +
-      "was read; null when `doctrineAvailability` is 'unavailable'. " +
-      "`passage.evidenceQuote`: verbatim evidence when text is " +
+      "'not_stated' does not mean followed. 'unread': no review. " +
+      "Null if doctrineAvailability is unavailable. " +
+      "`passage.evidenceQuote`: verbatim when " +
       `available. \`passage.text\` max ${LIMITS.caseLawCitationPassageChars} ` +
-      "chars, cut when `passage.truncated`; `passage.mention`: " +
+      "chars. `passage.truncated` flags cuts. `passage.mention`: " +
       "'sole', 'classified_section' (polarity source mention) or " +
       "'latest_of_several' (may not be). `detail`, `passage_query` narrow " +
       "replies. nextCursor as cursor. " +

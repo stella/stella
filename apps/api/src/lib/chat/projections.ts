@@ -2158,39 +2158,9 @@ export const RELEASED_DECISION_PROJECTION = v.strictObject({
   bodyUnavailableReason: v.optional(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
 });
 
-// Null: none read, where some decisions that could hold one are not read.
-const doctrineBasisCountsProjection = v.strictObject({
-  distinguishes: v.nullable(v.number()),
-  limits: v.nullable(v.number()),
-  not_stated: v.nullable(v.number()),
-  unread: v.nullable(v.number()),
-} satisfies Record<DoctrineTreatment | "unread", v.GenericSchema>);
-const doctrineBasisProjection = v.variant("status", [
-  projectionBranch(v.strictObject({ status: v.literal("unavailable") })),
-  // No citation was read for how it treats the decision, so a zero per
-  // treatment would claim a reading that did not run.
-  projectionBranch(
-    v.strictObject({
-      status: v.literal("not_read"),
-      unread: v.nullable(v.number()),
-      capped: v.boolean(),
-      candidateWindow: v.literal(CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT),
-    }),
-  ),
-  projectionBranch(
-    v.strictObject({
-      status: v.literal("available"),
-      counts: doctrineBasisCountsProjection,
-      capped: v.boolean(),
-      candidateWindow: v.literal(CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT),
-    }),
-  ),
-]);
-
 const directionBasisProjection = v.strictObject({
   tracking: v.picklist(CITATION_TRACKINGS),
-  count: v.nullable(v.number()),
-  doctrineCounts: doctrineBasisProjection,
+  doctrine: v.picklist(["read", "not_read", "unavailable"]),
 });
 
 const caseLawDecisionProjection = v.strictObject({

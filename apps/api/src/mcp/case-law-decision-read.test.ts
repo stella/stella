@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT } from "@stll/api-contract";
-import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 import {
   PROVISION_CITATION_TYPE,
   type ProvisionCitation,
@@ -303,96 +302,38 @@ describe("citation summary", () => {
     });
   });
 
-  test("neither direction claims absence", () => {
+  test("the basis states only tracking and the doctrine read for each direction", () => {
     const { summary } = digestOf();
-    const output = citationBasisOutput(
-      digestOf({
-        summary: {
-          ...summary,
-          incomingTracking: "not_tracked",
-          outgoingTracking: "partly_tracked",
+    const digest = digestOf({
+      summary: {
+        ...summary,
+        incomingTracking: "not_tracked",
+        outgoingTracking: "partly_tracked",
+      },
+    });
+    expect(citationBasisOutput(digest)).toEqual({
+      citedBy: { tracking: "not_tracked", doctrine: "unavailable" },
+      cites: { tracking: "partly_tracked", doctrine: "unavailable" },
+    });
+    const empty = { distinguishes: 0, limits: 0, not_stated: 0, unread: 0 };
+    for (const treatment of ["distinguishes", "limits", "not_stated"]) {
+      const basis = citationBasisOutput({
+        ...digest,
+        doctrineSummary: {
+          status: "available",
+          counts: {
+            incoming: { ...empty, unread: 2 },
+            outgoing: { ...empty, [treatment]: 1 },
+          },
+          capped: { incoming: true, outgoing: false },
+          candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
         },
-      }),
-    );
-    expect(output.citedBy.count).toBeNull();
-    expect(output.cites.count).toBeNull();
-
-    const tracked = citationBasisOutput(digestOf());
-    expect(tracked.citedBy.count).toBeNull();
-    expect(tracked.cites.count).toBeNull();
-  });
-
-  describe("doctrine counts", () => {
-    const none = { distinguishes: 0, limits: 0, not_stated: 0, unread: 0 };
-    const doctrineOf = (
-      incoming: typeof none,
-      incomingTracking: CitationTracking = "partly_tracked",
-    ) =>
-      citationBasisOutput(
-        digestOf({
-          doctrineSummary: {
-            status: "available",
-            counts: { incoming, outgoing: none },
-            capped: { incoming: false, outgoing: false },
-            candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
-          },
-          summary: { ...digestOf().summary, incomingTracking },
-        }),
-      ).citedBy.doctrineCounts;
-
-    test("where some citers are not read, a zero per treatment is not stated", () => {
-      expect(
-        doctrineOf({ ...none, limits: 2, unread: 1 }, "partly_tracked"),
-      ).toMatchObject({
-        status: "available",
-        counts: { distinguishes: null, limits: 2, not_stated: null, unread: 1 },
       });
-      expect(doctrineOf(none, "not_tracked")).toMatchObject({
-        status: "not_read",
-        unread: null,
+      expect(basis).toEqual({
+        citedBy: { tracking: "not_tracked", doctrine: "not_read" },
+        cites: { tracking: "partly_tracked", doctrine: "read" },
       });
-    });
-
-    test("an empty doctrine sample makes no claim in either direction", () => {
-      const output = citationBasisOutput(
-        digestOf({
-          doctrineSummary: {
-            status: "available",
-            counts: { incoming: none, outgoing: none },
-            capped: { incoming: false, outgoing: false },
-            candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
-          },
-          summary: {
-            ...digestOf().summary,
-            incomingTracking: "partly_tracked",
-            outgoingTracking: "not_tracked",
-          },
-        }),
-      );
-      expect(output.citedBy.doctrineCounts.status).toBe("not_read");
-      expect(output.cites.doctrineCounts.status).toBe("not_read");
-    });
-
-    test("no citation was read: the zeros are not stated as counts", () => {
-      expect(doctrineOf({ ...none, unread: 4 })).toEqual({
-        status: "not_read",
-        unread: 4,
-        capped: false,
-        candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
-      });
-      expect(doctrineOf(none, "not_tracked").status).toBe("not_read");
-    });
-
-    test("only recorded treatments state counts", () => {
-      expect(doctrineOf({ ...none, limits: 1, unread: 4 })).toMatchObject({
-        status: "available",
-        counts: { distinguishes: null, limits: 1, not_stated: null, unread: 4 },
-      });
-      expect(doctrineOf(none)).toMatchObject({
-        status: "not_read",
-        unread: null,
-      });
-    });
+    }
   });
 
   test("exact counts omit bounded count markers", () => {

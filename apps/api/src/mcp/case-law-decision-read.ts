@@ -10,7 +10,6 @@ import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-tex
  * Kept apart from the handler so each rule is tested on its own, and so the
  * one projection MCP and chat share is built from the same functions.
  */
-import { trackedCitationCount } from "@stll/api-contract/citation-tracking";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import {
   documentTermMatcher,
@@ -263,50 +262,26 @@ export const rankCitingDecisions = (
     .slice(0, TOP_CITING_DECISIONS);
 };
 
-/** Report recorded treatments, withholding any category without evidence. */
-const doctrineCountsOutput = (
+const doctrineBasis = (
   { doctrineSummary }: DecisionCitationDigest,
   direction: "incoming" | "outgoing",
-) => {
+): "read" | "not_read" | "unavailable" => {
   if (doctrineSummary.status === "unavailable") {
-    return { status: "unavailable" as const };
+    return "unavailable";
   }
-  const { distinguishes, limits, not_stated, unread } =
+  const { distinguishes, limits, not_stated } =
     doctrineSummary.counts[direction];
-  const window = {
-    capped: doctrineSummary.capped[direction],
-    candidateWindow: doctrineSummary.candidateWindow,
-  };
-  const anyRead = distinguishes + limits + not_stated > 0;
-  if (!anyRead) {
-    return {
-      status: "not_read" as const,
-      unread: trackedCitationCount(unread),
-      ...window,
-    };
-  }
-  return {
-    status: "available" as const,
-    counts: {
-      distinguishes: trackedCitationCount(distinguishes),
-      limits: trackedCitationCount(limits),
-      not_stated: trackedCitationCount(not_stated),
-      unread: trackedCitationCount(unread),
-    },
-    ...window,
-  };
+  return distinguishes + limits + not_stated > 0 ? "read" : "not_read";
 };
 
 export const citationBasisOutput = (digest: DecisionCitationDigest) => ({
   citedBy: {
     tracking: digest.summary.incomingTracking,
-    count: trackedCitationCount(totalOf(digest.summary.incoming)),
-    doctrineCounts: doctrineCountsOutput(digest, "incoming"),
+    doctrine: doctrineBasis(digest, "incoming"),
   },
   cites: {
     tracking: digest.summary.outgoingTracking,
-    count: trackedCitationCount(totalOf(digest.summary.outgoing)),
-    doctrineCounts: doctrineCountsOutput(digest, "outgoing"),
+    doctrine: doctrineBasis(digest, "outgoing"),
   },
 });
 
