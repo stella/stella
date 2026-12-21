@@ -301,6 +301,7 @@ import type {
 import {
   libraryToolsOffered,
   loadLibraryReadable,
+  readableOpenLibraryEdition,
 } from "@/api/handlers/chat/tools/library-tools";
 import {
   PAST_CHAT_SCOPE_TYPE,
@@ -3940,7 +3941,10 @@ export const createSendMessage = (
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
           activeFile: boundActiveFile,
-          activeLibraryEdition: body.activeLibraryEdition,
+          activeLibraryEdition: readableOpenLibraryEdition({
+            activeLibraryEdition: body.activeLibraryEdition,
+            memberRole,
+          }),
           activeSkillContext: validationActiveSkillContext,
           activeStatute: body.activeStatute,
           activeTemplate: body.activeTemplate,

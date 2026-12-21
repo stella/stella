@@ -29,6 +29,10 @@ import {
   searchLibrary,
   searchLibraryEditionSections,
 } from "@/api/lib/library/library-reads";
+import {
+  decodePaginationCursor,
+  encodePaginationCursor,
+} from "@/api/lib/pagination";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -57,6 +61,24 @@ type LibraryContext = {
   safeDb: SafeDb;
 };
 
+const mayReadLibrary = (memberRole: AuthorizedMemberRole): boolean =>
+  hasMemberPermission(memberRole, LIBRARY_READ_PERMISSION);
+
+type OpenLibraryEditionOptions<TEdition> = {
+  activeLibraryEdition: TEdition | undefined;
+  memberRole: AuthorizedMemberRole;
+};
+
+/**
+ * The open book, when the turn may hold its text: a credential can grant chat
+ * without the library.
+ */
+export const readableOpenLibraryEdition = <TEdition>({
+  activeLibraryEdition,
+  memberRole,
+}: OpenLibraryEditionOptions<TEdition>): TEdition | undefined =>
+  mayReadLibrary(memberRole) ? activeLibraryEdition : undefined;
+
 type LibraryAvailability = {
   libraryReadable: boolean;
   memberRole: AuthorizedMemberRole;
@@ -67,7 +89,7 @@ export const areLibraryToolsRegistered = ({
   libraryReadable,
   memberRole,
 }: LibraryAvailability): boolean =>
-  libraryReadable && hasMemberPermission(memberRole, LIBRARY_READ_PERMISSION);
+  libraryReadable && mayReadLibrary(memberRole);
 
 /** Whether the prompt may name the tools: registered, and kept by the scope. */
 export const libraryToolsOffered = ({
@@ -84,7 +106,7 @@ export const loadLibraryReadable = async ({
   organizationId,
   safeDb,
 }: LibraryContext & { memberRole: AuthorizedMemberRole }) =>
-  hasMemberPermission(memberRole, LIBRARY_READ_PERMISSION)
+  mayReadLibrary(memberRole)
     ? await safeDb(
         async (tx) => await hasReadableLibraryEdition(tx, organizationId),
       )
@@ -268,6 +290,24 @@ const pagesOf = (provenance: Readonly<Pages>) => ({
 const neighbour = (section: { id: string; title: string } | null) =>
   section === null ? null : { id: section.id, title: line(section.title) };
 
+const SECTION_CURSOR_MESSAGE =
+  "This cursor is not from this section. Omit it to start again.";
+
+/**
+ * A text offset, then the section it belongs to: an offset alone would read
+ * as the end of any shorter section.
+ */
+const sectionCursor = {
+  belongsTo: (cursor: string, sectionId: SafeId<"librarySection">): boolean =>
+    decodePaginationCursor(cursor)?.at(1) === sectionId,
+  of: (cursor: string, sectionId: SafeId<"librarySection">): string => {
+    const offset = decodePaginationCursor(cursor)?.at(0);
+    return typeof offset === "number"
+      ? encodePaginationCursor([offset, sectionId])
+      : panic("A text window cursor holds an offset");
+  },
+};
+
 type ReadSectionOptions = {
   cursor: string | undefined;
   sectionId: SafeId<"librarySection">;
@@ -278,6 +318,9 @@ const readSection = async (
   { cursor, sectionId }: ReadSectionOptions,
 ) =>
   await Result.gen(async function* () {
+    if (cursor !== undefined && !sectionCursor.belongsTo(cursor, sectionId)) {
+      return invalidInput(SECTION_CURSOR_MESSAGE);
+    }
     const section = yield* (
       await safeDb(
         async (tx) =>
@@ -300,9 +343,7 @@ const readSection = async (
           text: neutralizePromptText(section.plainText),
         });
         if (isToolErrorResult(window)) {
-          return invalidInput(
-            "This cursor is not from this section. Omit it to start again.",
-          );
+          return invalidInput(SECTION_CURSOR_MESSAGE);
         }
         return Result.ok({
           book: line(section.workTitle),
@@ -312,7 +353,10 @@ const readSection = async (
           title: line(section.title),
           pages: pagesOf(section.pageProvenance),
           text: `${UNTRUSTED_CONTENT_OPEN}\n${window.text}\n${UNTRUSTED_CONTENT_CLOSE}`,
-          nextCursor: window.nextCursor,
+          nextCursor:
+            window.nextCursor === null
+              ? null
+              : sectionCursor.of(window.nextCursor, sectionId),
           previousSection: neighbour(section.prevSection),
           nextSection: neighbour(section.nextSection),
         });

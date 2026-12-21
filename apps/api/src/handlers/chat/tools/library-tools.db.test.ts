@@ -15,6 +15,7 @@ import {
   areLibraryToolsRegistered,
   createLibraryTools,
   loadLibraryReadable,
+  readableOpenLibraryEdition,
 } from "@/api/handlers/chat/tools/library-tools";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -66,6 +67,11 @@ const TEXT_WITH_ACCENTS = `Smluvní pokuta podle „nařízení“ o přílohác
 const member = authorizedMemberRole({
   role: "member",
   credential: SESSION_CREDENTIAL,
+});
+
+const chatOnly = authorizedMemberRole({
+  role: "member",
+  credential: { type: "attenuated", permissions: { chat: ["create"] } },
 });
 
 const memberOf = (organization: "A" | "B") =>
@@ -120,6 +126,7 @@ const toolsFor = (context: {
 };
 
 let current: Awaited<ReturnType<typeof seedLibraryBook>>;
+let second: Awaited<ReturnType<typeof seedLibraryBook>>;
 let queued: Awaited<ReturnType<typeof seedLibraryBook>>;
 
 const sectionIdOf = (revision: number, section: number) =>
@@ -151,6 +158,10 @@ beforeAll(async () => {
     ],
   });
   expect(await readable()).toBe(true);
+  second = await seed({
+    title: "Second Commentary",
+    revisions: [[{ title: "Only", plainText: "Odlišný výklad" }]],
+  });
 });
 
 afterAll(async () => {
@@ -166,6 +177,7 @@ describe("library tools", () => {
     expect(listed).toMatchObject({
       nextCursor: null,
       books: [
+        { title: "Second Commentary" },
         {
           title: "Example Commentary",
           editions: [
@@ -206,7 +218,12 @@ describe("library tools", () => {
       cursor = page.nextCursor ?? undefined;
     } while (cursor !== undefined);
     expect(seen.toSorted()).toEqual(
-      ["Example Commentary", "Queued Commentary", ...titles].toSorted(),
+      [
+        "Example Commentary",
+        "Queued Commentary",
+        "Second Commentary",
+        ...titles,
+      ].toSorted(),
     );
   });
 
@@ -230,7 +247,15 @@ describe("library tools", () => {
       });
     }
     const everywhere = v.parse(hitsSchema, await search({ query: "výklad" }));
-    expect(everywhere.hits).toHaveLength(2);
+    expect(
+      everywhere.hits.map(({ sectionId }) => sectionId).toSorted(),
+    ).toEqual(
+      [
+        sectionIdOf(1, 0),
+        sectionIdOf(1, 2),
+        second.sectionIds.at(0)?.at(0) ?? expect.unreachable("One section"),
+      ].toSorted(),
+    );
     expect(everywhere.editionsNotProcessedYet).toBeGreaterThan(0);
   });
 
@@ -302,6 +327,18 @@ describe("library tools", () => {
         read({ sectionId: sectionIdOf(1, 0), cursor: "bm90LWEtY3Vyc29y" }),
       ),
     ).toMatchObject({ kind: "invalid-input" });
+    const { nextCursor } = v.parse(
+      sectionPartSchema,
+      await read({ sectionId: sectionIdOf(1, 1) }),
+    );
+    expect(
+      await failureOf(
+        read({
+          sectionId: sectionIdOf(1, 0),
+          cursor: nextCursor ?? expect.unreachable("The section is long"),
+        }),
+      ),
+    ).toMatchObject({ kind: "invalid-input" });
   });
 
   test("never show another organization's book", async () => {
@@ -347,6 +384,30 @@ describe("library tools", () => {
     ]) {
       expect(await failureOf(attempt)).toMatchObject({ kind: "server-defect" });
     }
+  });
+
+  test("a credential for chat alone reads no library", async () => {
+    const activeLibraryEdition = { editionId: current.editionId };
+    expect(
+      readableOpenLibraryEdition({ activeLibraryEdition, memberRole: member }),
+    ).toBe(activeLibraryEdition);
+    expect(
+      readableOpenLibraryEdition({
+        activeLibraryEdition,
+        memberRole: chatOnly,
+      }),
+    ).toBeUndefined();
+    expect(
+      areLibraryToolsRegistered({
+        libraryReadable: true,
+        memberRole: chatOnly,
+      }),
+    ).toBe(false);
+    expect(
+      (
+        await loadLibraryReadable({ ...contextOf("A"), memberRole: chatOnly })
+      ).unwrap(),
+    ).toBe(false);
   });
 
   test("are offered to a reader of a readable library", () => {
