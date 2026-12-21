@@ -2778,9 +2778,14 @@
       "properties": {
         "mode": {
           "enum": [
-            "explicit"
+            "explicit",
+            "implicit",
+            null
           ],
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "ttl": {
           "type": [
@@ -2789,9 +2794,6 @@
           ]
         }
       },
-      "required": [
-        "mode"
-      ],
       "type": [
         "object",
         "null"
