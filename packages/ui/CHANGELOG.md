@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.124.7
+
+### Patch Changes
+
+- [#12084](https://github.com/stella/stella/pull/12084) [`f0923fc`](https://github.com/stella/stella/commit/f0923fc874f4d8dab9cd47dc694cbcb0f7e55e70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open an empty date picker at the nearest calendar boundary when today falls outside the allowed range. Keep keyboard focus on the same day.
+
 ## 0.124.6
 
 ### Patch Changes
