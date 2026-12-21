@@ -95,13 +95,17 @@ confirm or change it before you write the files.
 ## 4. Write and save
 
 Write a folder at a time. For each one: write its files, call
-`validate_skill_package`, fix every diagnostic, then `save_skill_package`.
+`validate_skill_package`, fix the diagnostics, then `save_skill_package`. A
+reference to a file you have not written yet may wait for its folder; none may
+be left at the end.
 The first save carries `skillMd` and creates the skill; keep the returned
 `skillId` and pass it on every later call. Every save asks the user to
 approve, so send a whole folder in one call, never file by file.
 
-`name_taken` means the user already has a skill of that name: ask whether to
-continue that one or use another name.
+`name_taken` means the user already has a skill of that name. Ask whether to
+use another name, which is the safe choice, or to continue that one. Say that
+a skill which is switched on stays on, so each save changes it at once for
+everyone who uses it.
 
 `names_found` lists people and organizations in the text you sent. Replace
 each client or party name with a neutral placeholder and save again. Courts

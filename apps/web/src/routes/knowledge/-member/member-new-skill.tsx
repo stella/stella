@@ -21,6 +21,10 @@ import { detached } from "@/lib/detached";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { BlueprintGallerySheet } from "@/routes/knowledge/-components/blueprint-gallery-sheet";
 import { ImportSkillDialog } from "@/routes/knowledge/-components/import-skill-dialog";
+import {
+  followedBuildThread,
+  resolveBuildThread,
+} from "@/routes/knowledge/-member/member-new-skill.logic";
 import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 
 /** The entry file every skill has. A file name, not copy. */
@@ -64,31 +68,26 @@ const NewSkill = ({
   const tNew = useTranslations("knowledge.agentSkills.create");
   const navigate = newSkillRoute.useNavigate();
   const toolsActions = memberKnowledgeActions.useToolsActions(organizationId);
-  const [freshThread] = useState(createChatThreadId);
-  const threadId = thread === undefined ? freshThread : toChatThreadId(thread);
+  const [threadId] = useState(() =>
+    toChatThreadId(
+      resolveBuildThread({
+        freshThread: createChatThreadId(),
+        requestedThread: thread,
+        tabs: useInspectorTabsStore.getState().tabs,
+      }),
+    ),
+  );
   const [importOpen, setImportOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const savedSkillId = useThreadSavedSkillStore(
-    (state) => state.savedSkillIds[threadId],
+  const buildThread = useInspectorTabsStore(({ activeId, tabs }) =>
+    followedBuildThread({ activeId, tabs, threadId }),
   );
-  const chatOpen = useInspectorTabsStore((state) =>
-    state.tabs.some(({ id }) => id === threadId),
+  const savedSkillId = useThreadSavedSkillStore((state) =>
+    buildThread === undefined ? undefined : state.savedSkillIds[buildThread],
   );
 
   const openBuildChat = () => {
-    const inspector = useInspectorTabsStore.getState();
-    // A build chat nobody wrote in is a leftover of an earlier visit.
-    for (const tab of inspector.tabs) {
-      if (
-        tab.type === "chat" &&
-        tab.id !== threadId &&
-        tab.started === undefined &&
-        tab.activeSkill?.skillName === SKILL_BUILDER_SKILL_NAME
-      ) {
-        inspector.closeTab(tab.id);
-      }
-    }
-    inspector.openChat({
+    useInspectorTabsStore.getState().openChat({
       id: threadId,
       activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
       focus: INSPECTOR_FOCUS_INTENT.claim,
@@ -97,7 +96,7 @@ const NewSkill = ({
 
   useMountEffect(() => {
     openBuildChat();
-    if (thread === undefined) {
+    if (thread !== threadId) {
       detached(
         navigate({ replace: true, search: { thread: threadId } }),
         "new-skill.name-thread",
@@ -135,7 +134,7 @@ const NewSkill = ({
           <h1 className="text-foreground flex-1 text-xl font-semibold tracking-tight">
             {t("knowledge.agentSkills.newSkill")}
           </h1>
-          {chatOpen ? (
+          {buildThread !== undefined ? (
             <p className="text-muted-foreground text-sm">
               {tNew("privateDraft")}
             </p>
