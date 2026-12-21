@@ -514,8 +514,6 @@
     "apps/web/src/lib/account/queries.ts:pendingDeletionTasksOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/account/session-change-listener.ts:installSessionChangeListener/readInBackground:readSessionAgain:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/account/session-change-listener.ts:installSessionChangeListener/readSessionAgain:queryClient.query:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/lib/anonymize/file-anonymization-policy.ts:detectFileAnonymizationTerms:queryClient.query#2:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/lib/anonymize/file-anonymization-policy.ts:detectFileAnonymizationTerms:queryClient.query:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/auth-queries.ts:professionalUseOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/auth-query-options.ts:sessionOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/capabilities/use-capability-mutation.ts:useCapabilityMutation:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",

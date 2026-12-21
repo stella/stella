@@ -130,7 +130,22 @@ const WORKSPACE_ID = "019e7000-0000-7000-8000-000000000002";
 
 const servePrintPdf = (respond: () => Promise<Response>) =>
   spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(respond, { preconnect: () => undefined }),
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const path = new URL(new Request(input).url).pathname;
+        if (path.includes("/print-pdf/")) {
+          return await respond();
+        }
+        if (
+          path.endsWith("/anonymization-terms") ||
+          path.endsWith("/anonymization-allowlist")
+        ) {
+          return Response.json({ entries: [] });
+        }
+        return panic("Unexpected preview request");
+      },
+      { preconnect: () => undefined },
+    ),
   );
 
 const serveScan = async () => {
@@ -142,15 +157,9 @@ const serveScan = async () => {
 };
 
 const renderPipeline = (fieldId: string) => {
-  const client = new QueryClient();
-  client.setQueryData(anonymizationTermsOptions(WORKSPACE_ID).queryKey, {
-    entries: [],
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
   });
-  client.setQueryData(
-    anonymizationAllowlistOptions({ workspaceId: WORKSPACE_ID, entityId: null })
-      .queryKey,
-    { entries: [] },
-  );
   const hook = renderHook(
     () =>
       useFileAnonymizationPipeline({
@@ -230,6 +239,65 @@ test("the anonymized copy of a PDF without text is refused as that", async () =>
     ).toBe(true);
   } finally {
     fetched.mockRestore();
+  }
+});
+
+test("the PDF preview uses exactly the policy that scheduled it", async () => {
+  const { PDF } = await import("@libpdf/core");
+  const scanner = await import("@/lib/anonymize/anonymize-chat-worker-client");
+  const pdf = PDF.create();
+  pdf
+    .addPage({ size: "letter" })
+    .drawText("Meridian and Harbor", { x: 50, y: 680, size: 18 });
+  const bytes = await pdf.save();
+  const reads: string[] = [];
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const path = new URL(new Request(input).url).pathname;
+        if (path.includes("/print-pdf/")) {
+          return new Response(Uint8Array.from(bytes));
+        }
+        if (path.endsWith("/anonymization-terms")) {
+          reads.push("terms");
+          return Response.json({
+            entries: [
+              {
+                canonical: "Meridian",
+                variants: ["Harbor"],
+                label: "organization",
+                enabled: true,
+              },
+            ],
+          });
+        }
+        if (path.endsWith("/anonymization-allowlist")) {
+          reads.push("exceptions");
+          return Response.json({ entries: [{ canonical: "Harbor" }] });
+        }
+        return panic("Unexpected preview request");
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  spyOn(scanner, "anonymizeChatTextInWorker").mockResolvedValue({
+    pairs: [],
+    redactedText: "",
+    entityCount: 0,
+    redactionMap: new Map(),
+  });
+  const pipeline = renderPipeline("snapshot");
+  try {
+    await waitFor(() =>
+      expect(
+        useInspectorAnonymizationStore.getState().anonymizationMatchesByFieldId[
+          "snapshot"
+        ]?.countByCanonical,
+      ).toEqual(new Map([["Meridian", 1]])),
+    );
+    expect(reads.toSorted()).toEqual(["exceptions", "terms"]);
+  } finally {
+    pipeline.close();
   }
 });
 
