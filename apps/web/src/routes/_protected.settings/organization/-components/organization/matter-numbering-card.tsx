@@ -94,9 +94,8 @@ type MatterNumberingSettings = {
   matterNumberingEnabled: boolean;
 };
 
-type MatterNumberingUpdate = Omit<
-  MatterNumberingSettings,
-  "matterNumberingEnabled"
+type MatterNumberingUpdate = Partial<
+  Omit<MatterNumberingSettings, "matterNumberingEnabled">
 >;
 
 /**
@@ -221,6 +220,29 @@ const MatterNumberingCardBody = ({
 
   const selectedPreset = isCustom ? "custom" : pattern;
   const saving = updateMutation.isPending;
+  const storedNamePattern = namePattern === "" ? null : namePattern;
+  // Only edited fields are sent, so a save never writes back an older read of
+  // a field that someone else changed.
+  const update: MatterNumberingUpdate = {
+    ...(pattern !== settings.matterNumberPattern && {
+      matterNumberPattern: pattern,
+    }),
+    ...(padding !== settings.matterNumberPadding && {
+      matterNumberPadding: padding,
+    }),
+    ...(storedNamePattern !== settings.documentNamePattern && {
+      documentNamePattern: storedNamePattern,
+    }),
+  };
+  const unchanged = Object.keys(update).length === 0;
+  const saveDisabledReason = () => {
+    if (saving) {
+      return t("common.saving");
+    }
+    return namePatternProblem === null
+      ? t("common.noChangesToSave")
+      : t("organization.documentNaming.invalid");
+  };
 
   return (
     <MatterNumberingCardFrame
@@ -348,20 +370,10 @@ const MatterNumberingCardBody = ({
       save={
         <Button
           className="self-start"
-          disabled={saving || namePatternProblem !== null}
-          disabledReason={
-            saving
-              ? t("common.saving")
-              : t("organization.documentNaming.invalid")
-          }
+          disabled={saving || unchanged || namePatternProblem !== null}
+          disabledReason={saveDisabledReason()}
           loading={saving}
-          onClick={() =>
-            updateMutation.mutate({
-              matterNumberPattern: pattern,
-              matterNumberPadding: padding,
-              documentNamePattern: namePattern === "" ? null : namePattern,
-            })
-          }
+          onClick={() => updateMutation.mutate(update)}
           size="sm"
         >
           {t("common.saveChanges")}

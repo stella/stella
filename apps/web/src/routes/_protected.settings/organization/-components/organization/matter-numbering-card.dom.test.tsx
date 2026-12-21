@@ -28,9 +28,15 @@ const STORED = {
   documentNamePattern: null,
 };
 type Reply = "confirmed" | "lost after applying" | "lost before applying";
-const server: { settings: typeof STORED; writes: number; reply: Reply } = {
+const server: {
+  settings: typeof STORED;
+  writes: number;
+  sent: unknown[];
+  reply: Reply;
+} = {
   settings: STORED,
   writes: 0,
+  sent: [],
   reply: "confirmed",
 };
 let readback = Promise.withResolvers<null>();
@@ -55,6 +61,7 @@ globalThis.fetch = Object.assign(
     if (path === "/v1/organization-settings" && request.method === "POST") {
       server.writes += 1;
       const update = await request.json();
+      server.sent.push(update);
       if (server.reply !== "lost before applying") {
         server.settings = { ...server.settings, ...update };
       }
@@ -88,7 +95,12 @@ afterEach(() => {
   readback.resolve(null);
   cleanup();
   readback = Promise.withResolvers<null>();
-  Object.assign(server, { settings: STORED, writes: 0, reply: "confirmed" });
+  Object.assign(server, {
+    settings: STORED,
+    writes: 0,
+    sent: [],
+    reply: "confirmed",
+  });
 });
 
 afterAll(async () => {
@@ -164,17 +176,23 @@ test("a saved field follows a later remote change", async () => {
 });
 
 test.each([
-  { reply: "lost after applying" },
-  { reply: "lost before applying" },
+  { reply: "lost after applying", stored: "B/{SEQ}" },
+  { reply: "lost before applying", stored: STORED.matterNumberPattern },
 ] as const)(
-  "a reply $reply keeps the fields locked until the read-back",
-  async ({ reply }) => {
+  "a reply $reply unlocks the fields and keeps a later edit",
+  async ({ reply, stored }) => {
     const form = await mountAndSave(reply);
-    await waitFor(() => expect(form.client.isFetching()).toBeGreaterThan(0));
-    expect(form.pattern()).toEqual({ value: "B/{SEQ}", disabled: true });
+    await waitFor(() =>
+      expect(form.pattern()).toEqual({ value: "B/{SEQ}", disabled: false }),
+    );
+    form.edit("C/{SEQ}");
     await form.readBack();
-    // An unapplied save leaves the draft open for another attempt.
-    expect(form.pattern()).toEqual({ value: "B/{SEQ}", disabled: false });
-    expect(server.writes).toBe(1);
+    expect(server.settings.matterNumberPattern).toBe(stored);
+    expect(form.pattern()).toEqual({ value: "C/{SEQ}", disabled: false });
   },
 );
+
+test("a save sends only the edited field", async () => {
+  await mountAndSave("confirmed");
+  expect(server.sent).toEqual([{ matterNumberPattern: "B/{SEQ}" }]);
+});

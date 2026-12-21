@@ -86,14 +86,12 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
     typeof options.exceptionScope === "function"
       ? options.exceptionScope(variables)
       : options.exceptionScope;
-  const captureRefreshFailure = (error: unknown, variables: TVariables) =>
-    analytics.captureError(error, {
-      fingerprintKey: "useSettingsMutation.invalidateInBackground:failure",
-      scope: scopeFor(variables),
-    });
   const invalidateInBackground = (variables: TVariables): void => {
     invalidate().catch((error: unknown) =>
-      captureRefreshFailure(error, variables),
+      analytics.captureError(error, {
+        fingerprintKey: "useSettingsMutation.invalidateInBackground:failure",
+        scope: scopeFor(variables),
+      }),
     );
   };
 
@@ -119,17 +117,12 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       }
       options.onSuccess?.(data, variables);
     },
-    onSettled: async (_data, error, variables) => {
-      if (error !== null && isUnconfirmedWriteError(error)) {
-        // Only the read-back tells whether the write applied, so the control
-        // stays pending until then. An edit made earlier could not be told
-        // apart from the value that was submitted.
-        await invalidate().catch((refreshError: unknown) =>
-          captureRefreshFailure(refreshError, variables),
-        );
-        return;
-      }
-      if (invalidatesOnSettle || error === null) {
+    onSettled: (_data, error, variables) => {
+      if (
+        invalidatesOnSettle ||
+        error === null ||
+        isUnconfirmedWriteError(error)
+      ) {
         invalidateInBackground(variables);
       }
     },
