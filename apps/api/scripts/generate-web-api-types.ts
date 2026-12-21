@@ -1247,9 +1247,6 @@ export const printContract = async ({
     if (hasFlag(flags, TypeFlags.NonPrimitive)) {
       return "object";
     }
-    if (hasFlag(flags, TypeFlags.EnumLiteral)) {
-      return fallback("enum literal", type);
-    }
     if (type.isStringLiteralType()) {
       return JSON.stringify(type.value);
     }
@@ -1287,9 +1284,12 @@ export const printContract = async ({
         return reference;
       }
     }
+    if (hasFlag(flags, TypeFlags.EnumLiteral)) {
+      return await fallback("enum literal", type);
+    }
     const primitive = printPrimitive(type);
     if (primitive !== undefined) {
-      return await primitive;
+      return primitive;
     }
     if (hasFlag(flags, TypeFlags.UniqueESSymbol)) {
       return `typeof ${await uniqueSymbolLocal(type)}`;

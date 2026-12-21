@@ -180,13 +180,14 @@ test("shares projected unions and status maps without changing request or array 
       !text.includes("null") &&
       !text.includes("undefined"),
   );
-  expect(statuses).toBeDefined();
-  expect(codes).toBeDefined();
-  expect(routes?.split(`response: ${statuses?.name}`)).toHaveLength(3);
-  expect(statuses?.text).toContain(
-    `first?: ${codes?.name}; second?: ${codes?.name}`,
+  if (statuses === undefined || codes === undefined) {
+    panic("Expected shared status and code aliases");
+  }
+  expect(routes?.split(`response: ${statuses.name}`)).toHaveLength(3);
+  expect(statuses.text).toContain(
+    `first?: ${codes.name}; second?: ${codes.name}`,
   );
-  expect(statuses?.text).toContain(" | null>");
+  expect(statuses.text).toContain(" | null>");
   expect(routes).toContain(" | undefined)");
 });
 
