@@ -802,6 +802,7 @@ const DESKTOP_RUST_INPUTS = [
   "apps/api/src/http/route.ts",
   "apps/api/src/http/status.ts",
   "apps/api/src/http/websocket.ts",
+  "apps/api/src/lib/branded-types.ts",
   "apps/api/src/lib/business-registries/desktop/config.ts",
   "apps/api/src/lib/business-registries/desktop/request-contract.ts",
   "apps/api/src/lib/custom-schema.ts",

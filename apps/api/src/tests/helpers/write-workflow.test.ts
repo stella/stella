@@ -586,3 +586,53 @@ test("a stored creation receipt must repeat the original status and ID without a
   await rejects(exercise("wrong-date"), /unexpected replay body/u);
   await rejects(exercise("duplicate"), /replay changed/u);
 });
+
+test("linked creations require two fresh, distinct IDs and both persisted roles", async () => {
+  const first = Bun.randomUUIDv7();
+  const second = Bun.randomUUIDv7();
+  const existing = Bun.randomUUIDv7();
+  const exercise = async (
+    replacement: string,
+    state: (credit: string, draft: string) => string[],
+  ) => {
+    const rows = [existing];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          rows.push(first, second);
+          return { credit: first, replacement };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => rows,
+          before: [existing],
+          seededIds: [existing],
+          createdPair: { keys: ["credit", "replacement"], state },
+        }),
+    );
+  };
+  const expected = (credit: string, draft: string) => [existing, credit, draft];
+  await exercise(second, expected);
+  await rejects(exercise(first, expected), /reused the first ID/u);
+  await rejects(exercise(existing, expected), /reused a seeded ID/u);
+  await rejects(exercise("invalid", expected), /second generated UUID/u);
+  await rejects(
+    exercise(second, (credit) => [existing, credit, second]),
+    /include the second ID/u,
+  );
+  await rejects(
+    exercise(second, (_, draft) => [existing, first, draft]),
+    /include the first ID/u,
+  );
+  await rejects(
+    exercise(second, (credit, draft) => [existing, draft, credit]),
+    /retry did not persist/u,
+  );
+});
