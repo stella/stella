@@ -543,6 +543,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   acceptRoutineClaims: {
     resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
   },
+  createSavedTimeNarrative: {
+    resources: [RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
+  },
+  deleteSavedTimeNarrative: {
+    resources: [RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
+  },
   createTimeEntry: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },

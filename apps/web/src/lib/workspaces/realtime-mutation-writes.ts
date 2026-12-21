@@ -845,6 +845,20 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/lists/:workspaceId/claim-reviews/bulk",
     },
   ],
+  createSavedTimeNarrative: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/saved-time-narratives",
+    },
+  ],
+  deleteSavedTimeNarrative: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/saved-time-narratives/:id",
+    },
+  ],
   createTimeEntry: [
     {
       type: "handler-route",
