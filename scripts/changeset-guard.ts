@@ -152,6 +152,22 @@ const releaseFileMatcher = (
   return (file) => matchers.some((matcher) => matchesRelease(matcher, file));
 };
 
+/**
+ * Whether the guard has nothing to decide: no gated file, no root manifest
+ * (whose catalogs packages ship) and no changeset entry changed. Every later
+ * read only refines one of those three.
+ */
+export const hasNoReleaseInput = (
+  changedFiles: readonly string[],
+  { releasePaths }: ChangesetPolicy,
+): boolean => {
+  const isRelease = releaseFileMatcher(releasePaths);
+  return !changedFiles.some(
+    (file) =>
+      file === ROOT_MANIFEST || isChangesetEntry(file) || isRelease(file),
+  );
+};
+
 export const isChangesetEntry = (file: string): boolean =>
   file.startsWith(CHANGESET_DIRECTORY) &&
   file.endsWith(CHANGESET_EXTENSION) &&
@@ -663,6 +679,34 @@ const filesAt = (ref: string): ReadonlySet<string> => {
   return listed;
 };
 
+const readFiles = new Map<string, string>();
+
+/**
+ * Read many files at `ref` in one batch. When it fails, `readAt` reads each
+ * file alone and names the one it cannot read. Loaded on use, like the derived
+ * inputs, to stay out of the sources the no-install runner verifies.
+ */
+const prefetchFiles = async (
+  ref: string,
+  files: readonly string[],
+): Promise<void> => {
+  const { readRevisionFiles } =
+    await import("../packages/scripts/src/git-objects");
+  const read = readRevisionFiles({
+    repository: REPO_ROOT,
+    revision: ref,
+    files,
+    missingObjects: "fetch",
+  });
+  if (read.type === "failed") {
+    return;
+  }
+  const decoder = new TextDecoder();
+  for (const [file, bytes] of read.contents) {
+    readFiles.set(`${ref}:${file}`, decoder.decode(bytes));
+  }
+};
+
 /**
  * A file as committed at `ref`, or null when the commit holds no such file. A
  * failed read is not a missing file: it would drop the package from the check.
@@ -672,6 +716,10 @@ const filesAt = (ref: string): ReadonlySet<string> => {
 const readAt = (ref: string, file: string): string | null => {
   if (!filesAt(ref).has(file)) {
     return null;
+  }
+  const prefetched = readFiles.get(`${ref}:${file}`);
+  if (prefetched !== undefined) {
+    return prefetched;
   }
   const result = git(["show", `${ref}:${file}`]);
   return result.ok
@@ -685,11 +733,12 @@ const manifestVersion = (text: string | null, file: string): unknown =>
   text === null ? undefined : parseJsonObject(text, file)["version"];
 
 /** Packages whose own version changed between the ref and HEAD. */
-const releasedSince = (
+const releasedSince = async (
   policy: ChangesetPolicy,
   ref: string,
-): ReadonlySet<string> =>
-  new Set(
+): Promise<ReadonlySet<string>> => {
+  await prefetchFiles(ref, policy.packageFiles);
+  return new Set(
     [...packageDirectories(policy)].flatMap(([name, directory]) => {
       const file = `${directory}package.json`;
       return manifestVersion(readAt(ref, file), file) ===
@@ -698,15 +747,20 @@ const releasedSince = (
         : [name];
     }),
   );
+};
 
 /** Release-gated manifests at HEAD, keyed by path. */
-const readManifests = (policy: ChangesetPolicy): ReadonlyMap<string, string> =>
-  new Map(
+const readManifests = async (
+  policy: ChangesetPolicy,
+): Promise<ReadonlyMap<string, string>> => {
+  await prefetchFiles("HEAD", [ROOT_MANIFEST, ...policy.packageFiles]);
+  return new Map(
     policy.packageFiles.flatMap((file): [string, string][] => {
       const text = readAt("HEAD", file);
       return text === null ? [] : [[file, text]];
     }),
   );
+};
 
 /**
  * The commit a package's current version was published from. The publish
@@ -933,9 +987,28 @@ const loadDerivedInputs = async (
   ];
 };
 
+/** What HEAD changed since `base` as this clone knows it, or null. */
+const changedSinceLocal = (base: string): readonly string[] | null => {
+  const result = git([
+    "diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    `${base}...HEAD`,
+  ]);
+  return result.ok ? result.stdout.split("\0").filter(Boolean) : null;
+};
+
 const main = async (args: readonly string[]): Promise<number> => {
   const { named, check } = parseArgs(args);
   const base = named ?? DEFAULT_BASE;
+  const policy = loadChangesetPolicy();
+  // Most pushes touch nothing released, which one local diff shows. A stale
+  // base only widens that diff, so refreshing it first would not help.
+  const local = named === undefined ? changedSinceLocal(base) : null;
+  if (local !== null && hasNoReleaseInput(local, policy)) {
+    return check === "packages" ? 0 : report({ status: "not-required" });
+  }
   const comparison = resolveComparison(base);
   if (!comparison.ok) {
     if (named !== undefined) {
@@ -950,7 +1023,6 @@ const main = async (args: readonly string[]): Promise<number> => {
   }
   const { mergeBase } = comparison;
 
-  const policy = loadChangesetPolicy();
   const diff = readChangesetDiff({ mergeBase, root: REPO_ROOT });
   const entries = gitPaths([
     "diff",
@@ -972,7 +1044,7 @@ const main = async (args: readonly string[]): Promise<number> => {
       }
       return { file, contents: result.stdout };
     });
-  const manifests = readManifests(policy);
+  const manifests = await readManifests(policy);
   const derivedInputs = await loadDerivedInputs(policy, manifests);
   // A tree without a root manifest has no catalogs to compare.
   const headRoot = readAt("HEAD", ROOT_MANIFEST) ?? NO_CATALOGS;
@@ -984,7 +1056,7 @@ const main = async (args: readonly string[]): Promise<number> => {
           before: readAt(mergeBase, ROOT_MANIFEST) ?? NO_CATALOGS,
           after: headRoot,
         }),
-        releasedSince(policy, mergeBase),
+        await releasedSince(policy, mergeBase),
       )
     : [];
   const notes = checkChangesetPackages({

@@ -20,6 +20,7 @@ import {
   checkChangesetPackages,
   decideChangesetGate,
   findCatalogInputs,
+  hasNoReleaseInput,
   isChangesetEntry,
   loadChangesetPolicy,
   parseChangesetPolicy,
@@ -166,6 +167,7 @@ const GUARD_SOURCES = [
   "scripts/capability-catalog-sources.ts",
   "scripts/generated-files.ts",
   "packages/scripts/src/generated-files.ts",
+  "packages/scripts/src/git-objects.ts",
 ] as const;
 
 /** A repository holding the guard and its policy, ready for commits. */
@@ -299,6 +301,24 @@ describe("changeset gate decision", () => {
       ),
       { numRuns: 200 },
     );
+  });
+
+  test("anything the gate or an entry could act on rules out the early answer", () => {
+    for (const file of [
+      ...GATED_FILES,
+      "package.json",
+      ".changeset/change.md",
+    ]) {
+      expect(hasNoReleaseInput(["docs/note.md", file], policy), file).toBe(
+        false,
+      );
+    }
+    expect(
+      hasNoReleaseInput(
+        [".changeset/README.md", ...UNGATED_PREFIXES.map((p) => `${p}a.ts`)],
+        policy,
+      ),
+    ).toBe(true);
   });
 
   test("never asks for a changeset when nothing gated changed", () => {
@@ -733,6 +753,47 @@ describe("the base the guard compares with", () => {
         expect(stderr).toContain(`Cannot compare with --base "${base}"`);
         expect(stderr).toContain("git fetch origin");
       }
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("a change to nothing released is settled by one git process", () => {
+    const root = createGuardFixture("stella-changeset-fast-");
+    try {
+      commitAll(root, "base");
+      git(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+      mkdirSync(path.join(root, "docs"));
+      writeFileSync(path.join(root, "docs/note.md"), "note\n");
+      commitAll(root, "docs");
+      const trace = path.join(root, "trace.json");
+      const result = Bun.spawnSync(["bun", "scripts/changeset-guard.ts"], {
+        cwd: root,
+        env: { ...process.env, GIT_TRACE2_EVENT: trace },
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toContain("no release-gated changes");
+      const started = readFileSync(trace, "utf-8")
+        .split("\n")
+        .filter((line) => line.includes('"event":"start"'));
+      expect(started).toHaveLength(1);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("a released file without an entry still fails against the default base", () => {
+    const root = createGuardFixture("stella-changeset-gated-");
+    try {
+      commitAll(root, "base");
+      git(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+      const gated = path.join(root, GATED_FILES[0] ?? "");
+      mkdirSync(path.dirname(gated), { recursive: true });
+      writeFileSync(gated, "changed\n");
+      commitAll(root, "gated");
+      const { exitCode, stderr } = guard(root, []);
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain("no new changeset");
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
