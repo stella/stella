@@ -51,6 +51,7 @@ import { member, user } from "@/api/db/auth-schema";
 import {
   abortableTx,
   abortTransaction,
+  resultTx,
   safeDbFromScoped,
 } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -115,6 +116,7 @@ import {
   SAVE_MATTER_PROJECTION,
   SAVE_TASK_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import {
   emailColumnMatches,
   normalizeEmail,
@@ -404,6 +406,18 @@ const handleSaveMatterTool: TypedMcpToolHandler<
     return notFoundResult("Matter not found or not accessible");
   }
 
+  const changes = {
+    ...(input.name === undefined ? {} : { name: input.name }),
+    ...(input.client_id === undefined
+      ? {}
+      : { clientId: brandPersistedContactId(input.client_id) }),
+    ...(input.reference === undefined ? {} : { reference: input.reference }),
+    ...(input.billing_reference === undefined
+      ? {}
+      : { billingReference: input.billing_reference }),
+    ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
+  };
+  const editsMatter = Object.keys(changes).length > 0;
   // Archived matters are read-only except for an unarchive. The only save_matter
   // request allowed on an archived matter is a pure status:"active" flip
   // (mirrors the HTTP unarchive route, which is the sole mutation mounted
@@ -411,12 +425,7 @@ const handleSaveMatterTool: TypedMcpToolHandler<
   // already-archived matter, is rejected before touching the backing handlers.
   if (!workspaceAcceptsWrites(getWorkspaceStatus({ context, workspaceId }))) {
     const isPureUnarchive =
-      input.status === WORKSPACE_STATUS.active &&
-      input.name === undefined &&
-      input.client_id === undefined &&
-      input.reference === undefined &&
-      input.billing_reference === undefined &&
-      input.visibility === undefined;
+      input.status === WORKSPACE_STATUS.active && !editsMatter;
     if (!isPureUnarchive) {
       if (input.status === WORKSPACE_STATUS.archived) {
         return errorResult("Matter is already archived");
@@ -427,79 +436,54 @@ const handleSaveMatterTool: TypedMcpToolHandler<
 
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
 
-  if (
-    input.name !== undefined ||
-    input.client_id !== undefined ||
-    input.reference !== undefined ||
-    input.billing_reference !== undefined ||
-    input.visibility !== undefined
-  ) {
-    const updated = await Result.gen(() =>
-      updateWorkspaceHandler({
-        actor: {
-          userId: context.userId,
-          authority: mcpMemberAuthority(context),
-        },
-        safeDb: context.safeDb,
-        organizationId: context.organizationId,
-        workspaceId,
-        recordAuditEvent,
-        body: {
-          ...(input.name === undefined ? {} : { name: input.name }),
-          ...(input.client_id === undefined
-            ? {}
-            : { clientId: brandPersistedContactId(input.client_id) }),
-          ...(input.reference === undefined
-            ? {}
-            : { reference: input.reference }),
-          ...(input.billing_reference === undefined
-            ? {}
-            : { billingReference: input.billing_reference }),
-          ...(input.visibility === undefined
-            ? {}
-            : { visibility: input.visibility }),
-          ...(input.confirm_widening === undefined
-            ? {}
-            : { confirmWidening: true }),
-        },
-      }),
-    );
-    if (Result.isError(updated)) {
-      return internalFailureResult(
-        updated.error,
-        "mcp.handleSaveMatterTool.updated_error",
+  const applyChanges = async (safeDb: SafeDb) => {
+    const write = { safeDb, workspaceId, recordAuditEvent };
+    if (editsMatter) {
+      const updated = await Result.gen(() =>
+        updateWorkspaceHandler({
+          actor: {
+            userId: context.userId,
+            authority: mcpMemberAuthority(context),
+          },
+          ...write,
+          organizationId: context.organizationId,
+          body: {
+            ...changes,
+            ...(input.confirm_widening === undefined
+              ? {}
+              : { confirmWidening: true }),
+          },
+        }),
       );
+      if (updated.isErr()) {
+        return updated;
+      }
     }
-  }
+    if (input.status === WORKSPACE_STATUS.archived) {
+      return await Result.gen(() => archiveWorkspaceHandler(write));
+    }
+    if (input.status === WORKSPACE_STATUS.active) {
+      return await Result.gen(() => unarchiveWorkspaceHandler(write));
+    }
+    return Result.ok(undefined);
+  };
 
-  if (input.status === WORKSPACE_STATUS.archived) {
-    const archived = await Result.gen(() =>
-      archiveWorkspaceHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        recordAuditEvent,
-      }),
+  const saved =
+    editsMatter && input.status !== undefined
+      ? await resultTx(context.safeDb, async (tx) => {
+          // Archive checks timers after taking the lifecycle key. Take it before
+          // the metadata update locks the same matter row.
+          await lockWorkspaceLifecycle(tx, workspaceId);
+          return await applyChanges(
+            safeDbFromScoped(async (run) => await run(tx)),
+          );
+        })
+      : await applyChanges(context.safeDb);
+  if (saved.isErr()) {
+    return internalFailureResult(
+      saved.error,
+      "mcp.handleSaveMatterTool.updated_error",
     );
-    if (Result.isError(archived)) {
-      return internalFailureResult(
-        archived.error,
-        "mcp.handleSaveMatterTool.archived_error",
-      );
-    }
-  } else if (input.status === WORKSPACE_STATUS.active) {
-    const unarchived = await Result.gen(() =>
-      unarchiveWorkspaceHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        recordAuditEvent,
-      }),
-    );
-    if (Result.isError(unarchived)) {
-      return internalFailureResult(
-        unarchived.error,
-        "mcp.handleSaveMatterTool.unarchived_error",
-      );
-    }
   }
 
   return toolDataResult(
