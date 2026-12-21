@@ -66,7 +66,7 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.close]: published,
   [CORE_WORKFLOW.fullscreen]: published,
   [CORE_WORKFLOW.handoff]: published,
-  [CORE_WORKFLOW.switchFile]: published,
+  [CORE_WORKFLOW.switchFile]: [...published, "download"],
   // Chromium can finish a keepalive after the page stops observing responses.
   [CORE_WORKFLOW.pageExit]: [
     "checkpoint",
@@ -92,7 +92,7 @@ export const REQUIRED_EVIDENCE = {
     ...published,
     "versions",
   ],
-  [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity"],
+  [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity", "download"],
   [CORE_WORKFLOW.aiAccept]: acceptedDecision,
   [CORE_WORKFLOW.aiAcceptReplay]: acceptedDecision,
   [CORE_WORKFLOW.aiReview]: [
