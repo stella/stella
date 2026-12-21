@@ -21,7 +21,7 @@ import { printError } from "@stll/errors";
  * control" text column with a value on each document), runs a fixed set of
  * orientation prompts in fresh chat threads, and scores each turn from the
  * persisted assistant message parts (tool-call counts, terminal tool states,
- * expected names in the final text, and for task 5 the absence of
+ * exact linked results in the final text, and for task 5 the absence of
  * content-search tool calls: the extracted column already answers the
  * question, so a preference-respecting model must not fall back to
  * search_across_matters / read_content_across_matters).
@@ -135,7 +135,7 @@ type Fixture = {
   taskTwoName: string;
   /** Extracted text column; docAlpha holds "Yes", docBeta holds "No". */
   changeOfControlPropertyName: string;
-  entityIds: string[];
+  entityIds: [alpha: string, beta: string, taskOne: string, taskTwo: string];
 };
 
 type BenchTask = {
@@ -147,18 +147,21 @@ type BenchTask = {
   contextScope: "matter" | "none";
   expected: (fixture: Fixture) => string[];
   maxToolCalls: number;
-  /** A positive match must link to the seeded document or review cell. */
-  citation?: "document" | "cell";
+  citation: "entities" | "document" | "cell";
   /** Includes reads inside code steps, observed through the persisted step ledger. */
   notCalledToolNames?: readonly string[];
 };
+
+const listFormat =
+  "Return only the linked names, one per line, without bullets or commentary.";
 
 export const BENCH_TASKS: readonly BenchTask[] = [
   {
     index: 1,
     label: "list-everything",
     buildPrompt: () =>
-      "List everything in this matter — documents, tasks, and contacts.",
+      `List everything in this matter — documents, tasks, and contacts. ${listFormat}`,
+    citation: "entities",
     contextScope: "matter",
     expected: (fixture) => [
       fixture.docAlphaName,
@@ -171,7 +174,8 @@ export const BENCH_TASKS: readonly BenchTask[] = [
   {
     index: 2,
     label: "open-tasks",
-    buildPrompt: () => "What tasks are open in this matter?",
+    buildPrompt: () => `What tasks are open in this matter? ${listFormat}`,
+    citation: "entities",
     contextScope: "matter",
     expected: (fixture) => [fixture.taskOneName, fixture.taskTwoName],
     maxToolCalls: 4,
@@ -190,7 +194,8 @@ export const BENCH_TASKS: readonly BenchTask[] = [
     index: 4,
     label: "discover-matter",
     buildPrompt: (fixture) =>
-      `List the documents in the matter named exactly '${fixture.matterName}'.`,
+      `List the documents in the matter named exactly '${fixture.matterName}'. ${listFormat}`,
+    citation: "entities",
     contextScope: "none",
     expected: (fixture) => [fixture.docAlphaName, fixture.docBetaName],
     maxToolCalls: 6,
@@ -764,12 +769,8 @@ const createFixture = async (client: ApiClient): Promise<Fixture> => {
     "document",
     docBetaName,
   );
-  const entityIds = [
-    docAlphaId,
-    docBetaId,
-    await createEntity(client, matterId, "task", taskOneName),
-    await createEntity(client, matterId, "task", taskTwoName),
-  ];
+  const taskOneId = await createEntity(client, matterId, "task", taskOneName);
+  const taskTwoId = await createEntity(client, matterId, "task", taskTwoName);
 
   // Extracted review column for task 5: the answer to "which documents have
   // a change of control clause" already sits in the table, so the model has
@@ -806,7 +807,7 @@ const createFixture = async (client: ApiClient): Promise<Fixture> => {
     taskOneName,
     taskTwoName,
     changeOfControlPropertyName,
-    entityIds,
+    entityIds: [docAlphaId, docBetaId, taskOneId, taskTwoId],
   };
 };
 
@@ -977,47 +978,63 @@ const parseAssistantTurn = (messagesPayload: unknown): ParsedAssistantTurn => {
   return turn;
 };
 
-// These two tasks each seed exactly one match. A matching name in a denial,
-// a plan, or a link to a different cell cannot stand in for that result.
-const citesOnlyMatch = (
-  text: string,
-  fixture: Fixture,
-  citation: NonNullable<BenchTask["citation"]>,
-) => {
-  const match = /^\[([^\]\r\n]+)\]\(([^()\s]+)\)$/u.exec(text.trim());
-  if (!match) {
+const citesExpected = (text: string, fixture: Fixture, task: BenchTask) => {
+  const [alpha, beta, taskOne, taskTwo] = fixture.entityIds;
+  const ids = new Map([
+    [fixture.docAlphaName, alpha],
+    [fixture.docBetaName, beta],
+    [fixture.taskOneName, taskOne],
+    [fixture.taskTwoName, taskTwo],
+  ]);
+  const remaining = new Set(task.expected(fixture));
+  const lines = text
+    .trim()
+    .split(/\r?\n/u)
+    .filter((line) => line.trim().length > 0);
+  if (lines.length !== remaining.size) {
     return false;
   }
-  const [, label, href] = match;
-  if (!href) {
-    return false;
-  }
-  switch (citation) {
-    case "cell": {
-      const cell = parseChatCellCitationHref(href);
-      return (
-        (label === fixture.docAlphaName ||
-          label ===
-            `${fixture.docAlphaName} · ${fixture.changeOfControlPropertyName}`) &&
-        cell?.entityId === fixture.docAlphaId &&
-        cell.workspaceId === fixture.matterId &&
-        cell.propertyId === fixture.propertyId
-      );
+  for (const line of lines) {
+    const match = /^\[([^\]\r\n]+)\]\(([^()\s]+)\)$/u.exec(line.trim());
+    if (!match) {
+      return false;
     }
-    case "document": {
-      const target = parseCanonicalChatResourceHref(href);
-      return (
-        label === fixture.docAlphaName &&
-        target?.type === RESOURCE_TYPE.ENTITY &&
-        target.resource.id === fixture.docAlphaId &&
-        target.location.type === "workspace" &&
-        target.location.workspace.id === fixture.matterId
-      );
+    const [, label, href] = match;
+    if (!label || !href) {
+      return false;
     }
-    default:
-      citation satisfies never;
-      throw new EvalHarnessError("Unknown citation kind");
+    switch (task.citation) {
+      case "cell": {
+        const cell = parseChatCellCitationHref(href);
+        return (
+          (label === fixture.docAlphaName ||
+            label ===
+              `${fixture.docAlphaName} · ${fixture.changeOfControlPropertyName}`) &&
+          cell?.entityId === fixture.docAlphaId &&
+          cell.workspaceId === fixture.matterId &&
+          cell.propertyId === fixture.propertyId
+        );
+      }
+      case "document":
+      case "entities": {
+        const target = parseCanonicalChatResourceHref(href);
+        if (
+          target?.type !== RESOURCE_TYPE.ENTITY ||
+          target.resource.id !== ids.get(label) ||
+          target.location.type !== "workspace" ||
+          target.location.workspace.id !== fixture.matterId ||
+          !remaining.delete(label)
+        ) {
+          return false;
+        }
+        break;
+      }
+      default:
+        task.citation satisfies never;
+        throw new EvalHarnessError("Unknown citation kind");
+    }
   }
+  return remaining.size === 0;
 };
 
 export const runBenchTask = async ({
@@ -1087,10 +1104,8 @@ export const runBenchTask = async ({
   const missingExpected = expected.filter(
     (name) => !finalTextLower.includes(name.toLowerCase()),
   );
-  const incorrectCitation =
-    task.citation !== undefined &&
-    !citesOnlyMatch(turn.text, fixture, task.citation);
-  const missingRead = task.citation !== undefined && !turn.documentRead;
+  const incorrectCitation = !citesExpected(turn.text, fixture, task);
+  const missingRead = task.citation !== "entities" && !turn.documentRead;
   const forbiddenToolUses =
     task.notCalledToolNames?.filter((name) => turn.toolNames.has(name)) ?? [];
   if (!turn.completed) {
@@ -1100,7 +1115,10 @@ export const runBenchTask = async ({
     notes.push("incomplete tool names or code-step ledger");
   }
   if (incorrectCitation) {
-    notes.push("expected only the matching citation");
+    notes.push("expected exactly the matching citations");
+  }
+  if (task.citation === "entities" && turn.toolCalls === 0) {
+    notes.push("no tool call for the listed entities");
   }
   if (missingRead) {
     notes.push("no document read");

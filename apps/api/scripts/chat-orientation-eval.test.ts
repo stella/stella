@@ -10,6 +10,8 @@ import { BENCH_TASKS, runBenchTask } from "./chat-orientation-eval";
 
 const docAlphaId = "00000000-0000-4000-8000-000000000001";
 const docBetaId = "00000000-0000-4000-8000-000000000002";
+const taskOneId = "00000000-0000-4000-8000-000000000005";
+const taskTwoId = "00000000-0000-4000-8000-000000000006";
 const fixture = {
   docAlphaId,
   propertyId: "00000000-0000-4000-8000-000000000003",
@@ -21,7 +23,7 @@ const fixture = {
   taskOneName: "EvalTask One run",
   taskTwoName: "EvalTask Two run",
   changeOfControlPropertyName: "Change of control run",
-  entityIds: [docAlphaId, docBetaId, "first", "second"],
+  entityIds: [docAlphaId, docBetaId, taskOneId, taskTwoId],
 } satisfies Parameters<typeof runBenchTask>[0]["fixture"];
 
 const text = (content: string) => ({ type: "text", content });
@@ -163,3 +165,44 @@ test("the extracted answer is supported by complete tool evidence, including exe
     expect(await evaluate([code(name), match])).toBe("fail");
   }
 });
+
+const linked = (name: string, id: string) =>
+  `[${name}](#stella-entity=${fixture.matterId}:${id})`;
+const documents = [
+  linked(fixture.docAlphaName, docAlphaId),
+  linked(fixture.docBetaName, docBetaId),
+];
+const tasks = [
+  linked(fixture.taskOneName, taskOneId),
+  linked(fixture.taskTwoName, taskTwoId),
+];
+for (const [label, items] of Object.entries({
+  "open-tasks": tasks,
+  "discover-matter": documents,
+  "list-everything": [...documents, ...tasks],
+})) {
+  test(`${label} requires the exact linked set in any order`, async () => {
+    const first = items.at(0);
+    ok(first);
+    const answer = items.toReversed().join("\n");
+    const reads = [
+      { ...call, name: "list_tasks", id: "tasks", output: { tasks } },
+      call,
+    ];
+    const grade = async (content: string) =>
+      evaluate([...reads, text(content)], { label });
+    expect(await grade(answer)).toBe("pass");
+    expect(await evaluate([text(answer)], { label })).toBe("fail");
+    for (const wrong of [
+      items.map(() => first).join("\n"),
+      `Not found:\n${answer}`,
+      answer.replace(fixture.matterId, () => docBetaId),
+      answer.replace(/:[\da-f-]+\)/u, () => `:${fixture.matterId})`),
+      `${answer}\n${first}`,
+      `${answer}\n${linked("Other", fixture.matterId)}`,
+      items.slice(1).join("\n"),
+    ]) {
+      expect(await grade(wrong)).toBe("fail");
+    }
+  });
+}
