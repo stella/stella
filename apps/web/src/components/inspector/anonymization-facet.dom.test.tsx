@@ -16,10 +16,13 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { useInspectorAnonymizationStore } =
   await import("./inspector-anonymization-store");
+const { AnonymizedExportNotice } = await import("./anonymized-export-notice");
+const { useInspectorCommandStore } = await import("./inspector-command-store");
 const { AnonymizationFacet } = await import("./anonymization-facet");
 
 afterEach(() => {
   cleanup();
+  useInspectorCommandStore.getState().clearPendingPdfPageScroll();
   globalThis.fetch = originalFetch;
   useInspectorAnonymizationStore.setState(
     useInspectorAnonymizationStore.getInitialState(),
@@ -31,6 +34,38 @@ afterAll(async () => {
 });
 
 const FIELD = "active";
+
+const renderNotice = (pdfTabId: string | null) =>
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <AnonymizedExportNotice pageNumbers={[2, 3, 5]} pdfTabId={pdfTabId} />
+    </IntlProvider>,
+  );
+
+test("blocked page ranges jump to the first affected page in the exporting PDF", () => {
+  const view = renderNotice(FIELD);
+  expect(view.getByRole("alert").textContent).toContain(
+    messages.inspector.anonymization.unsupportedVisualContent,
+  );
+  expect(view.getAllByRole("button")).toHaveLength(2);
+  fireEvent.click(view.getByRole("button", { name: "pp. 2–3" }));
+  expect(useInspectorCommandStore.getState().pendingPdfPageScroll).toEqual({
+    tabId: FIELD,
+    pageNumber: 2,
+  });
+  fireEvent.click(view.getByRole("button", { name: "p. 5" }));
+  expect(useInspectorCommandStore.getState().pendingPdfPageScroll).toEqual({
+    tabId: FIELD,
+    pageNumber: 5,
+  });
+});
+
+test("a Word printout lists the same pages without PDF navigation", () => {
+  const view = renderNotice(null);
+  expect(view.queryByRole("button")).toBeNull();
+  expect(view.getByRole("alert").textContent).toContain("pp. 2–3");
+  expect(view.getByRole("alert").textContent).toContain("p. 5");
+});
 
 const mountTerms = () => {
   const client = new QueryClient({

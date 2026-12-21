@@ -36,13 +36,13 @@ test("rebuilds rotated pages from masked pixels and removes source data", async 
   }
 });
 
-test("rejects mixed image and vector content before export", async ({
+test("reports every image or vector page and refuses the entire export", async ({
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   expect(
     await page.evaluate(async () => await window.runUnsupportedExportCheck()),
-  ).toEqual([true, true]);
+  ).toEqual([2, 3, 5]);
 });
 
 test("rejects oversized pages and cumulative document rasters", async ({
