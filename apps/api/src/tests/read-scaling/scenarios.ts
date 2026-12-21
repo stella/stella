@@ -27,6 +27,7 @@ import {
   readBillingKnowledgeFile,
 } from "@/api/handlers/organization-settings/billing-drafts";
 import readBillingDraftConfiguration from "@/api/handlers/organization-settings/billing-drafts/get";
+import getDesigns from "@/api/handlers/organization-settings/document-designs/get";
 import getLetterhead from "@/api/handlers/organization-settings/letterhead/get";
 import readOrganizationSsoHandler from "@/api/handlers/organization-settings/sso/get";
 import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
@@ -177,6 +178,57 @@ export const readScalingScenarios = [
     expectedRows: 10,
     definition: resolveDesktopMatters,
     measure: measureDesktopMatterResolve,
+  },
+  {
+    name: "document design catalog",
+    expectedRows: 1,
+    definition: getDesigns,
+    measure: async (fixture: ReadFixture) => {
+      const id = createSafeId<"organizationSettings">();
+      const revision = Bun.randomUUIDv7();
+      await fixture.db.insert(organizationSettings).values({
+        id,
+        organizationId: fixture.organizationId,
+        letterheadRevision: revision,
+        letterheadDocx: Buffer.from(await letterheadTemplate("Stationery")),
+      });
+      try {
+        return await runWithMeasuredQueryCounter(async (counter) => {
+          const response = await getDesigns.handler(
+            asTestRaw<Parameters<typeof getDesigns.handler>[0]>({
+              safeDb: fixture.safeDb,
+              user: { id: fixture.userId },
+              session: { activeOrganizationId: fixture.organizationId },
+              memberRole: sessionMemberRole("member"),
+              request: new Request(
+                "https://example.test/v1/organization-settings/document-designs",
+              ),
+              route:
+                "/v1/organization-settings/document-designs" satisfies ApiRoutePath,
+            }),
+          );
+          if (
+            response instanceof HttpStatusResponse ||
+            !response.configured ||
+            response.letterheads.length !== 0 ||
+            response.designs.length !== 0 ||
+            JSON.stringify(response).includes(revision)
+          ) {
+            return panic("Design catalog must reflect the active organization");
+          }
+          return {
+            statements: counter.count,
+            transactionRoundTrips: counter.transactions,
+            responseBytes: Buffer.byteLength(JSON.stringify(response)),
+            rows: 1,
+          };
+        });
+      } finally {
+        await fixture.db
+          .delete(organizationSettings)
+          .where(eq(organizationSettings.id, id));
+      }
+    },
   },
   {
     name: "organization letterhead status",

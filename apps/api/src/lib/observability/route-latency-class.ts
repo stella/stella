@@ -58,6 +58,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "DELETE /v1/organization-settings/correspondence/allowed-senders/:senderId/scope":
     "crud",
   "DELETE /v1/organization-settings/correspondence/data-boxes/:boxId": "crud",
+  "DELETE /v1/organization-settings/document-designs": "crud",
   "DELETE /v1/organization-settings/letterhead": "crud",
   "DELETE /v1/organization-settings/deepl": "crud",
   "DELETE /v1/organization-settings/feature-enrolments/:featureId": "crud",
@@ -427,6 +428,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/organization-settings/business-registry-credentials": "crud",
   "GET /v1/organization-settings/correspondence/allowed-senders": "crud",
   "GET /v1/organization-settings/correspondence/data-boxes": "crud",
+  "GET /v1/organization-settings/document-designs": "crud",
   "GET /v1/organization-settings/letterhead": "crud",
   "GET /v1/organization-settings/letterhead/content": "crud",
   "GET /v1/organization-settings/deepl": "crud",
@@ -908,6 +910,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/organization-settings/correspondence/allowed-senders/:senderId/scope":
     "crud",
   "POST /v1/organization-settings/correspondence/data-boxes": "crud",
+  "POST /v1/organization-settings/document-designs": "crud",
+  "POST /v1/organization-settings/document-designs/letterheads": "batch",
   "POST /v1/organization-settings/letterhead": "batch",
   "POST /v1/organization-settings/deepl": "crud",
   "POST /v1/organization-settings/local-runs": "crud",
@@ -992,6 +996,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/style-sets/:styleSetId/editor": "crud",
   "POST /v1/style-sets/:styleSetId/source": "crud",
   "POST /v1/style-sets/editor/preview": "crud",
+  "POST /v1/style-sets/preview-design": "crud",
   "POST /v1/tasks/:workspaceId/assignees": "crud",
   "POST /v1/tasks/:workspaceId/assignees/move": "crud",
   "POST /v1/tasks/:workspaceId/calendar": "crud",

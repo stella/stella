@@ -1,12 +1,21 @@
 import { deepStrictEqual, ok } from "node:assert";
 
+import type {
+  DocumentStarter,
+  Stationery,
+} from "@stll/api-contract/document-design";
+import { readDocxZip } from "@stll/docx-core/zip";
+
 import blank from "@/api/handlers/entities/blank-document/create";
+import previewDesign from "@/api/handlers/style-sets/preview-design";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withAuthoredDocument } from "@/api/tests/helpers/authored-document-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
   initialHeader,
   nextHeader,
+  readHeaders,
 } from "@/api/tests/helpers/letterhead-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
@@ -21,6 +30,7 @@ testPostgresWriteWorkflow(
         workspaceId,
         read,
         readStoredFieldId,
+        readBytes,
         seededIds,
         replace,
       }) => {
@@ -28,6 +38,8 @@ testPostgresWriteWorkflow(
           name: string;
           parentId?: SafeId<"entity">;
           applyLetterhead?: boolean;
+          stationery?: Stationery;
+          starter?: DocumentStarter;
         }) => {
           const base = context(
             new Request(
@@ -74,8 +86,48 @@ testPostgresWriteWorkflow(
           request({ name: "Plain notice", applyLetterhead: false }),
         );
         ok("fieldId" in plain);
-        const branded = await blank.handler(request({ name: "New notice" }));
+        const design = {
+          stationery: { type: "organization" },
+          starter: {
+            cover: { title: "Linden Quay notice" },
+            body: {
+              kind: "outline",
+              heading: "Deliveries",
+              subheading: "Deadlines",
+              paragraph: "Deliver before noon.",
+            },
+          },
+        } as const;
+        const path = "/v1/style-sets/preview-design";
+        const preview = await previewDesign.handler(
+          createTestHandlerContext<Parameters<typeof previewDesign.handler>[0]>(
+            {
+              ...context(
+                new Request(`https://example.test${path}`, { method: "POST" }),
+                path,
+              ),
+              memberRole: sessionMemberRole("member"),
+              body: { ...design, styleSetId: null },
+            },
+          ),
+        );
+        ok(preview instanceof Response);
+        const rendered = new Uint8Array(await preview.arrayBuffer());
+        deepStrictEqual(await readHeaders(rendered), [nextHeader]);
+        const branded = await blank.handler(
+          request({ name: "New notice", ...design }),
+        );
         ok("fieldId" in branded);
+        for (const bytes of [rendered, await readBytes(branded.entityId)]) {
+          const xml = await (
+            await readDocxZip(bytes)
+          )
+            .entry("word/document.xml")
+            ?.text();
+          ok(xml?.includes(design.starter.cover.title));
+          ok(xml?.includes(design.starter.body.paragraph));
+          ok(xml?.includes("<w:numPr>"));
+        }
         deepStrictEqual(
           new Set(await read()),
           new Set([

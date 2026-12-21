@@ -448,6 +448,7 @@ const TABLE_CLASSIFICATIONS = {
   organizationFileUsage: FORMAT_SCOPE_EXCLUSION,
   organizationGroups: FORMAT_SCOPE_EXCLUSION,
   organizationGroupMembers: FORMAT_SCOPE_EXCLUSION,
+  organizationLetterheads: FORMAT_SCOPE_EXCLUSION,
   organizationProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   organizationSettings: FORMAT_SCOPE_EXCLUSION,
   outboundActions: FORMAT_SCOPE_EXCLUSION,

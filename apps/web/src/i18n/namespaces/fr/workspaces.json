@@ -1533,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Inclure les résumés IA",
         "completed": "Rapport prêt",
-        "customize": "Personnaliser",
         "customized": "Copié dans vos modèles",
         "deliveryLabel": "Livraison",
         "description": "Générez un document de rapport à partir de cette vue à l’aide d’un modèle de rapport.",

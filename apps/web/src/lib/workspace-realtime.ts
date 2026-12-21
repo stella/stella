@@ -499,6 +499,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateOrganizationSettings: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateOrganizationLetterhead: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },

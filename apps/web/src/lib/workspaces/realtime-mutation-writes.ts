@@ -746,6 +746,23 @@ export const RESOURCE_MUTATION_WRITES = {
   updateOrganizationSettings: [
     { type: "handler-route", method: "POST", route: "/organization-settings" },
   ],
+  updateDocumentDesigns: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/document-designs",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/document-designs",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/document-designs/letterheads",
+    },
+  ],
   updateOrganizationLetterhead: [
     {
       type: "handler-route",

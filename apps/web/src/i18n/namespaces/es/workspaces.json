@@ -1533,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Incluir resúmenes de IA",
         "completed": "Informe listo",
-        "customize": "Personalizar",
         "customized": "Copiado en tus plantillas",
         "deliveryLabel": "Entrega",
         "description": "Genera un documento de informe a partir de esta vista usando una plantilla de informe.",

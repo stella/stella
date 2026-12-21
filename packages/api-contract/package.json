@@ -206,6 +206,7 @@
     "./desktop-dictation-transcription": "./src/desktop-dictation-transcription.ts",
     "./dictation-learned-fixes": "./src/dictation-learned-fixes.ts",
     "./dictation-preferences": "./src/dictation-preferences.ts",
+    "./document-design": "./src/document-design.ts",
     "./organization-letterhead": "./src/organization-letterhead.ts",
     "./organization-groups": "./src/organization-groups.ts",
     "./dictation-vocabulary": "./src/dictation-vocabulary.ts",
