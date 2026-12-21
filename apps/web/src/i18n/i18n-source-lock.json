@@ -6940,7 +6940,6 @@
   "statutes.citingDecisionShowSnippet": "Show full passage",
   "statutes.citingDecisionsCourtPlaceholder": "All courts",
   "statutes.citingDecisionsFilterPlaceholder": "Filter loaded decisions",
-  "statutes.citingDecisionsNone": "No decision cites this provision yet.",
   "statutes.citingDecisionsSnapshotCapped": "{count, plural, one {# decision} other {# decisions}} shown (the top {limit} by mentions of this provision).",
   "statutes.citingDecisionsSortCitations": "Mentions of this provision",
   "statutes.citingDecisionsSortDate": "Decision date",
