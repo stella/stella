@@ -13,7 +13,40 @@ import {
   TEXT_UNAVAILABLE_REASONS,
   type Writers,
 } from "./output.js";
+import { withLastPageEnd } from "./page-end.js";
 import { parsePayload } from "./run-leaf-command.js";
+
+test("merging search metadata is associative across settled, answered and retry pages", () => {
+  const complete = { type: "complete" };
+  const timeout = { type: "truncated", reason: "time_budget" };
+  const partial = { type: "truncated", reason: "partial_matches_budget" };
+  const note = { code: "many_required_terms", message: "Narrow the query" };
+  const pages = [
+    { paginationOutcome: complete, warnings: [] },
+    {
+      paginationOutcome: complete,
+      warnings: [note],
+      termDecisionCounts: { allTerms: 1 },
+    },
+    { paginationOutcome: timeout, warnings: [{ code: "phrasing_timed_out" }] },
+    {
+      paginationOutcome: partial,
+      warnings: [{ code: "partial_matches_unread" }, note],
+    },
+  ].map((entry) => ({
+    paginationOutcome: entry.paginationOutcome,
+    searches: [{ query: "smlouva", ...entry }],
+  }));
+  for (const first of pages) {
+    for (const middle of pages) {
+      for (const last of pages) {
+        expect(withLastPageEnd(withLastPageEnd(first, middle), last)).toEqual(
+          withLastPageEnd(first, withLastPageEnd(middle, last)),
+        );
+      }
+    }
+  }
+});
 
 const capture = () => {
   const out: string[] = [];

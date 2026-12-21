@@ -967,38 +967,56 @@ describe("list rendering and pagination (S4)", () => {
     { code: "phrasing_timed_out", reason: "time_budget" },
     { code: "partial_matches_unread", reason: "partial_matches_budget" },
   ])(
-    "--all clears $code after that phrasing answers",
+    "--all clears $code and keeps notes and counts from a middle page",
     async ({ code, reason }) => {
       const complete = { type: "complete" };
       const retry = { type: "truncated", reason };
       const durable = { code: "filter_read", message: "Court filter applied" };
+      const query =
+        "náhrada škody při přepravě poškozeného stavebního materiálu";
+      const guidance = {
+        code: "many_required_terms",
+        message: "Narrow the query",
+      };
+      const recoveredCounts = {
+        allTerms: 1,
+        terms: [{ term: "škody", count: 4 }],
+        countType: "estimate",
+      };
       const counts = {
         allTerms: 1,
-        terms: [{ term: "contract", count: 1 }],
+        terms: [{ term: "smlouva", count: 1 }],
         countType: "estimate",
       };
       const contract = {
-        query: "contract",
+        query: "smlouva",
         paginationOutcome: complete,
         warnings: [],
       };
+      const attempts = [
+        {
+          query,
+          paginationOutcome: retry,
+          warnings: [durable, { code, hint: "Follow nextCursor" }],
+        },
+        {
+          query,
+          paginationOutcome: complete,
+          termDecisionCounts: recoveredCounts,
+          warnings: [guidance],
+        },
+        { query, paginationOutcome: complete, warnings: [durable] },
+      ];
       const server = startMockServer((_req, index) => ({
         toolPayload: {
           searches: [
             index === 0
               ? { ...contract, termDecisionCounts: counts }
               : contract,
-            {
-              query: "damages",
-              paginationOutcome: index === 0 ? retry : complete,
-              warnings:
-                index === 0
-                  ? [durable, { code, hint: "Follow nextCursor" }]
-                  : [],
-            },
+            attempts.at(index) ?? panic("Unexpected search page"),
           ],
-          results: [{ decisionId: index === 0 ? "lease" : "award" }],
-          nextCursor: index === 0 ? "retry" : null,
+          results: [{ decisionId: `decision-${index}` }],
+          nextCursor: index < 2 ? `next-${index}` : null,
           paginationOutcome: index === 0 ? retry : complete,
         },
       }));
@@ -1009,9 +1027,9 @@ describe("list rendering and pagination (S4)", () => {
           "--country",
           "CZE",
           "--queries",
-          "contract",
+          "smlouva",
           "--queries",
-          "damages",
+          query,
           "--all",
           "--json",
         ],
@@ -1024,12 +1042,17 @@ describe("list rendering and pagination (S4)", () => {
         searches: [
           { ...contract, termDecisionCounts: counts },
           {
-            query: "damages",
+            query,
             paginationOutcome: complete,
-            warnings: [durable],
+            warnings: [durable, guidance],
+            termDecisionCounts: recoveredCounts,
           },
         ],
-        results: [{ decisionId: "lease" }, { decisionId: "award" }],
+        results: [
+          { decisionId: "decision-0" },
+          { decisionId: "decision-1" },
+          { decisionId: "decision-2" },
+        ],
         nextCursor: null,
         paginationOutcome: complete,
       });

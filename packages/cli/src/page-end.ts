@@ -77,8 +77,8 @@ export const withLastPageEnd = (
   if (!v.is(phrasings, initial) || !v.is(phrasings, final)) {
     return page;
   }
-  // The tool keeps settled phrasings in input order. Preserve their first-page
-  // notes and counts without assigning them to a different query.
+  // Settled phrasings stay in input order. A retry may supply its first
+  // counts and durable notes on any page, before later pages omit them.
   return {
     ...page,
     searches: final.map((search, index) => {

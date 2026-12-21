@@ -870,8 +870,7 @@ const followAll = async ({
 }): Promise<Result<AllOutcome, AllFailure>> => {
   const items: unknown[] = [];
   let text = "";
-  let firstPayload: Record<string, unknown> = {};
-  let lastPayload: Record<string, unknown> = {};
+  let accumulated: Record<string, unknown> = {};
   let cursor: string | null = null;
   let pages = 0;
   let bytes = 0;
@@ -895,11 +894,9 @@ const followAll = async ({
       return Result.err({ type: "tool", result: call.value });
     }
     const payload = parsePayload(call.value);
-    if (pages === 0 && isRecord(payload)) {
-      firstPayload = payload;
-    }
     if (isRecord(payload)) {
-      lastPayload = payload;
+      accumulated =
+        pages === 0 ? payload : withLastPageEnd(accumulated, payload);
     }
     pages += 1;
 
@@ -945,7 +942,7 @@ const followAll = async ({
   } while (cursor !== null);
 
   const firstWindow = buildRenderPlan({
-    payload: firstPayload,
+    payload: accumulated,
     textPath,
     itemsKey,
     singleReadActive: false,
@@ -966,7 +963,7 @@ const followAll = async ({
   const mergedPayload =
     textPath === undefined
       ? {
-          ...withLastPageEnd(firstPayload, lastPayload),
+          ...accumulated,
           [itemsKey ?? "items"]: items,
           nextCursor: cursor,
         }
