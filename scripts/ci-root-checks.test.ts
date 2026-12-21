@@ -255,6 +255,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/schema-introspection.ts",
   ],
   "ci-checks-rest/Test capability shard merge and package parity": [
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/tree-base-revision.ts",
     "scripts/borrowed-dependencies.ts",
     "scripts/capability-catalog-revision.ts",
@@ -505,6 +506,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   "ci-checks-rest/Test CI workflow invariants": [
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/autofix-workflow.test.ts",
     "scripts/capability-catalog-sources.ts",
@@ -624,6 +626,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test CLI release coupling gate": [
     "packages/property-testing/src/pinned-seeds.ts",
+    "packages/scripts/src/git-objects.ts",
     "scripts/borrowed-dependencies.ts",
     "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
@@ -639,6 +642,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/product-media.ts",
   ],
   "ci-checks-rest/Test CLI contract changeset guard": [
+    "packages/scripts/src/git-objects.ts",
     "scripts/borrowed-dependencies.ts",
     "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
@@ -649,6 +653,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/generated-files.ts",
   ],
   "ci-checks-rest/Test CLI contract changeset guard over derived catalogs": [
+    "packages/scripts/src/git-objects.ts",
     "scripts/borrowed-dependencies.ts",
     "scripts/capability-catalog-revision.ts",
     "scripts/capability-catalog-sources.ts",
@@ -665,9 +670,10 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/property-testing/src/pinned-seeds.ts",
     "packages/scripts/src/generated-file-inventory.ts",
     "packages/scripts/src/generated-input-identity.ts",
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/git-tracked-paths.ts",
-    "scripts/capability-catalog-sources.ts",
     "scripts/blobless-clone.test-support.ts",
+    "scripts/capability-catalog-sources.ts",
     "scripts/changeset-guard.test.ts",
     "scripts/changeset-guard.ts",
     "scripts/ci-check-pool-registry.ts",
