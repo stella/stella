@@ -4,7 +4,6 @@ import fc from "fast-check";
 
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
-  SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
@@ -379,17 +378,19 @@ describe("a country a budget stopped", () => {
         }),
         async (scripts) => {
           const calls = new Map<string, number>();
-          const { search } = searchMock(({ body }) => {
-            const index = COUNTRIES.indexOf(country(body.country));
-            const call = calls.get(body.country) ?? 0;
-            calls.set(body.country, call + 1);
-            // A script that ran out ends the country.
-            return answerPage(
-              scripts.at(index)?.at(call) ?? "ended",
-              body.country,
-            );
-          });
           const stopped = new Set<PublicCaseLawCountry>();
+          const { search } = searchMock(({ body }) => {
+            const code = country(body.country);
+            const index = COUNTRIES.indexOf(code);
+            const call = calls.get(code) ?? 0;
+            calls.set(code, call + 1);
+            // A script that ran out ends the country.
+            const answer = scripts.at(index)?.at(call) ?? "ended";
+            if (answer !== "ended" && answer !== "continues") {
+              stopped.add(code);
+            }
+            return answerPage(answer, code);
+          });
           let cursors: CorpusSubCursors = {};
           for (let page = 0; page < 8; page += 1) {
             const outcome = await searchCaseLawCountries({
@@ -404,17 +405,13 @@ describe("a country a budget stopped", () => {
             if (outcome.type !== "page") {
               panic("A scripted search failed");
             }
-            for (const { country: code, end } of outcome.countries) {
-              if (end === SEARCH_PAGE_END.STOPPED) {
-                stopped.add(code);
-              }
-            }
-            const ends = new Map(
-              outcome.countries.map(({ country: code, end }) => [code, end]),
+            const pageStops = new Set(
+              outcome.countries.flatMap(
+                ({ country: code, paginationOutcome }) =>
+                  paginationOutcome.type === "truncated" ? [code] : [],
+              ),
             );
-            for (const code of stopped) {
-              expect(ends.get(code)).toBe(SEARCH_PAGE_END.STOPPED);
-            }
+            expect(pageStops).toEqual(stopped);
             expect(outcome.paginationOutcome.type).toBe(
               stopped.size > 0 ? "truncated" : "complete",
             );

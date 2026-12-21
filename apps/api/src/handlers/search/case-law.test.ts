@@ -4,8 +4,11 @@ import * as v from "valibot";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import {
+  CASE_LAW_SEARCH_PAGINATION_OUTCOMES,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
 } from "@stll/api-contract/search";
 
 import {
@@ -238,6 +241,55 @@ describe("the palette's case-law section", () => {
 
     expect(answer).toMatchObject({ nextCursor: null, stoppedCountries: [] });
   });
+
+  for (const outcome of CASE_LAW_SEARCH_PAGINATION_OUTCOMES) {
+    const complete = outcome.type === SEARCH_PAGINATION_COMPLETE.type;
+    const restart =
+      outcome === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+    test(`reports the country's ${complete ? outcome.type : outcome.reason} outcome independently of its continuation`, async () => {
+      let recovered = false;
+      const { calls, search } = corpus(({ body: { country } }) => ({
+        hits:
+          !recovered && outcome === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+            ? []
+            : [corpusHit(country)],
+        nextCursor: recovered || restart ? null : "CZE:1",
+        paginationOutcome: recovered ? SEARCH_PAGINATION_COMPLETE : outcome,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+      }));
+      const options = {
+        organizationId: ORGANIZATION_ID,
+        scopedDb,
+        search,
+        loadJurisdictions: practising([{ countryCode: "CZ", isPrimary: true }]),
+      };
+      const first = await searchCaseLawSectionHandler({
+        ...options,
+        body: body(),
+      });
+      expect(first).toMatchObject({
+        stoppedCountries: complete ? [] : ["CZE"],
+      });
+      const cursor =
+        "nextCursor" in first && typeof first.nextCursor === "string"
+          ? first.nextCursor
+          : panic("The country must remain resumable");
+      recovered = true;
+      const next = await searchCaseLawSectionHandler({
+        ...options,
+        body: body({ cursor }),
+      });
+      expect(calls.map((call) => call.body.cursor)).toEqual([
+        undefined,
+        restart ? undefined : "CZE:1",
+      ]);
+      expect(next).toMatchObject({
+        hits: [{ decisionId: DECISION_ID }],
+        nextCursor: null,
+        stoppedCountries: [],
+      });
+    });
+  }
 
   test("names the country whose search stopped while another goes on, on every later page", async () => {
     const { calls, search } = corpus(({ body: { country, cursor } }) => ({

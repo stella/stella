@@ -8,10 +8,7 @@ import {
 import {
   type CaseLawSearchPaginationOutcome,
   mergedScanOutcome,
-  SEARCH_PAGE_END,
   SEARCH_PAGINATION_COMPLETE,
-  type SearchPageEnd,
-  searchPageEnd,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -252,18 +249,20 @@ export type CaseLawCountrySearch = typeof defaultSearchDecisionsHandler;
 export type CaseLawProjectedHit<Projection extends LegalSearchProjection> =
   SearchCaseLawHit<Projection>;
 
+type CountryPage<Projection extends LegalSearchProjection> = {
+  country: PublicCaseLawCountry;
+  hits: readonly CaseLawProjectedHit<Projection>[];
+  /** A truncated scan can still have a continuation in the merged cursor. */
+  paginationOutcome: CaseLawSearchPaginationOutcome;
+};
+
 export type CaseLawMultiCountryOutcome<
   Projection extends LegalSearchProjection = LegalSearchProjection,
 > =
   | {
       type: "page";
       /** Each asked country's hits, in the order the countries were given. */
-      countries: readonly {
-        country: PublicCaseLawCountry;
-        hits: readonly CaseLawProjectedHit<Projection>[];
-        /** What follows this country's page, from all its search answered. */
-        end: SearchPageEnd;
-      }[];
+      countries: readonly CountryPage<Projection>[];
       cursors: CorpusSubCursors;
       paginationOutcome: CaseLawSearchPaginationOutcome;
     }
@@ -360,13 +359,8 @@ export const searchCaseLawCountries = async <
     },
   });
 
-  const answered: {
-    country: PublicCaseLawCountry;
-    hits: CaseLawProjectedHit<Projection>[];
-    end: SearchPageEnd;
-  }[] = [];
+  const answered: CountryPage<Projection>[] = [];
   const nextCursors: [PublicCaseLawCountry, MergedSearchPartWire][] = [];
-  const ends: CaseLawSearchPaginationOutcome[] = [];
   for (const outcome of outcomes) {
     const { country } = outcome;
     if (outcome.type === "settled") {
@@ -375,8 +369,7 @@ export const searchCaseLawCountries = async <
       // A country a budget stopped on an earlier page is not asked again,
       // and every later page still says its results may go on.
       if (part.type === "stopped") {
-        ends.push(part.outcome);
-        answered.push({ country, hits: [], end: SEARCH_PAGE_END.STOPPED });
+        answered.push({ country, hits: [], paginationOutcome: part.outcome });
       }
       continue;
     }
@@ -386,23 +379,18 @@ export const searchCaseLawCountries = async <
     }
     const { outcome: answeredOutcome, next } = answeredSearchPart(result);
     nextCursors.push([country, mergedSearchPartWire(next)]);
-    ends.push(answeredOutcome);
     answered.push({
       country,
       hits: result.hits,
-      end: mergedSearchContinues([next])
-        ? SEARCH_PAGE_END.MORE
-        : searchPageEnd({
-            nextCursor: null,
-            paginationOutcome: answeredOutcome,
-            reach: result.pageReach,
-          }),
+      paginationOutcome: answeredOutcome,
     });
   }
   return {
     type: "page",
     countries: answered,
     cursors: Object.fromEntries(nextCursors),
-    paginationOutcome: mergedScanOutcome(ends),
+    paginationOutcome: mergedScanOutcome(
+      answered.map((page) => page.paginationOutcome),
+    ),
   };
 };

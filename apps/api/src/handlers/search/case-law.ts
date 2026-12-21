@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
-import { SEARCH_PAGE_END } from "@stll/api-contract/search";
+import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { status } from "@/api/http/status";
@@ -158,10 +158,13 @@ export const searchCaseLawSectionHandler = async ({
     nextCursor: hasMoreCountryPages(outcome.cursors)
       ? encodeCaseLawCountriesCursor(outcome.cursors)
       : null,
-    // A country a budget stopped is not asked on a later page, and every
-    // later page still names it: its results may go on.
-    stoppedCountries: outcome.countries.flatMap(({ country, end }) =>
-      end === SEARCH_PAGE_END.STOPPED ? [country] : [],
+    // A retryable stop clears on recovery. Countries without a continuation
+    // keep their stop on every later page.
+    stoppedCountries: outcome.countries.flatMap(
+      ({ country, paginationOutcome }) =>
+        paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type
+          ? []
+          : [country],
     ),
   };
 };
