@@ -143,7 +143,7 @@ const PROVISION_UNITS = {
 export type ProvisionDesignation = {
   /** The designation as the document prints it (`§`, `Čl.`, `Art.`). */
   marker: string;
-  /** Digits plus any letter suffix, as printed: `265b`, `1a`. */
+  /** Digits plus any raised index and letter suffix, as printed: `265b`, `385¹`. */
   number: string;
   unit: ProvisionUnit;
 };
@@ -152,9 +152,11 @@ export type ProvisionDesignation = {
  * A provision designation opening a heading: `§ 265b`, `§265b`, `Čl. 10`,
  * `Art. 5a`, `par. 3`. Anchored at the start because that is where a
  * publisher puts it; whatever follows (a title on the same line) is not
- * part of the designation.
+ * part of the designation. A raised index is: Art. 385¹ is another article
+ * than Art. 385. A reader without a raised key types it `385^1`.
  */
-const PROVISION_DESIGNATION_RE = /^(§|[cč]l|art|par)\.?\s*(\d+[a-z]*)/iu;
+const PROVISION_DESIGNATION_RE =
+  /^(§|[cč]l|art|par)\.?\s*(\d+(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\^\d+)?[a-z]*)/iu;
 
 /** `par.` is the section sign spelled out, not an article. */
 const isSectionMarker = (marker: string): boolean =>

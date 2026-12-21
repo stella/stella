@@ -85,6 +85,27 @@ describe("rankOutlineMatches", () => {
     expect(rankOutlineMatches(articles, "10").exactId).toBe("art-10");
   });
 
+  test("a raised index names another article than the digits read flat", () => {
+    const articles: OutlineItem[] = [
+      { id: "arti_385", label: "Art. 385", level: 0 },
+      { id: "arti_385_1", label: "Art. 385¹", level: 0 },
+      { id: "arti_3851", label: "Art. 3851", level: 0 },
+    ];
+    for (const [query, id] of [
+      ["385", "arti_385"],
+      ["art. 385", "arti_385"],
+      ["385¹", "arti_385_1"],
+      ["Art. 385¹", "arti_385_1"],
+      ["art. 385^1", "arti_385_1"],
+      ["3851", "arti_3851"],
+    ] as const) {
+      expect({
+        query,
+        id: rankOutlineMatches(articles, query).exactId,
+      }).toEqual({ query, id });
+    }
+  });
+
   test("titles match without their diacritics, and name nothing exactly", () => {
     const byTitle = rankOutlineMatches(items, "zastoupeni clenem");
 

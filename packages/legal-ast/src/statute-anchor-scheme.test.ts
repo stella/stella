@@ -315,6 +315,24 @@ describe("Sejm ELI anchors", () => {
     expect(relations(PL_SEJM_ANCHORS, rows)).toEqual(rows);
   });
 
+  test("unnumbered wording belongs to the unit it is filed under", () => {
+    expect(
+      [
+        "arti_55_1-text_1",
+        "arti_720_1-para_2-text_1",
+        "zal_1-arti_2-pint_22a-text_1",
+        "arti_5-table_1-table-text_1",
+        "arti_385_1-para_1",
+      ].map((anchor) => wordingOwnerAnchor(PL_SEJM_ANCHORS, anchor)),
+    ).toEqual([
+      "arti_55_1",
+      "arti_720_1-para_2",
+      "zal_1-arti_2-pint_22a",
+      "arti_5",
+      null,
+    ]);
+  });
+
   test("a point opens one level and a letter in it a second", () => {
     expect(
       depths(PL_SEJM_ANCHORS, [
@@ -446,6 +464,10 @@ describe("annex anchors", () => {
         "melléklet 1",
         "melleklet_2A",
         "Melléklet",
+        "Załącznik nr 2",
+        "ZAŁĄCZNIK NR 2A",
+        "zal_2",
+        "zalacznik",
         "par_3",
         "frag_3",
         "1. bekezdés",
@@ -466,6 +488,10 @@ describe("annex anchors", () => {
       "1",
       "1",
       "2a",
+      "",
+      "2",
+      "2a",
+      "2",
       "",
       null,
       null,

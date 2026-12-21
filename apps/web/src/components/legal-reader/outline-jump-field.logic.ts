@@ -1,6 +1,9 @@
 import { parseProvisionDesignation } from "@stll/decision-reader/reader-outline";
 import type { ProvisionUnit } from "@stll/legal-ast/provision-reference";
-import { foldSearchMatchText } from "@stll/text-normalize";
+import {
+  foldSearchMatchText,
+  normalizeNumericIndices,
+} from "@stll/text-normalize";
 import { OUTLINE_EMPHASIS, type OutlineItem } from "@stll/ui/outline-rail";
 
 import { AhoCorasick } from "#aho-corasick";
@@ -58,15 +61,16 @@ type OutlineQuery =
   | { number: string; text: string; type: "provision"; unit?: ProvisionUnit }
   | { text: string; type: "text" };
 
-/** Digits plus any letter suffix, as an act prints them: `10`, `265b`. */
-const BARE_NUMBER_RE = /^\d+[a-z]*$/iu;
+/** Digits plus any raised index and letter suffix: `10`, `265b`, `385¹`. */
+const BARE_NUMBER_RE = /^\d+(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+|\^\d+)?[a-z]*$/iu;
 
 /**
  * Fold used for every comparison here, the app-wide search key: case,
- * accents and letters such as `ł` or `ß` are not meant.
+ * accents and letters such as `ł` or `ß` are not meant. A raised index stays
+ * apart from its number, so `385¹` is not `3851`.
  */
 const foldForMatch = (value: string): string =>
-  foldSearchMatchText(value.toWellFormed());
+  foldSearchMatchText(normalizeNumericIndices(value.toWellFormed()));
 
 const parseOutlineQuery = (raw: string): OutlineQuery => {
   const text = raw.trim();

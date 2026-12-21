@@ -7,6 +7,7 @@
 // parser-output-unchanged: The Hungarian gazette grammar and its annex spelling serve statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: The Polish gazette grammar serves provision citations and statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: The optional paragraph level and section designators serve provision citations and statute reads only; decision parsers still call none of this module.
+// parser-output-unchanged: Polish unnumbered wording and annex spellings serve statute reads only; decision parsers still call none of this module.
 /**
  * The grammar a publisher writes statute anchors in, and every reading of an
  * anchor's path that the readers, previews and provision reads make.
@@ -237,9 +238,10 @@ const PL_SEJM_KINDS = {
  * `arti_10-pass_1-pint_2-lett_a` (a passage, a point, a letter: points nest
  * above letters), `arti_98-para_1` (a code's `§` in an article),
  * `para_14-pass_3` (a regulation's `§` at the top), a superscript article
- * `arti_385_1`, an inserted unit `pass_1a`. Wording with no number of its own is filed under
- * its owner (`arti_5-p_1`, `-table_1`, `-cite_2`); an annex is `zal_1`; a
- * repeated path carries `~2`.
+ * `arti_385_1`, an inserted unit `pass_1a`. Wording with no number of its own
+ * is filed under its owner (`arti_5-p_1`, `-text_1`, `-table_1`,
+ * `-table-text_1`, `-cite_2`); an annex is `zal_1`; a repeated path carries
+ * `~2`.
  */
 export const PL_SEJM_ANCHORS = {
   type: "listed",
@@ -250,7 +252,7 @@ export const PL_SEJM_ANCHORS = {
   restatementSuffix: /~\d+$/u,
   segmentSeparator: "-",
   unnumberedAnchor: null,
-  unnumberedSegment: /^(?:p|item|formula|note|cite|table|table-text)_\d+$/u,
+  unnumberedSegment: /^(?:p|item|formula|note|cite|text|table)_\d+$/u,
   annexAnchors: [/^zal_(?<designator>[^-]+)$/u],
 } as const satisfies StatuteAnchorScheme;
 
@@ -654,8 +656,8 @@ export const annexDesignator = (
 /**
  * The annex a caller's spelling names, whatever grammar it was written in:
  * `priloha_3`, `příloha č. 3`, `Příloha 3`, `pril_3`, `annex-3`,
- * `prilohy.priloha-3`, `1. melléklet`, `melléklet 1`, or a bare
- * `priloha` or `melléklet` for an act's one annex. Returns the designator
+ * `prilohy.priloha-3`, `1. melléklet`, `melléklet 1`, `Załącznik nr 2`, or a
+ * bare `priloha` or `melléklet` for an act's one annex. Returns the designator
  * lower-cased, or null when the spelling names no annex. A designator that
  * the `č.`/`no.` prefix could also have eaten (`pril_c`) is read as the
  * designator.
@@ -671,7 +673,7 @@ export const requestedAnnexDesignator = (requested: string): string | null => {
     return numberFirst;
   }
   const match =
-    /^(?:prilohy[ ._-]*)?(?:priloha|pril|melleklet|annex|appendix)(?<prefix>[ ._-]*(?:c|cislo|no|nr)\.?)?[ ._-]*(?<designator>[0-9a-z]+(?:[/:][0-9a-z]+)?)?$/u.exec(
+    /^(?:prilohy[ ._-]*)?(?:priloha|pril|za[lł]acznik|zal|melleklet|annex|appendix)(?<prefix>[ ._-]*(?:c|cislo|no|nr)\.?)?[ ._-]*(?<designator>[0-9a-z]+(?:[/:][0-9a-z]+)?)?$/u.exec(
       folded,
     );
   if (match === null) {

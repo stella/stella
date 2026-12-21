@@ -333,6 +333,15 @@ const outlineItem = ({
 });
 
 describe("parseProvisionDesignation", () => {
+  test("a raised index is part of the number", () => {
+    expect(parseProvisionDesignation("Art. 385¹ § 1")).toEqual({
+      marker: "Art.",
+      number: "385¹",
+      unit: "article",
+    });
+    expect(parseProvisionDesignation("Art. 22¹a")?.number).toBe("22¹a");
+  });
+
   test("reads the designation a publisher prints, spacing and all", () => {
     expect(parseProvisionDesignation("§ 265b")).toEqual({
       marker: "§",
