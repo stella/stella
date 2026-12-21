@@ -96,7 +96,7 @@ describe.skipIf(!enabled)("account observations", () => {
     for (let i = 0; i < 6; i++) {
       expect(await first.record(miss, now)).toEqual({ status: "quiet" });
     }
-    for (const status of ["quiet", "assess", "quiet"]) {
+    for (const status of ["quiet", "assess", "quiet"] as const) {
       const recorded = await second.record(
         { ...miss, surface: "mcp", workspaceId: createSafeId<"workspace">() },
         now,

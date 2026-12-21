@@ -198,7 +198,10 @@ const getObservations = () => {
 };
 
 /** A missing matter and a hidden matter intentionally produce the same observation. */
-export const observeMatterMiss = async (miss: Miss, scopedDb: ScopedDb) => {
+export const observeMatterMiss = async (
+  miss: Miss,
+  scopedDb: ScopedDb<Parameters<typeof readAccessReview>[0]>,
+) => {
   const observedAt = Temporal.Now.instant().epochMilliseconds;
   const outcome = await getObservations().record(miss, observedAt);
   switch (outcome.status) {
