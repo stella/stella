@@ -504,12 +504,26 @@ export type PolishActReading =
 const TITLE_WINDOW_CHARS = 400;
 /** `ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (t.j. `, up to the end. */
 const DATED_TITLE_RE =
-  /(?<![\p{L}\p{N}])ustaw\p{L}{0,3} z(?: dnia)? \d{1,2} \p{L}{4,12} \d{4}(?: ?r\.?(?!\p{L}))?[ ,:–—-]{1,4}\p{L}[\p{L} ,–—-]{0,300}(?:\((?:t\. ?j\. ?)?)?$/iu;
+  /(?<![\p{L}\p{N}])ustaw\p{L}{0,3} z(?: dnia)? \d{1,2} \p{L}{4,12} (?<enacted>\d{4})(?: ?r\.?(?!\p{L}))?[ ,:–—-]{1,4}(?<title>\p{L}[\p{L} ,–—-]{0,300})(?:\((?:t\. ?j\. ?)?)?$/iu;
+/** `oraz Prawo wodne`, `i ustawa`: a second act's title after the first. */
+const SECOND_TITLE_RE =
+  /(?:,| i| oraz| lub| albo| a takze) (?:ustaw|prawo(?!\p{L})|kodeks|konstytucj|ordynacj|rozporzadz)/iu;
+/** `pzp`, `kpc`: letters no Polish word is made of, so another act's name. */
+const ABBREVIATION_RE = /(?<!\p{L})[^\P{L}aeiouy]{2,}(?!\p{L})/iu;
+
+const mayNameAnotherAct = (title: string): boolean =>
+  nameMentions(title).length > 0 ||
+  SECOND_TITLE_RE.test(title) ||
+  ABBREVIATION_RE.test(title) ||
+  title
+    .toLowerCase()
+    .split(/[ ,–—-]+/u)
+    .some((word) => CODE_BY_INITIALS.has(word));
 
 /**
  * A dated title directly before a gazette position is part of that citation:
- * the position names the act, whatever the title says. A title that names a
- * code is left to the code's own reading, which knows the code's date.
+ * the position names the act, whatever the title says. A title that may name
+ * another act, or an act later than the position's year, is left unread.
  */
 const withTitles = (
   folded: string,
@@ -518,9 +532,14 @@ const withTitles = (
   mentions.map((mention) => {
     const from = Math.max(0, mention.start - TITLE_WINDOW_CHARS);
     const title = DATED_TITLE_RE.exec(folded.slice(from, mention.start));
-    return title === null || nameMentions(title[0]).length > 0
-      ? mention
-      : { ...mention, start: from + title.index };
+    if (
+      title === null ||
+      mayNameAnotherAct(requiredGroup(title, "title")) ||
+      Number(requiredGroup(title, "enacted")) > mention.act.year
+    ) {
+      return mention;
+    }
+    return { ...mention, start: from + title.index };
   });
 
 /** The one reading of Polish act references search and identifiers share. */

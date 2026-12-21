@@ -458,6 +458,14 @@ describe("an act is selected only when all of the text is accounted for", () => 
       "art. 5 pzp i ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (Dz. U. z 1994 r. poz. 414)",
       null,
     ],
+    [
+      "ustawa z dnia 4 lutego 1994 r. o prawie autorskim i prawach pokrewnych (Dz. U. z 1994 r. Nr 24, poz. 83)",
+      "DU/1994/83",
+    ],
+    [
+      "ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (Dz. U. z 1964 r. Nr 16, poz. 93)",
+      null,
+    ],
     // Earlier acts of the same title, and acts about a code.
     [
       "ustawa z dnia 19 kwietnia 1969 r. - Kodeks karny (Dz. U. z 1997 r. Nr 88, poz. 553)",
@@ -479,6 +487,31 @@ describe("an act is selected only when all of the text is accounted for", () => 
     expect(
       reading.type === "one" ? polishActWorkEli(reading.mention.act) : null,
     ).toBe(path === null ? null : `https://eli.gov.pl/eli/${path}`);
+  });
+
+  test("a dated title never hides a second act", () => {
+    assertProperty(
+      "polish dated title hides no second act",
+      fc.property(
+        fc.constantFrom("i", "oraz", "lub", "albo", "a także"),
+        fc.constantFrom(
+          ..."kc kpc kk kpk kp ksh kpa kro pzp KC KPA".split(" "),
+          "Prawo wodne",
+          "ustawa o rachunkowości",
+          "Kodeks wyborczy",
+          "Ordynacja podatkowa",
+        ),
+        fc.integer({ min: 1994, max: 2024 }),
+        fc.integer({ min: 1, max: 2000 }),
+        (join, second, year, position) => {
+          const entry = `art. 28 ustawy z dnia 7 lipca 1994 r. - Prawo budowlane ${join} ${second} (Dz. U. z ${year} r. poz. ${position})`;
+          expect({ entry, type: readPolishActs(entry).type }).not.toEqual({
+            entry,
+            type: "one",
+          });
+        },
+      ),
+    );
   });
 
   test("references to different acts never select one", () => {
