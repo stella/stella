@@ -45,7 +45,15 @@ testPostgresWriteWorkflow(
       }) => {
         const id = createSafeId<"playbookDefinition">();
         const sourceId = createSafeId<"property">();
-        const positions = (issue: string) =>
+        const fileId = createSafeId<"property">();
+        const question = "When does the notice period end?";
+        const positions = ({
+          issue,
+          prompt,
+        }: {
+          issue: string;
+          prompt: string;
+        }) =>
           ({
             version: 3,
             items: [
@@ -55,7 +63,7 @@ testPostgresWriteWorkflow(
                 issue,
                 enabled: true,
                 ask: {
-                  question: "When does the notice period end?",
+                  question: prompt,
                   content: { version: 1, type: "text" },
                 },
               },
@@ -65,7 +73,7 @@ testPostgresWriteWorkflow(
         const issue = "Notice period";
         await scopedDb(async (tx) => {
           await tx.insert(properties).values({
-            id: createSafeId<"property">(),
+            id: fileId,
             workspaceId,
             name: "File",
             system: true,
@@ -84,7 +92,10 @@ testPostgresWriteWorkflow(
             id,
             name,
             organizationId,
-            positions: positions("Draft notice"),
+            positions: positions({
+              issue: "Draft notice",
+              prompt: "Who must sign the notice?",
+            }),
             scope: { documentTypeKey },
           });
           await tx.insert(playbookDefinitionVersions).values({
@@ -95,7 +106,7 @@ testPostgresWriteWorkflow(
             createdBy: userId,
             source: PLAYBOOK_VERSION_SOURCE.APPROVAL,
             version: 1,
-            positions: positions(issue),
+            positions: positions({ issue, prompt: question }),
           });
         });
         const fault = { triggered: false };
@@ -140,11 +151,18 @@ testPostgresWriteWorkflow(
                   .select({
                     workspaceId: properties.workspaceId,
                     name: properties.name,
+                    tool: properties.tool,
+                    input: propertyDependencies.dependsOnPropertyId,
+                    condition: propertyDependencies.condition,
                     status: properties.status,
                     sourceId: properties.playbookSourceId,
                     id: properties.playbookDefinitionId,
                   })
                   .from(properties)
+                  .leftJoin(
+                    propertyDependencies,
+                    eq(propertyDependencies.propertyId, properties.id),
+                  )
                   .where(eq(properties.playbookDefinitionId, id)),
                 events: await tx
                   .select({
@@ -175,7 +193,20 @@ testPostgresWriteWorkflow(
             },
             after: {
               columns: [
-                { workspaceId, name: issue, status: "stale", sourceId, id },
+                {
+                  workspaceId,
+                  name: issue,
+                  status: "stale",
+                  sourceId,
+                  id,
+                  tool: {
+                    version: 1,
+                    type: "ai-model",
+                    prompt: `${question}\n`,
+                  },
+                  input: fileId,
+                  condition: null,
+                },
               ],
               events: [
                 { action: AUDIT_ACTION.EXECUTE, resourceId: id, userId },

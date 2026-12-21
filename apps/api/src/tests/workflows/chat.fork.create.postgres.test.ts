@@ -27,6 +27,8 @@ testPostgresWriteWorkflow(
           id: threadId,
           userId,
           title,
+          workspaceId: null,
+          dataWorkspaceIds: [],
           parentThreadId: null,
           forkedFromMessageId: null,
         };
@@ -54,8 +56,6 @@ testPostgresWriteWorkflow(
           await tx.insert(chatThreads).values({
             ...source,
             organizationId,
-            workspaceId: null,
-            dataWorkspaceIds: [],
             titleSource: "user",
           });
           await tx.insert(chatMessages).values(
@@ -88,6 +88,8 @@ testPostgresWriteWorkflow(
                   id: chatThreads.id,
                   userId: chatThreads.userId,
                   title: chatThreads.title,
+                  workspaceId: chatThreads.workspaceId,
+                  dataWorkspaceIds: chatThreads.dataWorkspaceIds,
                   parentThreadId: chatThreads.parentThreadId,
                   forkedFromMessageId: chatThreads.forkedFromMessageId,
                 })
@@ -149,6 +151,8 @@ testPostgresWriteWorkflow(
                 id: newThreadId,
                 userId,
                 title,
+                workspaceId: null,
+                dataWorkspaceIds: [],
                 parentThreadId: threadId,
                 forkedFromMessageId: answer.id,
               },

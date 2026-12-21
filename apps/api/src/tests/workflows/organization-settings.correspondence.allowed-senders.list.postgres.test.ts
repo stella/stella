@@ -1,9 +1,11 @@
+import { ok } from "node:assert";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
 
 import list from "@/api/handlers/organization-settings/correspondence/allowed-senders/list";
 import { encodePaginationCursor } from "@/api/lib/pagination";
+import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { withAllowedSenderWorkflow } from "@/api/tests/helpers/allowed-sender-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -22,7 +24,10 @@ testPostgresWriteWorkflow(
         const safeDb: typeof actor.safeDb = async (run, retry) => {
           const result = await actor.safeDb(run, retry);
           if (result.isOk()) {
-            pages.push(structuredClone(result.value));
+            const page = structuredClone(result.value);
+            ok(isRecord(page) && isUnknownArray(page["matterRows"]));
+            // Senders sharing a matter tie on the only sort key.
+            pages.push({ ...page, matterRows: new Set(page["matterRows"]) });
           }
           return result;
         };
@@ -43,15 +48,14 @@ testPostgresWriteWorkflow(
             revokedAt: null,
           }),
         ).toSorted((a, b) => compareCodeUnit(a.id, b.id));
-        const matterRows = Array.from(before.grants).toSorted((a, b) =>
-          compareCodeUnit(a.workspaceId, b.workspaceId),
-        );
+
         const items = rows.map((row) => ({
           ...row,
           active: true,
-          matterIds: matterRows
+          matterIds: Array.from(before.grants)
             .filter((grant) => grant.allowedSenderId === row.id)
-            .map((grant) => grant.workspaceId),
+            .map((grant) => grant.workspaceId)
+            .toSorted(compareCodeUnit),
         }));
         await verify({
           read: async () => ({ stored: await read(), pages }),
@@ -60,7 +64,10 @@ testPostgresWriteWorkflow(
           refusal: { code: 400, response: { message: "Invalid cursor" } },
           retry: input(),
           success: { items, limit: 3, nextCursor: null },
-          after: { stored: before, pages: [{ rows, matterRows }] },
+          after: {
+            stored: before,
+            pages: [{ rows, matterRows: before.grants }],
+          },
         });
       },
     );

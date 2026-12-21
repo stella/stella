@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { member, user } from "@/api/db/auth-schema";
 import {
   auditLogs,
   workspaceContacts,
@@ -12,6 +13,10 @@ import duplicate from "@/api/handlers/workspaces/duplicate";
 import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
 import { withContactParties } from "@/api/tests/helpers/contact-parties";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
@@ -112,49 +117,80 @@ testPostgresWriteWorkflow(
           role,
           notes,
         }: typeof target) => ({ workspaceId, contactId, role, notes });
+        const colleague = mintAuthProviderId<"user">();
+        const membership = { workspaceId: matter.id, userId: colleague };
         const before = {
           matters: new Set(
             [matter, sibling].map((row) => ({ ...row, name: "Review" })),
           ),
-          members: new Set(
-            scope.map((workspaceId) => ({ workspaceId, userId })),
-          ),
+          members: new Set([
+            ...scope.map((workspaceId) => ({ workspaceId, userId })),
+            membership,
+          ]),
           parties: new Set([target, retained, related].map(party)),
           events: [],
         };
-        await verify({
-          read,
-          before,
-          refused: input(createSafeId<"workspace">()),
-          refusal: { code: 404, response: { message: "Workspace not found" } },
-          retry: input(matter.id),
-          seededIds: scope,
-          createdResponse: {
-            idKey: "workspaceId",
-            expected: (workspaceId) => ({ workspaceId }),
-          },
-          created: (workspaceId) => ({
-            matters: new Set([
-              ...before.matters,
-              {
-                id: workspaceId,
-                name: "Review (2)",
-                clientId: matter.clientId,
-              },
-            ]),
-            members: new Set([...before.members, { workspaceId, userId }]),
-            parties: new Set([
-              ...before.parties,
-              ...[target, retained].map((row) => ({
-                ...party(row),
-                workspaceId,
-              })),
-            ]),
-            events: [
-              { action: AUDIT_ACTION.CREATE, resourceId: workspaceId, userId },
-            ],
-          }),
+        await database.insert(user).values({
+          id: colleague,
+          name: "Věra Lánská",
+          email: `${colleague}@parties.test`,
         });
+        try {
+          await database.insert(member).values({
+            id: mintAuthProviderIdValue(),
+            userId: colleague,
+            organizationId,
+            role: "member",
+            createdAt: new Date("2026-01-02T00:00:00Z"),
+          });
+          await database.insert(workspaceMembers).values(membership);
+          await verify({
+            read,
+            before,
+            refused: input(createSafeId<"workspace">()),
+            refusal: {
+              code: 404,
+              response: { message: "Workspace not found" },
+            },
+            retry: input(matter.id),
+            seededIds: scope,
+            createdResponse: {
+              idKey: "workspaceId",
+              expected: (workspaceId) => ({ workspaceId }),
+            },
+            created: (workspaceId) => ({
+              matters: new Set([
+                ...before.matters,
+                {
+                  id: workspaceId,
+                  name: "Review (2)",
+                  clientId: matter.clientId,
+                },
+              ]),
+              members: new Set([
+                ...before.members,
+                { workspaceId, userId },
+                { workspaceId, userId: colleague },
+              ]),
+              parties: new Set([
+                ...before.parties,
+                ...[target, retained].map((row) => ({
+                  ...party(row),
+                  workspaceId,
+                })),
+              ]),
+              events: [
+                {
+                  action: AUDIT_ACTION.CREATE,
+                  resourceId: workspaceId,
+                  userId,
+                },
+              ],
+            }),
+          });
+        } finally {
+          await database.delete(user).where(eq(user.id, colleague));
+        }
       },
     );
   },

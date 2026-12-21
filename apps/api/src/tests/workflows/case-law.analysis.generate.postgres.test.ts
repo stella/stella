@@ -1,19 +1,21 @@
 import { Result } from "better-result";
 import { spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
+import { deepStrictEqual, notStrictEqual, ok, strictEqual } from "node:assert";
 import * as v from "valibot";
 
 import {
   ACTION_ADMISSION_CODES,
   ACTION_ADMISSION_REFUSALS,
 } from "@stll/api-contract/action-admission";
-import { isAnalysisGenerating } from "@stll/legal-ast/analysis";
+import {
+  type AnalysisGenerating,
+  isAnalysisGenerating,
+} from "@stll/legal-ast/analysis";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import generate from "@/api/handlers/case-law/analysis/generate";
-import { getSystemPrompt } from "@/api/handlers/case-law/analysis/prompts/prompt-registry";
-import { analysisInputOf } from "@/api/lib/case-law/analysis-prompt";
 import * as store from "@/api/lib/case-law/analysis-store";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import * as admission from "@/api/lib/rate-limit/model-action-admission";
@@ -35,43 +37,38 @@ testPostgresWriteWorkflow(
       databaseUrl,
       async ({ db, decision, second, scopedDb, organizationId, userId }) => {
         const decisionId = decision.id;
-        const text = "Dovolání se zamítá.";
-        const documentAst = {
-          version: 1,
-          source: {
-            system: "cz-ns",
-            documentId: decisionId,
-            webUrl: "",
-            printUrl: "",
-          },
-          metadata: {
-            caseNumber: decision.caseNumber,
-            court: decision.court,
-            ecli: null,
-            decisionDate: null,
-            decisionType: null,
-            keywords: [],
-            statutes: [],
-          },
-          blocks: [
-            {
-              type: "paragraph",
-              id: "b1",
-              anchorId: "b1",
-              plainText: text,
-              inlines: [{ type: "text", text }],
+        const judgment = (text: string) =>
+          ({
+            version: 1,
+            source: {
+              system: "cz-ns",
+              documentId: decisionId,
+              webUrl: "",
+              printUrl: "",
             },
-          ],
-        } satisfies DocumentAst;
+            metadata: {
+              caseNumber: decision.caseNumber,
+              court: decision.court,
+              ecli: null,
+              decisionDate: null,
+              decisionType: null,
+              keywords: [],
+              statutes: [],
+            },
+            blocks: [
+              {
+                type: "paragraph",
+                id: "b1",
+                anchorId: "b1",
+                plainText: text,
+                inlines: [{ type: "text", text }],
+              },
+            ],
+          }) satisfies DocumentAst;
         await db
           .update(caseLawDecisions)
-          .set({ documentAst })
+          .set({ documentAst: judgment("Dovolání se zamítá.") })
           .where(eq(caseLawDecisions.id, decisionId));
-        const { fingerprint } = analysisInputOf({
-          blocks: documentAst.blocks,
-          decision: { ...decision, decisionType: null },
-          systemPrompt: getSystemPrompt(decision.language).unwrap(),
-        });
         const input = () =>
           createTestHandlerContext<Parameters<typeof generate.handler>[0]>({
             session: { activeOrganizationId: organizationId },
@@ -116,6 +113,7 @@ testPostgresWriteWorkflow(
             );
           });
         try {
+          const claims: AnalysisGenerating[] = [];
           const read = async () => {
             const rows = await db
               .select({
@@ -124,6 +122,10 @@ testPostgresWriteWorkflow(
               })
               .from(caseLawDecisions)
               .where(eq(caseLawDecisions.sourceId, decision.sourceId));
+            const claim = rows.find((row) => row.id === decisionId)?.analysis;
+            if (isAnalysisGenerating(claim)) {
+              claims.push(claim);
+            }
             return {
               starts,
               rows: new Set(
@@ -132,7 +134,6 @@ testPostgresWriteWorkflow(
                   analysis: isAnalysisGenerating(analysis)
                     ? {
                         status: analysis.status,
-                        fingerprint: analysis.inputFingerprint,
                       }
                     : analysis,
                 })),
@@ -157,11 +158,41 @@ testPostgresWriteWorkflow(
                 neighbor,
                 {
                   id: decisionId,
-                  analysis: { status: "generating", fingerprint },
+                  analysis: { status: "generating" },
                 },
               ]),
             },
           });
+          const [first, poll] = claims;
+          ok(first && poll);
+          strictEqual(
+            poll.runId,
+            first.runId,
+            "poll replaced the active claim",
+          );
+          strictEqual(poll.inputFingerprint, first.inputFingerprint);
+          await db
+            .update(caseLawDecisions)
+            .set({
+              documentAst: judgment("Dovolání se odmítá."),
+              updatedAt: new Date("2099-01-01T00:00:00Z"),
+            })
+            .where(eq(caseLawDecisions.id, decisionId));
+          deepStrictEqual(await generate.handler(input()), {
+            status: "generating",
+          });
+          const [changed] = await db
+            .select({ analysis: caseLawDecisions.analysis })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, decisionId));
+          ok(changed && isAnalysisGenerating(changed.analysis));
+          notStrictEqual(
+            changed.analysis.inputFingerprint,
+            first.inputFingerprint,
+            "changed decision text retained the previous fingerprint",
+          );
+          notStrictEqual(changed.analysis.runId, first.runId);
+          strictEqual(starts, 2);
         } finally {
           starter.mockRestore();
           enabled.mockRestore();
