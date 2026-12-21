@@ -3,7 +3,10 @@ import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { TIME_ENTRIES_APPROVAL_BATCH_MAX } from "@stll/api-contract/limits";
-import type { TimeSubmitRefusal } from "@stll/api-contract/time-entries";
+import type {
+  TimeEntrySummary,
+  TimeSubmitRefusal,
+} from "@stll/api-contract/time-entries";
 import type { TimeEntrySuggestion } from "@stll/api-contract/time-entry-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
@@ -20,7 +23,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/time" });
 const { act, useState } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, QueryObserver } =
   await import("@tanstack/react-query");
 const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } =
   await import("@tanstack/react-router");
@@ -28,7 +31,7 @@ const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { timeEntriesKeys } =
+const { timeEntriesKeys, timeEntrySummaryOptions } =
   await import("@/lib/workspaces/queries/time-entries");
 const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
 const { workspacesNavigationOptions } =
@@ -147,6 +150,13 @@ type ApiCall = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+const moveCases = [
+  { moveReply: "received", moved: true, refresh: true },
+  { moveReply: "before", moved: false, refresh: true },
+  { moveReply: "after", moved: true, refresh: true },
+  { moveReply: "refused", moved: false, refresh: false },
+] as const;
+
 const serveWeek = ({
   entries,
   suggestions,
@@ -158,7 +168,9 @@ const serveWeek = ({
   failCreate = false,
   noRate = false,
   rejectRate,
+  moveReply,
 }: {
+  moveReply?: (typeof moveCases)[number]["moveReply"];
   entries: MyTimeEntry[];
   failCreate?: boolean;
   noRate?: boolean;
@@ -350,8 +362,26 @@ const serveWeek = ({
         status: 404,
       });
     }
+    const destination = [LEASE_MATTER, SUPPLY_MATTER].find(
+      ({ id }) => id === body["moveToWorkspaceId"],
+    );
+    if (destination && moveReply === "refused") {
+      return new Response(JSON.stringify({ code: "conflict" }), {
+        status: 409,
+      });
+    }
+    if (destination && moveReply === "before") {
+      throw new TypeError("Connection lost before move");
+    }
     entries[index] = {
-      ...current,
+      ...(destination && current.activityGroup === "client"
+        ? {
+            ...current,
+            workspaceId: destination.id,
+            workspaceName: destination.name,
+            workspaceReference: destination.reference,
+          }
+        : current),
       durationMinutes: Number(
         body["durationMinutes"] ?? current.durationMinutes,
       ),
@@ -364,6 +394,9 @@ const serveWeek = ({
           ? body["billable"]
           : current.billable,
     };
+    if (destination && moveReply === "after") {
+      throw new TypeError("Connection lost after move");
+    }
     return json({ id: current.id });
   };
 
@@ -387,6 +420,18 @@ const serveWeek = ({
             ? { hourlyRate: null, currency: null }
             : { hourlyRate: 10_000, currency: "EUR" },
         );
+      }
+      const summary = /^\/time-entries\/([^/]+)\/summary$/u.exec(path);
+      if (request.method === "GET" && summary) {
+        const rows = entries.filter(
+          (entry) => entry.workspaceId === summary[1],
+        );
+        return json({
+          scope: "personal",
+          entryCount: rows.length,
+          totalMinutes: rows.reduce((sum, row) => sum + row.durationMinutes, 0),
+          billedMinutes: rows.reduce((sum, row) => sum + row.billedMinutes, 0),
+        } satisfies TimeEntrySummary);
       }
       const start =
         url.searchParams.get("date") ?? url.searchParams.get("startDate") ?? "";
@@ -1025,73 +1070,133 @@ describe("my week", () => {
     });
   });
 
-  test("a draft entry moves to another matter from its edit dialog", async () => {
-    const calls = serveWeek({ entries: [draftEntry()], suggestions: [] });
-    const client = mount();
-    seedMatters(client);
-    // Both matters' time and invoice data, opened earlier.
-    for (const matter of [LEASE_MATTER, SUPPLY_MATTER]) {
-      client.setQueryData(timeEntriesKeys.all(matter.id), { items: [] });
-      client.setQueryData(invoicesKeys.all(matter.id), { items: [] });
-    }
-
-    const edit = await screen.findByRole("button", {
-      name: `${messages.common.edit}: Review lease schedule`,
-    });
-    await act(async () => {
-      fireEvent.click(edit);
-    });
-    const dialog = await screen.findByRole("dialog");
-    const picker = within(dialog).getByLabelText(messages.common.matter);
-    if (!(picker instanceof HTMLInputElement)) {
-      throw new TypeError("Expected the matter picker input");
-    }
-    expect(picker.value).toBe(LEASE_MATTER.name);
-    expect(
-      within(dialog).queryByText(messages.billing.moveEntryHint),
-    ).toBeNull();
-    await act(async () => {
-      picker.focus();
-      fireEvent.keyDown(picker, { key: "ArrowDown" });
-    });
-    const supply = await screen.findByRole("option", {
-      name: SUPPLY_MATTER.name,
-    });
-    await act(async () => {
-      fireEvent.click(supply);
-    });
-    expect(
-      await within(dialog).findByText(messages.billing.moveEntryHint),
-    ).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: messages.common.save }),
+  test.each(moveCases)(
+    "reconciles a draft move from the edit dialog (reply %j)",
+    async ({ moveReply, moved, refresh }) => {
+      const calls = serveWeek({
+        entries: [draftEntry()],
+        suggestions: [],
+        moveReply,
+      });
+      const client = mount();
+      seedMatters(client);
+      const observe = (workspaceId: string) =>
+        new QueryObserver(
+          client,
+          timeEntrySummaryOptions(workspaceId, USER_ID, MONDAY, MONDAY),
+        );
+      const source = observe(LEASE_MATTER.id);
+      const destination = observe(SUPPLY_MATTER.id);
+      const other = observe("other-matter");
+      const unsubscribe = [source, destination, other].map((reader) =>
+        reader.subscribe(() => undefined),
       );
-    });
+      const toasts = spyOn(stellaToast, "add");
+      const empty = { entryCount: 0, totalMinutes: 0, billedMinutes: 0 };
+      const draft = { entryCount: 1, totalMinutes: 30, billedMinutes: 30 };
+      try {
+        await waitFor(() => {
+          expect(source.getCurrentResult().data).toEqual(draft);
+          expect(destination.getCurrentResult().data).toEqual(empty);
+          expect(other.getCurrentResult().data).toEqual(empty);
+        });
+        for (const matter of [LEASE_MATTER, SUPPLY_MATTER]) {
+          client.setQueryData(invoicesKeys.all(matter.id), { items: [] });
+        }
+        const writesStart = calls.length;
+        const edit = await screen.findByRole("button", {
+          name: `${messages.common.edit}: Review lease schedule`,
+        });
+        await act(async () => {
+          fireEvent.click(edit);
+        });
+        const dialog = await screen.findByRole("dialog");
+        const picker = within(dialog).getByLabelText(messages.common.matter);
+        if (!(picker instanceof HTMLInputElement)) {
+          throw new TypeError("Expected the matter picker input");
+        }
+        expect(picker.value).toBe(LEASE_MATTER.name);
+        expect(
+          within(dialog).queryByText(messages.billing.moveEntryHint),
+        ).toBeNull();
+        await act(async () => {
+          picker.focus();
+          fireEvent.keyDown(picker, { key: "ArrowDown" });
+        });
+        const supply = await screen.findByRole("option", {
+          name: SUPPLY_MATTER.name,
+        });
+        await act(async () => {
+          fireEvent.click(supply);
+        });
+        expect(
+          await within(dialog).findByText(messages.billing.moveEntryHint),
+        ).toBeTruthy();
+        await act(async () => {
+          fireEvent.click(
+            within(dialog).getByRole("button", { name: messages.common.save }),
+          );
+        });
 
-    await waitFor(() => {
-      expect(calls.some(({ method }) => method === "PATCH")).toBe(true);
-    });
-    const patch = calls.find(({ method }) => method === "PATCH");
-    // Sent to the matter it is in, naming the one it moves to.
-    expect(patch?.path).toMatch(
-      new RegExp(`^/time-entries/${LEASE_MATTER.id}/?$`, "u"),
-    );
-    expect(patch?.body).toMatchObject({
-      id: toSafeId<"timeEntry">("entry-1"),
-      moveToWorkspaceId: SUPPLY_MATTER.id,
-    });
-    await waitFor(() => {
-      for (const matter of [LEASE_MATTER, SUPPLY_MATTER]) {
-        expect(
-          client.getQueryState(timeEntriesKeys.all(matter.id))?.isInvalidated,
-        ).toBe(true);
-        expect(
-          client.getQueryState(invoicesKeys.all(matter.id))?.isInvalidated,
-        ).toBe(true);
+        await waitFor(() => {
+          expect(calls.some(({ method }) => method === "PATCH")).toBe(true);
+        });
+        const patch = calls.find(({ method }) => method === "PATCH");
+        // Sent to the matter it is in, naming the one it moves to.
+        expect(patch?.path).toMatch(
+          new RegExp(`^/time-entries/${LEASE_MATTER.id}/?$`, "u"),
+        );
+        expect(patch?.body).toMatchObject({
+          id: toSafeId<"timeEntry">("entry-1"),
+          moveToWorkspaceId: SUPPLY_MATTER.id,
+        });
+        await waitFor(() => {
+          expect(screen.queryByRole("dialog") === null).toBe(
+            moveReply === "received",
+          );
+          if (moveReply !== "received") {
+            expect(
+              toasts.mock.calls.some(([toast]) => toast.type === "error"),
+            ).toBe(true);
+          }
+          const assigned = moved ? SUPPLY_MATTER : LEASE_MATTER;
+          expect(
+            screen
+              .getByText(assigned.name, { selector: "a span" })
+              .closest("a")
+              ?.getAttribute("href"),
+          ).toBe(`/workspaces/${assigned.id}/timesheets`);
+          expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(
+            1,
+          );
+          expect(source.getCurrentResult().data).toEqual(moved ? empty : draft);
+          expect(destination.getCurrentResult().data).toEqual(
+            moved ? draft : empty,
+          );
+          expect(other.getCurrentResult().data).toEqual(empty);
+          const reads = calls
+            .slice(writesStart)
+            .filter(({ method }) => method === "GET")
+            .map(({ path }) => path);
+          expect(reads).not.toContain("/time-entries/other-matter/summary");
+          expect(reads.includes("/time-entries/me")).toBe(refresh);
+          for (const matter of [LEASE_MATTER, SUPPLY_MATTER]) {
+            expect(reads.includes(`/time-entries/${matter.id}/summary`)).toBe(
+              refresh,
+            );
+            expect(
+              client.getQueryState(invoicesKeys.all(matter.id))?.isInvalidated,
+            ).toBe(refresh);
+          }
+        });
+      } finally {
+        for (const stop of unsubscribe) {
+          stop();
+        }
+        toasts.mockRestore();
       }
-    });
-  });
+    },
+  );
 
   test("saving a draft in its own matter sends no move", async () => {
     const calls = serveWeek({ entries: [draftEntry()], suggestions: [] });
