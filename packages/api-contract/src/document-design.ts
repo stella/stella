@@ -1,14 +1,14 @@
 import * as v from "valibot";
 
+import { displayNameSchema } from "./display-name";
 import { uuidSchema } from "./uuid";
 
 const label = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(256));
 export const MAX_DESIGN_NAME_LENGTH = 80;
 export const designName = v.pipe(
-  v.string(),
+  displayNameSchema({ maxLength: MAX_DESIGN_NAME_LENGTH }),
   v.trim(),
   v.minLength(1),
-  v.maxLength(MAX_DESIGN_NAME_LENGTH),
 );
 export const designId = uuidSchema;
 export const stationerySchema = v.variant("type", [
