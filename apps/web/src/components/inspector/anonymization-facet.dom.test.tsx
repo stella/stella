@@ -228,8 +228,12 @@ test.each(["during", "after"])(
       const button = screen.getByRole("button", {
         name: messages.inspector.anonymization.downloadAction,
       });
-      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
-      fireEvent.click(button);
+      await waitFor(() =>
+        expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+      );
+      await act(async () => {
+        fireEvent.click(button);
+      });
       await waitFor(() => expect(attempt).toHaveBeenCalledTimes(1));
       act(() => store.markAnonymizationPipelineStarted(FIELD));
       if (timing === "after") {
@@ -253,7 +257,9 @@ test.each(["during", "after"])(
         act(() => store.markAnonymizationPipelineRan(FIELD));
         expect(screen.getByRole("alert").textContent).toContain("p. 5");
       }
-      fireEvent.click(confirm);
+      await act(async () => {
+        fireEvent.click(confirm);
+      });
       await waitFor(() => expect(attempt).toHaveBeenCalledTimes(2));
       expect(attempt.mock.calls.at(1)?.at(0)).toMatchObject({
         fieldId: FIELD,
