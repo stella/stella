@@ -3,6 +3,8 @@
  * number (`31.205-41`), from the publisher's list of the sections in force.
  */
 
+import { panic } from "better-result";
+
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import { decodeSections } from "./us-code-section-codec";
@@ -92,7 +94,9 @@ export const TEMPORARY_DESIGNATION = "(T)";
 // Anchors and standalone references carry no title. Limit their lookups
 // to the titles that actually print this designation.
 const temporaryTitles = [...HELD].flatMap(([title, { dashed }]) =>
-  dashed.includes(TEMPORARY_DESIGNATION) ? [Number(title)] : [],
+  dashed.includes(TEMPORARY_DESIGNATION)
+    ? [wholeNumber(title) ?? panic(`Invalid CFR title ${title}`)]
+    : [],
 );
 
 export const hasValidTemporaryDesignation = (
