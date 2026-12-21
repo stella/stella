@@ -16,7 +16,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
-import type { workspaceViews } from "@/api/db/schema";
+import type { clauseCategories, workspaceViews } from "@/api/db/schema";
 import {
   auditLogs,
   legalReaderAnnotations,
@@ -2994,19 +2994,27 @@ describe("capability executor execution", () => {
   });
 
   test("destructive write dispatch requires confirmation", async () => {
-    const categoryId = "a1111111-1111-4111-8111-111111111111";
-    const deleteRow = mock(async () => undefined);
-    const updateRow = mock(async () => undefined);
-    const auditRows = mock(async () => undefined);
-    const findCategory = mock(async () => ({
+    const categoryId = toSafeId<"clauseCategory">(
+      "a1111111-1111-4111-8111-111111111111",
+    );
+    const deleted = {
       id: categoryId,
       name: "Synthetic Category",
       parentId: null,
-    }));
+    } satisfies Pick<
+      typeof clauseCategories.$inferSelect,
+      "id" | "name" | "parentId"
+    >;
+    const deleteRow = mock(async () => [deleted]);
+    const updateRow = mock(async () => undefined);
+    const auditRows = mock(
+      async (_rows: readonly (typeof auditLogs.$inferInsert)[]) => undefined,
+    );
+    const findCategory = mock(async () => ({ parentId: deleted.parentId }));
     const { safeDb, scopedDb } = createScopedDbMock({
       query: { clauseCategories: { findFirst: findCategory } },
       update: () => ({ set: () => ({ where: updateRow }) }),
-      delete: () => ({ where: deleteRow }),
+      delete: () => ({ where: () => ({ returning: deleteRow }) }),
       insert: () => ({ values: auditRows }),
     });
     const context = createContext({ safeDb, scopedDb });
@@ -3038,6 +3046,15 @@ describe("capability executor execution", () => {
     expect(updateRow).toHaveBeenCalledTimes(1);
     expect(deleteRow).toHaveBeenCalledTimes(1);
     expect(auditRows).toHaveBeenCalledTimes(1);
+    expect(auditRows.mock.calls.at(0)?.[0]).toMatchObject([
+      {
+        userId: context.userId,
+        organizationId: context.organizationId,
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
+        resourceId: categoryId,
+      },
+    ]);
     expect(analytics.exceptions()).toEqual([]);
   });
 
