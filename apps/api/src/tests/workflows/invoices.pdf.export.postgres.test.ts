@@ -82,7 +82,7 @@ testPostgresWriteWorkflow(
                   .map((page) => page.text)
                   .join(" ");
                 return {
-                  number: text.match(/INV-\d+/u)?.at(0),
+                  number: /INV-\d+/u.exec(text)?.at(0),
                   labor: text.includes("Review lease"),
                   expense: text.includes("Filing"),
                 };
