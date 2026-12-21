@@ -392,10 +392,10 @@
     {
       "name": "read_case_law_citations",
       "nameChars": 23,
-      "descriptionChars": 723,
-      "inputSchemaChars": 1462,
-      "totalChars": 2208,
-      "estimatedTokens": 858
+      "descriptionChars": 737,
+      "inputSchemaChars": 1471,
+      "totalChars": 2231,
+      "estimatedTokens": 867
     },
     {
       "name": "read_case_law_decision",
@@ -743,7 +743,7 @@
     }
   ],
   "totals": {
-    "characters": 155590,
-    "estimatedTokens": 61932
+    "characters": 155613,
+    "estimatedTokens": 61941
   }
 }

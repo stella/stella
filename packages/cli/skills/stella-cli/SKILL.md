@@ -211,7 +211,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - via `--input` only: input
 - `stella case-law citations`
   - `--decision-id` — Case-law decision ID (string)
-  - `--direction` — cites: decisions this decision cites; cited_by: its citers. Citing is not agreeing: both sides carry negative treatments. (enum: cites, cited_by)
+  - `--direction` — Recorded citations: cites points to cited decisions, cited_by to citing decisions. Either may include negative treatment. (enum: cites, cited_by)
   - optional: --doctrine (distinguishes|limits), --polarity (negative|neutral|positive|supportive|mixed|unclassified), --detail (full|compact), --passage-query
 - `stella case-law coverage`
   - optional: --country
