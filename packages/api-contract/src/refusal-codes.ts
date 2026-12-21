@@ -128,7 +128,7 @@ import type { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capabilit
 import type {
   READER_ANSWER_ANCHOR_MISMATCH_CODE,
   ReaderAnswerErrorCode,
-} from "./reader-answers";
+} from "./reader-answers-codes";
 import type { RecordingTranscriptionRunErrorCode } from "./recording-transcription";
 import type {
   BROWSER_SITE_GRANT_REFUSAL_CODE,
