@@ -18,9 +18,11 @@ import type { PreparedDocxFile } from "@/api/lib/workflow/generate-batch";
 import type {
   DeterministicCheck,
   Position,
-  ResolvedTiers,
 } from "@/api/lib/workflow/playbook-positions";
+import { isTierStandard } from "@/api/lib/workflow/position-runtime";
+import { resolveTiers } from "@/api/lib/workflow/resolve-standards";
 import {
+  buildTierMatchPrompt,
   CUT_DOCUMENT_RATIONALE,
   type gradeTierMatches,
   TIER_MATCH_BATCH_SIZE,
@@ -155,13 +157,6 @@ const extraction = (): AskOutcome => ({
   ],
 });
 
-const resolvedTiers: ResolvedTiers = {
-  ideal: "Thirty days' written notice.",
-  fallbacks: [],
-  acceptableRules: [],
-  notAcceptableRules: [],
-};
-
 // Grading a tier standard never meters: `gradeTierMatches` is mocked and no
 // reference standard is in play, so this handle is never called.
 const unreachableSafeDb: SafeDb = () =>
@@ -198,7 +193,9 @@ const buildArgs = (
   },
   askOutcomes: new Map(positions.map(({ sourceId: id }) => [id, extraction()])),
   tiersBySourceId: new Map(
-    positions.map(({ sourceId: id }) => [id, resolvedTiers]),
+    positions
+      .filter(isTierStandard)
+      .map((item) => [item.sourceId, resolveTiers(item, new Map())]),
   ),
   abortSignal,
   admission: testModelAdmission(ORGANIZATION_ID),
@@ -345,6 +342,26 @@ describe("document review grading", () => {
         "Automated comparison against the standard could not be completed.",
       fix: null,
     });
+  });
+
+  test("a document review scopes guidance to its position even with shared evidence", async () => {
+    const first = "Consider the court selection clause.";
+    const last = "Check the arbitration exception.";
+    const positions = [first, undefined, last].map((guidance, i) => ({
+      ...position(i + 1),
+      guidance,
+    }));
+    await buildFindings(buildArgs(positions, new AbortController().signal));
+    const batch =
+      gradeTierMatchesMock.mock.calls.at(0)?.at(0) ??
+      panic("Expected a grading batch");
+    const prompt = buildTierMatchPrompt(batch.items, "numbered");
+    const [, one, two, three] = prompt.split(/Item [0-9]+:/u);
+    expect(one).toContain(first);
+    expect(three).toContain(last);
+    expect(two).not.toContain("Reviewer guidance");
+    expect(prompt.split(first)).toHaveLength(2);
+    expect(prompt.split(last)).toHaveLength(2);
   });
 
   test("hands the grader the exact wording of the citations the answer verified", async () => {

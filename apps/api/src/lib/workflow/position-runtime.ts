@@ -30,8 +30,18 @@ export const isTierStandard = (
 ): position is TierStandardPosition =>
   position.mode === "graded" && position.standard.source === "tiers";
 
-// A tier-standard position's grading inputs, in stored order. Ideal language is
-// excluded: it drives FIX, not what is extracted or how a clause is graded.
+// New grading inputs must explicitly account for instructions. Previously
+// persisted verdict snapshots can lack this field.
+export type GradingContext = { guidance: string | undefined };
+
+// These instructions belong to model grading. Deterministic checks and
+// question derivation do not interpret them.
+export const gradingGuidance = (position: GradedPosition) =>
+  position.standard.source === "tiers" && position.check !== undefined
+    ? undefined
+    : position.guidance?.trim() || undefined;
+
+// Inputs to question derivation, in stored order.
 export const canonicalRulesInput = (position: TierStandardPosition) => {
   const { tiers } = position.standard;
   return {

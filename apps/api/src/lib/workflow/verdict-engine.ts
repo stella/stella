@@ -313,6 +313,7 @@ const TIER_MATCH_SYSTEM_PROMPT =
   "structurally out of scope, so it counts neither for nor against compliance; " +
   "omit matched. Do not use not-applicable merely because a clause is absent " +
   '(that is a "missing" gap). Judge by legal substance and effect, not wording. ' +
+  "Apply reviewer guidance only to the interpretation of its own item's rules. " +
   "Give a short one-sentence rationale. Some values come with contract " +
   "passages, listed by label: the passages are the contract's exact wording and " +
   "the value is only a summary of them. When a value has passages, grade what " +
@@ -320,7 +321,14 @@ const TIER_MATCH_SYSTEM_PROMPT =
   `out. ${UNTRUSTED_DOCUMENT_INSTRUCTION}`;
 
 export const buildTierMatchUserMessage = ({
-  tiers,
+  tiers: {
+    guidance,
+    acceptableRules,
+    ideal,
+    fallbacks,
+    notAcceptableRules,
+    ...unhandled
+  },
   askValue,
   passageLabels,
 }: {
@@ -328,22 +336,26 @@ export const buildTierMatchUserMessage = ({
   askValue: string;
   passageLabels: readonly string[];
 }): string => {
+  unhandled satisfies Record<string, never>;
   const lines: string[] = [];
 
+  if (guidance) {
+    lines.push("Reviewer guidance:", guidance, "");
+  }
   lines.push("Acceptable rules:");
-  if (tiers.acceptableRules.length > 0) {
-    for (const [index, rule] of tiers.acceptableRules.entries()) {
+  if (acceptableRules.length > 0) {
+    for (const [index, rule] of acceptableRules.entries()) {
       lines.push(`${index + 1}. ${rule.text}`);
     }
   } else {
     lines.push("(none)");
   }
 
-  lines.push("", "Ideal language:", tiers.ideal ?? "(none)");
+  lines.push("", "Ideal language:", ideal ?? "(none)");
 
   lines.push("", "Fallback options (ranked, best first):");
-  if (tiers.fallbacks.length > 0) {
-    for (const fallback of tiers.fallbacks) {
+  if (fallbacks.length > 0) {
+    for (const fallback of fallbacks) {
       const label = fallback.label ? ` (${fallback.label})` : "";
       lines.push(`[rank ${fallback.rank}]${label} ${fallback.text}`);
     }
@@ -352,8 +364,8 @@ export const buildTierMatchUserMessage = ({
   }
 
   lines.push("", "Not-acceptable rules (red lines):");
-  if (tiers.notAcceptableRules.length > 0) {
-    for (const [index, rule] of tiers.notAcceptableRules.entries()) {
+  if (notAcceptableRules.length > 0) {
+    for (const [index, rule] of notAcceptableRules.entries()) {
       lines.push(`[rank ${index}] ${rule.text}`);
     }
   } else {

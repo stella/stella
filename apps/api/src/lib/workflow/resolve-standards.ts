@@ -10,8 +10,14 @@ import type {
   Position,
   ResolvedTiers,
 } from "@/api/lib/workflow/playbook-positions";
-import { isTierStandard } from "@/api/lib/workflow/position-runtime";
-import type { TierStandardPosition } from "@/api/lib/workflow/position-runtime";
+import {
+  gradingGuidance,
+  isTierStandard,
+} from "@/api/lib/workflow/position-runtime";
+import type {
+  GradingContext,
+  TierStandardPosition,
+} from "@/api/lib/workflow/position-runtime";
 
 // Shared tier resolution: turn each graded position's tiered ladder into a
 // run-time snapshot (`ResolvedTiers`) of ideal text, ranked fallbacks, and
@@ -172,7 +178,7 @@ type ResolvedFallback = { rank: number; label?: string; text: string };
 export const resolveTiers = (
   position: TierStandardPosition,
   clauseSnapshots: ReadonlyMap<string, ClauseSnapshot>,
-): ResolvedTiers => {
+): ResolvedTiers & GradingContext => {
   const { tiers } = position.standard;
 
   const acceptableRules: ResolvedTiers["acceptableRules"] = [];
@@ -242,6 +248,7 @@ export const resolveTiers = (
     });
 
   return {
+    guidance: gradingGuidance(position),
     ...(ideal === undefined ? {} : { ideal }),
     fallbacks,
     acceptableRules,
