@@ -10,6 +10,7 @@ import {
 } from "../packages/scripts/src/git-tracked-paths.ts";
 import { buildImportGraph } from "./api-test-impact";
 import {
+  CLI_REGISTRY_REFRESH,
   effectiveGeneratorInputs,
   type Generator,
   GENERATORS,
@@ -390,6 +391,45 @@ const IMPLICIT_MODULE_INPUTS: Readonly<
   ],
 };
 
+const commandStarts = (generator: Generator) => [
+  ...new Set([
+    ...commandModules(generator.write),
+    ...commandModules(generator.prepare ?? []),
+    ...commandModules(generator.check ?? generator.checkedWith ?? []),
+  ]),
+];
+
+const coveredInputs = (
+  generator: Generator,
+  generators: readonly Generator[],
+) => [
+  ...effectiveGeneratorInputs(generator),
+  ...(generator.checkInputs ?? []),
+  ...generators
+    .filter(({ id }) => generator.after.includes(id))
+    .flatMap(({ outputs }) => outputs),
+];
+
+const importClosure = (
+  graph: ReturnType<typeof buildImportGraph>,
+  starts: readonly string[],
+) => new Set(starts.flatMap((start) => [...graph.closure(start)]));
+
+export const deriveCheckInputs = (
+  generator: Generator,
+  generators: readonly Generator[],
+  root: string,
+) => {
+  const starts = commandStarts(generator);
+  const graph = buildImportGraph(root, starts);
+  const declared = coveredInputs(generator, generators);
+  return [...importClosure(graph, starts)]
+    .filter(
+      (file) => !declared.some((glob) => matchesGeneratedGlob(glob, file)),
+    )
+    .toSorted();
+};
+
 /** Static proof that every local module capable of influencing a family is declared. */
 export const generatorInputCensus = (
   generators: readonly Generator[],
@@ -398,31 +438,24 @@ export const generatorInputCensus = (
   const failures: string[] = [];
   const entries = generators.map((generator) => ({
     generator,
-    starts: [
-      ...new Set([
-        ...commandModules(generator.write),
-        ...commandModules(generator.prepare ?? []),
-        ...commandModules(generator.check ?? generator.checkedWith ?? []),
-      ]),
-    ],
+    starts: commandStarts(generator),
   }));
   const graph = buildImportGraph(
     root,
     entries.flatMap(({ starts }) => starts),
   );
   for (const { generator, starts } of entries) {
-    const closure = new Set(
-      starts.flatMap((start) => [...graph.closure(start)]),
-    );
+    const closure = importClosure(graph, starts);
     const inputs = effectiveGeneratorInputs(generator);
     const checkInputs = generator.checkInputs ?? [];
-    const prerequisiteOutputs = generators
-      .filter(({ id }) => generator.after.includes(id))
-      .flatMap(({ outputs }) => outputs);
-    const coveredInputs = [...inputs, ...checkInputs, ...prerequisiteOutputs];
+    const declared = coveredInputs(generator, generators);
     for (const file of closure) {
-      if (!coveredInputs.some((glob) => matchesGeneratedGlob(glob, file))) {
-        failures.push(`${generator.id}: undeclared import ${file}`);
+      if (!declared.some((glob) => matchesGeneratedGlob(glob, file))) {
+        const remedy =
+          generator.id === "cli-registry"
+            ? `. Run ${CLI_REGISTRY_REFRESH.join(" ")}`
+            : "";
+        failures.push(`${generator.id}: undeclared import ${file}${remedy}`);
       }
     }
     for (const file of closure) {
