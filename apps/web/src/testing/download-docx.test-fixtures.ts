@@ -3,7 +3,9 @@ import { ZipArchive } from "@stll/docx-core/zip";
 export const downloadDocxFixture = async (initialText: string) => {
   const { markdownToStellaDocx } =
     await import("@stll/docx-authoring/markdown");
-  return (await markdownToStellaDocx(initialText)).unwrap();
+  return (await markdownToStellaDocx(initialText)).unwrap(
+    "The document download fixture must render as DOCX",
+  );
 };
 
 export const downloadedDocumentXml = async (blob: Blob) => {
