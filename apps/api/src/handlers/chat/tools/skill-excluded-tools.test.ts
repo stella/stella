@@ -192,6 +192,7 @@ describe("skill-declared chat tool exclusions", () => {
           templateAuthoring: false,
           webResearch: false,
           folioAgentDocTools: false,
+          library: false,
           subagents: areSubagentToolsAvailableForTurn({
             activeSkillContext,
             toolScope: undefined,

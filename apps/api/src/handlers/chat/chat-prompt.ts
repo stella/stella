@@ -119,6 +119,10 @@ import {
   CHAT_CODE_MODE_SYSTEM_PROMPT,
   chatCodeModeSystemPrompt,
 } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/handlers/chat/tools/library-tools";
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { CHAT_REFERENCE_HREF_PREFIXES } from "@/api/handlers/chat/types";
 import type { ChatMessage } from "@/api/handlers/chat/types";
@@ -432,6 +436,11 @@ export type ChatToolAvailability = {
    * `areSubagentToolsRegistered` in chat-tools.ts).
    */
   subagents: boolean;
+  /**
+   * `search_library` and `read_library_section` are registered for this
+   * turn (see `areLibraryToolsRegistered` in library-tools.ts).
+   */
+  library: boolean;
 };
 
 const DEFAULT_CHAT_TOOL_AVAILABILITY = {
@@ -440,6 +449,7 @@ const DEFAULT_CHAT_TOOL_AVAILABILITY = {
   webResearch: true,
   folioAgentDocTools: true,
   subagents: false,
+  library: false,
 } as const satisfies ChatToolAvailability;
 
 // EXTERNAL-FACT SOURCING has two shapes: with web research the model
@@ -1479,6 +1489,9 @@ export const buildChatSystemPromptParts = async ({
           activeStatute,
           caseLawDb,
           legislationDb,
+          // An agent on the member's computer has stella's MCP tools instead.
+          libraryToolsOffered:
+            toolAvailability.library && promptTarget.type === "cloud",
           organizationId,
           safeDb,
           userId,
@@ -3207,12 +3220,15 @@ const librarySectionTitleLine = (title: string): string =>
 
 type ActiveLibraryEditionSectionProps = {
   activeLibraryEdition: IncomingActiveLibraryEdition | undefined;
+  /** Whether this turn's model has the library tools to read further. */
+  libraryToolsOffered: boolean;
   organizationId: SafeId<"organization"> | undefined;
   safeDb: SafeDb;
 };
 
 const buildActiveLibraryEditionSection = async ({
   activeLibraryEdition,
+  libraryToolsOffered,
   organizationId,
   safeDb,
 }: ActiveLibraryEditionSectionProps): Promise<Result<string, SafeDbError>> =>
@@ -3341,6 +3357,11 @@ const buildActiveLibraryEditionSection = async ({
       `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${sanitizePromptLine({ maxLength: LIBRARY_EDITION_LABEL_MAX_LENGTH, text: row.editionLabel })}, editionId=${row.editionId}).`,
       `${sanitizePromptLine({ maxLength: ACTIVE_LIBRARY_METADATA_MAX_CHARS, text: metadataParts.join("; ") })}.`,
     ];
+    if (libraryToolsOffered) {
+      lines.push(
+        `Before quoting other sections of this book, find them with ${SEARCH_LIBRARY_TOOL_NAME} (editionId) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME}.`,
+      );
+    }
     if (currentSection) {
       lines.push(
         `Currently open section: "${librarySectionTitleLine(currentSection.title)}" (sectionId=${currentSection.id}):`,

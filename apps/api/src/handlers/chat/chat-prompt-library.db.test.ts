@@ -5,7 +5,14 @@ import { UNTRUSTED_CONTENT_OPEN } from "@stll/api-contract/untrusted-content-fen
 
 import { libraryWorks } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
-import { buildChatSystemPromptParts } from "@/api/handlers/chat/chat-prompt";
+import {
+  buildChatSystemPromptParts,
+  type ChatPromptTarget,
+} from "@/api/handlers/chat/chat-prompt";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/handlers/chat/tools/library-tools";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -55,10 +62,18 @@ const seedBook = async (sectionCount: number) => {
   return book;
 };
 
-const promptFor = async (activeLibraryEdition: {
+type OpenBook = {
   editionId: SafeId<"libraryEdition">;
   sectionId?: SafeId<"librarySection">;
-}) =>
+};
+
+const promptFor = async (
+  activeLibraryEdition: OpenBook,
+  options: {
+    library?: boolean;
+    promptTarget?: ChatPromptTarget;
+  } = {},
+) =>
   (
     await buildChatSystemPromptParts({
       activeDecision: undefined,
@@ -73,6 +88,7 @@ const promptFor = async (activeLibraryEdition: {
       offeredToolNamesForSkills: () => new Set(),
       organizationId: ids.orgA,
       practiceJurisdictions: [],
+      promptTarget: options.promptTarget,
       refRegistry: createChatRefRegistry(),
       requestedSkillNames: new Set(),
       safeDb: executeRowsSafeDb(
@@ -85,6 +101,7 @@ const promptFor = async (activeLibraryEdition: {
         templateAuthoring: false,
         webResearch: false,
         folioAgentDocTools: false,
+        library: options.library ?? false,
         subagents: false,
       },
       userContext: undefined,
@@ -126,5 +143,26 @@ describe("the open library book in the prompt", () => {
     expect(prompt).toContain(
       `Currently open section: "Chapter 2" (sectionId=${sectionId}):\n${UNTRUSTED_CONTENT_OPEN}\nText of chapter 2.`,
     );
+  });
+
+  test("names the library tools only where the model has them", async () => {
+    const { editionId } = await seedBook(1);
+    const offered = await promptFor({ editionId }, { library: true });
+    expect(offered).toContain(SEARCH_LIBRARY_TOOL_NAME);
+    expect(offered).toContain(READ_LIBRARY_SECTION_TOOL_NAME);
+
+    const localRun = {
+      type: "local_run",
+      skillTools: [],
+      webSearch: "off",
+    } as const;
+    for (const prompt of [
+      await promptFor({ editionId }),
+      await promptFor({ editionId }, { library: true, promptTarget: localRun }),
+    ]) {
+      expect(prompt).toContain("Example Commentary");
+      expect(prompt).not.toContain(SEARCH_LIBRARY_TOOL_NAME);
+      expect(prompt).not.toContain(READ_LIBRARY_SECTION_TOOL_NAME);
+    }
   });
 });

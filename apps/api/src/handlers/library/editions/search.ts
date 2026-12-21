@@ -9,7 +9,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { searchLibrarySections } from "@/api/lib/library/library-reads";
+import { searchLibraryEditionSections } from "@/api/lib/library/library-reads";
 
 const config = {
   effect: "unverified",
@@ -35,7 +35,7 @@ const searchLibraryEdition = createSafeRootHandler(
     const result = yield* Result.await(
       safeDb(
         async (tx) =>
-          await searchLibrarySections(tx, {
+          await searchLibraryEditionSections(tx, {
             editionId: params.editionId,
             organizationId: session.activeOrganizationId,
             query: query.query,
@@ -56,7 +56,19 @@ const searchLibraryEdition = createSafeRootHandler(
     return Result.ok(
       result.type === "not_ready"
         ? { items: [] }
-        : { items: result.items, truncated: result.truncated },
+        : {
+            items: result.items.map(
+              ({ sectionId, sectionIndex, slug, title, snippet, rank }) => ({
+                sectionId,
+                sectionIndex,
+                slug,
+                title,
+                snippet,
+                rank,
+              }),
+            ),
+            truncated: result.truncated,
+          },
     );
   },
 );

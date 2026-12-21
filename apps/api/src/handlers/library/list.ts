@@ -6,6 +6,8 @@ import { listLibraryWorks as readLibraryWorks } from "@/api/lib/library/library-
 
 import { listLibraryWorksQuerySchema } from "./schemas";
 
+const MAX_WORKS_PER_PAGE = 200;
+
 const config = {
   effect: "unverified",
   contract: "patch",
@@ -32,7 +34,12 @@ const listLibraryWorks = createSafeRootHandler(
       query.query && query.query.length > 0 ? query.query : undefined;
 
     const { items, truncated } = yield* Result.await(
-      readLibraryWorks({ organizationId, safeDb, search }),
+      readLibraryWorks({
+        limit: MAX_WORKS_PER_PAGE,
+        organizationId,
+        safeDb,
+        search,
+      }),
     );
 
     return Result.ok({ items, truncated });

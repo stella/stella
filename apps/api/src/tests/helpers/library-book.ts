@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -97,6 +97,7 @@ export const seedLibraryBook = async ({
           headingLevel: 1,
           blocks: [],
           plainText: section.plainText,
+          searchVector: sql`to_tsvector('simple', ${section.plainText})`,
           pageProvenance: [
             {
               startBlockAnchorId: "b-1",

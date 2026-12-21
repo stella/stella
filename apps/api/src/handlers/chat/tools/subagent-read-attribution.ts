@@ -148,6 +148,8 @@ const SUBAGENT_TOOL_READ_ATTRIBUTION = {
   "read-skill-resource": unattributable,
   "search-chat-history": unattributable,
   "search-memory": unattributable,
+  search_library: unattributable,
+  read_library_section: unattributable,
   "search-past-chats": unattributable,
   suggest_template_fields: unattributable,
   validate_skill_package: unattributable,

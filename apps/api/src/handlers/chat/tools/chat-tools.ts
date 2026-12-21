@@ -60,6 +60,10 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import {
+  areLibraryToolsRegistered,
+  createLibraryTools,
+} from "@/api/handlers/chat/tools/library-tools";
 import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import {
@@ -436,6 +440,7 @@ type RegistryWriteTools = ChatRegistryWriteToolMap;
 type SubagentTools = ReturnType<typeof createSpawnSubagentsTool>;
 type RememberTools = ReturnType<typeof createRememberTools>;
 type SearchMemoryTools = ReturnType<typeof createSearchMemoryTools>;
+type LibraryTools = ReturnType<typeof createLibraryTools>;
 type ShowVisualTools = ReturnType<typeof createShowVisualTools>;
 type ShowAppTools = ReturnType<typeof createShowAppTool>;
 type SecretTools = ReturnType<typeof createSecretTools>;
@@ -472,6 +477,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   SubagentTools &
   RememberTools &
   SearchMemoryTools &
+  LibraryTools &
   ShowVisualTools &
   ShowAppTools;
 
@@ -536,6 +542,11 @@ export type GetChatToolsProps = {
    */
   memoryInAnswers?: boolean | undefined;
   calendarTools?: ReturnType<typeof createCalendarTools> | undefined;
+  /**
+   * The organization has a library book somebody can read
+   * (`loadLibraryReadable`). Omitted means none, so no library tools.
+   */
+  libraryReadable?: boolean | undefined;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   pinServerValidatedWorkspaceId: (workspaceId: SafeId<"workspace">) => boolean;
@@ -928,6 +939,27 @@ const createSearchMemoryTools = (
 ) => ({
   [SEARCH_MEMORY_TOOL_NAME]: createSearchMemoryTool(props),
 });
+
+/**
+ * The organization's library, once it holds a readable book. A shared thread
+ * keeps it: a thread is shared only inside its organization, and every member
+ * who may read a matter may open every library book.
+ */
+const libraryToolsForTurn = (
+  {
+    libraryReadable = false,
+    memberRole,
+    organizationId,
+    safeDb,
+  }: Pick<
+    GetChatToolsProps,
+    "libraryReadable" | "memberRole" | "organizationId" | "safeDb"
+  >,
+  forValidation: boolean,
+) =>
+  forValidation || areLibraryToolsRegistered({ libraryReadable, memberRole })
+    ? createLibraryTools({ organizationId, safeDb })
+    : {};
 
 const resolveSearchMemoryTools = (
   props: Pick<
@@ -1645,6 +1677,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     ...props,
     enabled: memoryEnabled || forValidation,
   });
+  const libraryTools = libraryToolsForTurn(props, forValidation);
   const externalChatTools = applyChatToolPolicies({
     defaultPolicyKind: CHAT_TOOL_POLICY_KIND.external,
     tools: externalTools,
@@ -1835,6 +1868,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...pastChatTools,
       ...rememberTools,
       ...searchMemoryTools,
+      ...libraryTools,
       ...createDocumentTools,
       ...createWorkspaceDocumentTools,
       ...suggestChangesTools,

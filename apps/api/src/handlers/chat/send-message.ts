@@ -299,6 +299,10 @@ import type {
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
 import {
+  libraryToolsOffered,
+  loadLibraryReadable,
+} from "@/api/handlers/chat/tools/library-tools";
+import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,
 } from "@/api/handlers/chat/tools/past-chat-tools";
@@ -3814,8 +3818,16 @@ export const createSendMessage = (
             createAbortSignal: createMeteredAIAbortSignal,
           }),
         );
+        const libraryReadable = yield* Result.await(
+          loadLibraryReadable({
+            memberRole,
+            organizationId: session.activeOrganizationId,
+            safeDb,
+          }),
+        );
         const chatToolContext = {
           calendarTools,
+          libraryReadable,
           contextMode: thread.data.writeAccess.contextMode,
           memoryInAnswers,
           visualTools,
@@ -3961,6 +3973,11 @@ export const createSendMessage = (
             folioAgentDocTools: hasActiveDocxFileClient,
             subagents: areSubagentToolsAvailableForTurn({
               activeSkillContext: validationActiveSkillContext,
+              toolScope: body.toolScope,
+            }),
+            library: libraryToolsOffered({
+              libraryReadable,
+              memberRole,
               toolScope: body.toolScope,
             }),
           },
