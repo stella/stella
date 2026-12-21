@@ -75,33 +75,11 @@ export const seedInvoicePaymentScaling = async (
   });
   await db.insert(workspaceMembers).values({ workspaceId, userId });
   const sellerProfileId = createSafeId<"sellerProfile">();
-  await db.insert(sellerProfiles).values({
-    id: sellerProfileId,
-    organizationId,
-    legalName: "Dvořáková Legal",
-    defaultCurrency: "USD",
-  });
   const invoiceIds = Array.from({ length: size }, () =>
     createSafeId<"invoice">(),
   );
   const invoiceId =
     invoiceIds.at(0) ?? panic("Payment scaling requires an invoice");
-  await db.insert(invoices).values(
-    invoiceIds.map((id) => ({
-      id,
-      organizationId,
-      workspaceId,
-      sellerProfileId,
-      invoiceNumber: `PAY-SCALE-${id}`,
-      invoiceDate: id === invoiceId ? "2020-01-01" : "2019-12-01",
-      currency: "USD",
-      status: INVOICE_STATUS.SENT,
-      sentAt: new Date(
-        id === invoiceId ? "2020-01-01T12:00:00Z" : "2019-12-01T12:00:00Z",
-      ),
-      totalAmount: cents(TOTAL),
-    })),
-  );
   const featureAccessSnapshot = enrolledTimeBillingSnapshot({
     organizationId,
     userId,
@@ -128,6 +106,28 @@ export const seedInvoicePaymentScaling = async (
     payments.at(0)?.id ?? panic("Payment scaling requires a payment");
   (
     await safeDb(async (tx) => {
+      await tx.insert(sellerProfiles).values({
+        id: sellerProfileId,
+        organizationId,
+        legalName: "Dvořáková Legal",
+        defaultCurrency: "USD",
+      });
+      await tx.insert(invoices).values(
+        invoiceIds.map((id) => ({
+          id,
+          organizationId,
+          workspaceId,
+          sellerProfileId,
+          invoiceNumber: `PAY-SCALE-${id}`,
+          invoiceDate: id === invoiceId ? "2020-01-01" : "2019-12-01",
+          currency: "USD",
+          status: INVOICE_STATUS.SENT,
+          sentAt: new Date(
+            id === invoiceId ? "2020-01-01T12:00:00Z" : "2019-12-01T12:00:00Z",
+          ),
+          totalAmount: cents(TOTAL),
+        })),
+      );
       await tx.insert(invoicePayments).values(payments);
     })
   ).unwrap();

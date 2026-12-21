@@ -102,6 +102,8 @@ const invoice = {
   expenses: [],
   payments: [],
   paidAmount: cents(0),
+  refundedAmount: cents(0),
+  refundLimit: null,
   outstandingAmount: cents(0),
   settlement: { kind: "open" },
   originalInvoice: null,

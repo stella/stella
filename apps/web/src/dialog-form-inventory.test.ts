@@ -427,6 +427,14 @@ const NON_DRAFT_OWNERS = new Map<
     },
   ],
   [
+    "routes/_protected.workspaces/$workspaceId/-components/billing/monthly-report-dialog.tsx#MonthlyReport",
+    {
+      type: "search",
+      reason:
+        "Month and date basis filter the preview. The format only selects the download type.",
+    },
+  ],
+  [
     "routes/_protected.workspaces/$workspaceId/-components/new-document-from-template-dialog.tsx#TemplatePickList",
     {
       type: "search",
