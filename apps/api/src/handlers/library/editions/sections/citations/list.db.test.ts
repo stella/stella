@@ -92,7 +92,12 @@ beforeAll(async () => {
       id: closedSourceId,
       adapterKey: "library-links-closed",
       name: "Closed",
-      descriptor: asTestRaw({ allowsRedistribution: false }),
+      descriptor: {
+        license: "restricted",
+        attribution: null,
+        allowsRedistribution: false,
+        allowsDerivedAi: false,
+      },
     },
   ]);
   const version = ({
@@ -180,7 +185,7 @@ const importBook = async (
       id: workId,
       organizationId: ids.orgA,
       title: "Invented commentary",
-      authors: ["Vzorová, A."],
+      authors: ["Hájková, A."],
       workKind: "commentary",
       language: "cs",
       jurisdiction: "CZE",

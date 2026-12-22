@@ -62,7 +62,7 @@ test("a preview proposes the edition the book prints on its title page", async (
     }),
   );
   if (!("plan" in inspected)) {
-    return panic("The import was not inspected");
+    panic("The import was not inspected");
   }
   expect(
     inspected.plan.groups.map(({ editionLabel, publicationYear }) => ({
