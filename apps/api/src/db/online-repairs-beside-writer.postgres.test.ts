@@ -1742,6 +1742,12 @@ const SEEDS = {
   agent_skills_bound_client_fk: skillBindingNoRowSeed(
     "agent_skills_bound_client_fk",
   ),
+  agent_skills_publication_check: skillBindingNoRowSeed(
+    "agent_skills_publication_check",
+  ),
+  agent_skills_unpublished_off_check: skillBindingNoRowSeed(
+    "agent_skills_unpublished_off_check",
+  ),
   "corpus-projection-cleanup-stall": {
     kind: "no-row-work",
     tables: ["corpus_index_projection_intents"],

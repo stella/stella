@@ -1232,6 +1232,12 @@ describe("policy coverage", () => {
         ).toEqual(new Set(["r"]));
       } else if (INSERT_ONLY.has(table)) {
         expect(cmds).toEqual(new Set(["a"]));
+      } else if (table === "agent_skill_drafts") {
+        // Publishing or discarding empties the draft; it leaves with its skill.
+        expect(cmds).toEqual(new Set(["r", "a", "w"]));
+        expect(
+          privilegesForTable(await fetchStellaTablePrivileges(testDb), table),
+        ).toEqual(["INSERT", "SELECT", "UPDATE"]);
       } else {
         expect(cmds).toContain("a");
         expect(cmds).toContain("r");
