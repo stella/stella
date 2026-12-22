@@ -14,13 +14,14 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { companySpecificationRegistryKey } from "@/components/company-specification.logic";
 import { SecretInput } from "@/components/secret-input";
-import { businessRegistryConfigurationKeys } from "@/components/templates/registry-configuration-queries";
+import { businessRegistryKeys } from "@/components/templates/registry-queries";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { contactsKeys } from "@/lib/contacts/queries";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { detached } from "@/lib/detached";
+import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 type RegistryCredentialSetupProps = {
   registry: BusinessRegistryCredentialSlug;
@@ -62,25 +63,33 @@ export const RegistryCredentialSetup = ({
   const [credential, setCredential] = useState("");
   const trimmedCredential = credential.trim();
   const configuration = BUSINESS_REGISTRY_CONFIGURATION[registry];
-  const refresh = async () => {
-    setCredential("");
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey:
-          businessRegistryConfigurationKeys.scoped(activeOrganizationId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: contactsKeys.scoped(activeOrganizationId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: companySpecificationRegistryKey({
-          activeOrganizationId,
-          registry,
+  // Answers from the registry itself, asked again with what is stored now. The
+  // declared write refreshes which registries are set up.
+  const refreshLookups = () =>
+    detached(
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: businessRegistryKeys.scoped(activeOrganizationId),
         }),
-      }),
-    ]);
+        queryClient.invalidateQueries({
+          queryKey: companySpecificationRegistryKey({
+            activeOrganizationId,
+            registry,
+          }),
+        }),
+      ]),
+      "registry-credential.refresh-lookups",
+    );
+  const reportFailure = (error: Error) => {
+    if (isUnconfirmedWriteError(error)) {
+      refreshLookups();
+    }
+    notifyUserError(error, t("common.somethingWentWrong"));
   };
-  const save = useMutation({
+  const saveCredential = resourceMutation({
+    mutation: "changeBusinessRegistryCredential",
+    queryClient,
+    scope: { type: "organization" },
     // The secret never enters the mutation variables/cache or a query key.
     mutationFn: async () =>
       unwrapApiResponse(
@@ -91,17 +100,28 @@ export const RegistryCredentialSetup = ({
           credential: trimmedCredential,
         }),
       ),
-    onSuccess: async () => {
+  });
+  const saveOrder = {
+    id: `registry-credential:${activeOrganizationId}:${registry}`,
+  };
+  const save = useMutation({
+    scope: saveOrder,
+    mutationFn: saveCredential,
+    onSuccess: () => {
       stellaToast.success(t("search.registryCredentialSaved"));
-      await refresh();
+      setCredential("");
+      refreshLookups();
     },
-    onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
+    onError: reportFailure,
     onSettled: () => {
       save.reset();
     },
     gcTime: 0,
   });
-  const remove = useMutation({
+  const removeCredential = resourceMutation({
+    mutation: "changeBusinessRegistryCredential",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async () =>
       unwrapApiResponse(
         await api["organization-settings"][
@@ -113,8 +133,15 @@ export const RegistryCredentialSetup = ({
           },
         ),
       ),
-    onSuccess: refresh,
-    onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
+  });
+  const remove = useMutation({
+    scope: saveOrder,
+    mutationFn: removeCredential,
+    onSuccess: () => {
+      setCredential("");
+      refreshLookups();
+    },
+    onError: reportFailure,
   });
 
   if (!canConfigure) {

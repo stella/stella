@@ -20,11 +20,9 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import {
-  organizationSettingsKeys,
-  organizationSettingsOptions,
-} from "@/queries/organization-settings";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import type { OrganizationSettings } from "@/queries/organization-settings";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -111,7 +109,7 @@ const OrganizationInstructionsEditor = ({
       handlerId: "OrganizationInstructionsEditor.save",
     },
     mutationFn: saveInstructions,
-    invalidate: organizationSettingsKeys.all,
+    saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
     successToast: { title: t("common.saved") },
     errorToast: { title: t("errors.actionFailed") },
     onSuccess: (_data, aiInstructions) => {

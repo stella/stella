@@ -36,6 +36,7 @@ import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -238,7 +239,7 @@ export const BillingDraftsCard = () => {
       handlerId: "organization-settings.billing-drafts.update",
     },
     mutationFn: saveBillingDrafts,
-    invalidate: billingDraftKeys.all(),
+    saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
   });
   const card = (controls: ReactNode) => (
@@ -498,18 +499,25 @@ const BillingKnowledgeEditor = ({
   const t = useTranslations();
   const flight = useSingleFlight();
   const [editorRevision, setEditorRevision] = useState(0);
-  const save = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "skills.resources.update",
-    },
+  const queryClient = useQueryClient();
+  const saveFile = resourceMutation({
+    mutation: "updateBillingKnowledgeFile",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async ({ skillId, ...body }: KnowledgeSave) =>
       await invokeCapability("skills.resources.update", async (request) =>
         unwrapApiResponse(
           await api.skills({ skillId }).resources.patch(body, request),
         ),
       ),
-    invalidate: billingDraftKeys.all(),
+  });
+  const save = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "skills.resources.update",
+    },
+    mutationFn: saveFile,
+    saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
     onSuccess: onClose,
     onError: () => setEditorRevision((revision) => revision + 1),

@@ -20,7 +20,6 @@ import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import {
-  sellerProfilesKeys,
   sellerProfilesOptions,
   sendSellerProfileCommand,
 } from "@/lib/organization/seller-profiles";
@@ -37,6 +36,7 @@ import {
 import { SellerLogoRow } from "@/routes/_protected.settings/organization/-components/organization/seller-logo-row";
 import { SellerProfileForm } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form";
 import { SellerProfileRefusal } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-refusal";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -86,7 +86,7 @@ const SellerProfilesCardBody = ({
       handlerId: `settings.seller-profile.${command.type}`,
     }),
     mutationFn: saveProfile,
-    invalidate: sellerProfilesKeys.all(organizationId),
+    saveOrder: SETTINGS_SAVE_ORDER.sellerProfiles(organizationId),
   });
   const profiles =
     query.data === undefined

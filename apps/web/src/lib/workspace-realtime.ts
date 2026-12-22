@@ -540,6 +540,33 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   changeOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   changeOrganizationServiceKey: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  // The organization-wide terms that are always masked.
+  updateAnonymizationDenyList: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  addOrganizationDataBox: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  removeOrganizationDataBox: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  // The key or identification a business registry asks of the organization.
+  changeBusinessRegistryCredential: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  createDocumentType: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },
+  renameDocumentType: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },
+  reorderDocumentTypes: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },
+  deleteDocumentType: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },
+  changeNumberSeries: { resources: [RESOURCE_TYPE.NUMBER_SERIES] },
+  changeVatRates: { resources: [RESOURCE_TYPE.VAT_RATE] },
+  // The member's own previews; what they may use, the matters navigation and
+  // their computers included, is read again.
+  changeFeatureEnrolment: { resources: [RESOURCE_TYPE.USER] },
+  // Turning SharePoint on may also let members save files to it.
+  setSharepointEnablement: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  // A file of a skill, edited where the billing drafts settings attach it.
+  updateBillingKnowledgeFile: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
   updateOrganizationLetterhead: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },

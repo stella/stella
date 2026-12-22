@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
 
-import { useQuery } from "@tanstack/react-query";
-import { useRouteContext } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -41,10 +40,12 @@ import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { normalizeOptionalArray } from "@/lib/arrays";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   ANONYMIZATION_FORM_ROW_CLASS,
   ANONYMIZATION_IMPORT_HINT_CLASS,
@@ -53,11 +54,9 @@ import {
   AnonymizationEntriesPending,
   AnonymizationEntryRow,
 } from "@/routes/_protected.settings/organization/-components/organization/anonymization-deny-list-card.pending";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
-import {
-  organizationAnonymizationBlacklistKeys,
-  organizationAnonymizationBlacklistOptions,
-} from "@/routes/_protected.settings/organization/-queries/anonymization-blacklist";
+import { organizationAnonymizationBlacklistOptions } from "@/routes/_protected.settings/organization/-queries/anonymization-blacklist";
 
 type OrgAnonymizationBlacklistEntry = {
   canonical: string;
@@ -300,25 +299,21 @@ const dedupeByCanonical = (
 export const AnonymizationDenyListCard = () => {
   const t = useTranslations();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
-  const activeOrganizationId = useRouteContext({
-    from: "/_protected",
-    select: (ctx) => ctx.user.activeOrganizationId,
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const queryClient = useQueryClient();
+  const blacklistOptions = organizationAnonymizationBlacklistOptions({
+    organizationId: activeOrganizationId,
   });
-  const blacklistQuery = useQuery(
-    organizationAnonymizationBlacklistOptions({
-      organizationId: activeOrganizationId,
-    }),
-  );
+  const blacklistQuery = useQuery(blacklistOptions);
   const blacklistView = queryView(blacklistQuery);
   // Replace the org-wide deny list. Endpoint performs a full
   // upsert: rows missing from the request are deleted, present
   // rows are upserted (keyed on lowercased canonical). Callers
   // therefore submit the full target list, not a delta.
-  const updateMutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "AnonymizationDenyListCard.updateMutation.useSettingsMutation",
-    },
+  const saveBlacklist = resourceMutation({
+    mutation: "updateAnonymizationDenyList",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async ({ entries }: UpdateBlacklistVars) =>
       unwrapApiResponse(
         await api["organization-settings"]["anonymization-blacklist"].put({
@@ -330,9 +325,19 @@ export const AnonymizationDenyListCard = () => {
           })),
         }),
       ),
-    invalidate: organizationAnonymizationBlacklistKeys.byOrganization({
-      organizationId: activeOrganizationId,
-    }),
+  });
+  const updateMutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "AnonymizationDenyListCard.updateMutation.useSettingsMutation",
+    },
+    mutationFn: saveBlacklist,
+    saveOrder: SETTINGS_SAVE_ORDER.anonymizationDenyList(activeOrganizationId),
+    // Every change submits the whole list, so the next one starts from the
+    // list just saved even before the refreshed one arrives.
+    onSuccess: (saved) => {
+      queryClient.setQueryData(blacklistOptions.queryKey, saved);
+    },
   });
 
   const [pendingCanonical, setPendingCanonical] = useState("");
@@ -683,7 +688,6 @@ const DeleteDenyListEntryDialog = ({
 type DenyListEntriesProps = {
   canEdit: boolean;
   entries: readonly {
-    id: string;
     canonical: string;
     label: string;
   }[];
@@ -741,7 +745,7 @@ const DenyListEntries = ({
               <BidiText>{entry.canonical}</BidiText>
             </TruncatedText>
           }
-          key={entry.id}
+          key={entry.canonical}
           label={
             isKnownLabel(entry.label)
               ? t(LABEL_TRANSLATION_KEY[entry.label])

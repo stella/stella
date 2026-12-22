@@ -26,6 +26,9 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { workspacesNavigationOptions } =
+  await import("@/lib/workspaces/queries");
 const { BetaFeaturesPage } =
   await import("@/routes/_protected.settings/-account.beta.page");
 
@@ -40,20 +43,32 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+/** Each read of the enrolment list the page made. */
+const reads: string[] = [];
+
 /** Serves the enrolment list and its toggles the way the API answers them. */
 const serve = (initial: {
   timeBilling: boolean;
   activity: boolean;
   save?: Promise<void>;
+  answer?: "stored" | "lost" | "refused";
 }) => {
-  const { save, ...enrolled } = initial;
+  const { save, answer = "stored", ...enrolled } = initial;
   const writes: string[] = [];
+  reads.length = 0;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const method =
         init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (url.pathname.endsWith("/get-session")) {
+        return Response.json({
+          session: { userId: "member", activeOrganizationId: "org-a" },
+          user: { id: "member", email: "member@example.test", name: "Member" },
+        });
+      }
       if (url.pathname === FEATURE_ENROLMENTS_PATH) {
+        reads.push(url.pathname);
         return Response.json({
           features: [
             {
@@ -72,9 +87,15 @@ const serve = (initial: {
       if (url.pathname === `${FEATURE_ENROLMENTS_PATH}/time-billing`) {
         writes.push(method);
         await save;
+        if (answer === "refused") {
+          return Response.json({ message: "Refused" }, { status: 409 });
+        }
         enrolled.timeBilling = method === "PUT";
         if (!enrolled.timeBilling) {
           enrolled.activity = false;
+        }
+        if (answer === "lost") {
+          throw new TypeError("Failed to fetch");
         }
         return Response.json({
           featureId: "time-billing",
@@ -88,13 +109,11 @@ const serve = (initial: {
   return writes;
 };
 
-const renderPage = () =>
+const renderPage = (
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) =>
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <AuthenticatedUserProvider
           user={{
@@ -221,3 +240,46 @@ test("saving a dependency pauses self-serve toggles until the change settles", a
   });
   expect(switchFor(view, billing).getAttribute("aria-checked")).toBe("true");
 });
+
+// A refusal reads the list too: another tab may have turned off a feature
+// this one requires.
+test.each([
+  { answer: "stored", checked: "true", navigationStale: true },
+  { answer: "lost", checked: "true", navigationStale: true },
+  { answer: "refused", checked: "false", navigationStale: false },
+] as const)(
+  "a change that is $answer reads the list once more",
+  async ({ answer, checked, navigationStale }) => {
+    const writes = serve({ timeBilling: false, activity: false, answer });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    await client.query(sessionOptions);
+    // The matters navigation, as another page left it in the cache.
+    const { queryKey } = workspacesNavigationOptions({
+      organizationId: "org-a",
+      userId: "member",
+    });
+    await client.query({
+      ...workspacesNavigationOptions({
+        organizationId: "org-a",
+        userId: "member",
+      }),
+    });
+    const view = renderPage(client);
+    const billing = messages.common.timeBilling;
+    await view.findByRole("switch", { name: billing });
+    act(() => {
+      switchFor(view, billing).click();
+    });
+    await waitFor(() => {
+      expect(writes).toEqual(["PUT"]);
+      expect(client.isMutating()).toBe(0);
+      expect(client.isFetching()).toBe(0);
+    });
+    expect(reads).toHaveLength(2);
+    expect(switchFor(view, billing).getAttribute("aria-checked")).toBe(checked);
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(navigationStale);
+    client.clear();
+  },
+);

@@ -37,6 +37,26 @@ const originalFetch = globalThis.fetch;
 const reads: string[] = [];
 const writes: string[] = [];
 let status = 500;
+const denyListSchema = v.object({
+  entries: v.array(v.looseObject({ canonical: v.string() })),
+});
+let denyList: v.InferOutput<typeof denyListSchema>["entries"] = [];
+const reorderSchema = v.object({ orderedIds: v.array(v.string()) });
+const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
+  id: `type-${label}`,
+  key: label.toLowerCase(),
+  label,
+  sortOrder: index,
+}));
+let documentTypes = DOCUMENT_TYPES;
+// Holds every read after a list's first one until the test releases it.
+let heldRereads:
+  ReturnType<typeof Promise.withResolvers<undefined>> | undefined;
+const rereads = async (path: string) => {
+  if (reads.filter((read) => read === path).length > 1) {
+    await heldRereads?.promise;
+  }
+};
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -52,6 +72,17 @@ globalThis.fetch = Object.assign(
     }
     if (path.endsWith("/get-active-member-role")) {
       return Response.json({ role: "owner" });
+    }
+    if (path.endsWith("/anonymization-blacklist")) {
+      if (request.method === "GET") {
+        reads.push(path);
+        await rereads(path);
+      } else {
+        const body = await request.text();
+        writes.push(body);
+        ({ entries: denyList } = v.parse(denyListSchema, JSON.parse(body)));
+      }
+      return Response.json({ entries: denyList });
     }
     if (path.startsWith("/v1/organization-settings")) {
       const letterhead = path.endsWith("/letterhead");
@@ -84,6 +115,24 @@ globalThis.fetch = Object.assign(
             },
       );
     }
+    if (path.startsWith("/v1/document-types")) {
+      if (request.method === "GET") {
+        reads.push(path);
+        await rereads(path);
+        return Response.json({ items: documentTypes });
+      }
+      const body = await request.text();
+      writes.push(body);
+      if (status !== 200) {
+        return Response.json({ code: "refused", message: "No" }, { status });
+      }
+      const { orderedIds } = v.parse(reorderSchema, JSON.parse(body));
+      documentTypes = orderedIds.map(
+        (id) =>
+          documentTypes.find((type) => type.id === id) ?? panic("Unknown type"),
+      );
+      return Response.json({});
+    }
     return Response.json(null);
   },
   { preconnect: () => undefined },
@@ -99,7 +148,7 @@ Object.assign(document, {
   queryCommandValue: () => "",
 });
 
-const { QueryClientProvider } = await import("@tanstack/react-query");
+const { QueryClientProvider, useQuery } = await import("@tanstack/react-query");
 const {
   createRootRoute,
   createRouter,
@@ -122,6 +171,10 @@ const { OrganizationInstructionsCard } =
   await import("./organization-instructions-card");
 const { TimePolicyCard } = await import("./time-policy-card");
 const { OrganizationLetterheadCard } = await import("./letterhead-card");
+const { AnonymizationDenyListCard } =
+  await import("./anonymization-deny-list-card");
+const { DocumentTypesCard } = await import("./document-types-card");
+const { documentTypesOptions } = await import("@/lib/knowledge/queries");
 
 afterEach(() => {
   cleanup();
@@ -130,6 +183,10 @@ afterEach(() => {
   reads.length = 0;
   writes.length = 0;
   status = 500;
+  denyList = [];
+  documentTypes = DOCUMENT_TYPES;
+  heldRereads?.resolve(undefined);
+  heldRereads = undefined;
 });
 
 afterAll(async () => {
@@ -163,7 +220,8 @@ const mount = async (card: React.ReactNode) => {
     </RouterContextProvider>,
   );
   // One refused save, then one accepted save. Only the refusal is reported.
-  const settled = async (expected: { toasts: number; refreshed: boolean }) => {
+  // `reads` counts what the page and its saves read; no live event arrives.
+  const settled = async (expected: { toasts: number; reads: number }) => {
     await waitFor(() => {
       expect(writes).toHaveLength(status === 200 ? 2 : 1);
       expect(client.isMutating()).toBe(0);
@@ -172,10 +230,10 @@ const mount = async (card: React.ReactNode) => {
     expect({
       captures: capture.mock.calls.length,
       toasts: toast.mock.calls.length,
-      refreshed: reads.length > 1,
+      reads: reads.length,
     }).toEqual({ captures: 1, ...expected });
   };
-  return { view, settled };
+  return { client, view, settled };
 };
 
 test("instructions retain the refused draft and refresh once saved", async () => {
@@ -185,13 +243,13 @@ test("instructions retain the refused draft and refresh once saved", async () =>
   const save = () =>
     fireEvent.click(view.getByRole("button", { name: messages.common.save }));
   save();
-  await settled({ toasts: 1, refreshed: false });
+  await settled({ toasts: 1, reads: 1 });
   await waitFor(() => {
     expect(view.getByRole("checkbox", { checked: true }) === input).toBe(false);
   });
   status = 200;
   save();
-  await settled({ toasts: 2, refreshed: true });
+  await settled({ toasts: 2, reads: 2 });
   for (const body of writes) {
     expect(JSON.parse(body)).toEqual({
       aiInstructions: "- [x] Keep citations",
@@ -213,13 +271,13 @@ test("time policy reports a refusal once and retries the retained edit", async (
       view.getByRole("button", { name: messages.common.saveChanges }),
     );
   save();
-  await settled({ toasts: 0, refreshed: false });
+  await settled({ toasts: 0, reads: 1 });
   await waitFor(async () =>
     expect((await days(8)).closest("fieldset")?.disabled).toBe(false),
   );
   status = 200;
   save();
-  await settled({ toasts: 1, refreshed: true });
+  await settled({ toasts: 1, reads: 2 });
   for (const body of writes) {
     expect(JSON.parse(body)).toEqual({ timeEditWindowDays: 8 });
   }
@@ -244,10 +302,95 @@ test("a refused letterhead upload reports once and refreshes the revision before
     });
   };
   await upload();
-  await settled({ toasts: 1, refreshed: true });
+  await settled({ toasts: 1, reads: 2 });
   status = 200;
   await upload();
-  await settled({ toasts: 1, refreshed: true });
+  await settled({ toasts: 1, reads: 3 });
   expect(writes).toEqual(["1", "2"]);
   await view.findByRole("button", { name: messages.common.letterhead.replace });
+});
+
+test("a second term keeps the first while the list is still being read again", async () => {
+  heldRereads = Promise.withResolvers();
+  const { client, view } = await mount(<AnonymizationDenyListCard />);
+  const input = await view.findByPlaceholderText(
+    messages.settings.organization.anonymization.addPlaceholder,
+  );
+  const add = async (term: string, saves: number) => {
+    fireEvent.change(input, { target: { value: term } });
+    const button = view.getByRole("button", { name: messages.common.add });
+    await waitFor(() =>
+      expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(writes).toHaveLength(saves);
+      expect(client.isMutating()).toBe(0);
+    });
+    await view.findByText(term);
+  };
+  await add("Falcon", 1);
+  // One read after the first save, and it has not answered yet.
+  expect(reads).toHaveLength(2);
+  await add("Heron", 2);
+  heldRereads.resolve(undefined);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(denyList.map(({ canonical }) => canonical)).toEqual([
+    "Falcon",
+    "Heron",
+  ]);
+  expect(view.getByText("Falcon")).toBeDefined();
+  expect(view.getByText("Heron")).toBeDefined();
+});
+
+/** A screen outside settings that offers the types, as the playbook editor does. */
+const TypePicker = () => {
+  const { data } = useQuery(documentTypesOptions(USER.activeOrganizationId));
+  return (
+    <output data-testid="type-picker">
+      {data?.items.map(({ label }) => label).join(", ")}
+    </output>
+  );
+};
+
+test("a refused order stays as stored, and a saved one shows everywhere after its one read", async () => {
+  const { client, view } = await mount(
+    <>
+      <DocumentTypesCard />
+      <TypePicker />
+    </>,
+  );
+  const picker = view.getByTestId("type-picker");
+  await waitFor(() => expect(picker.textContent).toBe("Lease, Pleading, Will"));
+  const moveFirstDown = async (saves: number) => {
+    const actions = view.getAllByRole("button", {
+      name: messages.common.actions,
+    });
+    fireEvent.click(actions.at(0) ?? panic("Missing row actions"));
+    fireEvent.click(
+      await view.findByRole("menuitem", { name: messages.common.moveDown }),
+    );
+    await waitFor(() => {
+      expect(writes).toHaveLength(saves);
+      expect(client.isMutating()).toBe(0);
+    });
+  };
+  await moveFirstDown(1);
+  expect(picker.textContent).toBe("Lease, Pleading, Will");
+  expect(reads).toHaveLength(1);
+  status = 200;
+  heldRereads = Promise.withResolvers();
+  await moveFirstDown(2);
+  await waitFor(() => expect(picker.textContent).toBe("Pleading, Lease, Will"));
+  expect(reads).toHaveLength(2);
+  // The next move starts from the saved order, not from the one being replaced.
+  await moveFirstDown(3);
+  heldRereads.resolve(undefined);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(picker.textContent).toBe("Lease, Pleading, Will");
+  expect(documentTypes.map(({ label }) => label)).toEqual([
+    "Lease",
+    "Pleading",
+    "Will",
+  ]);
 });

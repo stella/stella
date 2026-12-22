@@ -25,6 +25,7 @@ const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { SharepointCard } = await import("./sharepoint-card");
 
 afterEach(async () => {
@@ -48,17 +49,19 @@ const USER = {
 
 const fileWrite = messages.sharepoint.admin.fileWrite;
 
-const mount = ({
+const mount = async ({
   enabledCapabilities,
   sync = SHAREPOINT_SYNC_AVAILABILITY.available,
   role = "owner",
   sharepointOn = true,
+  refuseFileWrite = false,
 }: {
   enabledCapabilities: Microsoft365Capability[];
   sync?: SharepointSyncAvailability;
   role?: "owner" | "member";
   /** Whether the organization turned SharePoint on; off answers 403. */
   sharepointOn?: boolean;
+  refuseFileWrite?: boolean;
 }) => {
   const writes: { path: string; body: unknown }[] = [];
   let capabilities = enabledCapabilities;
@@ -123,6 +126,9 @@ const mount = ({
       ) {
         const body: unknown = await request.json();
         writes.push({ path: pathname, body });
+        if (refuseFileWrite) {
+          return Response.json({ message: "Refused" }, { status: 400 });
+        }
         if (
           typeof body === "object" &&
           body !== null &&
@@ -143,6 +149,7 @@ const mount = ({
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  await queryClient.query(sessionOptions);
   queryClient.setQueryData(roleOptions.queryKey, role);
   render(
     <QueryClientProvider client={queryClient}>
@@ -175,7 +182,7 @@ const fileWriteSwitch = async () =>
   await screen.findByRole("switch", { name: fileWrite.title });
 
 test("allowing members to save files keeps calendar reading on", async () => {
-  const server = mount({
+  const server = await mount({
     enabledCapabilities: ["files.read", "calendar.read"],
   });
 
@@ -194,7 +201,7 @@ test("allowing members to save files keeps calendar reading on", async () => {
 });
 
 test("turning saving off keeps reading files and calendars on", async () => {
-  const server = mount({
+  const server = await mount({
     enabledCapabilities: ["files.read", "calendar.read", "files.readwrite"],
   });
 
@@ -210,7 +217,7 @@ test("turning saving off keeps reading files and calendars on", async () => {
 });
 
 test("saving preserves newly granted calendar access", async () => {
-  const server = mount({ enabledCapabilities: ["files.read"] });
+  const server = await mount({ enabledCapabilities: ["files.read"] });
   const toggle = await fileWriteSwitch();
   server.enableCalendar();
   fireEvent.click(toggle);
@@ -228,7 +235,7 @@ for (const { gate } of [
   { gate: "sync" },
 ] as const) {
   test(`a stale switch sends no write after losing ${gate} access`, async () => {
-    const server = mount({ enabledCapabilities: ["files.read"] });
+    const server = await mount({ enabledCapabilities: ["files.read"] });
     const toggle = await fileWriteSwitch();
     server.withdraw(gate);
     fireEvent.click(toggle);
@@ -243,7 +250,7 @@ for (const { gate } of [
 }
 
 test("a deployment that keeps no file up to date offers no saving", async () => {
-  mount({
+  await mount({
     enabledCapabilities: ["files.read"],
     sync: SHAREPOINT_SYNC_AVAILABILITY.unavailable,
   });
@@ -257,7 +264,7 @@ test("a deployment that keeps no file up to date offers no saving", async () => 
 });
 
 test("an organization with SharePoint off offers no saving", async () => {
-  mount({ enabledCapabilities: [], sharepointOn: false });
+  await mount({ enabledCapabilities: [], sharepointOn: false });
 
   const toggle = await screen.findByRole("switch", {
     name: messages.sharepoint.admin.toggleLabel,
@@ -267,7 +274,7 @@ test("an organization with SharePoint off offers no saving", async () => {
 });
 
 test("a member who may not change settings sees the switch but cannot use it", async () => {
-  const server = mount({
+  const server = await mount({
     enabledCapabilities: ["files.read"],
     role: "member",
   });
@@ -288,7 +295,7 @@ const sharepointSwitch = async () =>
   });
 
 test("turning SharePoint on turns saving on with it where files are kept up to date", async () => {
-  const server = mount({ enabledCapabilities: [], sharepointOn: false });
+  const server = await mount({ enabledCapabilities: [], sharepointOn: false });
 
   fireEvent.click(await sharepointSwitch());
 
@@ -309,7 +316,7 @@ test("turning SharePoint on turns saving on with it where files are kept up to d
 });
 
 test("turning SharePoint on where no file is kept up to date leaves saving off", async () => {
-  const server = mount({
+  const server = await mount({
     enabledCapabilities: [],
     sharepointOn: false,
     sync: SHAREPOINT_SYNC_AVAILABILITY.unavailable,
@@ -329,7 +336,7 @@ test("turning SharePoint on where no file is kept up to date leaves saving off",
 });
 
 test("saving turned off stays off while SharePoint stays on", async () => {
-  const server = mount({
+  const server = await mount({
     enabledCapabilities: ["files.read", "files.readwrite"],
   });
 
@@ -352,4 +359,22 @@ test("saving turned off stays off while SharePoint stays on", async () => {
       },
     },
   ]);
+});
+
+test("SharePoint shows as on when saving files with it is refused", async () => {
+  const server = await mount({
+    enabledCapabilities: [],
+    sharepointOn: false,
+    refuseFileWrite: true,
+  });
+
+  fireEvent.click(await sharepointSwitch());
+
+  await waitFor(() => expect(server.writes).toHaveLength(2));
+  await waitFor(async () =>
+    expect((await sharepointSwitch()).getAttribute("aria-checked")).toBe(
+      "true",
+    ),
+  );
+  expect((await fileWriteSwitch()).getAttribute("aria-checked")).toBe("false");
 });

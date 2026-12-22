@@ -1,10 +1,13 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const numberSeriesKeys = {
   all: (organizationId: string) => ["number-series", organizationId] as const,
@@ -31,13 +34,19 @@ const listNumberSeries = async (
   );
 
 export const numberSeriesOptions = (organizationId: string) =>
-  infiniteQueryOptions({
-    queryKey: numberSeriesKeys.all(organizationId),
-    initialPageParam: stringCursorSeed(),
-    queryFn: async ({ pageParam, signal }) =>
-      listNumberSeries(pageParam, signal),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: numberSeriesKeys.all(organizationId),
+      initialPageParam: stringCursorSeed(),
+      queryFn: async ({ pageParam, signal }) =>
+        listNumberSeries(pageParam, signal),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.NUMBER_SERIES],
+      scope: { type: "organization", organizationId },
+    },
+  );
 
 type NumberSeriesPreviewOptions = {
   organizationId: string;
@@ -64,10 +73,16 @@ const getNumberSeriesPreview = async (
 export const numberSeriesPreviewOptions = (
   options: NumberSeriesPreviewOptions,
 ) =>
-  queryOptions({
-    queryKey: numberSeriesKeys.preview(options),
-    queryFn: async ({ signal }) => getNumberSeriesPreview(options, signal),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: numberSeriesKeys.preview(options),
+      queryFn: async ({ signal }) => getNumberSeriesPreview(options, signal),
+    }),
+    {
+      resources: [RESOURCE_TYPE.NUMBER_SERIES],
+      scope: { type: "organization", organizationId: options.organizationId },
+    },
+  );
 export type NumberSeriesPreviewData = Awaited<
   ReturnType<typeof getNumberSeriesPreview>
 >;
