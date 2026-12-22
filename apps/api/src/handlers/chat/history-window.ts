@@ -315,6 +315,8 @@ export type ChatMessagePrefixRow = {
   id: SafeId<"chatMessage">;
   memoryExtractionEligible: boolean;
   role: ChatMessageRole;
+  /** Who wrote it, or for an answer who asked. */
+  userId: SafeId<"user">;
   /** See `chatMessageRowVersion`. */
   version: string;
   workspaceId: SafeId<"workspace"> | null;
@@ -343,6 +345,7 @@ export const loadChatMessagePrefixOnTx = async ({
       id: chatMessages.id,
       memoryExtractionEligible: chatMessages.memoryExtractionEligible,
       role: chatMessages.role,
+      userId: chatMessages.userId,
       version: chatMessageRowVersion,
       workspaceId: chatMessages.workspaceId,
     })
