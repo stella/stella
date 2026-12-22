@@ -2116,7 +2116,6 @@ type LoadStoredHistoryOptions = {
   rewrittenOnAcceptance: readonly SafeId<"chatMessage">[];
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
-  userId: SafeId<"user">;
 };
 
 /** What the client is shown of a run's history as stored, read the way the
@@ -2126,10 +2125,9 @@ const loadStoredHistory = async ({
   rewrittenOnAcceptance,
   safeDb,
   threadId,
-  userId,
 }: LoadStoredHistoryOptions): Promise<Result<StoredHistory, SafeDbError>> => {
   const loadServed = async (messageIds: readonly SafeId<"chatMessage">[]) =>
-    await loadClientMessages({ messageIds, safeDb, threadId, userId });
+    await loadClientMessages({ messageIds, safeDb, threadId });
   const rewritten = await loadServed(rewrittenOnAcceptance);
   if (Result.isError(rewritten)) {
     return Result.err(rewritten.error);
@@ -4178,7 +4176,6 @@ export const createSendMessage = (
           rewrittenOnAcceptance,
           safeDb,
           threadId: body.threadId,
-          userId: user.id,
         });
         if (Result.isError(storedHistory)) {
           await lifecycle.failCurrentTurn("internal", true);
@@ -4727,19 +4724,17 @@ const auditedLocalRunAttachments = async ({
   messages,
   recordAuditEvent,
   safeDb,
-  userId,
   workspaceId,
 }: {
   binaryOnly?: boolean | undefined;
   messages: ChatMessage[];
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
-  userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
 }) =>
   await Result.gen(async function* () {
     const attachments = yield* Result.await(
-      localRunAttachmentsOf({ binaryOnly, messages, safeDb, userId }),
+      localRunAttachmentsOf({ binaryOnly, messages, safeDb }),
     );
     if (attachments.length > 0) {
       yield* Result.await(
@@ -4875,7 +4870,6 @@ const prepareChatContext = async ({
               messages: messageWindow,
               recordAuditEvent,
               safeDb,
-              userId,
               workspaceId,
             }),
           )

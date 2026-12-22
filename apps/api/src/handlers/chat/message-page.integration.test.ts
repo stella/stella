@@ -296,7 +296,6 @@ describe("loadClientMessages", () => {
       messageIds: [first.id],
       safeDb,
       threadId,
-      userId: ids.userA1,
     });
 
     expect(page.messages.at(0)).toMatchObject({ revision: 3, edited: true });
@@ -434,7 +433,6 @@ describe("loadClientMessages", () => {
         messageIds: [messageId],
         safeDb,
         threadId,
-        userId: ids.userA1,
       }),
     ).toEqual(Result.ok(sent === undefined ? [] : [sent]));
   });

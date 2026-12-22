@@ -1,0 +1,163 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq, inArray } from "drizzle-orm";
+
+import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
+
+import { chatMessages, chatThreads, chatThreadShares } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { loadResolvedThreadMessagePage } from "@/api/handlers/chat/file-thread-shared";
+import getMessages from "@/api/handlers/chat/messages/list";
+import getOlderMessages from "@/api/handlers/chat/older-messages/list";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+let database: TestDatabase;
+let ids: TestIds;
+const threads: SafeId<"chatThread">[] = [];
+
+beforeAll(async () => {
+  const fixture = await getRlsFixture();
+  database = fixture.testDb;
+  ids = fixture.ids;
+});
+
+afterAll(async () => {
+  await database.delete(chatThreads).where(inArray(chatThreads.id, threads));
+  await releaseRlsFixture();
+});
+
+const PAGE = LIMITS.chatMessagesPageSizeDefault;
+
+/**
+ * A thread of two pages whose share has ended, each page with one message of
+ * its former co-worker among the owner's. Every message holds what only its
+ * author is shown.
+ */
+const formerlySharedThread = async () => {
+  const threadId = createSafeId<"chatThread">();
+  threads.push(threadId);
+  await database.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: "Lease review",
+  });
+  await database.insert(chatThreadShares).values({
+    threadId,
+    organizationId: ids.orgA,
+    invitedByUserId: ids.userA1,
+    targetKind: "member",
+    userId: ids.userA2,
+    role: CHAT_THREAD_PARTICIPANT_ROLE.cowork,
+  });
+  const written = Array.from({ length: PAGE * 2 }, (_, index) => ({
+    id: createSafeId<"chatMessage">(),
+    // The second message of each page.
+    userId: index % PAGE === 1 ? ids.userA2 : ids.userA1,
+    createdAt: new Date(Date.UTC(2026, 4, 1, 0, 0, index)),
+  }));
+  await database.insert(chatMessages).values(
+    written.map((message) => ({
+      ...message,
+      threadId,
+      role: "user" as const,
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text", content: "Clause 4" }],
+        metadata: { localRunNotices: [{ kind: "approval_not_shown" }] },
+      }),
+    })),
+  );
+  await database
+    .delete(chatThreadShares)
+    .where(eq(chatThreadShares.threadId, threadId));
+  const byOwner = written.map(({ id, userId }) => ({
+    id,
+    whole: userId === ids.userA1,
+  }));
+  return {
+    threadId,
+    newest: byOwner.slice(PAGE),
+    oldest: byOwner.slice(0, PAGE),
+  };
+};
+
+/** Which of `messages` hold what only their author is shown. */
+const wholeOf = (
+  messages: readonly { id: string; metadata?: { localRunNotices?: unknown } }[],
+) =>
+  messages.map(({ id, metadata }) => ({
+    id,
+    whole: metadata?.localRunNotices !== undefined,
+  }));
+
+const ownerContext = () => ({
+  getWorkspaceAccess: async () => await Promise.resolve(null),
+  memberRole: sessionMemberRole("member"),
+  safeDb: createSafeDb(database, [], ids.orgA, ids.userA1),
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: ids.userA1 },
+});
+
+test("a page keeps a former co-worker's messages as a reader sees them, and the owner's own whole", async () => {
+  const { newest, oldest, threadId } = await formerlySharedThread();
+  const first = await getMessages.handler(
+    createTestHandlerContext<Parameters<typeof getMessages.handler>[0]>({
+      ...ownerContext(),
+      route: "/v1/chat/threads/:threadId/messages",
+      params: { threadId },
+      query: {},
+    }),
+  );
+  if (!("messages" in first) || first.olderCursor === null) {
+    throw new TypeError("The thread's first page was not read");
+  }
+  expect(wholeOf(first.messages)).toEqual(newest);
+
+  const older = await getOlderMessages.handler(
+    createTestHandlerContext<Parameters<typeof getOlderMessages.handler>[0]>({
+      ...ownerContext(),
+      route: "/v1/chat/threads/:threadId/messages/older",
+      params: { threadId },
+      query: { before: first.olderCursor },
+    }),
+  );
+  if (!("messages" in older)) {
+    throw new TypeError("The thread's older page was not read");
+  }
+  expect(wholeOf(older.messages)).toEqual(oldest);
+});
+
+test("so does the page of a file's thread", async () => {
+  const { newest, threadId } = await formerlySharedThread();
+  const page = await createSafeDb(
+    database,
+    [],
+    ids.orgA,
+    ids.userA1,
+  )(
+    async (tx) =>
+      await loadResolvedThreadMessagePage({
+        tx,
+        threadId,
+        userId: ids.userA1,
+        organizationId: ids.orgA,
+        orgAIConfig: null,
+        contextMatterIds: [],
+        chatModel: null,
+        chatReasoningEffort: null,
+        usedAnonymization: false,
+        webSearchAvailable: false,
+        webSearchEnabled: false,
+      }),
+  );
+  expect(wholeOf(page.unwrap().messages)).toEqual(newest);
+});

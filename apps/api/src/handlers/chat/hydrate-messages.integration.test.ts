@@ -43,8 +43,8 @@ import { hydrateMessages, localRunAttachmentsOf } from "./stream-chat";
 // which only `uploadUserFile` writes and only after `sanitizeFilename`. The
 // attachment part travels with the request and carries its own `filename`
 // metadata, so "read-back, not request input" is a claim about which of the two
-// the hydrated part uses — and the read-back is itself bounded to the caller's
-// own files.
+// the hydrated part uses — and the read-back is itself bounded to the files of
+// threads the caller reads.
 
 setDefaultTimeout(120_000);
 
@@ -73,6 +73,7 @@ let safeDb: SafeDb;
 const ownFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
 const ownXlsxFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
 const secondOwnXlsxFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
+const coworkerFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
 const foreignFileId = toSafeId<"userFile">(Bun.randomUUIDv7());
 
 const attachmentMessage = (
@@ -115,6 +116,11 @@ beforeAll(async () => {
     mimeType: XLSX_MIME_TYPE,
     organizationId: ids.orgA,
   });
+  const coworkerFileKey = createUserFileKey({
+    fileId: coworkerFileId,
+    mimeType: PLAIN_TEXT_MIME_TYPE,
+    organizationId: ids.orgA,
+  });
   const foreignFileKey = createUserFileKey({
     fileId: foreignFileId,
     mimeType: PLAIN_TEXT_MIME_TYPE,
@@ -153,6 +159,16 @@ beforeAll(async () => {
       threadId: ids.chatThreadWorkspaceA1,
     },
     {
+      id: coworkerFileId,
+      userId: ids.userA2,
+      fileName: "coworker-notes.txt",
+      mimeType: PLAIN_TEXT_MIME_TYPE,
+      sizeBytes: attachmentBytes.byteLength,
+      sha256Hex: "f".repeat(64),
+      s3Key: coworkerFileKey,
+      threadId: ids.chatThreadWorkspaceA1,
+    },
+    {
       id: foreignFileId,
       userId: ids.userB1,
       fileName: sanitizeFilename("other-tenant-brief.txt"),
@@ -169,6 +185,7 @@ beforeAll(async () => {
   fake.put(bucket, ownFileKey, attachmentBytes);
   fake.put(bucket, ownXlsxFileKey, xlsxBytes);
   fake.put(bucket, secondOwnXlsxFileKey, xlsxBytes);
+  fake.put(bucket, coworkerFileKey, attachmentBytes);
   fake.put(bucket, foreignFileKey, attachmentBytes);
 });
 
@@ -180,6 +197,7 @@ afterAll(async () => {
         ownFileId,
         ownXlsxFileId,
         secondOwnXlsxFileId,
+        coworkerFileId,
         foreignFileId,
       ]),
     );
@@ -253,7 +271,6 @@ describe("chat attachment hydration provenance", () => {
     const attachments = await localRunAttachmentsOf({
       messages: [message, message],
       safeDb,
-      userId: ids.userA1,
     });
     expect(attachments.unwrap()).toEqual([
       {
@@ -269,11 +286,10 @@ describe("chat attachment hydration provenance", () => {
     ]);
   });
 
-  test("a turn on the computer copies nothing of another member's", async () => {
+  test("a turn on the computer copies no file of a thread the member does not read", async () => {
     const attachments = await localRunAttachmentsOf({
       messages: [attachmentMessage(foreignFileId, "other-tenant-brief.txt")],
       safeDb,
-      userId: ids.userA1,
     });
     expect(attachments.unwrap()).toEqual([]);
   });
@@ -361,7 +377,6 @@ describe("chat attachment hydration provenance", () => {
           attachmentMessage(ownFileId, "notes.txt"),
         ],
         safeDb,
-        userId: ids.userA1,
       });
 
       expect(attachments.unwrap().map(({ fileId }) => fileId)).toEqual([
@@ -370,7 +385,22 @@ describe("chat attachment hydration provenance", () => {
     });
   });
 
-  test("another user's file id hydrates nothing", async () => {
+  test("a file a co-worker sent to the thread is read by whoever sends next", async () => {
+    const message = attachmentMessage(coworkerFileId, "coworker-notes.txt");
+    const hydrated = textOf(await hydrate(message));
+    expect(hydrated).toContain("coworker-notes.txt");
+    expect(hydrated).toContain("Attachment body");
+
+    const attachments = await localRunAttachmentsOf({
+      messages: [message],
+      safeDb,
+    });
+    expect(attachments.unwrap().map(({ fileId }) => fileId)).toEqual([
+      coworkerFileId,
+    ]);
+  });
+
+  test("a file id of a thread the member does not read hydrates nothing", async () => {
     const rejection = await hydrate(
       attachmentMessage(foreignFileId, "other-tenant-brief.txt"),
     )

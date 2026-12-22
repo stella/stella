@@ -129,7 +129,7 @@ export const decodeMessagePageCursor = (
 type LoadChatMessagePageOnTxArgs = {
   tx: Transaction;
   threadId: SafeId<"chatThread">;
-  /** The thread's owner, who uploaded the files its messages attach. */
+  /** The thread's owner: a page with a message of anyone else is its members'. */
   userId: SafeId<"user">;
   /** Boundary message id; the page returns rows strictly older than it. */
   before?: SafeId<"chatMessage"> | undefined;
@@ -138,16 +138,22 @@ type LoadChatMessagePageOnTxArgs = {
 type LoadChatMessagePageArgs = SafeDbOrTx &
   Omit<LoadChatMessagePageOnTxArgs, "tx">;
 
+/**
+ * Who may have written a page of a thread.
+ * - `owner`: its owner wrote every message, and no one else can write one.
+ * - `members`: it holds another member's message, or the thread is shared,
+ *   so it may. What a member wrote stays theirs once every share has ended.
+ */
+export type ChatMessagePageWriters = "owner" | "members";
+
 export type ChatMessagePage = {
   /** The thread's turn not yet settled (accepted, running, or awaiting the
    *  user), which the page stops; null when every turn has settled. */
   activeTurnId: SafeId<"chatTurn"> | null;
   messages: ClientMessage[];
   olderCursor: string | null;
-  /** Whether the thread was shared with anyone as the page was read, from
-   *  the page's own snapshot: a page projected for a private thread holds no
-   *  message of anyone but its owner. False for an empty page. */
-  shared: boolean;
+  /** Who may have written the page, from its own snapshot. */
+  writers: ChatMessagePageWriters;
   /** ISO timestamp of the newest message in this page (the last ascending
    *  row), or null when the page is empty. For the most-recent page this is
    *  the thread's last-activity timestamp. */
@@ -187,6 +193,7 @@ const loadChatMessagePageOnTx = async ({
       activeTurnId: sql<SafeId<"chatTurn"> | null>`(${activeTurnId})`,
       // In the same statement, so who may have written the page is read
       // from the snapshot the page is.
+      byOwner: sql<boolean>`${chatMessages.userId} = ${userId}`,
       shared: sql<boolean>`EXISTS (SELECT 1 FROM ${chatThreadShares} WHERE ${chatThreadShares.threadId} = ${threadId})`,
       id: chatMessages.id,
       role: chatMessages.role,
@@ -229,11 +236,13 @@ const loadChatMessagePageOnTx = async ({
     messages: await projectPageRowsOnTx({
       rows: pageAscending,
       tx,
-      userId,
       threadId,
     }),
     olderCursor,
-    shared: rows.at(0)?.shared === true,
+    writers:
+      rows.at(0)?.shared === true || pageAscending.some((row) => !row.byOwner)
+        ? "members"
+        : "owner",
     lastActivityAt,
   };
 };
@@ -246,7 +255,6 @@ const loadChatMessagePageOnTx = async ({
 export const projectPageRowsOnTx = async ({
   rows,
   tx,
-  userId,
   threadId,
   withdrawal,
 }: {
@@ -254,7 +262,6 @@ export const projectPageRowsOnTx = async ({
   withdrawal?: WithdrawnCopyProjection;
   rows: readonly ChatMessagePageRow[];
   tx: Transaction;
-  userId: SafeId<"user">;
 }): Promise<ClientMessage[]> => {
   const read =
     withdrawal === undefined
@@ -276,7 +283,6 @@ export const projectPageRowsOnTx = async ({
   const detailsById = await loadServedFileDetailsOnTx({
     rows: masked,
     tx,
-    userId,
   });
   return masked.map((row) => clientMessageFromPageRow(row, detailsById));
 };
@@ -306,12 +312,10 @@ export const loadChatMessagePage = async ({
 export const loadClientMessages = async ({
   messageIds,
   threadId,
-  userId,
   ...handle
 }: SafeDbOrTx & {
   messageIds: readonly SafeId<"chatMessage">[];
   threadId: SafeId<"chatThread">;
-  userId: SafeId<"user">;
 }): Promise<Result<ClientMessage[], SafeDbError>> => {
   if (messageIds.length === 0) {
     return Result.ok([]);
@@ -338,7 +342,7 @@ export const loadClientMessages = async ({
       )
       .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id))
       .limit(messageIds.length);
-    return await projectPageRowsOnTx({ rows, tx, userId, threadId });
+    return await projectPageRowsOnTx({ rows, tx, threadId });
   });
 };
 
@@ -378,13 +382,16 @@ export const clientMessageFromPageRow = (
 
 type LoadServedFileDetailsOnTxArgs = {
   tx: Transaction;
-  userId: SafeId<"user">;
   rows: readonly { content: PersistedChatMessageContent }[];
 };
 
+/**
+ * What a page says of the files its messages attach, whichever of the
+ * thread's members uploaded them: the row policy admits the files of the
+ * threads the caller reads.
+ */
 const loadServedFileDetailsOnTx = async ({
   tx,
-  userId,
   rows,
 }: LoadServedFileDetailsOnTxArgs): Promise<Map<string, ServedFileDetails>> => {
   const referencedFileIds = new Set<SafeId<"userFile">>();
@@ -409,7 +416,6 @@ const loadServedFileDetailsOnTx = async ({
   const fileRows = await tx.query.userFiles.findMany({
     where: {
       id: { in: [...referencedFileIds] },
-      userId: { eq: userId },
     },
     columns: { id: true, placeholder: true, scanWarnings: true },
     limit: referencedFileIds.size,

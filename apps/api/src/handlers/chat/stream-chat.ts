@@ -6723,15 +6723,12 @@ const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
 export const localRunAttachmentsOf = async ({
   messages,
   safeDb,
-  userId,
   binaryOnly = false,
-}: Pick<HydrateMessagesProps, "messages" | "safeDb" | "userId"> & {
+}: Pick<HydrateMessagesProps, "messages" | "safeDb"> & {
   binaryOnly?: boolean | undefined;
 }) =>
   await Result.gen(async function* () {
-    const files = yield* Result.await(
-      readUserFilesByIds({ messages, safeDb, userId }),
-    );
+    const files = yield* Result.await(readUserFilesByIds({ messages, safeDb }));
     const attachments = new Map<string, LocalRunAttachment>();
     for (const message of messages.toReversed()) {
       for (const part of message.parts) {
@@ -6817,11 +6814,7 @@ export const hydrateMessages = async ({
 }: HydrateMessagesProps) =>
   await Result.gen(async function* () {
     const userFilesById = yield* Result.await(
-      readUserFilesByIds({
-        messages,
-        safeDb,
-        userId,
-      }),
+      readUserFilesByIds({ messages, safeDb }),
     );
     const hydratedMessages: ChatMessage[] = [];
     const cacheWrites: AttachmentTextCacheWrite[] = [];
@@ -6934,13 +6927,15 @@ export const hydrateMessages = async ({
 type ReadUserFilesByIdsProps = {
   messages: ChatMessage[];
   safeDb: SafeDb;
-  userId: SafeId<"user">;
 };
 
+/**
+ * The files the messages attach, whichever of the thread's members uploaded
+ * them: the row policy admits the files of the threads the caller reads.
+ */
 const readUserFilesByIds = async ({
   messages,
   safeDb,
-  userId,
 }: ReadUserFilesByIdsProps): Promise<
   Result<Map<SafeId<"userFile">, StoredUserFile>, SafeDbError>
 > => {
@@ -6954,7 +6949,6 @@ const readUserFilesByIds = async ({
     tx.query.userFiles.findMany({
       where: {
         id: { in: ids },
-        userId: { eq: userId },
       },
       columns: {
         id: true,

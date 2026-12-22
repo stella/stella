@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
 import type {
@@ -8,6 +9,7 @@ import type {
 import { member, user as authUser } from "@/api/db/auth-schema";
 import { chatMessages } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
 import {
   editMarkOf,
   latestEditColumn,
@@ -31,13 +33,12 @@ type ReadChatThreadAuthorshipOptions = {
 type Identity = { id: string; name: string; image: string | null };
 
 /**
- * Who wrote a page of a shared thread: its owner and each message's author
+ * Who wrote a page that members beside the owner may have written: its owner and each message's author
  * (an answer's author is who asked), resolved through membership of the
  * thread's organization. One statement bounded by the page reads the authors
  * with their identities and each message's latest edit and latest rewrite,
  * and a second the owner and the editors who rewrote the page, only those who
- * wrote none of it. Callers read it for a shared thread only, so a private
- * thread's page costs nothing.
+ * wrote none of it.
  */
 export const readChatThreadAuthorshipOnTx = async ({
   tx,
@@ -135,4 +136,33 @@ export const readChatThreadAuthorshipOnTx = async ({
       ];
     }),
   };
+};
+
+type ReadPageAuthorshipOptions = Omit<
+  ReadChatThreadAuthorshipOptions,
+  "messageIds"
+> & { page: Pick<ChatMessagePage, "messages" | "writers"> };
+
+/**
+ * Who wrote `page`, decided by the page's own snapshot: a thread first shared
+ * after it was found may hold a co-worker's message on it, and one shared no
+ * more still does. A page of the owner's alone names no one and costs no
+ * lookup.
+ */
+export const readPageAuthorshipOnTx = async ({
+  page: { messages, writers },
+  ...thread
+}: ReadPageAuthorshipOptions): Promise<ChatThreadAuthorship> => {
+  switch (writers) {
+    case "owner":
+      return { type: "private" };
+    case "members":
+      return await readChatThreadAuthorshipOnTx({
+        ...thread,
+        messageIds: messages.map(({ id }) => id),
+      });
+    default:
+      writers satisfies never;
+      return panic("Unhandled chat page writers");
+  }
 };

@@ -314,11 +314,12 @@ export const readerMetadata = (
 };
 
 /**
- * A page's messages as the caller sees them. In a shared thread each message
+ * A page's messages as the caller sees them. Where more than the thread's
+ * owner may have written it, each message
  * is whole only for its author (who sent it, or for an answer who asked for
  * it): a turn's approval prompts, resume state and spend are its sender's,
- * so everyone else, the owner included, sees it as a reader does. A thread
- * shared with no one is read by its owner alone, who wrote all of it.
+ * so everyone else, the owner included, sees it as a reader does. A page
+ * its owner alone wrote is read by them whole.
  */
 export const callerVisibleMessages = ({
   authorship,
