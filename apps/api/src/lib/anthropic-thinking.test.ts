@@ -51,7 +51,7 @@ describe("a Claude model's thinking", () => {
           if (alwaysThinks(modelId)) {
             expect(
               thinking?.type,
-              `${modelId}/${task}/${reasoningEffort}`,
+              `${modelId}/${task}/${reasoningEffort ?? "default"}`,
             ).not.toBe("disabled");
           }
         }
@@ -82,7 +82,7 @@ describe("a Claude model's thinking", () => {
             modelId,
             options,
           });
-          const label = `${modelId}/${task}/${reasoningEffort}`;
+          const label = `${modelId}/${task}/${reasoningEffort ?? "default"}`;
           const thinks =
             options.thinking === undefined
               ? getModelReasoningEfforts(modelId) !== null
