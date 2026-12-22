@@ -144,7 +144,7 @@ type LoadChatMessagePageArgs = SafeDbOrTx &
  * - `members`: it holds another member's message, or the thread is shared,
  *   so it may. What a member wrote stays theirs once every share has ended.
  */
-export type ChatMessagePageWriters = "owner" | "members";
+type ChatMessagePageWriters = "owner" | "members";
 
 export type ChatMessagePage = {
   /** The thread's turn not yet settled (accepted, running, or awaiting the
