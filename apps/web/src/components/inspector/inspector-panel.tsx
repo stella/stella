@@ -24,6 +24,7 @@ import {
   InspectorTabHeader,
   MatterOriginLink,
 } from "@/components/inspector/inspector-tab-header";
+import { selectInspectorTab } from "@/components/inspector/inspector-tab-selection";
 import { InspectorTabSwitcherMenu } from "@/components/inspector/inspector-tab-switcher";
 import { resolveInspectorMatterColor } from "@/components/inspector/inspector-tab-workspace";
 import {
@@ -112,11 +113,9 @@ export const InspectorPanel = ({
       activeId: s.activeId,
     })),
   );
-  const setActive = useInspectorTabsStore((s) => s.setActive);
   const closeTab = useInspectorTabsStore((s) => s.closeTab);
   const closeAll = useInspectorTabsStore((s) => s.closeAll);
   const minimized = useInspectorTabsStore((s) => s.minimized);
-  const setMinimized = useInspectorTabsStore((s) => s.setMinimized);
   const openChat = useInspectorTabsStore((s) => s.openChat);
   // The rail and the phone tab switcher list the same tabs from one read.
   const inspectorGroups = useInspectorGroups();
@@ -391,13 +390,9 @@ export const InspectorPanel = ({
             activeId={activeId}
             groups={inspectorGroups}
             minimized={minimized}
-            onActivateTab={(tabId) => {
-              setActive(tabId);
-              setMinimized(false);
-            }}
+            onActivateTab={selectInspectorTab}
             onCloseTab={handleCloseTab}
             onOpenChat={openChat}
-            onSetMinimized={setMinimized}
             tabs={tabs}
           />
         </div>

@@ -19,9 +19,14 @@ import {
   InspectorTabLabel,
   SuggestedReviveTabIcon,
 } from "@/components/inspector/inspector-tab-presentation";
+import {
+  reopenSuggestedInspectorTab,
+  selectInspectorTab,
+} from "@/components/inspector/inspector-tab-selection";
 import { getInspectorTabSwitcherHandle } from "@/components/inspector/inspector-tab-switcher-handle";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
+import { isEditableEventTarget } from "@/lib/hotkeys";
 
 /**
  * The phone's tab switcher: the inspector's open tabs, in the rail's order
@@ -44,7 +49,12 @@ export const InspectorTabSwitcherMenu = ({
       <MenuPopup
         align="start"
         className="w-72 max-w-[calc(100vw-2rem)]"
-        finalFocus={() => shownTrigger(triggers) ?? true}
+        finalFocus={() =>
+          // A chat picked here may have taken the caret while the menu closed.
+          isEditableEventTarget(document.activeElement)
+            ? false
+            : (shownTrigger(triggers) ?? true)
+        }
       >
         <InspectorTabSwitcherList groups={groups} />
       </MenuPopup>
@@ -61,12 +71,6 @@ const shownTrigger = (triggers: ReadonlySet<HTMLElement>) =>
     (trigger) => trigger.isConnected && trigger.getClientRects().length > 0,
   );
 
-const activateTab = (tabId: string) => {
-  const store = useInspectorTabsStore.getState();
-  store.setActive(tabId);
-  store.setMinimized(false);
-};
-
 const InspectorTabSwitcherList = ({
   groups: { visibleGroups, ungroupedTabs },
 }: {
@@ -75,13 +79,12 @@ const InspectorTabSwitcherList = ({
   const t = useTranslations();
   const activeId = useInspectorTabsStore((s) => s.activeId);
   const suggestion = useInspectorTabsStore((s) => s.reviveSuggestion);
-  const reviveSuggestedTab = useInspectorTabsStore((s) => s.reviveSuggestedTab);
   return (
     <>
       <MenuRadioGroup
         onValueChange={(value: unknown) => {
           if (typeof value === "string") {
-            activateTab(value);
+            selectInspectorTab(value);
           }
         }}
         value={activeId}
@@ -108,7 +111,7 @@ const InspectorTabSwitcherList = ({
       {suggestion !== null && (
         <>
           <MenuSeparator />
-          <MenuItem onClick={reviveSuggestedTab}>
+          <MenuItem onClick={reopenSuggestedInspectorTab}>
             <span className="flex size-4 shrink-0 items-center justify-center">
               <SuggestedReviveTabIcon tab={suggestion} />
             </span>
