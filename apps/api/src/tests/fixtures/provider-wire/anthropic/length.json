@@ -2,8 +2,8 @@
   "format": 1,
   "provider": "anthropic",
   "scenario": "length",
-  "source": "recorded",
-  "recordedAt": "2026-09-27T08:32:08.043Z",
+  "source": "synthetic",
+  "basis": "A claude-opus-5-5 answer recorded on 2026-09-27 with max_tokens 16, before requests left room for reasoning",
   "prompt": "Count from 1 to 500 in words, separated by commas.",
   "model": "claude-opus-5-5",
   "exchanges": [
@@ -19,7 +19,7 @@
           },
           "body": {
             "model": "claude-opus-5-5",
-            "max_tokens": 16,
+            "max_tokens": 16400,
             "messages": [
               {
                 "role": "user",

@@ -125,6 +125,7 @@ export type AppOnlyWriteId =
   | "usage.hosted.management.create"
   | "workspaces.infosoud.agenda.import"
   | "memories.bulk"
+  | "memories.use-everywhere"
   | "workspaces.infosoud.lookup";
 
 /** Declares an app-only write that deliberately has no automation capability. */

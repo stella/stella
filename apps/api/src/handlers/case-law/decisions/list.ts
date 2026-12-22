@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { eq, not, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -26,6 +26,7 @@ import {
   DEFAULT_DECISION_LIST_SORT,
 } from "@stll/api-contract/search";
 import { readDecisionHeadnote } from "@stll/case-law-ingestion-core/decision-text";
+import { compareCodeUnit } from "@stll/collation";
 import { pushEach } from "@stll/collections";
 
 import { allOf } from "@/api/db/predicates";
@@ -69,10 +70,20 @@ import {
 } from "@/api/lib/case-law/decision-type-filter-sql";
 import { classifiedDecisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
 import {
+  DECISION_WORK_MANIFESTATIONS_MAX,
+  groupWorkVersionsSql,
+  isWorkVersionSql,
+} from "@/api/lib/case-law/decision-work";
+import {
   CASE_LAW_FILTER_SCOPE_BASIS,
   readCaseLawFilterScope,
 } from "@/api/lib/case-law/filter-country-scope";
-import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
+import {
+  pageVersionColumns,
+  type PublicDecisionLanguageAlternateRow,
+  publicDecisionPageAlternates,
+  readPublicDecisionLanguageAlternatesInTx,
+} from "@/api/lib/case-law/language-alternates";
 import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
 import {
   redistributableCaseLawSource,
@@ -129,6 +140,7 @@ type ListDecisionsQuery = v.InferOutput<typeof listDecisionsQuerySchema>;
 /** The language versions of a decision, so the sibling rule can be applied to them. */
 const sibling = alias(publishedCaseLawDecisions, "sibling");
 const siblingSource = alias(caseLawSources, "sibling_source");
+const version = alias(publishedCaseLawDecisions, "version");
 
 /** The table or its alias: the alias carries its own table name in the types. */
 type DecisionFilterColumns = Record<
@@ -217,6 +229,9 @@ type DecisionBandWalkOptions = {
   tx: CaseLawPublicReadTransaction;
 };
 
+const walkOrder = (walkOptions: DecisionBandWalkOptions, column: SQLWrapper) =>
+  DECISION_DATE_DIRECTIONS[walkOptions.sort](column);
+
 /**
  * The row's own type in the capped walk: left unfiltered there, and tested on
  * the walk's prefix instead. A sibling is still held to the requested type.
@@ -233,12 +248,11 @@ type DecisionTypeRangeOptions = DecisionBandWalkOptions & {
 };
 
 /** One band of the browse walk: the rows it lists and the order it lists them in. */
-const decisionBandWalk = ({
+const bandRange = ({
   query,
   sort,
   band,
   position,
-  tx,
   typeKey,
 }: DecisionTypeRangeOptions) => {
   const columns = {
@@ -278,6 +292,12 @@ const decisionBandWalk = ({
     );
   }
 
+  return { conditions, columns };
+};
+
+const decisionBandWalk = (options: DecisionTypeRangeOptions) => {
+  const { query, sort, tx } = options;
+  const { conditions, columns } = bandRange(options);
   // The representative check stays a correlated, per-row test on the index
   // walk. Flattened into an anti-join, or kept as a lateral join filtered on
   // null, the planner estimates that almost no row survives it, expects to
@@ -288,7 +308,7 @@ const decisionBandWalk = ({
   // PostgreSQL never pulls an EXISTS with an offset up into a join, so it is
   // what keeps the check a subplan. `list-plan.db.test.ts` fails without it.
   // A sibling in the other band is still eligible: the walk lists it there.
-  // A group is listed once, by the version the reader reads first (their
+  // A judgment is listed once, by the version the reader reads first (their
   // languages, then the language of the case), the oldest among equals.
   const readingLanguages = parseCaseLawReadingLanguages(query.readingLanguages);
   const siblingRank = languageVersionRankSql(sibling, readingLanguages);
@@ -296,8 +316,17 @@ const decisionBandWalk = ({
     publishedCaseLawDecisions,
     readingLanguages,
   );
-  const earlierSibling = tx
-    .select({ id: sibling.id })
+  // Select better siblings with the cheap group and filter predicates inside
+  // an `OFFSET 0` fence, then apply `isWorkVersionSql` outside it. Without
+  // the fence, the correlated version probes make the scan filter look costly
+  // enough that the planner combines the group index with the type index
+  // (`BitmapAnd`) on every candidate row.
+  const betterSibling = tx
+    .select({
+      id: sibling.id,
+      languageGroupKey: sibling.languageGroupKey,
+      language: sibling.language,
+    })
     .from(sibling)
     .innerJoin(siblingSource, eq(siblingSource.id, sibling.sourceId))
     .where(
@@ -317,6 +346,12 @@ const decisionBandWalk = ({
         ...decisionFilterConditions(query, sibling),
       ]),
     )
+    .offset(0)
+    .as("better_sibling");
+  const earlierSibling = tx
+    .select({ id: betterSibling.id })
+    .from(betterSibling)
+    .where(isWorkVersionSql(betterSibling, publishedCaseLawDecisions))
     .limit(1);
   const hasEarlierSibling = sql`exists (${earlierSibling} offset 0)`;
 
@@ -361,10 +396,10 @@ const decisionTypeRangeIds = ({
       // planner cannot treat a non-leakproof `lower()` equality as a
       // constant of the order, and would sort the range's every row instead
       // (`list-decision-type-plan.db.test.ts`).
-      const direction = DECISION_DATE_DIRECTIONS[walkOptions.sort];
       const rangeOrder = [
-        direction(publishedCaseLawDecisions.country),
-        direction(
+        walkOrder(walkOptions, publishedCaseLawDecisions.country),
+        walkOrder(
+          walkOptions,
           decisionTypeFoldedSql(publishedCaseLawDecisions.decisionType),
         ),
         ...orderBy,
@@ -458,7 +493,6 @@ const cappedDecisionTypeWalkIds = ({
     .orderBy(() => [...orderBy])
     .limit(take * DECISION_TYPE_CAPPED_WALK_PAGES)
     .as("capped_walk");
-  const direction = DECISION_DATE_DIRECTIONS[walkOptions.sort];
   return walkOptions.tx
     .select({ id: capped.id })
     .from(capped)
@@ -469,7 +503,10 @@ const cappedDecisionTypeWalkIds = ({
         walkOptions.query.country,
       ),
     )
-    .orderBy(direction(capped.dateKey), direction(capped.id))
+    .orderBy(
+      walkOrder(walkOptions, capped.dateKey),
+      walkOrder(walkOptions, capped.id),
+    )
     .limit(take);
 };
 
@@ -501,7 +538,7 @@ const decisionTypeWalkIds = (
  * One band's page of the browse walk, exposed so its access path can be
  * checked on the real builder.
  */
-export const listDecisionsPageQuery = ({
+const typedPageQuery = ({
   take,
   offset = 0,
   typeWalk = "ranges",
@@ -598,16 +635,16 @@ export const readDecisionBandPage = async (
   options: ListDecisionsPageQueryOptions,
 ) => {
   if (!walksDecisionTypeRanges(options.query)) {
-    return await listDecisionsPageQuery(options);
+    return await typedPageQuery(options);
   }
-  const capped = await listDecisionsPageQuery({
+  const capped = await typedPageQuery({
     ...options,
     typeWalk: "capped",
   });
   if (capped.length === options.take) {
     return capped;
   }
-  return await listDecisionsPageQuery({ ...options, typeWalk: "ranges" });
+  return await typedPageQuery({ ...options, typeWalk: "ranges" });
 };
 
 /** How many of a band's rows an offset skips; for a typed band as its page. */
@@ -631,7 +668,7 @@ export const readDecisionBandRowsAhead = async (
  * the dated band continues into the undated one, so a cursor issued in either
  * band resumes exactly where its page ended.
  */
-const readListDecisionsPage = async ({
+const readTypedRows = async ({
   query,
   sort,
   limit,
@@ -676,6 +713,342 @@ const readListDecisionsPage = async ({
   }
   return rows;
 };
+
+const readTypedPage = async (options: ListDecisionsPageOptions) => {
+  const rows = await readTypedRows(options);
+  const page = createCursorPage({
+    rows,
+    limit: options.limit,
+    cursorForItem: (row) =>
+      encodeDecisionDateCursor(options.sort, decisionDatePositionOf(row)),
+  });
+  const alternatesByGroupKey = await readPublicDecisionLanguageAlternatesInTx(
+    options.tx,
+    page.items.map((row) => row.languageGroupKey),
+  );
+  return { page, alternatesByGroupKey };
+};
+
+type BatchOptions = DecisionBandWalkOptions & { take: number };
+const decisionWalkRange = (options: BatchOptions) => {
+  const { conditions, columns } = bandRange(options);
+  return {
+    where: allOf(conditions),
+    orderBy: [
+      walkOrder(options, publishedCaseLawDecisions.country),
+      ...decisionDateBandOrderBySql(options.sort, columns),
+    ],
+  };
+};
+const decisionWalkKeys = {
+  id: publishedCaseLawDecisions.id,
+  decisionDate: publishedCaseLawDecisions.decisionDate,
+  languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+};
+
+const listDecisionCards = (options: BatchOptions) => {
+  const { where, orderBy } = decisionWalkRange(options);
+  return options.tx
+    .select(publicDecisionRowColumns())
+    .from(publishedCaseLawDecisions)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+    )
+    .where(where)
+    .orderBy(() => [...orderBy])
+    .limit(options.take)
+    .offset(0);
+};
+
+const listDecisionKeys = (options: BatchOptions) => {
+  const { where, orderBy } = decisionWalkRange(options);
+  return options.tx
+    .select(decisionWalkKeys)
+    .from(publishedCaseLawDecisions)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+    )
+    .where(where)
+    .orderBy(() => [...orderBy])
+    .limit(options.take)
+    .offset(0);
+};
+
+type WalkRow = Awaited<ReturnType<typeof listDecisionKeys>>[number];
+
+type ReadBatch<Row> = (options: BatchOptions) => PromiseLike<Row[]>;
+
+type BrowseGroup = { members: Set<string>; preferred?: string };
+type BrowseGroups = Map<string, BrowseGroup>;
+
+/** Membership uses the whole public group. Only the choice of representative
+ * uses the walk filters, across both bands and independent of the cursor. */
+const readBrowseGroups = async (
+  { tx, query, offset }: ListDecisionsPageOptions,
+  batch: readonly WalkRow[],
+  groups: BrowseGroups,
+) => {
+  // Keep membership across batches, but fetch cards again only when a
+  // preferred version first appears in a later batch than its siblings.
+  const pending = new Set<string>();
+  for (const { id, languageGroupKey: key } of batch) {
+    if (
+      key !== null &&
+      (!groups.has(key) || (offset === 0 && groups.get(key)?.preferred === id))
+    ) {
+      pending.add(key);
+    }
+  }
+  if (pending.size === 0) {
+    return [];
+  }
+  const keys = [...pending];
+  const withCards = offset === 0;
+  const versions = groupWorkVersionsSql(
+    sql`work_key.key`,
+    [
+      version.country,
+      version.sourceId,
+      version.sourceRedistribution,
+      version.language,
+      version.court,
+      version.decisionDate,
+      version.decisionType,
+      version.metadata,
+      version.createdAt,
+      ...(withCards
+        ? [version.caseNumber, version.caseNumberType, version.slug]
+        : []),
+    ].map((column) => column.name),
+  );
+  const eligible = allOf([
+    eq(version.sourceRedistribution, DECISION_SOURCE_REDISTRIBUTION.allowed),
+    ...decisionFilterConditions(query, version),
+  ]);
+  const rank = languageVersionRankSql(
+    version,
+    parseCaseLawReadingLanguages(query.readingLanguages),
+  );
+  const membership = {
+    id: sql<string>`version.id`,
+    languageGroupKey: sql<string>`work_key.key`,
+    eligible: sql<boolean | null>`(${eligible})`,
+  };
+  const from = sql`unnest(${sql.param(keys)}::text[]) work_key(key) CROSS JOIN LATERAL (${versions}) version`;
+  const where = sql`version.is_version`;
+  const order = sql`work_key.key, ${rank}, version.created_at, version.id`;
+  const limit = keys.length * DECISION_WORK_MANIFESTATIONS_MAX;
+  const remember = ({
+    id,
+    languageGroupKey,
+    eligible: matches,
+  }: {
+    id: string;
+    languageGroupKey: string;
+    eligible: boolean | null;
+  }) => {
+    const group =
+      groups.get(languageGroupKey) ?? panic("Unexpected decision group");
+    group.members.add(id);
+    if (matches === true) {
+      group.preferred ??= id;
+    }
+  };
+  // A later card read can see a newer snapshot. Keep the membership and
+  // preference that decided which siblings the walk already passed over.
+  const fresh = new Set(keys.filter((key) => !groups.has(key)));
+  for (const key of fresh) {
+    groups.set(key, { members: new Set() });
+  }
+  if (!withCards) {
+    for (const member of await tx
+      .select(membership)
+      .from(from)
+      .where(where)
+      .orderBy(order)
+      .limit(limit)) {
+      remember(member);
+    }
+    return [];
+  }
+  const rows = await tx
+    .select({ ...pageVersionColumns(), eligible: membership.eligible })
+    .from(from)
+    .where(where)
+    .orderBy(order)
+    .limit(limit);
+  return rows.map(({ eligible: matches, ...row }) => {
+    if (fresh.has(row.languageGroupKey)) {
+      remember({ ...row, eligible: matches });
+    }
+    return row;
+  });
+};
+
+const groupOf = (groups: BrowseGroups, row: WalkRow) => {
+  if (row.languageGroupKey === null) {
+    return undefined;
+  }
+  const group =
+    groups.get(row.languageGroupKey) ?? panic("Missing decision group");
+  return group.members.has(row.id) ? group : undefined;
+};
+
+/** Bound a single batch, never the distance to the next eligible judgment.
+ * Within the request advance past the last scanned row. The public cursor
+ * instead resumes after the last returned judgment. */
+const walkJudgments = async <Row extends WalkRow>(
+  options: ListDecisionsPageOptions,
+  read: ReadBatch<Row>,
+) => {
+  const { offset, limit, position, query, tx, sort } = options;
+  const groups: BrowseGroups = new Map();
+  const alternates: PublicDecisionLanguageAlternateRow[] = [];
+  const output: Row[] = [];
+  const need = offset + limit + 1;
+  let scanned = 0;
+  let accepted = 0;
+  for (const band of decisionDateBandsFrom(position)) {
+    if (!admitsDecisionDateBand(query, band)) {
+      continue;
+    }
+    let after = position?.band === band ? position : undefined;
+    let take = Math.max(1, need - accepted);
+    while (accepted < need) {
+      // db-await-in-loop: each batch continues at the last scanned row of the previous one.
+      const rows = await read({ tx, query, band, sort, position: after, take });
+      // db-await-in-loop: one bounded group read per batch determines how many rows remain.
+      const versions = await readBrowseGroups(options, rows, groups);
+      const shown: BrowseGroups = new Map();
+      scanned += rows.length;
+      for (const row of rows) {
+        const group = groupOf(groups, row);
+        if (group !== undefined && group.preferred !== row.id) {
+          continue;
+        }
+        accepted += 1;
+        if (accepted > offset) {
+          output.push(row);
+          if (
+            accepted < need &&
+            group !== undefined &&
+            row.languageGroupKey !== null
+          ) {
+            shown.set(row.languageGroupKey, group);
+          }
+        }
+        if (accepted === need) {
+          break;
+        }
+      }
+      for (const versionRow of versions) {
+        const group = shown.get(versionRow.languageGroupKey);
+        if (group?.members.has(versionRow.id) === true) {
+          alternates.push(versionRow);
+        }
+      }
+      const last = rows.at(-1);
+      if (rows.length < take || last === undefined) {
+        break;
+      }
+      take = Math.max(
+        1,
+        Math.min(
+          4 * take,
+          DECISION_WORK_MANIFESTATIONS_MAX * need,
+          Math.ceil(((need - accepted) * scanned) / Math.max(1, accepted)),
+        ),
+      );
+      after = decisionDatePositionOf(last);
+    }
+  }
+  const page = createCursorPage({
+    rows: output,
+    limit,
+    cursorForItem: (row) =>
+      encodeDecisionDateCursor(sort, decisionDatePositionOf(row)),
+  });
+  return { page, groups, alternates };
+};
+
+/** Offset walks skip only keys. Read the cards of the selected judgments
+ * and the route fields of their translations together after the skip. */
+const readOffsetPage = async (options: ListDecisionsPageOptions) => {
+  const { page, groups } = await walkJudgments(options, listDecisionKeys);
+  const ids = page.items.map((row) => row.id);
+  const all = page.items.flatMap((row) => [
+    ...(groupOf(groups, row)?.members ?? [row.id]),
+  ]);
+  const cols = publicDecisionRowColumns();
+  const shown = sql`${cols.id}=ANY(${sql.param(ids)}::uuid[])`;
+  const cards =
+    all.length === 0
+      ? []
+      : await options.tx
+          .select({
+            ...cols,
+            sourceUrl: sql<
+              string | null
+            >`case when ${shown} then ${cols.sourceUrl} end`,
+            ecli: sql<string | null>`case when ${shown} then ${cols.ecli} end`,
+            decisionType: sql<
+              string | null
+            >`case when ${shown} then ${cols.decisionType} end`,
+            headnote: sql<
+              string | null
+            >`case when ${shown} then ${cols.headnote} end`,
+            keywords: sql<
+              string[] | null
+            >`case when ${shown} then ${cols.keywords} end`,
+          })
+          .from(publishedCaseLawDecisions)
+          .innerJoin(
+            caseLawSources,
+            eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+          )
+          .where(
+            allOf([
+              redistributableCaseLawSource,
+              sql`${cols.id}=ANY(${sql.param(all)}::uuid[])`,
+            ]),
+          );
+  const byId = new Map(cards.map((row) => [row.id, row]));
+  return {
+    page: {
+      ...page,
+      items: ids.map(
+        (id) => byId.get(id) ?? panic("Missing selected decision"),
+      ),
+    },
+    alternates: cards.filter((row) => groupOf(groups, row) !== undefined),
+  };
+};
+
+export const readBrowsePage = async (options: ListDecisionsPageOptions) => {
+  const { page, alternates } =
+    options.offset === 0
+      ? await walkJudgments(options, listDecisionCards)
+      : await readOffsetPage(options);
+  return {
+    page,
+    alternatesByGroupKey: publicDecisionPageAlternates(
+      alternates.toSorted((a, b) => compareCodeUnit(a.language, b.language)),
+    ),
+  };
+};
+
+// Type ranges retain the correlated version check because it lets each ordered index walk stop at its limit.
+const listPath = (query: ListDecisionsQuery) =>
+  query.decisionType
+    ? { statement: typedPageQuery, read: readTypedPage }
+    : { statement: listDecisionCards, read: readBrowsePage };
+
+/** The first statement of a band for the registered access-path checks. */
+export const listDecisionsPageQuery = (
+  options: ListDecisionsPageQueryOptions,
+) => listPath(options.query).statement(options);
 
 export const listDecisionsHandler = async (
   query: ListDecisionsQuery,
@@ -753,35 +1126,27 @@ export const listDecisionsHandler = async (
 
   // One transaction, so both bands of a page and its language alternates read
   // the same snapshot; read the court registry (cached for a minute) in parallel.
-  const [{ decisions, alternatesByGroupKey }, courtWeights] = await Promise.all(
-    [
-      caseLawDb(async (tx) => {
-        const pageDecisions = await readListDecisionsPage({
+  const [{ page, alternatesByGroupKey }, courtWeights] = await Promise.all([
+    caseLawDb(
+      async (tx) =>
+        await listPath(scopedQuery).read({
           query: scopedQuery,
           sort,
           limit,
           position,
           offset: query.offset ?? 0,
           tx,
-        });
-        const visibleDecisions = pageDecisions.slice(0, limit);
-        const pageAlternates = await readPublicDecisionLanguageAlternatesInTx(
-          tx,
-          visibleDecisions.map((decision) => decision.languageGroupKey),
-        );
-        return {
-          decisions: pageDecisions,
-          alternatesByGroupKey: pageAlternates,
-        };
-      }),
-      // Bounded and degraded to no badge: a court chip is not worth failing a
-      // page of decisions over.
-      readCourtRegistry(readCourtWeights),
-    ],
-  );
+        }),
+      { isolation: "repeatable-read" },
+    ),
+    // Bounded and degraded to no badge: a court chip is not worth failing a
+    // page of decisions over.
+    readCourtRegistry(readCourtWeights),
+  ]);
 
-  return createCursorPage({
-    rows: decisions.map((decision) => {
+  return {
+    ...page,
+    items: page.items.map((decision) => {
       const presentation = courtPresentation(courtWeights, {
         country: decision.country,
         court: decision.court,
@@ -821,8 +1186,5 @@ export const listDecisionsHandler = async (
         createdAt: decision.createdAt,
       };
     }),
-    limit,
-    cursorForItem: (item) =>
-      encodeDecisionDateCursor(sort, decisionDatePositionOf(item)),
-  });
+  };
 };

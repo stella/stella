@@ -77,7 +77,7 @@ type DecisionLawCrumbTrailInput = Pick<
   | "caseNumber"
   | "decisionDate"
   | "id"
-  | "languageGroupKey"
+  | "languageAlternates"
   | "metadata"
 > & {
   courtTier?: PublicCaseLawDecision["courtTier"] | undefined;
@@ -92,11 +92,11 @@ export const decisionLawCrumbTrailOf = ({
   caseNumber,
   decisionDate,
   id,
-  languageGroupKey,
+  languageAlternates,
   metadata,
 }: DecisionLawCrumbTrailInput) => {
   const year = decisionYear(decisionDate);
-  const current = { id, languageGroupKey };
+  const current = { id, languageAlternates };
   return {
     kind: "decision",
     country: { code: country, link: decisionCaseListLink({ country }) },

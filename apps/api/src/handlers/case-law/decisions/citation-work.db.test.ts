@@ -60,6 +60,7 @@ import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-s
 import { queryCountLogger } from "@/api/lib/db-query-counter";
 import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { fixtureWorkVersionIds } from "@/api/tests/helpers/decision-work-oracle";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import {
   createTestPglite,
@@ -868,10 +869,12 @@ const expectOneWorkRule = async (
         language,
         languageGroupKey,
       }),
+      id,
+      language,
       slug: `work-rule-${id}`,
     };
   });
-  const ids = rows.map(({ id }) => id ?? panic("A fixture row has an id"));
+  const ids = rows.map(({ id }) => id);
   const withheldRows = Array.from({ length: withheld }, (_, index) => {
     const id = createSafeId<"caseLawDecision">();
     return {
@@ -881,25 +884,15 @@ const expectOneWorkRule = async (
         language: "cs",
         languageGroupKey,
       }),
+      id,
       slug: `work-rule-${id}`,
       sourceId: withheldSourceId,
     };
   });
-  const withheldIds = withheldRows.map(
-    ({ id }) => id ?? panic("A fixture row has an id"),
-  );
+  const withheldIds = withheldRows.map(({ id }) => id);
   await db.insert(caseLawDecisions).values([...rows, ...withheldRows]);
   try {
-    const spelled = languages.map((language) => language.toLowerCase());
-    const versions =
-      languages.length + withheld > DECISION_WORK_MANIFESTATIONS_MAX
-        ? []
-        : ids.filter(
-            (_, index) =>
-              spelled[index]?.trim() !== "" &&
-              spelled.filter((language) => language === spelled[index])
-                .length === 1,
-          );
+    const versions = fixtureWorkVersionIds(rows, withheld);
     const expectedFor = (id: string) =>
       versions.length >= 2 && versions.includes(toSafeId(id))
         ? versions.toSorted()

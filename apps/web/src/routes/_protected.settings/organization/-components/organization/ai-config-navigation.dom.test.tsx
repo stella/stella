@@ -68,17 +68,17 @@ const GOOGLE_DEFAULTS = {
 } satisfies OrganizationAIConfig["defaultModels"];
 const ANTHROPIC_DEFAULTS = {
   chat: { provider: "anthropic", modelId: "claude-opus-5-5" },
-  fast: { provider: "anthropic", modelId: "claude-haiku-5-5" },
+  fast: { provider: "anthropic", modelId: "claude-sonnet-5-6" },
   reasoning: { provider: "anthropic", modelId: "claude-opus-5-5" },
   pdf: { provider: "anthropic", modelId: "claude-opus-5-5" },
-  browse: { provider: "anthropic", modelId: "claude-haiku-5-5" },
+  browse: { provider: "anthropic", modelId: "claude-sonnet-5-6" },
 } satisfies OrganizationAIConfig["defaultModels"];
 const OPENROUTER_DEFAULTS = {
   chat: { provider: "openrouter", modelId: "openai/gpt-6.2-sol" },
-  fast: { provider: "openrouter", modelId: "anthropic/claude-haiku-5.5" },
+  fast: { provider: "openrouter", modelId: "anthropic/claude-sonnet-5.6" },
   reasoning: { provider: "openrouter", modelId: "openai/gpt-6.2-sol" },
   pdf: { provider: "openrouter", modelId: "google/gemini-3.8-flash" },
-  browse: { provider: "openrouter", modelId: "anthropic/claude-haiku-5.5" },
+  browse: { provider: "openrouter", modelId: "anthropic/claude-sonnet-5.6" },
 } satisfies OrganizationAIConfig["defaultModels"];
 const EMPTY_DEFAULTS = {
   chat: null,

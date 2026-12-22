@@ -362,7 +362,9 @@ const ToolCallContent = v.variant("type", [
    */
   v.object({ type: v.literal("session"), sessionId: v.string() }),
 ]);
-export type AcpToolCallContent = v.InferOutput<typeof ToolCallContent>;
+/** An entry of a kind stella does not know is kept as it came. */
+export type AcpToolCallContent =
+  v.InferOutput<typeof ToolCallContent> | { type: "unread"; entry: unknown };
 
 const Location = v.object({ path: v.string(), line: v.nullish(v.number()) });
 export type AcpLocation = v.InferOutput<typeof Location>;
@@ -370,7 +372,7 @@ export type AcpLocation = v.InferOutput<typeof Location>;
 /**
  * A tool call or an update to one. Every field but the id may be absent
  * (unchanged) or, on an update, `null` (cleared). A content entry of a kind
- * stella does not know is dropped, not refused.
+ * stella does not know is kept unread, not refused.
  */
 const AcpToolCallFieldsSchema = v.object({
   toolCallId: v.pipe(v.string(), v.nonEmpty()),
@@ -388,9 +390,9 @@ export type AcpToolCallFields = v.InferOutput<typeof AcpToolCallFieldsSchema>;
 export const parseToolCallContent = (
   entries: readonly unknown[],
 ): AcpToolCallContent[] =>
-  entries.flatMap((entry) => {
+  entries.map((entry) => {
     const parsed = v.safeParse(ToolCallContent, entry);
-    return parsed.success ? [parsed.output] : [];
+    return parsed.success ? parsed.output : { type: "unread", entry };
   });
 
 const PlanEntry = v.object({

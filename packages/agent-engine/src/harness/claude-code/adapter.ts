@@ -1027,6 +1027,7 @@ const turnSession = (
   skills: SkillPlugin | null,
 ) => {
   const session = new ClaudeCodeTurnSession({
+    workspaceDir: input.workspaceDir,
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: input.mcp.serverName,
@@ -1730,6 +1731,7 @@ const startCompletion = async (
     sessionId,
   });
   const session = new ClaudeCodeTurnSession({
+    workspaceDir: input.workspaceDir,
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: NO_TOOL_SERVER,

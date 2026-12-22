@@ -430,6 +430,8 @@
       "chatNotificationsUnsupported": "Este navegador não oferece suporte a notificações.",
       "chatTechnicalDetails": "Detalhes técnicos no chat",
       "chatTechnicalDetailsDescription": "Cada etapa do chat mostra o que consultou e o que encontrou. Ative para ver também o código e os resultados brutos.",
+      "checkCitationsWhileWriting": "Verificar citações enquanto escrevo",
+      "checkCitationsWhileWritingDescription": "Quando você para em um parágrafo que cita uma decisão, a stella verifica a citação com base no texto da decisão. Com a opção desativada, você ainda pode verificar uma citação pelo menu do botão direito.",
       "checkTaskReassignments": "Confira os membros selecionados para receber as tarefas.",
       "confirmDelete": "Confirmar exclusão de conta",
       "dangerZone": "Zona de perigo",
@@ -593,7 +595,6 @@
         "regenerateOtpDescription": "Enviamos um código de verificação para o seu e-mail. Insira-o abaixo para confirmar a geração de novos códigos de backup.",
         "scanQrDescription": "Escaneie este código QR com seu aplicativo autenticador ou insira a chave de configuração manualmente."
       },
-      "wordEditIdentity": "Identidade para edições no Word",
       "wordEditIdentitySaved": "Identidade de edição do Word atualizada",
       "wordEditShortcut": "Iniciais para edições no Word",
       "wordEditShortcutDescription": "Tag curta para suas iniciais nas edições do Word.",

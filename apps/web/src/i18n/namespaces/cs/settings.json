@@ -430,6 +430,8 @@
       "chatNotificationsUnsupported": "Tento prohlížeč oznámení nepodporuje.",
       "chatTechnicalDetails": "Technické detaily v chatu",
       "chatTechnicalDetailsDescription": "Každý krok v chatu ukazuje, co hledal a co našel. Po zapnutí uvidíte i kód a nezpracované výsledky za ním.",
+      "checkCitationsWhileWriting": "Ověřovat citace při psaní",
+      "checkCitationsWhileWritingDescription": "Když se zastavíte v odstavci, který cituje rozhodnutí, stella ověří citaci podle textu rozhodnutí. Po vypnutí můžete citaci stále ověřit z nabídky po kliknutí pravým tlačítkem.",
       "checkTaskReassignments": "Zkontrolujte členy vybrané k převzetí úkolů.",
       "confirmDelete": "Potvrdit smazání účtu",
       "dangerZone": "Nebezpečná zóna",
@@ -593,7 +595,6 @@
         "regenerateOtpDescription": "Na váš e-mail jsme odeslali ověřovací kód. Pro potvrzení obnovení záložních kódů jej zadejte níže.",
         "scanQrDescription": "Naskenujte tento QR kód ověřovací aplikací nebo zadejte klíč nastavení ručně."
       },
-      "wordEditIdentity": "Identita pro úpravy ve Wordu",
       "wordEditIdentitySaved": "Identita pro úpravy ve Wordu aktualizována",
       "wordEditShortcut": "Iniciály pro úpravy ve Wordu",
       "wordEditShortcutDescription": "Krátká značka pro vaše iniciály u úprav ve Wordu.",

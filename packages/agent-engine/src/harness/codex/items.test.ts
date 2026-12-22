@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { codexItemHandling, toolCallForItem, toolResultForItem } from "./items";
+import {
+  codexItemHandling,
+  givenChanges,
+  toolCallForItem,
+  toolResultForItem,
+} from "./items";
 import { CODEX_ITEM_TYPES, CodexItemSchema } from "./protocol";
 
 describe("Codex item handling", () => {
@@ -58,6 +63,38 @@ describe("a Codex file change", () => {
       ],
     });
   });
+
+  test.each([
+    { kind: { type: "add" }, asks: "add", diff: "text", content: "+text" },
+    {
+      kind: { type: "delete" },
+      asks: "delete",
+      diff: "text",
+      content: "-text",
+    },
+    {
+      kind: { type: "update" },
+      asks: "update",
+      diff: "@@\n+x",
+      content: "@@\n+x",
+    },
+  ])(
+    "asks to $asks a file with its contents",
+    ({ kind, asks, diff, content }) => {
+      const item = v.parse(CodexItemSchema, {
+        type: "fileChange",
+        id: "call-edit",
+        changes: [{ path: "a.md", kind, diff }],
+        status: "inProgress",
+      });
+      if (item.type !== "fileChange") {
+        throw new Error("a file change parsed as another item");
+      }
+      expect(givenChanges(item)).toEqual([
+        { path: "a.md", kind: asks, content, drawn: [] },
+      ]);
+    },
+  );
 
   test("a move that changes no text keeps both paths and an empty diff", () => {
     expect(

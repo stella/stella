@@ -1,7 +1,3 @@
-import type {
-  BetaOutputConfig,
-  BetaThinkingConfigParam,
-} from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import type { ThinkingConfig } from "@google/genai";
 import { HarmBlockThreshold, HarmCategory, ThinkingLevel } from "@google/genai";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
@@ -118,6 +114,11 @@ import {
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
 import {
+  anthropicEffortOptions,
+  anthropicThinkingOn,
+  type AnthropicThinkingOptions,
+} from "@/api/lib/ai-generation/anthropic-thinking";
+import {
   AZURE_FOUNDRY_API_VERSION,
   azureFoundryConfigState,
   azureFoundryDeploymentModel,
@@ -197,7 +198,6 @@ import {
 } from "@/api/lib/usage/managed-model-tier";
 
 const AI_PROVIDER_VALUES = new Set<string>(AI_PROVIDERS);
-const ANTHROPIC_LEGACY_THINKING_BUDGET_TOKENS = 10_000;
 const BYOK_CACHE_MAX = 64;
 
 type StellaOpenRouterTextModelOptions = Omit<
@@ -251,21 +251,8 @@ true satisfies MissingInstanceProvider extends never ? true : never;
 // The provider-native settings preserve reviewed defaults that the unified
 // reasoning level cannot express (adaptive thinking without a chosen effort).
 // The adapter patch rejects mixing these with top-level reasoning.
-type StellaAnthropicThinking = BetaThinkingConfigParam;
-
-type StellaAnthropicTextProviderOptions = AnthropicTextProviderOptions & {
-  thinking?: StellaAnthropicThinking | undefined;
-  output_config?: BetaOutputConfig | undefined;
-};
-
-type AnthropicReasoningEffort = NonNullable<
-  NonNullable<StellaAnthropicTextProviderOptions["output_config"]>["effort"]
->;
-
-const isAnthropicReasoningEffort = (
-  effort: ResolvedReasoningEffort,
-): effort is ResolvedReasoningEffort & AnthropicReasoningEffort =>
-  effort !== "none" && effort !== "minimal";
+type StellaAnthropicTextProviderOptions = AnthropicTextProviderOptions &
+  AnthropicThinkingOptions;
 
 const resolvedGoogleThinkingLevelSchema = v.pipe(
   v.enum(ThinkingLevel),
@@ -3173,22 +3160,6 @@ const deterministicSamplingForModel = (
   return emit ? { temperature: 0 } : {};
 };
 
-const anthropicThinkingForModel = (
-  modelId: string,
-): StellaAnthropicThinking => {
-  const capability = getModelReasoningCapabilities(modelId);
-  if (capability === null || capability.anthropicThinking === "none") {
-    return { type: "disabled" };
-  }
-  if (capability.anthropicThinking === "adaptive") {
-    return { type: "adaptive" };
-  }
-  return {
-    type: "enabled",
-    budget_tokens: ANTHROPIC_LEGACY_THINKING_BUDGET_TOKENS,
-  };
-};
-
 type TanStackModelOptionsForTaskInput<TProvider extends TanStackTextProvider> =
   {
     task: ModelTask;
@@ -3252,40 +3223,38 @@ const tanStackGoogleModelOptionsForTask = ({
   };
 };
 
+/**
+ * The effort a Claude default sets for its task. It is reviewed for that model
+ * alone; another model an admin picked runs at its own default.
+ */
+const anthropicTaskEffort = (
+  task: ModelTask,
+  modelId: string,
+): ReasoningEffort | undefined => {
+  const seed = MODEL_DEFAULTS_LEDGER[task].anthropic.candidate;
+  return seed.mode.type === "reasoning-effort" && modelId === seed.modelId
+    ? seed.mode.effort
+    : undefined;
+};
+
 const tanStackAnthropicModelOptionsForTask = ({
   task,
   modelId,
   reasoningEffort,
 }: TanStackModelOptionsForTaskInput<"anthropic">): StellaAnthropicTextProviderOptions => {
-  if (reasoningEffort !== undefined) {
-    const effort = resolveReasoningEffort({
-      modelId,
-      requested: reasoningEffort,
-    });
-    if (effort === "none") {
-      return { thinking: { type: "disabled" } };
-    }
-    if (effort !== null && isAnthropicReasoningEffort(effort)) {
-      return {
-        thinking: anthropicThinkingForModel(modelId),
-        output_config: { effort },
-      };
+  const seed = MODEL_DEFAULTS_LEDGER[task].anthropic.candidate;
+  const requested = reasoningEffort ?? anthropicTaskEffort(task, modelId);
+  if (requested !== undefined) {
+    const options = anthropicEffortOptions({ modelId, requested });
+    if (options !== null) {
+      return options;
     }
   }
-  const seed = MODEL_DEFAULTS_LEDGER[task].anthropic.candidate;
   if (seed.mode.type === "anthropic-thinking") {
-    return {
-      thinking:
-        modelId === seed.modelId
-          ? seed.mode.thinking
-          : anthropicThinkingForModel(modelId),
-    };
+    return { thinking: anthropicThinkingOn(modelId) };
   }
 
-  return deterministicSamplingForModel(
-    modelId,
-    MODEL_DEFAULTS_LEDGER[task].anthropic.candidate,
-  );
+  return deterministicSamplingForModel(modelId, seed);
 };
 
 const tanStackOpenAIModelOptionsForTask = ({
@@ -3543,12 +3512,14 @@ type ReasoningEffortChoice = {
 };
 
 const chosenReasoningEffort = ({
+  modelId,
   provider,
   reasoningEffort,
   reasoningEffortDefault,
   task,
   useTaskReasoningDefault = true,
 }: ReasoningEffortChoice & {
+  modelId: string;
   provider: TanStackTextProvider;
   task: ModelTask;
   useTaskReasoningDefault?: boolean | undefined;
@@ -3564,7 +3535,10 @@ const chosenReasoningEffort = ({
   const { type } = entry.candidate.mode;
   const leftToProvider =
     type === "provider-default" ||
-    (type === "google-thinking" && !useTaskReasoningDefault);
+    (type === "google-thinking" && !useTaskReasoningDefault) ||
+    (provider === "anthropic" &&
+      type === "reasoning-effort" &&
+      anthropicTaskEffort(task, modelId) === undefined);
   return leftToProvider ? reasoningEffortDefault : undefined;
 };
 
@@ -3590,6 +3564,7 @@ const buildResolvedTextModel = ({
 } & ReasoningEffortChoice): ResolvedTanStackTextModel => {
   const reasoningEffort = chosenReasoningEffort({
     ...effort,
+    modelId,
     provider,
     task,
     useTaskReasoningDefault,
@@ -3764,6 +3739,8 @@ const buildResolvedAzureFoundryTextModel = ({
     organizationId,
     reasoningEffort: chosenReasoningEffort({
       ...effort,
+      // A deployment's name is the customer's own; the model behind it counts.
+      modelId: model.catalogModelId ?? modelId,
       provider: model.family,
       task,
     }),

@@ -1131,6 +1131,39 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
+test("namesakes sharing a group key do not take the place of the version to read first", async () => {
+  const value = "28 Cdo 200/2026";
+  const db = drizzle({ client });
+  const rows = ["cs", "cs", "de", "sk"].map((language, index) => ({
+    id: createSafeId<"caseLawDecision">(),
+    sourceId: openSourceId,
+    country: "CZE",
+    court: "Fixture court",
+    // The read orders by court, then date: the namesakes come first.
+    decisionDate: `2026-01-0${index + 1}`,
+    language,
+    languageGroupKey: "lookup-namesakes-and-versions",
+    caseNumber: `Shared ${index}`,
+  }));
+  await db.insert(caseLawDecisions).values(rows);
+  await db.insert(caseLawDecisionIdentifiers).values(
+    rows.map(({ id }) =>
+      identifierRow({
+        decisionId: id,
+        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        value,
+      }),
+    ),
+  );
+  const found = await lookupDecisionsByIdentity({
+    readingLanguages: ["cs", "sk", "de"],
+    caseLawDb,
+    country: "CZE",
+    locator: docketLocator(value),
+  });
+  expect(found.map(({ language }) => language)).toEqual(["cs", "cs", "sk"]);
+});
+
 // timeout: the bounded embedded Postgres fixture inserts the candidate-limit boundary before reading it.
 test(
   "exact docket scans distinguish the candidate limit from one additional owner",
@@ -1142,7 +1175,10 @@ test(
       () => ({ id: createSafeId<"caseLawDecision">() }),
     );
     await db.insert(caseLawDecisions).values(
-      owners.map(({ id }) => ({
+      owners.map(({ id }, index) => ({
+        // The first two owners share the docket key and language. Both
+        // count towards the limit because they are distinct judgments.
+        languageGroupKey: index < 2 ? "lookup-docket-namesakes" : null,
         id,
         sourceId: openSourceId,
         country: "CZE",

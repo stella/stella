@@ -160,6 +160,7 @@
     "delete": "Kustuta",
     "deleteCategory": "Kustuta kategooria",
     "deleteConfirmDescription": "Kas olete kindel, et soovite kustutada \"{name}\"? Seda toimingut ei saa tagasi võtta.",
+    "deleteFile": "Kustuta fail",
     "deletedCount": "{count, plural, one {# üksus} other {# üksust}} kustutatud",
     "deleting": "Kustutamine…",
     "description": "Kirjeldus",

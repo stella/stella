@@ -2,7 +2,9 @@ apps/api/src/lib/account-export/constants.ts
 apps/api/src/lib/account-export/enqueue.ts
 apps/api/src/lib/account-export/organization-audit-retention.ts
 apps/api/src/lib/account-export/store.ts
+apps/api/src/lib/ai-generation/anthropic-thinking.ts
 apps/api/src/lib/ai-generation/provenance.ts
+apps/api/src/lib/ai-generation/reasoning-ceiling.ts
 apps/api/src/lib/ai-generation/thread-title.ts
 apps/api/src/lib/ai-generation/token-estimate.ts
 apps/api/src/lib/async-context/context-stores.ts

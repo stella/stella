@@ -1,0 +1,7 @@
+# Deciding a Claude model's thinking on the Messages API
+
+Generated from `scripts/ownership/anthropic-thinking.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                                    | Owner                                                  | Enforcement                                                  | Summary                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `anthropic-thinking` — Deciding a Claude model's thinking on the Messages API | `apps/api/src/lib/ai-generation/anthropic-thinking.ts` | import `getAnthropicThinkingSupport` from `@stll/ai-catalog` | The owner turns a model and an effort into request options, decides whether a continued tool-use turn may turn thinking off, and sizes `max_tokens` for reasoning. Models differ in what they accept, so other modules pass its results on. |

@@ -385,6 +385,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemory: {
     resources: [RESOURCE_TYPE.AI_MEMORY],
   },
+  widenMemory: {
+    resources: [RESOURCE_TYPE.AI_MEMORY],
+  },
   deleteMemory: {
     resources: [RESOURCE_TYPE.AI_MEMORY],
   },

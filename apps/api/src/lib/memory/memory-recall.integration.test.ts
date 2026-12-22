@@ -23,13 +23,14 @@ import { createTestState } from "@stll/test-state";
 import { user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import { aiMemories } from "@/api/db/schema";
+import { aiMemories, legalHolds } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { buildMemoryPromptParts } from "@/api/handlers/chat/memory-context";
 import { createRememberTool } from "@/api/handlers/chat/tools/remember-tool";
 import { createSearchMemoryTool } from "@/api/handlers/chat/tools/search-memory-tool";
 import deleteMemory from "@/api/handlers/memories/delete";
 import listMemories from "@/api/handlers/memories/list";
+import widenMemory from "@/api/handlers/memories/use-everywhere";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -264,6 +265,181 @@ describe("memory across chats", () => {
       expect(afterDelete.found).toEqual([]);
     },
   );
+});
+
+describe("using a personal memory in every matter", () => {
+  const SEEDED_TEXT = "Prefers zebrawood headings in every memo.";
+  const widen = async (memoryId: SafeId<"aiMemory">, content: string) =>
+    await widenMemory.handler(
+      createTestHandlerContext<Parameters<typeof widenMemory.handler>[0]>({
+        audit: async () => undefined,
+        body: { content },
+        featureAccessSnapshot: featureAccessSnapshot(),
+        memberRole: sessionMemberRole("member"),
+        params: { memoryId },
+        safeDb: memberDb(),
+        scopedDb: NO_DB,
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+      }),
+    );
+  const stored = async (memoryId: SafeId<"aiMemory">) =>
+    (
+      await testDb
+        .select({
+          scope: aiMemories.scope,
+          sources: aiMemories.sourceDataWorkspaceIds,
+          userId: aiMemories.userId,
+        })
+        .from(aiMemories)
+        .where(eq(aiMemories.id, memoryId))
+    ).at(0);
+
+  test("reaches the other matter only once its owner confirms the stored text", async () => {
+    state.setConfig("FEATURE_AI_MEMORY", true);
+    const content = "Prefers zebrawood headings in every memo.";
+    const memoryId = await remember(ids.wsA1, {
+      content,
+      kind: "preference",
+      scope: "user",
+    });
+
+    expect(await widen(memoryId, "Some other text.")).toMatchObject({
+      code: 409,
+      response: { code: "memory_content_changed" },
+    });
+    expect((await stored(memoryId))?.sources).toEqual([ids.wsA1]);
+    expect((await recall(ids.wsA2, "zebrawood")).found).toEqual([]);
+
+    expect(await widen(memoryId, content)).toEqual({ id: memoryId });
+    expect(await stored(memoryId)).toEqual({
+      scope: "user",
+      sources: [],
+      userId: ids.userA1,
+    });
+    const otherMatter = await recall(ids.wsA2, "zebrawood");
+    expect(otherMatter.loaded).toContain(content);
+    expect(otherMatter.found).toEqual([content]);
+
+    // Asking again changes nothing.
+    expect(await widen(memoryId, content)).toEqual({ id: memoryId });
+  });
+
+  const seedPreference = async (
+    row: Partial<typeof aiMemories.$inferInsert> = {},
+  ) => {
+    const id = createSafeId<"aiMemory">();
+    memoryIds.push(id);
+    await testDb.insert(aiMemories).values({
+      id,
+      organizationId: ids.orgA,
+      scope: "user",
+      userId: ids.userA1,
+      kind: "preference",
+      content: SEEDED_TEXT,
+      source: "tool",
+      dedupKey: sha256Hex(id),
+      sourceDataWorkspaceIds: [ids.wsA1],
+      createdBy: ids.userA1,
+      ...row,
+    });
+    return id;
+  };
+  test("is refused to anyone but the owner, and for a memory not in use", async () => {
+    const colleagues = await seedPreference({
+      userId: ids.userA2,
+      createdBy: ids.userA2,
+    });
+    const archived = await seedPreference({ status: "archived" });
+    const suggested = await seedPreference({ status: "suggested" });
+
+    expect(await widen(colleagues, SEEDED_TEXT)).toMatchObject({ code: 404 });
+    for (const memoryId of [archived, suggested]) {
+      expect(await widen(memoryId, SEEDED_TEXT)).toMatchObject({
+        code: 409,
+        response: { code: "memory_not_in_use" },
+      });
+    }
+    for (const memoryId of [colleagues, archived, suggested]) {
+      expect((await stored(memoryId))?.sources).toEqual([ids.wsA1]);
+    }
+  });
+
+  test("is refused while a source matter is under a legal hold", async () => {
+    const memoryId = await seedPreference();
+    const holdId = createSafeId<"legalHold">();
+    await testDb.insert(legalHolds).values({
+      id: holdId,
+      organizationId: ids.orgA,
+      scopeType: "matter",
+      workspaceId: ids.wsA1,
+      placedBy: ids.userA1,
+      reason: "Preserve the supply dispute record",
+    });
+    try {
+      expect(await widen(memoryId, SEEDED_TEXT)).toMatchObject({ code: 409 });
+      expect((await stored(memoryId))?.sources).toEqual([ids.wsA1]);
+    } finally {
+      await testDb.delete(legalHolds).where(eq(legalHolds.id, holdId));
+    }
+    expect(await widen(memoryId, SEEDED_TEXT)).toEqual({ id: memoryId });
+  });
+
+  test("the list names the matters a memory is confined to", async () => {
+    const memoryId = await seedPreference();
+    const page = asTestRaw<{
+      items: { id: string; sourceMatters: { id: string; name: string }[] }[];
+    }>(
+      await listMemories.handler(
+        createTestHandlerContext<Parameters<typeof listMemories.handler>[0]>({
+          audit: NO_AUDIT,
+          featureAccessSnapshot: featureAccessSnapshot(),
+          getAccessibleWorkspaces: async () => [
+            { id: ids.wsA1, status: "active" },
+            { id: ids.wsA2, status: "active" },
+          ],
+          memberRole: sessionMemberRole("member"),
+          query: { scope: "user" },
+          safeDb: memberDb(),
+          scopedDb: NO_DB,
+          session: { activeOrganizationId: ids.orgA },
+          user: { id: ids.userA1 },
+        }),
+      ),
+    );
+    const listed = page.items.find(({ id }) => id === memoryId);
+    expect(listed?.sourceMatters.map(({ id }) => id)).toEqual([ids.wsA1]);
+    expect(listed?.sourceMatters.at(0)?.name).not.toBe("");
+  });
+
+  test("never releases a matter's own memory", async () => {
+    state.setConfig("FEATURE_AI_MEMORY", true);
+    const content = "The hearing bundle uses zebrawood tabs.";
+    const memoryId = await remember(ids.wsA1, {
+      content,
+      kind: "fact",
+      scope: "workspace",
+    });
+
+    expect(await widen(memoryId, content)).toMatchObject({ code: 404 });
+    expect((await stored(memoryId))?.sources).toEqual([ids.wsA1]);
+    expect((await recall(ids.wsA2, "zebrawood")).found).toEqual([]);
+  });
+
+  test("keeps the confined copy when the same memory already applies everywhere", async () => {
+    state.setConfig("FEATURE_AI_MEMORY", true);
+    const content = "Prefers zebrawood headings in every memo.";
+    const memory = { content, kind: "preference", scope: "user" } as const;
+    const first = await remember(ids.wsA1, memory);
+    expect(await widen(first, content)).toEqual({ id: first });
+    const second = await seedPreference();
+
+    expect(await widen(second, content)).toMatchObject({
+      code: 409,
+      response: { code: "memory_already_everywhere" },
+    });
+    expect((await stored(second))?.sources).toEqual([ids.wsA1]);
+  });
 });
 
 describe("memory over time", () => {

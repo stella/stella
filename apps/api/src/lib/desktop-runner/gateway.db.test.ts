@@ -4660,6 +4660,11 @@ describe("chat turns on a computer", () => {
           requestId,
           kind: "command",
           toolCall,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -4737,6 +4742,75 @@ describe("chat turns on a computer", () => {
     expect(await commandsOf(runId, "run.approval")).toHaveLength(1);
   });
 
+  test.each(["before", "after"] as const)(
+    "an approval no card can show is declined, and the run goes on (named %s it is asked)",
+    async (named) => {
+      const chatThreadId = await newThread();
+      const { desktop } = shared();
+      const requestId = Bun.randomUUIDv7();
+      const { turn, runId, run } = await acceptedTurn({
+        desktop,
+        chatThreadId,
+        chatRunId: `chat-run-unshown-${named}`,
+        content: "Run the tests",
+      });
+      const sent = await harnessChunks(runId, [
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("codex-session-unshown"),
+          continuation: { type: "fresh" },
+        },
+        {
+          type: "approval.requested",
+          request: {
+            requestId,
+            kind: "command",
+            toolCall: {
+              id: "item_7",
+              name: "command_execution",
+              input: { command: "bun test" },
+            },
+            paths: [],
+            // More than the reader takes: a computer declines it itself.
+            fields: Array.from({ length: 501 }, (_, index) => ({
+              type: "value" as const,
+              name: String(index),
+              value: "x",
+              shows: "whole" as const,
+            })),
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
+            reason: null,
+            options: [{ id: "accept", decision: "approve" }],
+          },
+        },
+        { type: "interaction.resolved", requestId },
+        { type: "text.completed", messageId: "msg_9", text: "Went on." },
+        { type: "turn.completed", usage: null, boundary: null },
+      ]);
+      const askAt = sent.findIndex(isAsk) + 1;
+      expect(askAt).toBeGreaterThan(0);
+      if (named === "before") {
+        await run.approvalRequest(requestId);
+      }
+      await run.events(sent.slice(0, askAt));
+      if (named === "after") {
+        await run.approvalRequest(requestId);
+      }
+      expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject(
+        { requestId, decision: "deny" },
+      );
+      await run.events(sent.slice(askAt));
+      await run.finish("completed", "codex-session-unshown");
+      const chunks = await turn.done;
+      expect(requestsOf(chunks)).toEqual([]);
+      expect(JSON.stringify(chunks)).toContain('"approval_not_shown"');
+      expect(chunks.at(-1)).toMatchObject({ type: EventType.RUN_FINISHED });
+      expect(await commandsOf(runId, "run.approval")).toHaveLength(1);
+    },
+  );
+
   test("a native call opened before its approval and ended after it carries its arguments and its end once", async () => {
     const chatThreadId = await newThread();
     const { desktop } = shared();
@@ -4764,6 +4838,11 @@ describe("chat turns on a computer", () => {
           requestId,
           kind: "command",
           toolCall,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: null,
           options: [{ id: "accept", decision: "approve" }],
         },
@@ -4852,6 +4931,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: { id: "item_2", name: "command_execution", input: {} },
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -6014,6 +6098,11 @@ describe("chat turns on a computer", () => {
           requestId,
           kind: "command",
           toolCall: gated,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -6093,7 +6182,7 @@ describe("chat turns on a computer", () => {
       {
         requestId,
         status: "resolved",
-        ask: { kind: "approval", toolName: COMMAND_EXECUTION },
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
 
@@ -6724,6 +6813,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: heredoc,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -6769,10 +6863,16 @@ describe("chat turns on a computer", () => {
     }, "codex-session-approval");
     expect(turn.finish.outcome).toMatchObject({ type: "completed" });
     const stored = persistTurn(turn.finish, "harness").unwrap();
+    // Only the scope of a request still waiting has the whole command, for
+    // the member who decides on it.
     expect(
-      JSON.stringify({ emitted: turn.emitted, finish: turn.finish, stored }),
+      JSON.stringify(turn.emitted, (key, value: unknown) =>
+        key === "scope" ? undefined : value,
+      ),
     ).not.toContain(secret);
-    const shownCommand = "cat > notes.md <<'EOF'…";
+    expect(JSON.stringify({ finish: turn.finish, stored })).not.toContain(
+      secret,
+    );
     // The request keeps only what its card shows, and reads as expired
     // once the run ended without the step.
     expect(requestsOf(turn.emitted)).toEqual([
@@ -6781,15 +6881,7 @@ describe("chat turns on a computer", () => {
         toolCallId: expect.any(String),
         status: "expired",
         expiry: "run_finished",
-        ask: {
-          kind: "approval",
-          message: shownCommand,
-          reason: "Writes notes…",
-          toolName: COMMAND_EXECUTION,
-          input: { command: shownCommand },
-          approvalKind: "command",
-          decisions: ["approve"],
-        },
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
     expect(chatLocalRunRequestsOf(stored.reloaded.metadata)).toEqual(
@@ -6866,6 +6958,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: command,
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "allow", decision: "approve" }],
           },
@@ -7007,11 +7104,8 @@ describe("chat turns on a computer", () => {
         toolCallId: commandCallId,
         status: "expired",
         expiry: "run_finished",
-        ask: {
-          kind: "approval",
-          toolName: COMMAND_EXECUTION,
-          input: { command: "rm draft.md" },
-        },
+        // Closed, so it keeps only what its card draws; the call has the rest.
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
     expect(chatLocalRunRequestsOf(stored.reloaded.metadata)).toEqual(
@@ -7117,6 +7211,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: { id: "item_3", name: "command_execution", input: {} },
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -7224,6 +7323,11 @@ describe("chat turns on a computer", () => {
             requestId,
             kind: "command",
             toolCall: { id: "item_4", name: "command_execution", input: {} },
+            paths: [],
+            fields: [],
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },

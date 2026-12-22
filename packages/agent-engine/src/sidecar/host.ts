@@ -648,6 +648,10 @@ const resolvedInteraction = (
   event: Extract<HarnessEvent, { type: "interaction.resolved" }>,
 ): HarnessEvent => {
   const requestId = runnerRequestIdOf(run.requests, event.requestId);
+  if (event.closed !== undefined) {
+    // The member answered, and the harness was not given that answer.
+    return { ...event, requestId };
+  }
   // A browser question the run's approvals let go on before it was
   // relabelled is recorded under its own id.
   const decision = run.answered.has(requestId)

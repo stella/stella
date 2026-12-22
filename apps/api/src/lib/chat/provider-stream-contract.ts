@@ -595,24 +595,17 @@ const requestsThinking = (modelOptions: unknown): boolean => {
 
 const withContinuationThinking = (
   options: ClosedProviderRequest,
-  decision: ContinuationThinking,
-): ClosedProviderRequest => {
-  switch (decision) {
-    case "as-requested":
-      return options;
-    case "disabled":
-      return {
+  thinking: ContinuationThinking,
+): ClosedProviderRequest =>
+  thinking === null
+    ? options
+    : {
         ...options,
         modelOptions: {
           ...(isRecord(options.modelOptions) ? options.modelOptions : {}),
-          thinking: { type: "disabled" },
+          thinking,
         },
       };
-    default:
-      decision satisfies never;
-      return panic(`Unhandled continuation thinking: ${String(decision)}`);
-  }
-};
 
 const contracted = (contract: StreamContract): AnyTextAdapter => {
   const { adapter, ledger, target, reasoning } = contract;
