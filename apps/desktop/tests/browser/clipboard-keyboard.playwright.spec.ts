@@ -2414,3 +2414,24 @@ test("a deletion that cannot be undone offers no undo", async ({ page }) => {
   await expect(page.locator('[data-clipboard-id="clip-1"]')).toHaveCount(0);
   await expect(page.locator("[data-clipboard-deletion-bar]")).toHaveCount(0);
 });
+
+test("a clip's menu button leaves its first letters free in Arabic", async ({
+  page,
+}) => {
+  await openClipboard(page, { language: "ar" });
+  const card = page.locator('[data-clipboard-id="clip-2"]');
+  await card.hover();
+  const covered = await card.evaluate((element) => {
+    const text = element.querySelector(".clipboard-card-text");
+    const button = element.querySelector("[data-clipboard-more-trigger]");
+    if (!text || !button) {
+      throw new TypeError("The card shows its text and its menu button");
+    }
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const words = range.getBoundingClientRect();
+    const more = button.getBoundingClientRect();
+    return words.left < more.right && words.top < more.bottom;
+  });
+  expect(covered).toBe(false);
+});
