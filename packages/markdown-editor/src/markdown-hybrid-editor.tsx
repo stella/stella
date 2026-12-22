@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { MarkdownHybridEditorProps } from "./markdown-hybrid-editor.impl";
 
 export type {
+  MarkdownHighlight,
   MarkdownSelection,
   MarkdownHybridEditorHandle,
   MarkdownHybridEditorProps,
