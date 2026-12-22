@@ -206,7 +206,7 @@ export const createSkillTools = ({
         contentHash: skill.contentHash,
         name: skill.name,
         skillId,
-        updatedAt: skill.updatedAt?.toISOString() ?? null,
+        copyVersion: skill.copyVersion,
         version: skill.version,
         description: skill.description,
         instructions: skill.body,
@@ -345,7 +345,7 @@ type EditCurrentSkillOptions = {
   edit: (
     tx: Transaction,
     folder: WorkingSkillFolder,
-  ) => Promise<Result<Date, HandlerError>>;
+  ) => Promise<Result<string, HandlerError>>;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   skill: ActiveEditableSkillContext;
@@ -360,7 +360,7 @@ const editCurrentSkill = async ({
 }: EditCurrentSkillOptions) =>
   await safeDb(async (tx) => {
     const folder = await lockSkillFolder(tx, {
-      expectedUpdatedAt: skill.updatedAt,
+      expectedCopyVersion: skill.copyVersion,
       organizationId,
       skillId: skill.id,
     });
@@ -370,7 +370,7 @@ const editCurrentSkill = async ({
 // Only advance the turn-local copy after the transaction commits.
 const acknowledgeSkillWrite = (
   skill: ActiveEditableSkillContext,
-  result: Result<Date, HandlerError>,
+  result: Result<string, HandlerError>,
 ) => {
   if (Result.isError(result)) {
     const { error } = result;
@@ -383,7 +383,7 @@ const acknowledgeSkillWrite = (
       cause: error,
     });
   }
-  skill.updatedAt = result.value.toISOString();
+  skill.copyVersion = result.value;
 };
 
 export const toActiveEditableSkillContext = (
@@ -546,7 +546,7 @@ const updateCurrentSkillBody = async ({
   const result = await editCurrentSkill({
     edit: async (tx, folder) => {
       if (content === folder.skill.body) {
-        return Result.ok(folder.version);
+        return Result.ok(folder.copyVersion);
       }
       const written = await writeSkillFolder(tx, folder, {
         audit: {
@@ -569,7 +569,7 @@ const updateCurrentSkillBody = async ({
       if (Result.isError(written)) {
         return written;
       }
-      return Result.ok(written.value.updatedAt);
+      return Result.ok(written.value.copyVersion);
     },
     organizationId,
     safeDb,
@@ -650,7 +650,7 @@ const updateCurrentSkillResource = async ({
       if (Result.isError(written)) {
         return written;
       }
-      return Result.ok(written.value.updatedAt);
+      return Result.ok(written.value.copyVersion);
     },
     organizationId,
     safeDb,
@@ -732,7 +732,7 @@ const createCurrentSkillResource = async ({
       if (Result.isError(written)) {
         return written;
       }
-      return Result.ok(written.value.updatedAt);
+      return Result.ok(written.value.copyVersion);
     },
     organizationId,
     safeDb,

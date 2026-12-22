@@ -21,13 +21,13 @@ testPostgresWriteWorkflow(
         organizationId,
         skillId,
         target,
-        start,
+        copy,
         conflict,
         read,
         before,
       }) => {
         const content = "Reference 0, checked\n";
-        const input = (base: Date) =>
+        const input = (base: string) =>
           createTestHandlerContext<Parameters<typeof rewrite.handler>[0]>({
             ...context,
             modelAdmission: testModelAdmission(
@@ -43,7 +43,7 @@ testPostgresWriteWorkflow(
               path: target.path,
               prompt: "Say that it was checked.",
               preview: {
-                expectedUpdatedAt: base.toISOString(),
+                expectedCopyVersion: base,
                 state: "draft",
               },
             }),
@@ -61,11 +61,11 @@ testPostgresWriteWorkflow(
           await verify({
             read,
             before,
-            refused: input(new Date(start.getTime() - 1)),
+            refused: input(copy.unread),
             refusal: conflict,
-            retry: input(start),
+            retry: input(copy.first),
             success: {
-              updatedAt: start,
+              copyVersion: copy.first,
               path: target.path,
               content: target.content,
               changes: [
@@ -73,7 +73,7 @@ testPostgresWriteWorkflow(
                   path: target.path,
                   to: target.path,
                   content,
-                  expectedUpdatedAt: start.toISOString(),
+                  expectedCopyVersion: copy.first,
                 },
               ],
               ranOn: { target: "cloud" },

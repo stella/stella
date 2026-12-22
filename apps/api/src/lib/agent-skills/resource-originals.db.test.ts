@@ -212,7 +212,7 @@ describe("skill file originals", () => {
         user: { id: ids.userA1 },
         safeDb: memberSafeDb(),
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           file: new File([PNG_BYTES], "seal.png", { type: "image/png" }),
           path: "assets/seal.png",
         },

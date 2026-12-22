@@ -33,7 +33,10 @@ import type {
   SkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
 import {
-  publishedSkillVersionColumn,
+  publishedCopyColumns,
+  publishedCopyVersion,
+} from "@/api/lib/agent-skills/copy-version";
+import {
   readSkillFolder,
   readSkillFolderFiles,
   readSkillFolderPaths,
@@ -190,7 +193,8 @@ export type ActiveSkillContext = {
       state: SkillState;
       /** The turn reads changes nobody but the skill's editors gets yet. */
       unpublishedChanges: boolean;
-      updatedAt: string;
+      /** Names the copy this turn read; an edit hands it back. */
+      copyVersion: string;
       id: SafeId<"agentSkill">;
       origin: AgentSkillOrigin;
     }
@@ -375,7 +379,14 @@ const resolveInstalledActiveSkill = async ({
     description: skill.description,
     displayName: skill.name,
     documentedChatReads: readDocumentedChatReads(skill.metadata),
-    updatedAt: skill.updatedAt.toISOString(),
+    copyVersion:
+      state === activeSkill.state
+        ? folder.copyVersion
+        : publishedCopyVersion({
+            draftWrites: draft?.copyWrites ?? 0,
+            pending: true,
+            skillWrites: published.copyWrites,
+          }),
     // Edits go to the draft: only a chat that reads it may write to it.
     editable: canEdit && (state === "draft" || draft === null),
     state,
@@ -442,8 +453,8 @@ export type LoadedChatSkill = {
   /** The skill slug: the name the catalog and the skill tools use. */
   name: string;
   resources: { path: string }[];
-  /** The version of this copy; a built-in skill has none. */
-  updatedAt: Date | null;
+  /** Names this copy for a save; a built-in skill has none. */
+  copyVersion: string | null;
   version: string | null;
 } & ChatSkillRef;
 
@@ -555,7 +566,7 @@ export const loadAvailableChatSkills = async ({
           origin: row.origin,
           resources: pathsOf(row.id).map((path) => ({ path })),
           source: CHAT_SKILL_SOURCE.installed,
-          updatedAt: row.updatedAt,
+          copyVersion: row.copyVersion,
           version: row.version,
         },
       ]),
@@ -576,7 +587,7 @@ const loadBuiltInSkill = (skillName: string): LoadedChatSkill => {
     name: skill.name,
     resources: skill.resources,
     source: CHAT_SKILL_SOURCE.builtIn,
-    updatedAt: null,
+    copyVersion: null,
     version: skill.version,
   };
 };
@@ -749,7 +760,7 @@ const findInstalledSkills = async ({
         metadata: agentSkills.metadata,
         body: agentSkills.body,
         origin: agentSkills.origin,
-        updatedAt: publishedSkillVersionColumn(),
+        ...publishedCopyColumns(),
       })
       .from(agentSkills)
       .where(
@@ -770,7 +781,12 @@ const findInstalledSkills = async ({
   }
 
   const bySlug = new Map<string, InstalledSkillRow>();
-  for (const row of rows.value.toSorted(
+  for (const {
+    draftWrites,
+    pending,
+    skillWrites,
+    ...row
+  } of rows.value.toSorted(
     (a, b) =>
       activeSkillPriority(a.id, activeSkill?.id) -
         activeSkillPriority(b.id, activeSkill?.id) ||
@@ -779,7 +795,14 @@ const findInstalledSkills = async ({
       a.id.localeCompare(b.id),
   )) {
     if (!bySlug.has(row.slug)) {
-      bySlug.set(row.slug, row);
+      bySlug.set(row.slug, {
+        ...row,
+        copyVersion: publishedCopyVersion({
+          draftWrites,
+          pending,
+          skillWrites,
+        }),
+      });
     }
   }
   if (activeSkill?.state !== "draft") {
@@ -802,7 +825,8 @@ const findInstalledSkills = async ({
   }
   // The slug stays the published one: it names the tool in this chat.
   if (Result.isOk(folder.value)) {
-    bySlug.set(drafted.slug, folder.value.value.skill);
+    const { copyVersion, skill } = folder.value.value;
+    bySlug.set(drafted.slug, { ...skill, copyVersion });
   }
   return Result.ok(bySlug);
 };
@@ -820,7 +844,7 @@ type InstalledSkillRow = {
   origin: AgentSkillOrigin;
   scope: "team" | "private";
   slug: string;
-  updatedAt: Date;
+  copyVersion: string;
   version: string | null;
 };
 

@@ -7,24 +7,24 @@ import {
   loadManagedSkill,
   requireSkillManager,
 } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { emptySkillDraft } from "@/api/lib/agent-skills/publish-draft";
 import type { WorkingSkillFolder } from "@/api/lib/agent-skills/skill-folder-write";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const config = {
   effect: "write",
   contract: "replace",
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
-  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
+  precondition: { type: "revision", fields: ["expectedCopyVersion"] },
   description:
     "Discard all unpublished changes of a skill, its text, settings and files, " +
-    "and go back to the published skill. This cannot be undone. Pass updatedAt " +
-    "from skills.get with state=draft as expectedUpdatedAt. A skill without " +
+    "and go back to the published skill. This cannot be undone. Pass copyVersion " +
+    "from skills.get with state=draft as expectedCopyVersion. A skill without " +
     "unpublished changes is left as it is.",
   permissions: { agentSkill: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -35,7 +35,7 @@ const config = {
     consumesServices: false,
   },
   params: v.strictObject({ skillId: resourceIdSchema("agentSkill") }),
-  body: v.strictObject({ expectedUpdatedAt: expectedUpdatedAtSchema }),
+  body: v.strictObject({ expectedCopyVersion: expectedCopyVersionSchema }),
 } satisfies HandlerConfig;
 
 const discardSkillDraft = createSafeRootHandler(
@@ -72,7 +72,7 @@ const discardSkillDraft = createSafeRootHandler(
       }
       return Result.ok(
         folder.draft === null
-          ? folder.version
+          ? folder.copyVersion
           : await emptySkillDraft(tx, folder, {
               event: "draft_discarded",
               recordAuditEvent,
@@ -82,7 +82,7 @@ const discardSkillDraft = createSafeRootHandler(
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedUpdatedAt: undefined,
+          expectedCopyVersion: undefined,
           organizationId,
           skillId,
         });
@@ -91,10 +91,10 @@ const discardSkillDraft = createSafeRootHandler(
         }
         const folder = locked.value;
         const conflict = enforceWritePrecondition({
-          type: "updatedAt",
-          field: "expectedUpdatedAt",
-          storedUpdatedAt: folder.version,
-          expectedUpdatedAt: body.expectedUpdatedAt,
+          type: "revision",
+          field: "expectedCopyVersion",
+          storedRevision: folder.copyVersion,
+          expectedRevision: body.expectedCopyVersion,
           resource: "Skill",
           recovery: "editor",
         });
@@ -104,7 +104,7 @@ const discardSkillDraft = createSafeRootHandler(
         return await discard(tx, folder);
       }),
     );
-    return Result.ok({ id: skillId, updatedAt: yield* outcome });
+    return Result.ok({ id: skillId, copyVersion: yield* outcome });
   },
 );
 

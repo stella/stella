@@ -5,6 +5,7 @@ import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
 import deleteResource from "@/api/handlers/skills/resources/delete";
 import { unwrapStatus } from "@/api/http/status";
 import { hashSkillPackageContent } from "@/api/lib/agent-skills/content-hash";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
@@ -24,6 +25,7 @@ testPostgresWriteWorkflow(
       const next = new Date(start.getTime() + 1);
       const {
         cleanup,
+        expectedCopyVersion,
         skillId,
         organizationId,
         userId,
@@ -46,7 +48,7 @@ testPostgresWriteWorkflow(
             user: { id: userId },
             memberRole: sessionMemberRole("member"),
             params: { skillId },
-            body: { path, expectedUpdatedAt: start.toISOString() },
+            body: { path, expectedCopyVersion },
           });
         const read = async () =>
           await scopedDb(async (tx) => ({
@@ -131,7 +133,10 @@ testPostgresWriteWorkflow(
           refused: remove("references/missing.md"),
           refusal: { code: 404, response: { message: "Resource not found" } },
           retry: remove(target.path),
-          success: { ok: true, updatedAt: next },
+          success: {
+            copyVersion: workingCopyVersion({ draftWrites: 0, skillWrites: 2 }),
+            ok: true,
+          },
           after,
         });
         expect(

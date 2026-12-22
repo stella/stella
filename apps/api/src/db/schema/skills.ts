@@ -92,8 +92,11 @@ export const agentSkills = p.pgTable(
     updatedBy: p.text("updated_by").references(() => user.id, {
       onDelete: "set null",
     }),
+    // Writes to the text and files so far, counted by the database. With the
+    // draft's count it names the copy a client read (`copy-version.ts`).
+    copyWrites: p.integer("copy_writes").notNull().default(1),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    // The database advances this write base on every update, including file changes.
+    // The database advances this on every update, including file changes.
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [

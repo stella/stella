@@ -5,12 +5,14 @@ import {
   agentSkillDraftFiles,
   agentSkillDrafts,
   agentSkillResources,
+  agentSkills,
 } from "@/api/db/schema";
 import discardDraft from "@/api/handlers/skills/draft/delete";
 import getDraftFile from "@/api/handlers/skills/draft/files/get";
 import reviewDraft from "@/api/handlers/skills/draft/get";
 import publishSkill from "@/api/handlers/skills/publish";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -33,8 +35,15 @@ const draftEveryFile = async ({
       .insert(agentSkillDrafts)
       .values(draft)
       .onConflictDoUpdate({ target: agentSkillDrafts.skillId, set: draft })
-      .returning({ updatedAt: agentSkillDrafts.updatedAt });
-    const version = stored?.updatedAt.toISOString() ?? panic("Missing draft");
+      .returning({ draftWrites: agentSkillDrafts.copyWrites });
+    const [skill] = await tx
+      .select({ skillWrites: agentSkills.copyWrites })
+      .from(agentSkills)
+      .where(eq(agentSkills.id, skillId));
+    const version = workingCopyVersion({
+      draftWrites: stored?.draftWrites ?? panic("Missing draft"),
+      skillWrites: skill?.skillWrites ?? panic("Missing skill"),
+    });
     const files = await tx
       .select({ id: agentSkillResources.id, path: agentSkillResources.path })
       .from(agentSkillResources)
@@ -126,12 +135,12 @@ export const skillPublicationScalingScenarios = [
     name: "publish a skill",
     definition: publishSkill,
     measure: async (fixture: SkillFixture) => {
-      const expectedUpdatedAt = await draftEveryFile(fixture);
+      const expectedCopyVersion = await draftEveryFile(fixture);
       return await runWithMeasuredQueryCounter(async (counter) => {
         const response = await publishSkill.handler(
           createTestHandlerContext<Parameters<typeof publishSkill.handler>[0]>({
             ...contextOf(fixture),
-            body: { conflict: "refuse", expectedUpdatedAt },
+            body: { conflict: "refuse", expectedCopyVersion },
           }),
         );
         if (isHttpStatusResponse(response)) {
@@ -150,12 +159,12 @@ export const skillPublicationScalingScenarios = [
     name: "discard a skill draft",
     definition: discardDraft,
     measure: async (fixture: SkillFixture) => {
-      const expectedUpdatedAt = await draftEveryFile(fixture);
+      const expectedCopyVersion = await draftEveryFile(fixture);
       return await runWithMeasuredQueryCounter(async (counter) => {
         const response = await discardDraft.handler(
           createTestHandlerContext<Parameters<typeof discardDraft.handler>[0]>({
             ...contextOf(fixture),
-            body: { expectedUpdatedAt },
+            body: { expectedCopyVersion },
           }),
         );
         if (isHttpStatusResponse(response)) {

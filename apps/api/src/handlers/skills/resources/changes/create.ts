@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { reviewedChangesSchema } from "@/api/lib/agent-skills/file-changes";
 import { prepareSkillPackageWrite } from "@/api/lib/agent-skills/skill-package-store";
@@ -20,16 +21,15 @@ import {
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const config = {
   effect: "write",
   contract: "replace",
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
-  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
+  precondition: { type: "revision", fields: ["expectedCopyVersion"] },
   description:
-    "Apply one reviewed set of text file changes to a skill. Pass the updatedAt returned by skills.resources.rewrite as expectedUpdatedAt on the package and each change. On version_conflict, reload the skill and review a new preview.",
+    "Apply one reviewed set of text file changes to a skill. Pass the copyVersion returned by skills.resources.rewrite as expectedCopyVersion on the package and each change. On version_conflict, reload the skill and review a new preview.",
   permissions: { agentSkill: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: skillRealtimeUpdates,
@@ -40,7 +40,7 @@ const config = {
   },
   params: v.strictObject({ skillId: resourceIdSchema("agentSkill") }),
   body: v.strictObject({
-    expectedUpdatedAt: expectedUpdatedAtSchema,
+    expectedCopyVersion: expectedCopyVersionSchema,
     changes: reviewedChangesSchema,
   }),
 } satisfies HandlerConfig;
@@ -75,7 +75,7 @@ export default createSafeRootHandler(
         skillId,
         organizationId,
         userId: user.id,
-        expectedUpdatedAt: body.expectedUpdatedAt,
+        expectedCopyVersion: body.expectedCopyVersion,
         state: "draft",
       }),
     );
@@ -121,7 +121,7 @@ export default createSafeRootHandler(
     const result = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedUpdatedAt: undefined,
+          expectedCopyVersion: undefined,
           organizationId,
           skillId,
         });
@@ -130,10 +130,10 @@ export default createSafeRootHandler(
         }
         const folder = locked.value;
         const conflict = enforceWritePrecondition({
-          type: "updatedAt",
-          field: "expectedUpdatedAt",
-          storedUpdatedAt: folder.version,
-          expectedUpdatedAt: body.expectedUpdatedAt,
+          type: "revision",
+          field: "expectedCopyVersion",
+          storedRevision: folder.copyVersion,
+          expectedRevision: body.expectedCopyVersion,
           resource: "Skill",
           recovery: "editor",
         });
@@ -147,6 +147,6 @@ export default createSafeRootHandler(
     if (outcome.type === "rejected") {
       return Result.err(packageRefusal(outcome.check));
     }
-    return Result.ok({ skillId, updatedAt: outcome.updatedAt });
+    return Result.ok({ skillId, copyVersion: outcome.copyVersion });
   },
 );

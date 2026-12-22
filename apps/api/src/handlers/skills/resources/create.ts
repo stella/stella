@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   lockSkillFolder,
   requireFreeSkillPath,
@@ -22,14 +23,13 @@ import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
 const createSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
 });
 
 const createSkillResourceBodySchema = v.object({
-  expectedUpdatedAt: expectedUpdatedAtSchema,
+  expectedCopyVersion: expectedCopyVersionSchema,
   path: v.pipe(
     v.string(),
     v.minLength(1),
@@ -42,7 +42,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
+    "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Add one text file to an agent skill at a path such as " +
     "references/checklist.md. A path already used in the skill is a 409, a skill at its file " +
     "limit is refused, and bundled skills cannot be edited. Team skills " +
@@ -87,7 +87,7 @@ const createSkillResource = createSafeRootHandler(
       loadManagedSkill({
         safeDb,
         skillId: params.skillId,
-        expectedUpdatedAt: body.expectedUpdatedAt,
+        expectedCopyVersion: body.expectedCopyVersion,
         organizationId: session.activeOrganizationId,
         memberRole,
         userId: user.id,
@@ -103,7 +103,7 @@ const createSkillResource = createSafeRootHandler(
           await Result.gen(async function* () {
             const folder = yield* Result.await(
               lockSkillFolder(tx, {
-                expectedUpdatedAt: body.expectedUpdatedAt,
+                expectedCopyVersion: body.expectedCopyVersion,
                 organizationId: session.activeOrganizationId,
                 skillId: params.skillId,
               }),
@@ -133,10 +133,10 @@ const createSkillResource = createSafeRootHandler(
           }),
       ),
     );
-    const { files, updatedAt } = yield* saved;
+    const { files, copyVersion } = yield* saved;
 
     return Result.ok({
-      updatedAt,
+      copyVersion,
       id: files.get(path)?.id ?? panic("A saved file is in the folder"),
       skillId: params.skillId,
       path,

@@ -13,7 +13,7 @@ import {
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { isHttpStatusResponse } from "@/api/http/status";
-import { workingSkillVersion } from "@/api/lib/agent-skills/skill-folder";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -176,18 +176,22 @@ export const latestTestSkillRevisionId = async (
   return row.id;
 };
 
+/** The version an editor who has just read the skill holds. */
 export const skillBase = async (db: TestDatabase, id: SafeId<"agentSkill">) => {
   const [row] = await db
     .select({
-      draftUpdatedAt: agentSkillDrafts.updatedAt,
-      updatedAt: agentSkills.updatedAt,
+      draftWrites: agentSkillDrafts.copyWrites,
+      skillWrites: agentSkills.copyWrites,
     })
     .from(agentSkills)
     .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
     .where(eq(agentSkills.id, id));
   return row === undefined
     ? panic("Missing skill fixture")
-    : workingSkillVersion(row, row.draftUpdatedAt).toISOString();
+    : workingCopyVersion({
+        draftWrites: row.draftWrites ?? 0,
+        skillWrites: row.skillWrites,
+      });
 };
 
 export const proposalBase = async (

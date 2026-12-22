@@ -11,13 +11,13 @@ import {
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
 
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
 const REWRITE_TIMEOUT_MS = 60_000;
 // All turns share the allowance, leaving 15s before the HTTP idle timeout.
@@ -86,7 +86,7 @@ export const reviewedChangesSchema = v.pipe(
       path: pathSchema,
       to: v.nullable(pathSchema),
       content: v.nullable(textSchema),
-      expectedUpdatedAt: expectedUpdatedAtSchema,
+      expectedCopyVersion: expectedCopyVersionSchema,
     }),
   ),
   v.minLength(1),
@@ -251,7 +251,7 @@ const updateLinks = (
 const previewSkillChanges = (
   files: readonly FileSnapshot[],
   operations: readonly Operation[],
-  expectedUpdatedAt: string,
+  expectedCopyVersion: string,
 ) => {
   const byPath = new Map(files.map((file) => [file.path, file]));
   const paths = new Set(byPath.keys());
@@ -289,7 +289,7 @@ const previewSkillChanges = (
       path,
       to: type === "delete" ? null : target,
       content,
-      expectedUpdatedAt,
+      expectedCopyVersion,
     });
   }
   for (const target of moved.values()) {
@@ -302,7 +302,7 @@ const previewSkillChanges = (
       return Result.err(invalidChanges());
     }
   }
-  appendLinkedChanges({ files, changes, moved, paths, expectedUpdatedAt });
+  appendLinkedChanges({ files, changes, moved, paths, expectedCopyVersion });
   if (!changes.size) {
     return Result.err(invalidChanges());
   }
@@ -317,12 +317,12 @@ export const requestSkillChanges = async ({
   instruction,
   generate,
   onRead,
-  updatedAt,
+  copyVersion,
 }: {
   files: FileSnapshot[];
   path: string;
   instruction: string;
-  updatedAt: string;
+  copyVersion: string;
   onRead?: (path: string) => void;
   generate: (prompt: string) => Promise<Result<{ text: string }, HandlerError>>;
 }) => {
@@ -373,7 +373,7 @@ ${JSON.stringify({ instruction, openFile: path, tree: files.map((file) => file.p
       ) {
         return Result.err(invalidChanges());
       }
-      return previewSkillChanges(files, parsed.output.changes, updatedAt);
+      return previewSkillChanges(files, parsed.output.changes, copyVersion);
     }
     for (const requested of parsed.output.readFiles) {
       const text = available.get(requested);
@@ -395,13 +395,13 @@ const appendLinkedChanges = ({
   changes,
   moved,
   paths,
-  expectedUpdatedAt,
+  expectedCopyVersion,
 }: {
   files: readonly FileSnapshot[];
   changes: Map<string, FileChange>;
   moved: Map<string, string>;
   paths: Set<string>;
-  expectedUpdatedAt: string;
+  expectedCopyVersion: string;
 }) => {
   for (const change of changes.values()) {
     if (!paths.has(change.path) && change.content) {
@@ -433,7 +433,7 @@ const appendLinkedChanges = ({
         path: file.path,
         to,
         content,
-        expectedUpdatedAt,
+        expectedCopyVersion,
       });
     } else {
       changes.delete(file.path);

@@ -13,8 +13,7 @@ testPostgresWriteWorkflow(
       async ({
         context,
         skillId,
-        start,
-        next,
+        copy,
         conflict,
         readWithIds,
         beforeWithIds,
@@ -27,7 +26,7 @@ testPostgresWriteWorkflow(
           content,
           sizeBytes: Buffer.byteLength(content),
         };
-        const create = (base: Date) =>
+        const create = (base: string) =>
           createTestHandlerContext<
             Parameters<typeof createResource.handler>[0]
           >({
@@ -35,19 +34,24 @@ testPostgresWriteWorkflow(
             body: {
               path: file.path,
               content,
-              expectedUpdatedAt: base.toISOString(),
+              expectedCopyVersion: base,
             },
           });
         await verify({
           read: readWithIds,
           before: beforeWithIds,
-          refused: create(new Date(start.getTime() - 1)),
+          refused: create(copy.unread),
           refusal: conflict,
-          retry: create(start),
+          retry: create(copy.first),
           seededIds,
           createdResponse: {
             idKey: "id",
-            expected: (id) => ({ id, skillId, ...file, updatedAt: next }),
+            expected: (id) => ({
+              id,
+              skillId,
+              ...file,
+              copyVersion: copy.edited,
+            }),
           },
           created: (id) => ({
             ...saved({

@@ -21,7 +21,7 @@ import { originalFromColumns } from "@/api/lib/agent-skills/resource-originals";
 import type { SkillResourceOriginal } from "@/api/lib/agent-skills/resource-originals";
 import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
 import {
-  readSkillFolder,
+  readSkillCopy,
   readSkillFolderFiles,
   type SkillFileSelection,
   skillNotFound,
@@ -156,16 +156,6 @@ export const loadSkillPackageSource = async (
     userId: SafeId<"user">;
   },
 ): Promise<Result<LoadedSkillPackage, HandlerError>> => {
-  const folder = await readSkillFolder(tx, { organizationId, skillId, state });
-  if (Result.isError(folder)) {
-    return folder;
-  }
-  const { skill } = folder.value;
-  // The row policy already hides another member's private skill; the check
-  // keeps the answer the same if a policy ever widens.
-  if (skill.scope === "private" && skill.userId !== userId) {
-    return Result.err(skillNotFound());
-  }
   // Bounded by the per-skill file cap; a package must never drop a file
   // silently, so a skill past it is refused below. Each file's text and its
   // original come from the same row read, so an edit committing during the
@@ -174,13 +164,30 @@ export const loadSkillPackageSource = async (
     selection && "resourceIds" in selection
       ? [...new Set(selection.resourceIds)]
       : undefined;
-  const read = await readSkillFolderFiles(tx, { selection, skillId, state });
-  if (Result.isError(read)) {
-    return Result.err(skillTooLargeToExport());
+  const copy = await readSkillCopy(
+    tx,
+    { organizationId, skillId, state },
+    async ({ skill: { scope, userId: ownerId } }) => {
+      // The row policy already hides another member's private skill; the check
+      // keeps the answer the same if a policy ever widens.
+      if (scope === "private" && ownerId !== userId) {
+        return Result.err(skillNotFound());
+      }
+      const files = await readSkillFolderFiles(tx, {
+        selection,
+        skillId,
+        state,
+      });
+      return files.mapError(skillTooLargeToExport);
+    },
+  );
+  if (Result.isError(copy)) {
+    return copy;
   }
+  const { contents, skill } = copy.value;
   if (
     selection &&
-    (!read.value.length || (ids && read.value.length !== ids.length))
+    (!contents.length || (ids && contents.length !== ids.length))
   ) {
     return Result.err(
       new HandlerError({
@@ -190,7 +197,7 @@ export const loadSkillPackageSource = async (
       }),
     );
   }
-  const rows = read.value.map((file) => ({
+  const rows = contents.map((file) => ({
     content: file.content,
     original: originalFromColumns({
       mediaType: file.originalMediaType,

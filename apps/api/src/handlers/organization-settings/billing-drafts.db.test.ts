@@ -83,7 +83,7 @@ test("a guideline saved twice builds on its own unpublished change", async () =>
         body: {
           path,
           content,
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
         },
       }),
     );
@@ -95,7 +95,7 @@ test("a guideline saved twice builds on its own unpublished change", async () =>
       expect(await read()).toMatchObject({
         content,
         path,
-        updatedAt: await skillBase(testDb, skillId),
+        copyVersion: await skillBase(testDb, skillId),
       });
     }
     const [published] = await testDb

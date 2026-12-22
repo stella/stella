@@ -190,7 +190,7 @@ const seedSkillWithResource = async () => {
     await createSkillResource.handler(
       context(createSkillResource.handler, {
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           path: "references/checklist.md",
           content: "Check one.",
         },
@@ -209,7 +209,7 @@ const skillEditTools = async (skillId: SafeId<"agentSkill">) => {
     displayName: "Fixture",
     documentedChatReads: [],
     editable: true,
-    updatedAt: await skillBase(testDb, skillId),
+    copyVersion: await skillBase(testDb, skillId),
     excludedChatTools: [],
     id: skillId,
     origin: "authored",
@@ -328,7 +328,7 @@ const MUTATION_PATHS = {
           context(publishSkill.handler, {
             body: {
               conflict: "refuse",
-              expectedUpdatedAt: await skillBase(testDb, skillId),
+              expectedCopyVersion: await skillBase(testDb, skillId),
             },
             params: { skillId },
           }),
@@ -340,7 +340,7 @@ const MUTATION_PATHS = {
       await updateSkill.handler(
         context(updateSkill.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             body: "Published instructions.",
           },
           params: { skillId },
@@ -356,7 +356,7 @@ const MUTATION_PATHS = {
       await updateSkill.handler(
         context(updateSkill.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             body: "Edited instructions.",
           },
           params: { skillId },
@@ -371,7 +371,7 @@ const MUTATION_PATHS = {
       await updateSkill.handler(
         context(updateSkill.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             name: "Renamed skill",
             description: "Edited description.",
             version: "2.0.0",
@@ -412,7 +412,7 @@ const MUTATION_PATHS = {
       await updateSkillResource.handler(
         context(updateSkillResource.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             path: "references/checklist.md",
             content: "Check two.",
           },
@@ -427,7 +427,7 @@ const MUTATION_PATHS = {
     const renamed = await renameSkillResource.handler(
       context(renameSkillResource.handler, {
         body: {
-          expectedUpdatedAt: await skillBase(testDb, skillId),
+          expectedCopyVersion: await skillBase(testDb, skillId),
           oldPath: "references/checklist.md",
           newPath: "references/renamed.md",
         },
@@ -438,7 +438,7 @@ const MUTATION_PATHS = {
     expect(renamed).toMatchObject({
       path: "references/renamed.md",
       content: "Check one.",
-      updatedAt: new Date(await skillBase(testDb, skillId)),
+      copyVersion: await skillBase(testDb, skillId),
     });
     return skillId;
   },
@@ -448,7 +448,7 @@ const MUTATION_PATHS = {
       await deleteSkillResource.handler(
         context(deleteSkillResource.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             path: "references/checklist.md",
           },
           params: { skillId },
@@ -463,7 +463,7 @@ const MUTATION_PATHS = {
       await uploadSkillResource.handler(
         context(uploadSkillResource.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             path: "references/uploaded.md",
             file: new File(["Uploaded knowledge."], "uploaded.md", {
               type: "text/markdown",
@@ -616,7 +616,7 @@ describe("skill content hash", () => {
       await createSkillResource.handler(
         context(createSkillResource.handler, {
           body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
             path: "references/local.md",
             content: "Local addition.",
           },
@@ -629,7 +629,7 @@ describe("skill content hash", () => {
         context(publishSkill.handler, {
           body: {
             conflict: "refuse",
-            expectedUpdatedAt: await skillBase(testDb, skillId),
+            expectedCopyVersion: await skillBase(testDb, skillId),
           },
           params: { skillId },
         }),
@@ -647,13 +647,13 @@ describe("skill content hash", () => {
 
 test("a stale resource edit preserves the first writer's file", async () => {
   const skillId = await seedSkillWithResource();
-  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  const expectedCopyVersion = await skillBase(testDb, skillId);
   const path = "references/checklist.md";
   const write = async (content: string) =>
     updateSkillResource.handler(
       context(updateSkillResource.handler, {
         params: { skillId },
-        body: { path, content, expectedUpdatedAt },
+        body: { path, content, expectedCopyVersion },
       }),
     );
   expectOk(await write("First revision."));
@@ -667,7 +667,7 @@ test("a stale resource edit preserves the first writer's file", async () => {
       context(createSkillResource.handler, {
         params,
         body: {
-          expectedUpdatedAt,
+          expectedCopyVersion,
           path,
           content: "Outline.",
         },
@@ -677,7 +677,7 @@ test("a stale resource edit preserves the first writer's file", async () => {
       context(renameSkillResource.handler, {
         params,
         body: {
-          expectedUpdatedAt,
+          expectedCopyVersion,
           oldPath: "references/gone.md",
           newPath: "references/terms.md",
         },
@@ -686,14 +686,14 @@ test("a stale resource edit preserves the first writer's file", async () => {
     await deleteSkillResource.handler(
       context(deleteSkillResource.handler, {
         params,
-        body: { expectedUpdatedAt, path: "references/gone.md" },
+        body: { expectedCopyVersion, path: "references/gone.md" },
       }),
     ),
     await uploadSkillResource.handler(
       context(uploadSkillResource.handler, {
         params,
         body: {
-          expectedUpdatedAt,
+          expectedCopyVersion,
           path,
           file: new File(["Terms."], "terms.md", { type: "text/markdown" }),
         },
@@ -735,12 +735,12 @@ test("a chat turn advances its own snapshot and refuses edits after an external 
   };
   await save(change);
   await execute({ content: "Second draft." });
-  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  const expectedCopyVersion = await skillBase(testDb, skillId);
   expectOk(
     await updateSkill.handler(
       context(updateSkill.handler, {
         params: { skillId },
-        body: { body: "External edit.", expectedUpdatedAt },
+        body: { body: "External edit.", expectedCopyVersion },
       }),
     ),
   );

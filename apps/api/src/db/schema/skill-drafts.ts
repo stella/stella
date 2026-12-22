@@ -36,8 +36,8 @@ export type SkillDraftFields = {
  * The unpublished changes to a published skill, one shared draft per skill.
  * It holds only what differs from the published row, so a published change to
  * anything the draft leaves alone carries through. The row outlives a
- * publication or a discard: it is emptied, and its `updated_at` keeps
- * advancing, so a version a client read before is never valid again.
+ * publication or a discard: it is emptied, and its `copy_writes` keeps
+ * counting, so a version a client read before is never valid again.
  */
 export const agentSkillDrafts = p.pgTable(
   "agent_skill_drafts",
@@ -62,8 +62,9 @@ export const agentSkillDrafts = p.pgTable(
     textUpdatedBy: p.text("text_updated_by").references(() => user.id, {
       onDelete: "set null",
     }),
+    // Writes to the draft so far, its publications and discards included.
+    copyWrites: p.integer("copy_writes").notNull().default(1),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    // The database advances this past the skill's own on every write.
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [

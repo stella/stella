@@ -12,6 +12,7 @@ import { isKnownBinaryResourcePath } from "@stll/skills/format";
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   lockSkillFolder,
   requireFreeSkillPath,
@@ -40,7 +41,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { extractFileText } from "@/api/lib/search/extract-content";
 
@@ -72,7 +72,7 @@ const uploadSkillResourceParamsSchema = v.object({
 });
 
 const uploadSkillResourceBodySchema = v.object({
-  expectedUpdatedAt: expectedUpdatedAtSchema,
+  expectedCopyVersion: expectedCopyVersionSchema,
   path: v.pipe(
     v.string(),
     v.minLength(1),
@@ -90,7 +90,7 @@ const config = {
       "Stores an uploaded skill file and its original without delivering stored-file bytes.",
   },
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
+    "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Add one file to an agent skill by uploading it. A DOCX or PDF is stored " +
     "as its extracted text and a UTF-8 text file as its text; a DOCX, a PDF " +
     "and a file with no text (an image, an archive) also keep the uploaded " +
@@ -171,7 +171,7 @@ export const createUploadSkillResource = (
         loadManagedSkill({
           safeDb,
           skillId: params.skillId,
-          expectedUpdatedAt: body.expectedUpdatedAt,
+          expectedCopyVersion: body.expectedCopyVersion,
           organizationId: session.activeOrganizationId,
           memberRole,
           userId: user.id,
@@ -284,7 +284,7 @@ export const createUploadSkillResource = (
             await publishSkillResourceOriginals(tx, stored);
             const folder = yield* Result.await(
               lockSkillFolder(tx, {
-                expectedUpdatedAt: body.expectedUpdatedAt,
+                expectedCopyVersion: body.expectedCopyVersion,
                 organizationId: session.activeOrganizationId,
                 skillId: params.skillId,
               }),
@@ -327,10 +327,10 @@ export const createUploadSkillResource = (
         await abandonSkillResourceOriginals({ safeDb, stored });
         return Result.err(saved.error);
       }
-      const { files, updatedAt } = yield* saved.value;
+      const { files, copyVersion } = yield* saved.value;
 
       return Result.ok({
-        updatedAt,
+        copyVersion,
         id: files.get(path)?.id ?? panic("A saved file is in the folder"),
         skillId: params.skillId,
         path,

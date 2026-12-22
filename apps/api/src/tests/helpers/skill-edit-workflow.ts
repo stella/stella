@@ -12,6 +12,7 @@ import getSkill from "@/api/handlers/skills/get";
 import updateSkill from "@/api/handlers/skills/update";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { hashSkillPackageContent } from "@/api/lib/agent-skills/content-hash";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import {
   NEW_SKILL_USE,
   type SkillUse,
@@ -31,6 +32,16 @@ import { seedSkillExportScaling } from "@/api/tests/read-scaling/skill-export";
 const start = new Date("2099-01-01T00:00:00.000Z");
 // Exercise the trigger's exact 1 ms floor without relying on wall time.
 const next = new Date(start.getTime() + 1);
+/** The copy as seeded, and the ones the first saves make of it. */
+const COPY = {
+  first: workingCopyVersion({ draftWrites: 0, skillWrites: 1 }),
+  /** After one edit of a skill nobody has published. */
+  edited: workingCopyVersion({ draftWrites: 0, skillWrites: 2 }),
+  /** After one edit of a published skill, which goes to its draft. */
+  drafted: workingCopyVersion({ draftWrites: 1, skillWrites: 1 }),
+  /** Another one that no read of this skill ever returned. */
+  unread: workingCopyVersion({ draftWrites: 9, skillWrites: 9 }),
+};
 const conflict = {
   code: 409,
   response: {
@@ -65,10 +76,11 @@ const editFixture = async ({
       }),
     );
     ok("body" in skill);
-    const { body, contentHash, updatedAt, resources } = skill;
+    const { body, contentHash, copyVersion, updatedAt, resources } = skill;
     return await scopedDb(async (tx) => ({
       body,
       contentHash,
+      copyVersion,
       updatedAt,
       targetId: resources.at(0)?.id,
       files: resources.map(({ path, content, sizeBytes }) => ({
@@ -115,6 +127,7 @@ const editFixture = async ({
   const before = {
     body: original,
     contentHash: "0".repeat(64),
+    copyVersion: COPY.first,
     updatedAt: start,
     targetId: resourceId,
     files: [target, sibling],
@@ -150,6 +163,7 @@ const editFixture = async ({
       ...before,
       body,
       contentHash,
+      copyVersion: COPY.edited,
       updatedAt: next,
       files,
       revisions:
@@ -163,8 +177,8 @@ const editFixture = async ({
   const readStates = async () => {
     const { revisions, events } = await read("published");
     const shown = async (state: SkillState) => {
-      const { body, updatedAt } = await read(state);
-      return { body, updatedAt };
+      const { body, copyVersion, updatedAt } = await read(state);
+      return { body, copyVersion, updatedAt };
     };
     return {
       everyone: await shown("published"),
@@ -180,10 +194,15 @@ const editFixture = async ({
     const response = await updateSkill.handler(
       createTestHandlerContext<Parameters<typeof updateSkill.handler>[0]>({
         ...context,
-        body: { body, expectedUpdatedAt: start.toISOString() },
+        body: { body, expectedCopyVersion: COPY.first },
       }),
     );
-    deepStrictEqual(response, { id: skillId, updatedAt: next });
+    deepStrictEqual(response, {
+      copyVersion: COPY.drafted,
+      id: skillId,
+      // The skill itself was not written, and it is dated ahead of the clock.
+      updatedAt: start,
+    });
     return {
       userId,
       action: AUDIT_ACTION.UPDATE,
@@ -208,6 +227,7 @@ const editFixture = async ({
     readWithIds: async () => ({ ...(await read()), ids: await readIds() }),
     seededIds,
     context,
+    copy: COPY,
     draftInstructions,
     readStates,
     organizationId,

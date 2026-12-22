@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import type { InferErr, InferOk } from "better-result";
 import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -18,10 +19,15 @@ import {
   agentSkills,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  publishedCopyVersion,
+  workingCopyVersion,
+} from "@/api/lib/agent-skills/copy-version";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 
 /** The `state` query of a skill read. */
 export const skillStateQuery = () =>
@@ -55,45 +61,6 @@ export const workingSkillRow = (
   };
 };
 
-/**
- * The version an editor of the skill holds: the newer of the skill's and its
- * draft's. Any write to either ends it, so no editor saves over a change
- * they have not seen.
- */
-export const workingSkillVersion = (
-  skill: Pick<SkillRow, "updatedAt">,
-  draftUpdatedAt: Date | null,
-): Date =>
-  draftUpdatedAt !== null && draftUpdatedAt > skill.updatedAt
-    ? draftUpdatedAt
-    : skill.updatedAt;
-
-/**
- * The version a reader of the published skill holds while changes to it wait:
- * always older than the editors', so a text based on what everybody gets is
- * never saved over changes its author has not seen.
- */
-export const publishedSkillVersion = ({
-  updatedAt,
-}: Pick<SkillRow, "updatedAt">): Date => new Date(updatedAt.getTime() - 1);
-
-/** The version of the published rows a query reads, by the same rule. */
-export const publishedSkillVersionColumn = () => {
-  const published = sql`${agentSkills.updatedAt} - interval '1 millisecond'`;
-  return sql<Date>`CASE
-    WHEN EXISTS (
-      SELECT 1 FROM ${agentSkillDrafts}
-      WHERE ${agentSkillDrafts.skillId} = ${agentSkills.id}
-        AND (${agentSkillDrafts.body} IS NOT NULL OR ${agentSkillDrafts.fields} <> '{}'::jsonb)
-    ) THEN ${published}
-    WHEN EXISTS (
-      SELECT 1 FROM ${agentSkillDraftFiles}
-      WHERE ${agentSkillDraftFiles.skillId} = ${agentSkills.id}
-    ) THEN ${published}
-    ELSE ${agentSkills.updatedAt}
-  END`.mapWith(agentSkills.updatedAt);
-};
-
 export const draftChangesText = (draft: SkillDraftRow | null): boolean =>
   draft !== null &&
   (draft.body !== null || Object.keys(draft.fields).length > 0);
@@ -112,9 +79,11 @@ type SkillFolderFile = Pick<
 
 export type SkillFolder = {
   draft: SkillDraftRow | null;
+  /** Names the copy read; see `copy-version.ts`. */
+  copyVersion: string;
   /** The skill as stored, whichever state was asked for. */
   published: SkillRow;
-  /** The skill in the state asked for, with that state's `updatedAt`. */
+  /** The skill in the state asked for, dated by its last change. */
   skill: SkillRow;
 };
 
@@ -172,23 +141,79 @@ export const readSkillFolder = async (
     return Result.err(skillNotPublished());
   }
   const pending = changedFiles || draftChangesText(draft);
-  return Result.ok({
-    draft: pending ? draft : null,
-    published: skill,
-    skill:
-      state === "draft"
-        ? {
+  const counts = {
+    draftWrites: draft?.copyWrites ?? 0,
+    skillWrites: skill.copyWrites,
+  };
+  return Result.ok(
+    state === "draft"
+      ? {
+          copyVersion: workingCopyVersion(counts),
+          draft: pending ? draft : null,
+          published: skill,
+          skill: {
             ...workingSkillRow(skill, pending ? draft : null),
-            updatedAt: workingSkillVersion(skill, draft?.updatedAt ?? null),
-          }
-        : {
-            ...skill,
-            updatedAt: pending
-              ? publishedSkillVersion(skill)
-              : workingSkillVersion(skill, draft?.updatedAt ?? null),
+            updatedAt:
+              draft !== null && draft.updatedAt > skill.updatedAt
+                ? draft.updatedAt
+                : skill.updatedAt,
           },
-  });
+        }
+      : {
+          copyVersion: publishedCopyVersion({ ...counts, pending }),
+          draft: pending ? draft : null,
+          published: skill,
+          skill,
+        },
+  );
 };
+
+/** How often a read starts again because somebody saved in the middle. */
+const COPY_READ_ATTEMPTS = 3;
+
+/**
+ * One state of a skill with whatever else `read` takes from it, all of the
+ * same copy. Each statement sees what is committed when it runs, and every
+ * write to a skill's text or files makes another copy, so the same version
+ * before and after proves that nothing changed in between.
+ */
+export function readSkillCopy<R extends Result<unknown, unknown>>(
+  tx: Transaction,
+  options: ReadSkillFolderOptions,
+  read: (folder: SkillFolder) => Promise<R>,
+): Promise<
+  Result<SkillFolder & { contents: InferOk<R> }, HandlerError | InferErr<R>>
+>;
+export async function readSkillCopy(
+  tx: Transaction,
+  options: ReadSkillFolderOptions,
+  read: (folder: SkillFolder) => Promise<Result<unknown, unknown>>,
+): Promise<Result<SkillFolder & { contents: unknown }, unknown>> {
+  for (let attempt = 0; attempt < COPY_READ_ATTEMPTS; attempt += 1) {
+    const folder = await readSkillFolder(tx, options);
+    if (Result.isError(folder)) {
+      return folder;
+    }
+    const contents = await read(folder.value);
+    if (Result.isError(contents)) {
+      return contents;
+    }
+    const after = await readSkillFolder(tx, options);
+    if (Result.isError(after)) {
+      return after;
+    }
+    if (after.value.copyVersion === folder.value.copyVersion) {
+      return Result.ok({ ...folder.value, contents: contents.value });
+    }
+  }
+  return Result.err(
+    new HandlerError({
+      status: 409,
+      code: VERSION_CONFLICT_ERROR_CODE,
+      message: "Skill kept changing while it was being read; read it again",
+    }),
+  );
+}
 
 /** Some files of a skill: one path, a folder with everything in it, or ids. */
 export type SkillFileSelection =

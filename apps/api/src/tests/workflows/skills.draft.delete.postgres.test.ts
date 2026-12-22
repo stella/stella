@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import discardDraft from "@/api/handlers/skills/draft/delete";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
@@ -16,8 +17,8 @@ testPostgresWriteWorkflow(
       async ({
         context,
         skillId,
+        copy,
         start,
-        next,
         conflict,
         draftInstructions,
         readStates,
@@ -25,32 +26,41 @@ testPostgresWriteWorkflow(
       }) => {
         const body = "Summarize the references.";
         const drafted = await draftInstructions(body);
-        const discard = (base: Date) =>
+        const discard = (base: string) =>
           createTestHandlerContext<Parameters<typeof discardDraft.handler>[0]>({
             ...context,
             body: v.parse(discardDraft.config.body, {
-              expectedUpdatedAt: base.toISOString(),
+              expectedCopyVersion: base,
             }),
           });
-        // The emptied draft moves on, so an editor still open on it is told.
-        const discarded = new Date(next.getTime() + 1);
+        // Another copy than the first, with the same text, so an editor still
+        // open on the draft is told.
+        const discarded = {
+          body: before.body,
+          copyVersion: workingCopyVersion({ draftWrites: 2, skillWrites: 1 }),
+          updatedAt: start,
+        };
         const revisions = new Set([{ number: 1, body: before.body }]);
         await verify({
           read: readStates,
           before: {
-            everyone: { body: before.body, updatedAt: start },
-            editors: { body, updatedAt: next },
+            everyone: {
+              body: before.body,
+              copyVersion: "published-1",
+              updatedAt: start,
+            },
+            editors: { body, copyVersion: copy.drafted, updatedAt: start },
             revisions,
             events: new Set([drafted]),
           },
-          refused: discard(start),
+          refused: discard(copy.first),
           refusal: conflict,
-          retry: () => discard(next),
+          retry: () => discard(copy.drafted),
           replay: conflict,
-          success: { id: skillId, updatedAt: discarded },
+          success: { copyVersion: discarded.copyVersion, id: skillId },
           after: {
-            everyone: { body: before.body, updatedAt: discarded },
-            editors: { body: before.body, updatedAt: discarded },
+            everyone: discarded,
+            editors: discarded,
             revisions,
             events: new Set([
               drafted,

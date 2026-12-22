@@ -8,6 +8,10 @@ ALTER TABLE "agent_skills" ADD COLUMN "publication" text DEFAULT 'published' NOT
 ALTER TABLE "agent_skills" ADD CONSTRAINT "agent_skills_publication_check" CHECK ("publication" IN ('unpublished', 'published')) NOT VALID;--> statement-breakpoint
 ALTER TABLE "agent_skills" ADD CONSTRAINT "agent_skills_unpublished_off_check" CHECK ("publication" <> 'unpublished' OR NOT "enabled") NOT VALID;--> statement-breakpoint
 
+-- Counts the writes to a skill's text and files. The constant default is a
+-- catalog-only change as well.
+ALTER TABLE "agent_skills" ADD COLUMN "copy_writes" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+
 CREATE TABLE "agent_skill_drafts" (
   "skill_id" uuid PRIMARY KEY,
   "organization_id" varchar(128) NOT NULL,
@@ -16,6 +20,7 @@ CREATE TABLE "agent_skill_drafts" (
   "base_body_sha256" varchar(64),
   "content_hash" varchar(64),
   "text_updated_by" text,
+  "copy_writes" integer DEFAULT 1 NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "agent_skill_drafts_body_base_check" CHECK (("body" IS NULL) = ("base_body_sha256" IS NULL)),
@@ -816,23 +821,45 @@ CREATE POLICY "agent_skill_draft_files_owner_access" ON "agent_skill_draft_files
   USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_draft_files'::regclass))
   WITH CHECK (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_draft_files'::regclass));--> statement-breakpoint
 
--- A draft's version is always newer than the skill's at the time of the
--- write, so the newer of the two identifies what an editor last read.
-CREATE FUNCTION "advance_agent_skill_draft_write_timestamp"() RETURNS trigger
+-- Every write to what a skill says raises its count by one, whoever writes
+-- it; a setting such as turning the skill on does not. A writer that changes
+-- something the compared columns do not show asks for the next count itself.
+CREATE FUNCTION "count_agent_skill_copy_write"() RETURNS trigger
   LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
-  NEW.updated_at := greatest(
-    clock_timestamp(),
-    CASE WHEN TG_OP = 'UPDATE' THEN OLD.updated_at + interval '1 millisecond' END,
-    (SELECT skill.updated_at + interval '1 millisecond' FROM public.agent_skills skill WHERE skill.id = NEW.skill_id)
-  );
+  IF NEW.copy_writes IS DISTINCT FROM OLD.copy_writes
+    OR NEW.content_hash IS DISTINCT FROM OLD.content_hash
+    OR NEW.body IS DISTINCT FROM OLD.body
+    OR NEW.name IS DISTINCT FROM OLD.name
+    OR NEW.command IS DISTINCT FROM OLD.command
+    OR NEW.publication IS DISTINCT FROM OLD.publication
+  THEN
+    NEW.copy_writes := OLD.copy_writes + 1;
+  END IF;
   RETURN NEW;
 END;
 $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION "advance_agent_skill_draft_write_timestamp"() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "count_agent_skill_copy_write"() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER "agent_skills_count_copy_write"
+  BEFORE UPDATE ON "agent_skills"
+  FOR EACH ROW EXECUTE FUNCTION "count_agent_skill_copy_write"();--> statement-breakpoint
+
+-- A draft holds nothing but text and files, so each write to it counts. Its
+-- files are never written without its row.
+CREATE FUNCTION "count_agent_skill_draft_write"() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  NEW.copy_writes := OLD.copy_writes + 1;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "count_agent_skill_draft_write"() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER "agent_skill_drafts_count_write"
+  BEFORE UPDATE ON "agent_skill_drafts"
+  FOR EACH ROW EXECUTE FUNCTION "count_agent_skill_draft_write"();--> statement-breakpoint
 CREATE TRIGGER "agent_skill_drafts_advance_write_timestamp"
-  BEFORE INSERT OR UPDATE ON "agent_skill_drafts"
-  FOR EACH ROW EXECUTE FUNCTION "advance_agent_skill_draft_write_timestamp"();--> statement-breakpoint
+  BEFORE UPDATE ON "agent_skill_drafts"
+  FOR EACH ROW EXECUTE FUNCTION public.advance_skill_write_timestamp();--> statement-breakpoint
 
 -- A draft file's original is queued for erasure when nothing names it any
 -- more. Publishing first stores the file that takes it over.

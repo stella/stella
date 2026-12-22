@@ -66,7 +66,7 @@ const activeSkillBoundTo = (
   source: CHAT_SKILL_SOURCE.installed,
   state: "published",
   unpublishedChanges: false,
-  updatedAt: "2026-03-01T10:00:00.000Z",
+  copyVersion: "working-1.0",
   toolName: "matter-playbook",
   version: null,
 });

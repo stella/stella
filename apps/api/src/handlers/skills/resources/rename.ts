@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   lockSkillFolder,
   requireFreeSkillPath,
@@ -19,14 +20,13 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
 const renameSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
 });
 
 const renameSkillResourceBodySchema = v.object({
-  expectedUpdatedAt: expectedUpdatedAtSchema,
+  expectedCopyVersion: expectedCopyVersionSchema,
   oldPath: v.pipe(
     v.string(),
     v.minLength(1),
@@ -43,7 +43,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
+    "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Move one file of an agent skill to a new path, leaving its content " +
     "untouched. A path identical to " +
     "the old one, a path already used by another file in the same skill, and " +
@@ -91,7 +91,7 @@ const renameSkillResource = createSafeRootHandler(
       loadManagedSkill({
         safeDb,
         skillId: params.skillId,
-        expectedUpdatedAt: body.expectedUpdatedAt,
+        expectedCopyVersion: body.expectedCopyVersion,
         organizationId: session.activeOrganizationId,
         memberRole,
         userId: user.id,
@@ -105,14 +105,14 @@ const renameSkillResource = createSafeRootHandler(
           await Result.gen(async function* () {
             const folder = yield* Result.await(
               lockSkillFolder(tx, {
-                expectedUpdatedAt: body.expectedUpdatedAt,
+                expectedCopyVersion: body.expectedCopyVersion,
                 organizationId: session.activeOrganizationId,
                 skillId: params.skillId,
               }),
             );
             const file = yield* requireSkillFile(folder, body.oldPath);
             yield* requireFreeSkillPath(folder, newPath);
-            const { updatedAt } = yield* Result.await(
+            const { copyVersion } = yield* Result.await(
               writeSkillFolder(tx, folder, {
                 audit: {
                   action: AUDIT_ACTION.UPDATE,
@@ -140,17 +140,17 @@ const renameSkillResource = createSafeRootHandler(
                 state: "draft",
               }),
             );
-            return Result.ok({ stored, updatedAt });
+            return Result.ok({ stored, copyVersion });
           }),
       ),
     );
-    const { stored, updatedAt } = yield* moved;
+    const { stored, copyVersion } = yield* moved;
     if (stored === undefined) {
       return panic("A renamed file is in the folder");
     }
 
     return Result.ok({
-      updatedAt,
+      copyVersion,
       id: stored.id,
       skillId: params.skillId,
       path: stored.path,

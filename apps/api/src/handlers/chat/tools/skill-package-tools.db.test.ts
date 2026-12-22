@@ -100,7 +100,7 @@ const skillIdOf = (output: ToolOutput): SafeId<"agentSkill"> => {
 
 /** What a save hands the next one: the skill and the version it left. */
 const nextSave = (output: ToolOutput) => ({
-  expectedUpdatedAt: output["updatedAt"],
+  expectedCopyVersion: output["copyVersion"],
   skillId: skillIdOf(output),
 });
 
@@ -254,7 +254,7 @@ describe("save_skill_package", () => {
           resources: [{ path: "references/formation.md", content }],
         },
       });
-    const read = { expectedUpdatedAt: created["updatedAt"] };
+    const read = { expectedCopyVersion: created["copyVersion"] };
     // Someone else edits the skill after the chat read it.
     expect(await save(read, "Acceptance.")).toMatchObject({ status: "saved" });
     for (const version of [{}, read]) {

@@ -12,7 +12,10 @@ import {
   agentSkills,
   type AgentSkillScope,
 } from "@/api/db/schema";
-import { publishedSkillVersionColumn } from "@/api/lib/agent-skills/skill-folder";
+import {
+  publishedCopyColumns,
+  publishedCopyVersion,
+} from "@/api/lib/agent-skills/copy-version";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -204,7 +207,8 @@ const listSkills = createSafeRootHandler(
             `.as("body"),
             userId: agentSkills.userId,
             createdAt: agentSkills.createdAt,
-            updatedAt: publishedSkillVersionColumn(),
+            updatedAt: agentSkills.updatedAt,
+            ...publishedCopyColumns(),
             ...LIBRARY_EDITOR_COLUMNS,
           })
           .from(agentSkills)
@@ -256,8 +260,21 @@ const listSkills = createSafeRootHandler(
         resourceCount: listSkillResources(skill.name).length,
       })),
       installed: installedPage.items.map(
-        ({ updatedById, updatedByName, updatedByImage, ...skill }) => ({
+        ({
+          draftWrites,
+          pending,
+          skillWrites,
+          updatedById,
+          updatedByName,
+          updatedByImage,
+          ...skill
+        }) => ({
           ...skill,
+          copyVersion: publishedCopyVersion({
+            draftWrites,
+            pending,
+            skillWrites,
+          }),
           updatedBy: toLibraryEditor({
             updatedById,
             updatedByName,

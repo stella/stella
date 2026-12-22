@@ -24,6 +24,7 @@ import {
   hashSkillContent,
   skillContentHashAfter,
 } from "@/api/lib/agent-skills/content-hash";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import {
   applyDraftFileChanges,
   type DraftFile,
@@ -42,7 +43,6 @@ import {
   draftChangesText,
   type SkillDraftRow,
   workingSkillRow,
-  workingSkillVersion,
 } from "@/api/lib/agent-skills/skill-folder";
 import {
   AUDIT_RESOURCE_TYPE,
@@ -74,8 +74,8 @@ export type WorkingSkillFolder = {
   publishedFiles: PublishedSkillFile[];
   /** The skill as the editors see it. */
   skill: SkillRow;
-  /** The version an editor must hold to write. */
-  version: Date;
+  /** Names the copy an editor must have read to write. */
+  copyVersion: string;
 };
 
 /** Whether the skill has changes only its editors see. */
@@ -163,13 +163,16 @@ export const loadWorkingSkillFolder = async (
     }),
   );
   return {
+    copyVersion: workingCopyVersion({
+      draftWrites: draft?.copyWrites ?? 0,
+      skillWrites: skill.copyWrites,
+    }),
     draft,
     draftFiles,
     files: workingSkillFiles(publishedFiles, draftFiles),
     published: skill,
     publishedFiles,
     skill: workingSkillRow(skill, draft),
-    version: workingSkillVersion(skill, draft?.updatedAt ?? null),
   };
 };
 
@@ -255,10 +258,10 @@ const folderRefusal = (
 };
 
 export type WrittenSkillFolder = {
+  /** Names the copy with this edit in it. */
+  copyVersion: string;
   /** The files as the editors now see them, by path. */
   files: Map<string, WorkingSkillFile>;
-  /** The skill's new working version. */
-  updatedAt: Date;
 };
 
 /** Save an edit where edits of this skill go. */
@@ -287,31 +290,35 @@ export const writeSkillFolder = async (
   switch (folder.published.publication) {
     case "unpublished": {
       const { body } = nextDraftBody(folder.published, null, text.body);
+      const skillWrites = await writePublishedFolder(tx, folder, {
+        audit,
+        editorId,
+        files: changed,
+        prepared,
+        recordAuditEvent,
+        text: {
+          ...nextDraftFields(folder.published, {}, text),
+          ...(body === null ? {} : { body }),
+        },
+      });
       return Result.ok({
-        files,
-        updatedAt: await writePublishedFolder(tx, folder, {
-          audit,
-          editorId,
-          files: changed,
-          prepared,
-          recordAuditEvent,
-          text: {
-            ...nextDraftFields(folder.published, {}, text),
-            ...(body === null ? {} : { body }),
-          },
+        copyVersion: workingCopyVersion({
+          draftWrites: folder.draft?.copyWrites ?? 0,
+          skillWrites,
         }),
+        files,
       });
     }
     case "published":
       return Result.ok({
-        files,
-        updatedAt: await writeSkillDraft(tx, folder, {
+        copyVersion: await writeSkillDraft(tx, folder, {
           audit,
           editorId,
           files: changed,
           recordAuditEvent,
           text,
         }),
+        files,
       });
     default:
       folder.published.publication satisfies never;
@@ -377,9 +384,15 @@ type WriteSkillDraftOptions = AuditedWrite & {
 
 const writeSkillDraft = async (
   tx: Transaction,
-  { draft, draftFiles, published, publishedFiles, version }: WorkingSkillFolder,
+  {
+    copyVersion,
+    draft,
+    draftFiles,
+    published,
+    publishedFiles,
+  }: WorkingSkillFolder,
   { audit, editorId, files, recordAuditEvent, text }: WriteSkillDraftOptions,
-): Promise<Date> => {
+): Promise<string> => {
   const fields = nextDraftFields(published, draft?.fields ?? {}, text);
   const instructions = nextDraftBody(published, draft, text.body);
   const textChanged =
@@ -408,7 +421,7 @@ const writeSkillDraft = async (
     moved.length === 0 &&
     dropped.length === 0
   ) {
-    return version;
+    return copyVersion;
   }
 
   const { organizationId } = published;
@@ -433,7 +446,7 @@ const writeSkillDraft = async (
     .insert(agentSkillDrafts)
     .values({ ...row, organizationId, skillId })
     .onConflictDoUpdate({ target: agentSkillDrafts.skillId, set: row })
-    .returning({ updatedAt: agentSkillDrafts.updatedAt });
+    .returning({ copyWrites: agentSkillDrafts.copyWrites });
 
   if (dropped.length > 0) {
     await tx
@@ -502,7 +515,10 @@ const writeSkillDraft = async (
     resourceId: skillId,
     metadata: { ...audit.metadata, savedTo: "draft" },
   });
-  return stored?.updatedAt ?? panic("A saved draft has a version");
+  return workingCopyVersion({
+    draftWrites: stored?.copyWrites ?? panic("A saved draft has a row"),
+    skillWrites: published.copyWrites,
+  });
 };
 
 const NO_ORIGINAL = {
@@ -560,7 +576,7 @@ type WritePublishedFolderOptions = AuditedWrite & {
 /**
  * Write the rows everybody reads. Files keep their ids, which other records
  * refer to, and a file the draft added is stored under the id its editors
- * already saw. Answers the skill's new `updatedAt`.
+ * already saw. Answers how many writes the skill's text and files have had.
  */
 export const writePublishedFolder = async (
   tx: Transaction,
@@ -574,13 +590,13 @@ export const writePublishedFolder = async (
     release,
     text,
   }: WritePublishedFolderOptions,
-): Promise<Date> => {
+): Promise<number> => {
   if (
     files.length === 0 &&
     release === undefined &&
     Object.keys(text).length === 0
   ) {
-    return published.updatedAt;
+    return published.copyWrites;
   }
   const skillId = published.id;
   const { organizationId } = published;
@@ -687,10 +703,11 @@ export const writePublishedFolder = async (
       ...text,
       ...release,
       contentHash: await skillContentHashAfter(tx, { patch: text, skillId }),
+      copyWrites: sql`${agentSkills.copyWrites} + 1`,
       updatedBy: editorId,
     })
     .where(eq(agentSkills.id, skillId))
-    .returning({ updatedAt: agentSkills.updatedAt });
+    .returning({ copyWrites: agentSkills.copyWrites });
   if (text.body !== undefined) {
     if (prepared?.body !== text.body) {
       return panic("Published instructions need their citations prepared");
@@ -702,5 +719,5 @@ export const writePublishedFolder = async (
     resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
     resourceId: skillId,
   });
-  return row?.updatedAt ?? panic("Locked skill disappeared during a write");
+  return row?.copyWrites ?? panic("Locked skill disappeared during a write");
 };

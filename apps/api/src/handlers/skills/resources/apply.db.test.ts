@@ -50,7 +50,7 @@ const files = [
   { path, content: "Days" },
   { path: "references/term.md", content: "Term" },
 ];
-const preview = async (updatedAt: string) => {
+const preview = async (copyVersion: string) => {
   const prompts: string[] = [];
   const result = await requestSkillChanges({
     files: [...files, { path: "SKILL.md", content: body }].map((file) => ({
@@ -59,7 +59,7 @@ const preview = async (updatedAt: string) => {
     })),
     path,
     instruction: "Merge terms and move the notice",
-    updatedAt,
+    copyVersion,
     generate: async (prompt) => {
       prompts.push(prompt);
       return Result.ok({
@@ -105,8 +105,8 @@ const setup = async () => {
       sizeBytes: file.content.length,
     })),
   );
-  const expectedUpdatedAt = await skillBase(testDb, skillId);
-  const changes = await preview(expectedUpdatedAt);
+  const expectedCopyVersion = await skillBase(testDb, skillId);
+  const changes = await preview(expectedCopyVersion);
   const events: AuditEvent[] = [];
   const save = async (
     input: FileChange[],
@@ -120,7 +120,7 @@ const setup = async () => {
         role,
         auditEvents: events,
         params: { skillId },
-        body: { changes: input, expectedUpdatedAt },
+        body: { changes: input, expectedCopyVersion },
       }),
     );
   const read = async () =>
@@ -181,9 +181,7 @@ test("a viewer, a stale file, and a conflicting destination leave every file int
     handlerFailure(
       await save(
         changes.map((change, i) =>
-          i === 1
-            ? { ...change, expectedUpdatedAt: "2020-01-01T00:00:00.000Z" }
-            : change,
+          i === 1 ? { ...change, expectedCopyVersion: "working-9.9" } : change,
         ),
       ),
     )?.code,
@@ -227,7 +225,7 @@ test("the read tool refuses paths outside the open skill", async () => {
     path,
     files: [{ path, content: "Days", originalMediaType: null }],
     instruction: "Read",
-    updatedAt: "2026-01-01T00:00:00.000Z",
+    copyVersion: "working-1.0",
     generate: async () => {
       calls += 1;
       return Result.ok({ text: JSON.stringify({ readFiles: ["other.md"] }) });
@@ -247,7 +245,7 @@ test("splitting a file rebases encoded links in new files and preserves adjacent
       { path: oldPath, content: "Days and terms", originalMediaType: null },
     ],
     path: oldPath,
-    updatedAt: "2026-01-01T00:00:00.000Z",
+    copyVersion: "working-1.0",
     instruction: "Split by topic",
     onRead: (name) => {
       read.push(name);
@@ -294,7 +292,7 @@ test("a move rewrites a balanced Markdown destination and preserves its anchor a
       { path: source, content: "Days", originalMediaType: null },
     ],
     path: source,
-    updatedAt: "2026-01-01T00:00:00.000Z",
+    copyVersion: "working-1.0",
     instruction: "Move notice",
     generate: async () =>
       Result.ok({
@@ -337,12 +335,12 @@ test("snapshot scope and final package limits are independent of review row coun
     throw full.error;
   }
   const snapshot = full.value;
-  const expectedUpdatedAt = snapshot.skill.updatedAt.toISOString();
+  const expectedCopyVersion = snapshot.copyVersion;
   const created = {
     path: "references/new.md",
     to: "references/new.md",
     content: "New",
-    expectedUpdatedAt,
+    expectedCopyVersion,
   };
   for (
     let index = files.length;
@@ -366,7 +364,7 @@ test("snapshot scope and final package limits are independent of review row coun
       path: file.path,
       to: file.path === path ? to : file.path,
       content: file.content,
-      expectedUpdatedAt,
+      expectedCopyVersion,
     })),
     created,
   ].map((change) =>

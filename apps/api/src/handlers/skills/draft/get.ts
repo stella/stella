@@ -9,10 +9,10 @@ import {
   summarizeDraftFileChanges,
 } from "@/api/lib/agent-skills/draft-comparison";
 import {
+  comparedSkillDetails,
   readSkillDraftSummary,
-  skillDetailsOf,
 } from "@/api/lib/agent-skills/publish-draft";
-import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
+import { readSkillCopy } from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -26,7 +26,7 @@ const config = {
     "instructions with their published and draft wording, and the changed files " +
     "with their added and removed lines. Read one file's texts with " +
     "skills.draft.files.get. `changes` is null when nothing is unpublished. " +
-    "Pass updatedAt to skills.publish as expectedUpdatedAt to publish exactly " +
+    "Pass copyVersion to skills.publish as expectedCopyVersion to publish exactly " +
     "the reviewed changes.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -47,34 +47,41 @@ const reviewSkillDraft = createSafeRootHandler(
   config,
   async function* ({ params: { skillId }, safeDb, session, user }) {
     const read = yield* Result.await(
-      safeDb(async (tx) => {
-        const folder = await readSkillFolder(tx, {
-          organizationId: session.activeOrganizationId,
-          skillId,
-          state: "draft",
-        });
-        if (Result.isError(folder)) {
-          return folder;
-        }
-        const { published, skill } = folder.value;
-        if (published.scope === "private" && published.userId !== user.id) {
-          return Result.err(
-            new HandlerError({ status: 403, message: "Forbidden" }),
-          );
-        }
-        const summary = await readSkillDraftSummary(tx, folder.value);
-        return Result.ok({
-          files:
-            summary === null
-              ? null
-              : await readDraftFileChanges(tx, { skillId }),
-          published,
-          skill,
-          summary,
-        });
-      }),
+      safeDb(
+        async (tx) =>
+          await readSkillCopy(
+            tx,
+            {
+              organizationId: session.activeOrganizationId,
+              skillId,
+              state: "draft",
+            },
+            async (folder) => {
+              const { published } = folder;
+              if (
+                published.scope === "private" &&
+                published.userId !== user.id
+              ) {
+                return Result.err(
+                  new HandlerError({ status: 403, message: "Forbidden" }),
+                );
+              }
+              const summary = await readSkillDraftSummary(tx, folder);
+              return Result.ok({
+                files:
+                  summary === null
+                    ? null
+                    : await readDraftFileChanges(tx, { skillId }),
+                summary,
+              });
+            },
+          ),
+      ),
     );
-    const { files, published, skill, summary } = yield* read;
+    const folder = yield* read;
+    const { copyVersion, published, skill } = folder;
+    const { files, summary } = folder.contents;
+    const details = comparedSkillDetails(folder);
     return Result.ok({
       id: published.id,
       name: skill.name,
@@ -82,7 +89,8 @@ const reviewSkillDraft = createSafeRootHandler(
       publication: published.publication,
       scope: published.scope,
       userId: published.userId,
-      /** The version to publish: every edit moves it on. */
+      /** Names what is reviewed here: every edit makes another one. */
+      copyVersion,
       updatedAt: skill.updatedAt,
       changes:
         summary === null || files === null
@@ -97,13 +105,12 @@ const reviewSkillDraft = createSafeRootHandler(
                 .map(({ path }) => path),
               conflict: summary.conflict,
               details: {
-                after: skillDetailsOf(skill),
-                before: skillDetailsOf(published),
+                ...details,
                 fields: summary.fields,
                 version: versionOf(
                   summary.fields.map((field) => [
-                    published[field],
-                    skill[field],
+                    details.before[field],
+                    details.after[field],
                   ]),
                 ),
               },

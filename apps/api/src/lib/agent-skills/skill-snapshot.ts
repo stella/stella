@@ -11,11 +11,11 @@ import {
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { agentSkills } from "@/api/db/schema";
+import { skillConflict } from "@/api/lib/agent-skills/copy-version";
 import {
-  readSkillFolder,
+  readSkillCopy,
   readSkillFolderFiles,
 } from "@/api/lib/agent-skills/skill-folder";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -43,6 +43,7 @@ const notFound = () =>
   });
 
 export type Snapshot = {
+  copyVersion: string;
   skill: typeof agentSkills.$inferSelect;
   files: (FileSnapshot & { sizeBytes: number })[];
 };
@@ -52,7 +53,7 @@ export const readSkillSnapshot = async (
     skillId,
     organizationId,
     userId,
-    expectedUpdatedAt,
+    expectedCopyVersion,
     resourcePath,
     state = "published",
   }: {
@@ -60,86 +61,74 @@ export const readSkillSnapshot = async (
     organizationId: SafeId<"organization">;
     userId: SafeId<"user">;
     resourcePath?: string | undefined;
-    expectedUpdatedAt?: string | undefined;
+    expectedCopyVersion?: string | undefined;
     state?: SkillState | undefined;
   },
 ): Promise<Result<Snapshot, HandlerError | SafeDbError>> => {
-  const read = await safeDb(async (tx) => {
-    const folder = await readSkillFolder(tx, {
-      organizationId,
-      skillId,
-      state,
-    });
-    if (Result.isError(folder)) {
-      return folder;
-    }
-    const { skill } = folder.value;
-    if (skill.scope === "private" && skill.userId !== userId) {
-      return Result.err(notFound());
-    }
-    if (expectedUpdatedAt !== undefined) {
-      const conflict = skillConflict(skill.updatedAt, expectedUpdatedAt);
-      if (conflict) {
-        return Result.err(conflict);
-      }
-    }
-    const resources = await readSkillFolderFiles(tx, {
-      selection:
-        resourcePath === undefined ? undefined : { path: resourcePath },
-      skillId,
-      state,
-    });
-    if (Result.isError(resources)) {
-      return resources;
-    }
-    const end = await readSkillFolder(tx, { organizationId, skillId, state });
-    if (Result.isError(end)) {
-      return end;
-    }
-    const conflict = skillConflict(
-      end.value.skill.updatedAt,
-      skill.updatedAt.toISOString(),
-    );
-    if (conflict) {
-      return Result.err(conflict);
-    }
-    return Result.ok({
-      skill,
-      files: [
-        {
-          path: SKILL_FILE_NAME,
-          content: skill.body,
-          originalMediaType: null,
-          sizeBytes: Buffer.byteLength(skill.body),
+  const read = await safeDb(
+    async (tx) =>
+      await readSkillCopy(
+        tx,
+        { organizationId, skillId, state },
+        async ({ copyVersion, skill }) => {
+          if (skill.scope === "private" && skill.userId !== userId) {
+            return Result.err(notFound());
+          }
+          const conflict =
+            expectedCopyVersion === undefined
+              ? null
+              : skillConflict(copyVersion, expectedCopyVersion);
+          if (conflict) {
+            return Result.err(conflict);
+          }
+          const resources = await readSkillFolderFiles(tx, {
+            selection:
+              resourcePath === undefined ? undefined : { path: resourcePath },
+            skillId,
+            state,
+          });
+          return resources.map((files) => ({
+            copyVersion,
+            skill,
+            files: [
+              {
+                path: SKILL_FILE_NAME,
+                content: skill.body,
+                originalMediaType: null,
+                sizeBytes: Buffer.byteLength(skill.body),
+              },
+              ...files.map(
+                ({ content, originalMediaType, path, sizeBytes }) => ({
+                  content,
+                  originalMediaType,
+                  path,
+                  sizeBytes,
+                }),
+              ),
+            ],
+          }));
         },
-        ...resources.value.map(
-          ({ content, originalMediaType, path, sizeBytes }) => ({
-            content,
-            originalMediaType,
-            path,
-            sizeBytes,
-          }),
-        ),
-      ],
-    });
-  });
-  return Result.isError(read) ? Result.err(read.error) : read.value;
+      ),
+  );
+  return Result.isError(read)
+    ? Result.err(read.error)
+    : read.value.map(({ contents }) => contents);
 };
 
 export const buildPackage = (
   snapshot: Snapshot,
   changes: FileChange[],
 ): Result<SkillPackageChanges, HandlerError> => {
-  const { skill, files } = snapshot;
+  const { copyVersion, files, skill } = snapshot;
   const stored = new Map(files.map((file) => [file.path, file]));
   const touched = new Set<string>();
   const resources: { path: string; content: string }[] = [];
   const moves: { from: string; to: string }[] = [];
   const deletePaths: string[] = [];
   let skillMd: string | undefined;
-  for (const { path, to, content, expectedUpdatedAt } of changes) {
-    // The skill row owns all its files' version. The writer checks it again under lock.
-    const conflict = skillConflict(skill.updatedAt, expectedUpdatedAt);
+  for (const { path, to, content, expectedCopyVersion } of changes) {
+    // One version names the whole copy, files included. The writer checks it again under lock.
+    const conflict = skillConflict(copyVersion, expectedCopyVersion);
     if (conflict) {
       return Result.err(conflict);
     }

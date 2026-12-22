@@ -9,6 +9,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import { AGENT_SKILL_SCOPES } from "@/api/db/schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   findSkillDraftNames,
   type SkillDraftName,
@@ -30,7 +31,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import {
   type AuthorizedMemberRole,
   hasMemberPermission,
@@ -54,11 +54,11 @@ const packageInputSchema = v.strictObject({
       description: "Saved skill to change. Omit for a new skill.",
     }),
   ),
-  expectedUpdatedAt: v.optional(
+  expectedCopyVersion: v.optional(
     v.pipe(
-      expectedUpdatedAtSchema,
+      expectedCopyVersionSchema,
       v.description(
-        "Required to save with skillId: the updatedAt the last save or load-skill returned for it.",
+        "Required to save with skillId: the copyVersion the last save or load-skill returned for it.",
       ),
     ),
   ),
@@ -131,7 +131,7 @@ const SAVE_DESCRIPTION =
   "Save a skill package (SKILL.md plus text files such as references/*.md) " +
   "to the user's skills. No skillId creates one from skillMd and " +
   "resources; skillId changes that skill. Send a large package over " +
-  "several calls, each with the returned skillId and updatedAt. Checked first: on any problem " +
+  "several calls, each with the returned skillId and copyVersion. Checked first: on any problem " +
   "but missingReferences nothing is written. A save stays unpublished until " +
   `the user selects Publish in Knowledge. ${LIMITS_SENTENCE}`;
 
@@ -148,7 +148,7 @@ type PackageTarget =
       type: "saved";
       changes: SkillPackageChanges;
       /** The version the chat read; absent when it named none. */
-      expectedUpdatedAt: string | undefined;
+      expectedCopyVersion: string | undefined;
       skillId: SafeId<"agentSkill">;
     };
 
@@ -212,7 +212,7 @@ const readPackageInput = (
   return Result.ok({
     type: "saved",
     changes: { deletePaths, resources, skillMd: input.skillMd },
-    expectedUpdatedAt: input.expectedUpdatedAt,
+    expectedCopyVersion: input.expectedCopyVersion,
     skillId: input.skillId,
   });
 };
@@ -223,12 +223,12 @@ const skillUrl = (skillId: SafeId<"agentSkill">) =>
 
 /** How a chat gets to a version it may save over. */
 const READ_FIRST =
-  "Read it again with load-skill, reconcile your changes and pass its updatedAt as expectedUpdatedAt. If that is refused too, or load-skill cannot find it, the skill has unpublished changes: ask the user to open it in Knowledge and continue in the chat there.";
+  "Read it again with load-skill, reconcile your changes and pass its copyVersion as expectedCopyVersion. If that is refused too, or load-skill cannot find it, the skill has unpublished changes: ask the user to open it in Knowledge and continue in the chat there.";
 
 const unreadSkillError = (skillId: SafeId<"agentSkill">) =>
   new ChatToolError({
     kind: "invalid-input",
-    message: `Nothing was written: saving to ${skillUrl(skillId)} needs expectedUpdatedAt, the updatedAt the last save returned. ${READ_FIRST}`,
+    message: `Nothing was written: saving to ${skillUrl(skillId)} needs expectedCopyVersion, the copyVersion the last save returned. ${READ_FIRST}`,
   });
 
 const toChatToolError = (error: HandlerError | SafeDbError): ChatToolError => {
@@ -459,7 +459,7 @@ export const createSkillPackageTools = ({
               skillId: outcome.skill.id,
               name: outcome.skill.name,
               warnings,
-              next: "A skill with this name exists already and nothing was written. To continue it, read it with load-skill, then call save_skill_package with this skillId and its updatedAt as expectedUpdatedAt; for a separate skill, change the name in SKILL.md.",
+              next: "A skill with this name exists already and nothing was written. To continue it, read it with load-skill, then call save_skill_package with this skillId and its copyVersion as expectedCopyVersion; for a separate skill, change the name in SKILL.md.",
             };
           case "saved":
             await onSaved?.(outcome.skill.id);
@@ -468,7 +468,7 @@ export const createSkillPackageTools = ({
               created: outcome.created,
               deleted: [],
               skill: outcome.skill,
-              updatedAt: outcome.updatedAt,
+              copyVersion: outcome.copyVersion,
               updated: [],
               warnings,
             });
@@ -478,18 +478,18 @@ export const createSkillPackageTools = ({
         }
       }
       case "saved": {
-        const expectedUpdatedAt =
-          target.expectedUpdatedAt ??
+        const expectedCopyVersion =
+          target.expectedCopyVersion ??
           (editSnapshot?.id === target.skillId
-            ? editSnapshot.updatedAt
+            ? editSnapshot.copyVersion
             : undefined);
-        if (expectedUpdatedAt === undefined) {
+        if (expectedCopyVersion === undefined) {
           return raiseChatToolError(unreadSkillError(target.skillId));
         }
         const outcome = unwrap(
           unwrap(
             await writeSavedSkillPackage({
-              expectedUpdatedAt,
+              expectedCopyVersion,
               ...access,
               changes: target.changes,
               recordAuditEvent: auditRecorder,
@@ -502,7 +502,7 @@ export const createSkillPackageTools = ({
           return rejected(outcome.check, warnings);
         }
         if (editSnapshot?.id === target.skillId) {
-          editSnapshot.updatedAt = outcome.updatedAt.toISOString();
+          editSnapshot.copyVersion = outcome.copyVersion;
           editSnapshot.body = outcome.body ?? editSnapshot.body;
           editSnapshot.resources = [
             ...editSnapshot.resources.filter(
@@ -556,7 +556,7 @@ const saved = ({
   deleted,
   skill,
   updated,
-  updatedAt,
+  copyVersion,
   warnings,
 }: {
   check: SkillPackageCheck;
@@ -564,13 +564,13 @@ const saved = ({
   deleted: string[];
   skill: { id: SafeId<"agentSkill">; name: string; scope: string };
   updated: string[];
-  updatedAt: Date;
+  copyVersion: string;
   warnings: SkillPackageWarning[];
 }) => ({
   status: "saved" as const,
   skillId: skill.id,
-  /** What the next save of this skill passes as expectedUpdatedAt. */
-  updatedAt: updatedAt.toISOString(),
+  /** What the next save of this skill passes as expectedCopyVersion. */
+  copyVersion,
   name: skill.name,
   scope: skill.scope,
   url: skillUrl(skill.id),

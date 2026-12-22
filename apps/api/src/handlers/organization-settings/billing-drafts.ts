@@ -2,12 +2,11 @@ import { Result } from "better-result";
 import { and, eq, gt, ilike, inArray, like, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
-
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import { COPY_VERSION_MAX_CHARS } from "@/api/lib/agent-skills/copy-version";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
 import {
-  readSkillFolder,
+  readSkillCopy,
   readSkillFolderFiles,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -50,12 +49,8 @@ const knowledgeFilesResponseSchema = v.strictObject({
   ),
 });
 const knowledgeContentResponseSchema = v.strictObject({
-  updatedAt: v.pipe(
-    v.string(),
-    v.maxLength(30),
-    v.isoTimestamp(),
-    API_STORABLE_INSTANT_CHECK,
-  ),
+  /** Names the copy `content` comes from; a save hands it back. */
+  copyVersion: v.pipe(v.string(), v.maxLength(COPY_VERSION_MAX_CHARS)),
   path: knowledgeFileSchema.entries.path,
   content: v.pipe(v.string(), v.maxLength(LIMITS.agentSkillResourceMaxChars)),
 });
@@ -178,31 +173,26 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
         if (skillId === undefined) {
           return Result.ok(null);
         }
-        const folder = await readSkillFolder(tx, {
-          organizationId: session.activeOrganizationId,
-          skillId,
-          state: "draft",
-        });
-        if (Result.isError(folder)) {
-          return folder;
-        }
-        const { skill } = folder.value;
-        if (skill.scope !== "team") {
-          return Result.ok(null);
-        }
-        const files = await readSkillFolderFiles(tx, {
-          selection: { resourceIds: [params.resourceId] },
-          skillId,
-          state: "draft",
-        });
-        return files.map((rows) => {
-          const row = rows.at(0);
+        const copy = await readSkillCopy(
+          tx,
+          {
+            organizationId: session.activeOrganizationId,
+            skillId,
+            state: "draft",
+          },
+          async ({ skill }) =>
+            skill.scope === "team"
+              ? await readSkillFolderFiles(tx, {
+                  selection: { resourceIds: [params.resourceId] },
+                  skillId,
+                  state: "draft",
+                })
+              : Result.ok([]),
+        );
+        return copy.map(({ contents, copyVersion }) => {
+          const row = contents.at(0);
           return row?.path.startsWith("references/")
-            ? {
-                content: row.content,
-                path: row.path,
-                updatedAt: skill.updatedAt,
-              }
+            ? { content: row.content, copyVersion, path: row.path }
             : null;
         });
       }),
@@ -213,11 +203,6 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
         new HandlerError({ status: 404, message: "Knowledge file not found" }),
       );
     }
-    return Result.ok(
-      projectionPayload(knowledgeContentResponseSchema, {
-        ...file,
-        updatedAt: file.updatedAt.toISOString(),
-      }),
-    );
+    return Result.ok(projectionPayload(knowledgeContentResponseSchema, file));
   },
 );

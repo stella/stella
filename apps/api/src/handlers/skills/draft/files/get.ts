@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
 
 import { readDraftFileTexts } from "@/api/lib/agent-skills/draft-comparison";
-import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
+import { readSkillCopy } from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -37,34 +37,39 @@ const getSkillDraftFile = createSafeRootHandler(
   config,
   async function* ({ params: { fileId, skillId }, safeDb, session, user }) {
     const read = yield* Result.await(
-      safeDb(async (tx) => {
-        const folder = await readSkillFolder(tx, {
-          organizationId: session.activeOrganizationId,
-          skillId,
-          state: "draft",
-        });
-        if (Result.isError(folder)) {
-          return folder;
-        }
-        const { published } = folder.value;
-        if (published.scope === "private" && published.userId !== user.id) {
-          return Result.err(
-            new HandlerError({ status: 403, message: "Forbidden" }),
-          );
-        }
-        const texts = await readDraftFileTexts(tx, { fileId, skillId });
-        return texts === null
-          ? Result.err(
-              new HandlerError({
-                status: 404,
-                code: SKILL_RESOURCE_REFUSAL_CODE.notFound,
-                message: "The draft has no text for this file.",
-              }),
-            )
-          : Result.ok(texts);
-      }),
+      safeDb(
+        async (tx) =>
+          await readSkillCopy(
+            tx,
+            {
+              organizationId: session.activeOrganizationId,
+              skillId,
+              state: "draft",
+            },
+            async ({ published }) => {
+              if (
+                published.scope === "private" &&
+                published.userId !== user.id
+              ) {
+                return Result.err(
+                  new HandlerError({ status: 403, message: "Forbidden" }),
+                );
+              }
+              const texts = await readDraftFileTexts(tx, { fileId, skillId });
+              return texts === null
+                ? Result.err(
+                    new HandlerError({
+                      status: 404,
+                      code: SKILL_RESOURCE_REFUSAL_CODE.notFound,
+                      message: "The draft has no text for this file.",
+                    }),
+                  )
+                : Result.ok(texts);
+            },
+          ),
+      ),
     );
-    return Result.ok(yield* read);
+    return Result.ok((yield* read).contents);
   },
 );
 

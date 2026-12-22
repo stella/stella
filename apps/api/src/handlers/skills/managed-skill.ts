@@ -6,9 +6,11 @@ import { agentSkillDrafts, agentSkills } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
+import {
+  skillConflict,
+  workingCopyVersion,
+} from "@/api/lib/agent-skills/copy-version";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
-import { workingSkillVersion } from "@/api/lib/agent-skills/skill-folder";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -61,7 +63,7 @@ export type LoadManagedSkillOptions = Omit<
   RequireSkillManagerOptions,
   "skill"
 > & {
-  expectedUpdatedAt?: string;
+  expectedCopyVersion?: string;
   safeDb: SafeDb;
   skillId: SafeId<"agentSkill">;
   organizationId: SafeId<"organization">;
@@ -70,7 +72,7 @@ export type LoadManagedSkillOptions = Omit<
 /** Load a skill of the caller's organization that the caller may manage. */
 export const loadManagedSkill = async ({
   safeDb,
-  expectedUpdatedAt,
+  expectedCopyVersion,
   skillId,
   organizationId,
   ...access
@@ -83,11 +85,11 @@ export const loadManagedSkill = async ({
             boundClientId: agentSkills.boundClientId,
             boundWorkspaceId: agentSkills.boundWorkspaceId,
             id: agentSkills.id,
-            updatedAt: agentSkills.updatedAt,
-            draftUpdatedAt: agentSkillDrafts.updatedAt,
+            draftWrites: agentSkillDrafts.copyWrites,
             origin: agentSkills.origin,
             scope: agentSkills.scope,
             userId: agentSkills.userId,
+            skillWrites: agentSkills.copyWrites,
             slug: agentSkills.slug,
           })
           .from(agentSkills)
@@ -113,11 +115,14 @@ export const loadManagedSkill = async ({
     yield* requireSkillManager({ skill, ...access });
     // Give stale paths and duplicate uploads the same recovery as stale text.
     // The writer repeats this comparison under the parent lock.
-    if (expectedUpdatedAt !== undefined) {
+    if (expectedCopyVersion !== undefined) {
       yield* requireEditableSkillOrigin(skill.origin);
       const conflict = skillConflict(
-        workingSkillVersion(skill, skill.draftUpdatedAt),
-        expectedUpdatedAt,
+        workingCopyVersion({
+          draftWrites: skill.draftWrites ?? 0,
+          skillWrites: skill.skillWrites,
+        }),
+        expectedCopyVersion,
       );
       if (conflict) {
         return Result.err(conflict);

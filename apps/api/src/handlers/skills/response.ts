@@ -153,6 +153,8 @@ const UNPROJECTED_AGENT_SKILL_COLUMNS = [
   // Write bookkeeping; revisions carry the edit history with timestamps
   // and authors, and the skills list carries the last editor.
   "updatedBy",
+  // A read answers with the opaque `copyVersion` this count is part of.
+  "copyWrites",
 ] as const satisfies readonly (keyof AgentSkillProjectionRow)[];
 
 // Totality guard, bidirectional: every schema column must be projected onto

@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import {
   lockSkillFolder,
   requireSkillFile,
@@ -17,7 +18,6 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const updateSkillResourceParamsSchema = v.object({
@@ -25,7 +25,7 @@ const updateSkillResourceParamsSchema = v.object({
 });
 
 const updateSkillResourceBodySchema = v.object({
-  expectedUpdatedAt: expectedUpdatedAtSchema,
+  expectedCopyVersion: expectedCopyVersionSchema,
   path: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
   content: v.pipe(v.string(), v.maxLength(LIMITS.agentSkillResourceMaxChars)),
 });
@@ -34,9 +34,9 @@ const config = {
   effect: "write",
   contract: "replace",
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
-  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
+  precondition: { type: "revision", fields: ["expectedCopyVersion"] },
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
+    "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Replace the content of one file of an agent skill, addressed by its " +
     "path. The path stays as it is; use skills.resources.rename " +
     "to change it. Bundled skills are read-only, team skills require admin " +
@@ -82,7 +82,7 @@ const updateSkillResource = createSafeRootHandler(
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedUpdatedAt: undefined,
+          expectedCopyVersion: undefined,
           organizationId: session.activeOrganizationId,
           skillId: params.skillId,
         });
@@ -91,10 +91,10 @@ const updateSkillResource = createSafeRootHandler(
         }
         const folder = locked.value;
         const conflict = enforceWritePrecondition({
-          type: "updatedAt",
-          field: "expectedUpdatedAt",
-          storedUpdatedAt: folder.version,
-          expectedUpdatedAt: body.expectedUpdatedAt,
+          type: "revision",
+          field: "expectedCopyVersion",
+          storedRevision: folder.copyVersion,
+          expectedRevision: body.expectedCopyVersion,
           resource: "Skill",
           recovery: "editor",
         });
@@ -111,7 +111,7 @@ const updateSkillResource = createSafeRootHandler(
           path: file.path,
         });
         if (next.textSha256 === file.textSha256) {
-          return Result.ok({ file, updatedAt: folder.version });
+          return Result.ok({ file, copyVersion: folder.copyVersion });
         }
         const written = await writeSkillFolder(tx, folder, {
           audit: {
@@ -134,13 +134,13 @@ const updateSkillResource = createSafeRootHandler(
         if (Result.isError(written)) {
           return written;
         }
-        return Result.ok({ file, updatedAt: written.value.updatedAt });
+        return Result.ok({ file, copyVersion: written.value.copyVersion });
       }),
     );
 
-    const { file, updatedAt } = yield* outcome;
+    const { file, copyVersion } = yield* outcome;
     return Result.ok({
-      updatedAt,
+      copyVersion,
       id: file.id,
       skillId: params.skillId,
       path: file.path,

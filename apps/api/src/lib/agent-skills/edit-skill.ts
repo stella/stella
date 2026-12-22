@@ -4,21 +4,21 @@ import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
 
 import { agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { skillConflict } from "@/api/lib/agent-skills/copy-version";
 import type { WorkingSkillFile } from "@/api/lib/agent-skills/draft-files";
 import { skillNotFound } from "@/api/lib/agent-skills/skill-folder";
 import {
   loadWorkingSkillFolder,
   type WorkingSkillFolder,
 } from "@/api/lib/agent-skills/skill-folder-write";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
 type LockSkillFolderOptions = {
-  /** The working version the editor read; absent takes whatever is there. */
-  expectedUpdatedAt: string | undefined;
+  /** The copy the editor read; absent takes whatever is there. */
+  expectedCopyVersion: string | undefined;
   organizationId: SafeId<"organization">;
   skillId: SafeId<"agentSkill">;
 };
@@ -26,7 +26,7 @@ type LockSkillFolderOptions = {
 /** Lock a skill for an edit and read the folder its editors see. */
 export const lockSkillFolder = async (
   tx: Transaction,
-  { expectedUpdatedAt, organizationId, skillId }: LockSkillFolderOptions,
+  { expectedCopyVersion, organizationId, skillId }: LockSkillFolderOptions,
 ): Promise<Result<WorkingSkillFolder, HandlerError>> => {
   const acquired = await withAggregateRowQuery({
     aggregate: "agentSkill",
@@ -41,9 +41,9 @@ export const lockSkillFolder = async (
   }
   const folder = await loadWorkingSkillFolder(tx, skill);
   const conflict =
-    expectedUpdatedAt === undefined
+    expectedCopyVersion === undefined
       ? null
-      : skillConflict(folder.version, expectedUpdatedAt);
+      : skillConflict(folder.copyVersion, expectedCopyVersion);
   return conflict === null ? Result.ok(folder) : Result.err(conflict);
 };
 

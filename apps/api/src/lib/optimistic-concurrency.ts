@@ -21,6 +21,18 @@ export const VERSION_CONFLICT_ERROR_CODE = API_VERSION_CONFLICT_ERROR_CODE;
  */
 export const expectedUpdatedAtSchema = apiDateTimeSchema;
 
+export const versionConflictMessage = ({
+  recovery,
+  resource,
+}: {
+  recovery?: "editor" | undefined;
+  /** Capitalized resource noun, e.g. `"Playbook"`. */
+  resource: string;
+}): string =>
+  recovery === "editor"
+    ? `${resource} changed while you were editing. Keep a copy of your edits, reload the latest version and reconcile the changes.`
+    : `${resource} changed while it was being edited; reload and try again`;
+
 type AssertUnchangedSinceArgs = {
   /** `updatedAt` of the row, read under the same lock as the write. */
   storedUpdatedAt: Date;
@@ -60,9 +72,6 @@ export const assertUnchangedSince = ({
   return new HandlerError({
     code: VERSION_CONFLICT_ERROR_CODE,
     status: 409,
-    message:
-      recovery === "editor"
-        ? `${resource} changed while you were editing. Keep a copy of your edits, reload the latest version and reconcile the changes.`
-        : `${resource} changed while it was being edited; reload and try again`,
+    message: versionConflictMessage({ recovery, resource }),
   });
 };

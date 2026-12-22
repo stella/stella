@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { toAgentSkillResponse } from "@/api/handlers/skills/response";
 import { readSkillDraftSummary } from "@/api/lib/agent-skills/publish-draft";
 import {
-  readSkillFolder,
+  readSkillCopy,
   readSkillFolderFiles,
   skillStateQuery,
 } from "@/api/lib/agent-skills/skill-folder";
@@ -26,7 +26,7 @@ const config = {
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
     "resource file with its content. `draft` lists the unpublished changes, " +
-    "null when there are none; edit from state=draft. A skill never published (`publication`) has only state=draft. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every " +
+    "null when there are none; edit from state=draft. A skill never published (`publication`) has only state=draft. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
     "member of the organization, a bound one only by members who reach its " +
     "matter or client; a private one only by its author.",
   permissions: { chat: ["create"] },
@@ -48,38 +48,39 @@ const getSkill = createSafeRootHandler(
     const read = yield* Result.await(
       safeDb(
         async (tx) =>
-          await readSkillFolder(tx, {
-            organizationId: session.activeOrganizationId,
-            skillId: params.skillId,
-            state: query.state,
-          }),
+          await readSkillCopy(
+            tx,
+            {
+              organizationId: session.activeOrganizationId,
+              skillId: params.skillId,
+              state: query.state,
+            },
+            async (folder) => {
+              const { skill } = folder;
+              // Team skills run on behalf of every member, and members propose
+              // and comment on them, so their bodies are readable org-wide (the
+              // row policy says the same). Editing stays gated on admin/owner
+              // in skills.update.
+              if (skill.scope === "private" && skill.userId !== user.id) {
+                return Result.err(
+                  new HandlerError({ status: 403, message: "Forbidden" }),
+                );
+              }
+              const draft = await readSkillDraftSummary(tx, folder);
+              const files = await readSkillFolderFiles(tx, {
+                skillId: skill.id,
+                state: query.state,
+              });
+              return files.map((resources) => ({ draft, resources }));
+            },
+          ),
       ),
     );
-    const folder = yield* read;
-    const { skill } = folder;
-
-    // Team skills run on behalf of every member, and members propose and
-    // comment on them, so their bodies are readable org-wide (the row policy
-    // says the same). Editing stays gated on admin/owner in skills.update.
-    if (skill.scope === "private" && skill.userId !== user.id) {
-      return Result.err(
-        new HandlerError({ status: 403, message: "Forbidden" }),
-      );
-    }
-
-    const { draft, resources } = yield* Result.await(
-      safeDb(async (tx) => ({
-        draft: await readSkillDraftSummary(tx, folder),
-        resources: await readSkillFolderFiles(tx, {
-          skillId: skill.id,
-          state: query.state,
-        }),
-      })),
-    );
-
+    const { contents, copyVersion, skill } = yield* read;
     return Result.ok({
-      ...toAgentSkillResponse(skill, yield* resources),
-      draft,
+      ...toAgentSkillResponse(skill, contents.resources),
+      copyVersion,
+      draft: contents.draft,
     });
   },
 );

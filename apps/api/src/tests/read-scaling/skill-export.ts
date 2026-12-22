@@ -9,6 +9,7 @@ import archiveResources from "@/api/handlers/skills/resources/archive";
 import applyChanges from "@/api/handlers/skills/resources/changes/create";
 import downloadResource from "@/api/handlers/skills/resources/download";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -71,7 +72,7 @@ export const seedSkillExportScaling = async (
       role: "member",
       createdAt: new Date(),
     });
-    const expectedUpdatedAt = await scopedDb(async (tx) => {
+    const expectedCopyVersion = await scopedDb(async (tx) => {
       const [created] = await tx
         .insert(agentSkills)
         .values({
@@ -89,7 +90,7 @@ export const seedSkillExportScaling = async (
           ...use,
           userId,
         })
-        .returning({ updatedAt: agentSkills.updatedAt });
+        .returning({ skillWrites: agentSkills.copyWrites });
       await tx.insert(agentSkillResources).values(
         Array.from({ length: size }, (_, index) => ({
           id: index === 0 ? resourceId : createSafeId<"agentSkillResource">(),
@@ -100,10 +101,13 @@ export const seedSkillExportScaling = async (
           skillId,
         })),
       );
-      return created?.updatedAt.toISOString() ?? panic("Missing skill");
+      return workingCopyVersion({
+        draftWrites: 0,
+        skillWrites: created?.skillWrites ?? panic("Missing skill"),
+      });
     });
     return {
-      expectedUpdatedAt,
+      expectedCopyVersion,
       cleanup,
       resourceId,
       email,
@@ -252,7 +256,7 @@ export const skillExportScalingScenarios = [
     expectedRows: 1,
     measure: async (fixture: SkillExportFixture) =>
       await runWithMeasuredQueryCounter(async (counter) => {
-        const { skillId, expectedUpdatedAt } = fixture;
+        const { skillId, expectedCopyVersion } = fixture;
         const path = "references/ref-0000.md";
         const response = await applyChanges.handler(
           createTestHandlerContext<Parameters<typeof applyChanges.handler>[0]>({
@@ -260,10 +264,10 @@ export const skillExportScalingScenarios = [
             memberRole: sessionMemberRole("member"),
             params: { skillId },
             body: {
-              expectedUpdatedAt,
+              expectedCopyVersion,
               changes: [
                 {
-                  expectedUpdatedAt,
+                  expectedCopyVersion,
                   path,
                   to: path,
                   content: "Revised notice.",

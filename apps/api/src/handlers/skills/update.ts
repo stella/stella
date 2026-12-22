@@ -2,8 +2,6 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import type { SkillState } from "@stll/api-contract";
-
 import { abortTransaction } from "@/api/db/safe-db";
 import {
   AGENT_SKILL_COMMAND_PATTERN,
@@ -22,23 +20,19 @@ import { uniqueSlug } from "@/api/handlers/skills/slug";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { AuditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import {
   publishSkillFolder,
   skillNameTaken,
 } from "@/api/lib/agent-skills/publish-draft";
+import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
 import {
-  publishedSkillVersion,
-  workingSkillVersion,
-} from "@/api/lib/agent-skills/skill-folder";
-import {
-  hasPendingChanges,
   type SkillTextChanges,
   type WorkingSkillFolder,
   writeSkillFolder,
 } from "@/api/lib/agent-skills/skill-folder-write";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
@@ -52,7 +46,6 @@ import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { includes } from "@/api/lib/type-guards";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
@@ -62,7 +55,7 @@ const updateSkillParamsSchema = v.object({
 });
 
 const updateSkillBodySchema = v.object({
-  expectedUpdatedAt: expectedUpdatedAtSchema,
+  expectedCopyVersion: expectedCopyVersionSchema,
   enabled: v.optional(v.boolean()),
   invocation: v.optional(tSkillInvocation()),
   name: v.optional(displayNameSchema({ maxLength: 64 })),
@@ -95,15 +88,15 @@ const config = {
   effect: "write",
   contract: "replace",
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
-  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
+  precondition: { type: "revision", fields: ["expectedCopyVersion"] },
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
+    "Pass copyVersion from skills.get as expectedCopyVersion. On version_conflict, reload and reconcile your edits. " +
     "Change an agent skill: enable or disable it, set its invocation (`auto`: " +
     "the assistant may use it on its own; `manual`: only when the user " +
     "invokes it), or edit its name, description, instruction body, version, " +
     "or slash command. Pass command as null to clear it; at least one field " +
     "is required. Enabling, disabling and the invocation work on any skill " +
-    "you may manage and apply at once, but editing the content of a bundled skill is refused. " +
+    "you may manage, apply at once and return the copyVersion you sent, but editing the content of a bundled skill is refused. " +
     "Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. " +
     "A rename derives a new unique slug from the " +
     "name; a command already taken in the organization is a 409.",
@@ -242,8 +235,6 @@ const buildSkillUpdateDiff = (
 };
 
 type SaveSkillUpdateOptions = SkillUpdateDiff & {
-  /** Which copy the caller's version names; settings accept either. */
-  basis: SkillState;
   editorId: SafeId<"user">;
   folder: WorkingSkillFolder;
   prepared: Awaited<ReturnType<typeof prepareSkillCitations>> | undefined;
@@ -253,7 +244,6 @@ type SaveSkillUpdateOptions = SkillUpdateDiff & {
 const saveSkillUpdate = async (
   tx: Transaction,
   {
-    basis,
     changes,
     control,
     editorId,
@@ -262,7 +252,7 @@ const saveSkillUpdate = async (
     recordAuditEvent,
     text,
   }: SaveSkillUpdateOptions,
-): Promise<Result<Date, HandlerError>> => {
+): Promise<Result<void, HandlerError>> => {
   const skillId = folder.published.id;
   const { slug } = folder.published;
   const { enabled, invocation, ...textChanges } = changes;
@@ -293,11 +283,7 @@ const saveSkillUpdate = async (
       },
       metadata: { slug },
     });
-    current = {
-      ...folder,
-      published,
-      version: workingSkillVersion(published, folder.draft?.updatedAt ?? null),
-    };
+    current = { ...folder, published };
   }
   const saved = await writeSkillFolder(tx, current, {
     audit: {
@@ -328,21 +314,39 @@ const saveSkillUpdate = async (
     return saved;
   }
   if (publishes) {
-    return await publishSkillFolder(tx, current, {
+    const released = await publishSkillFolder(tx, current, {
       editorId,
       onConflict: "refuse",
       prepared: undefined,
       recordAuditEvent,
     });
+    if (Result.isError(released)) {
+      return released;
+    }
   }
-  // A caller who has not read the unpublished changes gets no version to
-  // save over them with.
-  return Result.ok(
-    basis === "published" && hasPendingChanges(current)
-      ? publishedSkillVersion(current.published)
-      : saved.value.updatedAt,
-  );
+  return Result.ok(undefined);
 };
+
+/** What the caller holds after the save, and when the skill last changed. */
+const savedSkillState = async (
+  tx: Transaction,
+  options: {
+    /** The caller's own version, when they need not have read the text. */
+    heldVersion: string | null;
+    organizationId: SafeId<"organization">;
+    skillId: SafeId<"agentSkill">;
+  },
+) =>
+  (
+    await readSkillFolder(tx, {
+      organizationId: options.organizationId,
+      skillId: options.skillId,
+      state: "draft",
+    })
+  ).map(({ copyVersion, skill }) => ({
+    copyVersion: options.heldVersion ?? copyVersion,
+    updatedAt: skill.updatedAt,
+  }));
 
 const updateSkill = createSafeRootHandler(
   config,
@@ -397,7 +401,7 @@ const updateSkill = createSafeRootHandler(
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedUpdatedAt: undefined,
+          expectedCopyVersion: undefined,
           organizationId: session.activeOrganizationId,
           skillId: params.skillId,
         });
@@ -405,26 +409,22 @@ const updateSkill = createSafeRootHandler(
           return locked;
         }
         const folder = locked.value;
-        // A setting touches no text, so it does not wait for the caller to
-        // have read the unpublished changes, unless it would replace one.
-        const replacesDraft =
+        // Turning a skill on or off, or choosing its invocation, changes no
+        // text: it needs no read of the unpublished changes, unless it
+        // replaces one of them or publishes the skill for the first time.
+        const changesCopy =
           hasMetadataEdit ||
           (body.invocation !== undefined &&
-            folder.draft?.fields.invocation !== undefined);
-        const holds = (version: Date) =>
-          skillConflict(version, body.expectedUpdatedAt) === null;
-        const publishedBasis =
-          replacesDraft || holds(folder.version)
-            ? undefined
-            : [
-                publishedSkillVersion(folder.published),
-                folder.published.updatedAt,
-              ].find(holds);
+            folder.draft?.fields.invocation !== undefined) ||
+          (body.enabled === true &&
+            folder.published.publication === "unpublished");
         const conflict = enforceWritePrecondition({
-          type: "updatedAt",
-          field: "expectedUpdatedAt",
-          storedUpdatedAt: publishedBasis ?? folder.version,
-          expectedUpdatedAt: body.expectedUpdatedAt,
+          type: "revision",
+          field: "expectedCopyVersion",
+          storedRevision: changesCopy
+            ? folder.copyVersion
+            : body.expectedCopyVersion,
+          expectedRevision: body.expectedCopyVersion,
           resource: "Skill",
           recovery: "editor",
         });
@@ -451,8 +451,14 @@ const updateSkill = createSafeRootHandler(
           body,
           folder.skill,
         );
+        const answer = async (answerTx: Transaction) =>
+          await savedSkillState(answerTx, {
+            heldVersion: changesCopy ? null : body.expectedCopyVersion,
+            organizationId: session.activeOrganizationId,
+            skillId: params.skillId,
+          });
         if (Object.keys(changes).length === 0) {
-          return Result.ok(folder.version);
+          return await answer(tx);
         }
 
         const written = await Result.tryPromise(async () =>
@@ -460,7 +466,6 @@ const updateSkill = createSafeRootHandler(
             async (run) => await withAggregateSavepoint(tx, run),
             async (innerTx: Transaction) =>
               await saveSkillUpdate(innerTx, {
-                basis: publishedBasis === undefined ? "draft" : "published",
                 changes,
                 control,
                 editorId: user.id,
@@ -472,7 +477,9 @@ const updateSkill = createSafeRootHandler(
           ),
         );
         if (written.isOk()) {
-          return written.value;
+          return Result.isError(written.value)
+            ? written.value
+            : await answer(tx);
         }
         if (!isPgError(written.error.cause, PG_ERROR.UNIQUE_VIOLATION)) {
           abortTransaction(written.error.cause);
@@ -480,8 +487,7 @@ const updateSkill = createSafeRootHandler(
         return Result.err(skillNameTaken(body.command ?? folder.skill.command));
       }),
     );
-    const updatedAt = yield* outcome;
-    return Result.ok({ id: params.skillId, updatedAt });
+    return Result.ok({ id: params.skillId, ...(yield* outcome) });
   },
 );
 

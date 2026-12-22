@@ -16,8 +16,7 @@ testPostgresWriteWorkflow(
         skillId,
         resourceId,
         target,
-        start,
-        next,
+        copy,
         conflict,
         read,
         before,
@@ -33,7 +32,7 @@ testPostgresWriteWorkflow(
             body: {
               oldPath: target.path,
               newPath,
-              expectedUpdatedAt: start.toISOString(),
+              expectedCopyVersion: copy.first,
             },
           });
         const file = { ...target, path: "references/guide.md" };
@@ -44,7 +43,12 @@ testPostgresWriteWorkflow(
           refusal: { code: 409, response: { message: "File already exists" } },
           retry: () => rename(file.path),
           replay: conflict,
-          success: { id: resourceId, skillId, ...file, updatedAt: next },
+          success: {
+            id: resourceId,
+            skillId,
+            ...file,
+            copyVersion: copy.edited,
+          },
           after: saved({
             file,
             changes: {

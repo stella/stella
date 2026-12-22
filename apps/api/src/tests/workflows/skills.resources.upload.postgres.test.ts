@@ -19,8 +19,7 @@ testPostgresWriteWorkflow(
         context,
         skillId,
         target,
-        start,
-        next,
+        copy,
         readWithIds,
         beforeWithIds,
         saved,
@@ -38,7 +37,7 @@ testPostgresWriteWorkflow(
           >({
             ...context,
             body: v.parse(uploadResource.config.body, {
-              expectedUpdatedAt: start.toISOString(),
+              expectedCopyVersion: copy.first,
               file: new File([content], "notes.md", {
                 type: PLAIN_TEXT_MIME_TYPE,
               }),
@@ -60,7 +59,12 @@ testPostgresWriteWorkflow(
           seededIds,
           createdResponse: {
             idKey: "id",
-            expected: (id) => ({ id, skillId, ...file, updatedAt: next }),
+            expected: (id) => ({
+              id,
+              skillId,
+              ...file,
+              copyVersion: copy.edited,
+            }),
           },
           created: (id) => ({
             ...saved({

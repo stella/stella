@@ -20,6 +20,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import type { DraftFile } from "@/api/lib/agent-skills/draft-files";
 import type {
   SkillDraftRow,
@@ -99,14 +100,14 @@ type PublishSkillOptions = {
 
 /**
  * Make what the skill's editors see what everybody gets, in one transaction.
- * `folder` is locked and is the version the person reviewed. Answers the
- * skill's new working version.
+ * `folder` is locked and is the copy the person reviewed. Answers the version
+ * of the copy everybody has now.
  */
 export const publishSkillFolder = async (
   tx: Transaction,
   folder: WorkingSkillFolder,
   { editorId, onConflict, prepared, recordAuditEvent }: PublishSkillOptions,
-): Promise<Result<Date, HandlerError>> => {
+): Promise<Result<string, HandlerError>> => {
   const { draft, draftFiles, published } = folder;
   const audit = {
     action: AUDIT_ACTION.UPDATE,
@@ -129,16 +130,17 @@ export const publishSkillFolder = async (
     },
   };
   if (published.publication === "unpublished") {
+    const skillWrites = await writePublishedFolder(tx, folder, {
+      audit,
+      editorId,
+      files: [],
+      prepared: undefined,
+      recordAuditEvent,
+      release: FIRST_PUBLICATION_USE,
+      text: {},
+    });
     return Result.ok(
-      await writePublishedFolder(tx, folder, {
-        audit,
-        editorId,
-        files: [],
-        prepared: undefined,
-        recordAuditEvent,
-        release: FIRST_PUBLICATION_USE,
-        text: {},
-      }),
+      workingCopyVersion({ draftWrites: draft?.copyWrites ?? 0, skillWrites }),
     );
   }
   if (draft === null || !hasPendingChanges(folder)) {
@@ -163,7 +165,7 @@ export const publishSkillFolder = async (
   // Each publication is its own entry in the history of the instructions,
   // however soon it follows another by the same person.
   await tx.execute(sql`SET LOCAL app.agent_skill_revision_mode = 'isolated'`);
-  await writePublishedFolder(tx, folder, {
+  const copyWrites = await writePublishedFolder(tx, folder, {
     audit,
     editorId,
     files: [...draftFiles, ...replacedFiles(folder)],
@@ -175,16 +177,17 @@ export const publishSkillFolder = async (
     },
   });
   return Result.ok(
-    await emptySkillDraft(tx, folder, {
-      event: "draft_published",
-      recordAuditEvent,
-    }),
+    await emptySkillDraft(
+      tx,
+      { ...folder, published: { ...published, copyWrites } },
+      { event: "draft_published", recordAuditEvent },
+    ),
   );
 };
 
 /**
- * Drop every unpublished change. The row stays, so its version moves on and
- * an editor still open on the old draft is told instead of restoring it. The
+ * Drop every unpublished change. The row stays and counts this write, so an
+ * editor still open on the old draft is told instead of restoring it. The
  * hash goes, so a chat that read the draft loads the skill again.
  */
 export const emptySkillDraft = async (
@@ -197,7 +200,7 @@ export const emptySkillDraft = async (
     event: "draft_discarded" | "draft_published";
     recordAuditEvent: AuditRecorder;
   },
-): Promise<Date> => {
+): Promise<string> => {
   await tx
     .delete(agentSkillDraftFiles)
     .where(eq(agentSkillDraftFiles.skillId, published.id));
@@ -211,7 +214,7 @@ export const emptySkillDraft = async (
       textUpdatedBy: null,
     })
     .where(eq(agentSkillDrafts.skillId, published.id))
-    .returning({ updatedAt: agentSkillDrafts.updatedAt });
+    .returning({ copyWrites: agentSkillDrafts.copyWrites });
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.DELETE,
     resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
@@ -228,7 +231,10 @@ export const emptySkillDraft = async (
     },
     metadata: { slug: published.slug, event },
   });
-  return emptied?.updatedAt ?? panic("An emptied draft had a row");
+  return workingCopyVersion({
+    draftWrites: emptied?.copyWrites ?? panic("An emptied draft had a row"),
+    skillWrites: published.copyWrites,
+  });
 };
 
 /** How a file of the draft differs from the published folder. */
@@ -274,9 +280,10 @@ export const fileChangeOf = ({
   return content ? "changed" : null;
 };
 
-/** The changes a person can name; the slug only follows the name. */
+/** The details a draft can change, in the order a review shows them. */
 const NAMED_DRAFT_FIELDS = {
   name: true,
+  slug: true,
   description: true,
   command: true,
   invocation: true,
@@ -284,14 +291,15 @@ const NAMED_DRAFT_FIELDS = {
   license: true,
   compatibility: true,
   metadata: true,
-} as const satisfies Record<Exclude<keyof SkillDraftFields, "slug">, true>;
+} as const satisfies Record<keyof SkillDraftFields, true>;
 
 type NamedDraftField = keyof typeof NAMED_DRAFT_FIELDS;
 
 /** Every detail a publish can change, as one copy of the skill has it. */
-export const skillDetailsOf = (row: SkillFolder["skill"]) =>
+const skillDetailsOf = (row: SkillFolder["skill"]) =>
   ({
     name: row.name,
+    slug: row.slug,
     description: row.description,
     command: row.command,
     invocation: row.invocation,
@@ -300,6 +308,20 @@ export const skillDetailsOf = (row: SkillFolder["skill"]) =>
     compatibility: row.compatibility,
     metadata: row.metadata,
   }) satisfies Record<NamedDraftField, unknown>;
+
+/** Those details as published and as publishing the draft would leave them. */
+export const comparedSkillDetails = ({
+  draft,
+  published,
+  skill,
+}: SkillFolder) => ({
+  // The draft's copy keeps the published slug until it is published.
+  after: skillDetailsOf({
+    ...skill,
+    slug: draft?.fields.slug ?? published.slug,
+  }),
+  before: skillDetailsOf(published),
+});
 
 const isNamedDraftField = (field: string): field is NamedDraftField =>
   Object.hasOwn(NAMED_DRAFT_FIELDS, field);
@@ -384,7 +406,9 @@ export const readSkillDraftSummary = async (
     conflict: instructionsConflict(draft, published.body),
     /** The members whose changes these are. */
     editors,
-    fields: Object.keys(draft.fields).filter(isNamedDraftField),
+    fields: Object.keys(NAMED_DRAFT_FIELDS)
+      .filter(isNamedDraftField)
+      .filter((field) => draft.fields[field] !== undefined),
     files,
     instructionsChanged,
     /** Publishing changed instructions sends a scheduled change back. */

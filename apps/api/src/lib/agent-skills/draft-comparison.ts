@@ -237,7 +237,7 @@ const countedFiles = (files: readonly ChangedFile[]) => {
 const versionOf = ({ after, before, path }: ChangedFile) =>
   sha256Hex([before?.digest, after?.digest, path].join("\0"));
 
-/** What the draft changes, read in one transaction. */
+/** What the draft changes. Callers read it within `readSkillCopy`. */
 export const readDraftFileChanges = async (
   tx: Transaction,
   options: SkillFilesOptions,
@@ -285,7 +285,10 @@ export const summarizeDraftFileChanges = async ({
   return summaries;
 };
 
-/** Both texts of one changed file; null when the draft has no such text. */
+/**
+ * Both texts of one changed file; null when the draft has no such text.
+ * Callers read it within `readSkillCopy`, so the version names these texts.
+ */
 export const readDraftFileTexts = async (
   tx: Transaction,
   {

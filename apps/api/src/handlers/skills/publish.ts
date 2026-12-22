@@ -9,6 +9,7 @@ import {
   requireSkillManager,
 } from "@/api/handlers/skills/managed-skill";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
+import { expectedCopyVersionSchema } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import {
   publishSkillFolder,
@@ -22,7 +23,6 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { transactionResult } from "@/api/lib/db/transaction-abort";
-import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
@@ -30,12 +30,12 @@ const config = {
   effect: "write",
   contract: "replace",
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
-  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
+  precondition: { type: "revision", fields: ["expectedCopyVersion"] },
   description:
     "Publish a skill's unpublished changes: from then on everyone who has the " +
     "skill gets them, in one step and as one entry of its history. The first " +
-    "publication of a new skill also turns it on. Pass updatedAt from " +
-    "skills.get with state=draft as expectedUpdatedAt, so only what was " +
+    "publication of a new skill also turns it on. Pass copyVersion from " +
+    "skills.get with state=draft as expectedCopyVersion, so only what was " +
     "reviewed is published. A 409 skill_draft_conflict means the published " +
     "instructions changed since the draft changed them: compare both, then " +
     "repeat with conflict=keep_draft, or save the published ones first.",
@@ -49,7 +49,7 @@ const config = {
   },
   params: v.strictObject({ skillId: resourceIdSchema("agentSkill") }),
   body: v.strictObject({
-    expectedUpdatedAt: expectedUpdatedAtSchema,
+    expectedCopyVersion: expectedCopyVersionSchema,
     conflict: v.optional(v.picklist(SKILL_DRAFT_CONFLICT_CHOICES), "refuse"),
   }),
 } satisfies HandlerConfig;
@@ -125,7 +125,7 @@ const publishSkill = createSafeRootHandler(
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
-          expectedUpdatedAt: undefined,
+          expectedCopyVersion: undefined,
           organizationId,
           skillId,
         });
@@ -134,10 +134,10 @@ const publishSkill = createSafeRootHandler(
         }
         const folder = locked.value;
         const conflict = enforceWritePrecondition({
-          type: "updatedAt",
-          field: "expectedUpdatedAt",
-          storedUpdatedAt: folder.version,
-          expectedUpdatedAt: body.expectedUpdatedAt,
+          type: "revision",
+          field: "expectedCopyVersion",
+          storedRevision: folder.copyVersion,
+          expectedRevision: body.expectedCopyVersion,
           resource: "Skill",
           recovery: "editor",
         });
@@ -147,7 +147,7 @@ const publishSkill = createSafeRootHandler(
         return await publish(tx, folder);
       }),
     );
-    return Result.ok({ id: skillId, updatedAt: yield* outcome });
+    return Result.ok({ id: skillId, copyVersion: yield* outcome });
   },
 );
 

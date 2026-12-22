@@ -13,6 +13,7 @@ import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
+import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import {
@@ -216,7 +217,7 @@ export type SkillPackageWriteOutcome =
   | { type: "rejected"; check: SkillPackageCheck }
   | {
       type: "saved";
-      updatedAt: Date;
+      copyVersion: string;
       body: string | undefined;
       check: SkillPackageCheck;
       created: string[];
@@ -300,7 +301,7 @@ export const prepareSkillPackageWrite = async ({
     }
     return Result.ok({
       type: "saved",
-      updatedAt: written.value.updatedAt,
+      copyVersion: written.value.copyVersion,
       body: fields?.columns.body,
       check,
       created,
@@ -322,14 +323,14 @@ export const prepareSkillPackageWrite = async ({
  * diagnostic other than a missing reference stands.
  */
 export const writeSavedSkillPackage = async ({
-  expectedUpdatedAt,
+  expectedCopyVersion,
   changes,
   recordAuditEvent,
   safeDb,
   ...access
 }: SkillAccess & {
   /** The version the caller read: a save never replaces one it has not. */
-  expectedUpdatedAt: string;
+  expectedCopyVersion: string;
   changes: SkillPackageChanges;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -348,7 +349,7 @@ export const writeSavedSkillPackage = async ({
           innerTx,
         ): Promise<Result<SkillPackageWriteOutcome, HandlerError>> => {
           const folder = await lockSkillFolder(innerTx, {
-            expectedUpdatedAt,
+            expectedCopyVersion,
             organizationId: access.organizationId,
             skillId: access.skillId,
           });
@@ -404,7 +405,7 @@ export type SkillPackageCreateOutcome =
       check: SkillPackageCheck;
       created: string[];
       skill: { id: SafeId<"agentSkill">; name: string; scope: AgentSkillScope };
-      updatedAt: Date;
+      copyVersion: string;
     };
 
 /**
@@ -484,7 +485,7 @@ export const createSkillPackage = async ({
         skill: taken,
       });
     }
-    const stored: { updatedAt: Date | null } = { updatedAt: null };
+    const stored: { copyWrites: number | null } = { copyWrites: null };
     const installed = yield* Result.await(
       installSkill({
         binding: UNBOUND,
@@ -494,11 +495,11 @@ export const createSkillPackage = async ({
         // stored, never a later one it has not seen.
         onInstalled: async (tx, { id }) => {
           const [row] = await tx
-            .select({ updatedAt: agentSkills.updatedAt })
+            .select({ copyWrites: agentSkills.copyWrites })
             .from(agentSkills)
             .where(eq(agentSkills.id, id))
             .limit(1);
-          stored.updatedAt = row?.updatedAt ?? null;
+          stored.copyWrites = row?.copyWrites ?? null;
         },
         origin: "authored",
         parsed,
@@ -514,8 +515,10 @@ export const createSkillPackage = async ({
       check,
       created: parsed.resources.map(({ path }) => path),
       skill: { id: installed.id, name: parsed.name, scope },
-      updatedAt:
-        stored.updatedAt ?? panic("An installed skill has a stored version"),
+      copyVersion: workingCopyVersion({
+        draftWrites: 0,
+        skillWrites: stored.copyWrites ?? panic("An installed skill has a row"),
+      }),
     });
   });
 
