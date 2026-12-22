@@ -76,6 +76,7 @@ import {
 } from "@/components/chat/docked-composer";
 import { PromptSuggestions } from "@/components/chat/prompt-suggestions";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import {
   boundLegalDocumentLabel,
@@ -347,6 +348,7 @@ export const ChatTabPanel = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     startUserMessageEdit,
     holdQueueForMessageEdit,
@@ -428,8 +430,13 @@ export const ChatTabPanel = ({
   // attachments come from the same provider as the right-panel
   // chat. Thread ref is shared with `chatThreadOptions` above so
   // drafts persist across tab close/open.
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    composerPlaceholder,
+  );
   const editorController = useChatEditor({
-    placeholder: composerPlaceholder,
+    placeholder,
     threadRef,
   });
   const focusComposer = editorController.focus;
@@ -948,7 +955,7 @@ export const ChatTabPanel = ({
             editorController={editorController}
             emptyPlaceholder={
               <PromptBarPlaceholderContent>
-                {composerPlaceholder}
+                {placeholder}
               </PromptBarPlaceholderContent>
             }
             layout="standalone"

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import type { AskUserQuestion } from "./chat-ask-user";
+import { askUserOutputRefusal, type AskUserQuestion } from "./chat-ask-user";
 import {
   askUserAnswersOf,
   type AskUserDraft,
-  askUserDraftsFromAnswers,
+  askUserDraftsFromOutput,
+  askUserOutputOf,
+  askUserOutputOfReply,
   EMPTY_ASK_USER_DRAFT,
   initialAskUserDrafts,
   pickAllAskUserOptions,
@@ -112,15 +114,14 @@ describe("ask-user drafts", () => {
 
   test("Edit answers reopens stored answers, including ones stored before selections", () => {
     expect(
-      askUserDraftsFromAnswers(
-        [documents, side, side, deadline],
-        [
+      askUserDraftsFromOutput([documents, side, side, deadline], {
+        answers: [
           { question: documents.question, selected: ["Lease B", "NDA C"] },
           { question: side.question, answer: "Tenant" },
           { question: side.question, answer: "Both, jointly" },
           { question: deadline.question, answer: "" },
         ],
-      ),
+      }),
     ).toEqual({
       0: draft({ picked: ["Lease B", "NDA C"] }),
       1: draft({ picked: ["Tenant"] }),
@@ -129,10 +130,9 @@ describe("ask-user drafts", () => {
     });
     // Free text stored on a multiple-choice question opens in its own words.
     expect(
-      askUserDraftsFromAnswers(
-        [documents],
-        [{ question: documents.question, answer: "Every lease" }],
-      ),
+      askUserDraftsFromOutput([documents], {
+        answers: [{ question: documents.question, answer: "Every lease" }],
+      }),
     ).toEqual({ 0: draft({ ownWords: true, text: "Every lease" }) });
   });
 });
@@ -171,5 +171,91 @@ describe("words left in an ask-user card that closed", () => {
     expect(
       unsentAskUserWords(questions, { 2: draft({ text: "Friday" }) }, opened),
     ).toBe(`${deadline.question}\nFriday`);
+  });
+});
+
+describe("a message that answers the card", () => {
+  const words = "Tenant, by Friday";
+
+  test("is the only question's own answer", () => {
+    const output = askUserOutputOfReply([side], undefined, words);
+    expect(output).toEqual({
+      answers: [{ question: side.question, answer: words }],
+    });
+    expect(askUserOutputRefusal([side], output)).toBeNull();
+  });
+
+  test("goes beside the options picked on the only question", () => {
+    const output = askUserOutputOfReply(
+      [documents],
+      { 0: draft({ picked: ["NDA C"] }) },
+      words,
+    );
+    expect(output).toEqual({
+      answers: [{ question: documents.question, selected: ["NDA C"] }],
+      reply: words,
+    });
+    expect(askUserOutputRefusal([documents], output)).toBeNull();
+  });
+
+  test("answers several questions once, as the reply to the card, with only what the user picked", () => {
+    const questions = [documents, { ...side, default: "Landlord" }, deadline];
+    // The default nobody touched and the words left in the card are no choice.
+    const output = askUserOutputOfReply(
+      questions,
+      {
+        ...initialAskUserDrafts(questions),
+        0: draft({ picked: ["Lease A"] }),
+        2: draft({ text: "typed here, never sent" }),
+      },
+      words,
+    );
+    expect(output).toEqual({
+      answers: [{ question: documents.question, selected: ["Lease A"] }],
+      reply: words,
+    });
+    expect(askUserOutputRefusal(questions, output)).toBeNull();
+    expect(askUserOutputOfReply(questions, undefined, words)).toEqual({
+      answers: [],
+      reply: words,
+    });
+  });
+
+  test("keeps the exact-selection rule and the questions' order beside a reply", () => {
+    const questions = [documents, side];
+    expect(
+      askUserOutputRefusal(questions, {
+        answers: [{ question: documents.question, selected: ["Lease D"] }],
+        reply: words,
+      }),
+    ).not.toBeNull();
+    expect(
+      askUserOutputRefusal(questions, {
+        answers: [
+          { question: side.question, answer: "Tenant" },
+          { question: documents.question, selected: ["NDA C"] },
+        ],
+        reply: words,
+      }),
+    ).not.toBeNull();
+    // Without a reply every question still needs its answer.
+    expect(
+      askUserOutputRefusal(questions, {
+        answers: [{ question: documents.question, selected: ["NDA C"] }],
+      }),
+    ).not.toBeNull();
+  });
+
+  test("Edit answers opens on what was picked and sends the reply again", () => {
+    const questions = [documents, { ...side, default: "Landlord" }];
+    const output = {
+      answers: [{ question: documents.question, selected: ["NDA C"] }],
+      reply: words,
+    };
+    const opened = askUserDraftsFromOutput(questions, output);
+    // The default is not offered as if the user had answered with it.
+    expect(opened[1]).toEqual(EMPTY_ASK_USER_DRAFT);
+    expect(askUserOutputOf(questions, opened, words)).toEqual(output);
+    expect(askUserOutputOf(questions, opened, " ")).toBeNull();
   });
 });

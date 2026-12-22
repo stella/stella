@@ -4,6 +4,7 @@ import type { ChatClientState } from "@tanstack/ai-client";
  * source of truth) and provides frontend-only helpers.
  */
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import {
@@ -12,10 +13,19 @@ import {
   isChatPastedTextPart,
   isHarnessChatToolCall,
 } from "@stll/api-contract/chat";
-import type { LocalRunQuestionPause } from "@stll/api-contract/chat-local-run-question";
+import { askUserInputSchema } from "@stll/api-contract/chat-ask-user";
+import {
+  CHAT_LOCAL_RUN_QUESTION_TOOL,
+  type LocalRunQuestionPause,
+  localRunQuestionSendWait,
+} from "@stll/api-contract/chat-local-run-question";
 import type { LocalRunToolTitleKind } from "@stll/api-contract/chat-local-run-steps";
 import { isMemberAnsweredPart } from "@stll/api-contract/chat-member-wait";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_SEND_WAIT,
+  type ChatSendWait,
+} from "@stll/api-contract/chat-send-intent";
 import {
   chatToolLabel,
   isKnownChatToolName,
@@ -772,6 +782,87 @@ export const openMemberWaitKeys = ({
       ? []
       : [`interrupt:${localRunQuestion.interruptId}`]),
   ];
+};
+
+/** Named, as its card finds it: a live call may not say who runs it yet. */
+const isLocalRunQuestionCall = (part: { type: string; name?: string }) =>
+  part.type === "tool-call" && part.name === CHAT_LOCAL_RUN_QUESTION_TOOL;
+
+const isAskUserInput = (input: unknown): input is AskUserInput =>
+  v.is(askUserInputSchema, input);
+
+/** The one question a typed message can answer, as the page holds it. */
+export type OpenChatQuestion =
+  | {
+      type: "ask-user";
+      toolCallId: string;
+      questions: AskUserInput["questions"];
+    }
+  | { type: "local-run"; pause: LocalRunQuestionPause };
+
+/** What a message typed now finds the turn waiting for (`ChatSendWait`). */
+export type OpenSendWait =
+  | { wait: typeof CHAT_SEND_WAIT.question; question: OpenChatQuestion }
+  | { wait: Exclude<ChatSendWait, typeof CHAT_SEND_WAIT.question> };
+
+/**
+ * What the conversation waits on the member for, as the send routing reads
+ * it, or `null` when it waits on nothing: exactly when `openMemberWaitKeys`
+ * is empty. Two open cards leave no telling which one words answer, and
+ * another person's question is not the member's to answer (`actsOnTurnOf`).
+ */
+export const openSendWaitOf = ({
+  actsOnTurnOf,
+  localRunQuestion,
+  messages,
+}: {
+  /** Whether the turn a message belongs to is the member's own. */
+  actsOnTurnOf: (messageId: string) => boolean;
+  localRunQuestion: LocalRunQuestionPause | null;
+  messages: readonly PersistedChatMessage[];
+}): OpenSendWait | null => {
+  if (openMemberWaitKeys({ localRunQuestion, messages }).length === 0) {
+    return null;
+  }
+  const awaited = findAwaitedAssistantMessage(messages, isMemberAnsweredPart);
+  const waiting =
+    awaited === null
+      ? []
+      : withWaitingSubagentRunParts(awaited.parts).filter((part) =>
+          isMemberAnsweredPart(part),
+        );
+  if (waiting.some((part) => isApprovalRequestPart(part))) {
+    return { wait: CHAT_SEND_WAIT.approval };
+  }
+  if (awaited !== null && !actsOnTurnOf(awaited.id)) {
+    return { wait: CHAT_SEND_WAIT.other };
+  }
+  // The question's own call waits beside the interrupt that carries it.
+  const cards = waiting.filter((part) => !isLocalRunQuestionCall(part));
+  if (localRunQuestion !== null) {
+    const wait = localRunQuestionSendWait(localRunQuestion.questions);
+    if (cards.length > 0) {
+      return { wait: CHAT_SEND_WAIT.other };
+    }
+    return wait === CHAT_SEND_WAIT.question
+      ? { wait, question: { type: "local-run", pause: localRunQuestion } }
+      : { wait };
+  }
+  const [card] = cards;
+  return cards.length === 1 &&
+    card?.type === "tool-call" &&
+    card.name === "ask-user" &&
+    card.state === "input-complete" &&
+    isAskUserInput(card.input)
+    ? {
+        wait: CHAT_SEND_WAIT.question,
+        question: {
+          type: "ask-user",
+          toolCallId: card.id,
+          questions: card.input.questions,
+        },
+      }
+    : { wait: CHAT_SEND_WAIT.other };
 };
 
 /**

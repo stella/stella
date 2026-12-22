@@ -73,9 +73,18 @@ export const askUserInputSchema = v.strictObject({
   ),
 });
 
+/**
+ * What the user gave the whole card. With `reply`, the user's own words answer
+ * the questions together and `answers` holds only the options they picked
+ * besides, in question order: which questions the words cover is for the
+ * reader to work out, so no question is given words that may not be its answer.
+ */
 export const askUserOutputSchema = v.strictObject({
   answers: v.array(askUserAnswerSchema),
+  reply: v.optional(v.pipe(v.string(), v.regex(/\S/u))),
 });
+
+export type AskUserOutput = v.InferOutput<typeof askUserOutputSchema>;
 
 export const askUserSelectionOf = (
   question: AskUserQuestion,
@@ -88,10 +97,35 @@ export const askUserAnswerValues = (
   "selected" in answer ? answer.selected : [answer.answer];
 
 /**
+ * Why `answer` does not fit the question at `index`, or `null`. Ticked options
+ * must be options of a multiple-choice question, each once: this list can
+ * decide which documents the model may read, so it has to be exact. A typed
+ * `answer` is the user's own words.
+ */
+const askUserAnswerRefusal = (
+  question: AskUserQuestion,
+  index: number,
+  answer: AskUserAnswer,
+): string | null => {
+  if (!("selected" in answer)) {
+    return null;
+  }
+  if (askUserSelectionOf(question) !== ASK_USER_SELECTION.multiple) {
+    return `Question ${String(index + 1)} takes one answer, not a selection.`;
+  }
+  const options = new Set(question.options);
+  if (answer.selected.some((value) => !options.has(value))) {
+    return `Question ${String(index + 1)} was answered with a value that is not one of its options.`;
+  }
+  if (new Set(answer.selected).size !== answer.selected.length) {
+    return `Question ${String(index + 1)} was answered with the same option twice.`;
+  }
+  return null;
+};
+
+/**
  * Why `answers` cannot answer `questions`, or `null`. There is one answer per
- * question, in order. Ticked options must be options of a multiple-choice
- * question, each once: this list can decide which documents the model may
- * read, so it has to be exact. A typed `answer` is the user's own words.
+ * question, in order.
  */
 export const askUserAnswersRefusal = (
   questions: readonly AskUserQuestion[],
@@ -105,18 +139,58 @@ export const askUserAnswersRefusal = (
     if (answer?.question !== question.question) {
       return `Answer ${String(index + 1)} is for a different question.`;
     }
-    if (!("selected" in answer)) {
-      continue;
+    const refusal = askUserAnswerRefusal(question, index, answer);
+    if (refusal !== null) {
+      return refusal;
     }
-    if (askUserSelectionOf(question) !== ASK_USER_SELECTION.multiple) {
-      return `Question ${String(index + 1)} takes one answer, not a selection.`;
+  }
+  return null;
+};
+
+/**
+ * Each question's answer in `output`, in question order, `null` for one only
+ * the reply may cover. An answer names its question by its text and the
+ * answers keep the questions' order, so each is matched to the next question
+ * of that text. `null` instead of the list when an answer matches none.
+ */
+export const askUserAnswersByQuestion = (
+  questions: readonly AskUserQuestion[],
+  { answers }: AskUserOutput,
+): (AskUserAnswer | null)[] | null => {
+  let next = 0;
+  const matched = questions.map(({ question }) => {
+    const answer = answers.at(next);
+    if (answer?.question !== question) {
+      return null;
     }
-    const options = new Set(question.options);
-    if (answer.selected.some((value) => !options.has(value))) {
-      return `Question ${String(index + 1)} was answered with a value that is not one of its options.`;
-    }
-    if (new Set(answer.selected).size !== answer.selected.length) {
-      return `Question ${String(index + 1)} was answered with the same option twice.`;
+    next += 1;
+    return answer;
+  });
+  return next === answers.length ? matched : null;
+};
+
+/**
+ * Why `output` cannot answer `questions`, or `null`. Without a reply every
+ * question has its answer (`askUserAnswersRefusal`); beside a reply only the
+ * questions the user picked options for have one.
+ */
+export const askUserOutputRefusal = (
+  questions: readonly AskUserQuestion[],
+  output: AskUserOutput,
+): string | null => {
+  if (output.reply === undefined) {
+    return askUserAnswersRefusal(questions, output.answers);
+  }
+  const matched = askUserAnswersByQuestion(questions, output);
+  if (matched === null) {
+    return "An answer beside the reply is for a different question.";
+  }
+  for (const [index, question] of questions.entries()) {
+    const answer = matched.at(index) ?? null;
+    const refusal =
+      answer === null ? null : askUserAnswerRefusal(question, index, answer);
+    if (refusal !== null) {
+      return refusal;
     }
   }
   return null;

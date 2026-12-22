@@ -209,6 +209,7 @@
       "noAnswer": "Atsakymo nėra",
       "noOptionsSelected": "Nėra pasirinktų parinkčių, kurias būtų galima atžymėti.",
       "placeholder": "Jūsų atsakymas",
+      "replyPlaceholder": "Atsakykite arba pasirinkite variantą viršuje",
       "rerun": "Vykdyti iš naujo nuo čia",
       "submit": "Pateikti atsakymus",
       "waitsForOthers": "Laukiama kitų jūsų atsakymų"

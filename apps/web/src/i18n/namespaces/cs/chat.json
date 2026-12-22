@@ -209,6 +209,7 @@
       "noAnswer": "Bez odpovědi",
       "noOptionsSelected": "Nejsou vybrané žádné možnosti, které lze zrušit.",
       "placeholder": "Vaše odpověď",
+      "replyPlaceholder": "Odpovězte, nebo vyberte možnost výše",
       "rerun": "Spustit znovu odsud",
       "submit": "Odeslat odpovědi",
       "waitsForOthers": "Čeká na vaše další odpovědi"

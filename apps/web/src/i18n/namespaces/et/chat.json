@@ -209,6 +209,7 @@
       "noAnswer": "Vastus puudub",
       "noOptionsSelected": "Ühtegi valikut ei ole märgitud.",
       "placeholder": "Teie vastus",
+      "replyPlaceholder": "Vastake või valige ülal sobiv variant",
       "rerun": "Käivita siit uuesti",
       "submit": "Esita vastused",
       "waitsForOthers": "Ootab teie ülejäänud vastuseid"

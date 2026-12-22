@@ -102,6 +102,7 @@
     "./chat-mock-prompts": "./src/chat-mock-prompts.ts",
     "./chat-ask-user": "./src/chat-ask-user.ts",
     "./chat-ask-user-draft": "./src/chat-ask-user-draft.ts",
+    "./chat-question-drafts": "./src/chat-question-drafts.ts",
     "./chat-unsent-words": "./src/chat-unsent-words.ts",
     "./chat-create-document": "./src/chat-create-document.ts",
     "./chat-draft-verification": "./src/chat-draft-verification.ts",

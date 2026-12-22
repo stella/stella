@@ -154,6 +154,7 @@ import {
 } from "@/components/chat/create-document-draft-runtime";
 import { DockedComposerPending } from "@/components/chat/docked-composer";
 import { useChatComposerModels } from "@/components/chat/use-chat-composer-models";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import type { DocxComments } from "@/components/docx/app-docx-editor";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
@@ -1572,6 +1573,7 @@ const FileChatOverlayInner = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     handleAlwaysAllow,
     handleApproveForRun,
@@ -1703,8 +1705,13 @@ const FileChatOverlayInner = ({
       turnAbandoned,
     });
 
+  const { placeholder, questionPlaceholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    filePlaceholder,
+  );
   const editorController = useChatEditor({
-    placeholder: filePlaceholder,
+    placeholder,
     threadRef,
   });
   // Focus the composer when the user explicitly starts a new thread,
@@ -2861,6 +2868,7 @@ const FileChatOverlayInner = ({
           emptyPlaceholder={
             <FileChatEmptyPlaceholder
               placeholderAction={filePlaceholderAction}
+              questionPlaceholder={questionPlaceholder}
               sourceLabel={filePlaceholderSourceLabel}
             />
           }

@@ -209,6 +209,7 @@
       "noAnswer": "Sin respuesta",
       "noOptionsSelected": "No hay opciones seleccionadas que se puedan desmarcar.",
       "placeholder": "Su respuesta",
+      "replyPlaceholder": "Responda o elija una opción arriba",
       "rerun": "Reejecutar desde aquí",
       "submit": "Enviar respuestas",
       "waitsForOthers": "A la espera de tus otras respuestas"

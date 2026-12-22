@@ -7,7 +7,9 @@ import {
   canSendInThread,
   type ChatThreadReaderAccess,
   type ChatThreadSeat,
+  messageAuthors,
   threadSeatOf,
+  viewerActsOnTurn,
 } from "@stll/api-contract/chat-thread-seat";
 import type {
   ChatThreadAccess,
@@ -43,6 +45,8 @@ export type ChatThreadSeatView = {
   ) => ReactElement | null;
   /** A viewer's transcript, which no card waits on. */
   readOnly: boolean;
+  /** Whether the member may answer what the turn of an answer asks. */
+  actsOnTurnOf: (messageId: string) => boolean;
   /** Set in a shared thread: who looks at it, for what is theirs in it. */
   viewer: ChatThreadViewer | undefined;
   /** Whether the thread is shared, so no answer draws on personal context. */
@@ -79,6 +83,15 @@ export const useChatThreadSeat = ({
   );
   const members = membersView.type === "items" ? membersView.items.members : [];
   const writes = canSendInThread(seat);
+  const actsOnTurnOf = (messageId: string) =>
+    viewerActsOnTurn({
+      authorship,
+      authorOf: messageAuthors(authorship)({
+        id: messageId,
+        role: "assistant",
+      }),
+      viewerUserId: user.id,
+    });
   return {
     seat,
     ownerOnly: (value) => (seat.type === "owner" ? value : undefined),
@@ -87,6 +100,7 @@ export const useChatThreadSeat = ({
     participantOnly: (view) =>
       seat.type === "owner" ? null : view(seat.access),
     readOnly: seat.type === "view",
+    actsOnTurnOf,
     viewer: shared
       ? {
           userId: user.id,

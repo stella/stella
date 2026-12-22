@@ -6,11 +6,14 @@ import {
   type ChatLocalRunQuestion,
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
   localRunAnswersOf,
+  localRunAnswersOfReply,
   type LocalRunQuestionDraft,
   localRunQuestionPauseOf,
+  localRunQuestionSendWait,
   toggleLocalRunOption,
   unsentOwnWords,
 } from "./chat-local-run-question";
+import { CHAT_SEND_WAIT } from "./chat-send-intent";
 import { DESKTOP_RUNNER_ANSWER_LIMITS } from "./desktop-runner-answers";
 
 const governingLaw = {
@@ -253,5 +256,61 @@ describe("answers to a local run's question", () => {
       true,
       false,
     ]);
+  });
+});
+
+describe("a message sent while a local run asks", () => {
+  const openChoice = { ...governingLaw, allowsFreeText: true } as const;
+  const picked = (...labels: string[]): LocalRunQuestionDraft => ({
+    ...EMPTY_LOCAL_RUN_QUESTION_DRAFT,
+    picked: labels,
+  });
+
+  test("answers one open question only", () => {
+    const { optionsOnly, question, questionSet, secretQuestion } =
+      CHAT_SEND_WAIT;
+    for (const [asked, wait] of [
+      [[signatories], question],
+      [[openChoice], question],
+      [[governingLaw], optionsOnly],
+      [[signatories, openChoice], questionSet],
+      [[passphrase], secretQuestion],
+      [[signatories, passphrase], secretQuestion],
+      [[], questionSet],
+    ] as const) {
+      expect(localRunQuestionSendWait(asked)).toBe(wait);
+      const answers = localRunAnswersOfReply(asked, undefined, "The lessor");
+      expect(answers !== null).toBe(wait === question);
+      if (answers !== null) {
+        expect(chatLocalRunAnswersRefusal(asked, answers)).toBeNull();
+      }
+    }
+  });
+
+  test("keeps the options picked on the card, in what the question takes", () => {
+    expect(
+      localRunAnswersOfReply(
+        [signatories],
+        { parties: picked("Lessor") },
+        "and a guarantor",
+      ),
+    ).toEqual({ parties: ["Lessor", "and a guarantor"] });
+    expect(
+      localRunAnswersOfReply(
+        [openChoice],
+        { law: picked("Czech") },
+        "but not for the annex",
+      ),
+    ).toEqual({ law: ["Czech\nbut not for the annex"] });
+  });
+
+  test("is no answer past the length the run takes", () => {
+    expect(
+      localRunAnswersOfReply(
+        [openChoice],
+        undefined,
+        "a".repeat(DESKTOP_RUNNER_ANSWER_LIMITS.maxAnswerLength + 1),
+      ),
+    ).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { CHAT_SEND_WAIT, type ChatSendWait } from "./chat-send-intent";
 import {
   DESKTOP_RUNNER_ANSWER_LIMITS,
   desktopRunnerQuestionAnswersSchema,
@@ -270,6 +271,60 @@ export const localRunAnswersOf = (
       ),
     ]),
   );
+
+/**
+ * What a message typed while the run waits on `questions` finds. The answers
+ * are keyed by question and every harness takes them only so, which leaves
+ * no place for a reply to several questions at once.
+ */
+export const localRunQuestionSendWait = (
+  questions: readonly ChatLocalRunQuestion[],
+): ChatSendWait => {
+  if (questions.some(({ secret }) => secret)) {
+    return CHAT_SEND_WAIT.secretQuestion;
+  }
+  const [only] = questions;
+  if (only === undefined || questions.length > 1) {
+    return CHAT_SEND_WAIT.questionSet;
+  }
+  return only.allowsFreeText
+    ? CHAT_SEND_WAIT.question
+    : CHAT_SEND_WAIT.optionsOnly;
+};
+
+/**
+ * The answers a message typed into the composer gives a run's only question,
+ * with the options picked on its card: beside them where the question takes
+ * several answers, or on the line above the words where it takes one. `null`
+ * when the run would not take them.
+ */
+export const localRunAnswersOfReply = (
+  questions: readonly ChatLocalRunQuestion[],
+  drafts: Readonly<Record<string, LocalRunQuestionDraft>> | undefined,
+  words: string,
+): Record<string, string[]> | null => {
+  const [only] = questions;
+  if (
+    only === undefined ||
+    localRunQuestionSendWait(questions) !== CHAT_SEND_WAIT.question
+  ) {
+    return null;
+  }
+  const draft =
+    drafts !== undefined && Object.hasOwn(drafts, only.id)
+      ? (drafts[only.id] ?? EMPTY_LOCAL_RUN_QUESTION_DRAFT)
+      : EMPTY_LOCAL_RUN_QUESTION_DRAFT;
+  const picked = answersInOwnWords(only, draft) ? [] : draft.picked;
+  const answers = {
+    [only.id]: only.multiSelect
+      ? [...picked, words]
+      : [[...picked, words].join("\n")],
+  };
+  return v.is(chatLocalRunQuestionReplySchema, { answers }) &&
+    chatLocalRunAnswersRefusal(questions, answers) === null
+    ? answers
+    : null;
+};
 
 /**
  * Whether the drafts answer every question the way the server accepts: the

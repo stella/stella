@@ -456,7 +456,7 @@ const questionRequest = (
 
 /** The thread as the API stores it while the run waits on its question:
  *  the answer's metadata holds the request, as the stream restated it. */
-const askingPage = () => ({
+const askingPage = (request: ChatLocalRunRequest = questionRequest()) => ({
   activeTurnId: TURN_ID,
   lastActivityAt: "2026-01-01T00:00:11.000Z",
   olderCursor: null,
@@ -475,7 +475,7 @@ const askingPage = () => ({
       edited: false,
       id: ANSWER_MESSAGE_ID,
       metadata: {
-        [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [questionRequest()],
+        [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [request],
       },
       parts: [
         { type: "text", content: "One thing first." },
@@ -1159,5 +1159,160 @@ describe("a local run's question beside its running turn", () => {
     // Nothing answers the step again.
     expect(server.answers).toEqual([]);
     expect(server.unexpected).toEqual([]);
+  });
+
+  // --- A message from the composer while the question waits ---
+
+  type AskedQuestions = readonly ChatLocalRunQuestion[];
+  const openLaw = { ...governingLaw, allowsFreeText: true } as const;
+
+  /** The run asking `questions`, on a server that also keeps a queue. */
+  const openAsking = async (
+    questions: AskedQuestions,
+    outcome?: Record<string, unknown>,
+  ) => {
+    const request: ChatLocalRunRequest = {
+      requestId: INTERRUPT_ID,
+      toolCallId: QUESTION_CALL_ID,
+      ask: {
+        kind: "question",
+        questions: questions.map((asked) => ({
+          ...asked,
+          options: [...asked.options],
+        })),
+      },
+      status: "pending",
+    };
+    const metadata = { [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [request] };
+    const queued: unknown[] = [];
+    const server = serveThread({
+      page: askingPage(request),
+      joined: (runId) =>
+        askingRun(runId).map((event) =>
+          "metadata" in event ? { ...event, metadata } : event,
+        ),
+      held: async (method, pathname, body) => {
+        if (method !== "POST") {
+          return null;
+        }
+        if (pathname === ANSWER_PATH && outcome !== undefined) {
+          return Response.json({ outcome });
+        }
+        if (pathname !== `/v1/chat/threads/${THREAD_ID}/queue`) {
+          return null;
+        }
+        queued.push(await body());
+        return Response.json({
+          item: {
+            attachmentCount: 0,
+            createdAt: "2026-01-01T00:00:12.000Z",
+            id: "00000000-0000-7000-8000-0000000000c9",
+            position: 1,
+            preview: "A message",
+            revision: 0,
+            runTarget: null,
+            senderUserId: "00000000-0000-7000-8000-00000000aaaa",
+            sendMode: "raw-override",
+          },
+        });
+      },
+    });
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      threadId: THREAD_ID,
+    });
+    const card = await questionCard(live.view.container);
+    const send = async (
+      action: "sendMessage" | "queueMessage",
+      content: string,
+    ) => {
+      let sent: unknown;
+      await act(async () => {
+        sent = await live.session()[action]({
+          content,
+          id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c8"),
+        });
+      });
+      return sent;
+    };
+    return { card, live, queued, send, server };
+  };
+
+  test("a message answers the open question, with what is picked on its card", async () => {
+    const { card, live, queued, send, server } = await openAsking([
+      signatories,
+    ]);
+    expect(live.session().messageAnswers?.type).toBe("local-run");
+    fireEvent.click(within(card).getByRole("button", { name: "Lessor" }));
+    expect(await send("sendMessage", "<p>and a guarantor</p>")).toEqual({
+      kind: "sent",
+    });
+    expect(server.answers.map(({ body }) => body)).toEqual([
+      {
+        answer: {
+          type: "question",
+          answers: { parties: ["Lessor", "and a guarantor"] },
+        },
+      },
+    ]);
+    // The answer only: no message of its own.
+    expect(queued).toEqual([]);
+    expect(server.posted).toEqual([]);
+    expect(server.unexpected).toEqual([]);
+  });
+
+  test("a message never answers a secret, an options-only question or several at once", async () => {
+    for (const questions of [
+      [passphrase],
+      [openLaw, passphrase],
+      [governingLaw],
+      [openLaw, signatories],
+    ] satisfies AskedQuestions[]) {
+      const { live, queued, send, server } = await openAsking(questions);
+      expect(live.session().messageAnswers).toBeNull();
+      expect(await send("sendMessage", "<p>open sesame</p>")).toMatchObject({
+        kind: "sent",
+      });
+      expect(queued).toHaveLength(1);
+      expect(server.answers).toEqual([]);
+      await act(async () => cleanup());
+      __resetChatRequestStateForTests();
+    }
+  });
+
+  test("the queue action queues, and a message with more than words does too", async () => {
+    const { queued, send, server } = await openAsking([openLaw]);
+    await send("queueMessage", "<p>Then the annex</p>");
+    expect(queued).toHaveLength(1);
+    await send("sendMessage", "<ul><li><p>Then the annex</p></li></ul>");
+    expect(queued).toHaveLength(2);
+    expect(server.answers).toEqual([]);
+  });
+
+  test("a message for a question that closed meanwhile goes out on its own", async () => {
+    for (const outcome of [
+      { type: "already_resolved" },
+      { type: "expired", expiry: "withdrawn" },
+      { type: "cancelled" },
+    ]) {
+      const { queued, send } = await openAsking([openLaw], outcome);
+      expect(await send("sendMessage", "<p>Czech law</p>")).toMatchObject({
+        kind: "sent",
+      });
+      expect(queued).toHaveLength(1);
+      await act(async () => cleanup());
+      __resetChatRequestStateForTests();
+    }
+  });
+
+  test("a message the run refused stays with the member", async () => {
+    const { queued, send } = await openAsking([openLaw], {
+      type: "refused",
+      reason: "run_full",
+    });
+    expect(await send("sendMessage", "<p>Czech law</p>")).toEqual({
+      kind: "kept",
+    });
+    expect(queued).toEqual([]);
   });
 });

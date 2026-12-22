@@ -209,6 +209,7 @@
       "noAnswer": "Keine Antwort",
       "noOptionsSelected": "Es sind keine Optionen ausgewählt, deren Auswahl aufgehoben werden kann.",
       "placeholder": "Ihre Antwort",
+      "replyPlaceholder": "Antworten Sie oder wählen Sie oben eine Option",
       "rerun": "Ab hier neu ausführen",
       "submit": "Antworten absenden",
       "waitsForOthers": "Wartet auf Ihre weiteren Antworten"

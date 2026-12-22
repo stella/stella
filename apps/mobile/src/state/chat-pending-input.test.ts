@@ -8,8 +8,11 @@ import {
   chatLocalRunAnswersRefusal,
   type ChatLocalRunQuestion,
   chatLocalRunQuestionReplySchema,
+  type LocalRunQuestionPause,
 } from "@stll/api-contract/chat-local-run-question";
+import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import { CHAT_SEND_WAIT } from "@stll/api-contract/chat-send-intent";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -22,12 +25,16 @@ import { compileDraftDocument } from "./chat-documents";
 import { readChatThread } from "./chat-messages";
 import {
   allowedWithGrant,
+  askCardDrafts,
   continuationOf,
   declinedForSteer,
   grantableApproval,
   isSamePendingInput,
+  liveQuestionOf,
+  pendingAnswerOfReply,
   pendingInputKey,
   pendingInputOf,
+  sendWaitOf,
   showsPendingInput,
   unsentStepWords,
 } from "./chat-pending-input";
@@ -411,7 +418,9 @@ describe("a turn waiting for the model's questions", () => {
       answer: {
         type: "steps",
         allowed: {},
-        asked: { "client_tool_call-1": [{ question, answer: "Buyer" }] },
+        asked: {
+          "client_tool_call-1": { answers: [{ question, answer: "Buyer" }] },
+        },
         documents: {},
       },
       pending,
@@ -466,9 +475,17 @@ describe("a turn waiting for the model's questions", () => {
     const pending = answerable(pendingOfPage(exchange(askUser, 0)));
     for (const answers of [
       {},
-      { "client_tool_call-1": [] },
-      { "client_tool_call-1": [{ question: "Another?", answer: "Buyer" }] },
-      { "client_tool_call-1": [{ question, selected: ["Buyer"] }] },
+      { "client_tool_call-1": { answers: [] } },
+      {
+        "client_tool_call-1": {
+          answers: [{ question: "Another?", answer: "Buyer" }],
+        },
+      },
+      {
+        "client_tool_call-1": {
+          answers: [{ question, selected: ["Buyer"] }],
+        },
+      },
     ]) {
       expect(
         continuationOf(pending, {
@@ -498,6 +515,95 @@ describe("a turn waiting for the model's questions", () => {
 
   test("names nothing once the turn has settled", () => {
     expect(pendingOfPage(exchange(askUser, 1))).toBeNull();
+  });
+});
+
+describe("a message sent while the turn waits", () => {
+  const { approval, other, question, questionSet, secretQuestion } =
+    CHAT_SEND_WAIT;
+  const localQuestion = (questions: LocalRunQuestionPause["questions"]) => {
+    const pending = answerable(
+      pendingInputOf({ message: pausedOnQuestion, runTarget: LOCAL_TARGET }),
+    );
+    if (pending.type !== "question") {
+      throw new Error("The turn waits on no local question");
+    }
+    return {
+      ...pending,
+      pause: { interruptId: QUESTION_REQUEST_ID, questions },
+    };
+  };
+  const openQuestion = () => ({
+    ...governingLaw,
+    options: [...governingLaw.options],
+    allowsFreeText: true,
+  });
+
+  test("answers a question only: never an approval, a secret or one of several", () => {
+    for (const [pending, wait] of [
+      [answerable(pendingOfPage(exchange(recorded("ask-user"), 0))), question],
+      [localQuestion([openQuestion()]), question],
+      [localQuestion([openQuestion(), openQuestion()]), questionSet],
+      [localQuestion([openQuestion(), passphrase]), secretQuestion],
+      [
+        answerable(pendingOfPage(exchange(recorded("single-approval"), 0))),
+        approval,
+      ],
+    ] as const) {
+      expect(sendWaitOf(pending)).toBe(wait);
+      expect(pendingAnswerOfReply(pending, "Buyer", {}) !== null).toBe(
+        wait === question,
+      );
+    }
+    expect(sendWaitOf({ type: "elsewhere", reason: "other" })).toBe(other);
+  });
+
+  test("replies to several questions with the continuation the web sends, picks included", () => {
+    const replied = recorded("ask-user-reply");
+    const pending = answerable(pendingOfPage(exchange(replied, 0)));
+    const { request } = exchange(replied, 1);
+    const interruptId =
+      pending.type === "steps" ? (pending.asks[0]?.interruptId ?? "") : "";
+    const unshare = askCardDrafts.share(interruptId, {
+      0: { ownWords: false, picked: ["Buyer"], text: "" },
+    });
+    const answer = pendingAnswerOfReply(
+      pending,
+      "Two years, and keep it short",
+      {},
+    );
+    unshare();
+    if (answer === null) {
+      throw new Error("The message answers nothing");
+    }
+    expect(wireBody({ answer, pending, runId: request.runId }).resume).toEqual(
+      request.resume,
+    );
+  });
+
+  test("answers the question a running turn asks, once it is the open one", () => {
+    const request = {
+      requestId: QUESTION_REQUEST_ID,
+      toolCallId: QUESTION_CALL_ID,
+      status: "pending",
+      ask: { kind: "question", questions: [openQuestion()] },
+    } satisfies ChatLocalRunRequest;
+    expect(liveQuestionOf([request])).toEqual({
+      interruptId: QUESTION_REQUEST_ID,
+      questions: [openQuestion()],
+    });
+    expect(liveQuestionOf([{ ...request, status: "cancelled" }])).toBeNull();
+    expect(
+      liveQuestionOf([
+        {
+          ...request,
+          ask: {
+            kind: "question",
+            questions: [{ ...passphrase, options: [] }],
+          },
+        },
+      ]),
+    ).toBeNull();
   });
 });
 
@@ -609,13 +715,15 @@ describe("a step with an approval and the model's questions", () => {
     );
     expect(pending.type).toBe("steps");
     const answer = {
-      type: "steps",
+      type: "steps" as const,
       allowed: { "approval_call-1": true },
       asked: {
-        "client_tool_call-2": [{ question: "Which side?", answer: "Buyer" }],
+        "client_tool_call-2": {
+          answers: [{ question: "Which side?", answer: "Buyer" }],
+        },
       },
       documents: {},
-    } as const;
+    };
     expect(continuationOf(pending, { ...answer, allowed: {} })).toBeUndefined();
     expect(continuationOf(pending, { ...answer, asked: {} })).toBeUndefined();
     const settles = continuationOf(pending, answer);
@@ -1252,11 +1360,13 @@ test("a cloud conversation saved without a snapshot answers through the original
   };
   const pending = answerable(pendingInputOf({ message, runTarget: null }));
   const answer = {
-    type: "steps",
+    type: "steps" as const,
     allowed: { approval_change: false },
-    asked: { question: [{ question: "Which side?", answer: "Both" }] },
+    asked: {
+      question: { answers: [{ question: "Which side?", answer: "Both" }] },
+    },
     documents: {},
-  } as const;
+  };
   const settled = continuationOf(pending, answer);
   if (!settled) {
     throw new TypeError("Expected complete answers");
@@ -1280,7 +1390,7 @@ test("a cloud conversation saved without a snapshot answers through the original
   expect(body.forwardedProps.message.id).toBe(message.id);
   expect(body.forwardedProps.message.parts).toMatchObject([
     { id: "change", approval: { approved: false } },
-    { id: "question", output: { answers: answer.asked.question } },
+    { id: "question", output: answer.asked.question },
     { toolCallId: "question" },
   ]);
   for (const resumeSnapshot of [

@@ -209,6 +209,7 @@
       "noAnswer": "No answer",
       "noOptionsSelected": "There are no selected options to clear.",
       "placeholder": "Your answer",
+      "replyPlaceholder": "Reply, or choose an option above",
       "rerun": "Re-run from here",
       "submit": "Submit answers",
       "waitsForOthers": "Waiting for your other answers"

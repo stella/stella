@@ -1755,6 +1755,7 @@ describe("validateMessage", () => {
     const validateAnswers = (
       answers: AskUserAnswer[],
       callInput: unknown = input,
+      reply?: string,
     ) =>
       validateToolCallParts({
         message: {
@@ -1766,7 +1767,7 @@ describe("validateMessage", () => {
               id: "ask-user-answers",
               input: callInput,
               name: "ask-user",
-              output: { answers },
+              output: reply === undefined ? { answers } : { answers, reply },
               state: "complete",
               metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
               type: "tool-call",
@@ -1817,6 +1818,18 @@ describe("validateMessage", () => {
       expect(refusal([side, documents(["NDA C"])])).toBe(
         "Invalid answers for ask-user: Answer 1 is for a different question.",
       );
+    });
+
+    test("accepts a reply to the whole card with only the options picked beside it", () => {
+      for (const answers of [[], [documents(["NDA C"])], [side]]) {
+        expect(
+          Result.isOk(validateAnswers(answers, input, "Tenant, only the NDA")),
+        ).toBe(true);
+      }
+      expect(
+        Result.isOk(validateAnswers([documents(["Lease D"])], input, "Both")),
+      ).toBe(false);
+      expect(Result.isOk(validateAnswers([], input, "  "))).toBe(false);
     });
 
     test("refuses a question that offers the same option twice", () => {

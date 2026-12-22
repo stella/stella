@@ -17,6 +17,7 @@ import {
 } from "@stll/api-contract/chat-local-run-question";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { HelpCircleIcon, PencilIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -28,6 +29,7 @@ import { cn } from "@stll/ui/utils";
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
 import { SecretInput } from "@/components/secret-input";
+import { localRunCardDrafts } from "@/features/chat/chat-question-drafts";
 import type {
   ChatAnswerDelivery,
   ChatQuestionAnswer,
@@ -105,6 +107,12 @@ export const LocalRunQuestionCard = ({
     words: unsentOwnWords(questions, drafts),
     onKeep: (words) => appendParagraphToThread(threadRef, words),
   });
+
+  // A message that answers the question takes the options picked here too.
+  useExternalSyncEffect(
+    () => localRunCardDrafts.share(pause.interruptId, drafts),
+    [drafts, pause.interruptId],
+  );
 
   const send = (answers: Record<string, string[]> | null) => {
     const notTaken = markSent();

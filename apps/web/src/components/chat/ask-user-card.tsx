@@ -4,7 +4,7 @@ import type {
   KeyboardEvent,
   ReactNode,
 } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { panic } from "better-result";
 import { Streamdown } from "streamdown";
@@ -15,6 +15,7 @@ import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import {
   ASK_USER_SELECTION,
   type AskUserAnswer,
+  askUserAnswersByQuestion,
   askUserAnswerValues,
   type AskUserQuestion,
   askUserSelectionOf,
@@ -22,11 +23,11 @@ import {
 import {
   answersInOwnWords,
   askUserAnswerOf,
-  askUserAnswersOf,
   type AskUserDraft,
   askUserDraftOf,
-  askUserDraftsFromAnswers,
+  askUserDraftsFromOutput,
   askUserOptionsOf,
+  askUserOutputOf,
   initialAskUserDrafts,
   pickAllAskUserOptions,
   pickAskUserOption,
@@ -42,6 +43,7 @@ import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
 import { Step, Steps } from "@stll/ui/steps";
+import { Textarea } from "@stll/ui/textarea";
 import { contentDir } from "@stll/ui/use-content-dir";
 import { cn } from "@stll/ui/utils";
 
@@ -66,6 +68,7 @@ import {
   type ChatQuestionAnswer,
   isAnswerOnItsWay,
 } from "@/features/chat/chat-question-answers";
+import { askUserCardDrafts } from "@/features/chat/chat-question-drafts";
 import {
   useFormattingLocale,
   useStepsMarkerStyle,
@@ -408,6 +411,10 @@ const useAskUserEntry = ({
     number,
     AskUserDraft
   > | null>(null);
+  // The reply to the whole card, which only an edited answer holds here, and
+  // the one "Edit answers" opened with.
+  const [reply, setReply] = useState("");
+  const [storedReply, setStoredReply] = useState("");
   // Local "edit mode" lets the user flip an answered card back
   // into its input form, pre-filled with the previous answers, so
   // they can amend and re-run from this point. Cancel restores
@@ -423,13 +430,17 @@ const useAskUserEntry = ({
     storedDrafts ?? (input ? initialAskUserDrafts(input.questions) : {});
   const { discard, markSent, reopen } = useKeepUnsentWords({
     open: hasInput && !isWithdrawn && (isEditing || isOnItsWay || !isAnswered),
-    words: input
-      ? unsentAskUserWords(input.questions, drafts, openedDrafts)
-      : "",
+    words: [
+      input ? unsentAskUserWords(input.questions, drafts, openedDrafts) : "",
+      reply === storedReply ? "" : reply.trim(),
+    ]
+      .filter((words) => words !== "")
+      .join("\n\n"),
     onKeep: (words) => {
       onUnsentWords(words);
       // They moved: a card that opens again must not hold them twice.
       setDrafts(openedDrafts);
+      setReply(storedReply);
     },
   });
 
@@ -442,11 +453,11 @@ const useAskUserEntry = ({
       [index]: next(askUserDraftOf(current, index)),
     }));
 
-  const answers = input ? askUserAnswersOf(input.questions, drafts) : null;
+  const output = input ? askUserOutputOf(input.questions, drafts, reply) : null;
 
   /** Sends the answers, once every question has one. */
   const send = (deliver: AskUserCardProps["onSubmit"]) => {
-    if (answers === null || (isAnswered && !isEditing)) {
+    if (output === null || (isAnswered && !isEditing)) {
       return;
     }
     const sentFrom = mode;
@@ -454,7 +465,7 @@ const useAskUserEntry = ({
     setMode("showing");
     detached(
       (async () => {
-        if ((await deliver(toolCallId, { answers })) !== "sent") {
+        if ((await deliver(toolCallId, output)) !== "sent") {
           notTaken();
           setMode(sentFrom);
         }
@@ -467,11 +478,10 @@ const useAskUserEntry = ({
     if (!input || !answeredOutput) {
       return;
     }
-    const stored = askUserDraftsFromAnswers(
-      input.questions,
-      answeredOutput.answers,
-    );
+    const stored = askUserDraftsFromOutput(input.questions, answeredOutput);
     setDrafts(stored);
+    setReply(answeredOutput.reply ?? "");
+    setStoredReply(answeredOutput.reply ?? "");
     setStoredDrafts(stored);
     reopen();
     setMode("editing");
@@ -482,17 +492,35 @@ const useAskUserEntry = ({
       discard();
     }
     setDrafts(openedDrafts);
+    setReply(storedReply);
     setMode("showing");
   };
 
+  // A message that answers the card takes the options picked here too.
+  useExternalSyncEffect(
+    () => askUserCardDrafts.share(toolCallId, drafts),
+    [drafts, toolCallId],
+  );
+
+  const shownReply = answeredOutput?.reply ?? reply;
   return {
-    answers,
+    /** Whether the card shows a reply: while edited, one it was sent with. */
+    holdsReply: (isEditing ? storedReply : shownReply) !== "",
+    shownReply,
+    /** Each question's stored answer, or `null` before there are any. */
+    storedAnswers:
+      input !== null && answeredOutput !== null
+        ? askUserAnswersByQuestion(input.questions, answeredOutput)
+        : null,
+    canSend: output !== null,
     cancelEdit,
     drafts,
     isAnswered,
     isEditing,
     isWithdrawn,
+    reply,
     send,
+    setReply,
     startEdit,
     updateDraft,
   };
@@ -531,6 +559,43 @@ const AskUserAnswerStatus = ({
       status satisfies never;
       return panic("Unhandled answer status");
   }
+};
+
+/** The words that answered the whole card; editable while `onChange` is set. */
+const AskUserReply = ({
+  onChange,
+  pairs,
+  reply,
+}: {
+  onChange: ((reply: string) => void) | undefined;
+  pairs: ComponentProps<typeof AskUserAnswerView>["pairs"];
+  reply: string;
+}) => {
+  const t = useTranslations();
+  const labelId = useId();
+  return (
+    <div className="border-border/50 space-y-1.5 border-t px-3 py-3">
+      <p className="text-xs font-medium" id={labelId}>
+        {t("chat.askUser.placeholder")}
+      </p>
+      {onChange === undefined ? (
+        <p
+          className="text-muted-foreground text-xs whitespace-pre-wrap"
+          dir="auto"
+        >
+          {renderAnonPills(reply, pairs)}
+        </p>
+      ) : (
+        <Textarea
+          aria-labelledby={labelId}
+          dir={contentDir(reply)}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          size="sm"
+          value={reply}
+        />
+      )}
+    </div>
+  );
 };
 
 export const AskUserCard = ({
@@ -575,14 +640,19 @@ export const AskUserCard = ({
     (part.state !== "input-streaming" ? part.input : null) ?? null;
 
   const {
-    answers,
+    canSend,
     cancelEdit,
     drafts,
+    holdsReply,
     isAnswered,
     isEditing,
     isWithdrawn,
+    reply,
     send,
+    setReply,
+    shownReply,
     startEdit,
+    storedAnswers,
     updateDraft,
   } = useAskUserEntry({
     toolCallId: part.id,
@@ -688,8 +758,10 @@ export const AskUserCard = ({
                 const draft = askUserDraftOf(drafts, i);
                 const ownWords = answersInOwnWords(q, draft);
                 const hasOptions = (q.options?.length ?? 0) > 0;
-                const answered =
-                  answeredOutput?.answers.at(i) ?? askUserAnswerOf(q, draft);
+                const answered = answeredOutput
+                  ? storedAnswers?.at(i)
+                  : askUserAnswerOf(q, draft);
+                const hasAnswer = answered !== null && answered !== undefined;
                 return (
                   <Step key={q.question}>
                     <div className="space-y-1.5">
@@ -742,7 +814,7 @@ export const AskUserCard = ({
                         </div>
                       )}
 
-                      {isDone && (
+                      {isDone && (hasAnswer || !holdsReply) && (
                         <AskUserAnswerView answer={answered} pairs={pairs} />
                       )}
                     </div>
@@ -751,6 +823,14 @@ export const AskUserCard = ({
               })}
             </Steps>
           </div>
+
+          {holdsReply && (
+            <AskUserReply
+              onChange={isDone ? undefined : setReply}
+              pairs={pairs}
+              reply={isDone ? shownReply : reply}
+            />
+          )}
 
           {/* Submit */}
           {!isDone && !isLoading && (
@@ -762,7 +842,7 @@ export const AskUserCard = ({
               )}
               <div className="flex items-center gap-2">
                 <Button
-                  disabled={answers === null}
+                  disabled={!canSend}
                   disabledReason={t("chat.askUser.answerRequired")}
                   size="xs"
                   type="submit"

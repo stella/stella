@@ -3,7 +3,9 @@ import { panic } from "better-result";
 import {
   ASK_USER_SELECTION,
   type AskUserAnswer,
+  askUserAnswersByQuestion,
   askUserAnswersRefusal,
+  type AskUserOutput,
   type AskUserQuestion,
   askUserSelectionOf,
 } from "./chat-ask-user";
@@ -177,19 +179,83 @@ export const unsentAskUserWords = (
     .join("\n\n");
 
 /**
+ * The answers of the options picked on the card since it opened. A default
+ * nobody touched is not the user's choice, and words typed into the card were
+ * not sent, so neither is among them.
+ */
+const pickedAskUserAnswers = (
+  questions: readonly AskUserQuestion[],
+  drafts: Readonly<Record<number, AskUserDraft>>,
+  opened: Readonly<Record<number, AskUserDraft>>,
+): AskUserAnswer[] =>
+  questions.flatMap((question, index) => {
+    const draft = askUserDraftOf(drafts, index);
+    const before = askUserDraftOf(opened, index).picked;
+    const isUntouched =
+      draft.picked.length === before.length &&
+      draft.picked.every((option) => before.includes(option));
+    if (answersInOwnWords(question, draft) || isUntouched) {
+      return [];
+    }
+    return askUserAnswerOf(question, draft) ?? [];
+  });
+
+/**
+ * The output a message typed into the composer answers the card with. The
+ * only question's answer is the words themselves; with several questions, or
+ * options picked on the card, the words are the reply to the whole card.
+ */
+export const askUserOutputOfReply = (
+  questions: readonly AskUserQuestion[],
+  drafts: Readonly<Record<number, AskUserDraft>> | undefined,
+  words: string,
+): AskUserOutput => {
+  const opened = initialAskUserDrafts(questions);
+  const answers = pickedAskUserAnswers(questions, drafts ?? opened, opened);
+  const [only] = questions;
+  return only !== undefined && questions.length === 1 && answers.length === 0
+    ? { answers: [{ question: only.question, answer: words }] }
+    : { answers, reply: words };
+};
+
+/**
+ * The output an edited card gives, or `null` while it gives none: with a
+ * reply, the questions the drafts answer; without one, all of them.
+ */
+export const askUserOutputOf = (
+  questions: readonly AskUserQuestion[],
+  drafts: Readonly<Record<number, AskUserDraft>>,
+  reply: string,
+): AskUserOutput | null => {
+  if (reply.trim() !== "") {
+    return {
+      answers: questions.flatMap(
+        (question, index) =>
+          askUserAnswerOf(question, askUserDraftOf(drafts, index)) ?? [],
+      ),
+      reply,
+    };
+  }
+  const answers = askUserAnswersOf(questions, drafts);
+  return answers === null ? null : { answers };
+};
+
+/**
  * The drafts "Edit answers" opens with: the stored answers again, the user's
  * own words in the text input, and a question without an answer at its
- * default.
+ * default, or empty where a reply covered it.
  */
-export const askUserDraftsFromAnswers = (
+export const askUserDraftsFromOutput = (
   questions: readonly AskUserQuestion[],
-  answers: readonly AskUserAnswer[],
+  output: AskUserOutput,
 ): Record<number, AskUserDraft> => {
-  const defaults = initialAskUserDrafts(questions);
+  const defaults =
+    output.reply === undefined ? initialAskUserDrafts(questions) : {};
+  const answers = askUserAnswersByQuestion(questions, output) ?? [];
   return Object.fromEntries(
     questions.map((question, index) => {
-      const answer = answers.at(index);
-      if (answer === undefined) {
+      const answer = answers.at(index) ?? null;
+      if (answer === null) {
         return [index, askUserDraftOf(defaults, index)];
       }
       return [

@@ -91,6 +91,7 @@ import type {
   UnresolvedFolioAgentDocToolCallPart,
 } from "@/components/chat/chat-ui-tools";
 import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
+import { useQuestionPlaceholder } from "@/components/chat/use-question-placeholder";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
@@ -793,6 +794,7 @@ const TemplateStudioChatInner = ({
     resolveSecretTarget,
     secretAvailabilityKey,
     handleAskUserSubmit,
+    messageAnswers,
     handleAskUserEditAndRerun,
     handleAlwaysAllow,
     handleApproveForRun,
@@ -892,8 +894,13 @@ const TemplateStudioChatInner = ({
     onScopedPresetSend({ text });
   };
 
+  const { placeholder } = useQuestionPlaceholder(
+    threadRef,
+    messageAnswers,
+    t("chat.editableFilePlaceholder", { title: fileName }),
+  );
   const editorController = useChatEditor({
-    placeholder: t("chat.editableFilePlaceholder", { title: fileName }),
+    placeholder,
     threadRef,
   });
 

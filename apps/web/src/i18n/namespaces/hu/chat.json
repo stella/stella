@@ -209,6 +209,7 @@
       "noAnswer": "Nincs válasz",
       "noOptionsSelected": "Nincs kiválasztott lehetőség, amelyet törölni lehetne.",
       "placeholder": "Az Ön válasza",
+      "replyPlaceholder": "Válaszoljon, vagy válasszon a fenti lehetőségek közül",
       "rerun": "Újrafuttatás innen",
       "submit": "Válaszok elküldése",
       "waitsForOthers": "A többi válaszára vár"

@@ -209,6 +209,7 @@
       "noAnswer": "Nav atbildes",
       "noOptionsSelected": "Nav atlasītu opciju, kuru atlasi varētu atcelt.",
       "placeholder": "Jūsu atbilde",
+      "replyPlaceholder": "Atbildiet vai izvēlieties variantu augstāk",
       "rerun": "Palaist no šejienes vēlreiz",
       "submit": "Iesniegt atbildes",
       "waitsForOthers": "Gaida pārējās jūsu atbildes"

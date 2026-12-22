@@ -240,6 +240,7 @@
   "chat.questionDismiss": "Dismiss and stop",
   "chat.questionOwnWords": "Write your own",
   "chat.questionPlaceholder": "Your answer",
+  "chat.questionReplyPlaceholder": "Reply, or choose an option above",
   "chat.questionSecretPlaceholder": "Your answer stays hidden",
   "chat.questionSelectAll": "Select all",
   "chat.questionShowOptions": "Show options",

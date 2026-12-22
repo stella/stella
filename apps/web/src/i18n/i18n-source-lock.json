@@ -1686,6 +1686,7 @@
   "chat.askUser.noAnswer": "No answer",
   "chat.askUser.noOptionsSelected": "There are no selected options to clear.",
   "chat.askUser.placeholder": "Your answer",
+  "chat.askUser.replyPlaceholder": "Reply, or choose an option above",
   "chat.askUser.rerun": "Re-run from here",
   "chat.askUser.submit": "Submit answers",
   "chat.askUser.waitsForOthers": "Waiting for your other answers",

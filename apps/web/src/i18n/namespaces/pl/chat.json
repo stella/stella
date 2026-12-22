@@ -209,6 +209,7 @@
       "noAnswer": "Brak odpowiedzi",
       "noOptionsSelected": "Nie wybrano żadnych opcji do wyczyszczenia.",
       "placeholder": "Twoja odpowiedź",
+      "replyPlaceholder": "Odpowiedz lub wybierz opcję powyżej",
       "rerun": "Uruchom ponownie od tego miejsca",
       "submit": "Wyślij odpowiedzi",
       "waitsForOthers": "Czeka na pozostałe odpowiedzi"

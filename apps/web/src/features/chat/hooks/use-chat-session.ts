@@ -8,17 +8,20 @@ import { useTranslations } from "use-intl";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
+import { askUserOutputOfReply } from "@stll/api-contract/chat-ask-user-draft";
 import type {
   ConnectConnectorDecision,
   ConnectConnectorOutput,
 } from "@stll/api-contract/chat-connector";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
+import { localRunAnswersOfReply } from "@stll/api-contract/chat-local-run-question";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
+  CHAT_SEND_WAIT,
   CHAT_TURN_STEERING,
   type ChatMemberSendAction,
   type ChatSendIntent,
@@ -51,6 +54,7 @@ import type {
   ApprovalToolName,
   AskUserOutput,
   ChatUITools,
+  OpenChatQuestion,
   PersistedChatMessage,
   PlaybookSaveTarget,
 } from "@/components/chat/chat-ui-tools";
@@ -66,7 +70,7 @@ import {
   isNonPersistentGrantChatToolName,
   isSuggestChangesApplyOutput,
   openHarnessApprovalRequestIds,
-  openMemberWaitKeys,
+  openSendWaitOf,
   projectCanonicalChatUIMessages,
   sanitizeRunningToolCalls,
   SUGGEST_CHANGES_TOOL_NAME,
@@ -117,6 +121,10 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import { entityReferenceHref } from "@/components/references/reference.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
+import {
+  askUserCardDrafts,
+  localRunCardDrafts,
+} from "@/features/chat/chat-question-drafts";
 import {
   type ChatQueue,
   type ChatQueueItem,
@@ -214,6 +222,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatTimingSurface } from "@/lib/analytics/types";
 import { api, chatConnectorReceipt } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { plainTextOfChatHtml } from "@/lib/chat-draft-text";
 import type {
   ChatEditApplyMode,
   DocxEditRepresentation,
@@ -273,6 +282,11 @@ type UseChatSessionOptions = {
    * someone in the chat cannot open.
    */
   sendRefusalAction?: ChatSendRefusalAction | undefined;
+  /**
+   * In a shared chat, whether the turn a message belongs to is the member's
+   * own to answer; every turn of any other chat is. Keep it stable.
+   */
+  actsOnTurnOf?: ((messageId: string) => boolean) | undefined;
   /**
    * The runtime the page acquired this render. Held, not used: what the page
    * shows is read through `useHeldChatSnapshot`, and every action reaches the
@@ -485,6 +499,8 @@ const openCreatedDocumentInInspector = async (
 
 const EMPTY_CHAT_QUEUE: ChatQueue = { hold: null, items: [] };
 
+const actsOnEveryTurn = () => true;
+
 export const useChatSession = ({
   exceptionScope: { handlerId: exceptionHandlerId },
   chat,
@@ -500,6 +516,7 @@ export const useChatSession = ({
   timingSurface,
   workspaceId,
   sendRefusalAction,
+  actsOnTurnOf = actsOnEveryTurn,
 }: UseChatSessionOptions) => {
   const t = useTranslations();
   const { activeOrganizationId: organizationId, id: userId } =
@@ -1046,13 +1063,13 @@ export const useChatSession = ({
       messages: shown,
       turnSteering: steering,
     } = liveChat().getSnapshot();
-    if (
-      openMemberWaitKeys({
-        localRunQuestion,
-        messages: projectCanonicalChatUIMessages(shown),
-      }).length > 0
-    ) {
-      return { type: "waiting_on_member", steering };
+    const waiting = openSendWaitOf({
+      actsOnTurnOf,
+      localRunQuestion,
+      messages: projectCanonicalChatUIMessages(shown),
+    });
+    if (waiting !== null) {
+      return { type: "waiting_on_member", steering, wait: waiting.wait };
     }
     if (turnRuns()) {
       return { type: "working", steering };
@@ -1063,7 +1080,7 @@ export const useChatSession = ({
     return current.items.length > 0 && current.hold === null
       ? { type: "working", steering: CHAT_TURN_STEERING.notSteerable }
       : { type: "idle" };
-  }, [liveChat, readQueue, turnRuns]);
+  }, [actsOnTurnOf, liveChat, readQueue, turnRuns]);
 
   /**
    * Where a message the member sends now goes (`chatSendIntent`), read
@@ -1262,6 +1279,84 @@ export const useChatSession = ({
     text: string;
   } | null>(null);
 
+  /**
+   * Answers the question the turn waits on with the words of `message` and
+   * the options picked on its card, as the card's own answer. `null` when the
+   * question closed meanwhile, so the message goes where the thread now
+   * takes it; a question still open gives the words back to the composer.
+   */
+  const answerQuestionWith = useCallback(
+    async (
+      message: ChatUserMessageInput,
+      options?: ChatSendMessageOptions,
+    ): Promise<ChatSendOutcome | null> => {
+      const html = steerableMessageText(message, withRequestSnapshots(options));
+      const words = html === null ? null : plainTextOfChatHtml(html);
+      if (words === null) {
+        // Files, mentions or an anonymized message: an answer holds words.
+        return await enqueueMessage(message, options);
+      }
+      const runtime = liveChat();
+      const openQuestion = (): OpenChatQuestion | null => {
+        const { localRunQuestion, messages: shown } = liveChat().getSnapshot();
+        const waiting = openSendWaitOf({
+          actsOnTurnOf,
+          localRunQuestion,
+          messages: projectCanonicalChatUIMessages(shown),
+        });
+        return waiting?.wait === CHAT_SEND_WAIT.question
+          ? waiting.question
+          : null;
+      };
+      const question = openQuestion();
+      if (question === null) {
+        return null;
+      }
+      let delivery: ChatAnswerDelivery;
+      switch (question.type) {
+        case "ask-user":
+          delivery = await runtime.answerAskUser({
+            toolCallId: question.toolCallId,
+            output: askUserOutputOfReply(
+              question.questions,
+              askUserCardDrafts.read(question.toolCallId),
+              words,
+            ),
+          });
+          break;
+        case "local-run": {
+          const { interruptId, questions } = question.pause;
+          const answers = localRunAnswersOfReply(
+            questions,
+            localRunCardDrafts.read(interruptId),
+            words,
+          );
+          if (answers === null) {
+            // Longer than one answer may be: a message of its own.
+            return await enqueueMessage(message, options);
+          }
+          delivery = await runtime.answerLocalRunQuestion(interruptId, answers);
+          break;
+        }
+        default:
+          question satisfies never;
+          return panic("Unhandled chat question");
+      }
+      if (delivery === "sent") {
+        return CHAT_SEND_SENT;
+      }
+      if (openQuestion() === null) {
+        return null;
+      }
+      // Answered or over while its card still shows: the words wait their
+      // turn as a message of their own.
+      return delivery === "closed"
+        ? await enqueueMessage(message, options)
+        : CHAT_SEND_KEPT;
+    },
+    [actsOnTurnOf, enqueueMessage, liveChat, withRequestSnapshots],
+  );
+
   // Where a message goes is `chatSendIntent`'s call, by what the thread is
   // doing and whether the member sent it plainly or queued it.
   const routeMessage = useCallback(
@@ -1274,9 +1369,20 @@ export const useChatSession = ({
         stellaToast.info(t("chat.queue.waitForEdit"));
         return CHAT_SEND_KEPT;
       }
-      const state = threadSendState();
-      const intent = chatSendIntent(state, action);
+      let state = threadSendState();
+      let intent = chatSendIntent(state, action);
+      if (intent === CHAT_SEND_INTENT.answerQuestion) {
+        const answered = await answerQuestionWith(message, options);
+        if (answered !== null) {
+          return answered;
+        }
+        state = threadSendState();
+        intent = chatSendIntent(state, action);
+      }
       switch (intent) {
+        case CHAT_SEND_INTENT.answerQuestion:
+          // Another question opened meanwhile, which the words do not answer.
+          return CHAT_SEND_KEPT;
         case CHAT_SEND_INTENT.steer: {
           const text = steerableMessageText(
             message,
@@ -1417,6 +1523,7 @@ export const useChatSession = ({
       return CHAT_SEND_KEPT;
     },
     [
+      answerQuestionWith,
       enqueueMessage,
       liveChat,
       notifySendRefused,
@@ -2630,11 +2737,12 @@ export const useChatSession = ({
   // turn ready while it still loads.
   const turnRunning = isGenerating || clientLoading;
   // A turn paused on the member: an approval or a question is open.
-  const turnAwaitsMember =
-    openMemberWaitKeys({
-      localRunQuestion: snapshot.localRunQuestion,
-      messages,
-    }).length > 0;
+  const sendWait = openSendWaitOf({
+    actsOnTurnOf,
+    localRunQuestion: snapshot.localRunQuestion,
+    messages,
+  });
+  const turnAwaitsMember = sendWait !== null;
   useChatTurnNotifications({
     conversationId,
     phase: getChatTurnPhase({
@@ -2778,6 +2886,9 @@ export const useChatSession = ({
     isGenerating,
     /** The turn waits on the member: an approval or a question is open. */
     turnAwaitsMember,
+    /** The question a message sent plainly now answers, if one is open. */
+    messageAnswers:
+      sendWait?.wait === CHAT_SEND_WAIT.question ? sendWait.question : null,
     /** A stop was asked for and the turn has not ended yet. */
     stopPending: stopState.status === "pending",
     turnAbandoned,
