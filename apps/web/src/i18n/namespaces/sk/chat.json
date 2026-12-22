@@ -776,8 +776,8 @@
       "messageUnconfirmed": "Agent možno vašu správu nedostal. Skôr než ju pošlete znova, pozrite si jeho odpoveď.",
       "notSent": "Odpoveď sa neodoslala. Skúste to znova.",
       "partialNotTaken": "Táto verzia stella desktop prijíma len odpovede na všetky otázky naraz. Aktualizujte stella desktop alebo odpovedzte na každú otázku na karte.",
-      "questionChanged": "Skôr než sa správa odoslala, otvorila sa ďalšia otázka. Prečítajte si ju a odošlite správu znova.",
       "questionClosed": "Táto otázka už nie je otvorená, preto sa odpoveď neodoslala.",
+      "secretInCard": "Karta žiada o tajný údaj. Zadajte ho na karte; vaša správa sa neodoslala.",
       "tooLong": "Správa je na odpoveď na túto otázku príliš dlhá. Skráťte ju a odošlite znova."
     },
     "requestSecret": {

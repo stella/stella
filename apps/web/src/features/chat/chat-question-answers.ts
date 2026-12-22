@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
+
 /**
  * What became of an answer to a card. Only `sent` took the words: the server
  * has a request that carries them.
@@ -14,6 +16,21 @@ export type ChatAnswerDelivery =
   "sent" | "not_sent" | "partial_not_taken" | "closed" | "unknown";
 
 /**
+ * What an answer says, as its card shows it, whether the card or a message
+ * gave it:
+ * - `answers`: a local run's, by question id. A secret is held only as
+ *   answered, never its value (`shownLocalRunAnswers`).
+ * - `output`: the tool output of an ask-user card.
+ */
+export type ChatGivenAnswer =
+  | { readonly type: "dismissal" }
+  | {
+      readonly type: "answers";
+      readonly answers: Readonly<Record<string, readonly string[]>>;
+    }
+  | { readonly type: "output"; readonly output: AskUserOutput };
+
+/**
  * Where the answer to a question is. A question without one is open.
  * - `sending`: a request takes it to the server.
  * - `held`: it waits for the turn's other cards; they go out together.
@@ -22,7 +39,7 @@ export type ChatAnswerDelivery =
  */
 export type ChatQuestionAnswer = {
   readonly status: "sending" | "held" | "sent" | "closed";
-  readonly reply: "answers" | "dismissal";
+  readonly given: ChatGivenAnswer;
 };
 
 /** The answers of a thread's questions, by the id of the wait each answers. */
@@ -56,7 +73,7 @@ export const isAnswerOnItsWay = (
 
 type SendQuestionAnswerOptions = {
   questionId: string;
-  reply: ChatQuestionAnswer["reply"];
+  given: ChatGivenAnswer;
   /** What the answer says, to tell it from another to the same question. */
   content: string;
   /** Takes it to the server; `progress` hears whether it waits meanwhile. */
@@ -87,9 +104,9 @@ export const createQuestionAnswers = ({
   const unconfirmed = new Set<string>();
   const put = (
     questionId: string,
-    { reply, status }: ChatQuestionAnswer,
+    { given, status }: ChatQuestionAnswer,
   ): void => {
-    answers = new Map(answers).set(questionId, { reply, status });
+    answers = new Map(answers).set(questionId, { given, status });
     show(answers);
   };
   const reopen = (questionId: string): void => {
@@ -130,8 +147,8 @@ export const createQuestionAnswers = ({
     send: async ({
       content,
       deliver,
+      given,
       questionId,
-      reply,
     }: SendQuestionAnswerOptions): Promise<ChatAnswerDelivery> => {
       const first = onTheirWay.get(questionId);
       if (first !== undefined) {
@@ -140,12 +157,12 @@ export const createQuestionAnswers = ({
           ? "closed"
           : delivery;
       }
-      put(questionId, { reply, status: "sending" });
+      put(questionId, { given, status: "sending" });
       const attempt = async (): Promise<ChatAnswerDelivery> => {
         let delivery: ChatAnswerDelivery = "not_sent";
         try {
           const outcome = await deliver((status) =>
-            put(questionId, { reply, status }),
+            put(questionId, { given, status }),
           );
           delivery =
             outcome === "sent" ? outcome : untaken(questionId, outcome);
@@ -158,7 +175,7 @@ export const createQuestionAnswers = ({
           if (status === null || !isAsked(questionId)) {
             reopen(questionId);
           } else {
-            put(questionId, { reply, status });
+            put(questionId, { given, status });
           }
         }
         return delivery;

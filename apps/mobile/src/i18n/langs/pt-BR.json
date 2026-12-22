@@ -314,6 +314,7 @@
       "notSent": "Sua resposta não foi enviada. Tente novamente.",
       "partialNotTaken": "Esta versão do stella desktop só aceita respostas a todas as perguntas de uma vez. Atualize o stella desktop ou responda a cada pergunta do cartão.",
       "questionClosed": "Esta pergunta não está mais aberta, então sua resposta não foi enviada.",
+      "secretInCard": "Um cartão está pedindo uma informação secreta. Digite-a no cartão; sua mensagem não foi enviada.",
       "tooLong": "Sua mensagem é longa demais para responder a esta pergunta. Encurte-a e envie de novo."
     },
     "resend": "Reenviar",

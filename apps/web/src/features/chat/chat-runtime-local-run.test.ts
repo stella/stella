@@ -374,6 +374,7 @@ test("a message handed to the running turn is always one the page queued, at the
 
     const steering = runtime.steerLocalTurn({
       inputId,
+      run: runtime.currentRun(),
       text: "Only the Prague leases, please.",
       source: { type: "queued", revision: 3 },
     });
@@ -425,6 +426,7 @@ test("words the API refuses to hand the running turn settle the steer at once, a
     expect(
       await runtime.steerLocalTurn({
         inputId: "018f0000-0000-7000-8000-0000000000c2",
+        run: runtime.currentRun(),
         text: "<p></p>",
         source: { type: "queued", revision: 0 },
       }),

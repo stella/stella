@@ -314,6 +314,7 @@
       "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
       "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
       "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",
+      "secretInCard": "Kaart küsib salajast teavet. Sisestage see kaardile; teie sõnumit ei saadetud.",
       "tooLong": "Teie sõnum on sellele küsimusele vastamiseks liiga pikk. Lühendage seda ja saatke uuesti."
     },
     "resend": "Saada uuesti",

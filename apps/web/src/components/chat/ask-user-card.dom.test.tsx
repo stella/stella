@@ -84,7 +84,7 @@ const mountCard = (
       content: JSON.stringify(output),
       deliver,
       questionId,
-      reply: "answers",
+      given: { type: "output", output },
     });
   const submitted: AskUserOutput[] = [];
   const rerun: AskUserOutput[] = [];

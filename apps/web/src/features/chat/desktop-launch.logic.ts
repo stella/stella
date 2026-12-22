@@ -67,6 +67,7 @@ const SEND_STARTS_RUN = {
   queue: false,
   answer_question: false,
   answer_then_steer: false,
+  enter_in_card: false,
 } as const satisfies Record<ChatSendIntent, boolean>;
 
 /**

@@ -314,6 +314,7 @@
       "notSent": "Odpoveď sa neodoslala. Skúste to znova.",
       "partialNotTaken": "Táto verzia stella desktop prijíma len odpovede na všetky otázky naraz. Aktualizujte stella desktop alebo odpovedzte na každú otázku na karte.",
       "questionClosed": "Táto otázka už nie je otvorená, preto sa odpoveď neodoslala.",
+      "secretInCard": "Karta žiada o tajný údaj. Zadajte ho na karte; vaša správa sa neodoslala.",
       "tooLong": "Správa je na odpoveď na túto otázku príliš dlhá. Skráťte ju a odošlite znova."
     },
     "resend": "Odoslať znova",

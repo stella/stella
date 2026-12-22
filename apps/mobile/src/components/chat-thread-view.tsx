@@ -6,15 +6,10 @@ import { GlassView } from "expo-glass-effect";
 import { Platform, RefreshControl, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import {
-  localRunAnswersOfReply,
-  localRunPickedAnswers,
-} from "@stll/api-contract/chat-local-run-question";
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
-  CHAT_SEND_WAIT,
   CHAT_TURN_STEERING,
   chatSendIntent,
   type ChatSendWait,
@@ -84,16 +79,14 @@ import {
 } from "@/state/chat-messages";
 import type { ChatEntry, ChatMessagesPage } from "@/state/chat-messages";
 import {
-  answerThenSteer,
   askedQuestionsOf,
   declinedForSteer,
   isSamePendingInput,
   liveQuestionOf,
-  liveReplyRefusalOf,
+  messageWaitOf,
   pendingAnswerOfReply,
-  questionCardDrafts,
   replyPlaceholderKey,
-  sendWaitOf,
+  replyToLiveQuestion,
   showsPendingInput,
 } from "@/state/chat-pending-input";
 import type { PendingInput } from "@/state/chat-pending-input";
@@ -571,7 +564,7 @@ const ThreadMessages = ({
     void refreshPending();
   };
 
-  const { placeholderKey, send, steer, steerOffered } = sendRoutingOf({
+  const { placeholderKey, queue, send, steer, steerOffered } = sendRoutingOf({
     anonymized,
     answerable: actsOn(pausedEntryOf(entries, pending)),
     documentFailed: t("documentFailed"),
@@ -686,6 +679,7 @@ const ThreadMessages = ({
         editForm={edits.form}
         markFailure={markFailure}
         matterId={matterId}
+        onQueue={queue}
         onSend={send}
         onSteer={steer}
         onSentByServer={followServerTurn}
@@ -715,6 +709,7 @@ const ThreadBottom = ({
   editForm,
   markFailure,
   matterId,
+  onQueue,
   onSend,
   onSteer,
   onSentByServer,
@@ -733,6 +728,7 @@ const ThreadBottom = ({
   editForm: ReactNode;
   markFailure: ReturnType<typeof useMarkChatReadWhileOpen>;
   matterId: string | undefined;
+  onQueue: ReturnType<typeof sendRoutingOf>["queue"];
   onSend: ReturnType<typeof sendRoutingOf>["send"];
   onSteer: ReturnType<typeof sendRoutingOf>["steer"];
   onSentByServer: () => void;
@@ -800,7 +796,7 @@ const ThreadBottom = ({
         <ChatComposer
           busy={turn.busy}
           canStop={turn.canStop}
-          onQueue={turn.queue}
+          onQueue={onQueue}
           onSend={onSend}
           onSteer={onSteer}
           onStop={turn.stop}
@@ -932,15 +928,14 @@ const sendRoutingOf = ({
     pending === null || pending.type === "elsewhere" ? null : pending;
   const decline =
     answerable === null || anonymized ? null : declinedForSteer(answerable);
-  const wait =
-    pending === null || !mayAnswer || anonymized
-      ? CHAT_SEND_WAIT.other
-      : sendWaitOf(pending);
   const intent = chatSendIntent(
     sendStateOf({
       busy: turn.busy,
       steering: turn.steering,
-      wait: pending === null ? null : wait,
+      wait:
+        pending === null
+          ? null
+          : messageWaitOf({ anonymized, mayAnswer, pending }),
       declinable: decline !== null,
     }),
     CHAT_MEMBER_SEND_ACTION.send,
@@ -988,6 +983,9 @@ const sendRoutingOf = ({
     onRefused: ReturnDraft,
     mode: DraftSendMode,
   ): DraftTake => {
+    if (intent === CHAT_SEND_INTENT.enterInCard) {
+      return "reply-secret-in-card";
+    }
     const replied = reply(draft, onRefused);
     if (replied !== null) {
       return replied;
@@ -1013,14 +1011,15 @@ const sendRoutingOf = ({
     });
   };
   const steerOffered = turn.busy && steers;
-  const live = anonymized ? null : liveReplyOf(turn);
+  const live = liveReplyOf(turn, anonymized);
   const answering =
-    live?.questions ??
+    live?.answering ??
     (answersQuestion && pending !== null ? askedQuestionsOf(pending) : null);
   return {
     /** What the box asks for while a message sent plainly answers a question. */
     placeholderKey:
       answering === null ? undefined : replyPlaceholderKey(answering),
+    queue: live?.queue ?? turn.queue,
     send,
     steer: live?.reply ?? (steerOffered ? turn.steer : undefined),
     steerOffered,
@@ -1028,61 +1027,40 @@ const sendRoutingOf = ({
 };
 
 /**
- * Answers the question the run asks beside its running turn with a draft;
- * `null` while it asks none a message can answer.
+ * What a draft does with the question the run asks beside its running turn;
+ * `null` while it asks none that concerns a message. A secret asked for keeps
+ * every draft in the box, also one the queue would take.
  */
-const liveReplyOf = (turn: ReturnType<typeof useChatTurn>) => {
+const liveReplyOf = (
+  turn: ReturnType<typeof useChatTurn>,
+  anonymized: boolean,
+) => {
   const question =
     turn.live?.answer.status === "streaming"
       ? liveQuestionOf(turn.live.answer.localRunRequests, turn.steering)
       : null;
-  if (question === null) {
+  const asksSecret = question?.intent === CHAT_SEND_INTENT.enterInCard;
+  // Only raw words answer.
+  if (question === null || (anonymized && !asksSecret)) {
     return null;
   }
-  const {
-    intent,
-    pause: { interruptId, questions },
-  } = question;
-  const reply = (draft: ChatDraft, onRefused: ReturnDraft): DraftTake => {
+  const reply = (draft: ChatDraft, onRefused: ReturnDraft): DraftTake =>
     // The composer hands a running turn text only.
-    if (!steersDraft(draft)) {
-      return "failed";
-    }
-    if (intent === CHAT_SEND_INTENT.answerThenSteer) {
-      const picked = localRunPickedAnswers(
-        questions,
-        questionCardDrafts.read(interruptId),
-      );
-      void answerThenSteer({
-        answer: async () =>
-          await turn.answerRequest(interruptId, {
-            type: "question",
-            answers: picked,
-          }),
-        onNotTaken: onRefused,
-        steer: () => turn.steer(draft, onRefused),
-      });
-      return DRAFT_TAKEN;
-    }
-    const answers = localRunAnswersOfReply(
-      questions,
-      questionCardDrafts.read(interruptId),
-      draft.text,
-    );
-    if (answers === null) {
-      return "reply-too-long";
-    }
-    void (async () => {
-      const refusal = liveReplyRefusalOf(
-        await turn.answerRequest(interruptId, { type: "question", answers }),
-      );
-      if (refusal !== null) {
-        onRefused(refusal);
-      }
-    })();
-    return DRAFT_TAKEN;
+    asksSecret || steersDraft(draft)
+      ? replyToLiveQuestion({
+          answer: turn.answerRequest,
+          onRefused,
+          question,
+          steer: () => turn.steer(draft, onRefused),
+          words: draft.text,
+        })
+      : "failed";
+  return {
+    /** The questions a message answers; `null` when it answers none. */
+    answering: asksSecret ? null : question.pause.questions,
+    queue: asksSecret ? reply : undefined,
+    reply,
   };
-  return { questions, reply };
 };
 
 /**

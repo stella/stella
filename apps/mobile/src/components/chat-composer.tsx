@@ -516,6 +516,7 @@ function useNoticeText({
       "reply-not-sent": t("replyKept.notSent"),
       "reply-unconfirmed": t("replyKept.answerUnconfirmed"),
       "reply-question-closed": t("replyKept.questionClosed"),
+      "reply-secret-in-card": t("replyKept.secretInCard"),
     } as const satisfies Record<Exclude<SendRefusal, object>, string>;
     if (typeof sendError === "string") {
       return { of: "send", text: sendErrorText[sendError] };

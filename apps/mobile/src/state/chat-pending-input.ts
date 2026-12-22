@@ -27,6 +27,7 @@ import {
 import {
   type ChatLocalRunQuestionReply,
   localRunAnswersOfReply,
+  localRunPickedAnswers,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   localRunQuestionPauseOf,
@@ -34,6 +35,7 @@ import {
 } from "@stll/api-contract/chat-local-run-question";
 import {
   type ChatLocalRunRequest,
+  type ChatLocalRunRequestAnswer,
   type ChatLocalRunRequestAnswerOutcome,
   isChatLocalRunRequestAnswerable,
 } from "@stll/api-contract/chat-local-run-request";
@@ -634,6 +636,30 @@ export const sendWaitOf = (pending: PendingInput): ChatSendWait => {
 };
 
 /**
+ * What a message sent now finds the turn waiting for. Only raw words of the
+ * person asked answer it, but a card that asks them for a secret keeps every
+ * message in the box, anonymized or not: its words may be that secret.
+ */
+export const messageWaitOf = ({
+  anonymized,
+  mayAnswer,
+  pending,
+}: {
+  anonymized: boolean;
+  /** What the turn waits for is this person's to answer. */
+  mayAnswer: boolean;
+  pending: PendingInput;
+}): ChatSendWait => {
+  if (!mayAnswer) {
+    return CHAT_SEND_WAIT.other;
+  }
+  const wait = sendWaitOf(pending);
+  return anonymized && wait !== CHAT_SEND_WAIT.secretQuestion
+    ? CHAT_SEND_WAIT.other
+    : wait;
+};
+
+/**
  * The answer a message typed into the composer gives what the turn waits on:
  * its words, with the options picked on the card and the drafts the turn
  * wrote compiled as the card sends them. `null` when they answer nothing.
@@ -669,16 +695,18 @@ export const pendingAnswerOfReply = (
 };
 
 /**
- * The question a run asks beside its running turn that a message answers,
- * and how: with its words (`answer_question`), or with the options picked on
- * the card and the words right after (`answer_then_steer`). It is the oldest
- * open request, the one its card shows; `null` for any other.
+ * The question a run asks beside its running turn that decides where a
+ * message goes: answered with its words (`answer_question`), or with the
+ * options picked on the card and the words right after (`answer_then_steer`);
+ * or one that asks for a secret, which the box then holds back
+ * (`enter_in_card`). It is the oldest open request, the one its card shows;
+ * `null` for any other.
  */
 export const liveQuestionOf = (
   requests: readonly ChatLocalRunRequest[],
   steering: ChatTurnSteering,
 ): {
-  readonly intent: "answer_question" | "answer_then_steer";
+  readonly intent: "answer_question" | "answer_then_steer" | "enter_in_card";
   readonly pause: LocalRunQuestionPause;
 } | null => {
   const open = requests.find(isChatLocalRunRequestAnswerable);
@@ -695,7 +723,8 @@ export const liveQuestionOf = (
     CHAT_MEMBER_SEND_ACTION.send,
   );
   return intent === CHAT_SEND_INTENT.answerQuestion ||
-    intent === CHAT_SEND_INTENT.answerThenSteer
+    intent === CHAT_SEND_INTENT.answerThenSteer ||
+    intent === CHAT_SEND_INTENT.enterInCard
     ? { intent, pause: { interruptId: open.requestId, questions } }
     : null;
 };
@@ -763,6 +792,68 @@ export const answerThenSteer = async ({
   const taken = steer();
   if (taken !== DRAFT_TAKEN) {
     onNotTaken(taken);
+  }
+};
+
+/**
+ * Answers the question a run asks beside its running turn with the words of
+ * a message; `onRefused` hands them back when the run did not take them.
+ */
+export const replyToLiveQuestion = ({
+  answer,
+  onRefused,
+  question: {
+    intent,
+    pause: { interruptId, questions },
+  },
+  steer,
+  words,
+}: {
+  readonly answer: (
+    requestId: string,
+    reply: ChatLocalRunRequestAnswer,
+  ) => Promise<RequestAnswerDelivery>;
+  readonly onRefused: ReturnDraft;
+  readonly question: NonNullable<ReturnType<typeof liveQuestionOf>>;
+  /** Hands the words to the running turn; see `answerThenSteer`. */
+  readonly steer: () => DraftTake;
+  readonly words: string;
+}): DraftTake => {
+  const drafts = questionCardDrafts.read(interruptId);
+  switch (intent) {
+    case CHAT_SEND_INTENT.enterInCard:
+      return "reply-secret-in-card";
+    case CHAT_SEND_INTENT.answerThenSteer: {
+      const answers = localRunPickedAnswers(questions, drafts, words);
+      if (answers === null) {
+        return "reply-too-long";
+      }
+      void answerThenSteer({
+        answer: async () =>
+          await answer(interruptId, { type: "question", answers }),
+        onNotTaken: onRefused,
+        steer,
+      });
+      return DRAFT_TAKEN;
+    }
+    case CHAT_SEND_INTENT.answerQuestion: {
+      const answers = localRunAnswersOfReply(questions, drafts, words);
+      if (answers === null) {
+        return "reply-too-long";
+      }
+      void (async () => {
+        const refusal = liveReplyRefusalOf(
+          await answer(interruptId, { type: "question", answers }),
+        );
+        if (refusal !== null) {
+          onRefused(refusal);
+        }
+      })();
+      return DRAFT_TAKEN;
+    }
+    default:
+      intent satisfies never;
+      return panic("Unhandled live question intent");
   }
 };
 

@@ -776,8 +776,8 @@
       "messageUnconfirmed": "Der Agent hat Ihre Nachricht möglicherweise nicht erhalten. Prüfen Sie seine Antwort, bevor Sie sie erneut senden.",
       "notSent": "Ihre Antwort wurde nicht gesendet. Versuchen Sie es erneut.",
       "partialNotTaken": "Diese Version von stella desktop nimmt nur vollständige Antworten an. Aktualisieren Sie stella desktop oder beantworten Sie jede Frage auf der Karte.",
-      "questionChanged": "Bevor Ihre Nachricht gesendet wurde, kam eine weitere Frage. Lesen Sie sie und senden Sie dann erneut.",
       "questionClosed": "Diese Frage ist nicht mehr offen, daher wurde Ihre Antwort nicht gesendet.",
+      "secretInCard": "Eine Karte fragt nach einer vertraulichen Angabe. Geben Sie sie auf der Karte ein; Ihre Nachricht wurde nicht gesendet.",
       "tooLong": "Ihre Nachricht ist zu lang, um diese Frage zu beantworten. Kürzen Sie sie und senden Sie sie erneut."
     },
     "requestSecret": {

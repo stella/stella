@@ -39,7 +39,21 @@ const answersThenSteers = (state: ChatThreadSendState) =>
   state.wait === CHAT_SEND_WAIT.questionSet &&
   isSteerableTurn(state);
 
+const asksSecret = (state: ChatThreadSendState) =>
+  state.type === "waiting_on_member" &&
+  state.wait === CHAT_SEND_WAIT.secretQuestion;
+
 describe("chatSendIntent", () => {
+  test("a plain send while a card asks for a secret stays in the box, and only then", () => {
+    for (const state of STATES) {
+      for (const action of ACTIONS) {
+        expect(
+          chatSendIntent(state, action) === CHAT_SEND_INTENT.enterInCard,
+        ).toBe(asksSecret(state) && action === CHAT_MEMBER_SEND_ACTION.send);
+      }
+    }
+  });
+
   test("a plain send answers an open question, and nothing else a turn waits on", () => {
     for (const state of STATES) {
       for (const action of ACTIONS) {
@@ -82,13 +96,14 @@ describe("chatSendIntent", () => {
     }
   });
 
-  test("a plain send steers a turn that takes messages, unless it answers the turn's question", () => {
+  test("a plain send steers a turn that takes messages, unless it answers the turn's question or may be a secret", () => {
     for (const state of STATES) {
       expect(
         chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.send) ===
           CHAT_SEND_INTENT.steer,
       ).toBe(
         isSteerableTurn(state) &&
+          !asksSecret(state) &&
           !awaitsAnswer(state) &&
           !answersThenSteers(state),
       );
@@ -107,10 +122,11 @@ describe("chatSendIntent", () => {
     }
   });
 
-  test("a plain send steers or answers exactly where the queue action differs from it", () => {
+  test("a plain send steers, answers or stays exactly where the queue action differs from it", () => {
     for (const state of STATES) {
       expect(
         isChatSendSteering(state) ||
+          asksSecret(state) ||
           awaitsAnswer(state) ||
           answersThenSteers(state),
       ).toBe(

@@ -4,7 +4,7 @@ import {
   API_VALIDATION_ERROR_CODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
 } from "@stll/api-contract";
-import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-stored";
+import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-answers";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -16,7 +17,10 @@ import {
   unsentOwnWords,
 } from "./chat-local-run-question";
 import { CHAT_SEND_WAIT } from "./chat-send-intent";
-import { DESKTOP_RUNNER_ANSWER_LIMITS } from "./desktop-runner-answers";
+import {
+  DESKTOP_RUNNER_ANSWER_LIMITS,
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+} from "./desktop-runner-answers";
 
 const governingLaw = {
   id: "law",
@@ -308,15 +312,21 @@ describe("a message sent while a local run asks", () => {
 
   test("to several questions follows the options picked, every other question left unanswered", () => {
     const asked = [signatories, openChoice];
-    const answers = localRunPickedAnswers(asked, {
-      parties: { ...picked("Lessor"), ownWords: true, text: "and a guarantor" },
-      law: picked("Czech"),
-    });
+    const words = "and a guarantor";
+    const answers =
+      localRunPickedAnswers(
+        asked,
+        {
+          parties: { ...picked("Lessor"), ownWords: true, text: words },
+          law: picked("Czech"),
+        },
+        words,
+      ) ?? panic("The run takes the message");
     // Words typed on the card are never sent for the member.
     expect(answers).toEqual({ parties: [], law: ["Czech"] });
     expect(leavesQuestionsUnanswered(answers)).toBe(true);
     expect(chatLocalRunAnswersRefusal(asked, answers)).toBeNull();
-    expect(localRunPickedAnswers(asked, undefined)).toEqual({
+    expect(localRunPickedAnswers(asked, undefined, words)).toEqual({
       parties: [],
       law: [],
     });
@@ -328,6 +338,15 @@ describe("a message sent while a local run asks", () => {
     expect(canSubmitLocalRunAnswers(asked, { law: picked("Czech") })).toBe(
       false,
     );
+  });
+
+  test("to several questions answers none when the run would not take the message", () => {
+    const longest = "a".repeat(DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH);
+    const pick = { law: picked("Czech") };
+    expect(localRunPickedAnswers([openChoice], pick, longest)).toEqual({
+      law: ["Czech"],
+    });
+    expect(localRunPickedAnswers([openChoice], pick, `${longest}a`)).toBeNull();
   });
 
   test("is no answer past the length the run takes", () => {

@@ -18,6 +18,7 @@ import {
 } from "./desktop-presence";
 import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   desktopRunnerQuestionAnswersSchema,
 } from "./desktop-runner-answers";
 import {
@@ -31,7 +32,6 @@ import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
   DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
-  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_SESSION_LOSS_REASONS,
 } from "./desktop-runner-stored";

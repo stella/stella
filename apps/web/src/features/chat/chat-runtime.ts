@@ -20,10 +20,12 @@ import {
 } from "@stll/api-contract";
 import type { ChatSendRequest } from "@stll/api-contract";
 import { isHarnessChatToolCall } from "@stll/api-contract/chat";
+import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import {
   isSameLocalRunQuestionPause,
   type LocalRunQuestionPause,
+  shownLocalRunAnswers,
 } from "@stll/api-contract/chat-local-run-question";
 import {
   type ChatLocalRunRequestAnswer,
@@ -60,6 +62,7 @@ import {
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
+import { mayHaveReachedServer } from "@stll/api-contract/request-delivery";
 import {
   ChatReconnectError,
   createDurableChatTransport,
@@ -108,6 +111,7 @@ import {
 import { getChatRuntimeContextKind } from "@/features/chat/chat-query-contract";
 import {
   type ChatAnswerDelivery,
+  type ChatGivenAnswer,
   type ChatQuestionAnswers,
   createQuestionAnswers,
   NO_QUESTION_ANSWERS,
@@ -272,6 +276,12 @@ export type ChatToolResultInput = Omit<TanStackClientToolResult, "output"> & {
 const CHAT_RUNTIME_BRAND: unique symbol = Symbol("StellaChatRuntime");
 
 /**
+ * One run of a turn as this page reads it: a new one with each request that
+ * streams an answer, on any runtime, so two are never taken for each other.
+ */
+export type ChatRun = symbol;
+
+/**
  * What became of a message handed to a turn running on the member's
  * computer: the turn took it (`steered`), the turn runs on and did not
  * (`refused`, with why), or nothing settled it before the turn ended
@@ -357,7 +367,7 @@ export type ChatRuntime = ChatActivitySession & {
    * steps settle once the request that carries them has gone out.
    */
   answerAskUser: (
-    result: Pick<ChatToolResultInput, "output" | "toolCallId">,
+    result: Pick<ChatToolResultInput, "toolCallId"> & { output: AskUserOutput },
     options?: ChatSendMessageOptions,
   ) => Promise<ChatAnswerDelivery>;
   /**
@@ -373,13 +383,17 @@ export type ChatRuntime = ChatActivitySession & {
    * without stopping it; idempotent on `inputId`. See `ChatSteerOutcome`. A
    * queued one (`source`, at the revision read) stays on screen until the
    * turn shows it as its own, and stays queued when the turn does not take
-   * it; one from the composer is the sender's to keep until then.
+   * it; one from the composer is the sender's to keep until then. It goes
+   * only to `run`: one that is over by then refuses it.
    */
   steerLocalTurn: (input: {
     inputId: string;
+    run: ChatRun;
     source: ChatLocalRunSteerSource;
     text: string;
   }) => Promise<ChatSteerOutcome>;
+  /** The run the page reads now, to send it a message later. */
+  currentRun: () => ChatRun;
   getSnapshot: () => ChatRuntimeSnapshot;
   /** Answer the latest message again: a regeneration, which the server
    *  takes only for a message it stores. */
@@ -667,25 +681,13 @@ export const hasChatErrorCode = (error: unknown, code: string): boolean => {
   return false;
 };
 
-const CLIENT_ERROR_STATUS = 400;
-const REQUEST_TIMEOUT_STATUS = 408;
-const SERVER_ERROR_STATUS = 500;
-
-/**
- * Whether the server may have what a failed request carried. It does not
- * where it refused the request; a lost response (an `APIError` without an HTTP
- * status), or a server that broke off, says nothing either way.
- */
+/** Whether the server may have what a failed request carried. */
 const undeliveredBy = (error: unknown): "not_sent" | "unknown" => {
   const visited = new Set<Error>();
   let current = error;
   while (current instanceof Error && !visited.has(current)) {
     if (APIError.is(current)) {
-      return current.status >= CLIENT_ERROR_STATUS &&
-        current.status < SERVER_ERROR_STATUS &&
-        current.status !== REQUEST_TIMEOUT_STATUS
-        ? "not_sent"
-        : "unknown";
+      return mayHaveReachedServer(current.status) ? "unknown" : "not_sent";
     }
     visited.add(current);
     current = current.cause;
@@ -919,7 +921,7 @@ export const createChatRuntime = ({
   let routeHandoff: ChatRouteHandoff | null = null;
   /** Counts the page's loadings, so a steer stays with the one it was asked
    *  in. */
-  let loadingGeneration = 0;
+  let currentRun: ChatRun = Symbol("chat-run");
   /** Steers waiting to hear from the running turn, by input id. */
   const pendingSteers = new Map<string, (outcome: ChatSteerOutcome) => void>();
   const settleSteer = (inputId: string, outcome: ChatSteerOutcome) => {
@@ -1721,7 +1723,7 @@ export const createChatRuntime = ({
     },
     onLoadingChange: (isLoading) => {
       if (isLoading) {
-        loadingGeneration += 1;
+        currentRun = Symbol("chat-run");
         requestAnswered = Promise.withResolvers<undefined>();
       } else {
         if (snapshot.isLoading && openMemberWaitKeys(snapshot).length > 0) {
@@ -2360,9 +2362,28 @@ export const createChatRuntime = ({
     return await questionAnswers.send({
       content: JSON.stringify(answers),
       deliver: async () => await deliverLocalRunAnswer(interruptId, answers),
+      given: givenLocalRunAnswer(interruptId, answers),
       questionId: interruptId,
-      reply: answers === null ? "dismissal" : "answers",
     });
+  };
+
+  /** What the page keeps of an answer. One whose questions it does not hold
+   *  shows none: nothing says whether a secret is among them. */
+  const givenLocalRunAnswer = (
+    interruptId: string,
+    answers: ChatLocalRunQuestionReply["answers"] | null,
+  ): ChatGivenAnswer => {
+    if (answers === null) {
+      return { type: "dismissal" };
+    }
+    const asked = snapshot.localRunQuestion;
+    return {
+      type: "answers",
+      answers:
+        asked?.interruptId === interruptId
+          ? shownLocalRunAnswers(asked.questions, answers)
+          : {},
+    };
   };
 
   /** Posts the answer; the request's outcome says who has its words. */
@@ -2405,18 +2426,21 @@ export const createChatRuntime = ({
    */
   const steerLocalTurn = async ({
     inputId,
+    run,
     source,
     text,
   }: {
     inputId: string;
+    run: ChatRun;
     source: ChatLocalRunSteerSource;
     text: string;
   }): Promise<ChatSteerOutcome> => {
-    // The loading the steer was asked in: a later one is another request,
-    // which the steer must not reach.
-    const loading = loadingGeneration;
+    // A later run is another request, which the steer must not reach.
+    if (currentRun !== run) {
+      return { type: "refused", reason: "turn_not_running" };
+    }
     const running = () =>
-      loadingGeneration === loading && snapshot.isLoading && !isStoppedTurn();
+      currentRun === run && snapshot.isLoading && !isStoppedTurn();
     if (!running()) {
       return STEER_UNSETTLED;
     }
@@ -2757,9 +2781,10 @@ export const createChatRuntime = ({
           );
           return await settled.promise;
         },
+        given: { type: "output", output },
         questionId: toolCallId,
-        reply: "answers",
       }),
+    currentRun: () => currentRun,
     getSnapshot: () => snapshot,
     reload: async (options) => {
       await postLatestMessageAgain({

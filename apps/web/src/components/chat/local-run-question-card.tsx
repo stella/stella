@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { useId, useState } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -8,7 +9,6 @@ import {
   canSubmitLocalRunAnswers,
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
   type LocalRunAnsweredQuestion,
-  localRunAnswerOf,
   localRunAnswersOf,
   localRunOptionLayout,
   type LocalRunQuestionDraft,
@@ -30,11 +30,11 @@ import { cn } from "@stll/ui/utils";
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
 import { SecretInput } from "@/components/secret-input";
-import { localRunCardDrafts } from "@/features/chat/chat-question-drafts";
 import type {
   ChatAnswerDelivery,
   ChatQuestionAnswer,
 } from "@/features/chat/chat-question-answers";
+import { localRunCardDrafts } from "@/features/chat/chat-question-drafts";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   useFormattingLocale,
@@ -114,23 +114,6 @@ export const LocalRunQuestionCard = ({
     () => localRunCardDrafts.share(pause.interruptId, drafts),
     [drafts, pause.interruptId],
   );
-
-  /** What the card shows as the answer to `question` once one is on its way. */
-  const shownAnswerOf = (
-    question: ChatLocalRunQuestion,
-    { reply, status }: ChatQuestionAnswer,
-  ): readonly string[] | null => {
-    // The answer that closed the question was given elsewhere, and what this
-    // card holds is not it.
-    if (status === "closed") {
-      return null;
-    }
-    if (reply === "dismissal") {
-      return [];
-    }
-    const given = localRunAnswerOf(question, draftOf(question));
-    return given.length === 0 ? null : given;
-  };
 
   const send = (answers: Record<string, string[]> | null) => {
     const notTaken = markSent();
@@ -364,6 +347,34 @@ export const LocalRunQuestionCard = ({
       </Form>
     </div>
   );
+};
+
+/**
+ * What answered `question`, as it was sent: a message from the composer
+ * answers it too, with words this card never held.
+ */
+const shownAnswerOf = (
+  question: ChatLocalRunQuestion,
+  { given, status }: ChatQuestionAnswer,
+): readonly string[] | null => {
+  // The answer that closed the question was given elsewhere, and is not the
+  // one this page sent.
+  if (status === "closed") {
+    return null;
+  }
+  switch (given.type) {
+    case "dismissal":
+      return [];
+    case "answers":
+      return Object.hasOwn(given.answers, question.id)
+        ? (given.answers[question.id] ?? null)
+        : null;
+    case "output":
+      return panic("An ask-user output answers a local run's question");
+    default:
+      given satisfies never;
+      return panic("Unhandled given answer");
+  }
 };
 
 /**

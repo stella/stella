@@ -314,6 +314,7 @@
       "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",
       "partialNotTaken": "Šī stella desktop versija pieņem tikai atbildes uz visiem jautājumiem uzreiz. Atjauniniet stella desktop vai atbildiet uz katru kartītes jautājumu.",
       "questionClosed": "Šis jautājums vairs nav atvērts, tāpēc jūsu atbilde netika nosūtīta.",
+      "secretInCard": "Kartīte prasa slepenu informāciju. Ievadiet to kartītē; jūsu ziņa netika nosūtīta.",
       "tooLong": "Jūsu ziņa ir pārāk gara, lai atbildētu uz šo jautājumu. Saīsiniet to un nosūtiet vēlreiz."
     },
     "resend": "Nosūtīt vēlreiz",

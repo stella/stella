@@ -776,8 +776,8 @@
       "messageUnconfirmed": "L’agente potrebbe non aver ricevuto il tuo messaggio. Controlla la sua risposta prima di inviarlo di nuovo.",
       "notSent": "La tua risposta non è stata inviata. Riprova.",
       "partialNotTaken": "Questa versione di stella desktop accetta solo le risposte a tutte le domande insieme. Aggiorna stella desktop o rispondi a ogni domanda nella scheda.",
-      "questionChanged": "Si è aperta un’altra domanda prima dell’invio del messaggio. Leggila, poi invia di nuovo.",
       "questionClosed": "Questa domanda non è più aperta, quindi la tua risposta non è stata inviata.",
+      "secretInCard": "Una scheda chiede un dato segreto. Inseriscilo nella scheda; il tuo messaggio non è stato inviato.",
       "tooLong": "Il tuo messaggio è troppo lungo per rispondere a questa domanda. Accorcialo e invialo di nuovo."
     },
     "requestSecret": {

@@ -314,6 +314,7 @@
       "notSent": "Jūsų atsakymas neišsiųstas. Bandykite dar kartą.",
       "partialNotTaken": "Ši „stella desktop“ versija priima tik atsakymus į visus klausimus iš karto. Atnaujinkite „stella desktop“ arba atsakykite į kiekvieną kortelės klausimą.",
       "questionClosed": "Šis klausimas nebeatviras, todėl jūsų atsakymas neišsiųstas.",
+      "secretInCard": "Kortelėje prašoma slaptos informacijos. Įveskite ją kortelėje; jūsų žinutė neišsiųsta.",
       "tooLong": "Jūsų žinutė per ilga atsakyti į šį klausimą. Sutrumpinkite ją ir išsiųskite dar kartą."
     },
     "resend": "Siųsti dar kartą",

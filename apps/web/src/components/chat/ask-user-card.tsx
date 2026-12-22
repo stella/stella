@@ -504,16 +504,23 @@ const useAskUserEntry = ({
     [drafts, toolCallId],
   );
 
+  // The answer as it was sent, before the thread holds it: a message from the
+  // composer answers the card with words the card never held.
+  const shownOutput =
+    answeredOutput ??
+    (isAnswered && answer?.given.type === "output"
+      ? answer.given.output
+      : null);
   const shownReply =
-    (answeredOutput === null ? null : askUserReplyOf(answeredOutput)) ?? reply;
+    (shownOutput === null ? null : askUserReplyOf(shownOutput)) ?? reply;
   return {
     /** Whether the card shows a reply: while edited, one it was sent with. */
     holdsReply: (isEditing ? storedReply : shownReply) !== "",
     shownReply,
-    /** Each question's stored answer, or `null` before there are any. */
-    storedAnswers:
-      input !== null && answeredOutput !== null
-        ? askUserAnswersByQuestion(input.questions, answeredOutput)
+    /** Each question's answer as sent, or `null` before there are any. */
+    sentAnswers:
+      input !== null && shownOutput !== null
+        ? askUserAnswersByQuestion(input.questions, shownOutput)
         : null,
     canSend: output !== null,
     cancelEdit,
@@ -655,7 +662,7 @@ export const AskUserCard = ({
     setReply,
     shownReply,
     startEdit,
-    storedAnswers,
+    sentAnswers,
     updateDraft,
   } = useAskUserEntry({
     toolCallId: part.id,
@@ -761,9 +768,10 @@ export const AskUserCard = ({
                 const draft = askUserDraftOf(drafts, i);
                 const ownWords = answersInOwnWords(q, draft);
                 const hasOptions = (q.options?.length ?? 0) > 0;
-                const answered = answeredOutput
-                  ? storedAnswers?.at(i)
-                  : askUserAnswerOf(q, draft);
+                const answered =
+                  sentAnswers === null
+                    ? askUserAnswerOf(q, draft)
+                    : sentAnswers.at(i);
                 const hasAnswer = answered !== null && answered !== undefined;
                 return (
                   <Step key={q.question}>

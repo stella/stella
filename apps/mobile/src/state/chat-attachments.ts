@@ -322,6 +322,8 @@ export type SendRefusal =
   /** Its request got no answer: the words may have arrived. */
   | "reply-unconfirmed"
   | "reply-question-closed"
+  /** A card asks for a secret, which the words may be. */
+  | "reply-secret-in-card"
   | SteerDraftRefusal;
 
 /**

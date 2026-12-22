@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-stored";
+import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-answers";
 
 import { steerTextOf } from "@/api/handlers/chat/turns/steer-text";
 

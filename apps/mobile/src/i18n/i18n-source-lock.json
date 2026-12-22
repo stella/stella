@@ -274,6 +274,7 @@
   "chat.replyKept.notSent": "Your answer was not sent. Try again.",
   "chat.replyKept.partialNotTaken": "This version of stella desktop takes only a complete set of answers. Update stella desktop, or answer every question in the card.",
   "chat.replyKept.questionClosed": "This question is no longer open, so your answer was not sent.",
+  "chat.replyKept.secretInCard": "A card is asking for a secret. Enter it in the card; your message was not sent.",
   "chat.replyKept.tooLong": "Your message is too long to answer this question. Shorten it, then send it again.",
   "chat.resend": "Resend",
   "chat.retry": "Try again",

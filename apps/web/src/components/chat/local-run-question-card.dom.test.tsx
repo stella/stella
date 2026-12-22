@@ -4,7 +4,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import type { LocalRunQuestionPause } from "@stll/api-contract/chat-local-run-question";
+import {
+  type LocalRunQuestionPause,
+  shownLocalRunAnswers,
+} from "@stll/api-contract/chat-local-run-question";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
@@ -163,8 +166,14 @@ const mountCard = (
               answers.push({ interruptId, answers: given });
               return await Promise.resolve(delivery);
             },
+            given:
+              given === null
+                ? { type: "dismissal" }
+                : {
+                    type: "answers",
+                    answers: shownLocalRunAnswers(pause.questions, given),
+                  },
             questionId: interruptId,
-            reply: given === null ? "dismissal" : "answers",
           })
         }
         pause={pause}
@@ -1495,10 +1504,88 @@ describe("a local run's question beside its running turn", () => {
     }
   });
 
-  test("a message never answers a secret, an options-only question, or several at once in a turn that takes none", async () => {
-    for (const questions of [
+  test("a message sent while a card asks for a secret stays in the box; the queue action still queues it", async () => {
+    for (const steer of [undefined, "steered"] as const) {
+      for (const questions of [
+        [passphrase],
+        [openLaw, passphrase],
+      ] satisfies AskedQuestions[]) {
+        const { handed, live, queued, send, server } = await openAsking(
+          questions,
+          undefined,
+          steer,
+        );
+        const notices = heardNotices();
+        expect(live.session().messageAnswers).toBeNull();
+        expect(await send("send", "<p>open sesame</p>")).toEqual({
+          kind: "kept",
+        });
+        // Also one with more than words.
+        expect(
+          await send("send", "<ul><li><p>open sesame</p></li></ul>"),
+        ).toEqual({ kind: "kept" });
+        expect(notices()).toMatchObject([
+          { title: KEPT.secretInCard },
+          { title: KEPT.secretInCard },
+        ]);
+        expect(queued).toEqual([]);
+        expect(handed).toEqual([]);
+        expect(server.answers).toEqual([]);
+        await send("queue", "<p>Then the annex</p>");
+        expect(queued).toHaveLength(1);
+        await act(async () => cleanup());
+        __resetChatRequestStateForTests();
+      }
+    }
+  });
+
+  test("the card shows what the message answered, not what was entered on it", async () => {
+    const taken = Promise.withResolvers<{ type: string }>();
+    const { card, handed, send } = await openAsking([openLaw], taken.promise);
+    fireEvent.click(
+      within(card).getByRole("button", { name: messages.chat.askUser.custom }),
+    );
+    fireEvent.change(within(card).getByLabelText(openLaw.prompt), {
+      target: { value: "Typed on the card" },
+    });
+    const sent = send("send", "<p>The law of Austria</p>");
+    await waitFor(() => {
+      expect(handed).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(card.textContent).toContain("The law of Austria");
+    });
+    expect(card.textContent).not.toContain("Typed on the card");
+    taken.resolve({ type: "answered" });
+    expect(await sent).toEqual({ kind: "sent" });
+  });
+
+  test("the page holds a secret's answer only as answered", async () => {
+    const taken = Promise.withResolvers<{ type: string }>();
+    const { card, handed, live } = await openAsking(
       [passphrase],
-      [openLaw, passphrase],
+      taken.promise,
+    );
+    fireEvent.change(within(card).getByLabelText(passphrase.prompt), {
+      target: { value: "open sesame" },
+    });
+    fireEvent.click(
+      within(card).getByRole("button", { name: messages.chat.askUser.submit }),
+    );
+    await waitFor(() => {
+      expect(handed).toHaveLength(1);
+    });
+    const given = live.session().questionAnswers.get(INTERRUPT_ID)?.given;
+    expect(given).toMatchObject({ type: "answers" });
+    expect(JSON.stringify(given)).not.toContain("open sesame");
+    expect(card.textContent).toContain(
+      messages.chat.localRunQuestion.secretAnswer,
+    );
+    await act(async () => taken.resolve({ type: "answered" }));
+  });
+
+  test("a message never answers an options-only question, or several at once in a turn that takes none", async () => {
+    for (const questions of [
       [governingLaw],
       [openLaw, signatories],
     ] satisfies AskedQuestions[]) {
@@ -1523,17 +1610,17 @@ describe("a local run's question beside its running turn", () => {
     expect(server.answers).toEqual([]);
   });
 
-  test("a message for a question that closed meanwhile goes out on its own", async () => {
+  test("a message for a question that closed meanwhile stays with the member", async () => {
     for (const outcome of [
       { type: "already_resolved" },
       { type: "expired", expiry: "withdrawn" },
       { type: "cancelled" },
     ]) {
       const { queued, send } = await openAsking([openLaw], outcome);
-      expect(await send("send", "<p>Czech law</p>")).toMatchObject({
-        kind: "sent",
-      });
-      expect(queued).toHaveLength(1);
+      const notices = heardNotices();
+      expect(await send("send", "<p>Czech law</p>")).toEqual({ kind: "kept" });
+      expect(notices()).toMatchObject([{ title: KEPT.questionClosed }]);
+      expect(queued).toEqual([]);
       await act(async () => cleanup());
       __resetChatRequestStateForTests();
     }

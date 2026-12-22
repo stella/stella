@@ -15,7 +15,6 @@ import {
   chatSendIntent,
   type ChatThreadSendState,
 } from "@stll/api-contract/chat-send-intent";
-import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner";
 
 import type { OpenSendWait } from "@/components/chat/chat-ui-tools";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
@@ -27,7 +26,7 @@ import {
   CHAT_STEER_REFUSAL_MESSAGES,
   type ChatSteerRefusal,
 } from "@/features/chat/chat-queue.logic";
-import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import type { ChatRun, ChatRuntime } from "@/features/chat/chat-runtime";
 import type { TranslationKey } from "@/i18n/types";
 import { createUuid } from "@/lib/uuid";
 
@@ -43,6 +42,8 @@ export type AskedQuestion = Extract<
 export type ChatThreadSendRead = {
   readonly state: ChatThreadSendState;
   readonly waiting: OpenSendWait | null;
+  /** The run the page reads now (`ChatRuntime.currentRun`). */
+  readonly run: ChatRun;
 };
 
 /**
@@ -52,25 +53,29 @@ export type ChatThreadSendRead = {
  */
 export type ChatSendDestination = {
   readonly action: ChatMemberSendAction;
-  /** The question the message answers; `null` when it answers none. */
-  readonly asked: AskedQuestion | null;
+  readonly to:
+    | { readonly type: "thread" }
+    | {
+        /** The question the message answers, in the run that asks it. */
+        readonly type: "question";
+        readonly asked: AskedQuestion;
+        readonly run: ChatRun;
+      }
+    /** A card asks for a secret, which the words may be: nothing is sent. */
+    | { readonly type: "secret_card" };
 };
 
 /** For a message the member did not write to this thread's composer: it was
  *  never meant for a question open there. */
 export const THREAD_MESSAGE = {
   action: CHAT_MEMBER_SEND_ACTION.send,
-  asked: null,
+  to: { type: "thread" },
 } as const satisfies ChatSendDestination;
 
 /** A destination, with what the message does there as the member could see. */
 type ReadSendDestination = ChatSendDestination & {
   readonly intent: ChatSendIntent;
 };
-
-const answersQuestion = (intent: ChatSendIntent): boolean =>
-  intent === CHAT_SEND_INTENT.answerQuestion ||
-  intent === CHAT_SEND_INTENT.answerThenSteer;
 
 const askedQuestionOf = (waiting: OpenSendWait | null): AskedQuestion => {
   switch (waiting?.wait) {
@@ -89,16 +94,32 @@ const askedQuestionOf = (waiting: OpenSendWait | null): AskedQuestion => {
   }
 };
 
+const sendTargetOf = (
+  intent: ChatSendIntent,
+  { run, waiting }: ChatThreadSendRead,
+): ChatSendDestination["to"] => {
+  switch (intent) {
+    case CHAT_SEND_INTENT.answerQuestion:
+    case CHAT_SEND_INTENT.answerThenSteer:
+      return { type: "question", asked: askedQuestionOf(waiting), run };
+    case CHAT_SEND_INTENT.enterInCard:
+      return { type: "secret_card" };
+    case CHAT_SEND_INTENT.queue:
+    case CHAT_SEND_INTENT.start:
+    case CHAT_SEND_INTENT.steer:
+      return { type: "thread" };
+    default:
+      intent satisfies never;
+      return panic("Unhandled send intent");
+  }
+};
+
 export const chatSendDestination = (
-  { state, waiting }: ChatThreadSendRead,
+  read: ChatThreadSendRead,
   action: ChatMemberSendAction,
 ): ReadSendDestination => {
-  const intent = chatSendIntent(state, action);
-  return {
-    action,
-    intent,
-    asked: answersQuestion(intent) ? askedQuestionOf(waiting) : null,
-  };
+  const intent = chatSendIntent(read.state, action);
+  return { action, intent, to: sendTargetOf(intent, read) };
 };
 
 /**
@@ -112,12 +133,22 @@ export const threadMessageIntent = (
   ChatSendIntent,
   | typeof CHAT_SEND_INTENT.answerQuestion
   | typeof CHAT_SEND_INTENT.answerThenSteer
+  | typeof CHAT_SEND_INTENT.enterInCard
 > => {
   const intent = chatSendIntent(state, action);
-  return intent === CHAT_SEND_INTENT.answerQuestion ||
-    intent === CHAT_SEND_INTENT.answerThenSteer
-    ? CHAT_SEND_INTENT.queue
-    : intent;
+  switch (intent) {
+    case CHAT_SEND_INTENT.answerQuestion:
+    case CHAT_SEND_INTENT.answerThenSteer:
+    case CHAT_SEND_INTENT.enterInCard:
+      return CHAT_SEND_INTENT.queue;
+    case CHAT_SEND_INTENT.queue:
+    case CHAT_SEND_INTENT.start:
+    case CHAT_SEND_INTENT.steer:
+      return intent;
+    default:
+      intent satisfies never;
+      return panic("Unhandled send intent");
+  }
 };
 
 /** Why the words of a message that answers a question went nowhere. */
@@ -129,8 +160,8 @@ export type QuestionReplyRefusal =
   | "not_sent"
   /** The questions were answered elsewhere, or the turn went on. */
   | "question_closed"
-  /** Another question opened, which the words were not written for. */
-  | "question_changed"
+  /** The words may be the secret a card asks for, which goes only there. */
+  | "secret_in_card"
   /** The answer's request got no answer: the words may have arrived. */
   | "answer_unconfirmed"
   /** The turn ended before it said whether it took the words. */
@@ -139,15 +170,11 @@ export type QuestionReplyRefusal =
   | { readonly messageRefused: ChatSteerRefusal };
 
 /**
- * What became of a message sent while a question is open. `rerouted`: the
- * question closed first, so the message goes where the thread now takes it.
- * `own_message`: its card still shows though it was answered or is over, so
- * the words wait their turn as a message.
+ * What became of a message sent to a question. Words the question did not
+ * take stay with the member: they were written for it, never as a message.
  */
 export type QuestionReplyOutcome =
   | { readonly type: "sent" }
-  | { readonly type: "rerouted" }
-  | { readonly type: "own_message" }
   | { readonly type: "kept"; readonly reason: QuestionReplyRefusal };
 
 const QUESTION_REPLY_NOTICE_KEYS = {
@@ -155,7 +182,7 @@ const QUESTION_REPLY_NOTICE_KEYS = {
   partial_not_taken: "chat.replyKept.partialNotTaken",
   not_sent: "chat.replyKept.notSent",
   question_closed: "chat.replyKept.questionClosed",
-  question_changed: "chat.replyKept.questionChanged",
+  secret_in_card: "chat.replyKept.secretInCard",
   answer_unconfirmed: "chat.replyKept.answerUnconfirmed",
   message_unconfirmed: "chat.replyKept.messageUnconfirmed",
 } as const satisfies Record<
@@ -184,41 +211,26 @@ const kept = (reason: QuestionReplyRefusal): QuestionReplyOutcome => ({
   reason,
 });
 
-/**
- * What an answer's delivery makes of the words it held. Only words known not
- * to have arrived go anywhere else.
- */
-const replyOutcomeOf = (
-  delivery: ChatAnswerDelivery,
+/** Why an answer that did not go left its words where they were. */
+const untakenReasonOf = (
+  delivery: Exclude<ChatAnswerDelivery, "sent">,
   isStillAsked: boolean,
-): QuestionReplyOutcome => {
+): QuestionReplyRefusal => {
   switch (delivery) {
-    case "sent":
-      return { type: "sent" };
     case "unknown":
-      return kept("answer_unconfirmed");
+      return "answer_unconfirmed";
     case "partial_not_taken":
-      return kept("partial_not_taken");
+      return "partial_not_taken";
     case "not_sent":
-      return isStillAsked ? kept("not_sent") : { type: "rerouted" };
+      // A question that is gone cannot be answered on another try.
+      return isStillAsked ? "not_sent" : "question_closed";
     case "closed":
-      return { type: isStillAsked ? "own_message" : "rerouted" };
+      return "question_closed";
     default:
       delivery satisfies never;
       return panic("Unhandled answer delivery");
   }
 };
-
-/** Why a set's options did not go, which keeps the words after them too. */
-const SET_NOT_TAKEN = {
-  not_sent: "not_sent",
-  partial_not_taken: "partial_not_taken",
-  closed: "question_closed",
-  unknown: "answer_unconfirmed",
-} as const satisfies Record<
-  Exclude<ChatAnswerDelivery, "sent">,
-  QuestionReplyRefusal
->;
 
 /** What tells one open question from another. */
 const questionIdOf = (waiting: AskedQuestion): string => {
@@ -237,6 +249,8 @@ type ReplyToQuestionOptions = {
   html: string;
   /** What the thread waits on now, read once the answer was tried. */
   openWait: () => OpenSendWait | null;
+  /** The run that asked it when the member sent the message. */
+  run: ChatRun;
   runtime: Pick<
     ChatRuntime,
     "answerAskUser" | "answerLocalRunQuestion" | "steerLocalTurn"
@@ -255,9 +269,14 @@ export const replyToQuestion = async ({
   asked,
   html,
   openWait,
+  run,
   runtime,
   words,
 }: ReplyToQuestionOptions): Promise<QuestionReplyOutcome> => {
+  const outcomeOf = (delivery: ChatAnswerDelivery): QuestionReplyOutcome =>
+    delivery === "sent"
+      ? { type: "sent" }
+      : kept(untakenReasonOf(delivery, isStillAsked()));
   const isStillAsked = () => {
     const waiting = openWait();
     return (
@@ -267,23 +286,26 @@ export const replyToQuestion = async ({
     );
   };
   if (asked.wait === CHAT_SEND_WAIT.questionSet) {
-    // What follows the options is held to what a turn takes mid-turn, before
-    // any of it goes.
-    if (html.length > DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH) {
+    const { interruptId, questions } = asked.pause;
+    const picked = localRunPickedAnswers(
+      questions,
+      localRunCardDrafts.read(interruptId),
+      html,
+    );
+    if (picked === null) {
       return kept("too_long");
     }
-    const { interruptId, questions } = asked.pause;
     // The words follow only an answer the run took, so it never reads them
     // before what was picked.
-    const delivery = await runtime.answerLocalRunQuestion(
-      interruptId,
-      localRunPickedAnswers(questions, localRunCardDrafts.read(interruptId)),
+    const outcome = outcomeOf(
+      await runtime.answerLocalRunQuestion(interruptId, picked),
     );
-    if (delivery !== "sent") {
-      return kept(SET_NOT_TAKEN[delivery]);
+    if (outcome.type !== "sent") {
+      return outcome;
     }
     const steered = await runtime.steerLocalTurn({
       inputId: createUuid(),
+      run,
       source: { type: CHAT_LOCAL_RUN_STEER_SOURCE.composer },
       text: html,
     });
@@ -302,7 +324,7 @@ export const replyToQuestion = async ({
   const { question } = asked;
   switch (question.type) {
     case "ask-user":
-      return replyOutcomeOf(
+      return outcomeOf(
         await runtime.answerAskUser({
           toolCallId: question.toolCallId,
           output: askUserOutputOfReply(
@@ -311,7 +333,6 @@ export const replyToQuestion = async ({
             words,
           ),
         }),
-        isStillAsked(),
       );
     case "local-run": {
       const { interruptId, questions } = question.pause;
@@ -322,10 +343,7 @@ export const replyToQuestion = async ({
       );
       return answers === null
         ? kept("too_long")
-        : replyOutcomeOf(
-            await runtime.answerLocalRunQuestion(interruptId, answers),
-            isStillAsked(),
-          );
+        : outcomeOf(await runtime.answerLocalRunQuestion(interruptId, answers));
     }
     default:
       question satisfies never;
@@ -347,11 +365,10 @@ export type MessageRoute =
 
 /**
  * Takes a message to the question it was sent to, or says what it does in the
- * thread. Its words go on into the thread only once they are known not to
- * have reached the question, and never to a question that opened since.
+ * thread. A message sent to a question never goes anywhere else.
  */
 export const routeMessage = async ({
-  destination: { action, asked },
+  destination: { action, to },
   message,
   readThread,
   runtime,
@@ -363,40 +380,22 @@ export const routeMessage = async ({
   readThread: () => ChatThreadSendRead;
   runtime: ReplyToQuestionOptions["runtime"];
 }): Promise<MessageRoute> => {
-  const intoThread = (): MessageRoute => {
-    const { state } = readThread();
-    return {
-      type: "thread",
-      state,
-      intent: threadMessageIntent(state, action),
-    };
+  if (to.type === "secret_card") {
+    return { type: "kept", reason: "secret_in_card" };
+  }
+  if (to.type === "question" && message !== null) {
+    return await replyToQuestion({
+      asked: to.asked,
+      ...message,
+      openWait: () => readThread().waiting,
+      run: to.run,
+      runtime,
+    });
+  }
+  const { state } = readThread();
+  return {
+    type: "thread",
+    state,
+    intent: threadMessageIntent(state, action),
   };
-  if (asked === null || message === null) {
-    return intoThread();
-  }
-  const outcome = await replyToQuestion({
-    asked,
-    ...message,
-    openWait: () => readThread().waiting,
-    runtime,
-  });
-  switch (outcome.type) {
-    case "sent":
-    case "kept":
-      return outcome;
-    case "own_message":
-      return {
-        type: "thread",
-        state: readThread().state,
-        intent: CHAT_SEND_INTENT.queue,
-      };
-    case "rerouted":
-      // Another question opened meanwhile, which the words do not answer.
-      return chatSendDestination(readThread(), action).asked === null
-        ? intoThread()
-        : { type: "kept", reason: "question_changed" };
-    default:
-      outcome satisfies never;
-      return panic("Unhandled question reply outcome");
-  }
 };

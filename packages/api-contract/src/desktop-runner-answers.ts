@@ -20,6 +20,9 @@ export const DESKTOP_RUNNER_ANSWER_LIMITS = {
   maxQuestionIdLength: 256,
 } as const;
 
+/** Longest message one `run.input` steers a running turn with. */
+export const DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH = 65_536;
+
 /** The keys `v.record` leaves out of what it parses, without an issue. */
 const RECORD_DROPPED_KEYS: ReadonlySet<string> = new Set([
   "__proto__",

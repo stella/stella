@@ -1049,13 +1049,15 @@ export const useChatSession = ({
 
   /** What the thread is doing now, as the send routing reads it. */
   const readThreadSend = useCallback((): ChatThreadSendRead => {
+    const openChat = liveChat();
     // A wait is read first: a card can show while the request that brought
     // it still ends, and a steer then has to decline it to reach the turn.
     const {
       localRunQuestion,
       messages: shown,
       turnSteering: steering,
-    } = liveChat().getSnapshot();
+    } = openChat.getSnapshot();
+    const run = openChat.currentRun();
     const waiting = openSendWaitOf({
       actsOnTurnOf,
       localRunQuestion,
@@ -1065,10 +1067,11 @@ export const useChatSession = ({
       return {
         state: { type: "waiting_on_member", steering, wait: waiting.wait },
         waiting,
+        run,
       };
     }
     if (turnRuns()) {
-      return { state: { type: "working", steering }, waiting };
+      return { state: { type: "working", steering }, waiting, run };
     }
     // Messages queued ahead that nothing holds go first: the server is
     // about to send them, and refuses a new one that would jump them.
@@ -1079,6 +1082,7 @@ export const useChatSession = ({
           ? { type: "working", steering: CHAT_TURN_STEERING.notSteerable }
           : { type: "idle" },
       waiting,
+      run,
     };
   }, [actsOnTurnOf, liveChat, readQueue, turnRuns]);
 
@@ -1247,6 +1251,7 @@ export const useChatSession = ({
       removedHereRef.current.add(id);
       const outcome = await liveChat().steerLocalTurn({
         inputId: id,
+        run: liveChat().currentRun(),
         source: { type: CHAT_LOCAL_RUN_STEER_SOURCE.queued, revision },
         text,
       });

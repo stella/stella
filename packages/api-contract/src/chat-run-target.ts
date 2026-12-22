@@ -7,11 +7,11 @@ import type {
   DesktopRunnerHarnessReport,
   DesktopRunnerLinkedFolder,
 } from "./desktop-runner";
+import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "./desktop-runner-answers";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   DESKTOP_RUNNER_HARNESS_STATE,
-  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   type DesktopRunnerApprovalMode,
 } from "./desktop-runner-stored";

@@ -3,6 +3,7 @@ import * as v from "valibot";
 import { CHAT_SEND_WAIT, type ChatSendWait } from "./chat-send-intent";
 import {
   DESKTOP_RUNNER_ANSWER_LIMITS,
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   desktopRunnerQuestionAnswersSchema,
   desktopRunnerQuestionIdSchema,
 } from "./desktop-runner-answers";
@@ -129,8 +130,26 @@ const localRunQuestionResultSchema = v.object({
 });
 
 /**
- * The result an answered question's call ends with, for every harness: what
- * was answered under each question's id, a secret only as answered.
+ * What `answers` say under each question's id, to show or store: a secret
+ * only as answered, never its value.
+ */
+export const shownLocalRunAnswers = (
+  questions: readonly ChatLocalRunQuestion[],
+  answers: Readonly<Record<string, readonly string[]>>,
+): Record<string, string[]> =>
+  Object.fromEntries(
+    questions.map(({ id, secret }) => {
+      const given = Object.hasOwn(answers, id) ? (answers[id] ?? []) : [];
+      return [
+        id,
+        secret ? given.map(() => CHAT_LOCAL_RUN_SECRET_ANSWER) : [...given],
+      ];
+    }),
+  );
+
+/**
+ * The result an answered question's call ends with, for every harness
+ * (`shownLocalRunAnswers`).
  */
 export const localRunQuestionResultContent = (
   questions: readonly ChatLocalRunQuestion[],
@@ -138,17 +157,9 @@ export const localRunQuestionResultContent = (
 ): string =>
   JSON.stringify({
     answers: Object.fromEntries(
-      questions.map(({ id, secret }) => {
-        const given = answers[id] ?? [];
-        return [
-          id,
-          {
-            answers: secret
-              ? given.map(() => CHAT_LOCAL_RUN_SECRET_ANSWER)
-              : [...given],
-          },
-        ];
-      }),
+      Object.entries(shownLocalRunAnswers(questions, answers)).map(
+        ([id, given]) => [id, { answers: given }],
+      ),
     ),
   } satisfies v.InferOutput<typeof localRunQuestionResultSchema>);
 
@@ -369,24 +380,29 @@ export const localRunQuestionSendWait = (
 /**
  * The options picked on the card of several questions, as the answer a
  * message to all of them follows: every other question is left unanswered,
- * and words typed on the card stay the member's, unsent.
+ * and words typed on the card stay the member's, unsent. `null` when the run
+ * would not take the message (`text`, as it is handed over), so its options
+ * never go without it.
  */
 export const localRunPickedAnswers = (
   questions: readonly ChatLocalRunQuestion[],
   drafts: Readonly<Record<string, LocalRunQuestionDraft>> | undefined,
-): Record<string, string[]> =>
-  Object.fromEntries(
-    questions.map((question) => {
-      const draft =
-        drafts !== undefined && Object.hasOwn(drafts, question.id)
-          ? (drafts[question.id] ?? EMPTY_LOCAL_RUN_QUESTION_DRAFT)
-          : EMPTY_LOCAL_RUN_QUESTION_DRAFT;
-      return [
-        question.id,
-        answersInOwnWords(question, draft) ? [] : [...draft.picked],
-      ];
-    }),
-  );
+  text: string,
+): Record<string, string[]> | null =>
+  text.length > DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH
+    ? null
+    : Object.fromEntries(
+        questions.map((question) => {
+          const draft =
+            drafts !== undefined && Object.hasOwn(drafts, question.id)
+              ? (drafts[question.id] ?? EMPTY_LOCAL_RUN_QUESTION_DRAFT)
+              : EMPTY_LOCAL_RUN_QUESTION_DRAFT;
+          return [
+            question.id,
+            answersInOwnWords(question, draft) ? [] : [...draft.picked],
+          ];
+        }),
+      );
 
 /**
  * The answers a message typed into the composer gives a run's only question,

@@ -95,7 +95,8 @@ export type ChatMemberSendAction =
  * `answer_then_steer`: answer its questions with the options picked and steer
  * the turn with the message once they are taken, or `steer` the turn with it.
  * A steer into a turn that waits on the member first declines the approval it
- * shows, so the turn goes on with the message.
+ * shows, so the turn goes on with the message. `enter_in_card` sends nothing:
+ * the message box keeps the words, and says that the card takes the secret.
  */
 export const CHAT_SEND_INTENT = {
   start: "start",
@@ -103,6 +104,7 @@ export const CHAT_SEND_INTENT = {
   steer: "steer",
   answerQuestion: "answer_question",
   answerThenSteer: "answer_then_steer",
+  enterInCard: "enter_in_card",
 } as const;
 export type ChatSendIntent =
   (typeof CHAT_SEND_INTENT)[keyof typeof CHAT_SEND_INTENT];
@@ -133,8 +135,9 @@ const PLAIN_SEND_WHILE_WAITING = {
 
 /**
  * What a plain send does by what the turn waits on. Words typed into the
- * composer are never a secret, which would show in the conversation, nor
- * consent to a permission request. A set of questions is answered only where
+ * composer are never consent to a permission request. While a card asks for a
+ * secret they may be that secret, which a queue or a steer would show in the
+ * conversation, so they stay where they are. A set of questions is answered only where
  * the turn then takes the words mid-turn; elsewhere they wait behind it.
  */
 const PLAIN_SEND_WHILE_WAITING_ON = {
@@ -147,7 +150,10 @@ const PLAIN_SEND_WHILE_WAITING_ON = {
     not_steerable: CHAT_SEND_INTENT.queue,
   },
   options_only: PLAIN_SEND_WHILE_WAITING,
-  secret_question: PLAIN_SEND_WHILE_WAITING,
+  secret_question: {
+    steerable: CHAT_SEND_INTENT.enterInCard,
+    not_steerable: CHAT_SEND_INTENT.enterInCard,
+  },
   approval: PLAIN_SEND_WHILE_WAITING,
   other: PLAIN_SEND_WHILE_WAITING,
 } as const satisfies Record<

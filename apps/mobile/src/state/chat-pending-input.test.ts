@@ -19,6 +19,7 @@ import {
   CHAT_SEND_WAIT,
   CHAT_TURN_STEERING,
 } from "@stll/api-contract/chat-send-intent";
+import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-answers";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -27,6 +28,7 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import { ApiRequestError, mayHaveArrived } from "./api-request";
 import { compileDraftDocument } from "./chat-documents";
 import { readChatThread } from "./chat-messages";
 import {
@@ -38,9 +40,11 @@ import {
   grantableApproval,
   isSamePendingInput,
   liveQuestionOf,
+  messageWaitOf,
   pendingAnswerOfReply,
   pendingInputKey,
   pendingInputOf,
+  replyToLiveQuestion,
   sendWaitOf,
   showsPendingInput,
   unsentStepWords,
@@ -634,15 +638,85 @@ describe("a message sent while the turn waits", () => {
         ...request,
         ask: { kind: "question", questions },
       }) satisfies ChatLocalRunRequest;
-    expect(
-      liveQuestionOf([asking([{ ...passphrase, options: [] }])], steerable),
-    ).toBeNull();
+    // A secret asked for keeps the message in the box, however the turn runs.
+    for (const steering of [steerable, notSteerable]) {
+      const secret = liveQuestionOf(
+        [asking([{ ...passphrase, options: [] }])],
+        steering,
+      );
+      expect(secret?.intent).toBe("enter_in_card");
+    }
     // Several at once: only a turn that then takes the words.
     const several = asking([openQuestion(), { ...openQuestion(), id: "term" }]);
     expect(liveQuestionOf([several], steerable)?.intent).toBe(
       "answer_then_steer",
     );
     expect(liveQuestionOf([several], notSteerable)).toBeNull();
+  });
+
+  test("stays in the box while a card asks its reader for a secret, anonymized or not", () => {
+    for (const anonymized of [false, true]) {
+      const waitOf = (
+        questions: LocalRunQuestionPause["questions"],
+        mayAnswer = true,
+      ) =>
+        messageWaitOf({
+          anonymized,
+          mayAnswer,
+          pending: localQuestion(questions),
+        });
+      expect(waitOf([openQuestion(), passphrase])).toBe(secretQuestion);
+      expect(waitOf([passphrase], false)).toBe(other);
+      expect(waitOf([openQuestion()])).toBe(anonymized ? other : question);
+    }
+  });
+
+  test("answers a running turn's question only when the run takes all of it", async () => {
+    const reply = (
+      intent: "answer_question" | "answer_then_steer" | "enter_in_card",
+      words: string,
+    ) => {
+      const calls: string[] = [];
+      const taken = replyToLiveQuestion({
+        answer: async () => {
+          calls.push("answer");
+          return await Promise.resolve({ type: "answered" });
+        },
+        onRefused: () => {
+          calls.push("refused");
+        },
+        question: {
+          intent,
+          pause: {
+            interruptId: QUESTION_REQUEST_ID,
+            questions: [openQuestion()],
+          },
+        },
+        steer: () => {
+          calls.push("steer");
+          return DRAFT_TAKEN;
+        },
+        words,
+      });
+      return { calls, taken };
+    };
+    const tooLong = "a".repeat(DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH + 1);
+    for (const intent of ["answer_question", "answer_then_steer"] as const) {
+      expect(reply(intent, tooLong)).toEqual({
+        calls: [],
+        taken: "reply-too-long",
+      });
+    }
+    expect(reply("enter_in_card", "open sesame")).toEqual({
+      calls: [],
+      taken: "reply-secret-in-card",
+    });
+    const { calls, taken } = reply("answer_then_steer", "Two years");
+    expect(taken).toBe(DRAFT_TAKEN);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls).toEqual(["answer", "steer"]);
   });
 
   test("hands several questions' words over only once the run took the options", async () => {
@@ -685,6 +759,19 @@ describe("a message sent while the turn waits", () => {
       expect(await handOver(outcome)).toEqual(["answer", `kept: ${reason}`]);
     }
   });
+});
+
+test("an answer whose request timed out on the way may have arrived", () => {
+  for (const [status, mayHave] of [
+    [undefined, true],
+    [408, true],
+    [409, false],
+    [500, true],
+  ] as const) {
+    expect(
+      mayHaveArrived(new ApiRequestError({ message: "failed", status })),
+    ).toBe(mayHave);
+  }
 });
 
 describe("a turn waiting for a draft the model wrote", () => {
