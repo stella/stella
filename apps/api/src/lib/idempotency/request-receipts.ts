@@ -318,7 +318,7 @@ const runHandlerCommitted = async <T>({
       "request-receipts.renew-claim",
     );
   }, claimRenewalMs);
-  let completed = false;
+  const claim = { completed: false };
   try {
     const result = await run(scopedDb, {
       complete: async (tx, body) => {
@@ -330,7 +330,7 @@ const runHandlerCommitted = async <T>({
         if (count !== 1) {
           return Result.err(receiptInProgress());
         }
-        completed = true;
+        claim.completed = true;
         return Result.ok(undefined);
       },
     });
@@ -341,7 +341,7 @@ const runHandlerCommitted = async <T>({
       body = body.response;
     }
     const stored = status >= 200 && status < 300;
-    if (stored && !completed) {
+    if (stored && !claim.completed) {
       panic("A handler that commits its own receipt must complete it");
     }
     return { result, body, stored };

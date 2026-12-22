@@ -28,7 +28,10 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { verifyStoredResponse } from "@/api/tests/helpers/write-workflow";
 import { scheduledMeasurementDatabase } from "@/api/tests/query-perf/scheduled-run";
 import {
@@ -152,7 +155,9 @@ test("state-specific retention drains bounded mixed expiry batches and leaves th
 
 test("a handler that commits its own receipt answers repeats while it runs and after it ends", async () => {
   const { testDb, ids } = fixture;
-  const scopedDb = createScopedDb(testDb, [], ids.orgA, ids.userA1);
+  const scopedDb = driverScopedDb(
+    createScopedDb(testDb, [], ids.orgA, ids.userA1),
+  );
   const startedAt = new Date("2026-01-10T12:00:00Z");
   const receipt = async (key: string) =>
     await scopedDb((tx) =>
@@ -235,7 +240,8 @@ test("a handler that commits its own receipt answers repeats while it runs and a
     });
   }
   release.resolve(undefined);
-  expect((await first).unwrap()).toEqual({ copyId: written.at(0) ?? "" });
+  const answered: unknown = (await first).unwrap();
+  expect(answered).toEqual({ copyId: written.at(0) });
   expect(await receipt("long")).toMatchObject([{ state: "completed" }]);
 
   const repeated: unknown = (

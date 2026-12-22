@@ -1071,7 +1071,9 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     const release = Promise.withResolvers<undefined>();
     const recorded: SafeId<"flowRun">[] = [];
     const start = async (
-      enqueueStep: typeof enqueueFlowStepMock,
+      enqueueStep: (
+        ...step: Parameters<typeof enqueueFlowStepMock>
+      ) => Promise<void>,
       inputEntityIds: SafeId<"entity">[] = [],
     ) =>
       await startFlowRun({

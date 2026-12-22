@@ -128,7 +128,7 @@ const duplicateWith = async (fault: CommitFault) => {
       ).map(({ id }) => String(id));
     const before = new Set(await matters());
     const recordAuditEvent: AuditRecorder = async () => undefined;
-    const response = await duplicate.handler(
+    const response: unknown = await duplicate.handler(
       asTestRaw<Parameters<typeof duplicate.handler>[0]>({
         body: { includeContent: true },
         safeDb: safeDbFromScoped(faulty.scopedDb),
