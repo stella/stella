@@ -65,14 +65,16 @@ const CitationCheckHostContents = ({
       if (citedReference === null || selection === null) {
         return;
       }
-      automaticCheck.yieldCaretBlock();
+      // All of them: collapsing the selection leaves the caret at either end.
+      const blocks = blocksTouching(editorRef.current, range);
+      automaticCheck.yieldTo(blocks);
       detached(
         citationCheck.runSelected({
           citation: citedReference,
           // The writer's own selection is the sentence being checked; the
           // editor never widens it, so what is judged is what was highlighted.
           claim: selection.text,
-          blockId: blocksTouching(editorRef.current, range).at(0)?.id ?? null,
+          blockId: blocks.at(0)?.id ?? null,
         }),
         "docx.citation-check",
       );

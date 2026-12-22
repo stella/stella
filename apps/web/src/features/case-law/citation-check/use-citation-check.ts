@@ -26,6 +26,7 @@ import {
   citationCheckKey,
   citationCheckTransition,
   decideAutomaticCitationCheck,
+  shownCitationChecks,
 } from "@/features/case-law/citation-check/citation-check.logic";
 import type {
   CitationCheckRun,
@@ -229,7 +230,7 @@ const NO_RUNS: CitationCheckRuns<CitationCheckResult> = {
 };
 
 export const useCitationCheck = (): CitationCheckController => {
-  const [{ results, running }, dispatch] = useReducer(
+  const [runs, dispatch] = useReducer(
     citationCheckTransition<CitationCheckResult>,
     NO_RUNS,
   );
@@ -333,7 +334,7 @@ export const useCitationCheck = (): CitationCheckController => {
   };
 
   return {
-    state: { results, pending: running.at(0) ?? null },
+    state: shownCitationChecks(runs),
     runSelected: async ({ blockId, citation, claim }) => {
       const key = citationCheckKey({ citation, claim });
       if (claim.length > CITATION_CHECK_CLAIM_MAX_CHARS) {

@@ -141,6 +141,18 @@ export const citationCheckTransition = <TResult extends AnsweredRun>(
 };
 
 /**
+ * What the card shows. While a check runs again, the answer it had is not
+ * shown: it would offer to ask or choose a second time.
+ */
+export const shownCitationChecks = <TResult extends AnsweredRun>({
+  results,
+  running,
+}: CitationCheckRuns<TResult>) => ({
+  results: results.filter(({ key }) => running.every((run) => run.key !== key)),
+  pending: running.at(0) ?? null,
+});
+
+/**
  * How each answer reads: one tone, one label and one line saying what the
  * document's text does, total over the vocabulary the endpoint answers with, so a
  * relation added to the contract has no rendering until someone decides on

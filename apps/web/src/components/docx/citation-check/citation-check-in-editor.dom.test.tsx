@@ -235,11 +235,10 @@ const openDocument = async ([first, ...rest]: readonly [
    * Selects the text and runs the menu entry the editor was given. A pointer
    * needs a page layout to land on the selection, which this DOM has not.
    */
-  const askAbout = async (text: string) => {
-    await select(rangeOf(text));
-    await act(async () =>
-      menu.current?.("stella.check-citation", rangeOf(text)),
-    );
+  const askAbout = async (text: string, through = text) => {
+    const range = { from: rangeOf(text).from, to: rangeOf(through).to };
+    await select(range);
+    await act(async () => menu.current?.("stella.check-citation", range));
   };
   const insertBefore = async (text: string, inserted: string) => {
     await act(async () => {
@@ -295,6 +294,27 @@ test("a selection too long to check keeps its message when the paragraph settles
   expect(checks).toEqual([]);
   expect(shownInFull()).toContain(TOO_LONG);
 });
+
+test.each([
+  { end: "first", paragraph: "The debtor paid" },
+  { end: "last", paragraph: SECOND_PARAGRAPH },
+])(
+  "a selection over two paragraphs keeps its message when it collapses into its $end one",
+  async ({ paragraph }) => {
+    const { checks, ticks } = holdChecks();
+    const settleAt = await openClock(ticks);
+    const { askAbout, placeCaretIn, shownInFull } =
+      await openDocument(STATEMENT);
+    await askAbout(FIRST_PARAGRAPH.trim(), SECOND_PARAGRAPH);
+    expect(shownInFull()).toContain(TOO_LONG);
+
+    await placeCaretIn(paragraph);
+    await settleAt(CLOCK_PARAGRAPHS[0]);
+
+    expect(checks).toEqual([]);
+    expect(shownInFull()).toContain(TOO_LONG);
+  },
+);
 
 test("a check asked for is the only one until the person moves on", async () => {
   const { checks, ticks } = holdChecks();

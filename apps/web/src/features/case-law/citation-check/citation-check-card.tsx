@@ -93,9 +93,7 @@ export const CitationCheckCard = ({
       {state.pending !== null && (
         <CheckingCitation citation={state.pending.citation} />
       )}
-      {/* While the same check runs again, its answer so far has nothing left
-          to press. */}
-      {latest !== undefined && latest.key !== state.pending?.key && (
+      {latest !== undefined && (
         <CitationCheckFinding
           onChoose={onChoose}
           onRetry={onRetry}

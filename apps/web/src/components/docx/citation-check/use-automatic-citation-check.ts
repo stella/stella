@@ -62,9 +62,11 @@ type AutomaticCitationCheck = {
   caretMoved: (position: number) => void;
   /**
    * The writer asked for a check themselves: the pending one is dropped, and
-   * the paragraph the caret is in is left alone until its text changes or the
-   * caret settles in another one.
+   * these paragraphs are left alone until the caret settles in another one or
+   * in one whose text changed.
    */
+  yieldTo: (blocks: readonly DocumentBlock[]) => void;
+  /** Yields to a check asked for from the card, wherever the caret is. */
   yieldCaretBlock: () => void;
   /** The writer dismissed what they asked for. */
   resume: () => void;
@@ -75,7 +77,7 @@ export const useAutomaticCitationCheck = ({
   editorRef,
 }: AutomaticCitationCheckOptions): AutomaticCitationCheck => {
   const caretRef = useRef<number | null>(null);
-  const yieldedRef = useRef<DocumentBlock | null>(null);
+  const yieldedRef = useRef<readonly DocumentBlock[]>([]);
   const caretBlock = () => {
     const caret = caretRef.current;
     return caret === null
@@ -86,31 +88,37 @@ export const useAutomaticCitationCheck = ({
     const block = caretBlock();
     // The editor also reports the selection when it lays the page out again,
     // so a report alone does not mean the writer moved.
-    const yielded = yieldedRef.current;
     if (
       block === undefined ||
-      (block.id === yielded?.id && block.text === yielded.text)
+      yieldedRef.current.some(
+        ({ id, text }) => id === block.id && text === block.text,
+      )
     ) {
       return;
     }
-    yieldedRef.current = null;
+    yieldedRef.current = [];
     detached(
       checkParagraph({ paragraphText: block.text, blockId: block.id }),
       "docx.citation-check-automatic",
     );
   }, SETTLE_MS);
+  const yieldTo = (blocks: readonly DocumentBlock[]) => {
+    checkSettledParagraph.cancel();
+    yieldedRef.current = blocks;
+  };
 
   return {
     caretMoved: (position) => {
       caretRef.current = position;
       checkSettledParagraph();
     },
+    yieldTo,
     yieldCaretBlock: () => {
-      checkSettledParagraph.cancel();
-      yieldedRef.current = caretBlock() ?? null;
+      const block = caretBlock();
+      yieldTo(block === undefined ? [] : [block]);
     },
     resume: () => {
-      yieldedRef.current = null;
+      yieldedRef.current = [];
     },
   };
 };

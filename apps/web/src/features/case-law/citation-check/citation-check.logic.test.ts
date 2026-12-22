@@ -13,6 +13,7 @@ import {
   citationCheckTransition,
   decideAutomaticCitationCheck,
   MAX_CITATION_CHECK_RESULTS,
+  shownCitationChecks,
 } from "@/features/case-law/citation-check/citation-check.logic";
 import type { CitationCheckRuns } from "@/features/case-law/citation-check/citation-check.logic";
 import { citingSentenceOf } from "@/features/case-law/citation-check/citing-sentence.logic";
@@ -515,31 +516,55 @@ describe("holding what the checks answered", () => {
             .slice(dismissedThrough)
             .toReversed()
             .filter(({ outcome }) => outcome !== "quiet");
-          const answered = current.filter(
-            ({ outcome }) => outcome !== "running",
+          const answered = current.flatMap(({ key: asked, outcome, runId }) =>
+            outcome === "running" || outcome === "quiet"
+              ? []
+              : [{ runId, key: asked, outcome }],
           );
-          const superseded = (run: Started) =>
+          const superseded = (run: Pick<Started, "key" | "runId">) =>
             answered.some(
               (newer) => newer.key === run.key && newer.runId > run.runId,
             );
           expect(runs.results.at(0)?.runId ?? null).toBe(
             answered.at(0)?.runId ?? null,
           );
-          expect(
-            runs.results.map(({ outcome, runId }) => ({ outcome, runId })),
-          ).toEqual(
+          expect(runs.results).toEqual(
             answered
               .filter((run) => !superseded(run))
-              .slice(0, MAX_CITATION_CHECK_RESULTS)
-              .map(({ outcome, runId }) => ({ outcome, runId })),
+              .slice(0, MAX_CITATION_CHECK_RESULTS),
           );
           expect(runs.running.map(({ runId }) => runId)).toEqual(
             current
               .filter((run) => run.outcome === "running" && !superseded(run))
               .map(({ runId }) => runId),
           );
+
+          const shown = shownCitationChecks(runs);
+          const runningKeys = new Set(runs.running.map((run) => run.key));
+          expect(shown.results).toEqual(
+            runs.results.filter((held) => !runningKeys.has(held.key)),
+          );
+          expect(shown.pending?.runId ?? null).toBe(
+            runs.running.at(0)?.runId ?? null,
+          );
         }
       }),
     );
+  });
+
+  test("an answer is not offered while its check runs again, whatever starts after", () => {
+    const answer = { runId: 1, key: "a", outcome: "failure" } as const;
+    const run = (runId: number, asked: string) => ({
+      runId,
+      key: asked,
+      citation: asked,
+    });
+    const shown = shownCitationChecks<Result>({
+      results: [answer],
+      running: [run(3, "b"), run(2, "a")],
+      dismissedThrough: 0,
+    });
+
+    expect(shown).toEqual({ results: [], pending: run(3, "b") });
   });
 });
