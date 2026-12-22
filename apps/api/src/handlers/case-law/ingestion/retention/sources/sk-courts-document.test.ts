@@ -44,6 +44,7 @@ const table = [
   end,
 ];
 const body = ["Súd rozhodol o návrhu pre neprípustnosť."];
+const title = "ROZSUDOK";
 
 const parseLines = (texts: string[]) => {
   let omittedMetadataRows: readonly string[] = [];
@@ -52,7 +53,7 @@ const parseLines = (texts: string[]) => {
       text,
       segments: [{ text }],
       bold: false,
-      fontSize: 10,
+      fontSize: text === title ? 16 : 10,
       pageIndex: 0,
     })),
     metadata: stored,
@@ -164,7 +165,7 @@ describe("sk-courts document retention projection", () => {
     expect((await retention(await decisionPdf(), true)).ok).toBe(false);
   });
 
-  test("every combination of split label and value keeps the same body and detects a missing word", () => {
+  test("every header layout preserves the body and reports body loss above the shared tolerance", () => {
     const { blocks, omittedMetadataRows } = parseLines([...table, ...body]);
     expect(omittedMetadataRows).toEqual(table);
     const lost = parseLines([...table, "Súd rozhodol o návrhu pre."]).blocks;
@@ -186,8 +187,30 @@ describe("sk-courts document retention projection", () => {
       expect(validateAst(source, blocks).ok).toBe(true);
       const result = validateAst(source, lost);
       expect(result.ok).toBe(false);
+      expect(result.issues.map(({ code }) => code)).toContain("CONTENT_LOSS");
       expect(result.stats.missingWords).toContain("neprípustnosť");
     }
+  });
+
+  test("one missing word within the shared tolerance appears in the statistics without an issue", () => {
+    const text =
+      "Súd preskúmal predložené listiny a vyjadrenia účastníkov konania. " +
+      "Po posúdení všetkých okolností súd konštatoval neprípustnosť návrhu. " +
+      "O náhrade trov konania rozhodne samostatným uznesením po právoplatnosti rozhodnutia.";
+    const lines = [...table, title, text];
+    const { blocks, omittedMetadataRows } = parseLines([
+      ...table,
+      title,
+      text.replace(" neprípustnosť", ""),
+    ]);
+    const paragraphs = decisionTextLines(lines, {
+      omittedMetadataRows,
+      decision: stored,
+    });
+    const result = validateAst({ type: "paragraphs", paragraphs }, blocks);
+    expect(result.stats.missingWords).toEqual(["neprípustnosť"]);
+    expect(result.issues).toEqual([]);
+    expect(result.ok).toBe(true);
   });
 
   test("the short table ends at the ECLI, even before another labelled line", () => {
@@ -199,17 +222,19 @@ describe("sk-courts document retention projection", () => {
     ).toEqual([docket, ...body]);
   });
 
-  test("each printed value must agree with the stored decision", () => {
+  test("an unverified header counts toward loss on a short decision", () => {
     const lines = [...table, ...body];
-    const { omittedMetadataRows } = parseLines(lines);
+    const { blocks, omittedMetadataRows } = parseLines(lines);
     for (const field of Object.keys(stored)) {
       for (const value of [null, "other"]) {
-        expect(
-          decisionTextLines(lines, {
-            omittedMetadataRows,
-            decision: { ...stored, [field]: value },
-          }),
-        ).toEqual(lines);
+        const paragraphs = decisionTextLines(lines, {
+          omittedMetadataRows,
+          decision: { ...stored, [field]: value },
+        });
+        expect(paragraphs).toEqual(lines);
+        const result = validateAst({ type: "paragraphs", paragraphs }, blocks);
+        expect(result.ok).toBe(false);
+        expect(result.issues.map(({ code }) => code)).toContain("CONTENT_LOSS");
       }
     }
   });
