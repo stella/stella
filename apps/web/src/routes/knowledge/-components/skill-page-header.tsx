@@ -43,12 +43,12 @@ import {
   FULL_SCREEN_ROOT,
   FullScreenToggle,
 } from "@/components/inspector/skill-history/full-screen-toggle";
-import { ProposalMenu } from "@/components/inspector/skill-history/proposal-panel";
 import { RevisionMenu } from "@/components/inspector/skill-history/revision-menu";
+import { isProposableOrigin } from "@/components/inspector/skill-history/skill-history.logic";
 import {
-  countOpenProposals,
-  isProposableOrigin,
-} from "@/components/inspector/skill-history/skill-history.logic";
+  SkillReviewMenu,
+  SkillReviewSheet,
+} from "@/components/inspector/skill-history/skill-review-panel";
 import type { SkillBodyReview } from "@/components/inspector/skill-history/use-skill-body-review";
 import { useSkillReviewActions } from "@/components/inspector/skill-history/use-skill-review-actions";
 import { SkillChangeList } from "@/components/skill-publishing/skill-change-row";
@@ -307,6 +307,7 @@ export const SkillPageHeader = ({
   const showsViews = fullScreen === null;
   const navigate = useNavigate();
   const [discarding, setDiscarding] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const { pending, run, settleTyped } = useSkillPublishing({
     copyVersion: detail.copyVersion,
     decidedOn: "current-text",
@@ -315,7 +316,7 @@ export const SkillPageHeader = ({
     typed,
   });
   const reviewActions = useSkillReviewActions(review, {
-    listsProposals: isPhone ? "always" : "none-open",
+    onOpenReview: isPhone ? () => setReviewing(true) : null,
   });
   const editable = access === "content";
   const draft = editable ? detail.draft : null;
@@ -389,14 +390,8 @@ export const SkillPageHeader = ({
             {t(draftSwitch.label)}
           </Button>
         )}
-        {!isPhone && countOpenProposals(review.proposals) > 0 && (
-          <ProposalMenu
-            authorName={review.authorName}
-            compact={room === "narrow"}
-            onOpenProposal={review.openProposal}
-            openProposalId={review.openProposalId}
-            proposals={review.proposals}
-          />
+        {!isPhone && (
+          <SkillReviewMenu compact={room !== "wide"} review={review} />
         )}
         {showsViews && (
           <SkillViewSelect
@@ -432,6 +427,13 @@ export const SkillPageHeader = ({
         <EntityActionsButton size="sm" />
         {fullScreen !== null && <FullScreenToggle {...fullScreen} />}
       </div>
+      {isPhone && (
+        <SkillReviewSheet
+          onOpenChange={setReviewing}
+          open={reviewing}
+          review={review}
+        />
+      )}
       <AlertDialog
         onOpenChange={(next) => {
           if (!next && !pending) {

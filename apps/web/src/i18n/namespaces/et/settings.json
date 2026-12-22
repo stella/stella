@@ -755,7 +755,7 @@
       "auditLogsUnknownResource": "tundmatu üksus",
       "auditResourceKinds": {
         "agent_skill": "oskus",
-        "agent_skill_comment": "oskuse kommentaar",
+        "agent_skill_comment": "oskuse märkus",
         "agent_skill_proposal": "oskuse ettepanek",
         "ai_memory": "tehisintellekti mälu",
         "announcement": "teadaanne",

@@ -173,8 +173,8 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     return "done";
   };
 
-  const { suggestImprovements, suggestingImprovements } =
-    useSuggestSkillImprovements({
+  const { drafting, proposeFromNotes, suggestImprovements } =
+    useDraftedProposals({
       invalidateProposals,
       report,
       skill,
@@ -287,8 +287,9 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
   return {
     addComment,
     createProposal,
+    drafting,
+    proposeFromNotes,
     suggestImprovements,
-    suggestingImprovements,
     deleteComment,
     deleteProposal,
     reviewProposal,
@@ -404,7 +405,10 @@ const proposalDecisionWrites = ({
   return { reviewProposal, updateProposalToCurrent };
 };
 
-const useSuggestSkillImprovements = ({
+/** Which proposal stella is writing. */
+type Drafting = "improvements" | "notes";
+
+const useDraftedProposals = ({
   invalidateProposals,
   report,
   skill,
@@ -417,34 +421,56 @@ const useSuggestSkillImprovements = ({
   skillId: string;
   submitIntent: ReturnType<typeof useIdempotentSubmit>;
 }) => {
-  const [suggestingImprovements, setSuggestingImprovements] = useState(false);
-  const suggestImprovements = async (
-    focus?: string,
+  const [drafting, setDrafting] = useState<Drafting | null>(null);
+  const settle = async (
+    kind: Drafting,
+    send: () => Promise<
+      | { data: { id: string }; error: null }
+      | { data: null; error: Parameters<typeof toAPIError>[0] }
+    >,
   ): Promise<string | null> => {
-    if (suggestingImprovements) {
+    if (drafting !== null) {
       return null;
     }
-    setSuggestingImprovements(true);
-    const response = await submitIntent.run({
-      operation: `skills.suggest-improvements:${skillId}`,
-      body:
-        focus !== undefined && focus.trim().length > 0
-          ? { focus: focus.trim() }
-          : {},
-      send: async (payload) =>
-        invokeCapability(
-          "skills.proposals.suggest-improvements.create",
-          async (request) =>
-            skill.proposals["suggest-improvements"].post(payload, request),
-        ),
-    });
-    setSuggestingImprovements(false);
-    if (response.error) {
+    setDrafting(kind);
+    const response = await send();
+    setDrafting(null);
+    if (response.error !== null) {
       report(response.error);
       return null;
     }
     invalidateProposals();
     return response.data.id;
   };
-  return { suggestImprovements, suggestingImprovements };
+  return {
+    drafting,
+    proposeFromNotes: async (noteIds: readonly string[]) =>
+      settle("notes", async () =>
+        submitIntent.run({
+          operation: `skills.proposals.from-comments:${skillId}`,
+          body: {
+            commentIds: noteIds.map((id) => toSafeId<"agentSkillComment">(id)),
+          },
+          send: async (payload) =>
+            invokeCapability(
+              "skills.proposals.from-comments.create",
+              async (request) =>
+                skill.proposals["from-comments"].post(payload, request),
+            ),
+        }),
+      ),
+    suggestImprovements: async () =>
+      settle("improvements", async () =>
+        submitIntent.run({
+          operation: `skills.suggest-improvements:${skillId}`,
+          body: {},
+          send: async (payload) =>
+            invokeCapability(
+              "skills.proposals.suggest-improvements.create",
+              async (request) =>
+                skill.proposals["suggest-improvements"].post(payload, request),
+            ),
+        }),
+      ),
+  };
 };

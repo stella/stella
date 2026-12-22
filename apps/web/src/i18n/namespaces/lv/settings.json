@@ -755,7 +755,7 @@
       "auditLogsUnknownResource": "nezināms vienums",
       "auditResourceKinds": {
         "agent_skill": "prasme",
-        "agent_skill_comment": "prasmes komentārs",
+        "agent_skill_comment": "prasmes piezīme",
         "agent_skill_proposal": "prasmes priekšlikums",
         "ai_memory": "AI atmiņa",
         "announcement": "paziņojums",

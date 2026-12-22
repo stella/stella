@@ -755,7 +755,7 @@
       "auditLogsUnknownResource": "unknown item",
       "auditResourceKinds": {
         "agent_skill": "skill",
-        "agent_skill_comment": "skill comment",
+        "agent_skill_comment": "skill note",
         "agent_skill_proposal": "skill proposal",
         "ai_memory": "AI memory",
         "announcement": "announcement",

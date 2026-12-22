@@ -284,7 +284,6 @@
     },
     "lawChange": {
       "affected": "Pakeitimas paliečia {count, plural, one {# ištrauką} few {# ištraukas} many {# ištraukos} other {# ištraukų}} įgūdyje „<bdi>{skillName}</bdi>“",
-      "openProposal": "Atverti pasiūlymą",
       "openSkill": "Atverti įgūdį",
       "transitional": "Pereinamosios nuostatos"
     },

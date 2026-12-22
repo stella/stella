@@ -129,7 +129,7 @@ export const LibrarySelectionBar = ({
 
               <Button onClick={onCompose} size="sm" variant="ghost">
                 <MessageSquareTextIcon className="size-3.5" />
-                {t("internalLibrary.noteAction")}
+                {t("common.note")}
               </Button>
 
               <BookCopyMenu

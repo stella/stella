@@ -755,7 +755,7 @@
       "auditLogsUnknownResource": "neznámá položka",
       "auditResourceKinds": {
         "agent_skill": "dovednost",
-        "agent_skill_comment": "komentář k dovednosti",
+        "agent_skill_comment": "poznámka k dovednosti",
         "agent_skill_proposal": "návrh dovednosti",
         "ai_memory": "paměť AI",
         "announcement": "oznámení",

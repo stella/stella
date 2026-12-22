@@ -463,6 +463,7 @@ const mount = ({
         }
         if (
           pathname === `/v1/skills/${SKILL_ID}/revisions` ||
+          pathname === `/v1/skills/${SKILL_ID}/comments` ||
           pathname === `/v1/skills/${SKILL_ID}/proposals`
         ) {
           return Response.json({ items: [] });
@@ -840,6 +841,14 @@ test("a skill bound to a matter names that matter", async () => {
   expect(screen.getByText("Novák v. Horák")).toBeTruthy();
 });
 
+const openReview = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: new RegExp(`^${messages.skillHistory.proposals}`, "u"),
+    }),
+  );
+};
+
 test("shows inline Instructions, Context section, Preview button, Suggest improvements, and Monitor option for the skill owner", async () => {
   mount();
   const instructions = document.querySelector(
@@ -855,11 +864,13 @@ test("shows inline Instructions, Context section, Preview button, Suggest improv
       name: messages.common.preview,
     }),
   ).toBeTruthy();
+  await openReview();
   expect(
     await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
     }),
   ).toBeTruthy();
+  await press(document.body, "Escape");
   await openViewSelect();
   expect(
     await screen.findByRole("option", {
@@ -890,6 +901,7 @@ test("suggesting improvements without AI says why and sends no request", async (
       providerConfiguration: "permission_required",
     },
   });
+  await openReview();
   fireEvent.click(
     await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
@@ -906,6 +918,7 @@ test("suggesting improvements without AI says why and sends no request", async (
 
 test("suggesting improvements with AI available sends the request", async () => {
   const { posts } = mount();
+  await openReview();
   fireEvent.click(
     await screen.findByRole("button", {
       name: messages.skillHistory.suggestImprovements,
@@ -1340,6 +1353,7 @@ const mockEditor = () => {
         currentMarkdown: () => text,
         captureForSave: () => text,
         resetMarkdown: setText,
+        revealRange: () => undefined,
       }));
       return (
         <textarea
@@ -2633,19 +2647,16 @@ test("a file that left the skill says so", async () => {
   ).toBeTruthy();
 });
 
-test("the header holds history, comments and proposals", async () => {
+test("proposals and notes open from the header, and no comments mode is left", async () => {
   mountWithEditor({ changes: instructionsChanged });
+  await openReview();
+  expect(await screen.findByText(messages.common.notes)).toBeTruthy();
+  await press(document.body, "Escape");
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.actions }),
   );
-  expect(
-    await screen.findByRole("menuitemcheckbox", {
-      name: messages.skillHistory.comments,
-    }),
-  ).toBeTruthy();
-  expect(
-    screen.getByRole("menuitem", { name: messages.skillHistory.proposals }),
-  ).toBeTruthy();
+  expect(await screen.findAllByRole("menuitem")).not.toHaveLength(0);
+  expect(screen.queryAllByRole("menuitemcheckbox")).toHaveLength(0);
   await press(document.body, "Escape");
 });
 

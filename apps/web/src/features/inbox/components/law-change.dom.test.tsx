@@ -101,8 +101,6 @@ test("a drafted law change opens the exact proposal on the affected skill", () =
   const proposalId = "00000000-0000-4000-8000-000000000205";
   const ui = showChange({ ...wording, proposalId }, "en");
   expect(
-    ui
-      .getByRole("link", { name: en.inbox.lawChange.openProposal })
-      .getAttribute("href"),
+    ui.getByRole("link", { name: en.common.openProposal }).getAttribute("href"),
   ).toBe(`/knowledge/tools/skills/${wording.skillId}?proposalId=${proposalId}`);
 });

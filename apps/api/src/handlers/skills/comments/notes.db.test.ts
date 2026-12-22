@@ -82,6 +82,7 @@ const seedTeamSkill = async () => {
   return skillId;
 };
 
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the type parameter IS the API: callers pin the handler's own context type per call
 const asPerson = <TContext>(
   fields: Partial<Parameters<typeof skillHandlerContext<TContext>>[0]>,
 ) =>
