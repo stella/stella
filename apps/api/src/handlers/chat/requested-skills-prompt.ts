@@ -1,6 +1,5 @@
 import type { Result } from "better-result";
 
-import type { SafeDbError } from "@/api/db/safe-db-types";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import { chatPartText } from "@/api/handlers/chat/chat-message-parts";
 import { buildRequestedSkillsSection } from "@/api/handlers/chat/chat-prompt";
@@ -13,7 +12,10 @@ import {
   activeSkillRead,
   CHAT_SKILL_SOURCE,
 } from "@/api/lib/agent-skills/skills";
-import type { LoadedChatSkill } from "@/api/lib/agent-skills/skills";
+import type {
+  ChatSkillLoadError,
+  LoadedChatSkill,
+} from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 import { tryLibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import type {
@@ -54,7 +56,7 @@ export const loadRequestedSkillsPrompt = async ({
   promptTarget,
   ...options
 }: RequestedSkillsPromptOptions): Promise<
-  Result<RequestedSkillsPrompt, SafeDbError>
+  Result<RequestedSkillsPrompt, ChatSkillLoadError>
 > => {
   const latest = latestUserMessage(messages);
   const operationKey = chatSkillUseOperationKey(messages);

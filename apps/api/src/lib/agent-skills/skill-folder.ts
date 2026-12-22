@@ -182,7 +182,10 @@ export function readSkillCopy<R extends Result<unknown, unknown>>(
   options: ReadSkillFolderOptions,
   read: (folder: SkillFolder) => Promise<R>,
 ): Promise<
-  Result<SkillFolder & { contents: InferOk<R> }, HandlerError | InferErr<R>>
+  Result<
+    SkillFolder & { contents: InferOk<R> },
+    HandlerError<404 | 409> | InferErr<R>
+  >
 >;
 export async function readSkillCopy(
   tx: Transaction,

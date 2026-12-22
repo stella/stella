@@ -1,6 +1,8 @@
 import { Result } from "better-result";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { agentSkills } from "@/api/db/schema";
 import { toAgentSkillResponse } from "@/api/handlers/skills/response";
 import { readSkillDraftSummary } from "@/api/lib/agent-skills/publish-draft";
 import {
@@ -12,6 +14,11 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  LIBRARY_EDITOR_COLUMNS,
+  libraryEditorJoins,
+  toLibraryEditor,
+} from "@/api/lib/library/last-editor";
 
 const getSkillParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -26,7 +33,7 @@ const config = {
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
     "resource file with its content. `draft` lists the unpublished changes, " +
-    "null when there are none; edit from state=draft. A skill never published (`publication`) has only state=draft. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
+    "null when there are none; edit from state=draft. A skill never published (`publication`) has only state=draft. `updatedBy` is the member who last changed the published skill, null when no member is known. Pass copyVersion as expectedCopyVersion when editing the skill or its files. A team skill is readable by every " +
     "member of the organization, a bound one only by members who reach its " +
     "matter or client; a private one only by its author.",
   permissions: { chat: ["create"] },
@@ -71,7 +78,21 @@ const getSkill = createSafeRootHandler(
                 skillId: skill.id,
                 state: query.state,
               });
-              return files.map((resources) => ({ draft, resources }));
+              const {
+                member: [editorMember, editorMemberCondition],
+                user: [editorUser, editorUserCondition],
+              } = libraryEditorJoins(
+                agentSkills.updatedBy,
+                session.activeOrganizationId,
+              );
+              const [editor] = await tx
+                .select(LIBRARY_EDITOR_COLUMNS)
+                .from(agentSkills)
+                .leftJoin(editorMember, editorMemberCondition)
+                .leftJoin(editorUser, editorUserCondition)
+                .where(eq(agentSkills.id, skill.id))
+                .limit(1);
+              return files.map((resources) => ({ draft, editor, resources }));
             },
           ),
       ),
@@ -81,6 +102,8 @@ const getSkill = createSafeRootHandler(
       ...toAgentSkillResponse(skill, contents.resources),
       copyVersion,
       draft: contents.draft,
+      updatedBy:
+        contents.editor === undefined ? null : toLibraryEditor(contents.editor),
     });
   },
 );

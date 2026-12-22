@@ -248,6 +248,8 @@ type SkillDraftFileChange = (typeof SKILL_DRAFT_FILE_CHANGES)[number];
 
 type SkillDraftFileSummary = {
   change: SkillDraftFileChange;
+  /** Who last changed it in the draft; one of the summary's `editors`. */
+  editorId: string | null;
   /** Where the file is, or was for a deleted one. */
   path: string;
   /** Where a renamed file is published. */
@@ -353,13 +355,20 @@ export const readSkillDraftSummary = async (
     // Per file at most one row for its published file and one of its own.
     .limit(LIMITS.agentSkillResourcesPerSkill * 2);
   const files = rows.flatMap(
-    ({ billing, content, path, publishedPath }): SkillDraftFileSummary[] => {
+    ({
+      billing,
+      content,
+      path,
+      publishedPath,
+      updatedBy,
+    }): SkillDraftFileSummary[] => {
       const change = fileChangeOf({ content, path, publishedPath });
       return change === null
         ? []
         : [
             {
               change,
+              editorId: updatedBy,
               path:
                 path ??
                 publishedPath ??
@@ -413,6 +422,8 @@ export const readSkillDraftSummary = async (
     instructionsChanged,
     /** Publishing changed instructions sends a scheduled change back. */
     scheduledChange: scheduled > 0,
+    /** Who last changed the instructions or the details in the draft. */
+    textEditorId: draft.textUpdatedBy,
     updatedAt: draft.updatedAt,
   };
 };

@@ -113,14 +113,17 @@ type SkillView = {
     conflict: boolean;
     files: {
       change: string;
+      editorId: string | null;
       path: string;
       publishedPath: string | null;
       textChanged: boolean;
     }[];
     instructionsChanged: boolean;
+    textEditorId: string | null;
   };
   name: string;
   resources: { content: string; id: string; path: string }[];
+  updatedBy: { id: string } | null;
 };
 
 const view = async (
@@ -196,8 +199,15 @@ describe("a published skill's draft", () => {
     expect(textsOf(published)).toEqual({});
     expect(published.draft).toMatchObject({
       conflict: false,
-      files: [{ change: "added", path: "references/new.md" }],
+      files: [
+        {
+          change: "added",
+          editorId: ids.userA1,
+          path: "references/new.md",
+        },
+      ],
       instructionsChanged: true,
+      textEditorId: ids.userA1,
     });
 
     const draftFileId = await fileIdAt(skillId, "references/new.md");
@@ -205,6 +215,7 @@ describe("a published skill's draft", () => {
     const after = await view(skillId, "published");
     expect(after.body).toBe("Draft text.");
     expect(after.draft).toBeNull();
+    expect(after.updatedBy?.id).toBe(ids.userA1);
     expect(after.resources).toMatchObject([
       { content: "New file.", id: draftFileId, path: "references/new.md" },
     ]);

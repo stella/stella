@@ -5,7 +5,7 @@ import * as v from "valibot";
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
-import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import type { Transaction } from "@/api/db/types";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
@@ -35,6 +35,7 @@ import {
   type ActiveSkillContext,
   activeSkillRead,
   chatSkillId,
+  type ChatSkillLoadError,
   chatSkillOrigin,
   type ChatSkillRef,
   loadAvailableChatSkill,
@@ -800,7 +801,7 @@ const inferSkillResourceMimeType = (path: string): string => {
 
 /** A skill read that failed in the database is a server defect for the tool. */
 const unwrapSkillRead = <T>(
-  result: Result<T, SafeDbError>,
+  result: Result<T, ChatSkillLoadError>,
   message: string,
 ): T => {
   if (Result.isError(result)) {

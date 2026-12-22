@@ -20,7 +20,6 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   agentSkillDrafts,
   type AgentSkillOrigin,
-  agentSkillResources,
   agentSkills,
 } from "@/api/db/schema";
 import {
@@ -32,11 +31,9 @@ import type {
   SkillBinding,
   SkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
+import { publishedCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import {
-  publishedCopyColumns,
-  publishedCopyVersion,
-} from "@/api/lib/agent-skills/copy-version";
-import {
+  readSkillCopy,
   readSkillFolder,
   readSkillFolderFiles,
   readSkillFolderPaths,
@@ -236,7 +233,7 @@ export const resolveActiveSkillContext = async ({
   activeSkill: ActiveChatSkillRequest | undefined;
   memberRole: ChatMemberRole;
 }): Promise<
-  Result<ActiveSkillContext | null, HandlerError<403 | 404> | SafeDbError>
+  Result<ActiveSkillContext | null, HandlerError<403 | 404 | 409> | SafeDbError>
 > => {
   if (!activeSkill) {
     return Result.ok(null);
@@ -308,15 +305,37 @@ const resolveInstalledActiveSkill = async ({
   activeSkill: { skillId: SafeId<"agentSkill">; state: SkillState };
   memberRole: ChatMemberRole;
 }): Promise<
-  Result<ActiveSkillContext, HandlerError<403 | 404> | SafeDbError>
+  Result<ActiveSkillContext, HandlerError<403 | 404 | 409> | SafeDbError>
 > => {
   const read = await safeDb(
     async (tx) =>
-      await readSkillFolder(tx, {
-        organizationId,
-        skillId: activeSkill.skillId,
-        state: activeSkill.state,
-      }),
+      await readSkillCopy(
+        tx,
+        {
+          organizationId,
+          skillId: activeSkill.skillId,
+          state: activeSkill.state,
+        },
+        async ({ published }) => {
+          const canEdit = canEditActiveSkill({
+            boundClientId: published.boundClientId,
+            boundWorkspaceId: published.boundWorkspaceId,
+            memberRole,
+            origin: published.origin,
+            scope: published.scope,
+            skillUserId: published.userId,
+            userId,
+          });
+          // A thread keeps the skill it was opened with. One whose member may
+          // no longer edit the skill goes on with what everybody gets.
+          const state = canEdit ? activeSkill.state : "published";
+          const paths = await readSkillFolderPaths(tx, {
+            skillId: published.id,
+            state,
+          });
+          return Result.ok({ canEdit, paths, state });
+        },
+      ),
   );
   if (Result.isError(read)) {
     return Result.err(read.error);
@@ -325,19 +344,11 @@ const resolveInstalledActiveSkill = async ({
     return Result.err(read.value.error);
   }
   const folder = read.value.value;
-  const { draft, published } = folder;
-  const canEdit = canEditActiveSkill({
-    boundClientId: published.boundClientId,
-    boundWorkspaceId: published.boundWorkspaceId,
-    memberRole,
-    origin: published.origin,
-    scope: published.scope,
-    skillUserId: published.userId,
-    userId,
-  });
-  // A thread keeps the skill it was opened with. One whose member may no
-  // longer edit the skill goes on with what everybody gets.
-  const state = canEdit ? activeSkill.state : "published";
+  const {
+    contents: { canEdit, paths, state },
+    draft,
+    published,
+  } = folder;
   const skill = state === activeSkill.state ? folder.skill : published;
   if (state === "published" && published.publication === "unpublished") {
     return Result.err(skillNotPublished());
@@ -361,13 +372,6 @@ const resolveInstalledActiveSkill = async ({
     })
   ) {
     return Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
-  }
-
-  const resources = await safeDb(
-    async (tx) => await readSkillFolderPaths(tx, { skillId: skill.id, state }),
-  );
-  if (Result.isError(resources)) {
-    return Result.err(resources.error);
   }
 
   return Result.ok({
@@ -395,7 +399,7 @@ const resolveInstalledActiveSkill = async ({
     id: skill.id,
     origin: skill.origin,
     requiredTools: readSkillRequiredTools(skill.metadata),
-    resources: resources.value.map((path) => ({ path })),
+    resources: paths.map((path) => ({ path })),
     source: CHAT_SKILL_SOURCE.installed,
     toolName: skill.slug,
     version: skill.version,
@@ -458,6 +462,9 @@ export type LoadedChatSkill = {
   version: string | null;
 } & ChatSkillRef;
 
+/** The database failed, or the skill kept changing while it was read. */
+export type ChatSkillLoadError = HandlerError<404 | 409> | SafeDbError;
+
 /**
  * Resolves `skillName` against the caller's skills when the tool runs, not
  * when the catalog was built. `null` means the skill is no longer available
@@ -469,13 +476,13 @@ export const loadAvailableChatSkill = async ({
 }: ChatSkillContext & {
   activeSkill?: ActiveSkillRead | undefined;
   skillName: string;
-}): Promise<Result<LoadedChatSkill | null, SafeDbError>> =>
+}): Promise<Result<LoadedChatSkill | null, ChatSkillLoadError>> =>
   (await loadAvailableChatSkills({ ...context, skillNames: [skillName] })).map(
     (loaded) => loaded.get(skillName) ?? null,
   );
 
 /**
- * `loadAvailableChatSkill` for several names in two queries. A name missing
+ * `loadAvailableChatSkill` for several names. A name missing
  * from the result is not available to the caller. An enabled row shadows the
  * built-in with the same slug, as in the catalog.
  */
@@ -489,7 +496,7 @@ export const loadAvailableChatSkills = async ({
 }: ChatSkillContext & {
   activeSkill?: ActiveSkillRead | undefined;
   skillNames: readonly string[];
-}): Promise<Result<Map<string, LoadedChatSkill>, SafeDbError>> => {
+}): Promise<Result<Map<string, LoadedChatSkill>, ChatSkillLoadError>> => {
   const rowsResult = await findInstalledSkills({
     activeSkill,
     bindingScope,
@@ -509,70 +516,57 @@ export const loadAvailableChatSkills = async ({
     return Result.ok(new Map(builtIns));
   }
 
-  const resources = await safeDb((tx) =>
-    tx
-      .select({
-        path: agentSkillResources.path,
-        skillId: agentSkillResources.skillId,
-      })
-      .from(agentSkillResources)
-      .where(
-        inArray(
-          agentSkillResources.skillId,
-          rows.map(({ id }) => id),
-        ),
-      )
-      .orderBy(agentSkillResources.path)
-      .limit(LIMITS.agentSkillResourcesPerSkill * rows.length),
+  // Text, files and version of each skill come from one copy of it.
+  const read = await safeDb(
+    async (
+      tx,
+    ): Promise<
+      Result<[string, LoadedChatSkill][], HandlerError<404 | 409>>
+    > => {
+      const loaded: [string, LoadedChatSkill][] = [];
+      for (const { id, slug } of rows) {
+        const state =
+          activeSkill !== undefined && activeSkill.id === id
+            ? activeSkill.state
+            : "published";
+        const copy = await readSkillCopy(
+          tx,
+          { organizationId, skillId: id, state },
+          async () =>
+            Result.ok(await readSkillFolderPaths(tx, { skillId: id, state })),
+        );
+        if (Result.isOk(copy)) {
+          const { contents: paths, copyVersion, skill } = copy.value;
+          // The slug stays the published one: it names the tool in this chat.
+          loaded.push([
+            slug,
+            {
+              body: skill.body,
+              contentHash: skill.contentHash,
+              compatibility: skill.compatibility,
+              description: skill.description,
+              id,
+              license: skill.license,
+              metadata: skill.metadata,
+              name: slug,
+              origin: skill.origin,
+              resources: paths.map((path) => ({ path })),
+              source: CHAT_SKILL_SOURCE.installed,
+              copyVersion,
+              version: skill.version,
+            },
+          ]);
+        } else if (copy.error.status !== 404) {
+          return Result.err(copy.error);
+        }
+      }
+      return Result.ok(loaded);
+    },
   );
-  if (Result.isError(resources)) {
-    return Result.err(resources.error);
+  if (Result.isError(read)) {
+    return Result.err(read.error);
   }
-  const draftPaths =
-    activeSkill?.state === "draft" &&
-    rows.some(({ id }) => id === activeSkill.id)
-      ? await safeDb(
-          async (tx) =>
-            await readSkillFolderPaths(tx, {
-              skillId: activeSkill.id,
-              state: "draft",
-            }),
-        )
-      : Result.ok(null);
-  if (Result.isError(draftPaths)) {
-    return Result.err(draftPaths.error);
-  }
-  const pathsOf = (skillId: SafeId<"agentSkill">) =>
-    draftPaths.value !== null && skillId === activeSkill?.id
-      ? draftPaths.value
-      : resources.value
-          .filter((resource) => resource.skillId === skillId)
-          .slice(0, LIMITS.agentSkillResourcesPerSkill)
-          .map(({ path }) => path);
-
-  return Result.ok(
-    new Map([
-      ...rows.map((row): [string, LoadedChatSkill] => [
-        row.slug,
-        {
-          body: row.body,
-          contentHash: row.contentHash,
-          compatibility: row.compatibility,
-          description: row.description,
-          id: row.id,
-          license: row.license,
-          metadata: row.metadata,
-          name: row.slug,
-          origin: row.origin,
-          resources: pathsOf(row.id).map((path) => ({ path })),
-          source: CHAT_SKILL_SOURCE.installed,
-          copyVersion: row.copyVersion,
-          version: row.version,
-        },
-      ]),
-      ...builtIns,
-    ]),
-  );
+  return read.value.map((loaded) => new Map([...loaded, ...builtIns]));
 };
 
 const loadBuiltInSkill = (skillName: string): LoadedChatSkill => {
@@ -747,20 +741,11 @@ const findInstalledSkills = async ({
   const rows = await safeDb((tx) =>
     tx
       .select({
-        boundClientId: agentSkills.boundClientId,
-        boundWorkspaceId: agentSkills.boundWorkspaceId,
         contentHash: agentSkills.contentHash,
         id: agentSkills.id,
+        origin: agentSkills.origin,
         scope: agentSkills.scope,
         slug: agentSkills.slug,
-        description: agentSkills.description,
-        version: agentSkills.version,
-        license: agentSkills.license,
-        compatibility: agentSkills.compatibility,
-        metadata: agentSkills.metadata,
-        body: agentSkills.body,
-        origin: agentSkills.origin,
-        ...publishedCopyColumns(),
       })
       .from(agentSkills)
       .where(
@@ -781,12 +766,7 @@ const findInstalledSkills = async ({
   }
 
   const bySlug = new Map<string, InstalledSkillRow>();
-  for (const {
-    draftWrites,
-    pending,
-    skillWrites,
-    ...row
-  } of rows.value.toSorted(
+  for (const row of rows.value.toSorted(
     (a, b) =>
       activeSkillPriority(a.id, activeSkill?.id) -
         activeSkillPriority(b.id, activeSkill?.id) ||
@@ -795,14 +775,7 @@ const findInstalledSkills = async ({
       a.id.localeCompare(b.id),
   )) {
     if (!bySlug.has(row.slug)) {
-      bySlug.set(row.slug, {
-        ...row,
-        copyVersion: publishedCopyVersion({
-          draftWrites,
-          pending,
-          skillWrites,
-        }),
-      });
+      bySlug.set(row.slug, row);
     }
   }
   if (activeSkill?.state !== "draft") {
@@ -823,29 +796,19 @@ const findInstalledSkills = async ({
   if (Result.isError(folder)) {
     return Result.err(folder.error);
   }
-  // The slug stays the published one: it names the tool in this chat.
   if (Result.isOk(folder.value)) {
-    const { copyVersion, skill } = folder.value.value;
-    bySlug.set(drafted.slug, { ...skill, copyVersion });
+    const { contentHash } = folder.value.value.skill;
+    bySlug.set(drafted.slug, { ...drafted, contentHash });
   }
   return Result.ok(bySlug);
 };
 
 type InstalledSkillRow = {
-  boundClientId: SafeId<"contact"> | null;
-  boundWorkspaceId: SafeId<"workspace"> | null;
   contentHash: string;
-  body: string;
-  compatibility: string | null;
-  description: string;
   id: SafeId<"agentSkill">;
-  license: string | null;
-  metadata: Record<string, string>;
   origin: AgentSkillOrigin;
   scope: "team" | "private";
   slug: string;
-  copyVersion: string;
-  version: string | null;
 };
 
 /**

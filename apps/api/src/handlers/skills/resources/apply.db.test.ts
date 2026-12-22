@@ -322,6 +322,7 @@ test("snapshot scope and final package limits are independent of review row coun
     ...access,
     skillId,
     resourcePath: path,
+    state: "draft",
   });
   if (Result.isError(single)) {
     throw single.error;
@@ -330,7 +331,11 @@ test("snapshot scope and final package limits are independent of review row coun
     "SKILL.md",
     path,
   ]);
-  const full = await readSkillSnapshot(safeDb, { ...access, skillId });
+  const full = await readSkillSnapshot(safeDb, {
+    ...access,
+    skillId,
+    state: "draft",
+  });
   if (Result.isError(full)) {
     throw full.error;
   }
