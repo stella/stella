@@ -346,7 +346,6 @@ const decisionBandWalk = (options: DecisionTypeRangeOptions) => {
         ...decisionFilterConditions(query, sibling),
       ]),
     )
-    .limit(DECISION_WORK_MANIFESTATIONS_MAX)
     .offset(0)
     .as("better_sibling");
   const earlierSibling = tx
