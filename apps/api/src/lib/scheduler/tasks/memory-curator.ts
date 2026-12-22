@@ -3,7 +3,6 @@ import { and, asc, eq, inArray, lt, not } from "drizzle-orm";
 import { Temporal } from "@stll/time";
 
 import { aiMemories } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -125,7 +124,10 @@ const restoreStaleMemories = async ({
             ),
           )
           .returning(memoryLifecycleReturning);
-        await recordRestoredMemoryAuditEvents(tx, rows);
+        await recordAuditGroups({
+          tx,
+          groups: restoredMemoryAuditGroups(rows),
+        });
         return rows;
       }),
   });
@@ -258,34 +260,24 @@ const groupRowsByOrganization = (
   return rowsByOrganization;
 };
 
-const recordRestoredMemoryAuditEvents = async (
-  tx: Transaction,
-  rows: readonly MemoryLifecycleRow[],
-): Promise<void> => {
-  if (rows.length === 0) {
-    return;
-  }
-  await recordAuditGroups({
-    tx,
-    groups: [...groupRowsByOrganization(rows)].map(
-      ([organizationId, organizationRows]) => ({
-        bindings: {
-          execution: MEMORY_CURATOR_AUDIT_EXECUTION,
-          organizationId,
-          workspaceId: null,
-          userId: MEMORY_CURATOR_AUDIT_ACTOR,
+const restoredMemoryAuditGroups = (rows: readonly MemoryLifecycleRow[]) =>
+  [...groupRowsByOrganization(rows)].map(
+    ([organizationId, organizationRows]) => ({
+      bindings: {
+        execution: MEMORY_CURATOR_AUDIT_EXECUTION,
+        organizationId,
+        workspaceId: null,
+        userId: MEMORY_CURATOR_AUDIT_ACTOR,
+      },
+      events: organizationRows.map((row) => ({
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
+        resourceId: row.id,
+        workspaceId: row.workspaceId,
+        changes: {
+          status: { old: "stale", new: "active" },
         },
-        events: organizationRows.map((row) => ({
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
-          resourceId: row.id,
-          workspaceId: row.workspaceId,
-          changes: {
-            status: { old: "stale", new: "active" },
-          },
-          metadata: { source: MEMORY_CURATOR_TASK },
-        })),
-      }),
-    ),
-  });
-};
+        metadata: { source: MEMORY_CURATOR_TASK },
+      })),
+    }),
+  );
