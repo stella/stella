@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
+import { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "@stll/api-contract/citation-check";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
@@ -63,6 +64,7 @@ export const admitLinkedClaim = async ({
       return Result.err(
         new HandlerError({
           status: 403,
+          code: CITATION_CHECK_CHAT_ANONYMIZED_CODE,
           message:
             "Citation checks are unavailable for anonymized conversations",
         }),

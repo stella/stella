@@ -42,15 +42,12 @@ import {
   decisionBySlugOptions,
   decisionOptions,
 } from "@/features/case-law/queries/decisions";
-import { CHAT_THREAD_ANONYMIZATION } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
-import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { detached } from "@/lib/detached";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
-import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 
 type CitationCacheRequest =
@@ -265,14 +262,12 @@ export const ChatAnswerDecisionProvider = ({
   message,
   isAwaitingUser,
   threadAnonymization,
-  threadRef,
   turnStatus,
   children,
 }: {
   message: ChatUIMessage;
   /** Only an answer known to hold no withheld value offers a check. */
   threadAnonymization: ChatThreadAnonymization;
-  threadRef: ChatThreadRef | undefined;
   isAwaitingUser: boolean;
   /** A running turn is still writing the sentences a check would judge. */
   turnStatus: "running" | "finished";
@@ -288,17 +283,13 @@ export const ChatAnswerDecisionProvider = ({
     appOrigins,
   });
   const checkable =
-    turnStatus === "finished" &&
-    threadAnonymization === CHAT_THREAD_ANONYMIZATION.plain;
+    turnStatus === "finished" && threadAnonymization.status === "plain";
   const checkEnabled = useCallerFeatureEnabled(CALLER_FEATURE.citationCheck, {
     enabled: checkable && targets.length > 0,
   });
   const citationCheck: AnswerCitationCheck =
-    checkEnabled && checkable && threadRef !== undefined
-      ? {
-          type: "on",
-          threadId: toSafeId<"chatThread">(threadRef.threadId),
-        }
+    checkEnabled && checkable
+      ? { type: "on", threadId: threadAnonymization.threadId }
       : { type: "off" };
   const reads = new Map<string, DecisionCitationRead>();
   const routes = new Map<string, DecisionCitationRead>();

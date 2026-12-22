@@ -677,7 +677,9 @@ const getMessages = createSafeRootHandler(
       lastActivityAt: page.lastActivityAt,
       threadRevision: serializeThreadRevision(thread.updatedAt),
       threadExists: true,
-      usedAnonymization: thread.usedAnonymization,
+      // The flag is only ever set: a turn stored after the thread read is on
+      // the page, and only the page's own snapshot knows it was anonymized.
+      usedAnonymization: thread.usedAnonymization || page.usedAnonymization,
       webSearchAvailable,
       webSearchEnabled: thread.webSearchEnabled,
       ...currentThreadModelSelection({

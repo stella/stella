@@ -2,17 +2,28 @@ import type { ComponentProps } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
-import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
+import {
+  CHAT_RESOURCE_HREF_PREFIX,
+  CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+} from "@stll/api-contract";
+import { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "@stll/api-contract/citation-check";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
-import { parseTimeZoneId } from "@stll/time";
 
+import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import type { ChatUIMessage } from "@/components/chat/chat-ui-tools";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
-import type { OrganizationSettings } from "@/queries/organization-settings";
 
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
 
@@ -27,9 +38,7 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
-const { CHAT_THREAD_ANONYMIZATION } =
-  await import("@/features/chat/chat-runtime-registry");
-const { toChatThreadId } = await import("@/lib/chat-thread-ref");
+const { getAnalytics } = await import("@/lib/analytics/provider");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { decisionOptions } =
   await import("@/features/case-law/queries/decisions");
@@ -46,7 +55,6 @@ const messages = (await import("@/i18n/langs/en.json")).default;
 const ORGANIZATION_ID = "citation-org";
 const USER_ID = "citation-member";
 const THREAD_ID = "019a0000-0000-7000-8000-000000000302";
-const UTC = parseTimeZoneId("UTC") ?? panic("UTC fixture must exist");
 
 const cited = {
   ...dockedChatLegalPayloads.decision,
@@ -57,35 +65,6 @@ const cited = {
   country: "CZE",
   language: "cs",
 } satisfies PublicCaseLawDecision;
-
-const settings = (status: "enabled" | "hidden") =>
-  ({
-    declaredFeatureIds: ["citation-check"],
-    capabilities: { "citation-check": { status } },
-    deploymentFeatures: { legalLists: false, invoiceLinks: false },
-    documentProcessingMode: "off",
-    matterNumberPattern: "{year}/{number}",
-    documentNamePattern: null,
-    matterNumberPadding: 3,
-    matterNumberingEnabled: false,
-    notificationDetailsHidden: false,
-    practiceJurisdictions: [],
-    promptCachingEnabled: true,
-    aiInstructions: "",
-    aiInstructionsMaxLength: 3000,
-    managedAIResidency: "eu",
-    memoryExtractionEnabled: false,
-    localRunMaxApprovalMode: "full_auto",
-    localRunNetwork: { mode: "open" },
-    desktopAIActions: "preferred",
-    timeMinimumUnitMinutes: 1,
-    timeEditWindowDays: 30,
-    timeLockedThroughMonth: null,
-    timeNarrativeRequired: false,
-    timeZone: UTC,
-    primaryJurisdictionTimeZone: UTC,
-    timeZoneSource: "organization",
-  }) satisfies OrganizationSettings;
 
 const PASSAGE = "Uznáním dluhu počíná běžet nová promlčecí doba.";
 const CHECKED_DECISION = {
@@ -114,7 +93,7 @@ const clients: InstanceType<typeof QueryClient>[] = [];
 /** Every check requested, as the endpoint would receive it. */
 let checks: unknown[] = [];
 
-const answerChecksWith = (answer: unknown) => {
+const answerChecksWith = (answer: unknown, status = 200) => {
   checks = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -123,7 +102,7 @@ const answerChecksWith = (answer: unknown) => {
         return panic(`Unexpected request: ${request.url}`);
       }
       checks.push(await request.json());
-      return Response.json(answer);
+      return Response.json(answer, { status });
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -136,6 +115,7 @@ beforeAll(async () => {
 });
 afterEach(() => {
   cleanup();
+  mock.restore();
   for (const client of clients) {
     client.clear();
   }
@@ -154,7 +134,10 @@ const renderAnswer = async ({
   feature,
   markdown = `The debtor acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})). It lasts ten years.`,
   turnStatus = "finished",
-  threadAnonymization = CHAT_THREAD_ANONYMIZATION.plain,
+  threadAnonymization = {
+    status: "plain",
+    threadId: toSafeId<"chatThread">(THREAD_ID),
+  },
 }: {
   feature: "enabled" | "hidden";
   markdown?: string;
@@ -173,7 +156,7 @@ const renderAnswer = async ({
       organizationId: ORGANIZATION_ID,
       userId: USER_ID,
     }).queryKey,
-    settings(feature),
+    citationCheckSettings(feature),
   );
   const message = {
     id: "answer",
@@ -203,10 +186,6 @@ const renderAnswer = async ({
                     isAwaitingUser={false}
                     message={message}
                     threadAnonymization={threadAnonymization}
-                    threadRef={{
-                      scope: "global",
-                      threadId: toChatThreadId(THREAD_ID),
-                    }}
                     turnStatus={turnStatus}
                   >
                     <MessageResponseImpl
@@ -316,14 +295,19 @@ test("a check runs only when asked for, once, and names its chat", async () => {
   expect(checks).toEqual([request]);
 });
 
-test.each([
-  CHAT_THREAD_ANONYMIZATION.anonymized,
-  CHAT_THREAD_ANONYMIZATION.unknown,
-])(
-  "an answer in a chat whose anonymization is %s offers no check",
+const UNCHECKED_CHATS = [
+  { status: "anonymized" },
+  { status: "unknown" },
+] as const satisfies readonly ChatThreadAnonymization[];
+
+test.each(UNCHECKED_CHATS)(
+  "an answer in a chat whose anonymization is $status offers no check",
   async (threadAnonymization) => {
     answerChecksWith(SUPPORTED);
-    await renderAnswer({ feature: "enabled", threadAnonymization });
+    await renderAnswer({
+      feature: "enabled",
+      threadAnonymization,
+    });
     await openCard();
 
     expect(checkButton()).toBeNull();
@@ -368,3 +352,58 @@ test("a decision the database does not hold is reported as such, not as unsuppor
   ).toBeDefined();
   expect(screen.queryByText("Does not address")).toBeNull();
 });
+
+test.each([
+  {
+    reason: "the chat used anonymized mode",
+    status: 403,
+    code: CITATION_CHECK_CHAT_ANONYMIZED_CODE,
+    text: "This chat has used anonymization, so citations in its answers cannot be checked.",
+  },
+  {
+    reason: "the chat is gone",
+    status: 404,
+    code: CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+    text: "This chat is no longer available to you, so its citations cannot be checked.",
+  },
+  {
+    reason: "the check is not the reader's to use",
+    status: 403,
+    code: "forbidden",
+    text: "Citation checks are not available to you in this organization.",
+  },
+])(
+  "a check refused because $reason says so once and for all",
+  async ({ code, status, text }) => {
+    const capture = spyOn(getAnalytics(), "captureError");
+    answerChecksWith({ code, message: "Refused" }, status);
+    await renderAnswer({ feature: "enabled" });
+    await openCard();
+    await pressCheck();
+
+    expect(await screen.findByText(text)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(checkButton()).toBeNull();
+    expect(checks).toHaveLength(1);
+    expect(capture).not.toHaveBeenCalled();
+  },
+);
+
+test.each([429, 503])(
+  "a check that answered %d can be asked again and is reported",
+  async (status) => {
+    const capture = spyOn(getAnalytics(), "captureError");
+    answerChecksWith({ message: "Unavailable" }, status);
+    await renderAnswer({ feature: "enabled" });
+    await openCard();
+    await pressCheck();
+
+    expect(
+      await screen.findByText(
+        "The citation check did not complete. Try again.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeNull();
+    expect(capture).toHaveBeenCalledTimes(1);
+  },
+);

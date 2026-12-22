@@ -62,6 +62,10 @@ import {
   copyThreadArtefactTitle,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
+import {
+  readThreadStoredContentSendModeOnTx,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
@@ -145,7 +149,6 @@ const FORKED_THREAD_COLUMNS = {
   titleSource: chatThreads.titleSource,
   ...THREAD_ARTEFACT_PROVENANCE_SELECTION,
   subjectDecisionId: chatThreads.subjectDecisionId,
-  usedAnonymization: chatThreads.usedAnonymization,
   webSearchEnabled: chatThreads.webSearchEnabled,
   workspaceId: chatThreads.workspaceId,
 } as const;
@@ -965,6 +968,12 @@ export const createForkThread = ({
           if (prefixRows === null) {
             return { kind: "boundary-missing" as const };
           }
+          // Read after the messages, never with the source: a turn accepted
+          // between the two would be copied under a flag that misses it.
+          const sendMode = await readThreadStoredContentSendModeOnTx({
+            threadId: params.threadId,
+            tx,
+          });
           // A fork branches off an answer: the boundary is the last row of the
           // copied prefix, and ending on an ask would hand the fork a thread
           // whose final turn is an unanswered question.
@@ -1056,6 +1065,8 @@ export const createForkThread = ({
             unresolvedFileIds: sourceFileIds.filter(
               (fileId) => !resolvedFileIds.has(fileId),
             ),
+            usedAnonymization:
+              sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized,
           };
         }),
       );
@@ -1116,6 +1127,7 @@ export const createForkThread = ({
         sourceFiles,
         steps,
         unresolvedFileIds,
+        usedAnonymization,
       } = reads;
       // A copy of a thread shared with the caller: its messages are another
       // member's, so they never feed the caller's personal memory.
@@ -1222,7 +1234,7 @@ export const createForkThread = ({
           parentThreadId: params.threadId,
           ...copyThreadArtefactTitle(source),
           subjectDecisionId: source.subjectDecisionId,
-          usedAnonymization: source.usedAnonymization,
+          usedAnonymization,
           userId: user.id,
           webSearchEnabled: source.webSearchEnabled,
           workspaceId: forkWorkspaceId,

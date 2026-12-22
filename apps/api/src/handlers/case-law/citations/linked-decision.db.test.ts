@@ -3,6 +3,9 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
+import { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "@stll/api-contract/citation-check";
+
 import { organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources, chatThreads } from "@/api/db/schema";
@@ -247,17 +250,32 @@ test.each([
 
 // timeout: embedded Postgres role-gated reads share the bounded database-test budget.
 test.each([
-  ["an anonymized chat", anonymizedThreadId, 403],
-  ["another member's chat", otherMembersThreadId, 404],
-  ["a chat that does not exist", createSafeId<"chatThread">(), 404],
+  [
+    "an anonymized chat",
+    anonymizedThreadId,
+    403,
+    CITATION_CHECK_CHAT_ANONYMIZED_CODE,
+  ],
+  [
+    "another member's chat",
+    otherMembersThreadId,
+    404,
+    CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+  ],
+  [
+    "a chat that does not exist",
+    createSafeId<"chatThread">(),
+    404,
+    CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+  ],
 ])(
   "a link in %s is refused, and no model is asked",
-  async (_case, threadId, status) => {
+  async (_case, threadId, status, code) => {
     const { asked, response } = await requestLinkCheck(judgmentId, threadId);
     if (!(response instanceof HttpStatusResponse)) {
-      return expect.unreachable("The check was not refused");
+      throw new TypeError("The check was not refused");
     }
-    expect(response).toMatchObject({ code: status });
+    expect(response).toMatchObject({ code: status, response: { code } });
     expect(asked).toEqual([]);
   },
   DB_TEST_TIMEOUT_MS,

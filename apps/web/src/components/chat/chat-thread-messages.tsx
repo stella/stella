@@ -275,7 +275,6 @@ import {
   type ChatActivitySession,
   hasChatErrorCode,
 } from "@/features/chat/chat-runtime";
-import { CHAT_THREAD_ANONYMIZATION } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
@@ -643,7 +642,7 @@ const ChatMessageNodeImpl = ({
   rewriteNote,
   shouldShowToolCalls,
   streamdownComponents,
-  threadAnonymization = CHAT_THREAD_ANONYMIZATION.unknown,
+  threadAnonymization,
   threadRef,
   turnRunning,
   userMessageEdit,
@@ -687,7 +686,6 @@ const ChatMessageNodeImpl = ({
                         message={message}
                         isAwaitingUser={isAwaitingUser}
                         threadAnonymization={threadAnonymization}
-                        threadRef={threadRef}
                         turnStatus={turnRunning ? "running" : "finished"}
                       >
                         <AssistantMessageParts
@@ -2340,8 +2338,9 @@ type ChatThreadMessagesProps = {
   answerRewriteAvailability?:
     "available" | "anonymized" | "unknown" | undefined;
   /** Whether what the transcript shows may hold values withheld from a model
-   *  (`useChatThreadAnonymization`). Omitted, it is unknown. */
-  threadAnonymization?: ChatThreadAnonymization | undefined;
+   *  (`useChatThreadAnonymization`), which hands every surface the thread a
+   *  citation check names. */
+  threadAnonymization: ChatThreadAnonymization;
   /** Explicit scroll container for surfaces that render outside a
    *  `Conversation`/StickToBottom provider (e.g. the file-chat overlay);
    *  falls back to the StickToBottom context when omitted. */

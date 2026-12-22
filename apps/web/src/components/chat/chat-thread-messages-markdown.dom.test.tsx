@@ -60,6 +60,7 @@ const thread = (
             <ChatApprovalContext value={testChatApprovalContextValue}>
               <ChatEditorProvider>
                 <ChatThreadMessages
+                  threadAnonymization={{ status: "unknown" }}
                   activitySession={{
                     reportedUnknownActivityTypes: new Set<string>(),
                   }}
@@ -321,6 +322,7 @@ test("streaming chunks into the live turn does not re-render settled turns", asy
               <ChatApprovalContext value={testChatApprovalContextValue}>
                 <ChatEditorProvider>
                   <ChatThreadMessages
+                    threadAnonymization={{ status: "unknown" }}
                     activitySession={activitySession}
                     isGenerating
                     messages={threadMessages}

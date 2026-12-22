@@ -135,6 +135,7 @@ const EarlierResult = ({ result }: { result: CitationCheckResult }) => {
         </BidiText>
       );
     case "failed":
+    case "refused":
     case "ambiguous":
     case "unavailable":
       // Nothing was decided about this reference, so the row says only that

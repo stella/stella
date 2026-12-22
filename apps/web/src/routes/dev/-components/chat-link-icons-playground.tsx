@@ -55,6 +55,7 @@ export const ChatLinkIconsPlayground = () => {
     onAskUserSubmit: noop,
     onCreateDocumentResolve: noop,
     onOpenCreatedDocument: noop,
+    threadAnonymization: { status: "unknown" },
     streamdownComponents: {
       a: (linkProps: ComponentProps<"a">) => (
         <StreamdownMentionLink {...linkProps} interactive />

@@ -85,6 +85,7 @@ export function ChatWideBlocksPlayground() {
                 data-chat-wide-blocks-column=""
               >
                 <ChatThreadMessages
+                  threadAnonymization={{ status: "unknown" }}
                   activitySession={activitySession}
                   isGenerating={false}
                   messages={messages}

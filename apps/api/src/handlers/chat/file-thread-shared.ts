@@ -274,7 +274,9 @@ export const loadResolvedThreadMessagePage = async ({
     olderCursor: page.olderCursor,
     contextMatterIds,
     lastActivityAt: page.lastActivityAt,
-    usedAnonymization,
+    // The flag is only ever set: a turn stored after the thread read is on the
+    // page, and only the page's own snapshot knows it was anonymized.
+    usedAnonymization: usedAnonymization || page.usedAnonymization,
     webSearchAvailable,
     webSearchEnabled,
     ...currentThreadModelSelection({ chatModel, chatReasoningEffort }),

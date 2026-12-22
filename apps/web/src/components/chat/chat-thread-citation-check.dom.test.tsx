@@ -7,10 +7,9 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CHAT_RESOURCE_HREF_PREFIX } from "@stll/api-contract";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
-import { parseTimeZoneId } from "@stll/time";
 
+import { citationCheckSettings } from "@/__fixtures__/citation-check-settings";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
-import type { OrganizationSettings } from "@/queries/organization-settings";
 
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
 
@@ -73,40 +72,11 @@ const ANSWER_ID = "00000000-0000-7000-8000-0000000000c2";
 const NEXT_QUESTION_ID = "00000000-0000-7000-8000-0000000000c3";
 const NEXT_ANSWER_ID = "00000000-0000-7000-8000-0000000000c4";
 const TIMESTAMP = 1_767_225_600_000;
-const UTC = parseTimeZoneId("UTC") ?? panic("UTC fixture must exist");
 
 const cited = {
   ...dockedChatLegalPayloads.decision,
   id: toSafeId<"caseLawDecision">("019a0000-0000-7000-8000-000000000301"),
 } satisfies PublicCaseLawDecision;
-
-const SETTINGS = {
-  declaredFeatureIds: ["citation-check"],
-  capabilities: { "citation-check": { status: "enabled" } },
-  deploymentFeatures: { legalLists: false, invoiceLinks: false },
-  documentProcessingMode: "off",
-  matterNumberPattern: "{year}/{number}",
-  documentNamePattern: null,
-  matterNumberPadding: 3,
-  matterNumberingEnabled: false,
-  notificationDetailsHidden: false,
-  practiceJurisdictions: [],
-  promptCachingEnabled: true,
-  aiInstructions: "",
-  aiInstructionsMaxLength: 3000,
-  managedAIResidency: "eu",
-  memoryExtractionEnabled: false,
-  localRunMaxApprovalMode: "full_auto",
-  localRunNetwork: { mode: "open" },
-  desktopAIActions: "preferred",
-  timeMinimumUnitMinutes: 1,
-  timeEditWindowDays: 30,
-  timeLockedThroughMonth: null,
-  timeNarrativeRequired: false,
-  timeZone: UTC,
-  primaryJurisdictionTimeZone: UTC,
-  timeZoneSource: "organization",
-} satisfies OrganizationSettings;
 
 const answerText = (name: string) =>
   `${name} acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})).`;
@@ -241,7 +211,7 @@ const openPage = async (
           organizationId: ORGANIZATION_ID,
           userId: USER_ID,
         }).queryKey,
-        SETTINGS,
+        citationCheckSettings("enabled"),
       );
     },
   });

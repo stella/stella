@@ -13,7 +13,11 @@ import { useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
 
-import { CITED_AS } from "@stll/api-contract/citation-check";
+import {
+  CITATION_CHECK_CHAT_ANONYMIZED_CODE,
+  CITED_AS,
+} from "@stll/api-contract/citation-check";
+import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
 import { servedCompleteness } from "@stll/api-contract/legal-resolve";
 import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
 
@@ -24,7 +28,7 @@ import {
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import type { SafeId } from "@/lib/safe-id";
 
 type CitationCheckRequest = Parameters<typeof api.case.citations.check.post>[0];
@@ -43,12 +47,41 @@ type AmbiguousAnswer = Extract<CitationCheckAnswer, { status: "ambiguous" }>;
 type NotFoundAnswer = Extract<CitationCheckAnswer, { status: "not_found" }>;
 
 /**
+ * Why the server will not run a check, however often it is asked: the chat
+ * the sentence came from used anonymized mode, the reader can no longer open
+ * that chat, or the check is not theirs to use.
+ */
+type CitationCheckRefusalReason =
+  "chat_anonymized" | "chat_not_found" | "not_available";
+
+/** Why `error` refuses the check for good, or null when asking again may
+ *  succeed. */
+const citationCheckRefusalOf = (
+  error: unknown,
+): CitationCheckRefusalReason | null => {
+  if (!APIError.is(error) || (error.status !== 403 && error.status !== 404)) {
+    return null;
+  }
+  if (error.code === CITATION_CHECK_CHAT_ANONYMIZED_CODE) {
+    return "chat_anonymized";
+  }
+  return error.code === CHAT_THREAD_NOT_FOUND_ERROR_CODE
+    ? "chat_not_found"
+    : "not_available";
+};
+
+/**
  * What the card shows for one finished check. `key` is also its list key.
  * An answer that lists decisions to choose from keeps the sentence it was
  * asked about, so choosing one checks that sentence against it.
  */
 export type CitationCheckResult = { key: string; blockId: string | null } & (
   | { status: "failed"; citation: string }
+  | {
+      status: "refused";
+      citation: string;
+      reason: CitationCheckRefusalReason;
+    }
   | ({
       status: "not_found";
       citation: string;
@@ -202,6 +235,16 @@ export const useCitationCheck = (): CitationCheckController => {
       async () => await requestCitationCheck({ cited, claim }),
     );
     if (Result.isError(checked)) {
+      const reason = citationCheckRefusalOf(checked.error.cause);
+      if (reason !== null) {
+        // The server's answer to the request, not a request that went wrong.
+        if (origin === "automatic") {
+          clearPending();
+          return;
+        }
+        settle({ key, blockId, status: "refused", citation, reason });
+        return;
+      }
       getAnalytics().captureError(checked.error, {
         fingerprintKey: "citationCheck.request:failure",
         scope: {

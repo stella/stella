@@ -39,6 +39,15 @@ type CitationCheckFindingProps = {
   ) => void;
 };
 
+const REFUSAL_LABEL = {
+  chat_anonymized: "citationCheck.refusedChatAnonymized",
+  chat_not_found: "citationCheck.refusedChatNotFound",
+  not_available: "citationCheck.refusedNotAvailable",
+} as const satisfies Record<
+  Extract<CitationCheckResult, { status: "refused" }>["reason"],
+  string
+>;
+
 /** What one check answered, the same on every surface that runs one. */
 export const CitationCheckFinding = ({
   onChoose,
@@ -50,6 +59,12 @@ export const CitationCheckFinding = ({
     case "failed":
       return (
         <p className="text-destructive text-sm">{t("citationCheck.failed")}</p>
+      );
+    case "refused":
+      return (
+        <p className="text-muted-foreground text-sm">
+          {t(REFUSAL_LABEL[result.reason])}
+        </p>
       );
     case "not_found": {
       const held = result.heldDecisions;

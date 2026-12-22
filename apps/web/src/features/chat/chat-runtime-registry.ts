@@ -15,6 +15,8 @@ import { getChatRuntimeContextKind } from "@/features/chat/chat-query-contract";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { emitDevCanaryError } from "@/lib/dev-canary";
+import { toSafeId } from "@/lib/safe-id";
+import type { SafeId } from "@/lib/safe-id";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import { isClassifiedRunError } from "./chat-provider-diagnostic";
@@ -375,7 +377,13 @@ export type HeldChatRuntime = Pick<
  *  the surface whose later runtime takes over once it is replaced. */
 const builtRuntimes = new WeakMap<
   HeldChatRuntime,
-  { key: string; runtime: ChatRuntime }
+  {
+    key: string;
+    /** What `useChatThreadAnonymization` says of its thread when plain, held
+     *  so that every read of the store returns the same value. */
+    plain: Extract<ChatThreadAnonymization, { status: "plain" }>;
+    runtime: ChatRuntime;
+  }
 >();
 
 const builtRuntimeOf = (held: HeldChatRuntime) =>
@@ -416,16 +424,21 @@ export const useHeldChatSnapshot = (
 
 /**
  * Whether the messages a chat shows may hold values withheld from a model.
- * `unknown` until the server's word on the thread covers all of them.
+ * `unknown` until the server's word on the thread covers all of them. A plain
+ * chat names its thread: the server decides the same question again for
+ * whatever leaves an answer, and it needs to know which chat to look at.
  */
-export const CHAT_THREAD_ANONYMIZATION = {
-  plain: "plain",
-  anonymized: "anonymized",
-  unknown: "unknown",
-} as const;
-
 export type ChatThreadAnonymization =
-  (typeof CHAT_THREAD_ANONYMIZATION)[keyof typeof CHAT_THREAD_ANONYMIZATION];
+  | { status: "plain"; threadId: SafeId<"chatThread"> }
+  | { status: "anonymized" }
+  | { status: "unknown" };
+
+const ANONYMIZED_CHAT_THREAD = {
+  status: "anonymized",
+} as const satisfies ChatThreadAnonymization;
+const UNKNOWN_CHAT_THREAD = {
+  status: "unknown",
+} as const satisfies ChatThreadAnonymization;
 
 /**
  * The thread's own record decides, never the messages: a finished answer
@@ -438,16 +451,16 @@ export const useChatThreadAnonymization = (
   held: HeldChatRuntime,
   data: ChatThreadFetched,
 ): ChatThreadAnonymization => {
-  const { runtime } = builtRuntimeOf(held);
+  const { plain, runtime } = builtRuntimeOf(held);
   // Read through the store: a turn moves the runtime's point without giving
   // the page a new runtime or a new read.
   const read = (): ChatThreadAnonymization => {
     if (data.usedAnonymization) {
-      return CHAT_THREAD_ANONYMIZATION.anonymized;
+      return ANONYMIZED_CHAT_THREAD;
     }
     return data.threadExists && data.readAt >= shownAt(runtime)
-      ? CHAT_THREAD_ANONYMIZATION.plain
-      : CHAT_THREAD_ANONYMIZATION.unknown;
+      ? plain
+      : UNKNOWN_CHAT_THREAD;
   };
   return useSyncExternalStore(runtime.subscribe, read, read);
 };
@@ -1004,7 +1017,14 @@ export const acquireChatRuntime = ({
         }),
     );
   }
-  builtRuntimes.set(runtime, { key: registryKey, runtime });
+  builtRuntimes.set(runtime, {
+    key: registryKey,
+    plain: {
+      status: "plain",
+      threadId: toSafeId<"chatThread">(key.threadId),
+    },
+    runtime,
+  });
   learnedAt(runtime, data.readAt);
   showedAt(runtime, data.readAt);
   chatRuntimeRegistry.set(registryKey, {

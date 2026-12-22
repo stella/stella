@@ -38,6 +38,10 @@ export const CITED_AS = {
   LINK: "link",
 } as const;
 
+/** Refuses a check of an answer from a chat that ever used anonymized mode. */
+export const CITATION_CHECK_CHAT_ANONYMIZED_CODE =
+  "citation_check_chat_anonymized";
+
 /** The longest sentence a check judges. */
 export const CITATION_CHECK_CLAIM_MAX_CHARS = 2000;
 
