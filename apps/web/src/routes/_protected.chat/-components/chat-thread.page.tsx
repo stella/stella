@@ -343,6 +343,7 @@ export const ChatThreadPage = ({
     isLoadingOlder,
     loadOlderError,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     continuePausedTurn,
     resendLatestMessage,
@@ -775,7 +776,9 @@ export const ChatThreadPage = ({
         <ChatApprovalContext
           value={{
             activeOrganizationId,
+            threadRef,
             approvalIdsAwaitedAtOpen,
+            questionAnswers,
             browserGate,
             alwaysApprovedTools,
             conversationApprovedTools,

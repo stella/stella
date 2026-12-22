@@ -42,6 +42,7 @@ import {
   MatterNumberingCardPending,
   MatterNumberPreviewPending,
 } from "@/routes/_protected.settings/organization/-components/organization/matter-numbering-card.pending";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 const PATTERN_PRESETS = [
@@ -191,7 +192,7 @@ const MatterNumberingCardBody = ({
           }),
         ),
     }),
-    invalidate: organizationSettingsKeys.all,
+    saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });
@@ -221,7 +222,7 @@ const MatterNumberingCardBody = ({
           current === undefined ? current : { ...current, ...next },
       );
     },
-    invalidate: organizationSettingsKeys.all,
+    saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
     successToast: { title: t("success.matterNumberingUpdated") },
     errorToast: { title: t("errors.actionFailed") },
   });

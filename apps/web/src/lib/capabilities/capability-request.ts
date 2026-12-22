@@ -101,6 +101,7 @@ export type AppOnlyWriteId =
   | "organization-settings.local-runs.update"
   | "organization-settings.verification-decision-model.update"
   | "organizations.audit-export.create"
+  | "organizations.leave"
   | "search.aggregations.list"
   | "search.case-law-section.list"
   | "search.hits.list"

@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -26,7 +26,6 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
 import {
-  numberSeriesKeys,
   numberSeriesOptions,
   sendNumberSeriesCommand,
 } from "@/lib/organization/number-series";
@@ -35,6 +34,7 @@ import type {
   NumberSeriesCommand,
   NumberSeriesInput,
 } from "@/lib/organization/number-series";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   NUMBER_SERIES_COLUMNS,
   NumberSeriesCardShell,
@@ -45,6 +45,7 @@ import {
   NumberSeriesPreview,
   NumberSeriesRefusal,
 } from "@/routes/_protected.settings/organization/-components/organization/number-series-preview";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -86,13 +87,20 @@ const NumberSeriesCardBody = ({
   const [preview, setPreview] = useState<
     { type: "closed" } | { type: "open"; id: string }
   >({ type: "closed" });
+  const queryClient = useQueryClient();
+  const saveNumberSeries = resourceMutation({
+    mutation: "changeNumberSeries",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: sendNumberSeriesCommand,
+  });
   const mutation = useSettingsMutation({
     exceptionScope: (command) => ({
       type: "handler",
       handlerId: `settings.number-series.${command.type}`,
     }),
-    mutationFn: sendNumberSeriesCommand,
-    invalidate: numberSeriesKeys.all(organizationId),
+    mutationFn: saveNumberSeries,
+    saveOrder: SETTINGS_SAVE_ORDER.numberSeries(organizationId),
   });
   const seriesList =
     query.data === undefined

@@ -1296,6 +1296,66 @@ describe("projectToProviderSafeJsonSchema", () => {
     );
   });
 
+  test("property: a union with a branch that accepts everything projects as its siblings alone", () => {
+    assertProperty(
+      "property: a union with a branch that accepts everything projects as its siblings alone",
+      fc.property(
+        objectSchema,
+        objectSchema,
+        fc.constantFrom<unknown>(
+          {},
+          true,
+          { not: { required: ["left"] } },
+          { $comment: "no constraint" },
+        ),
+        fc.boolean(),
+        fc.constantFrom("json-schema", "openapi" as const),
+        (base, refinement, open, openFirst, nullUnionStrategy) => {
+          const union = openFirst ? [open, refinement] : [refinement, open];
+          const alone = projectToProviderSafeJsonSchema(base, {
+            nullUnionStrategy,
+          });
+
+          for (const keyword of ["anyOf", "oneOf"]) {
+            const { droppedKeywords, schema } = projectToProviderSafeJsonSchema(
+              { ...base, [keyword]: union },
+              { nullUnionStrategy },
+            );
+            expect(schema).toEqual(alone.schema);
+            expect(droppedKeywords).toContain("anyOf");
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  test("keeps a union whose siblings hold no shape of their own", () => {
+    const project = (input: Record<string, unknown>) =>
+      projectToProviderSafeJsonSchema(input, { nullUnionStrategy: "openapi" })
+        .schema;
+
+    expect(
+      project({ description: "Any value.", anyOf: [{}, { type: "null" }] }),
+    ).toEqual({ description: "Any value.", nullable: true });
+    expect(
+      project({ type: "unknown", anyOf: [{}, { type: "string" }] }),
+    ).toHaveProperty("anyOf");
+  });
+
+  test.each([
+    { allOf: [{ anyOf: [{ required: ["x"] }, { required: ["y"] }] }] },
+    { oneOf: [{ required: ["x"] }, { required: ["y"] }] },
+  ])("a union that accepts everything leaves %j in force", (sibling) => {
+    const { schema } = projectToProviderSafeJsonSchema({
+      type: "object",
+      ...sibling,
+      anyOf: [{}, { required: ["z"] }],
+    });
+
+    expect(JSON.stringify(schema)).toContain('"required":["x"]');
+  });
+
   test("property: OpenAPI enum nulls become nullable instead of disappearing", () => {
     assertProperty(
       "property: OpenAPI enum nulls become nullable instead of disappearing",

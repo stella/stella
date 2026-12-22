@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -39,8 +40,10 @@ import {
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
+import { readPublicActProvisions } from "./act-provisions";
 import { bindBookSections } from "./bind-book-sections";
 import {
+  type ActProvisionsReader,
   extractLibraryRevisionCitations,
   LIBRARY_CITATION_EXTRACTOR_VERSION,
   type LibraryCaseLawCitationExtractor,
@@ -136,6 +139,7 @@ export const extractAndPersistCitations = async ({
   revisionId,
   sections,
   caseLawExtractor,
+  readActProvisions = readPublicActProvisions,
   recordAuditEvent,
 }: {
   safeDb: SafeDb;
@@ -144,8 +148,30 @@ export const extractAndPersistCitations = async ({
   revisionId: SafeId<"libraryRevision">;
   sections: readonly LibraryCitationSectionInput[];
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
+  readActProvisions?: ActProvisionsReader;
   recordAuditEvent: AuditRecorder;
 }): Promise<void> => {
+  const markCitationFailed = async () => {
+    const failedResult = await safeDb(async (tx) => {
+      await transitionLifecycle({
+        tx,
+        spec: LIBRARY_REVISION_CITATION_LIFECYCLE,
+        id: revisionId,
+        moves: {
+          citationStatus: { from: ["pending", "processing"], to: "failed" },
+        },
+        guard: eq(libraryRevisions.organizationId, organizationId),
+        set: { updatedAt: new Date() },
+        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      });
+    });
+    if (Result.isError(failedResult)) {
+      observeFailure(failedResult.error, {
+        sink: LIBRARY_CITATION_FAILED_STATUS_SINK,
+      });
+    }
+  };
+
   const editionMeta = await safeDb(async (tx) => {
     const [row] = await tx
       .select({
@@ -168,11 +194,22 @@ export const extractAndPersistCitations = async ({
     return row ?? null;
   });
 
-  if (Result.isError(editionMeta) || editionMeta.value === null) {
+  if (Result.isError(editionMeta)) {
+    observeFailure(editionMeta.error, {
+      sink: LIBRARY_CITATION_EXTRACTION_FAILED_SINK,
+    });
+    await markCitationFailed();
+    return;
+  }
+  // The edition was deleted, and its revision with it.
+  if (editionMeta.value === null) {
     return;
   }
 
   const meta = editionMeta.value;
+  // Stored with the citations, so a reader opens the wording they were read
+  // against however long the extraction took.
+  const extractedAt = Temporal.Now.instant();
   const extracted = await extractLibraryRevisionCitations({
     sections,
     workKind: meta.workKind,
@@ -181,30 +218,11 @@ export const extractAndPersistCitations = async ({
     jurisdiction: meta.jurisdiction,
     language: meta.language,
     editorialCutoffDate: meta.editorialCutoffDate,
+    extractedAt,
     resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
+    readActProvisions,
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
   });
-
-  const markCitationFailed = async () => {
-    const failedResult = await safeDb(async (tx) => {
-      await transitionLifecycle({
-        tx,
-        spec: LIBRARY_REVISION_CITATION_LIFECYCLE,
-        id: revisionId,
-        moves: {
-          citationStatus: { from: ["pending", "processing"], to: "failed" },
-        },
-        guard: eq(libraryRevisions.organizationId, organizationId),
-        set: { updatedAt: new Date() },
-        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-      });
-    });
-    if (Result.isError(failedResult)) {
-      observeFailure(failedResult.error, {
-        sink: LIBRARY_CITATION_FAILED_STATUS_SINK,
-      });
-    }
-  };
 
   if (Result.isError(extracted)) {
     observeFailure(extracted.error, {
@@ -242,6 +260,7 @@ export const extractAndPersistCitations = async ({
           targetReferenceLabel: occ.targetReferenceLabel,
           actContextBasis: occ.actContextBasis,
           temporalBasis: occ.temporalBasis,
+          createdAt: new Date(extractedAt.epochMilliseconds),
         })),
       );
     }

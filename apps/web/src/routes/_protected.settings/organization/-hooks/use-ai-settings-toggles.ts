@@ -10,11 +10,9 @@ import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import {
-  organizationSettingsKeys,
-  organizationSettingsOptions,
-} from "@/queries/organization-settings";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import type { OrganizationSettings } from "@/queries/organization-settings";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 
 import type {
   SectionFeedback,
@@ -87,7 +85,7 @@ const useToggleSection = (section: ToggleSection) => {
       type: "handler",
       handlerId: `settings.toggle.${section}`,
     },
-    invalidate: organizationSettingsKeys.all,
+    saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
     mutationFn: saveToggle,
     onSuccess: (_, next) => {
       queryClient.setQueryData(options.queryKey, (current) => {

@@ -315,7 +315,7 @@ const librarySectionHits = async (
 ) => {
   const tsQuery = sql`plainto_tsquery('simple', ${query})`;
   const rankExpr = sql<number>`ts_rank(${librarySections.searchVector}, ${tsQuery})`;
-  const snippetExpr = sql<string>`ts_headline('simple', ${librarySections.plainText}, ${tsQuery}, 'StartSel=, StopSel=, MaxFragments=2, MaxWords=24, MinWords=8')`;
+  const snippetExpr = sql<string>`ts_headline('simple', ${librarySections.plainText}, ${tsQuery}, 'StartSel="", StopSel="", MaxFragments=2, MaxWords=24, MinWords=8')`;
 
   return await readCapped(
     tx
@@ -359,6 +359,113 @@ const librarySectionHits = async (
         librarySections.id,
       ),
     MAX_SEARCH_HITS,
+  );
+};
+
+/** Headings nest six levels deep, so a section has at most five above it. */
+const MAX_SECTION_ANCESTORS = 5;
+/** What `ts_headline` prints between the fragments of a snippet. */
+const HEADLINE_FRAGMENT_DELIMITER = " ... ";
+
+type LibraryHitPlacesOptions = {
+  hits: readonly {
+    sectionId: SafeId<"librarySection">;
+    snippet: string;
+  }[];
+  organizationId: SafeId<"organization">;
+};
+
+type LibraryHitPlace = {
+  /** The headings above the section, outermost first. */
+  path: string[];
+  pageProvenance: LibrarySectionRow["pageProvenance"];
+  /** Characters before the snippet in the section's text; null if not found. */
+  matchOffset: number | null;
+};
+
+/** Where search hits are in their books: heading path, pages and text offset. */
+export const readLibraryHitPlaces = async (
+  tx: Transaction,
+  { hits, organizationId }: LibraryHitPlacesOptions,
+): Promise<ReadonlyMap<SafeId<"librarySection">, LibraryHitPlace>> => {
+  if (hits.length === 0) {
+    return new Map();
+  }
+  const fragments = JSON.stringify(
+    hits.map(({ sectionId, snippet }) => ({
+      id: sectionId,
+      fragment: snippet.split(HEADLINE_FRAGMENT_DELIMITER, 1).at(0) ?? "",
+    })),
+  );
+  const sections = await tx
+    .select({
+      id: librarySections.id,
+      parentSectionId: librarySections.parentSectionId,
+      pageProvenance: librarySections.pageProvenance,
+      // Zero where the snippet is not a verbatim part of the text.
+      matchPosition: sql<number>`strpos(${librarySections.plainText}, hit.fragment)`,
+    })
+    .from(librarySections)
+    .innerJoin(
+      sql`jsonb_to_recordset(${fragments}::text::jsonb) AS hit(id uuid, fragment text)`,
+      sql`hit.id = ${librarySections.id}`,
+    )
+    .where(eq(librarySections.organizationId, organizationId))
+    .limit(hits.length);
+
+  const ancestors = new Map<
+    SafeId<"librarySection">,
+    { title: string; parentSectionId: SafeId<"librarySection"> | null }
+  >();
+  let wanted = sections.map(({ parentSectionId }) => parentSectionId);
+  for (let depth = 0; depth < MAX_SECTION_ANCESTORS; depth += 1) {
+    const missing = [...new Set(wanted)].filter(
+      (id): id is SafeId<"librarySection"> => id !== null && !ancestors.has(id),
+    );
+    if (missing.length === 0) {
+      break;
+    }
+    const parents = await tx
+      .select({
+        id: librarySections.id,
+        title: librarySections.title,
+        parentSectionId: librarySections.parentSectionId,
+      })
+      .from(librarySections)
+      .where(
+        and(
+          eq(librarySections.organizationId, organizationId),
+          inArray(librarySections.id, missing),
+        ),
+      )
+      .limit(missing.length);
+    for (const { id, ...parent } of parents) {
+      ancestors.set(id, parent);
+    }
+    wanted = parents.map(({ parentSectionId }) => parentSectionId);
+  }
+
+  return new Map(
+    sections.map(({ id, parentSectionId, pageProvenance, matchPosition }) => {
+      const path: string[] = [];
+      let above =
+        parentSectionId === null ? undefined : ancestors.get(parentSectionId);
+      while (above !== undefined && path.length < MAX_SECTION_ANCESTORS) {
+        path.unshift(above.title);
+        above =
+          above.parentSectionId === null
+            ? undefined
+            : ancestors.get(above.parentSectionId);
+      }
+      return [
+        id,
+        {
+          path,
+          pageProvenance,
+          matchOffset: matchPosition > 0 ? matchPosition - 1 : null,
+        },
+      ];
+    }),
   );
 };
 

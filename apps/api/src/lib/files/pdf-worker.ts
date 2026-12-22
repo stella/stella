@@ -7,8 +7,9 @@
  * a PDF.
  *
  * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|verification-pages|mark-pages|glyph-pages|pages|thumbnail|render
- *         [type budget]
- *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
+ *         [type budget | page limit]
+ *   (`render` takes the file's type and a `PdfRenderBudget` as JSON;
+ *   `text-pages` takes how many opening pages to read, every page without it)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
  *   stdout → "true"/"false" for encryption, a JSON string array for text,
  *            printed page details for pages,
@@ -244,7 +245,13 @@ try {
     }
     case PDF_WORKER_OPERATION.textPages: {
       const pages: string[] = [];
-      for (let index = 0; index < pdf.pageCount; index += 1) {
+      const limitArgument = process.argv.at(3);
+      const pageLimit =
+        limitArgument === undefined
+          ? pdf.pageCount
+          : parseIntegerToken(limitArgument, { sign: "unsigned" }).unwrapOr(0);
+      const pageCount = Math.min(pdf.pageCount, pageLimit);
+      for (let index = 0; index < pageCount; index += 1) {
         const text = pdf.text(index);
         if (text.isErr()) {
           refuse(text.error);

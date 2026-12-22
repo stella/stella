@@ -278,7 +278,7 @@ export function ChatStatusPlayground() {
       isGenerating={shown.isGenerating}
       key={key}
       messages={toMessages(shown)}
-      onAskUserSubmit={noop}
+      onAskUserSubmit={() => undefined}
       onCreateDocumentResolve={noop}
       onOpenCreatedDocument={noop}
       onResend={noop}

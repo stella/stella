@@ -210,7 +210,8 @@
       "noOptionsSelected": "Aucune option n’est sélectionnée.",
       "placeholder": "Votre réponse",
       "rerun": "Relancer à partir d'ici",
-      "submit": "Envoyer les réponses"
+      "submit": "Envoyer les réponses",
+      "waitsForOthers": "En attente de vos autres réponses"
     },
     "attachFile": "Joindre un fichier",
     "attachedImage": "Image jointe",

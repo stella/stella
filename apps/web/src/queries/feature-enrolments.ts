@@ -6,15 +6,17 @@ import {
 } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 
-import { chatKeys } from "@/features/chat/chat-query-contract";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { detached } from "@/lib/detached";
+import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
-import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type FeatureEnrolmentsCaller = {
   userId: string;
@@ -25,15 +27,21 @@ export const featureEnrolmentsOptions = ({
   userId,
   organizationId,
 }: FeatureEnrolmentsCaller) =>
-  queryOptions({
-    queryKey: ["feature-enrolments", userId, organizationId] as const,
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api["organization-settings"]["feature-enrolments"].get({
-          fetch: { signal },
-        }),
-      ),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["feature-enrolments", userId, organizationId] as const,
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["organization-settings"]["feature-enrolments"].get({
+            fetch: { signal },
+          }),
+        ),
+    }),
+    {
+      resources: [RESOURCE_TYPE.USER],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 type FeatureEnrolmentChange = {
   featureId: SelfServeFeatureId;
@@ -52,8 +60,12 @@ export const useFeatureEnrolment = () => {
     userId: user.id,
     organizationId: user.activeOrganizationId,
   });
-  const view = queryView(useQuery(options));
-  const mutation = useMutation({
+  const query = useQuery(options);
+  const view = queryView(query);
+  const saveEnrolment = resourceMutation({
+    mutation: "changeFeatureEnrolment",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async ({ featureId, enrolled }: FeatureEnrolmentChange) => {
       const endpoint = api["organization-settings"]["feature-enrolments"]({
         featureId,
@@ -62,6 +74,11 @@ export const useFeatureEnrolment = () => {
         enrolled ? await endpoint.put() : await endpoint.delete(),
       );
     },
+  });
+  const mutation = useMutation({
+    // Features depend on each other, so all changes are sent in one order.
+    scope: { id: `feature-enrolment:${user.id}:${user.activeOrganizationId}` },
+    mutationFn: saveEnrolment,
     onMutate: async ({ featureId, enrolled }) => {
       await queryClient.cancelQueries({ queryKey: options.queryKey });
       const previous = queryClient.getQueryData(options.queryKey);
@@ -86,20 +103,11 @@ export const useFeatureEnrolment = () => {
         queryClient.setQueryData(options.queryKey, context.previous);
       }
       notifyUserError(error, t("errors.actionFailed"));
-    },
-    onSettled: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: options.queryKey }),
-        queryClient.invalidateQueries({
-          queryKey: workspacesNavigationOptions({
-            userId: user.id,
-            organizationId: user.activeOrganizationId,
-          }).queryKey,
-        }),
-        queryClient.invalidateQueries({
-          queryKey: chatKeys.localRunners(user.activeOrganizationId),
-        }),
-      ]);
+      // A refusal can mean a feature this one requires was turned off
+      // elsewhere, so the list the change was made from is read again.
+      if (!isUnconfirmedWriteError(error)) {
+        detached(query.refetch(), "feature-enrolment.reread-after-refusal");
+      }
     },
   });
   return { mutation, view };

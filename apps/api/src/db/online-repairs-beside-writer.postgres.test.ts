@@ -2098,6 +2098,10 @@ const SEEDS = {
       scoped: true,
     },
   ),
+  legislation_documents_binding_status_values:
+    EARLIER_NOT_VALID_ROWS.legislation_documents(
+      "legislation_documents_binding_status_values",
+    ),
   legislation_documents_expression_kind_values:
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_expression_kind_values",

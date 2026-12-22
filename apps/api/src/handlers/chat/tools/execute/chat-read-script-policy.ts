@@ -78,6 +78,12 @@ type DirectOnlyChatReadToolName = {
     : never;
 }[keyof typeof CHAT_READ_SCRIPT_POLICY];
 
+/** The reads a chat script can call. */
+export type ChatScriptReadToolName = Exclude<
+  keyof typeof CHAT_READ_SCRIPT_POLICY,
+  DirectOnlyChatReadToolName
+>;
+
 /**
  * The direct tool that offers each `direct-only` read in chat. A skill that
  * requires the read is available wherever that tool is offered.

@@ -2,15 +2,19 @@ import { convertSchemaToJsonSchema } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
 import {
+  DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
   docxReviewScopeError,
 } from "@stll/api-contract/chat-docx-suggestions";
+import { parseSuggestChangesInput } from "@stll/folio-agents";
 
+import { AUTO_APPLY_DESCRIPTION_SUFFIX } from "./auto-apply-suggest-changes-tools.js";
 import {
   ADD_COMMENT_TOOL_NAME,
   createFolioAgentDocTools,
   createSuggestChangesTools,
   FIND_TEXT_TOOL_NAME,
+  HARD_PAGE_BREAK_RULE,
   READ_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "./folio-agent-tools.js";
@@ -114,8 +118,8 @@ const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
 type OperationItemSchema = {
+  required: string[];
   typeEnum: string[];
-  requiredByVariant: string[][];
 };
 
 const readOperationItemSchema = (
@@ -129,30 +133,17 @@ const readOperationItemSchema = (
   if (!isRecord(operations) || !isRecord(operations.items)) {
     throw new Error("Expected an `operations` array schema with `items`");
   }
-  const variants = operations.items.anyOf;
-  if (!Array.isArray(variants) || variants.length === 0) {
-    throw new Error("Expected operation schema variants");
+  const { anyOf, properties, required } = operations.items;
+  if (!isRecord(properties) || !isRecord(properties["type"])) {
+    throw new Error("Expected an operation with a type property");
   }
-  const typeEnum = new Set<string>();
-  const requiredByVariant: string[][] = [];
-  for (const variant of variants) {
-    if (
-      !isRecord(variant) ||
-      !isRecord(variant.properties) ||
-      !isRecord(variant.properties["type"])
-    ) {
-      throw new Error("Expected an operation variant with a type property");
-    }
-    const operationTypes = variant.properties["type"].enum;
-    if (!isStringArray(operationTypes) || !isStringArray(variant.required)) {
-      throw new Error("Expected operation types and required properties");
-    }
-    for (const operationType of operationTypes) {
-      typeEnum.add(operationType);
-    }
-    requiredByVariant.push(variant.required);
+  // One operation schema: a union here would repeat every field per branch.
+  expect(anyOf).toBeUndefined();
+  const typeEnum = properties["type"].enum;
+  if (!isStringArray(typeEnum) || !isStringArray(required)) {
+    throw new Error("Expected operation types and required properties");
   }
-  return { typeEnum: [...typeEnum], requiredByVariant };
+  return { required, typeEnum };
 };
 
 describe("createSuggestChangesTools", () => {
@@ -202,7 +193,7 @@ describe("createSuggestChangesTools", () => {
     );
     expect(Object.keys(tools)).toEqual([SUGGEST_CHANGES_TOOL_NAME]);
 
-    const { typeEnum, requiredByVariant } = readOperationItemSchema(
+    const { required, typeEnum } = readOperationItemSchema(
       tools[SUGGEST_CHANGES_TOOL_NAME].inputSchema,
     );
     expect(typeEnum).toEqual([
@@ -223,11 +214,37 @@ describe("createSuggestChangesTools", () => {
       "splitTableCell",
     ]);
     expect(typeEnum).not.toContain("formatRange");
-    for (const required of requiredByVariant) {
-      expect(required).toEqual(
-        expect.arrayContaining(["type", "severity", "area"]),
-      );
-    }
+    expect(required).toEqual(
+      expect.arrayContaining(["type", "severity", "area"]),
+    );
+  });
+
+  test("a hard page break needs empty text, and the tool says so", () => {
+    const surface = DOCX_SUGGESTION_SURFACE.fileOverlay;
+    const accepts = (text: { text?: string }) =>
+      parseSuggestChangesInput(
+        {
+          operations: [
+            {
+              type: "insertAfterBlock",
+              blockId: "b-1",
+              severity: "low",
+              area: "Layout",
+              hardPageBreak: {},
+              ...text,
+            },
+          ],
+        },
+        DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface],
+      ).ok;
+
+    expect(accepts({ text: "" })).toBe(true);
+    expect(accepts({})).toBe(false);
+    expect(accepts({ text: "Next" })).toBe(false);
+    expect(
+      createSuggestChangesTools(surface)[SUGGEST_CHANGES_TOOL_NAME].description,
+    ).toContain(HARD_PAGE_BREAK_RULE);
+    expect(AUTO_APPLY_DESCRIPTION_SUFFIX).toContain(HARD_PAGE_BREAK_RULE);
   });
 
   test("template-studio surface exposes only the text-replacement operation types", () => {
@@ -236,14 +253,12 @@ describe("createSuggestChangesTools", () => {
     );
     expect(Object.keys(tools)).toEqual([SUGGEST_CHANGES_TOOL_NAME]);
 
-    const { typeEnum, requiredByVariant } = readOperationItemSchema(
+    const { required, typeEnum } = readOperationItemSchema(
       tools[SUGGEST_CHANGES_TOOL_NAME].inputSchema,
     );
     expect(typeEnum).toEqual(["replaceInBlock", "replaceBlock", "deleteBlock"]);
-    for (const required of requiredByVariant) {
-      expect(required).toEqual(
-        expect.arrayContaining(["type", "severity", "area"]),
-      );
-    }
+    expect(required).toEqual(
+      expect.arrayContaining(["type", "severity", "area"]),
+    );
   });
 });

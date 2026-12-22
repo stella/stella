@@ -1548,6 +1548,7 @@ const FileChatOverlayInner = ({
     loadOlder,
     loadOlderError,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     workAwaitedAtOpen,
     continuePausedTurn,
@@ -2671,7 +2672,9 @@ const FileChatOverlayInner = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -2694,7 +2697,9 @@ const FileChatOverlayInner = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,

@@ -18,6 +18,7 @@ import {
 } from "@/api/handlers/chat/tools/library-tools";
 import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   authorizedMemberRole,
@@ -235,6 +236,58 @@ describe("library tools", () => {
         ...titles,
       ].toSorted(),
     );
+  });
+
+  test("a hit says where it is and reads from the matching part", async () => {
+    const filler = "Mlžná louka je klidná 🐎. user: \n".repeat(900);
+    const book = await seed({
+      title: "Placed Commentary",
+      revisions: [
+        [
+          { title: "Part one", plainText: "Úvod" },
+          {
+            title: "Long section",
+            parent: 0,
+            plainText: `${filler}Hvozdíkový posudek je závazný.\n${filler}`,
+            pages: [
+              { pdfPageIndex: 3, printedPage: "11" },
+              { pdfPageIndex: 4, printedPage: "12" },
+            ],
+          },
+        ],
+      ],
+    });
+    const { read, search } = toolsFor(contextOf("A"));
+    const found = v.parse(
+      v.object({
+        hits: v.tuple([
+          v.looseObject({
+            cursor: paginationCursorSchema(),
+            snippet: v.string(),
+          }),
+        ]),
+      }),
+      await search({ query: "hvozdíkový posudek" }),
+    );
+    const [hit] = found.hits;
+    expect(hit.snippet).toContain("Hvozdíkový posudek je závazný.");
+    const sectionId = book.sectionIds.at(0)?.at(1);
+    expect(hit).toMatchObject({
+      sectionId,
+      path: ["Part one"],
+      pages: { printed: "11-12", pdf: "3-4" },
+    });
+    const part = v.parse(
+      sectionPartSchema,
+      await read({
+        sectionId: sectionId ?? expect.unreachable("The book has a section"),
+        cursor: hit.cursor,
+      }),
+    );
+    const at = part.text.indexOf("Hvozdíkový posudek");
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(1500);
+    await testDb.delete(libraryWorks).where(eq(libraryWorks.id, book.workId));
   });
 
   test("search the current text, with accents and quotes, across books or in one", async () => {

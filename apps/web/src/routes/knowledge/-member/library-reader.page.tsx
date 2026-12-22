@@ -687,7 +687,7 @@ const LibraryReaderHeader = ({
   onToggleFocus,
   onToggleInspector,
 }: {
-  editionLabel: string;
+  editionLabel: string | null;
   pageLabel: string | null;
   sectionPosition: number;
   totalSections: number;
@@ -710,9 +710,11 @@ const LibraryReaderHeader = ({
   return (
     <header className="bg-background/95 relative flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-xs">
       <div className="flex min-w-0 items-center gap-2">
-        <TruncatedText className="text-muted-foreground max-w-xs text-xs font-medium sm:max-w-sm">
-          {editionLabel}
-        </TruncatedText>
+        {editionLabel ? (
+          <TruncatedText className="text-muted-foreground max-w-xs text-xs font-medium sm:max-w-sm">
+            {editionLabel}
+          </TruncatedText>
+        ) : null}
         {pageLabel ? (
           <span className="bg-muted text-muted-foreground text-2xs hidden rounded-sm px-1.5 py-0.5 font-medium tabular-nums sm:inline">
             {pageLabel}
@@ -1038,7 +1040,7 @@ const formatSelectionCitation = ({
   anchors: readonly SelectionAnchor[];
   authors: readonly string[];
   workTitle: string;
-  editionLabel: string;
+  editionLabel: string | null;
   sectionTitle: string | null;
   pageLabel: string | null;
 }): string => {
@@ -1378,7 +1380,7 @@ const buildSelectionCitationHandlers = ({
   selectionState: FloatingSelectionState | null;
   authors: readonly string[];
   workTitle: string;
-  editionLabel: string;
+  editionLabel: string | null;
   sectionTitle: string | null;
   pageLabel: string | null;
   copyControl: ReturnType<typeof useCopyControl>;

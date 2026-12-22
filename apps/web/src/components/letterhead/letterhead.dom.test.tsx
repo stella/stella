@@ -21,7 +21,7 @@ const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { roleOptions } = await import("@/lib/auth-queries");
+const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
 const { OrganizationLetterheadCard } =
   await import("@/routes/_protected.settings/organization/-components/organization/letterhead-card");
 const { StyleSetPickerDialog } =
@@ -173,6 +173,8 @@ test("a stale replacement reloads the setting; each new blank starts opted in un
     { preconnect: originalFetch.preconnect },
   );
   const { client, picker, templatePicker, creations } = mount("owner");
+  // The signed-in frame has read the session; a save refreshes for its owner.
+  await act(async () => await client.query(sessionOptions));
   const { chooseFile, letterhead, remove } = messages.common;
   fireEvent.click(await screen.findByRole("button", { name: chooseFile }));
   selectFile("first.docx");

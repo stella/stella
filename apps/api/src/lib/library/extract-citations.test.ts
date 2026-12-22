@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { Temporal } from "@stll/time";
+
 import {
   extractCitations,
   normalizeDecisionIdentifierValueIn,
@@ -100,6 +102,7 @@ describe("extractLibraryRevisionCitations", () => {
       jurisdiction: "CZE",
       language: "cs",
       editorialCutoffDate: "2025-01-01",
+      extractedAt: Temporal.Now.instant(),
       caseLawExtractor: {
         extractCitations,
         normalizeDecisionIdentifierValueIn,
@@ -155,6 +158,13 @@ describe("extractLibraryRevisionCitations", () => {
         o.targetProvisionAnchor === "par_1728",
     );
     expect(footnoteHit).toBeDefined();
+    // No reader was given, so no provision could be confirmed.
+    expect(
+      occurrences.filter(
+        ({ targetKind, resolutionStatus }) =>
+          targetKind === "statute_provision" && resolutionStatus === "resolved",
+      ),
+    ).toEqual([]);
 
     // Case-law decision 25 Cdo 1234/2020 appears in section 1 prose, section 1 footnote, and section 2 prose (3 occurrences).
     const decisionHits = occurrences.filter(
@@ -199,6 +209,7 @@ describe("extractLibraryRevisionCitations", () => {
       jurisdiction: "CZ",
       language: "cs",
       editorialCutoffDate: null,
+      extractedAt: Temporal.Now.instant(),
       resolveDecisionIds: () => Result.ok(new Map()),
       caseLawExtractor: {
         extractCitations: () => [
@@ -275,6 +286,7 @@ test.each([
           jurisdiction: "EU",
           language: "en",
           editorialCutoffDate: "2020-01-01",
+          extractedAt: Temporal.Now.instant(),
         })
       ).unwrap();
     const hits = await extract(scoped);

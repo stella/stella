@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { CLAUSE_VERSION_LIMIT_ERROR_CODE } from "@stll/api-contract";
 
 import { clauses, clauseVersions } from "@/api/db/schema";
+import { clauseVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -39,6 +40,7 @@ const config = {
     "from your last read to require the head still matches before restoring.",
   permissions: { clause: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseVersionRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

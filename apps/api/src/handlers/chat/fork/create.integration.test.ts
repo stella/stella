@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
@@ -12,6 +13,7 @@ import {
   chatLocalRunStepContents,
   chatMessages,
   chatThreads,
+  chatThreadShares,
   chatTurns,
   desktopRunnerRuns,
   desktopRunners,
@@ -835,6 +837,90 @@ test("another user in the same organization cannot fork the thread", async () =>
 
   expect(denied).toMatchObject({ code: 404 });
   expect(await readFork(newThreadId)).toBeUndefined();
+});
+
+test("a fork keeps a message's metadata whole for its author, and as a reader sees it for anyone else", async () => {
+  const source = await seedThread({
+    texts: ["Ask one", "Answer one", "Ask two", "Answer two"],
+  });
+  await testDb.insert(chatThreadShares).values({
+    threadId: source.threadId,
+    organizationId: ids.orgA,
+    targetKind: "member",
+    userId: ids.userA2,
+    role: "cowork",
+    invitedByUserId: ids.userA1,
+  });
+  const turns = [
+    { author: ids.userA1, ask: 0, answer: 1 },
+    { author: ids.userA2, ask: 2, answer: 3 },
+  ];
+  const requestOf = (answer: number): ChatLocalRunRequest => ({
+    requestId: Bun.randomUUIDv7(),
+    toolCallId: `call-${answer}`,
+    status: "resolved",
+    ask: {
+      kind: "approval",
+      message: "Run a command",
+      reason: null,
+      toolName: "command_execution",
+      input: { command: `cat notes-${answer}.md` },
+      approvalKind: "command",
+      decisions: ["approve", "deny"],
+    },
+  });
+  for (const { author, ask, answer } of turns) {
+    await testDb
+      .update(chatMessages)
+      .set({ userId: author, memoryExtractionEligible: true })
+      .where(
+        inArray(chatMessages.id, [
+          messageAt(source, ask),
+          messageAt(source, answer),
+        ]),
+      );
+    await testDb
+      .update(chatMessages)
+      .set({
+        content: toPersistedChatMessageContentV3({
+          data: [{ content: `Answer ${answer}`, type: "text" }],
+          metadata: {
+            localRunRequests: [requestOf(answer)],
+            localRunFilesNotShared: ["notes.md"],
+            turnOutcome: { type: "completed" },
+          },
+        }),
+      })
+      .where(eq(chatMessages.id, messageAt(source, answer)));
+  }
+
+  for (const caller of [ids.userA1, ids.userA2]) {
+    const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    seededThreadIds.push(newThreadId);
+    await expectForked(
+      forkThread.handler(
+        forkContext({
+          newThreadId,
+          threadId: source.threadId,
+          upToMessageId: messageAt(source, 3),
+          userId: caller,
+        }),
+      ),
+    );
+    const copied = await readMessages(newThreadId);
+    const original = await readMessages(source.threadId);
+    for (const { author, ask, answer } of turns) {
+      const own = author === caller;
+      expect(copied.at(answer)?.content.metadata).toEqual(
+        own
+          ? original.at(answer)?.content.metadata
+          : { turnOutcome: { type: "completed" } },
+      );
+      expect(copied.at(ask)?.memoryExtractionEligible).toBe(
+        own && caller === ids.userA1,
+      );
+    }
+  }
 });
 
 test("a reader in another organization cannot fork the thread", async () => {

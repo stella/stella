@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { templateCategoryDeleteRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -20,6 +21,7 @@ const config = {
     "uncategorized, and its child categories are promoted to its own parent.",
   permissions: { template: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateCategoryDeleteRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

@@ -42,6 +42,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatMessagePrefixRow } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePrefixOnTx } from "@/api/handlers/chat/history-window";
+import { readerMetadata } from "@/api/handlers/chat/thread-shares/reader-view";
 import type {
   ChatPart,
   PersistableChatMessage,
@@ -328,6 +329,23 @@ const settleForkedPendingInteractions = (
     message: cancelPendingChatToolCalls(settled),
     turnOutcome: { reason: "superseded", type: "cancelled" },
   });
+};
+
+/**
+ * A message as the forking member's copy keeps it: whole when they wrote it
+ * (or asked for it), else with the metadata a reader of the thread sees. The
+ * copy is theirs, so nothing would pick it for them on a later read.
+ */
+const forkedMessage = (
+  row: ChatMessagePrefixRow,
+  callerId: SafeId<"user">,
+): PersistableChatMessage => {
+  const message = settleForkedPendingInteractions(
+    chatMessageFromPersisted(row),
+  );
+  return row.userId === callerId || message.metadata === undefined
+    ? message
+    : { ...message, metadata: readerMetadata(message.metadata) };
 };
 
 /**
@@ -981,9 +999,7 @@ export const createForkThread = ({
             return { kind: "boundary-not-assistant" as const };
           }
           const prefix: PrefixMessage[] = prefixRows.map((row) => ({
-            message: settleForkedPendingInteractions(
-              chatMessageFromPersisted(row),
-            ),
+            message: forkedMessage(row, user.id),
             newMessageId: createSafeId<"chatMessage">(),
             row,
           }));
@@ -1129,8 +1145,8 @@ export const createForkThread = ({
         unresolvedFileIds,
         usedAnonymization,
       } = reads;
-      // A copy of a thread shared with the caller: its messages are another
-      // member's, so they never feed the caller's personal memory.
+      // Only what the caller wrote in a thread of their own feeds their
+      // personal memory.
       const copiesSharedThread = source.ownerUserId !== user.id;
       const projection = yield* Result.await(
         Result.tryPromise(async () =>
@@ -1290,7 +1306,9 @@ export const createForkThread = ({
                 ),
                 id: newMessageId,
                 memoryExtractionEligible:
-                  !copiesSharedThread && row.memoryExtractionEligible,
+                  !copiesSharedThread &&
+                  row.userId === user.id &&
+                  row.memoryExtractionEligible,
                 role: row.role,
                 threadId: newThreadId,
                 userId: user.id,

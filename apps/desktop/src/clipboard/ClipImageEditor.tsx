@@ -55,6 +55,12 @@ import type {
 import { hasClipboardPrimaryModifier } from "./clipboard-logic";
 import type { ClipboardItem } from "./clipboard-types";
 import { ClipboardImagePreview } from "./ClipboardImagePreview";
+import {
+  CAN_READ_IMAGE_TEXT,
+  ImageTextButton,
+  ImageTextMessage,
+  useImageTextCopy,
+} from "./ClipImageText";
 
 const TOOL_ICONS = {
   arrow: MoveUpRightIcon,
@@ -103,6 +109,7 @@ const loadClipImage = async (id: string) => {
 type MarkupPointerEvent = React.PointerEvent<HTMLCanvasElement>;
 
 type MarkupToolbarProps = {
+  copyText: React.ReactNode;
   history: MarkupHistory;
   item: Extract<ClipboardItem, { type: "image" }>;
   onChange: (history: MarkupHistory) => void;
@@ -114,6 +121,7 @@ type MarkupToolbarProps = {
 };
 
 const MarkupToolbar = ({
+  copyText,
   history,
   item,
   onChange,
@@ -198,6 +206,7 @@ const MarkupToolbar = ({
         ) : null}
       </div>
       <div className="flex items-center gap-1">
+        {copyText}
         <Button
           aria-label={tAction("undo")}
           disabled={toolbarDisabled || history.steps.length === 0}
@@ -426,10 +435,25 @@ export const ClipImageEditor = ({
 
   const loadedPhase = image === null ? "loading" : "ready";
   const phase = disabled ? "saving" : loadedPhase;
+  const imageText = useImageTextCopy(history);
 
   return (
     <>
       <MarkupToolbar
+        copyText={
+          CAN_READ_IMAGE_TEXT ? (
+            <ImageTextButton
+              disabled={phase !== "ready"}
+              disabledReason={disabled ? t("savingChanges") : undefined}
+              onClick={() => {
+                if (image !== null) {
+                  imageText.copy(image);
+                }
+              }}
+              state={imageText.state}
+            />
+          ) : null
+        }
         history={history}
         item={item}
         onChange={onChange}
@@ -438,7 +462,7 @@ export const ClipImageEditor = ({
         shown={frame ?? item}
         tool={tool}
       />
-      <div className="bg-muted/60 ring-border min-h-0 flex-1 rounded-3xl p-4 ring-1 ring-inset">
+      <div className="bg-muted/60 ring-border relative min-h-0 flex-1 rounded-3xl p-4 ring-1 ring-inset">
         <div className="grid size-full place-items-center" ref={setStage}>
           {frame === null ? (
             <ClipboardImagePreview
@@ -546,6 +570,7 @@ export const ClipImageEditor = ({
             </div>
           )}
         </div>
+        <ImageTextMessage state={imageText.state} />
       </div>
     </>
   );

@@ -5,6 +5,7 @@ import type {
   SandboxNameVerdict,
 } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox";
 import { SANDBOX_IDENTIFIER_PATTERN } from "@/api/handlers/chat/tools/execute/sandbox/run-sandbox-prelude";
+import { SCRIPT_FUNCTION_PREFIX } from "@/api/handlers/chat/tools/execute/script-function-name";
 import {
   didYouMean,
   quoteToolName,
@@ -285,8 +286,6 @@ const camelCase = (name: string): string => {
 
 const pascalCase = (name: string): string => capitalized(camelCase(name));
 
-const READ_FUNCTION_PREFIX = "external_";
-
 /**
  * The spellings a model plausibly writes for each name, which the sandbox
  * predefines so that a call to one is answered even when the script catches
@@ -296,15 +295,15 @@ const READ_FUNCTION_PREFIX = "external_";
 const plausibleSpellings = (catalog: ScriptCallCatalog): string[] => {
   const spellings: string[] = [];
   for (const read of catalog.readFunctions) {
-    const bare = read.startsWith(READ_FUNCTION_PREFIX)
-      ? read.slice(READ_FUNCTION_PREFIX.length)
+    const bare = read.startsWith(SCRIPT_FUNCTION_PREFIX)
+      ? read.slice(SCRIPT_FUNCTION_PREFIX.length)
       : read;
     spellings.push(
       bare,
       camelCase(bare),
       pascalCase(bare),
       `external${pascalCase(bare)}`,
-      `${READ_FUNCTION_PREFIX}${camelCase(bare)}`,
+      `${SCRIPT_FUNCTION_PREFIX}${camelCase(bare)}`,
     );
   }
   for (const tool of [
