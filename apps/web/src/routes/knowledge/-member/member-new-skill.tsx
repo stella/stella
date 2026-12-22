@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { SkillBuildMode } from "@stll/api-contract/skill-build";
@@ -24,20 +25,30 @@ import {
   toChatThreadId,
 } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { skillDetailOptions } from "@/lib/knowledge/queries";
-import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
+import {
+  type SkillBuildRead,
+  threadSkillBuildOptions,
+} from "@/lib/knowledge/skill-build-queries";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
-import { queryView } from "@/lib/query-view.logic";
+import { type QueryView, queryView } from "@/lib/query-view.logic";
+import { useQueryViewError } from "@/lib/use-query-view";
 import { BlueprintGallerySheet } from "@/routes/knowledge/-components/blueprint-gallery-sheet";
 import {
   followedBuildThread,
+  linkedThreadState,
   resolveBuildThread,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
+import { SkillBuildPending } from "@/routes/knowledge/-member/new-skill.pending";
+import { OwnFilesSkill } from "@/routes/knowledge/-member/skill-build/own-files-skill";
 import {
   type CreatedOwnSkill,
+  EMPTY_OWN_FILES_FORM,
   type OwnFilesCheck,
-  OwnFilesSkill,
-} from "@/routes/knowledge/-member/skill-build/own-files-skill";
+  type OwnFilesPrefill,
+} from "@/routes/knowledge/-member/skill-build/own-files.logic";
+import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
 import { StellaSkillBuild } from "@/routes/knowledge/-member/skill-build/stella-skill-build";
 import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 
@@ -63,11 +74,105 @@ export const MemberNewSkill = (props: MemberNewSkillProps) => {
     return <ToolEntryNotFound />;
   }
   return (
-    <NewSkill
+    <BuildThread
       {...props}
       canManageTeam={hasOrganizationManagementAccess(role)}
     />
   );
+};
+
+type BuildThreadProps = MemberNewSkillProps & { canManageTeam: boolean };
+
+/** Settles which chat the page builds in before anything is opened. */
+const BuildThread = (props: BuildThreadProps) => {
+  const [freshThread] = useState(createChatThreadId);
+  const [buildThread] = useState(() =>
+    resolveBuildThread({
+      freshThread,
+      requestedThread: props.thread,
+      tabs: useInspectorTabsStore.getState().tabs,
+    }),
+  );
+  switch (buildThread.type) {
+    case "ready":
+      return (
+        <NewSkill {...props} threadId={toChatThreadId(buildThread.threadId)} />
+      );
+    case "linked":
+      return (
+        <LinkedBuildThread
+          {...props}
+          freshThread={freshThread}
+          linkedThread={toChatThreadId(buildThread.threadId)}
+        />
+      );
+    default:
+      buildThread satisfies never;
+      return panic("Unknown build thread");
+  }
+};
+
+/**
+ * Reopens the chat an address names once the server says it is the author's
+ * and builds a skill. Any other conversation keeps the skill it runs with.
+ */
+const LinkedBuildThread = ({
+  freshThread,
+  linkedThread,
+  ...props
+}: BuildThreadProps & {
+  freshThread: ChatThreadId;
+  linkedThread: ChatThreadId;
+}) => {
+  const { id: userId } = useAuthenticatedUser();
+  const query = useQuery({
+    ...threadSkillBuildOptions(props.organizationId, userId, linkedThread),
+    // An answer from before the chat's first message would still say missing.
+    staleTime: 0,
+  });
+  const view = queryView(query);
+  useQueryViewError(view, "MemberNewSkill:linked-chat");
+  if (view.type === "pending" || view.type === "empty") {
+    return <SkillBuildPending />;
+  }
+  const state =
+    view.type === "error"
+      ? "failed"
+      : linkedThreadState({
+          chat: view.items.chat,
+          hasFailed: view.refetchError !== undefined,
+          isFetchedThisVisit: query.isFetchedAfterMount,
+          isFetching: query.isFetching,
+        });
+  switch (state) {
+    case "pending":
+      return <SkillBuildPending />;
+    case "failed":
+      return (
+        <SkillBuildLoadFailed
+          className="mx-auto w-full max-w-4xl px-6 py-5"
+          onRetry={() => detached(view.retry(), "new-skill.retry-chat")}
+        />
+      );
+    case "open":
+      return <NewSkill {...props} threadId={linkedThread} />;
+    case "unavailable":
+      return <UnavailableThread {...props} threadId={freshThread} />;
+    default:
+      state satisfies never;
+      return panic("Unknown linked chat state");
+  }
+};
+
+/** A new chat in place of one the author cannot build in. */
+const UnavailableThread = (
+  props: BuildThreadProps & { threadId: ChatThreadId },
+) => {
+  const tNew = useTranslations("knowledge.agentSkills.create");
+  useMountEffect(() => {
+    notifyUserProblem("expected", tNew("linkedChatUnavailable"));
+  });
+  return <NewSkill {...props} />;
 };
 
 /** The author's words for the chat, by the check they turned on. */
@@ -84,27 +189,46 @@ const openBuildChat = (id: ChatThreadId) => {
   });
 };
 
+const ownFilesPrefill = (
+  view: QueryView<SkillBuildRead, unknown>,
+): OwnFilesPrefill => {
+  switch (view.type) {
+    case "pending":
+    case "empty":
+      return { type: "pending" };
+    case "error":
+      return {
+        type: "error",
+        onRetry: () => detached(view.retry(), "new-skill.retry-prefill"),
+      };
+    case "items": {
+      const fields = view.items.build ?? view.items.defaults;
+      return {
+        type: "ready",
+        country: fields?.country ?? null,
+        language: fields?.language ?? null,
+      };
+    }
+    default:
+      view satisfies never;
+      return panic("Unhandled query view");
+  }
+};
+
 const NewSkill = ({
   canManageTeam,
   organizationId,
   thread,
-}: MemberNewSkillProps & { canManageTeam: boolean }) => {
+  threadId,
+}: BuildThreadProps & { threadId: ChatThreadId }) => {
   const t = useTranslations();
   const tNew = useTranslations("knowledge.agentSkills.create");
   const { id: userId } = useAuthenticatedUser();
   const navigate = newSkillRoute.useNavigate();
   const toolsActions = memberKnowledgeActions.useToolsActions(organizationId);
   const { appendParagraphToThread } = useChatEditorManager();
-  const [threadId] = useState(() =>
-    toChatThreadId(
-      resolveBuildThread({
-        freshThread: createChatThreadId(),
-        requestedThread: thread,
-        tabs: useInspectorTabsStore.getState().tabs,
-      }),
-    ),
-  );
   const [mode, setMode] = useState<SkillBuildMode>("stella");
+  const [ownFiles, setOwnFiles] = useState(EMPTY_OWN_FILES_FORM);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const buildThread = useInspectorTabsStore(({ activeId, tabs }) =>
     followedBuildThread({ activeId, tabs, threadId }),
@@ -170,12 +294,15 @@ const NewSkill = ({
     return (
       <OwnFilesSkill
         createCheckThread={createChatThreadId}
+        form={ownFiles}
         onCreated={showOwnSkill}
+        onFormChange={setOwnFiles}
         onLetStellaBuild={() => {
           setMode("stella");
           openBuildChat(threadId);
         }}
         organizationId={organizationId}
+        prefill={ownFilesPrefill(recorded)}
         userId={userId}
       />
     );

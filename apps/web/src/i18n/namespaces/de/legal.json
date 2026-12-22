@@ -900,6 +900,7 @@
         "languagePlaceholder": "Sprache auswählen",
         "lawAsOf": "Rechtsstand: {date}",
         "letStellaBuild": "Lieber von stella erstellen lassen",
+        "linkedChatUnavailable": "Der Chat aus diesem Link konnte nicht geöffnet werden. Deshalb wurde ein neuer begonnen.",
         "namesFound": "Die Dateien enthalten Namen. Ersetzen Sie Mandantennamen, bevor Sie den Skill teilen.",
         "namesNotScanned": "stella konnte in diesen Dateien nicht nach Mandantennamen suchen. Prüfen Sie sie, bevor Sie den Skill teilen.",
         "openChecks": "{count} offen",

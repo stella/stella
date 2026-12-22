@@ -1,14 +1,17 @@
 import { panic } from "better-result";
 
-import { SKILL_RESOURCE_PATH_PATTERN } from "@stll/api-contract/agent-skills";
 import { publicCountriesFor } from "@stll/api-contract/public-country-capability";
 import type {
   SkillBuildChanges,
   SkillBuildCheck,
   SkillBuildFolderEntry,
+  SkillBuildRelocation,
   SkillBuildSource,
 } from "@stll/api-contract/skill-build";
-import { skillBuildSourceKey } from "@stll/api-contract/skill-build";
+import {
+  SKILL_BUILD_ENTRY_FILE,
+  skillBuildSourceKey,
+} from "@stll/api-contract/skill-build";
 import { compareByLocale } from "@stll/collation";
 import {
   COUNTRY_ALPHA3_BY_CODE,
@@ -19,7 +22,7 @@ import {
 import type { FileTreeNode } from "@/components/file-tree/file-tree";
 
 /** The entry file every skill has. A file name, not copy. */
-export const SKILL_ENTRY_FILE = "SKILL.md";
+export const SKILL_ENTRY_FILE = SKILL_BUILD_ENTRY_FILE;
 
 /** The EU as public law names it, beside its member countries. */
 const EUROPEAN_UNION = "EU";
@@ -148,41 +151,6 @@ export const countFiles = (node: FileTreeNode): number =>
     ? 1
     : (node.children ?? []).reduce((sum, child) => sum + countFiles(child), 0);
 
-type RelocateArgs = {
-  entries: readonly SkillBuildFolderEntry[];
-  from: string;
-  to: string;
-};
-
-/**
- * The proposal with one file or folder at another path, and everything in a
- * folder with it. Null when the new path is not a valid one, is taken, or
- * lies inside the folder being moved.
- */
-export const relocateEntry = ({
-  entries,
-  from,
-  to,
-}: RelocateArgs): SkillBuildFolderEntry[] | null => {
-  if (!SKILL_RESOURCE_PATH_PATTERN.test(to) || to.startsWith(`${from}/`)) {
-    return null;
-  }
-  const isTaken = entries.some(
-    ({ path }) => path === to || path.startsWith(`${to}/`),
-  );
-  if (isTaken) {
-    return null;
-  }
-  return entries.map((entry) => {
-    if (entry.path === from) {
-      return { ...entry, path: to };
-    }
-    return entry.path.startsWith(`${from}/`)
-      ? { ...entry, path: `${to}${entry.path.slice(from.length)}` }
-      : entry;
-  });
-};
-
 export const renamedPath = (path: string, name: string): string => {
   const parent = parentPath(path);
   return parent === "" ? name : `${parent}/${name}`;
@@ -305,10 +273,16 @@ export type SkillBuildEdit =
   | { type: "country"; country: string | null }
   | { type: "language"; language: string | null }
   | { type: "remove_source"; key: string }
-  | { type: "relocate"; from: string; to: string };
+  | ({ type: "relocate" } & SkillBuildRelocation);
 
 /** What the page may write; the checks are the chat's. */
-export type SkillBuildPageChanges = Omit<SkillBuildChanges, "checks">;
+export type SkillBuildPageChanges = Omit<
+  SkillBuildChanges,
+  "checks" | "folders"
+> & {
+  /** The server applies it, so the checks move with the files. */
+  relocation?: SkillBuildRelocation;
+};
 
 type EditableBuild = {
   folders: readonly SkillBuildFolderEntry[];
@@ -337,12 +311,10 @@ export const changesOfEdit = (
       return kept.length === sources.length ? null : { sources: kept };
     }
     case "relocate": {
-      const entries = build?.folders ?? [];
-      if (!entries.some(({ path }) => isAtOrUnder(path, edit.from))) {
-        return null;
-      }
-      const folders = relocateEntry({ entries, ...edit });
-      return folders === null ? null : { folders };
+      const { from, to } = edit;
+      return build?.folders.some(({ path }) => isAtOrUnder(path, from))
+        ? { relocation: { from, to } }
+        : null;
     }
     default:
       edit satisfies never;

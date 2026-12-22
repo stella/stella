@@ -900,6 +900,7 @@
         "languagePlaceholder": "Escolha um idioma",
         "lawAsOf": "Legislação em {date}",
         "letStellaBuild": "Prefiro que a stella crie",
+        "linkedChatUnavailable": "Não foi possível abrir o chat deste link, então um novo foi iniciado.",
         "namesFound": "Os arquivos contêm nomes. Substitua os nomes de clientes antes de compartilhar a habilidade.",
         "namesNotScanned": "A stella não conseguiu procurar nomes de clientes nestes arquivos. Confira-os antes de compartilhar a habilidade.",
         "openChecks": "{count} a resolver",

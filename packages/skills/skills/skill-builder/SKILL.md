@@ -54,7 +54,8 @@ private and switched off. The user reads it and turns it on; you never do.
 - `skill_build` holds this chat's build: the country, language, use of books,
   sources, folders and checks the page beside the chat shows. If it is in your
   tool list, call it without fields before anything else and take what it
-  holds as answered. Record each fact in the step that settles it. Pass
+  holds, `defaults` included, as answered; name them so the user can correct
+  them. Record each fact in the step that settles it. Pass
   `basedOn` from the last build you got; on `stale`, reapply your change to
   the build returned, since the user may have edited the page.
 

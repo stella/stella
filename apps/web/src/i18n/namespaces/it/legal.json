@@ -900,6 +900,7 @@
         "languagePlaceholder": "Scegli una lingua",
         "lawAsOf": "Normativa al {date}",
         "letStellaBuild": "Preferisco che la crei stella",
+        "linkedChatUnavailable": "Non è stato possibile aprire la chat di questo link, quindi ne è stata avviata una nuova.",
         "namesFound": "I file contengono nomi. Sostituisci i nomi dei clienti prima di condividere la skill.",
         "namesNotScanned": "stella non ha potuto cercare nomi di clienti in questi file. Controllali prima di condividere la skill.",
         "openChecks": "{count} da risolvere",

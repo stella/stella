@@ -1,5 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
+import type { SkillBuildDefaults } from "@stll/api-contract/skill-build";
+
 import type { DroppedFileTree } from "@/hooks/external-file-drop.logic";
 import { pickSkillPackFile } from "@/routes/knowledge/-components/import-skill-dialog.logic";
 import { SKILL_ENTRY_FILE } from "@/routes/knowledge/-member/skill-build/skill-build.logic";
@@ -138,3 +140,58 @@ const readOwnFile = async (
     pack: file,
   }));
 };
+
+/** What stella does with finished files only when asked. */
+export type OwnFilesCheck = "citations" | "research";
+
+export type CreatedOwnSkill = { id: string; name: string };
+
+type StoredFiles = {
+  skill: CreatedOwnSkill;
+  /** Files of the pack that a skill cannot hold. */
+  skippedFiles: readonly { path: string }[];
+};
+
+/**
+ * What the author chose for their files. The page holds it, so letting stella
+ * build and coming back loses none of it. A field nobody touched is undefined.
+ */
+export type OwnFilesForm = {
+  checks: readonly OwnFilesCheck[];
+  country: string | null | undefined;
+  files: OwnFiles | null;
+  language: string | null | undefined;
+  /**
+   * The stored skill, kept when only its record failed, so trying again does
+   * not store the files a second time.
+   */
+  stored: StoredFiles | null;
+};
+
+export const EMPTY_OWN_FILES_FORM: OwnFilesForm = {
+  checks: [],
+  country: undefined,
+  files: null,
+  language: undefined,
+  stored: null,
+};
+
+export type OwnFilesPrefill =
+  | { type: "pending" }
+  | { type: "error"; onRetry: () => void }
+  | ({ type: "ready" } & SkillBuildDefaults);
+
+/** The fields as shown and stored; undefined leaves one to the server. */
+export const shownFields = (
+  form: Pick<OwnFilesForm, "country" | "language">,
+  prefill: OwnFilesPrefill,
+) => ({
+  country:
+    form.country === undefined && prefill.type === "ready"
+      ? prefill.country
+      : form.country,
+  language:
+    form.language === undefined && prefill.type === "ready"
+      ? prefill.language
+      : form.language,
+});

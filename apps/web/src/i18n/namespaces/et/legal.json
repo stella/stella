@@ -900,6 +900,7 @@
         "languagePlaceholder": "Valige keel",
         "lawAsOf": "Õigus seisuga {date}",
         "letStellaBuild": "Las stella loob selle ise",
+        "linkedChatUnavailable": "Selle lingi vestlust ei saanud avada, seega alustati uut.",
         "namesFound": "Failid sisaldavad nimesid. Asendage klientide nimed enne oskuse jagamist.",
         "namesNotScanned": "stella ei saanud neist failidest klientide nimesid otsida. Kontrollige faile enne oskuse jagamist.",
         "openChecks": "{count} lahendada",

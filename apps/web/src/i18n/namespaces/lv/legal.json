@@ -900,6 +900,7 @@
         "languagePlaceholder": "Izvēlieties valodu",
         "lawAsOf": "Tiesiskais stāvoklis uz {date}",
         "letStellaBuild": "Lai to izveido stella",
+        "linkedChatUnavailable": "Neizdevās atvērt tērzēšanu no šīs saites, tāpēc tika sākta jauna.",
         "namesFound": "Failos ir vārdi vai nosaukumi. Pirms prasmes kopīgošanas aizstājiet klientu vārdus.",
         "namesNotScanned": "stella nevarēja šajos failos meklēt klientu vārdus. Pārbaudiet tos pirms prasmes kopīgošanas.",
         "openChecks": "{count} neatrisināts",

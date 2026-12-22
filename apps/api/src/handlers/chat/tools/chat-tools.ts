@@ -10,7 +10,8 @@ import {
   CHAT_THREAD_CONTEXT_MODE,
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
-import { type BuiltInSkillId, readSkillRequiredTools } from "@stll/skills";
+import type { UiLocale } from "@stll/locales";
+import { readSkillRequiredTools } from "@stll/skills";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
@@ -179,7 +180,10 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
-import { linkSavedSkillToBuild } from "@/api/lib/skill-builds/store";
+import {
+  linkSavedSkillToBuild,
+  SKILL_BUILDER_SKILL_NAME,
+} from "@/api/lib/skill-builds/store";
 import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import {
   ACTION_COST_CALL_KIND,
@@ -594,6 +598,8 @@ export type GetChatToolsProps = {
   pastChatScope: PastChatScope;
   userId: SafeId<"user">;
   userEmail: string;
+  /** The language the author reads stella in. */
+  interfaceLanguage?: UiLocale | undefined;
   // Use `resolveToolWorkspaceIds` to construct this — that helper is
   // the only path that intersects pinned IDs with the currently
   // accessible set, preventing stale stored pins from widening tool
@@ -1299,8 +1305,6 @@ const browserToolsForTurn = ({
   };
 };
 
-const SKILL_BUILDER_SKILL_NAME = "skill-builder" satisfies BuiltInSkillId;
-
 /**
  * The build record of a chat that runs stella's own skill builder: offered in
  * the author's top-level turn only, since the record is private to them.
@@ -1321,6 +1325,7 @@ const skillBuildForTurn = (
     return { buildThread: null, tools: {} };
   }
   const buildThread = {
+    interfaceLanguage: props.interfaceLanguage ?? null,
     owner: { organizationId: props.organizationId, userId: props.userId },
     recordAuditEvent,
     safeDb: props.safeDb,

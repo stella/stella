@@ -1,11 +1,27 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
+import { countryCodeIn, normalizeCountry } from "@stll/agent-input";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
-import type { SkillBuildChanges } from "@stll/api-contract/skill-build";
+import {
+  relocateSkillBuildFiles,
+  type SkillBuildChanges,
+  type SkillBuildChat,
+  type SkillBuildDefaults,
+  type SkillBuildRelocation,
+  type SkillBuildRelocationProblem,
+  skillBuildRelocationProblem,
+} from "@stll/api-contract/skill-build";
+import type { UiLocale } from "@stll/locales";
+import type { BuiltInSkillId } from "@stll/skills";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { chatThreads, skillBuilds } from "@/api/db/schema";
+import {
+  chatThreads,
+  organizationSettings,
+  skillBuilds,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   canManageSkill,
@@ -24,6 +40,10 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
+
+/** stella's own skill that a build chat runs. */
+export const SKILL_BUILDER_SKILL_NAME =
+  "skill-builder" satisfies BuiltInSkillId;
 
 type SkillBuildRow = typeof skillBuilds.$inferSelect;
 
@@ -52,6 +72,37 @@ export const findThreadSkillBuild = async (
       .where(and(eq(skillBuilds.threadId, threadId), ownedBy(owner)))
       .limit(1)
   ).at(0) ?? null;
+
+/** What the chat is to its author; read when it has no build. */
+export const findSkillBuildChat = async (
+  tx: Transaction,
+  {
+    owner,
+    threadId,
+  }: { owner: SkillBuildOwner; threadId: SafeId<"chatThread"> },
+): Promise<SkillBuildChat> => {
+  const [thread] = await tx
+    .select({ activeSkill: chatThreads.activeSkill })
+    .from(chatThreads)
+    .where(ownThread(owner, threadId))
+    .limit(1);
+  if (thread === undefined) {
+    return "missing";
+  }
+  const { activeSkill } = thread;
+  return activeSkill !== null &&
+    activeSkill.skillId === undefined &&
+    activeSkill.skillName === SKILL_BUILDER_SKILL_NAME
+    ? "build"
+    : "other";
+};
+
+const ownThread = (owner: SkillBuildOwner, threadId: SafeId<"chatThread">) =>
+  and(
+    eq(chatThreads.id, threadId),
+    eq(chatThreads.organizationId, owner.organizationId),
+    eq(chatThreads.userId, owner.userId),
+  );
 
 /** The thing an audit entry names: builds have no page of their own. */
 const auditTarget = (
@@ -106,20 +157,15 @@ const ensureOwnThread = async (
       resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
       resourceId: created.id,
       workspaceId: null,
-      changes: { created: { old: null, new: { origin: "skill_build" } } },
+      changes: { created: { old: null, new: { workspaceId: null } } },
+      metadata: { source: "skill_build" },
     });
     return true;
   }
   const own = await tx
     .select({ id: chatThreads.id })
     .from(chatThreads)
-    .where(
-      and(
-        eq(chatThreads.id, threadId),
-        eq(chatThreads.organizationId, owner.organizationId),
-        eq(chatThreads.userId, owner.userId),
-      ),
-    )
+    .where(ownThread(owner, threadId))
     .limit(1);
   return own.length > 0;
 };
@@ -139,10 +185,26 @@ export type NewSkillBuild = { changes: SkillBuildChanges } & (
 
 type CreateSkillBuildOptions = {
   build: NewSkillBuild;
+  interfaceLanguage: UiLocale | null;
   memberRole: AuthorizedMemberRole;
   owner: SkillBuildOwner;
   recordAuditEvent: AuditRecorder;
 };
+
+const chatNotFound = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message: "Chat thread not found",
+  });
+
+const chatHasBuild = () =>
+  new HandlerError({
+    status: 409,
+    code: VERSION_CONFLICT_ERROR_CODE,
+    message:
+      "This chat already has a skill build. Read it and change that one.",
+  });
 
 /** The author's record of files they brought, one per skill. */
 const findOwnFilesBuild = async (
@@ -200,12 +262,18 @@ const requireEditableSkill = async (
 /**
  * Start a build. A second start for the same chat is a version conflict, so
  * whoever came second reads the first one's build before changing it. The
- * same files recorded again, after an answer the author never got, return the
+ * same files recorded again, after an answer the author never got, change the
  * first record: an unchecked second one would lower the skill's check state.
  */
 export const createSkillBuild = async (
   tx: Transaction,
-  { build, memberRole, owner, recordAuditEvent }: CreateSkillBuildOptions,
+  {
+    build,
+    interfaceLanguage,
+    memberRole,
+    owner,
+    recordAuditEvent,
+  }: CreateSkillBuildOptions,
 ): Promise<Result<SkillBuildRow, HandlerError>> => {
   const skillId = build.mode === "own_files" ? build.skillId : null;
   if (skillId !== null) {
@@ -219,7 +287,12 @@ export const createSkillBuild = async (
     }
     const recorded = await findOwnFilesBuild(tx, { owner, skillId });
     if (recorded !== null) {
-      return Result.ok(recorded);
+      return await repeatOwnFilesBuild(tx, {
+        build,
+        owner,
+        recordAuditEvent,
+        recorded,
+      });
     }
   }
   if (
@@ -230,13 +303,7 @@ export const createSkillBuild = async (
       threadId: build.threadId,
     }))
   ) {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        code: "not_found",
-        message: "Chat thread not found",
-      }),
-    );
+    return Result.err(chatNotFound());
   }
   // Either unique index may refuse: the chat's or the brought files'.
   const [created] = await tx
@@ -246,7 +313,8 @@ export const createSkillBuild = async (
       threadId: build.threadId,
       skillId,
       mode: build.mode,
-      ...build.changes,
+      ...(await loadSkillBuildDefaults(tx, { interfaceLanguage, owner })),
+      ...givenChanges(build.changes),
     })
     .onConflictDoNothing()
     .returning();
@@ -257,25 +325,110 @@ export const createSkillBuild = async (
   const overtakenBy =
     skillId === null ? null : await findOwnFilesBuild(tx, { owner, skillId });
   return overtakenBy === null
-    ? Result.err(
-        new HandlerError({
-          status: 409,
-          code: VERSION_CONFLICT_ERROR_CODE,
-          message:
-            "This chat already has a skill build. Read it and change that one.",
-        }),
-      )
-    : Result.ok(overtakenBy);
+    ? Result.err(chatHasBuild())
+    : await repeatOwnFilesBuild(tx, {
+        build,
+        owner,
+        recordAuditEvent,
+        recorded: overtakenBy,
+      });
+};
+
+/** The fields a caller named; one left out must not overwrite a default. */
+const givenChanges = (changes: SkillBuildChanges): SkillBuildChanges =>
+  Object.fromEntries(
+    Object.entries(changes).filter(([, value]) => value !== undefined),
+  );
+
+/**
+ * What a build holds before anything is recorded. The page and the chat both
+ * read it from here, and the first write stores it.
+ */
+export const loadSkillBuildDefaults = async (
+  tx: Transaction,
+  {
+    interfaceLanguage,
+    owner,
+  }: { interfaceLanguage: UiLocale | null; owner: SkillBuildOwner },
+): Promise<SkillBuildDefaults> => {
+  const [settings] = await tx
+    .select({
+      practiceJurisdictions: organizationSettings.practiceJurisdictions,
+    })
+    .from(organizationSettings)
+    .where(eq(organizationSettings.organizationId, owner.organizationId))
+    .limit(1);
+  const primary = settings?.practiceJurisdictions.find(
+    ({ isPrimary }) => isPrimary,
+  );
+  const country =
+    primary === undefined ? null : normalizeCountry(primary.countryCode);
+  return {
+    country: country?.ok ? countryCodeIn(country.value) : null,
+    language: interfaceLanguage,
+  };
+};
+
+/**
+ * The same files recorded again. The author may have changed the fields or
+ * turned a check on since, so those are written; a chat already linked stays.
+ */
+const repeatOwnFilesBuild = async (
+  tx: Transaction,
+  {
+    build,
+    owner,
+    recordAuditEvent,
+    recorded,
+  }: Pick<CreateSkillBuildOptions, "build" | "owner" | "recordAuditEvent"> & {
+    recorded: SkillBuildRow;
+  },
+): Promise<Result<SkillBuildRow, HandlerError>> => {
+  const threadId = recorded.threadId ?? build.threadId;
+  const { country, language } = {
+    country: recorded.country,
+    language: recorded.language,
+    ...givenChanges(build.changes),
+  };
+  if (
+    threadId === recorded.threadId &&
+    country === recorded.country &&
+    language === recorded.language
+  ) {
+    return Result.ok(recorded);
+  }
+  if (threadId !== null && threadId !== recorded.threadId) {
+    if (!(await ensureOwnThread(tx, { owner, recordAuditEvent, threadId }))) {
+      return Result.err(chatNotFound());
+    }
+    if ((await findThreadSkillBuild(tx, { owner, threadId })) !== null) {
+      return Result.err(chatHasBuild());
+    }
+  }
+  return await updateSkillBuild(tx, {
+    changes: { country, language },
+    expectedUpdatedAt: recorded.updatedAt.toISOString(),
+    id: recorded.id,
+    owner,
+    recordAuditEvent,
+    threadId,
+  });
 };
 
 const createdBuildEvent = (created: SkillBuildRow) => ({
   action: AUDIT_ACTION.UPDATE,
   ...auditTarget(created),
-  changes: { skillBuild: { old: null, new: { mode: created.mode } } },
+  metadata: { skillBuild: { created: created.mode } },
 });
 
 /** The next write base: a write in one clock tick must still invalidate the last. */
 const nextUpdatedAt = sql`greatest(date_trunc('milliseconds', clock_timestamp()), date_trunc('milliseconds', ${skillBuilds.updatedAt}) + interval '1 millisecond')`;
+
+const RELOCATION_PROBLEM_MESSAGE = {
+  invalid: "That is not a valid path for a skill file. Choose another name.",
+  missing: "The build has no such file or folder. Read the build again.",
+  taken: "The skill already has a file or folder there. Choose another name.",
+} as const satisfies Record<SkillBuildRelocationProblem, string>;
 
 /** Change a build from the state the caller read; the row stays locked between. */
 export const updateSkillBuild = async (
@@ -286,14 +439,20 @@ export const updateSkillBuild = async (
     id,
     owner,
     recordAuditEvent,
+    relocation,
+    threadId,
   }: {
     changes: SkillBuildChanges;
     expectedUpdatedAt: string;
     id: SafeId<"skillBuild">;
     owner: SkillBuildOwner;
     recordAuditEvent: AuditRecorder;
+    /** Applied to the stored proposal and its checks together. */
+    relocation?: SkillBuildRelocation | undefined;
+    /** The chat to join; left out, the build stays with the one it has. */
+    threadId?: SafeId<"chatThread"> | null | undefined;
   },
-): Promise<Result<SkillBuildRow, HandlerError<404 | 409>>> => {
+): Promise<Result<SkillBuildRow, HandlerError<404 | 409 | 422>>> => {
   const acquisition = await withAggregateRowQuery({
     aggregate: "skillBuild",
     id: { id, ...owner },
@@ -321,9 +480,29 @@ export const updateSkillBuild = async (
   if (conflict) {
     return Result.err(conflict);
   }
+  const problem =
+    relocation === undefined
+      ? null
+      : skillBuildRelocationProblem(locked.folders, relocation);
+  if (problem !== null) {
+    return Result.err(
+      new HandlerError({
+        status: 422,
+        code: API_VALIDATION_ERROR_CODE,
+        message: RELOCATION_PROBLEM_MESSAGE[problem],
+      }),
+    );
+  }
+  const relocated =
+    relocation === undefined ? {} : relocateSkillBuildFiles(locked, relocation);
   const [updated] = await tx
     .update(skillBuilds)
-    .set({ ...changes, updatedAt: nextUpdatedAt })
+    .set({
+      ...changes,
+      ...relocated,
+      ...(threadId === undefined ? {} : { threadId }),
+      updatedAt: nextUpdatedAt,
+    })
     .where(and(eq(skillBuilds.id, id), ownedBy(owner)))
     .returning();
   if (!updated) {
@@ -332,8 +511,8 @@ export const updateSkillBuild = async (
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     ...auditTarget(updated),
-    changes: {
-      skillBuild: { old: null, new: { fields: Object.keys(changes) } },
+    metadata: {
+      skillBuild: { fields: Object.keys({ ...changes, ...relocated }) },
     },
   });
   return Result.ok(updated);
@@ -347,12 +526,14 @@ export const updateSkillBuild = async (
  * The write base stays: neither the page nor the chat writes this field.
  */
 export const linkSavedSkillToBuild = async ({
+  interfaceLanguage,
   owner,
   recordAuditEvent,
   safeDb,
   skillId,
   threadId,
 }: {
+  interfaceLanguage: UiLocale | null;
   owner: SkillBuildOwner;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -361,21 +542,21 @@ export const linkSavedSkillToBuild = async ({
 }): Promise<void> => {
   const linked = await safeDb(async (tx) => {
     if (!(await ensureOwnThread(tx, { owner, recordAuditEvent, threadId }))) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: "not_found",
-          message: "Chat thread not found",
-        }),
-      );
+      return Result.err(chatNotFound());
     }
     const [build] = await tx
       .insert(skillBuilds)
-      .values({ ...owner, threadId, skillId, mode: "stella" })
+      .values({
+        ...owner,
+        threadId,
+        skillId,
+        mode: "stella",
+        ...(await loadSkillBuildDefaults(tx, { interfaceLanguage, owner })),
+      })
       .onConflictDoUpdate({
         target: skillBuilds.threadId,
         set: { skillId },
-        setWhere: and(ownedBy(owner), isNull(skillBuilds.skillId)),
+        setWhere: sql`${ownedBy(owner)} AND ${skillBuilds.skillId} IS NULL`,
       })
       .returning();
     if (build) {

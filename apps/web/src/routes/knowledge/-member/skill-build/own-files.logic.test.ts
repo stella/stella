@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { readOwnFiles } from "./own-files.logic";
+import {
+  EMPTY_OWN_FILES_FORM,
+  readOwnFiles,
+  shownFields,
+} from "./own-files.logic";
 
 const tree = (files: Record<string, string>) => ({
   directoryPaths: [],
@@ -71,5 +75,27 @@ describe("files an author brings", () => {
     const read = await readOwnFiles(tree(files));
     const refusal: string | null = read.isErr() ? read.error.reason : null;
     expect(refusal).toBe(reason);
+  });
+});
+
+describe("the fields for files an author brings", () => {
+  const ready = { type: "ready", country: "CZE", language: "cs" } as const;
+
+  test("show what the server would store until the author changes them", () => {
+    expect(shownFields(EMPTY_OWN_FILES_FORM, ready)).toEqual({
+      country: "CZE",
+      language: "cs",
+    });
+    expect(shownFields({ country: null, language: "sk" }, ready)).toEqual({
+      country: null,
+      language: "sk",
+    });
+  });
+
+  test("are left to the server while its answer is not known", () => {
+    expect(shownFields(EMPTY_OWN_FILES_FORM, { type: "pending" })).toEqual({
+      country: undefined,
+      language: undefined,
+    });
   });
 });

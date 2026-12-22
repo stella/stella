@@ -900,6 +900,7 @@
         "languagePlaceholder": "Pasirinkite kalbą",
         "lawAsOf": "Teisė {date} dienai",
         "letStellaBuild": "Geriau tegul sukuria stella",
+        "linkedChatUnavailable": "Nepavyko atidaryti pokalbio iš šios nuorodos, todėl pradėtas naujas.",
         "namesFound": "Failuose yra vardų ar pavadinimų. Prieš bendrindami įgūdį pakeiskite klientų vardus.",
         "namesNotScanned": "stella negalėjo šiuose failuose ieškoti klientų vardų. Prieš bendrindami įgūdį juos patikrinkite.",
         "openChecks": "{count} neišspręsta",

@@ -24,10 +24,12 @@ import {
   selectedLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
+import { detached } from "@/lib/detached";
 import { countryName } from "@/lib/jurisdictions";
 import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
 import {
   type SkillCountryOption,
   skillCountryOptions,
@@ -89,7 +91,7 @@ export const SkillBuildFields = ({
 
   return (
     <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
-      <div className="grid gap-1.5">
+      <div className="grid content-start gap-1.5">
         <Label htmlFor={`${id}-country`} variant="muted">
           {t("common.country")}
         </Label>
@@ -125,8 +127,15 @@ export const SkillBuildFields = ({
             <ComboboxEmpty>{t("common.noResults")}</ComboboxEmpty>
           </ComboboxPopup>
         </Combobox>
+        {settingsView.type === "error" && (
+          <SkillBuildLoadFailed
+            onRetry={() =>
+              detached(settingsView.retry(), "new-skill.retry-settings")
+            }
+          />
+        )}
       </div>
-      <div className="grid gap-1.5">
+      <div className="grid content-start gap-1.5">
         <Label htmlFor={`${id}-language`} variant="muted">
           {tNew("skillLanguage")}
         </Label>

@@ -102,7 +102,8 @@ type DecisionPayloadTable =
   | "chatMessageSearchDocuments"
   | "chatThreadSearchDocuments"
   | "chatThreadSearchPreviewPassages"
-  | "libraryCitationOccurrences";
+  | "libraryCitationOccurrences"
+  | "skillBuilds";
 
 type CopyField = {
   kind: "identity" | "user-text" | "quote" | "generated" | "snapshot";
@@ -429,6 +430,27 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "createdAt",
     ],
     decision: "targetDecisionId",
+    fields: {},
+  },
+  // A source names a decision as a citation does; it copies none of its text.
+  skillBuilds: {
+    metadata: [
+      "id",
+      "organizationId",
+      "userId",
+      "threadId",
+      "skillId",
+      "mode",
+      "country",
+      "language",
+      "bookUse",
+      "sources",
+      "folders",
+      "checks",
+      "createdAt",
+      "updatedAt",
+    ],
+    decision: "sources",
     fields: {},
   },
 } as const satisfies DecisionCopyRegistry;

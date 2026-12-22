@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { SKILL_BUILD_CHATS } from "@stll/api-contract/skill-build";
+
 import type { InspectorTab } from "@/components/inspector/inspector-store-types";
 import {
   PLAYBOOK_BUILDER_SKILL_NAME,
@@ -8,6 +10,7 @@ import {
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import {
   followedBuildThread,
+  linkedThreadState,
   resolveBuildThread,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
 
@@ -30,27 +33,68 @@ const resolve = (requestedThread: string | undefined, tabs: InspectorTab[]) =>
   resolveBuildThread({ freshThread: FRESH, requestedThread, tabs });
 
 describe("the chat a visit builds in", () => {
-  test("is the build chat the address names, begun or not", () => {
+  test("is the open build chat the address names, begun or not", () => {
     const tabs = [
       chat("a", SKILL_BUILDER_SKILL_NAME, true),
       chat("b", SKILL_BUILDER_SKILL_NAME),
     ];
-    expect(resolve("a", tabs)).toBe("a");
-    expect(resolve("b", tabs)).toBe("b");
+    for (const threadId of ["a", "b"]) {
+      expect(resolve(threadId, tabs)).toEqual({ type: "ready", threadId });
+    }
   });
 
-  test("is never another conversation the address names", () => {
+  test("is the named chat when it is not open, not another one that is", () => {
+    const tabs = [chat("b", SKILL_BUILDER_SKILL_NAME)];
+    const linked = { type: "linked", threadId: "a" } as const;
+    expect(resolve("a", tabs)).toEqual(linked);
+    expect(resolve("a", [])).toEqual(linked);
+  });
+
+  test("another conversation the address names is left to the server", () => {
     for (const other of [PLAYBOOK_BUILDER_SKILL_NAME, undefined]) {
-      expect(resolve("a", [chat("a", other, true)])).toBe(FRESH);
+      expect(resolve("a", [chat("a", other, true)]).type).toBe("linked");
     }
-    expect(resolve("closed", [])).toBe(FRESH);
   });
 
   test("continues a build chat only while nobody has sent a message in it", () => {
-    expect(resolve(undefined, [chat("a", SKILL_BUILDER_SKILL_NAME)])).toBe("a");
+    expect(resolve(undefined, [chat("a", SKILL_BUILDER_SKILL_NAME)])).toEqual({
+      type: "ready",
+      threadId: "a",
+    });
     expect(
       resolve(undefined, [chat("a", SKILL_BUILDER_SKILL_NAME, true)]),
-    ).toBe(FRESH);
+    ).toEqual({ type: "ready", threadId: FRESH });
+  });
+});
+
+describe("a chat the address names that is not open", () => {
+  const answered = {
+    hasFailed: false,
+    isFetchedThisVisit: true,
+    isFetching: false,
+  };
+
+  test.each(SKILL_BUILD_CHATS.filter((answer) => answer !== "build"))(
+    "is replaced on %s only when this visit read it",
+    (answer) => {
+      const stateAfter = (read: Partial<typeof answered>) =>
+        linkedThreadState({ chat: answer, ...answered, ...read });
+      expect(stateAfter({})).toBe("unavailable");
+      expect(stateAfter({ hasFailed: true })).toBe("failed");
+      expect(stateAfter({ isFetching: true })).toBe("pending");
+      expect(stateAfter({ isFetchedThisVisit: false })).toBe("pending");
+    },
+  );
+
+  test("opens on an earlier answer too", () => {
+    expect(
+      linkedThreadState({
+        chat: "build",
+        hasFailed: true,
+        isFetchedThisVisit: false,
+        isFetching: false,
+      }),
+    ).toBe("open");
   });
 });
 

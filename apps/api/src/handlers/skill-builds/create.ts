@@ -3,6 +3,7 @@ import type * as v from "valibot";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { extractLangFromRequest } from "@/api/lib/locale";
 import {
   scanSavedSkillNames,
   type SkillNameScan,
@@ -62,6 +63,7 @@ const createSkillBuild = createSafeRootHandler(
     body,
     memberRole,
     recordAuditEvent,
+    request,
     safeDb,
     scopedDb,
     session,
@@ -71,6 +73,7 @@ const createSkillBuild = createSafeRootHandler(
       safeDb((tx) =>
         insertSkillBuild(tx, {
           build: toNewBuild(body),
+          interfaceLanguage: extractLangFromRequest(request),
           memberRole,
           owner: {
             organizationId: session.activeOrganizationId,

@@ -25,8 +25,11 @@ const config = {
 const updateSkillBuild = createSafeRootHandler(
   config,
   async function* ({ body, params, recordAuditEvent, safeDb, session, user }) {
-    const { expectedUpdatedAt, ...changes } = body;
-    if (Object.values(changes).every((value) => value === undefined)) {
+    const { expectedUpdatedAt, relocation, ...changes } = body;
+    if (
+      relocation === undefined &&
+      Object.values(changes).every((value) => value === undefined)
+    ) {
       return Result.err(
         new HandlerError({
           status: 422,
@@ -46,6 +49,7 @@ const updateSkillBuild = createSafeRootHandler(
             userId: user.id,
           },
           recordAuditEvent,
+          relocation,
         }),
       ),
     );

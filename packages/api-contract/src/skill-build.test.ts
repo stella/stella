@@ -2,9 +2,12 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  relocateSkillBuildFiles,
   SKILL_BUILD_LIMITS,
   skillBuildChecksSchema,
+  type SkillBuildFolderEntry,
   skillBuildFoldersSchema,
+  skillBuildRelocationProblem,
   type SkillBuildSource,
   skillBuildSourcesSchema,
 } from "./skill-build";
@@ -93,5 +96,87 @@ describe("skill build checks", () => {
     }));
     expect(v.is(skillBuildChecksSchema, checks)).toBe(false);
     expect(v.is(skillBuildChecksSchema, checks.slice(0, 50))).toBe(true);
+  });
+});
+
+const PROPOSAL: SkillBuildFolderEntry[] = [
+  { type: "file", path: "SKILL.md", note: null },
+  { type: "folder", path: "references/defence", note: "Defences" },
+  { type: "file", path: "references/defence/traps.md", note: null },
+  { type: "file", path: "references/defence/case-law.md", note: null },
+  { type: "file", path: "references/filings/reply.md", note: null },
+];
+
+describe("a proposed file given another path", () => {
+  test("a folder takes its files and their checks along", () => {
+    const moved = relocateSkillBuildFiles(
+      {
+        folders: PROPOSAL,
+        checks: [
+          {
+            state: "checked",
+            path: "references/defence/traps.md",
+            citation: "1",
+          },
+          { state: "unverified", path: "references/defence", citation: "2" },
+          {
+            state: "checked",
+            path: "references/defence-old.md",
+            citation: "3",
+          },
+        ],
+      },
+      { from: "references/defence", to: "references/filings/defence" },
+    );
+    expect(moved.folders.map(({ path }) => path)).toEqual([
+      "SKILL.md",
+      "references/filings/defence",
+      "references/filings/defence/traps.md",
+      "references/filings/defence/case-law.md",
+      "references/filings/reply.md",
+    ]);
+    expect(moved.checks.map(({ path }) => path)).toEqual([
+      "references/filings/defence/traps.md",
+      "references/filings/defence",
+      "references/defence-old.md",
+    ]);
+  });
+
+  const file = "references/defence/traps.md";
+  test.each([
+    ["a free path", file, "references/defence/pitfalls.md", null],
+    ["a taken file", file, "references/defence/case-law.md", "taken"],
+    ["a folder named by its files", file, "references/filings", "taken"],
+    ["a path under a file", file, "references/filings/reply.md/a.md", "taken"],
+    ["the entry file", file, "SKILL.md", "taken"],
+    ["a path under the entry file", file, "SKILL.md/traps.md", "taken"],
+    ["an unsafe path", file, "references/../traps.md", "invalid"],
+    [
+      "the folder itself",
+      "references/defence",
+      "references/defence/old",
+      "invalid",
+    ],
+    ["anywhere from a path that is gone", "gone.md", "a.md", "missing"],
+  ] as const)("to %s", (_, from, to, problem) => {
+    expect(skillBuildRelocationProblem(PROPOSAL, { from, to })).toBe(problem);
+  });
+
+  test("the entry file is a file whether or not the proposal lists it", () => {
+    const unlisted = PROPOSAL.filter(({ path }) => path !== "SKILL.md");
+    for (const to of ["SKILL.md", "SKILL.md/traps.md", "SKILL.md/a/b.md"]) {
+      expect(skillBuildRelocationProblem(unlisted, { from: file, to })).toBe(
+        "taken",
+      );
+    }
+  });
+
+  test("a folder may not push its files past the longest path", () => {
+    expect(
+      skillBuildRelocationProblem(PROPOSAL, {
+        from: "references/defence",
+        to: `references/${"x".repeat(SKILL_BUILD_LIMITS.pathChars - 15)}`,
+      }),
+    ).toBe("invalid");
   });
 });

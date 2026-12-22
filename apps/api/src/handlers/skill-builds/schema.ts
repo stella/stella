@@ -1,6 +1,9 @@
 import * as v from "valibot";
 
-import { skillBuildChangesFields } from "@stll/api-contract/skill-build";
+import {
+  skillBuildChangesFields,
+  skillBuildRelocationSchema,
+} from "@stll/api-contract/skill-build";
 
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
@@ -44,5 +47,6 @@ export const updateSkillBuildBodySchema = v.strictObject({
   ...startFields,
   bookUse: skillBuildChangesFields.bookUse,
   sources: skillBuildChangesFields.sources,
-  folders: skillBuildChangesFields.folders,
+  /** One proposed file or folder renamed or moved, with its checks. */
+  relocation: v.optional(skillBuildRelocationSchema),
 });

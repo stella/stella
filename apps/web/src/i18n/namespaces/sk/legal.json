@@ -900,6 +900,7 @@
         "languagePlaceholder": "Vyberte jazyk",
         "lawAsOf": "Právny stav k {date}",
         "letStellaBuild": "Nech ju vytvorí stella",
+        "linkedChatUnavailable": "Chat z tohto odkazu sa nedá otvoriť, preto sa začal nový.",
         "namesFound": "Súbory obsahujú mená. Skôr než zručnosť budete zdieľať, nahraďte mená klientov.",
         "namesNotScanned": "stella v týchto súboroch nemohla vyhľadať mená klientov. Skôr než zručnosť budete zdieľať, skontrolujte ich.",
         "openChecks": "{count} na vyriešenie",

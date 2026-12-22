@@ -900,6 +900,7 @@
         "languagePlaceholder": "Wybierz język",
         "lawAsOf": "Stan prawny na {date}",
         "letStellaBuild": "Niech utworzy ją stella",
+        "linkedChatUnavailable": "Nie udało się otworzyć czatu z tego linku, więc rozpoczęto nowy.",
         "namesFound": "Pliki zawierają nazwiska lub nazwy. Zastąp dane klientów, zanim udostępnisz umiejętność.",
         "namesNotScanned": "stella nie mogła wyszukać danych klientów w tych plikach. Sprawdź je, zanim udostępnisz umiejętność.",
         "openChecks": "{count} do rozwiązania",

@@ -222,3 +222,88 @@ export const skillBuildChangesFields = {
 };
 export const skillBuildChangesSchema = v.strictObject(skillBuildChangesFields);
 export type SkillBuildChanges = v.InferOutput<typeof skillBuildChangesSchema>;
+
+/** A proposed file or folder given another path, by renaming or moving it. */
+export const skillBuildRelocationSchema = v.strictObject({
+  from: pathSchema,
+  to: pathSchema,
+});
+export type SkillBuildRelocation = { from: string; to: string };
+
+/** Why a proposal cannot take a relocation. */
+export type SkillBuildRelocationProblem = "invalid" | "missing" | "taken";
+
+const isAtOrUnder = (path: string, ancestor: string) =>
+  path === ancestor || path.startsWith(`${ancestor}/`);
+
+export const skillBuildRelocationProblem = (
+  folders: readonly Pick<SkillBuildFolderEntry, "path" | "type">[],
+  { from, to }: SkillBuildRelocation,
+): SkillBuildRelocationProblem | null => {
+  if (!folders.some(({ path }) => isAtOrUnder(path, from))) {
+    return "missing";
+  }
+  const moved = folders.flatMap(({ path }) =>
+    isAtOrUnder(path, from) ? [relocatedPath(path, { from, to })] : [],
+  );
+  if (
+    to.startsWith(`${from}/`) ||
+    ![to, ...moved].every((path) => v.is(pathSchema, path))
+  ) {
+    return "invalid";
+  }
+  return isAtOrUnder(to, SKILL_BUILD_ENTRY_FILE) ||
+    folders.some(
+      ({ path, type }) =>
+        !isAtOrUnder(path, from) &&
+        (isAtOrUnder(path, to) || (type === "file" && isAtOrUnder(to, path))),
+    )
+    ? "taken"
+    : null;
+};
+
+/** Every skill has its entry file, listed in the proposal or not. */
+export const SKILL_BUILD_ENTRY_FILE = "SKILL.md";
+
+const relocatedPath = (path: string, { from, to }: SkillBuildRelocation) =>
+  isAtOrUnder(path, from) ? `${to}${path.slice(from.length)}` : path;
+
+/**
+ * The proposal after a relocation: everything in a moved folder goes with it,
+ * and so do the checks recorded for it, so no check names a path that is gone.
+ */
+export const relocateSkillBuildFiles = (
+  {
+    checks,
+    folders,
+  }: {
+    checks: readonly SkillBuildCheck[];
+    folders: readonly SkillBuildFolderEntry[];
+  },
+  relocation: SkillBuildRelocation,
+) => ({
+  checks: checks.map((check) => ({
+    ...check,
+    path: relocatedPath(check.path, relocation),
+  })),
+  folders: folders.map((entry) => ({
+    ...entry,
+    path: relocatedPath(entry.path, relocation),
+  })),
+});
+
+/**
+ * The chat an address names, as the author can use it: `build` runs the skill
+ * builder, `other` is their conversation about something else, and `missing`
+ * is one they have not, whether or not somebody else does.
+ */
+export const SKILL_BUILD_CHATS = ["build", "other", "missing"] as const;
+export type SkillBuildChat = (typeof SKILL_BUILD_CHATS)[number];
+
+/** What a build holds before its first write, which stores it. */
+export type SkillBuildDefaults = {
+  /** The country of the organization's primary practice jurisdiction. */
+  country: string | null;
+  /** The author's interface language. */
+  language: string | null;
+};

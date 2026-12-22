@@ -97,7 +97,11 @@ export const useSkillBuildEdit = ({
     },
     onSuccess: (written) => {
       if (written !== null) {
-        queryClient.setQueryData(options.queryKey, { build: written });
+        queryClient.setQueryData(options.queryKey, {
+          build: written,
+          chat: "build",
+          defaults: null,
+        });
       }
     },
     onError: (error) => {

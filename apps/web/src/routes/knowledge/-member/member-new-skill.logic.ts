@@ -1,3 +1,5 @@
+import type { SkillBuildChat } from "@stll/api-contract/skill-build";
+
 import type { InspectorTab } from "@/components/inspector/inspector-store-types";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
@@ -16,22 +18,69 @@ type ResolveBuildThreadArgs = {
   tabs: readonly InspectorTab[];
 };
 
+type BuildThread =
+  | {
+      /** An open build chat, or a new one. */
+      type: "ready";
+      threadId: string;
+    }
+  | {
+      /** A chat that is not open; the server knows whether it builds a skill. */
+      type: "linked";
+      threadId: string;
+    };
+
 /**
- * The chat a visit to the page builds in. The address names a chat only while
- * that chat is open and builds a skill: any other conversation keeps the skill
- * it runs with. Without one, a build chat nobody has sent a message in is
- * continued, so what was typed there stays and no empty chats pile up.
+ * The chat a visit to the page builds in: the one the address names, open or
+ * not. Without one, a build chat nobody has sent a message in is continued, so
+ * what was typed there stays and no empty chats pile up.
  */
 export const resolveBuildThread = ({
   freshThread,
   requestedThread,
   tabs,
-}: ResolveBuildThreadArgs): string => {
+}: ResolveBuildThreadArgs): BuildThread => {
   const open = buildChats(tabs);
-  const continued =
-    open.find(({ id }) => id === requestedThread) ??
-    open.findLast((tab) => tab.type === "chat" && tab.started === undefined);
-  return continued?.id ?? freshThread;
+  if (requestedThread !== undefined) {
+    return {
+      type: open.some(({ id }) => id === requestedThread) ? "ready" : "linked",
+      threadId: requestedThread,
+    };
+  }
+  const unsent = open.findLast(
+    (tab) => tab.type === "chat" && tab.started === undefined,
+  );
+  return { type: "ready", threadId: unsent?.id ?? freshThread };
+};
+
+type LinkedThreadRead = {
+  chat: SkillBuildChat;
+  /** The latest read failed; `chat` is what an earlier one answered. */
+  hasFailed: boolean;
+  isFetchedThisVisit: boolean;
+  isFetching: boolean;
+};
+
+/**
+ * What to do with a chat the address names. An earlier answer is enough to
+ * open it, but only one read on this visit may replace it with a new chat.
+ */
+export const linkedThreadState = ({
+  chat,
+  hasFailed,
+  isFetchedThisVisit,
+  isFetching,
+}: LinkedThreadRead): "failed" | "open" | "pending" | "unavailable" => {
+  if (chat === "build") {
+    return "open";
+  }
+  if (isFetching) {
+    return "pending";
+  }
+  if (hasFailed) {
+    return "failed";
+  }
+  return isFetchedThisVisit ? "unavailable" : "pending";
 };
 
 type FollowedBuildThreadArgs = {

@@ -52,7 +52,16 @@ const outputSchema = v.object({
       unverified: v.array(v.record(v.string(), v.unknown())),
     }),
   ),
+  defaults: v.optional(
+    v.object({
+      country: v.nullable(v.string()),
+      language: v.nullable(v.string()),
+    }),
+  ),
 });
+
+/** The fixture organization names no primary practice jurisdiction. */
+const DEFAULTS = { country: null, language: "cs" };
 
 const turn = (
   threadId: SafeId<"chatThread">,
@@ -61,6 +70,7 @@ const turn = (
   const recordAuditEvent: AuditRecorder = async () => undefined;
   return {
     owner: { organizationId: ids.orgA, userId },
+    interfaceLanguage: "cs" as const,
     recordAuditEvent,
     safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, userId)),
     threadId,
@@ -98,13 +108,17 @@ const STATUTE = {
 describe("skill_build", () => {
   test("reads nothing before a build exists, then what it wrote", async () => {
     const threadId = createSafeId<"chatThread">();
-    expect(await call(threadId)).toEqual({ status: "read", build: null });
+    expect(await call(threadId)).toEqual({
+      status: "read",
+      build: null,
+      defaults: DEFAULTS,
+    });
     const written = await call(threadId, {
       country: "CZE",
-      language: "cs",
       sources: [STATUTE],
     });
     expect(written.status).toBe("updated");
+    expect(written.build).toMatchObject({ country: "CZE", language: "cs" });
     expect(await call(threadId)).toEqual({ ...written, status: "read" });
   });
 
@@ -131,7 +145,7 @@ describe("skill_build", () => {
     await testDb.delete(skillBuilds).where(eq(skillBuilds.threadId, threadId));
     expect(
       await call(threadId, { basedOn: updatedAt, country: "SVK" }),
-    ).toEqual({ status: "stale", build: null });
+    ).toEqual({ status: "stale", build: null, defaults: DEFAULTS });
     expect((await call(threadId)).build).toBeNull();
   });
 

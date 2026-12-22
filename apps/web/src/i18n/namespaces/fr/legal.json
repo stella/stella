@@ -900,6 +900,7 @@
         "languagePlaceholder": "Choisir une langue",
         "lawAsOf": "Droit à jour au {date}",
         "letStellaBuild": "Laisser plutôt stella la créer",
+        "linkedChatUnavailable": "Le chat de ce lien n’a pas pu être ouvert ; un nouveau a donc été démarré.",
         "namesFound": "Les fichiers contiennent des noms. Remplacez les noms de clients avant de partager la compétence.",
         "namesNotScanned": "stella n’a pas pu rechercher de noms de clients dans ces fichiers. Vérifiez-les avant de partager la compétence.",
         "openChecks": "{count} à traiter",

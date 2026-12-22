@@ -5,7 +5,12 @@ import { eq, sql } from "drizzle-orm";
 import type { SkillBuildCheck } from "@stll/api-contract/skill-build";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { agentSkills, chatThreads, skillBuilds } from "@/api/db/schema";
+import {
+  agentSkills,
+  chatThreads,
+  organizationSettings,
+  skillBuilds,
+} from "@/api/db/schema";
 import getSkillCitationCheck from "@/api/handlers/skill-builds/citation-check";
 import createSkillBuild from "@/api/handlers/skill-builds/create";
 import getSkillBuildByThread from "@/api/handlers/skill-builds/get-by-thread";
@@ -36,6 +41,9 @@ import type {
   createScopedQuery,
   TestDatabase,
 } from "@/api/tests/security/test-utils";
+
+type PracticeJurisdiction =
+  (typeof organizationSettings.$inferSelect)["practiceJurisdictions"][number];
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -95,10 +103,33 @@ const start = async (threadId: SafeId<"chatThread">, caller = author()) =>
     ),
   ).build;
 
-const read = async (threadId: SafeId<"chatThread">, caller = author()) =>
+const open = async (
+  threadId: SafeId<"chatThread">,
+  caller = author(),
+  language = "en",
+) =>
   succeeded(
-    await getSkillBuildByThread.handler(
-      skillHandlerContext(contextFor(caller, { params: { threadId } })),
+    await getSkillBuildByThread.handler({
+      ...skillHandlerContext(contextFor(caller, { params: { threadId } })),
+      request: requestIn(language),
+    }),
+  );
+
+const read = async (threadId: SafeId<"chatThread">, caller = author()) =>
+  (await open(threadId, caller)).build;
+
+const requestIn = (language: string) =>
+  new Request("https://example.test/skill-builds", {
+    headers: { "Accept-Language": language },
+  });
+
+const recordOwnFiles = async (body: Record<string, unknown>) =>
+  succeeded(
+    await createSkillBuild.handler(
+      skillHandlerContext({
+        ...contextFor(author(), { body: { mode: "own_files", ...body } }),
+        scopedDb: scopedDbOf(author()),
+      }),
     ),
   ).build;
 
@@ -196,6 +227,98 @@ describe("one build per chat", () => {
   });
 });
 
+describe("before anything is recorded", () => {
+  const withPrimary = async (
+    practiceJurisdictions: PracticeJurisdiction[],
+    run: () => Promise<void>,
+  ) => {
+    await testDb
+      .insert(organizationSettings)
+      .values({ organizationId: ids.orgA, practiceJurisdictions })
+      .onConflictDoUpdate({
+        target: organizationSettings.organizationId,
+        set: { practiceJurisdictions },
+      });
+    await run();
+    await testDb
+      .update(organizationSettings)
+      .set({ practiceJurisdictions: [] })
+      .where(eq(organizationSettings.organizationId, ids.orgA));
+  };
+  const PRACTICE: PracticeJurisdiction[] = [
+    { countryCode: "DE", isPrimary: false },
+    { countryCode: "SK", isPrimary: true },
+  ];
+
+  test("opening shows the defaults and records nothing", async () => {
+    const threadId = createSafeId<"chatThread">();
+    await withPrimary(PRACTICE, async () => {
+      expect(await open(threadId, author(), "cs")).toEqual({
+        build: null,
+        chat: "missing",
+        defaults: { country: "SVK", language: "cs" },
+      });
+    });
+    expect(await open(threadId, author(), "cs")).toMatchObject({
+      defaults: { country: null, language: "cs" },
+    });
+    expect(
+      await testDb.$count(skillBuilds, eq(skillBuilds.threadId, threadId)),
+    ).toBe(0);
+  });
+
+  test("the first write stores the defaults it does not set or clear", async () => {
+    const create = async (fields: Record<string, unknown>) =>
+      succeeded(
+        await createSkillBuild.handler({
+          ...skillHandlerContext(
+            contextFor(author(), {
+              body: {
+                mode: "stella",
+                threadId: createSafeId<"chatThread">(),
+                ...fields,
+              },
+            }),
+          ),
+          request: requestIn("cs"),
+        }),
+      ).build;
+    await withPrimary(PRACTICE, async () => {
+      expect(await create({ language: "sk" })).toMatchObject({
+        country: "SVK",
+        language: "sk",
+      });
+      expect(await create({ country: null })).toMatchObject({
+        country: null,
+        language: "cs",
+      });
+    });
+  });
+
+  test("a chat is told apart from another conversation and from one the caller has not", async () => {
+    const insertThread = async (skillName: string | null) => {
+      const id = createSafeId<"chatThread">();
+      await testDb.insert(chatThreads).values({
+        id,
+        ...author(),
+        title: "Thread",
+        activeSkill: skillName === null ? null : { skillName },
+      });
+      return id;
+    };
+    const buildChat = await insertThread("skill-builder");
+    expect(await open(buildChat)).toMatchObject({ chat: "build" });
+    expect(await open(buildChat, colleague())).toMatchObject({
+      chat: "missing",
+    });
+    for (const other of ["playbook-builder", null]) {
+      expect(await open(await insertThread(other))).toMatchObject({
+        chat: "other",
+      });
+    }
+  });
+});
+
 describe("page and chat write the same build", () => {
   test("a write from a state already changed is refused and loses nothing", async () => {
     const threadId = createSafeId<"chatThread">();
@@ -222,15 +345,39 @@ describe("page and chat write the same build", () => {
     expect(country.country).toBe("SVK");
   });
 
-  test("files moved on the page keep their notes", async () => {
-    const created = await start(createSafeId<"chatThread">());
-    const folders = [
-      { path: "references", type: "folder", note: null },
-      { path: "references/lhuty.md", type: "file", note: "Lhůty" },
-    ];
-    const moved = succeeded(await patch(created, { folders }));
-    expect(moved.folders).toEqual(folders);
-    expect(moved.country).toBe("CZE");
+  test("a renamed file keeps its note and takes its checks along", async () => {
+    const threadId = createSafeId<"chatThread">();
+    const { id } = await start(threadId);
+    await storeChecks(id, {
+      folders: [
+        { path: "references", type: "folder", note: null },
+        { path: "references/lhuty.md", type: "file", note: "Lhůty" },
+        { path: "references/vzory.md", type: "file", note: null },
+      ],
+      checks: [
+        check("checked"),
+        { ...check("unverified"), path: "references/vzory.md" },
+      ],
+    });
+    const stored = (await read(threadId)) ?? panic("Expected the build");
+    const relocate = async (to: string) =>
+      await patch(stored, { relocation: { from: "references/lhuty.md", to } });
+    expect(handlerFailure(await relocate("references/vzory.md"))?.code).toBe(
+      422,
+    );
+    expect(await read(threadId)).toEqual(stored);
+
+    const renamed = succeeded(await relocate("references/terminy.md"));
+    expect(renamed.folders.at(1)).toEqual({
+      path: "references/terminy.md",
+      type: "file",
+      note: "Lhůty",
+    });
+    expect(renamed.checks.map(({ path }) => path)).toEqual([
+      "references/terminy.md",
+      "references/vzory.md",
+    ]);
+    expect(renamed.country).toBe("CZE");
   });
 
   test("two writes from one state: exactly one wins", async () => {
@@ -390,27 +537,40 @@ describe("files the author brought", () => {
     });
   });
 
-  test("sent twice are recorded once, in the first chat", async () => {
+  test("sent again are recorded once, with what the last request says", async () => {
     const skillId = await insertTestSkill(testDb, author());
-    const send = async () =>
-      succeeded(
-        await createSkillBuild.handler(
-          skillHandlerContext({
-            ...contextFor(author(), {
-              body: {
-                mode: "own_files",
-                skillId,
-                threadId: createSafeId<"chatThread">(),
-              },
-            }),
-            scopedDb: scopedDbOf(author()),
-          }),
-        ),
-      ).build;
-    const first = await send();
-    const second = await send();
-    expect(first.threadId).not.toBeNull();
-    expect(second).toEqual(first);
+    const first = await recordOwnFiles({
+      skillId,
+      threadId: null,
+      country: "CZE",
+      language: "cs",
+    });
+    const threadId = createSafeId<"chatThread">();
+    const second = await recordOwnFiles({
+      skillId,
+      threadId,
+      country: "SVK",
+      language: null,
+    });
+    expect(second).toEqual({
+      ...first,
+      country: "SVK",
+      language: null,
+      threadId,
+      updatedAt: expect.any(String),
+    });
+    expect(second.updatedAt).not.toBe(first.updatedAt);
+    expect(await open(threadId)).toMatchObject({ chat: "build" });
+
+    // The linked chat stays, and a field left out keeps its value.
+    const third = await recordOwnFiles({
+      skillId,
+      threadId: createSafeId<"chatThread">(),
+    });
+    expect(third).toEqual(second);
+    expect(
+      await testDb.$count(skillBuilds, eq(skillBuilds.skillId, skillId)),
+    ).toBe(1);
   });
 
   test("cannot lower the check state of a skill the caller may not edit", async () => {
@@ -446,7 +606,7 @@ describe("files the author brought", () => {
     expect(await citationState(skillId)).toEqual({ state: "checked" });
   });
 
-  test("a request overtaken by the same one answers with the first record", async () => {
+  test("a request overtaken by the same one changes the first record", async () => {
     const skillId = await insertTestSkill(testDb, author());
     const threadId = createSafeId<"chatThread">();
     // Storing the chat is audited between the lookup and the insert.
@@ -462,7 +622,13 @@ describe("files the author brought", () => {
         ids.orgA,
         async (tx) =>
           await storeSkillBuild(testTransaction(tx), {
-            build: { mode: "own_files", skillId, threadId, changes: {} },
+            build: {
+              mode: "own_files",
+              skillId,
+              threadId,
+              changes: { country: "SVK" },
+            },
+            interfaceLanguage: "cs",
             memberRole: sessionMemberRole("member"),
             owner: author(),
             recordAuditEvent,
@@ -475,7 +641,7 @@ describe("files the author brought", () => {
       .from(skillBuilds)
       .where(eq(skillBuilds.skillId, skillId));
     expect(stored).toEqual([{ id: overtaken.id }]);
-    expect(overtaken.threadId).toBeNull();
+    expect(overtaken).toMatchObject({ country: "SVK", threadId });
   });
 
   test("have one record per author and skill in the schema", async () => {

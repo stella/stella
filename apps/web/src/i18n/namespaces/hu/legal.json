@@ -900,6 +900,7 @@
         "languagePlaceholder": "Válasszon nyelvet",
         "lawAsOf": "Jogállapot: {date}",
         "letStellaBuild": "Inkább a stella hozza létre",
+        "linkedChatUnavailable": "A hivatkozásban szereplő csevegés nem nyitható meg, ezért új indult.",
         "namesFound": "A fájlok neveket tartalmaznak. Cserélje le az ügyfelek nevét, mielőtt megosztja a készséget.",
         "namesNotScanned": "A stella nem tudott ügyfélneveket keresni ezekben a fájlokban. Nézze át őket, mielőtt megosztja a készséget.",
         "openChecks": "{count} megoldandó",

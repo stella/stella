@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -36,10 +34,15 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import {
-  type OwnFiles,
+  type CreatedOwnSkill,
+  type OwnFilesCheck,
+  type OwnFilesForm,
+  type OwnFilesPrefill,
   readOwnFiles,
+  shownFields,
 } from "@/routes/knowledge/-member/skill-build/own-files.logic";
 import { SkillBuildFields } from "@/routes/knowledge/-member/skill-build/skill-build-fields";
+import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
 
 /** What the file chooser offers: a skill pack or a bare markdown skill. */
 const SKILL_PACK_ACCEPT = ".zip,.skill,.md,application/zip,text/markdown";
@@ -54,20 +57,10 @@ const CHECK_COPY_KEY = {
     title: "researchLaw",
     description: "researchLawDescription",
   },
-} as const;
-
-export type OwnFilesCheck = keyof typeof CHECK_COPY_KEY;
+} as const satisfies Record<OwnFilesCheck, object>;
 
 /** Names listed in the notice; the skill's files hold the rest. */
 const NAMES_SHOWN = 5;
-
-export type CreatedOwnSkill = { id: string; name: string };
-
-type StoredFiles = {
-  skill: CreatedOwnSkill;
-  /** Files of the pack that a skill cannot hold. */
-  skippedFiles: readonly { path: string }[];
-};
 
 type OwnFilesSkillProps = {
   /** A chat of its own for the checks that were turned on. */
@@ -77,29 +70,33 @@ type OwnFilesSkillProps = {
     skill: CreatedOwnSkill,
     run: { checks: readonly OwnFilesCheck[]; thread: ChatThreadId } | null,
   ) => void;
+  form: OwnFilesForm;
+  onFormChange: (update: (form: OwnFilesForm) => OwnFilesForm) => void;
   onLetStellaBuild: () => void;
   organizationId: string;
+  /** What fields nobody touched hold. */
+  prefill: OwnFilesPrefill;
   userId: string;
 };
 
 /** A skill from finished files: stored as they are, checked only on request. */
 export const OwnFilesSkill = ({
   createCheckThread,
+  form,
   onCreated,
+  onFormChange,
   onLetStellaBuild,
   organizationId,
+  prefill,
   userId,
 }: OwnFilesSkillProps) => {
   const t = useTranslations();
   const tNew = useTranslations("knowledge.agentSkills.create");
   const format = useFormatter();
-  const [files, setFiles] = useState<OwnFiles | null>(null);
-  const [country, setCountry] = useState<string | null>(null);
-  const [language, setLanguage] = useState<string | null>(null);
-  const [checks, setChecks] = useState<readonly OwnFilesCheck[]>([]);
-  // The stored skill, kept when only its record failed, so trying again does
-  // not store the files a second time.
-  const [stored, setStored] = useState<StoredFiles | null>(null);
+  const { checks, files, stored } = form;
+  const { country, language } = shownFields(form, prefill);
+  const change = (changed: Partial<OwnFilesForm>) =>
+    onFormChange((current) => ({ ...current, ...changed }));
 
   const read = useMutation({
     mutationFn: async (tree: DroppedFileTree) => await readOwnFiles(tree),
@@ -115,8 +112,7 @@ export const OwnFilesSkill = ({
         );
         return;
       }
-      setStored(null);
-      setFiles(result.value);
+      change({ files: result.value, stored: null });
     },
     onError: (error) => {
       notifyUserError(error, t("common.unexpectedError"));
@@ -136,7 +132,7 @@ export const OwnFilesSkill = ({
           );
           return { skill: { id, name }, skippedFiles };
         }));
-      setStored(saved);
+      change({ stored: saved });
       const { skill, skippedFiles } = saved;
       const thread = checks.length === 0 ? null : createCheckThread();
       const { build, names } = await invokeAppOnlyWrite(
@@ -213,11 +209,11 @@ export const OwnFilesSkill = ({
       check,
       isOn,
       onToggle: () =>
-        setChecks((current) =>
-          isOn
-            ? current.filter((other) => other !== check)
-            : [...current, check],
-        ),
+        change({
+          checks: isOn
+            ? checks.filter((other) => other !== check)
+            : [...checks, check],
+        }),
     };
   };
 
@@ -330,10 +326,7 @@ export const OwnFilesSkill = ({
                       <Button
                         disabled={busy}
                         disabledReason={t("common.saving")}
-                        onClick={() => {
-                          setFiles(null);
-                          setStored(null);
-                        }}
+                        onClick={() => change({ files: null, stored: null })}
                         size="sm"
                         variant="ghost"
                       >
@@ -345,11 +338,14 @@ export const OwnFilesSkill = ({
               </List>
             </ListGroup>
           </FileDropZone>
+          {prefill.type === "error" && (
+            <SkillBuildLoadFailed onRetry={prefill.onRetry} />
+          )}
           <SkillBuildFields
-            country={country}
-            language={language}
-            onCountryChange={setCountry}
-            onLanguageChange={setLanguage}
+            country={country ?? null}
+            language={language ?? null}
+            onCountryChange={(next) => change({ country: next })}
+            onLanguageChange={(next) => change({ language: next })}
             organizationId={organizationId}
             userId={userId}
           />

@@ -8,7 +8,9 @@ import {
   type SkillBuildChanges,
   skillBuildChangesSchema,
   type SkillBuildCheck,
+  type SkillBuildDefaults,
 } from "@stll/api-contract/skill-build";
+import type { UiLocale } from "@stll/locales";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { skillBuilds } from "@/api/db/schema";
@@ -22,6 +24,7 @@ import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
   createSkillBuild,
   findThreadSkillBuild,
+  loadSkillBuildDefaults,
   type SkillBuildOwner,
   updateSkillBuild,
 } from "@/api/lib/skill-builds/store";
@@ -142,7 +145,9 @@ type SkillBuildRow = typeof skillBuilds.$inferSelect;
 const DESCRIPTION =
   "Read or change this chat's skill build: the record the page beside the " +
   "chat shows (country, language, use of books, sources, proposed folders, " +
-  "citation checks). Without fields it reads. Record what you know as soon " +
+  "citation checks). Without fields it reads; before the first write " +
+  "`defaults` holds the country and language that write stores. Record " +
+  "what you know as soon " +
   "as you know it; the user may change it on the page at any time, so on " +
   "status stale nothing was written: apply your change to the build " +
   "returned, or call without basedOn when none is left.";
@@ -258,6 +263,7 @@ const toToolBuild = (build: SkillBuildRow) => {
 };
 
 type CreateSkillBuildToolProps = {
+  interfaceLanguage: UiLocale | null;
   memberRole: AuthorizedMemberRole;
   owner: SkillBuildOwner;
   recordAuditEvent: AuditRecorder;
@@ -265,6 +271,16 @@ type CreateSkillBuildToolProps = {
   /** The turn's own chat; the tool takes no other from the model. */
   threadId: SafeId<"chatThread">;
 };
+
+type ToolAnswer = Result<
+  {
+    build: SkillBuildRow | null;
+    /** What the first write stores; null once it has. */
+    defaults: SkillBuildDefaults | null;
+    status: "read" | "stale" | "updated";
+  },
+  ChatToolError | HandlerError
+>;
 
 const writesNothing = (input: SkillBuildToolInput) =>
   input.country === undefined &&
@@ -280,6 +296,7 @@ const writesNothing = (input: SkillBuildToolInput) =>
  * the skill's files is what asks.
  */
 export const createSkillBuildTool = ({
+  interfaceLanguage,
   memberRole,
   owner,
   recordAuditEvent,
@@ -291,10 +308,22 @@ export const createSkillBuildTool = ({
     description: DESCRIPTION,
     inputSchema: toTanStackToolSchema(skillBuildToolInputSchema),
   }).server(async (input) => {
-    const outcome = await safeDb(async (tx) => {
+    const outcome = await safeDb(async (tx): Promise<ToolAnswer> => {
+      const answer = async (
+        status: "read" | "stale",
+        build: SkillBuildRow | null,
+      ): Promise<ToolAnswer> =>
+        Result.ok({
+          status,
+          build,
+          defaults:
+            build === null
+              ? await loadSkillBuildDefaults(tx, { interfaceLanguage, owner })
+              : null,
+        });
       const stored = await findThreadSkillBuild(tx, { owner, threadId });
       if (writesNothing(input)) {
-        return Result.ok({ status: "read" as const, build: stored });
+        return await answer("read", stored);
       }
       const changes = toChanges(input, stored?.checks ?? []);
       if (Result.isError(changes)) {
@@ -303,7 +332,7 @@ export const createSkillBuildTool = ({
       // Written from a state that no longer holds: a build the call has not
       // read, or one that is gone. Only a call that read none starts one.
       if ((stored === null) !== (input.basedOn === undefined)) {
-        return Result.ok({ status: "stale" as const, build: stored });
+        return await answer("stale", stored);
       }
       const written =
         stored === null || input.basedOn === undefined
@@ -313,6 +342,7 @@ export const createSkillBuildTool = ({
                 threadId,
                 changes: changes.value,
               },
+              interfaceLanguage,
               memberRole,
               owner,
               recordAuditEvent,
@@ -325,13 +355,17 @@ export const createSkillBuildTool = ({
               recordAuditEvent,
             });
       if (Result.isOk(written)) {
-        return Result.ok({ status: "updated" as const, build: written.value });
+        return Result.ok({
+          status: "updated",
+          build: written.value,
+          defaults: null,
+        });
       }
       return written.error.code === VERSION_CONFLICT_ERROR_CODE
-        ? Result.ok({
-            status: "stale" as const,
-            build: await findThreadSkillBuild(tx, { owner, threadId }),
-          })
+        ? await answer(
+            "stale",
+            await findThreadSkillBuild(tx, { owner, threadId }),
+          )
         : Result.err(written.error);
     });
     const settled = Result.isError(outcome)
@@ -353,7 +387,9 @@ export const createSkillBuildTool = ({
           : settled.error,
       );
     }
-    const { build, status } = settled.value;
-    return { status, build: build === null ? null : toToolBuild(build) };
+    const { build, defaults, status } = settled.value;
+    return build === null
+      ? { status, build, defaults }
+      : { status, build: toToolBuild(build) };
   }),
 });

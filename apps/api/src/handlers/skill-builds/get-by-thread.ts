@@ -2,8 +2,13 @@ import { Result } from "better-result";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { extractLangFromRequest } from "@/api/lib/locale";
 import { toSkillBuildResponse } from "@/api/lib/skill-builds/response";
-import { findThreadSkillBuild } from "@/api/lib/skill-builds/store";
+import {
+  findSkillBuildChat,
+  findThreadSkillBuild,
+  loadSkillBuildDefaults,
+} from "@/api/lib/skill-builds/store";
 
 import { skillBuildThreadParamsSchema } from "./schema";
 
@@ -17,23 +22,36 @@ const config = {
   params: skillBuildThreadParamsSchema,
 } satisfies HandlerConfig;
 
-/** The caller's build in one chat; `build` is null before anything is recorded. */
+/**
+ * The caller's build in one chat. Before anything is recorded `build` is null,
+ * `defaults` holds what the first write will store, and `chat` says whether
+ * the chat is one a skill is built in.
+ */
 const getSkillBuildByThread = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session, user }) {
-    const build = yield* Result.await(
-      safeDb((tx) =>
-        findThreadSkillBuild(tx, {
-          owner: {
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
-          },
-          threadId: params.threadId,
-        }),
-      ),
+  async function* ({ params: { threadId }, request, safeDb, session, user }) {
+    const owner = {
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
+    };
+    const read = yield* Result.await(
+      safeDb(async (tx) => {
+        const build = await findThreadSkillBuild(tx, { owner, threadId });
+        return build === null
+          ? {
+              build,
+              chat: await findSkillBuildChat(tx, { owner, threadId }),
+              defaults: await loadSkillBuildDefaults(tx, {
+                interfaceLanguage: extractLangFromRequest(request),
+                owner,
+              }),
+            }
+          : { build, chat: "build" as const, defaults: null };
+      }),
     );
     return Result.ok({
-      build: build === null ? null : toSkillBuildResponse(build),
+      ...read,
+      build: read.build === null ? null : toSkillBuildResponse(read.build),
     });
   },
 );

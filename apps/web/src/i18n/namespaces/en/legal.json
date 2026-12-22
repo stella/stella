@@ -900,6 +900,7 @@
         "languagePlaceholder": "Choose a language",
         "lawAsOf": "Law as of {date}",
         "letStellaBuild": "Let stella build it instead",
+        "linkedChatUnavailable": "The chat in this link could not be opened, so a new one was started.",
         "namesFound": "The files contain names. Replace client names before you share the skill.",
         "namesNotScanned": "stella could not look for client names in these files. Check them before you share the skill.",
         "openChecks": "{count} open",

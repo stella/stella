@@ -1,9 +1,10 @@
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SkillBuildDefaults } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
@@ -25,6 +26,7 @@ import {
   SkillBuildFiles,
   SkillEntryRow,
 } from "@/routes/knowledge/-member/skill-build/skill-build-files";
+import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
 import { SkillBuildSources } from "@/routes/knowledge/-member/skill-build/skill-build-sources";
 import { countSources } from "@/routes/knowledge/-member/skill-build/skill-build.logic";
 import { useSkillBuildEdit } from "@/routes/knowledge/-member/skill-build/use-skill-build-edit";
@@ -43,7 +45,6 @@ type StellaSkillBuildProps = {
 /** What the chat has so far: the files, their sources and the checks. */
 export const StellaSkillBuild = (props: StellaSkillBuildProps) => {
   const { organizationId, threadId, userId } = props;
-  const t = useTranslations();
   const view = queryView(
     useQuery(threadSkillBuildOptions(organizationId, userId, threadId)),
   );
@@ -54,41 +55,28 @@ export const StellaSkillBuild = (props: StellaSkillBuildProps) => {
       return <SkillBuildPending />;
     case "error":
       return (
-        <LoadFailed
-          label={t("common.loadFailed")}
+        <SkillBuildLoadFailed
+          className="mx-auto w-full max-w-4xl px-6 py-5"
           onRetry={() => detached(view.retry(), "new-skill.retry-build")}
         />
       );
     case "items":
-      return <SkillBuildTabs {...props} build={view.items.build} />;
+      return (
+        <SkillBuildTabs
+          {...props}
+          build={view.items.build}
+          defaults={view.items.defaults}
+        />
+      );
     default:
       view satisfies never;
       return panic("Unhandled query view");
   }
 };
 
-const LoadFailed = ({
-  label,
-  onRetry,
-}: {
-  label: string;
-  onRetry: () => void;
-}) => {
-  const t = useTranslations();
-  return (
-    <div className="mx-auto flex w-full max-w-4xl items-center gap-3 px-6 py-5">
-      <p className="text-muted-foreground text-sm" role="alert">
-        {label}
-      </p>
-      <Button onClick={onRetry} size="sm" variant="outline">
-        {t("common.tryAgain")}
-      </Button>
-    </div>
-  );
-};
-
 const SkillBuildTabs = ({
   build,
+  defaults,
   onOpenSkill,
   onUseOwnFiles,
   onUseTemplate,
@@ -96,7 +84,11 @@ const SkillBuildTabs = ({
   skillId,
   threadId,
   userId,
-}: StellaSkillBuildProps & { build: SkillBuild | null }) => {
+}: StellaSkillBuildProps & {
+  build: SkillBuild | null;
+  /** What the first write stores; null once it has. */
+  defaults: SkillBuildDefaults | null;
+}) => {
   const t = useTranslations();
   const tNew = useTranslations("knowledge.agentSkills.create");
   const format = useFormatter();
@@ -154,12 +146,12 @@ const SkillBuildTabs = ({
                       country={
                         edit.isPending && edit.variables.type === "country"
                           ? edit.variables.country
-                          : (build?.country ?? null)
+                          : ((build ?? defaults)?.country ?? null)
                       }
                       language={
                         edit.isPending && edit.variables.type === "language"
                           ? edit.variables.language
-                          : (build?.language ?? null)
+                          : ((build ?? defaults)?.language ?? null)
                       }
                       onCountryChange={(country) =>
                         edit.mutate({ type: "country", country })
@@ -177,8 +169,16 @@ const SkillBuildTabs = ({
                       paths={build.folders}
                       use={{
                         type: "proposal",
-                        onRelocate: (from, to) =>
-                          edit.mutate({ type: "relocate", from, to }),
+                        onRelocate: async (relocation) =>
+                          Result.isOk(
+                            await Result.tryPromise(
+                              async () =>
+                                await edit.mutateAsync({
+                                  type: "relocate",
+                                  ...relocation,
+                                }),
+                            ),
+                          ),
                       }}
                     />
                   ) : (
@@ -249,7 +249,6 @@ const SavedFiles = ({
   skillId,
   userId,
 }: SavedFilesProps) => {
-  const t = useTranslations();
   const view = queryView(
     useQuery(skillDetailOptions(organizationId, userId, skillId)),
   );
@@ -264,8 +263,7 @@ const SavedFiles = ({
       );
     case "error":
       return (
-        <LoadFailed
-          label={t("common.loadFailed")}
+        <SkillBuildLoadFailed
           onRetry={() => detached(view.retry(), "new-skill.retry-files")}
         />
       );

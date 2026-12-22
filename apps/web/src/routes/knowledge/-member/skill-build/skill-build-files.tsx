@@ -1,8 +1,13 @@
 import { type ReactNode, useRef, useState } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import type { SkillBuildFolderEntry } from "@stll/api-contract/skill-build";
+import {
+  type SkillBuildFolderEntry,
+  type SkillBuildRelocation,
+  skillBuildRelocationProblem,
+} from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
@@ -13,10 +18,12 @@ import { cn } from "@stll/ui/utils";
 
 import { FileTree, type FileTreeNode } from "@/components/file-tree/file-tree";
 import { useMessageLocale } from "@/i18n/message-locale";
+import { detached } from "@/lib/detached";
 import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import {
   countFiles,
   movedPath,
@@ -30,7 +37,8 @@ type SkillFilesUse =
   | {
       /** Folders proposed in the chat; nothing is written yet. */
       type: "proposal";
-      onRelocate: (from: string, to: string) => void;
+      /** Resolves to whether the new path was stored. */
+      onRelocate: (relocation: SkillBuildRelocation) => Promise<boolean>;
     }
   | { type: "saved"; onOpen: () => void };
 
@@ -49,6 +57,7 @@ export const SkillBuildFiles = ({
 }: SkillBuildFilesProps) => {
   const t = useTranslations();
   const tNew = useTranslations("knowledge.agentSkills.create");
+  const tSkills = useTranslations("knowledge.agentSkills");
   const locale = useMessageLocale();
   const nodes = skillFileNodes(paths, locale);
   // Top-level folders start open and the ones in them closed; only what the
@@ -56,6 +65,7 @@ export const SkillBuildFiles = ({
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
   const [renaming, setRenaming] = useState<{
     path: string;
+    state: "editing" | "refused" | "saving";
     value: string;
   } | null>(null);
 
@@ -76,7 +86,59 @@ export const SkillBuildFiles = ({
     });
   };
   const startRename = (node: FileTreeNode) =>
-    setRenaming({ path: node.id, value: node.name });
+    setRenaming({ path: node.id, state: "editing", value: node.name });
+
+  const relocate = async (
+    relocation: SkillBuildRelocation,
+  ): Promise<boolean> => {
+    if (use.type !== "proposal") {
+      return false;
+    }
+    const problem = skillBuildRelocationProblem(paths, relocation);
+    switch (problem) {
+      case null:
+        return await use.onRelocate(relocation);
+      case "invalid":
+        notifyUserProblem("expected", tSkills("invalidPath"));
+        return false;
+      case "taken":
+        notifyUserProblem("expected", tSkills("fileExists"));
+        return false;
+      case "missing":
+        // The chat replaced it meanwhile, and the tree already shows that.
+        return true;
+      default:
+        problem satisfies never;
+        return panic("Unknown relocation problem");
+    }
+  };
+
+  // The field closes only once the name is stored, so a refused one or a
+  // failed save leaves what was typed.
+  const commitRename = (node: FileTreeNode) => {
+    if (renaming === null || renaming.state === "saving") {
+      return;
+    }
+    const name = renaming.value.trim();
+    if (name === "" || name === node.name) {
+      setRenaming(null);
+      return;
+    }
+    setRenaming({ ...renaming, state: "saving" });
+    const store = async () => {
+      const isStored = await relocate({
+        from: node.id,
+        to: renamedPath(node.id, name),
+      });
+      setRenaming((current) => {
+        if (current?.path !== node.id) {
+          return current;
+        }
+        return isStored ? null : { ...current, state: "refused" };
+      });
+    };
+    detached(store(), "new-skill.rename-file");
+  };
 
   const noteOf = (node: FileTreeNode): string | undefined => {
     const note = notes.get(node.id);
@@ -111,17 +173,16 @@ export const SkillBuildFiles = ({
           renderRenameField={(node) =>
             renaming?.path === node.id && use.type === "proposal" ? (
               <InlineRenameInput
+                aria-busy={renaming.state === "saving" || undefined}
+                aria-invalid={renaming.state === "refused" || undefined}
                 aria-label={t("common.rename")}
                 dir="ltr"
                 onCancel={() => setRenaming(null)}
-                onCommit={() => {
-                  const name = renaming.value.trim();
-                  setRenaming(null);
-                  if (name !== "" && name !== node.name) {
-                    use.onRelocate(node.id, renamedPath(node.id, name));
-                  }
-                }}
-                onValueChange={(value) => setRenaming({ path: node.id, value })}
+                onCommit={() => commitRename(node)}
+                onValueChange={(value) =>
+                  setRenaming({ path: node.id, state: "editing", value })
+                }
+                readOnly={renaming.state === "saving"}
                 value={renaming.value}
               />
             ) : null
@@ -132,7 +193,10 @@ export const SkillBuildFiles = ({
                 key={node.id}
                 node={node}
                 onMove={(from) =>
-                  use.onRelocate(from, movedPath(from, node.id))
+                  detached(
+                    relocate({ from, to: movedPath(from, node.id) }),
+                    "new-skill.move-file",
+                  )
                 }
                 onRename={() => startRename(node)}
               >

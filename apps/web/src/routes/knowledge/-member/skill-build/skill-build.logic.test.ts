@@ -11,7 +11,6 @@ import {
   changesOfEdit,
   countFiles,
   countSources,
-  relocateEntry,
   skillCountryOptions,
   skillFileNodes,
   sourcesInGroup,
@@ -66,43 +65,17 @@ describe("files", () => {
     expect(references && countFiles(references)).toBe(3);
   });
 
-  test("a folder takes its files along", () => {
-    const moved = relocateEntry({
-      entries: FOLDERS,
+  test("a rename or move goes to the server while its file is still there", () => {
+    const edit = {
+      type: "relocate",
       from: "references/defence",
-      to: "references/filings/defence",
+      to: "references/answers",
+    } as const;
+    expect(changesOfEdit({ folders: FOLDERS, sources: [] }, edit)).toEqual({
+      relocation: { from: "references/defence", to: "references/answers" },
     });
-    expect(moved?.map(({ path }) => path)).toEqual([
-      "SKILL.md",
-      "references/filings/defence",
-      "references/filings/defence/traps.md",
-      "references/filings/defence/case-law.md",
-      "references/filings/reply.md",
-    ]);
-  });
-
-  test.each([
-    ["a taken file", "references/defence/case-law.md"],
-    ["a taken folder", "references/filings"],
-    ["an invalid path", "references/../traps.md"],
-  ])("a move to %s is refused", (_, to) => {
-    expect(
-      relocateEntry({
-        entries: FOLDERS,
-        from: "references/defence/traps.md",
-        to,
-      }),
-    ).toBeNull();
-  });
-
-  test("a folder cannot move into itself", () => {
-    expect(
-      relocateEntry({
-        entries: FOLDERS,
-        from: "references/defence",
-        to: "references/defence/old",
-      }),
-    ).toBeNull();
+    expect(changesOfEdit({ folders: [], sources: [] }, edit)).toBeNull();
+    expect(changesOfEdit(null, edit)).toBeNull();
   });
 });
 
