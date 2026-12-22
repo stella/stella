@@ -1241,6 +1241,12 @@
     "deletedToast": "Mälu kustutatud",
     "empty": "Mälus pole veel midagi.",
     "enterMemory": "Sisestage tekst, mille soovite mällu salvestada.",
+    "everywhere": {
+      "action": "Kasuta kõigis minu toimikutes",
+      "description": "Assistent saab seda märkust kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
+      "doneToast": "Märkus kehtib nüüd kõigis teie toimikutes",
+      "title": "Kas kasutada seda märkust kõigis teie toimikutes?"
+    },
     "kinds": {
       "decision": "Otsus",
       "instruction": "Juhis",
@@ -1252,6 +1258,7 @@
     },
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Kehtib ainult siin: {matters}",
     "restoredToast": "Mälu taastatud",
     "searchEmpty": "Mälus pole midagi, mis vastaks päringule „{query}“.",
     "searchPlaceholder": "Otsi mälust…",

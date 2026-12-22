@@ -1241,6 +1241,12 @@
     "deletedToast": "Emlék törölve",
     "empty": "Még nincs semmi a memóriában.",
     "enterMemory": "Adja meg a memóriába menteni kívánt szöveget.",
+    "everywhere": {
+      "action": "Használat az összes ügyemben",
+      "description": "Az asszisztens ezt a megjegyzést minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
+      "doneToast": "A megjegyzés mostantól az összes ügyében érvényes",
+      "title": "Használja ezt a megjegyzést az összes ügyében?"
+    },
     "kinds": {
       "decision": "Döntés",
       "instruction": "Utasítás",
@@ -1252,6 +1258,7 @@
     },
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Csak itt: {matters}",
     "restoredToast": "Emlék visszaállítva",
     "searchEmpty": "A memóriában semmi sem egyezik ezzel: „{query}”.",
     "searchPlaceholder": "Keresés a memóriában…",

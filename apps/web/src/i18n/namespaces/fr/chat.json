@@ -1241,6 +1241,12 @@
     "deletedToast": "Mémoire supprimée",
     "empty": "Encore rien en mémoire.",
     "enterMemory": "Saisissez le texte à conserver en mémoire.",
+    "everywhere": {
+      "action": "Utiliser dans tous mes dossiers",
+      "description": "L'assistant pourra utiliser cette note dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
+      "doneToast": "La note s'applique désormais à tous vos dossiers",
+      "title": "Utiliser cette note dans tous vos dossiers ?"
+    },
     "kinds": {
       "decision": "Décision",
       "instruction": "Instruction",
@@ -1252,6 +1258,7 @@
     },
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Uniquement dans : {matters}",
     "restoredToast": "Mémoire restaurée",
     "searchEmpty": "Rien en mémoire ne correspond à « {query} ».",
     "searchPlaceholder": "Rechercher dans la mémoire…",

@@ -1241,6 +1241,12 @@
     "deletedToast": "Erinnerung gelöscht",
     "empty": "Noch nichts im Gedächtnis.",
     "enterMemory": "Geben Sie den Text ein, den Sie im Gedächtnis speichern möchten.",
+    "everywhere": {
+      "action": "In allen meinen Akten nutzen",
+      "description": "Der Assistent kann diese Notiz dann in jeder Akte nutzen, an der Sie arbeiten. Nur Sie können sie sehen. Prüfen Sie, dass sie nichts Vertrauliches aus einer einzelnen Akte enthält.",
+      "doneToast": "Die Notiz gilt jetzt in allen Ihren Akten",
+      "title": "Diese Notiz in allen Ihren Akten nutzen?"
+    },
     "kinds": {
       "decision": "Entscheidung",
       "instruction": "Anweisung",
@@ -1252,6 +1258,7 @@
     },
     "pageTitle": "Gedächtnis",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Nur in: {matters}",
     "restoredToast": "Erinnerung wiederhergestellt",
     "searchEmpty": "Nichts im Gedächtnis passt zu „{query}“.",
     "searchPlaceholder": "Gedächtnis durchsuchen…",

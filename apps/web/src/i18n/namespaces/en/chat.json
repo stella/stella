@@ -1241,6 +1241,12 @@
     "deletedToast": "Memory deleted",
     "empty": "No memory yet.",
     "enterMemory": "Enter the text you want to remember.",
+    "everywhere": {
+      "action": "Use in all my matters",
+      "description": "The assistant will be able to use this note in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
+      "doneToast": "The note now applies in all your matters",
+      "title": "Use this note in all your matters?"
+    },
     "kinds": {
       "decision": "Decision",
       "instruction": "Instruction",
@@ -1252,6 +1258,7 @@
     },
     "pageTitle": "Memory",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Only in: {matters}",
     "restoredToast": "Memory restored",
     "searchEmpty": "No memory matches “{query}”.",
     "searchPlaceholder": "Search memory…",

@@ -1241,6 +1241,12 @@
     "deletedToast": "Pamięć usunięta",
     "empty": "Nic jeszcze w pamięci.",
     "enterMemory": "Wpisz tekst, który chcesz zapisać w pamięci.",
+    "everywhere": {
+      "action": "Używaj we wszystkich moich sprawach",
+      "description": "Asystent będzie mógł używać tej notatki w każdej sprawie, nad którą pracujesz. Widzisz ją tylko Ty. Sprawdź, czy nie zawiera poufnych informacji z jednej sprawy.",
+      "doneToast": "Notatka obowiązuje teraz we wszystkich Twoich sprawach",
+      "title": "Używać tej notatki we wszystkich Twoich sprawach?"
+    },
     "kinds": {
       "decision": "Decyzja",
       "instruction": "Instrukcja",
@@ -1252,6 +1258,7 @@
     },
     "pageTitle": "Pamięć",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Dotyczy tylko: {matters}",
     "restoredToast": "Pamięć przywrócona",
     "searchEmpty": "Nic w pamięci nie pasuje do „{query}”.",
     "searchPlaceholder": "Szukaj w pamięci…",

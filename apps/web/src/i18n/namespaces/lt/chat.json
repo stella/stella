@@ -1241,6 +1241,12 @@
     "deletedToast": "Atmintis ištrinta",
     "empty": "Atmintyje kol kas nieko nėra.",
     "enterMemory": "Įveskite tekstą, kurį norite išsaugoti atmintyje.",
+    "everywhere": {
+      "action": "Naudoti visose mano bylose",
+      "description": "Asistentas galės naudoti šią pastabą kiekvienoje byloje, su kuria dirbate. Ją matote tik jūs. Patikrinkite, ar joje nėra konfidencialios vienos bylos informacijos.",
+      "doneToast": "Pastaba dabar taikoma visose jūsų bylose",
+      "title": "Naudoti šią pastabą visose jūsų bylose?"
+    },
     "kinds": {
       "decision": "Sprendimas",
       "instruction": "Nurodymas",
@@ -1252,6 +1258,7 @@
     },
     "pageTitle": "Atmintis",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Galioja tik čia: {matters}",
     "restoredToast": "Atmintis atkurta",
     "searchEmpty": "Atmintyje nėra nieko, kas atitiktų „{query}“.",
     "searchPlaceholder": "Ieškoti atmintyje…",

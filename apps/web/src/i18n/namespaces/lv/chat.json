@@ -1241,6 +1241,12 @@
     "deletedToast": "Atmiņa dzēsta",
     "empty": "Atmiņā vēl nekā nav.",
     "enterMemory": "Ievadiet tekstu, ko vēlaties saglabāt atmiņā.",
+    "everywhere": {
+      "action": "Izmantot visās manās lietās",
+      "description": "Asistents varēs izmantot šo piezīmi katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
+      "doneToast": "Piezīme tagad attiecas uz visām jūsu lietām",
+      "title": "Vai izmantot šo piezīmi visās jūsu lietās?"
+    },
     "kinds": {
       "decision": "Lēmums",
       "instruction": "Norādījums",
@@ -1252,6 +1258,7 @@
     },
     "pageTitle": "Atmiņa",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Attiecas tikai uz: {matters}",
     "restoredToast": "Atmiņa atjaunota",
     "searchEmpty": "Atmiņā nekas neatbilst vaicājumam “{query}”.",
     "searchPlaceholder": "Meklēt atmiņā…",
