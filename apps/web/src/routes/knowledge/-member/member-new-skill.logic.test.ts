@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { SKILL_BUILD_CHATS } from "@stll/api-contract/skill-build";
 
-import type { InspectorTab } from "@/components/inspector/inspector-store-types";
+import {
+  INSPECTOR_FOCUS_INTENT,
+  type InspectorTab,
+} from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   PLAYBOOK_BUILDER_SKILL_NAME,
@@ -134,6 +137,7 @@ describe("the chat the address names", () => {
     store().openChat({
       id: OWN,
       activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
+      focus: INSPECTOR_FOCUS_INTENT.claim,
     });
   };
   const toAddress = (thread: string | undefined) => {
