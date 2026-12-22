@@ -886,6 +886,7 @@
         "noFilesOpened": "La compétence n’a ouvert aucun de ses fichiers.",
         "noScore": "Aucun de ces points ne compte : il n’y a donc pas de score.",
         "notInDocuments": "{count, plural, one {# autre point est absent des documents} many {# autres points sont absents des documents} other {# autres points sont absents des documents}}",
+        "notOnComputer": "{source, select, organization {Ce test ne s’exécute pas sur votre ordinateur. Les textes sont envoyés à un modèle utilisé avec la clé de votre organisation.} stella {Ce test ne s’exécute pas sur votre ordinateur. Les textes sont envoyés à un modèle fourni par stella.} other {Ce test ne s’exécute pas sur votre ordinateur, mais dans le cloud.}}",
         "notScored": "Non compté",
         "onlyNewest": "Seuls les {count, number} tests les plus récents sont affichés.",
         "outcome": "Issue du dossier",

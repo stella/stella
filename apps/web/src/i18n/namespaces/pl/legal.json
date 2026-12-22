@@ -886,6 +886,7 @@
         "noFilesOpened": "Umiejętność nie otworzyła żadnego ze swoich plików.",
         "noScore": "Żaden z tych punktów się nie liczy, dlatego nie ma wyniku.",
         "notInDocuments": "{count, plural, one {Jeszcze # punktu nie ma w dokumentach} few {Jeszcze # punktów nie ma w dokumentach} many {Jeszcze # punktów nie ma w dokumentach} other {Jeszcze # punktu nie ma w dokumentach}}",
+        "notOnComputer": "{source, select, organization {Ten test nie działa na Twoim komputerze. Teksty trafiają do modelu używanego z kluczem Twojej organizacji.} stella {Ten test nie działa na Twoim komputerze. Teksty trafiają do modelu udostępnianego przez aplikację stella.} other {Ten test nie działa na Twoim komputerze, tylko w chmurze.}}",
         "notScored": "Nie liczy się",
         "onlyNewest": "Wyświetlanych jest tylko {count, number} najnowszych testów.",
         "outcome": "Jak sprawa się zakończyła",

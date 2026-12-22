@@ -30,6 +30,7 @@ import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { workspaceFilesOptions } from "@/lib/workspaces/queries/entities";
 
+import { BlindTestPlaceNote } from "./blind-test-place-note";
 import {
   documentsBesideOutcome,
   PROBLEM_KEY,
@@ -225,6 +226,7 @@ export const BlindTestStartForm = ({
         <Prose size="sm" tone="muted">
           {tTests("startNote", { days: SKILL_BLIND_TEST_RETENTION_DAYS })}
         </Prose>
+        <BlindTestPlaceNote organizationId={organizationId} />
         <div className="flex gap-2">
           <Button
             disabled={!ready}

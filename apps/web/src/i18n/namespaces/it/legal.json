@@ -886,6 +886,7 @@
         "noFilesOpened": "La skill non ha aperto nessuno dei suoi file.",
         "noScore": "Nessuno di questi punti conta, quindi non c’è un punteggio.",
         "notInDocuments": "{count, plural, one {Un altro punto non si trova nei documenti} many {Altri # punti non si trovano nei documenti} other {Altri # punti non si trovano nei documenti}}",
+        "notOnComputer": "{source, select, organization {Questo test non viene eseguito sul tuo computer. I testi vengono inviati a un modello usato con la chiave della tua organizzazione.} stella {Questo test non viene eseguito sul tuo computer. I testi vengono inviati a un modello fornito da stella.} other {Questo test non viene eseguito sul tuo computer, ma nel cloud.}}",
         "notScored": "Non conta",
         "onlyNewest": "Sono mostrati solo i {count, number} test più recenti.",
         "outcome": "Esito della pratica",

@@ -1,10 +1,25 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 
+import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { SKILL_BLIND_TEST_LIMITS } from "@stll/api-contract/skill-blind-test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import {
+  aiAvailableResponse,
+  aiUnavailableResponse,
+} from "@/__fixtures__/ai-availability";
 import englishMessages from "@/i18n/langs/en.json";
 import type { SkillBlindTestSummary } from "@/lib/knowledge/skill-blind-test-queries";
 
@@ -23,6 +38,10 @@ const { MatterDocumentPicker } =
 const { workspaceFilesOptions } =
   await import("@/lib/workspaces/queries/entities");
 const { toSafeId } = await import("@/lib/safe-id");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
+const { rememberRunTarget } =
+  await import("@/features/chat/run-on-preference-store");
 const { BlindTestResults } = await import("./blind-test-results");
 const { skillBlindTestsOptions } =
   await import("@/lib/knowledge/skill-blind-test-queries");
@@ -59,12 +78,24 @@ const NO_TESTS: { tests: SkillBlindTestSummary[]; truncated: boolean } = {
   truncated: false,
 };
 
-const renderWithFiles = (children: React.ReactNode, listed = NO_TESTS) => {
+type Seeded = {
+  availability?: OrganizationAIAvailability;
+  listed?: typeof NO_TESTS;
+};
+
+const renderWithFiles = (
+  children: React.ReactNode,
+  { availability = aiAvailableResponse(), listed = NO_TESTS }: Seeded = {},
+) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
   });
   queryClient.setQueryData(workspaceFilesOptions(MATTER_ID).queryKey, FILES);
   queryClient.setQueryData(LIST_KEY, listed);
+  queryClient.setQueryData(
+    aiAvailabilityOptions({ organizationId: "org" }).queryKey,
+    availability,
+  );
   return render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
@@ -169,8 +200,60 @@ describe("the list of tests", () => {
   test.each([true, false])("older tests left out: %p", (truncated) => {
     renderWithFiles(
       <SkillBlindTests organizationId="org" skillId="skill" userId="user" />,
-      { tests: [LISTED_TEST], truncated },
+      { listed: { tests: [LISTED_TEST], truncated } },
     );
     expect(screen.queryAllByText(NOTE)).toHaveLength(truncated ? 1 : 0);
+  });
+});
+
+describe("where a test runs", () => {
+  const COMPUTER: ChatRunTarget = {
+    kind: "local",
+    harness: "codex",
+    model: "gpt-5-codex",
+    approvals: "ask",
+    reasoningEffort: null,
+  };
+  // The matter picker of the form keeps loading.
+  const previousFetch = globalThis.fetch;
+  beforeEach(() => {
+    globalThis.fetch = Object.assign(
+      async () => await Promise.withResolvers<Response>().promise,
+      { preconnect: () => undefined },
+    );
+  });
+  afterEach(() => {
+    globalThis.fetch = previousFetch;
+  });
+
+  const openStartForm = (availability: OrganizationAIAvailability) => {
+    renderWithFiles(
+      <SkillBlindTests organizationId="org" skillId="skill" userId="user" />,
+      { availability },
+    );
+    fireEvent.click(screen.getByRole("button", { name: TEXTS.newTest }));
+  };
+
+  test.each([
+    {
+      availability: { ...aiAvailableResponse(), orgConfigured: true },
+      says: "your organization's key",
+    },
+    { availability: aiAvailableResponse(), says: "provided by stella" },
+    { availability: aiUnavailableResponse(), says: "in the cloud" },
+  ])(
+    "a member on their own computer reads: $says",
+    ({ availability, says }) => {
+      rememberRunTarget("org", COMPUTER);
+      openStartForm(availability);
+      const note = screen.getByText(/does not run on your computer/u);
+      expect(note.textContent).toContain(says);
+    },
+  );
+
+  test("a member who chose the cloud reads nothing about it", () => {
+    rememberRunTarget("org", CHAT_CLOUD_RUN_TARGET);
+    openStartForm(aiAvailableResponse());
+    expect(screen.queryByText(/your computer/u)).toBeNull();
   });
 });

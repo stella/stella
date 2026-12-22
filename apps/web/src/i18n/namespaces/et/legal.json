@@ -886,6 +886,7 @@
         "noFilesOpened": "Oskus ei avanud ühtegi oma faili.",
         "noScore": "Ükski neist punktidest ei lähe arvesse, seega tulemust ei arvutata.",
         "notInDocuments": "{count, plural, one {Veel # punkti dokumentides ei ole} other {Veel # punkti dokumentides ei ole}}",
+        "notOnComputer": "{source, select, organization {See test ei tööta teie arvutis. Tekstid saadetakse mudelile, mida kasutatakse teie organisatsiooni võtmega.} stella {See test ei tööta teie arvutis. Tekstid saadetakse mudelile, mida pakub stella.} other {See test ei tööta teie arvutis, vaid pilves.}}",
         "notScored": "Ei lähe arvesse",
         "onlyNewest": "Kuvatakse ainult {count, number} uusimat testi.",
         "outcome": "Tegelik tulemus",

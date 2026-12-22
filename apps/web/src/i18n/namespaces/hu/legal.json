@@ -886,6 +886,7 @@
         "noFilesOpened": "A készség egyik fájlját sem nyitotta meg.",
         "noScore": "E pontok egyike sem számít, ezért nincs pontszám.",
         "notInDocuments": "{count, plural, one {További # pont nem található a dokumentumokban} other {További # pont nem található a dokumentumokban}}",
+        "notOnComputer": "{source, select, organization {Ez a teszt nem az Ön számítógépén fut. A szövegeket a szervezet kulcsával használt modell kapja meg.} stella {Ez a teszt nem az Ön számítógépén fut. A szövegeket a stella által biztosított modell kapja meg.} other {Ez a teszt nem az Ön számítógépén fut, hanem a felhőben.}}",
         "notScored": "Nem számít",
         "onlyNewest": "Csak a {count, number} legújabb teszt látható.",
         "outcome": "Az ügy kimenetele",

@@ -886,6 +886,7 @@
         "noFilesOpened": "The skill opened none of its files.",
         "noScore": "None of these points counts, so there is no score.",
         "notInDocuments": "{count, plural, one {# more point cannot be found in the documents} other {# more points cannot be found in the documents}}",
+        "notOnComputer": "{source, select, organization {This test does not run on your computer. The texts go to a model used with your organization's key.} stella {This test does not run on your computer. The texts go to a model provided by stella.} other {This test does not run on your computer. It runs in the cloud.}}",
         "notScored": "Not scored",
         "onlyNewest": "Only the {count, number} newest tests are shown.",
         "outcome": "How the matter ended",

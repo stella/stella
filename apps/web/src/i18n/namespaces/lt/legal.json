@@ -886,6 +886,7 @@
         "noFilesOpened": "Įgūdis neatidarė nė vieno savo failo.",
         "noScore": "Nė vienas iš šių punktų neskaičiuojamas, todėl rezultato nėra.",
         "notInDocuments": "{count, plural, one {Dar # punkto dokumentuose nėra} few {Dar # punktų dokumentuose nėra} many {Dar # punkto dokumentuose nėra} other {Dar # punktų dokumentuose nėra}}",
+        "notOnComputer": "{source, select, organization {Šis testas neveikia jūsų kompiuteryje. Tekstai siunčiami modeliui, naudojamam su jūsų organizacijos raktu.} stella {Šis testas neveikia jūsų kompiuteryje. Tekstai siunčiami modeliui, kurį teikia stella.} other {Šis testas veikia ne jūsų kompiuteryje, o debesyje.}}",
         "notScored": "Neskaičiuojama",
         "onlyNewest": "Rodoma tik {count, number} naujausių testų.",
         "outcome": "Bylos baigtis",

@@ -886,6 +886,7 @@
         "noFilesOpened": "Dovednost neotevřela žádný ze svých souborů.",
         "noScore": "Žádný z těchto bodů se nepočítá, proto tu není skóre.",
         "notInDocuments": "{count, plural, one {Další # bod v dokumentech není} few {Další # body v dokumentech nejsou} many {Dalšího # bodu v dokumentech není} other {Dalších # bodů v dokumentech není}}",
+        "notOnComputer": "{source, select, organization {Tento test neběží na vašem počítači. Texty dostane model používaný s klíčem vaší organizace.} stella {Tento test neběží na vašem počítači. Texty dostane model, který poskytuje stella.} other {Tento test neběží na vašem počítači, ale v cloudu.}}",
         "notScored": "Nepočítá se",
         "onlyNewest": "Zobrazuje se jen {count, number} nejnovějších testů.",
         "outcome": "Skutečný výsledek",

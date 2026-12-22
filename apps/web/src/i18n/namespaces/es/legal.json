@@ -886,6 +886,7 @@
         "noFilesOpened": "La habilidad no abrió ninguno de sus archivos.",
         "noScore": "Ninguno de estos puntos cuenta, por lo que no hay puntuación.",
         "notInDocuments": "{count, plural, one {# punto más no aparece en los documentos} many {# puntos más no aparecen en los documentos} other {# puntos más no aparecen en los documentos}}",
+        "notOnComputer": "{source, select, organization {Esta prueba no se ejecuta en tu ordenador. Los textos se envían a un modelo que se usa con la clave de tu organización.} stella {Esta prueba no se ejecuta en tu ordenador. Los textos se envían a un modelo proporcionado por stella.} other {Esta prueba no se ejecuta en tu ordenador, sino en la nube.}}",
         "notScored": "No cuenta",
         "onlyNewest": "Solo se muestran las {count, number} pruebas más recientes.",
         "outcome": "Cómo terminó el asunto",

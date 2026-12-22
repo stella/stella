@@ -886,6 +886,7 @@
         "noFilesOpened": "Prasme neatvēra nevienu savu failu.",
         "noScore": "Neviens no šiem punktiem netiek skaitīts, tāpēc rezultāta nav.",
         "notInDocuments": "{count, plural, zero {Vēl # punktu dokumentos nav} one {Vēl # punkta dokumentos nav} other {Vēl # punktu dokumentos nav}}",
+        "notOnComputer": "{source, select, organization {Šis tests nedarbojas jūsu datorā. Teksti tiek nosūtīti modelim, ko izmanto ar jūsu organizācijas atslēgu.} stella {Šis tests nedarbojas jūsu datorā. Teksti tiek nosūtīti modelim, ko nodrošina stella.} other {Šis tests darbojas nevis jūsu datorā, bet mākonī.}}",
         "notScored": "Netiek skaitīts",
         "onlyNewest": "Tiek rādīti tikai {count, number} jaunākie testi.",
         "outcome": "Lietas iznākums",
