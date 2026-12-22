@@ -58,10 +58,8 @@ describe("library import CLI and OAuth boundary contract", () => {
       const entry = capabilityCatalog.find(
         (capability) => capability.id === id,
       );
-      expect({ id, timeoutMs: entry?.requestTimeoutMs }).toEqual({
-        id,
-        timeoutMs,
-      });
+      expect(entry, id).toBeDefined();
+      expect(entry?.requestTimeoutMs, id).toBe(timeoutMs);
     }
   });
 
