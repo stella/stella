@@ -32,7 +32,7 @@ Object.defineProperties(document, {
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { contentDir } = await import("@stll/ui/use-content-dir");
 const { stellaToast } = await import("@stll/ui/toast");
-const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
+const { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -101,6 +101,8 @@ const skillDetail = (
     compatibility: null,
     sourceUrl: null,
     contentHash: "hash",
+    publication: "published",
+    draft: null,
     enabled: true,
     invocation,
     ...binding,
@@ -200,6 +202,10 @@ type MountOptions = {
   /** What the skill is bound to. */
   binding?: Binding;
   aiAvailability?: OrganizationAIAvailability;
+  publication?: SkillDetail["publication"];
+  /** Unpublished changes, and the instructions they hold. */
+  changes?: SkillDetail["draft"];
+  draftBody?: string;
 };
 
 const mount = ({
@@ -216,6 +222,9 @@ const mount = ({
   resourceConflict = false,
   binding = UNBOUND,
   aiAvailability = AI_AVAILABLE,
+  publication = "published",
+  changes = null,
+  draftBody,
 }: MountOptions = {}) => {
   const client = new QueryClient({
     defaultOptions: {
@@ -255,7 +264,15 @@ const mount = ({
   let current: SkillDetail = {
     ...skillDetail(ownerUserId, "auto", binding),
     resources: withFile ? [resource] : [],
+    publication,
+    draft: changes,
+    ...(draftBody === undefined ? {} : { body: draftBody }),
   };
+  const publishedCopy = () => ({
+    ...current,
+    body: "Instructions",
+    draft: null,
+  });
   if (withPair) {
     current.resources = [resource, second];
   }
@@ -412,6 +429,24 @@ const mount = ({
             updatedAt: current.updatedAt,
           });
         }
+        if (
+          pathname === `/v1/skills/${SKILL_ID}/publish` ||
+          pathname === `/v1/skills/${SKILL_ID}/draft`
+        ) {
+          const body: unknown = await request.json();
+          requests.push({ method: request.method, pathname, body });
+          current = {
+            ...(request.method === "DELETE" ? publishedCopy() : current),
+            draft: null,
+            enabled: true,
+            publication: "published",
+            updatedAt: "2026-01-02T00:00:00.000Z",
+          };
+          return Response.json({
+            id: current.id,
+            updatedAt: current.updatedAt,
+          });
+        }
         if (pathname === `/v1/skills/${SKILL_ID}`) {
           if (request.method === "PATCH") {
             const body: unknown = await request.json();
@@ -464,7 +499,11 @@ const mount = ({
             if (holdDetailRead !== undefined) {
               await holdDetailRead;
             }
-            return Response.json(current);
+            return Response.json(
+              new URL(request.url).searchParams.get("state") === "published"
+                ? publishedCopy()
+                : current,
+            );
           }
         }
         // Lists the editor's neighbours read (catalogue, skills) stay empty.
@@ -506,8 +545,8 @@ const mount = ({
       </FormattingProvider>
     </IntlProvider>,
   );
-  const editRemotely = (changes: Partial<SkillDetail>) => {
-    current = { ...current, ...changes };
+  const editRemotely = (edited: Partial<SkillDetail>) => {
+    current = { ...current, ...edited };
   };
   return { patches, posts, requests, downloads, client, editRemotely };
 };
@@ -1505,7 +1544,11 @@ const instruct = async (options: MountOptions) => {
   fireEvent.keyDown(input, { key: "Enter" });
   await screen.findByText(messages.knowledge.agentSkills.reviewFiles);
   expect(state.requests.map(({ body }) => body)).toEqual([
-    { path, prompt: "Merge notes", preview: { expectedUpdatedAt: reviewBase } },
+    {
+      path,
+      prompt: "Merge notes",
+      preview: { expectedUpdatedAt: reviewBase, state: "draft" },
+    },
   ]);
   expect(
     screen.getByText("See [notes](references/notice.md)").dataset["before"],
@@ -1622,4 +1665,130 @@ test("file instructions compare raw drafts including frontmatter", async () => {
   hook.rerender("body");
   expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(false);
   hook.unmount();
+});
+
+const instructionsChanged = {
+  conflict: false,
+  fields: [],
+  files: [],
+  instructionsChanged: true,
+  scheduledChange: false,
+  updatedAt: reviewBase,
+} as const satisfies SkillDetail["draft"];
+const publishing = messages.knowledge.agentSkills.publishing;
+/** Like the real editor, it reads its text once, when it mounts. */
+const mountWithEditor = (options: MountOptions = {}) => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ markdown: value, label }) => (
+      <textarea
+        aria-label={label}
+        defaultValue={value}
+        dir={contentDir(value)}
+        readOnly
+      />
+    ),
+  );
+  spies.push(editor);
+  return mount(options);
+};
+
+test("a published skill without changes offers nothing to publish", async () => {
+  mountWithEditor();
+  await screen.findByDisplayValue("Instructions");
+  expect(screen.queryByRole("button", { name: publishing.publish })).toBeNull();
+});
+
+test("the first publish of a new skill is the one step that switches it on", async () => {
+  const { requests } = mountWithEditor({ publication: "unpublished" });
+  expect(await screen.findByText(publishing.notPublished)).toBeDefined();
+  expect(
+    screen.queryByRole("button", {
+      name: messages.knowledge.agentSkills.enableSkill,
+    }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: publishing.publish }));
+  await waitFor(() => {
+    expect(requests).toEqual([
+      {
+        method: "POST",
+        pathname: `/v1/skills/${SKILL_ID}/publish`,
+        body: { conflict: "refuse", expectedUpdatedAt: reviewBase },
+      },
+    ]);
+    expect(screen.queryByText(publishing.notPublished) === null).toBe(true);
+  });
+});
+
+test("changes are reviewed before they are published, and a conflict is decided there", async () => {
+  const { requests } = mountWithEditor({
+    changes: { ...instructionsChanged, conflict: true },
+    draftBody: "Rewritten instructions",
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: publishing.publish }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(publishing.conflict)).toBeDefined();
+  expect(
+    await within(dialog).findByRole("button", {
+      name: publishing.keepPublished,
+    }),
+  ).toBeDefined();
+  expect(requests).toEqual([]);
+  const publish = within(dialog).getByRole("button", {
+    name: publishing.publish,
+  });
+  await waitFor(() => expect(publish).toHaveProperty("disabled", false));
+  fireEvent.click(publish);
+  await waitFor(() => {
+    expect(requests.map(({ body }) => body)).toEqual([
+      { conflict: "keep_draft", expectedUpdatedAt: reviewBase },
+    ]);
+    expect(screen.queryByRole("dialog") === null).toBe(true);
+  });
+});
+
+test("discarded changes leave the published instructions in the editor", async () => {
+  const { requests } = mountWithEditor({
+    changes: instructionsChanged,
+    draftBody: "Rewritten instructions",
+  });
+  await screen.findByDisplayValue("Rewritten instructions");
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.knowledge.playbooks.discardChanges,
+    }),
+  );
+  const confirm = await screen.findByRole("alertdialog");
+  expect(requests).toEqual([]);
+  fireEvent.click(
+    within(confirm).getByRole("button", {
+      name: messages.knowledge.playbooks.discardChanges,
+    }),
+  );
+  await screen.findByDisplayValue("Instructions");
+  expect(requests.map(({ method }) => method)).toEqual(["DELETE"]);
+  expect(screen.queryByDisplayValue("Rewritten instructions")).toBeNull();
+});
+
+test("a reader sees the published skill and may look at the draft", async () => {
+  const { patches } = mountWithEditor({
+    changes: instructionsChanged,
+    draftBody: "Rewritten instructions",
+    ownerUserId: "someone-else",
+  });
+  await screen.findByDisplayValue("Instructions");
+  expect(screen.queryByRole("button", { name: publishing.publish })).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: publishing.draftInProgress }),
+  );
+  await screen.findByDisplayValue("Rewritten instructions");
+  fireEvent.click(
+    screen.getByRole("button", { name: publishing.viewPublished }),
+  );
+  await screen.findByDisplayValue("Instructions");
+  expect(patches).toEqual([]);
 });

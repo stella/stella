@@ -80,6 +80,8 @@ const skillDetail = ({
   compatibility: null,
   sourceUrl: null,
   contentHash: "hash",
+  publication: "published" as const,
+  draft: null,
   enabled: true,
   invocation: "auto" as const,
   boundClientId: null,

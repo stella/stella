@@ -23,6 +23,7 @@ import {
   skillProposalsOptions,
   skillRevisionOptions,
   skillRevisionsOptions,
+  type SkillState,
 } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { organizationOptions } from "@/lib/organization/queries";
@@ -33,6 +34,7 @@ import { CommentList } from "./comment-list";
 import { ProposalReview } from "./proposal-review";
 import { SkillBodyToolbar } from "./skill-body-toolbar";
 import { SkillCommentEditor } from "./skill-comment-editor";
+import { SkillCommentTarget } from "./skill-comment-target";
 import { useSkillFileBuffer } from "./skill-file-buffers";
 import type {
   SkillCommentRow,
@@ -41,7 +43,9 @@ import type {
 import {
   canManageSkill,
   createMemberNameLookup,
+  hasDraftInstructions,
   isProposableOrigin,
+  showsUnpublished,
 } from "./skill-history.logic";
 import { SkillRevisionComparison } from "./skill-revision-comparison";
 import { useSkillHistoryActions } from "./use-skill-history-actions";
@@ -80,6 +84,8 @@ type SkillBodyWorkspaceProps = {
    */
   frontmatterLength: number;
   skillId: string;
+  /** The copy of the skill `liveMarkdown` comes from. */
+  state: SkillState;
   /** The live body in editor form (frontmatter already stripped). */
   liveMarkdown: string;
   /** Debounced autosave of the live body. Only reachable for managers. */
@@ -103,6 +109,7 @@ export const SkillBodyWorkspace = ({
   title,
   description,
   skillId,
+  state,
   frontmatterLength,
   liveMarkdown,
   onPersistBody,
@@ -204,10 +211,16 @@ export const SkillBodyWorkspace = ({
       userId: user.id,
     });
 
-  // Every body change records a revision, so the newest one is what the live
+  // A reader looking at the draft reads it; proposals start from what is
+  // published.
+  const canCompose =
+    isProposable && (canManage || !showsUnpublished(detail.data, state));
+
+  // Every published body records a revision, so the newest one is what the live
   // text corresponds to; comment mode is read-only, so the text cannot drift
   // while a comment is being written.
   const latestRevisionId = revisions.data?.items.at(0)?.id ?? null;
+  const draftInstructions = hasDraftInstructions(detail.data);
   const bodyComments = (comments.data?.items ?? NO_ROWS).filter(
     (comment) => comment.proposalId === null,
   );
@@ -249,9 +262,11 @@ export const SkillBodyWorkspace = ({
     }
   };
 
+  // An accepted proposal is published at once; instructions changed in the
+  // draft stay beside it until someone decides between the two.
   const closeProposal = (adoptedBody: string | null) => {
     if (adoptedBody !== null) {
-      onAdoptBody(adoptedBody);
+      onAdoptBody(draftInstructions ? liveMarkdown : adoptedBody);
       setEditorGeneration((generation) => generation + 1);
     }
     setMode(LIVE_MODE);
@@ -267,15 +282,23 @@ export const SkillBodyWorkspace = ({
       onMarkdownChange: onPersistBody,
     };
     return commenting ? (
-      <SkillCommentEditor
-        key={latestRevisionId}
-        editor={editor}
-        role={role.data}
-        comments={bodyComments}
-        revisionId={latestRevisionId}
-        frontmatterLength={frontmatterLength}
-        onSave={actions.addComment}
-      />
+      <SkillCommentTarget
+        open={{ frontmatterLength, markdown: liveMarkdown }}
+        publishedRevisionId={draftInstructions ? latestRevisionId : null}
+        skillId={skillId}
+      >
+        {({ frontmatterLength: hiddenLength, markdown }) => (
+          <SkillCommentEditor
+            key={latestRevisionId}
+            editor={{ ...editor, markdown }}
+            role={role.data}
+            comments={bodyComments}
+            revisionId={latestRevisionId}
+            frontmatterLength={hiddenLength}
+            onSave={actions.addComment}
+          />
+        )}
+      </SkillCommentTarget>
     ) : (
       <MarkdownHybridEditor
         ref={bodyEditor}
@@ -366,7 +389,7 @@ export const SkillBodyWorkspace = ({
         <FileViewerWithAI
           className="flex min-h-0 flex-1 flex-col"
           overlayActivation={
-            isProposable && !commenting && !compareRevisionId
+            canCompose && !commenting && !compareRevisionId
               ? FILE_CHAT_OVERLAY_ACTIVATION.active
               : FILE_CHAT_OVERLAY_ACTIVATION.deferred
           }
@@ -374,6 +397,7 @@ export const SkillBodyWorkspace = ({
             skillId,
             path: SKILL_FILE_NAME,
             content: liveMarkdown,
+            state,
           }}
         >
           <div

@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Loo sellest vestlusest oskus",
-      "drafted": "Oskuse mustand on valmis. Vaata see üle ja lülita siis sisse.",
+      "drafted": "Oskuse mustand on valmis. Vaata see üle ja avalda siis.",
       "drafting": "Koostan sellest vestlusest oskuse mustandit…",
       "emptyThread": "Saada esmalt sõnum, seejärel saab vestlusest oskuse luua.",
       "failed": "Sellest vestlusest ei õnnestunud oskust luua",

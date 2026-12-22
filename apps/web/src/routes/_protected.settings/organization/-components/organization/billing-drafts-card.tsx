@@ -559,6 +559,16 @@ const BillingKnowledgeEditor = ({
             {t("common.close")}
           </Button>
         </div>
+        <p className="text-muted-foreground text-xs">
+          {t("knowledge.agentSkills.publishing.billingSaveNote")}{" "}
+          <Link
+            className="underline"
+            params={{ skillId: file.skillId }}
+            to="/knowledge/tools/skills/$skillId"
+          >
+            {t("inbox.lawChange.openSkill")}
+          </Link>
+        </p>
         <MarkdownHybridEditor
           ref={editorHandle}
           key={editorRevision}

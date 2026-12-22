@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Utwórz umiejętność z tej rozmowy",
-      "drafted": "Szkic umiejętności jest gotowy. Przejrzyj go, a potem go włącz.",
+      "drafted": "Szkic umiejętności jest gotowy. Przejrzyj go, a potem go opublikuj.",
       "drafting": "Przygotowuję szkic umiejętności z tej rozmowy…",
       "emptyThread": "Najpierw wyślij wiadomość, potem będzie można utworzyć umiejętność z rozmowy.",
       "failed": "Nie udało się utworzyć umiejętności z tej rozmowy",

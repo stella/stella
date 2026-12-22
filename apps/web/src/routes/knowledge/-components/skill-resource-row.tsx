@@ -35,12 +35,19 @@ import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
 import { downloadFile } from "@/lib/utils";
 
 export const downloadSkillArchive = async (
-  skillId: string,
-  selection: Parameters<ResourceOperations["archive"]>[0],
+  {
+    selection,
+    skillId,
+    state,
+  }: Pick<ResourceOperations, "skillId" | "state"> & {
+    selection: Parameters<ResourceOperations["archive"]>[0];
+  },
   fallback: string,
 ) => {
   const result = await fetchAuthenticatedDownload({
-    url: apiUrl(`/skills/${encodeURIComponent(skillId)}/resources/archive`),
+    url: apiUrl(
+      `/skills/${encodeURIComponent(skillId)}/resources/archive?state=${state}`,
+    ),
     jsonBody: selection,
   });
   if (Result.isError(result)) {
@@ -55,6 +62,8 @@ export const downloadSkillArchive = async (
 
 export type ResourceOperations = {
   skillId: string;
+  /** The copy on screen is the one downloaded. */
+  state: SkillState;
   upload: (files: readonly File[], folder: string) => void;
   replace: (path: string, file: File) => void;
   move: (path: string, destination: string) => void;

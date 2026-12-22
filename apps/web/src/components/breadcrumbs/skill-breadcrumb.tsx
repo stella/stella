@@ -1,11 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
 import { BreadcrumbLink } from "@/components/breadcrumbs/shared";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { useSkillView } from "@/components/inspector/skill-history/use-skill-view";
 import { useSkillLabel } from "@/lib/knowledge/built-in-skills";
-import { skillDetailOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 
 const skillRoute = getRouteApi("/knowledge/tools_/skills/$skillId");
@@ -13,12 +11,9 @@ const toolEntryRoute = getRouteApi("/knowledge/tools_/$entry");
 
 /** An organization's skill: its name, read for the organization. */
 export const SkillBreadcrumb = () => {
-  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const skillLabel = useSkillLabel();
   const skillId = skillRoute.useParams({ select: (params) => params.skillId });
-  const skillView = queryView(
-    useQuery(skillDetailOptions(activeOrganizationId, userId, skillId)),
-  );
+  const skillView = queryView(useSkillView({ skillId }).detail);
 
   if (skillView.type !== "items") {
     return <BreadcrumbQueryContent view={skillView} />;

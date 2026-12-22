@@ -10,7 +10,7 @@ import type { FileTab } from "@/components/inspector/file-tab";
 import type { StructuredCloneable } from "@/components/inspector/view-registry";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import type { LegalDocumentChatKey } from "@/features/chat/legal-document-chat-key";
-import type { skillDetailOptions } from "@/lib/knowledge/queries";
+import type { skillDetailOptions, SkillState } from "@/lib/knowledge/queries";
 
 export type ExternalTabId = `external:${string}`;
 
@@ -81,6 +81,8 @@ export type ChatTab = {
         skillName: string;
         /** The title a person reads (`useSkillLabel`); absent on older tabs. */
         skillDisplayName?: string | undefined;
+        /** `draft` runs the skill with its unpublished changes. */
+        state?: SkillState | undefined;
       }
     | undefined;
 };
@@ -179,6 +181,8 @@ type SkillResourceTabSource =
       skillId: string;
       /** The title a person reads, when it was known. */
       skillDisplayName?: string | undefined;
+      /** `draft` when the tab shows an editor the unpublished changes. */
+      state?: SkillState | undefined;
     };
 
 export type SkillResourceTab = SkillResourceTabFields & SkillResourceTabSource;

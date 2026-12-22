@@ -122,6 +122,11 @@ export const knowledgeKeys = {
       skillId,
       "citation-check",
     ],
+    // Under `detail`, so whatever refreshes the skill refreshes both.
+    published: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      "published",
+    ],
     monitor: (
       organizationId: string,
       userId: string,
@@ -1106,18 +1111,29 @@ export const chatUnavailableSkillsOptions = (
     },
   );
 
+export type SkillState = "draft" | "published";
+
+/**
+ * One skill with its files. `draft` is the skill as its editors see it: with
+ * the unpublished changes, or as published when there are none. Read through
+ * `useSkillView` where it matters which of the two a person is shown.
+ */
 export const skillDetailOptions = (
   organizationId: string,
   userId: string,
   skillId: string,
+  state: SkillState = "draft",
 ) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      queryKey:
+        state === "draft"
+          ? knowledgeKeys.skills.detail(organizationId, userId, skillId)
+          : knowledgeKeys.skills.published(organizationId, userId, skillId),
       queryFn: async ({ signal }) => {
         const response = await api
           .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-          .get({ fetch: { signal } });
+          .get({ query: { state }, fetch: { signal } });
         return unwrapApiResponse(response);
       },
       staleTime: STALE_TIME.FIVE.MINUTES,

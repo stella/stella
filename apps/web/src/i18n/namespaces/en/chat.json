@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Make a skill from this conversation",
-      "drafted": "Skill draft ready. Review it, then switch it on.",
+      "drafted": "Skill draft ready. Review it, then publish it.",
       "drafting": "Drafting a skill from this conversation…",
       "emptyThread": "Send a message first, then a skill can be made from the conversation.",
       "failed": "Could not make a skill from this conversation",

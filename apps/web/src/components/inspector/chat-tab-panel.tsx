@@ -82,6 +82,7 @@ import {
   chatContextLabel,
   chatTabHeaderLabel,
 } from "@/components/inspector/chat-context-label.logic";
+import { ChatDraftSkillNote } from "@/components/inspector/chat-draft-skill-note";
 import { useDecisionChatPrompts } from "@/components/inspector/decision-chat-prompts";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
@@ -847,6 +848,7 @@ export const ChatTabPanel = ({
           }}
           tab={tab}
         >
+          <ChatDraftSkillNote skill={tabActiveSkill} />
           <Conversation className="min-h-0 flex-1">
             {/* Bottom padding keeps the last messages readable above the
                 floating composer block (veil + pill + status row). */}

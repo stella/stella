@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Sukurti įgūdį iš šio pokalbio",
-      "drafted": "Įgūdžio juodraštis paruoštas. Peržiūrėkite jį ir tada įjunkite.",
+      "drafted": "Įgūdžio juodraštis paruoštas. Peržiūrėkite jį ir tada paskelbkite.",
       "drafting": "Rengiamas įgūdžio juodraštis iš šio pokalbio…",
       "emptyThread": "Pirmiausia išsiųskite žinutę, tada iš pokalbio bus galima sukurti įgūdį.",
       "failed": "Nepavyko sukurti įgūdžio iš šio pokalbio",

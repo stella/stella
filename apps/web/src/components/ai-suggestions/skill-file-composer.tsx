@@ -5,7 +5,6 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
-import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
@@ -17,7 +16,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { ScrollArea } from "@stll/ui/scroll-area";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -30,9 +28,9 @@ import {
 } from "@/components/inspector/skill-history/skill-file-buffers";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
 import { acknowledgeSkillFile } from "@/components/inspector/skill-history/use-skill-writes";
-import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
+import { SkillFileDiff } from "@/components/skill-file-diff";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -40,8 +38,11 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
-import { openIsolatedWindow } from "@/lib/open-isolated-window";
+import {
+  knowledgeKeys,
+  skillDetailOptions,
+  type SkillState,
+} from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 
 export type SkillFileContext = {
@@ -49,6 +50,8 @@ export type SkillFileContext = {
   path: string;
   content: string;
   expectedUpdatedAt?: string | undefined;
+  /** The copy of the skill `content` comes from. */
+  state: SkillState;
 };
 type Preview =
   WebApiRoutes["skills"][":skillId"]["resources"]["rewrite"]["post"]["response"][200];
@@ -75,28 +78,22 @@ const FileDiff = ({
   const t = useTranslations();
   const { path, to, content } = change;
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">
-        {t(describeChange(change, before !== undefined))} <bdi>{path}</bdi>
-        {to && to !== path && (
-          <>
-            {" "}
-            → <bdi>{to}</bdi>
-          </>
-        )}
-      </h3>
-      <ScrollArea className="max-h-80 min-h-24">
-        <MarkdownHybridEditor
-          label={path}
-          allowsImageSource={isSafeMarkdownPreviewImageSrc}
-          onOpenLink={openIsolatedWindow}
-          baseline={before ?? ""}
-          markdown={content ?? ""}
-          onMarkdownChange={() => undefined}
-          readOnly
-        />
-      </ScrollArea>
-    </section>
+    <SkillFileDiff
+      baseline={before ?? ""}
+      heading={
+        <h3 className="text-sm font-medium">
+          {t(describeChange(change, before !== undefined))} <bdi>{path}</bdi>
+          {to && to !== path && (
+            <>
+              {" "}
+              → <bdi>{to}</bdi>
+            </>
+          )}
+        </h3>
+      }
+      label={path}
+      text={content ?? ""}
+    />
   );
 };
 
@@ -157,11 +154,12 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const label = t("knowledge.agentSkills.fileInstruction", { name: file.path });
   const { ensureAIAvailable } = useAIKeyGate();
   const user = useAuthenticatedUser();
-  const { skillId, path } = file;
+  const { skillId, path, state } = file;
   const detailOptions = skillDetailOptions(
     user.activeOrganizationId,
     user.id,
     skillId,
+    state,
   );
   const detail = useQuery(detailOptions);
   const data = detail.isSuccess ? detail.data : undefined;
@@ -216,6 +214,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
                 prompt: prompt.trim(),
                 preview: {
                   expectedUpdatedAt: data.updatedAt,
+                  state,
                 },
               },
               options,

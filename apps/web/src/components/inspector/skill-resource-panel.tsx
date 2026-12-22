@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -51,7 +51,7 @@ import {
 } from "./skill-history/serialized-save";
 import { SkillBodyWorkspace } from "./skill-history/skill-body-workspace";
 import { useSkillFileBuffer } from "./skill-history/skill-file-buffers";
-import { useSkillEditAccess } from "./skill-history/use-skill-edit-access";
+import { useSkillView } from "./skill-history/use-skill-view";
 import { acknowledgeSkillFile } from "./skill-history/use-skill-writes";
 
 type RenderMode = "markdown" | "text" | "pdf";
@@ -296,11 +296,11 @@ const InstalledSkillResourcePanel = ({
   );
 
   const renderMode = detectRenderMode(tab.mimeType, tab.resourcePath);
-  const access = useSkillEditAccess(tab.skillId);
-  const { user, saved } = useSavedFile();
-  const detail = useQuery(
-    skillDetailOptions(user.activeOrganizationId, user.id, tab.skillId),
-  );
+  const { saved } = useSavedFile();
+  const { access, detail, state } = useSkillView({
+    lookAtDraft: tab.state === "draft",
+    skillId: tab.skillId,
+  });
   const data = detail.isSuccess ? detail.data : undefined;
   // Chat previews can predate the detail read. Only pair an unversioned
   // preview with a read that contains exactly the same text.
@@ -451,6 +451,7 @@ const InstalledSkillResourcePanel = ({
           onPersistBody={persistMarkdown}
           onRestoreBody={restoreBody}
           skillId={hybridSkillId}
+          state={state}
         />
       );
     }
@@ -543,6 +544,7 @@ const InstalledSkillResourcePanel = ({
             path: tab.resourcePath,
             content: tab.content,
             expectedUpdatedAt,
+            state,
           }}
           overlayActivation={
             editing ||

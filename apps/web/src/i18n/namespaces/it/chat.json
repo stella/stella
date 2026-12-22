@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Crea una skill da questa conversazione",
-      "drafted": "Bozza della skill pronta. Controllala, poi attivala.",
+      "drafted": "Bozza della skill pronta. Controllala, poi pubblicala.",
       "drafting": "Creazione della bozza di una skill da questa conversazione…",
       "emptyThread": "Invia prima un messaggio: solo dopo si potrà creare una skill dalla conversazione.",
       "failed": "Non è stato possibile creare una skill da questa conversazione",

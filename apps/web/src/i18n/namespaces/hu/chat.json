@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Készség létrehozása ebből a beszélgetésből",
-      "drafted": "A készség vázlata elkészült. Nézze át, majd kapcsolja be.",
+      "drafted": "A készség vázlata elkészült. Nézze át, majd tegye közzé.",
       "drafting": "Készségvázlat készül ebből a beszélgetésből…",
       "emptyThread": "Először küldjön egy üzenetet, utána a beszélgetésből készség hozható létre.",
       "failed": "Ebből a beszélgetésből nem sikerült készséget létrehozni",

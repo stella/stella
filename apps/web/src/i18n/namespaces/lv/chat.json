@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Izveidot prasmi no šīs sarunas",
-      "drafted": "Prasmes melnraksts ir gatavs. Pārskatiet to un pēc tam ieslēdziet.",
+      "drafted": "Prasmes melnraksts ir gatavs. Pārskatiet to un pēc tam publicējiet.",
       "drafting": "Gatavo prasmes melnrakstu no šīs sarunas…",
       "emptyThread": "Vispirms nosūtiet ziņu, pēc tam no sarunas varēs izveidot prasmi.",
       "failed": "No šīs sarunas neizdevās izveidot prasmi",

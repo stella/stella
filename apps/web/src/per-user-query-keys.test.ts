@@ -892,7 +892,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     kind: "keyed",
     calls: ["api.skills().get"],
     files: ["lib/knowledge/queries.ts"],
-    keys: () => [skillDetailOptions(ORG, USER, "skill").queryKey],
+    keys: () => [
+      skillDetailOptions(ORG, USER, "skill").queryKey,
+      skillDetailOptions(ORG, USER, "skill", "published").queryKey,
+    ],
   },
   "skills/list.ts": {
     kind: "keyed",

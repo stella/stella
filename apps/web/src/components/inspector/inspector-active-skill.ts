@@ -4,6 +4,8 @@ import type {
   ChatTab,
   InspectorTab,
 } from "@/components/inspector/inspector-tabs-store";
+import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
+import type { SkillState } from "@/lib/knowledge/queries";
 
 export type ActiveSkillChatContext = NonNullable<ChatTab["activeSkill"]>;
 
@@ -20,6 +22,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isOptionalString = (value: unknown): value is string | undefined =>
   value === undefined || typeof value === "string";
 
+const isOptionalSkillState = (
+  value: unknown,
+): value is SkillState | undefined =>
+  value === undefined || value === "draft" || value === "published";
+
 /** Whether stored or broadcast JSON is a chat's active skill. */
 export const isActiveSkillContext = (
   value: unknown,
@@ -27,7 +34,8 @@ export const isActiveSkillContext = (
   isRecord(value) &&
   typeof value["skillName"] === "string" &&
   isOptionalString(value["skillId"]) &&
-  isOptionalString(value["skillDisplayName"]);
+  isOptionalString(value["skillDisplayName"]) &&
+  isOptionalSkillState(value["state"]);
 
 /** An installed skill's chat context: one with a row to name by `skillId`. */
 const isInstalledActiveSkillContext = (
@@ -68,12 +76,17 @@ const getToolDetailActiveSkillContext = (
   return isInstalledActiveSkillContext(activeSkill) ? activeSkill : undefined;
 };
 
-/** An organization skill opened in its editor, named as a chat names it. */
+/**
+ * An organization skill opened in its editor, named as a chat names it. Its
+ * editors try it as they see it, published or not.
+ */
 export const skillEditorChatSkill = ({
+  access,
   name,
   skillId,
   slug,
 }: {
+  access: SkillEditAccess;
   name: string;
   skillId: string;
   slug: string;
@@ -81,6 +94,7 @@ export const skillEditorChatSkill = ({
   skillDisplayName: name,
   skillId,
   skillName: slug,
+  ...(access === "content" ? { state: "draft" } : {}),
 });
 
 /** The skill a skill-resource tab belongs to, named as a chat names it. */
@@ -95,6 +109,7 @@ export const skillResourceTabSkill = (
         ...(tab.skillDisplayName === undefined
           ? {}
           : { skillDisplayName: tab.skillDisplayName }),
+        ...(tab.state === undefined ? {} : { state: tab.state }),
       };
 
 export const getActiveSkillChatContext = (

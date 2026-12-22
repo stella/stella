@@ -14,6 +14,7 @@ import {
   normalizeInspectorGroupAssignments,
 } from "@/components/inspector/inspector-groups.logic";
 import {
+  BUILT_IN_SKILL_ORIGIN,
   INSPECTOR_FOCUS_INTENT,
   INSPECTOR_PANE_INTENT,
 } from "@/components/inspector/inspector-store-types";
@@ -803,7 +804,10 @@ export const createInspectorTabsSlice = (
       } else if (existing?.type === "skill-resource") {
         const sourceChanged =
           existing.skillId !== source.skillId ||
-          existing.origin !== source.origin;
+          existing.origin !== source.origin ||
+          (existing.origin !== BUILT_IN_SKILL_ORIGIN &&
+            source.origin !== BUILT_IN_SKILL_ORIGIN &&
+            existing.state !== source.state);
         const updated = {
           ...fields,
           ...source,

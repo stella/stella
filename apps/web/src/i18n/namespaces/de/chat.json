@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Skill aus dieser Konversation erstellen",
-      "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und schalten Sie ihn dann ein.",
+      "drafted": "Der Skill-Entwurf ist fertig. Prüfen Sie ihn und veröffentlichen Sie ihn dann.",
       "drafting": "Skill-Entwurf aus dieser Konversation wird erstellt…",
       "emptyThread": "Zuerst eine Nachricht senden, dann kann aus der Konversation ein Skill erstellt werden.",
       "failed": "Aus dieser Konversation konnte kein Skill erstellt werden",

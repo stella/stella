@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import {
   replaceEqualDeep,
   useMutation,
-  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
@@ -90,6 +89,7 @@ import type {
   SkillProposalNavigation,
 } from "@/components/inspector/skill-history/skill-history.logic";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
+import { useSkillView } from "@/components/inspector/skill-history/use-skill-view";
 import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
 import {
   splitFrontmatter,
@@ -110,7 +110,11 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
-import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
+import {
+  knowledgeKeys,
+  skillDetailOptions,
+  type SkillState,
+} from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
@@ -131,6 +135,13 @@ import type {
   SkillTextWrites,
 } from "./skill-metadata-draft.logic";
 import { SkillMonitorPanel } from "./skill-monitor-panel";
+import { SkillPublication } from "./skill-publish-controls";
+import {
+  canSwitchSkillOn,
+  shownFileChanges,
+  SKILL_FILE_CHANGE_LABEL,
+  type SkillChanges,
+} from "./skill-publish.logic";
 import {
   FILENAME_PATTERN,
   reserveReferencesPath,
@@ -326,16 +337,19 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   );
   const openChat = useInspectorTabsStore((s) => s.openChat);
 
+  const [lookAtDraft, setLookAtDraft] = useState(false);
+  const { changes, detail, state } = useSkillView({ lookAtDraft, skillId });
   const detailOptions = skillDetailOptions(
     activeOrganizationId,
     userId,
     skillId,
+    state,
   );
-  const detail = useQuery(detailOptions);
   // Everyone who can see a skill opens this page; only its managers get the
   // controls the server would accept from them.
   const access = useSkillEditAccess(skillId);
   const canEditContent = access === "content";
+  const canSwitchOn = canSwitchSkillOn(access, detail.data);
 
   // Editing happens in the right-side inspector; the editor just invalidates so
   // the catalogue + coaching reflect saves the inspector makes.
@@ -421,14 +435,15 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     setDownloading(true);
     const failedMessage = tSkills("exportFailed");
     const request = selection
-      ? downloadSkillArchive(skillId, selection, failedMessage)
-      : exportSkillPackage({ skillId, format: "zip", failedMessage });
+      ? downloadSkillArchive({ selection, skillId, state }, failedMessage)
+      : exportSkillPackage({ skillId, state, format: "zip", failedMessage });
     detached(
       request.finally(() => setDownloading(false)),
       "skill-editor.download",
     );
   };
 
+  const changedFiles = shownFileChanges(changes, state);
   const existingPaths = new Set(resources.map((entry) => entry.path));
 
   // A pending folder that gained its first resource is real now; render it
@@ -571,6 +586,8 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const restoreBody = (editorMarkdown: string) => {
     persistBody(editorMarkdown);
   };
+  // The editor reads its text once: one replaced as a whole mounts anew.
+  const [bodyGeneration, setBodyGeneration] = useState(0);
 
   const openResourceInInspector = (resource: {
     path: string;
@@ -586,6 +603,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
       skillDisplayName: detail.data.name,
       skillId,
       origin: detail.data.origin,
+      state,
       target: "resource",
       resourcePath: resource.path,
       label: resource.path.split("/").at(-1) ?? resource.path,
@@ -679,6 +697,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
               ...metadataPatch(request),
               updatedAt: fresh.updatedAt,
               contentHash: fresh.contentHash,
+              draft: fresh.draft,
               slug: request.field === "name" ? fresh.slug : previous.slug,
             };
             if (replaceEqualDeep(fresh, projected) === fresh) {
@@ -1172,6 +1191,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                 onClick={() =>
                   openChat({
                     activeSkill: skillEditorChatSkill({
+                      access,
                       name: detail.data.name,
                       skillId,
                       slug: detail.data.slug,
@@ -1187,7 +1207,29 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                 {t("common.preview")}
               </Button>
             )}
-            {access !== "none" && !enabled && resolvedTab !== "settings" && (
+            <SkillPublication
+              access={access}
+              changes={changes}
+              detail={detail.data}
+              onReplaced={() => {
+                setUnsaved(undefined);
+                setBodyGeneration((generation) => generation + 1);
+              }}
+              onShow={(next) => setLookAtDraft(next === "draft")}
+              reload={async () => {
+                onChanged();
+                const current = await detail.refetch();
+                return current.isSuccess ? current.data : null;
+              }}
+              saving={
+                unsaved !== undefined ||
+                patchMetadata.isPending ||
+                detail.isFetching
+              }
+              shown={state}
+              write={write}
+            />
+            {canSwitchOn && !enabled && resolvedTab !== "settings" && (
               <Button
                 disabled={patchMetadata.isPending}
                 disabledReason={t("common.saving")}
@@ -1205,7 +1247,6 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
       {resolvedTab === "monitor" && <SkillMonitorPanel skillId={skillId} />}
       {resolvedTab === "settings" && detail.data && (
         <SkillSettingsPanel
-          access={access}
           boundClientId={detail.data.boundClientId}
           boundWorkspaceId={detail.data.boundWorkspaceId}
           canEditContent={canEditContent}
@@ -1219,10 +1260,11 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
           }}
           onChangeInvocation={changeInvocation}
           onCommitCommand={commitCommand}
-          onToggleEnabled={toggleEnabled}
+          onToggleEnabled={canSwitchOn ? toggleEnabled : null}
           saving={patchMetadata.isPending}
           scope={detail.data.scope}
           skillId={skillId}
+          state={state}
         />
       )}
       {resolvedTab === "configure" && (
@@ -1250,7 +1292,9 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
               }
               error={detail.error}
               hasData={detail.data !== undefined}
-              isLoading={detail.isLoading}
+              generation={bodyGeneration}
+              isLoading={detail.isPending}
+              state={state}
               onAdoptBody={adoptBody}
               proposalNavigation={proposalNavigation}
               onPersistBody={persistBody}
@@ -1323,6 +1367,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                         nodes={fileNodes}
                         operations={{
                           skillId,
+                          state,
                           archive: download,
                           downloading,
                           selected: picked,
@@ -1379,6 +1424,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                         renamingFolderPath={renamingFolderPath}
                         renamingResourceId={renamingResourceId}
                         resources={resources}
+                        changedFiles={changedFiles}
                         selected={selected}
                         setRenameValue={setRenameValue}
                       />
@@ -1398,12 +1444,15 @@ type SkillInstructionsCardProps = {
   bodyContent: string;
   description: ReactNode;
   error: Error | null;
+  /** Counts the times the text was replaced underneath the editor. */
+  generation: number;
   hasData: boolean;
   isLoading: boolean;
   onAdoptBody: (editorMarkdown: string) => void;
   onPersistBody: (editorMarkdown: string) => void;
   onRestoreBody: (editorMarkdown: string) => void;
   skillId: string;
+  state: SkillState;
 };
 
 function SkillInstructionsCard({
@@ -1411,12 +1460,14 @@ function SkillInstructionsCard({
   bodyContent,
   description,
   error,
+  generation,
   hasData,
   isLoading,
   onAdoptBody,
   onPersistBody,
   onRestoreBody,
   skillId,
+  state,
 }: SkillInstructionsCardProps) {
   const t = useTranslations();
   return (
@@ -1432,13 +1483,14 @@ function SkillInstructionsCard({
           <SkillBodyWorkspace
             description={description}
             frontmatterLength={splitFrontmatter(bodyContent).frontmatter.length}
-            key={skillId}
+            key={`${skillId}:${state}:${String(generation)}`}
             liveMarkdown={toEditorMarkdown(bodyContent)}
             onAdoptBody={onAdoptBody}
             proposalNavigation={proposalNavigation}
             onPersistBody={onPersistBody}
             onRestoreBody={onRestoreBody}
             skillId={skillId}
+            state={state}
             title={t("flows.steps.instructions")}
           />
         </div>
@@ -1448,7 +1500,6 @@ function SkillInstructionsCard({
 }
 
 type SkillSettingsPanelProps = {
-  access: SkillEditAccess;
   boundClientId: string | null;
   boundWorkspaceId: string | null;
   canEditContent: boolean;
@@ -1459,14 +1510,15 @@ type SkillSettingsPanelProps = {
   onChangeCommand: (value: string) => void;
   onChangeInvocation: (next: SkillInvocation) => void;
   onCommitCommand: () => void;
-  onToggleEnabled: () => void;
+  /** Null for a skill that publishing switches on. */
+  onToggleEnabled: (() => void) | null;
   saving: boolean;
   scope: "private" | "team";
   skillId: string;
+  state: SkillState;
 };
 
 function SkillSettingsPanel({
-  access,
   boundClientId,
   boundWorkspaceId,
   canEditContent,
@@ -1481,6 +1533,7 @@ function SkillSettingsPanel({
   saving,
   scope,
   skillId,
+  state,
 }: SkillSettingsPanelProps) {
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
@@ -1498,8 +1551,8 @@ function SkillSettingsPanel({
                   ? tSkills("scopeTeam")
                   : tSkills("scopePrivate")}
               </span>
-              <SkillExportMenu skillId={skillId} />
-              {access !== "none" && (
+              <SkillExportMenu skillId={skillId} state={state} />
+              {onToggleEnabled !== null && (
                 <Button
                   disabled={saving}
                   disabledReason={t("common.saving")}
@@ -1570,6 +1623,21 @@ function SkillSettingsPanel({
   );
 }
 
+type SkillFileChangeNoteProps = {
+  file: SkillResource;
+  files: SkillChanges["files"];
+};
+
+const SkillFileChangeNote = ({ file, files }: SkillFileChangeNoteProps) => {
+  const t = useTranslations();
+  const changed = files.find(({ path }) => path === file.path);
+  return changed === undefined ? null : (
+    <span className="text-muted-foreground text-xs">
+      {t(SKILL_FILE_CHANGE_LABEL[changed.change])}
+    </span>
+  );
+};
+
 type SkillFileTreeProps = {
   operations: ResourceOperations;
   access: SkillEditAccess;
@@ -1595,6 +1663,8 @@ type SkillFileTreeProps = {
   renamingFolderPath: string | null;
   renamingResourceId: string | null;
   resources: SkillResource[];
+  /** Files that differ from the published ones. */
+  changedFiles: SkillChanges["files"];
   selected: SelectedFile;
   setRenameValue: (value: string) => void;
 };
@@ -1742,6 +1812,7 @@ function SkillFileTree({
   renamingFolderPath,
   renamingResourceId,
   resources,
+  changedFiles,
   selected,
   setRenameValue,
 }: SkillFileTreeProps) {
@@ -1845,6 +1916,7 @@ function SkillFileTree({
         }
         return (
           <>
+            <SkillFileChangeNote file={resource} files={changedFiles} />
             <EntityActionsButton />
             {access === "content" && (
               <FileRowActions

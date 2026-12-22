@@ -219,6 +219,36 @@ export const skillEditAccess = ({
   return isProposableOrigin(origin) ? "content" : "enablement";
 };
 
+type SkillDraftSummary = { draft: { instructionsChanged: boolean } | null };
+
+/** Whether the instructions differ from the published ones. */
+export const hasDraftInstructions = (
+  skill: SkillDraftSummary | undefined,
+): boolean => skill?.draft?.instructionsChanged ?? false;
+
+/** Whether the text shown is one only the skill's editors may build on. */
+export const showsUnpublished = (
+  skill: SkillDraftSummary | undefined,
+  state: SkillState,
+): boolean => state === "draft" && (skill?.draft ?? null) !== null;
+
+type ShownSkillStateOptions = {
+  access: SkillEditAccess;
+  hasChanges: boolean;
+  lookAtDraft: boolean;
+};
+
+/**
+ * Which copy of a skill a person is shown: its editors the one with the
+ * unpublished changes, everyone else the published one.
+ */
+export const shownSkillState = ({
+  access,
+  hasChanges,
+  lookAtDraft,
+}: ShownSkillStateOptions): SkillState =>
+  !hasChanges || lookAtDraft || access === "content" ? "draft" : "published";
+
 type OrganizationMember = {
   userId: string;
   user: { name?: string | null | undefined; email: string };

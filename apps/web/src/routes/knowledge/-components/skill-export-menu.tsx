@@ -34,14 +34,16 @@ export const exportSkillPackage = async ({
   failedMessage,
   format,
   skillId,
+  state,
 }: {
   failedMessage: string;
   format: SkillExportFormat;
   skillId: string;
+  state: SkillState;
 }): Promise<void> => {
   const response = await api
     .skills({ skillId: toSafeId<"agentSkill">(skillId) })
-    .export.get({ query: { format } });
+    .export.get({ query: { format, state } });
   if (response.error) {
     notifyUserError(toAPIError(response.error), failedMessage);
     return;
@@ -56,13 +58,15 @@ export const exportSkillPackage = async ({
 
 type SkillExportMenuProps = {
   skillId: string;
+  /** The copy on screen is the one exported. */
+  state: SkillState;
 };
 
 /**
  * Downloads the skill as a portable package: SKILL.md, every file and the
  * manifest, as a .zip or the same archive named .skill.
  */
-export const SkillExportMenu = ({ skillId }: SkillExportMenuProps) => {
+export const SkillExportMenu = ({ skillId, state }: SkillExportMenuProps) => {
   const t = useTranslations();
   const [pending, setPending] = useState(false);
   const label = t("knowledge.agentSkills.exportSkill");
@@ -74,6 +78,7 @@ export const SkillExportMenu = ({ skillId }: SkillExportMenuProps) => {
         failedMessage: t("knowledge.agentSkills.exportFailed"),
         format,
         skillId,
+        state,
       }).finally(() => setPending(false)),
       "skill-editor.export-package",
     );

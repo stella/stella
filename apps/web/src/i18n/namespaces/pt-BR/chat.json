@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Criar uma habilidade a partir desta conversa",
-      "drafted": "O rascunho da habilidade está pronto. Revise-o e depois ative-o.",
+      "drafted": "O rascunho da habilidade está pronto. Revise-o e depois publique-o.",
       "drafting": "Preparando um rascunho de habilidade a partir desta conversa…",
       "emptyThread": "Envie uma mensagem primeiro; depois será possível criar uma habilidade a partir da conversa.",
       "failed": "Não foi possível criar uma habilidade a partir desta conversa",

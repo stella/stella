@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Vytvoriť zručnosť z tejto konverzácie",
-      "drafted": "Návrh zručnosti je pripravený. Skontrolujte ho a potom ho zapnite.",
+      "drafted": "Návrh zručnosti je pripravený. Skontrolujte ho a potom ho zverejnite.",
       "drafting": "Pripravuje sa návrh zručnosti z tejto konverzácie…",
       "emptyThread": "Najprv odošlite správu, potom bude možné z konverzácie vytvoriť zručnosť.",
       "failed": "Z tejto konverzácie sa nepodarilo vytvoriť zručnosť",

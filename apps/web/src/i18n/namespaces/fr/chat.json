@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Créer une compétence à partir de cette conversation",
-      "drafted": "Le brouillon de la compétence est prêt. Relisez-le, puis activez-le.",
+      "drafted": "Le brouillon de la compétence est prêt. Relisez-le, puis publiez-le.",
       "drafting": "Préparation d'un brouillon de compétence à partir de cette conversation…",
       "emptyThread": "Envoyez d'abord un message, une compétence pourra ensuite être créée à partir de la conversation.",
       "failed": "Impossible de créer une compétence à partir de cette conversation",

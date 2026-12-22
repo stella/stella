@@ -601,7 +601,7 @@
     },
     "makeSkill": {
       "command": "Crear una habilidad a partir de esta conversación",
-      "drafted": "El borrador de la habilidad está listo. Revísalo y después actívalo.",
+      "drafted": "El borrador de la habilidad está listo. Revísalo y después publícalo.",
       "drafting": "Preparando un borrador de habilidad a partir de esta conversación…",
       "emptyThread": "Envía un mensaje primero; después podrás crear una habilidad a partir de la conversación.",
       "failed": "No se pudo crear una habilidad a partir de esta conversación",
