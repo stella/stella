@@ -465,7 +465,7 @@ test.each(rateOwners)(
       screen
         .getByRole("button", setDefault)
         .closest(".group")
-        ?.textContent?.includes("Previous");
+        ?.textContent.includes("Previous");
     expect(starred()).toBe(false);
     await act(async () => {
       fireEvent.click(star);
