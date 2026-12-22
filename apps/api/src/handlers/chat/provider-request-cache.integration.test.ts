@@ -48,7 +48,7 @@ import {
   estimatedTokens,
   estimatedWireTokens,
   findStablePrefixDrift,
-  findToolBudgetIssues,
+  findToolsOverLimit,
   readChatPromptBaseline,
   systemBlocksOf,
   systemTextOf,
@@ -735,9 +735,7 @@ describe("chat requests: the cached prefix", () => {
           ]),
         );
         expect(sizes.size).toBeGreaterThan(0);
-        expect(findToolBudgetIssues(readChatPromptBaseline(), sizes)).toEqual(
-          [],
-        );
+        expect(findToolsOverLimit(readChatPromptBaseline(), sizes)).toEqual([]);
       } finally {
         await testDb
           .delete(featureEnrolments)

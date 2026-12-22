@@ -22,7 +22,8 @@ import { createTanStackTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import {
   estimatedWireTokens,
-  findToolBudgetIssues,
+  findToolsOverLimit,
+  findUnneededToolLimits,
   readChatPromptBaseline,
 } from "@/api/tests/helpers/provider-request-cache";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -425,7 +426,8 @@ describe("AI provider production chat tool matrix", () => {
         (name) => !Object.hasOwn(BUILT_IN_CHAT_TOOL_POLICY_KINDS, name),
       ),
     ).toEqual([]);
-    expect(findToolBudgetIssues(baseline, sizes)).toEqual([]);
+    expect(findToolsOverLimit(baseline, sizes)).toEqual([]);
+    expect(findUnneededToolLimits(baseline, sizes)).toEqual([]);
   });
 
   test("maps every advertised chat model and DOCX registry through its real SDK adapter with accepted enums", async () => {

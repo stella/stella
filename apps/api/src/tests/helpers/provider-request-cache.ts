@@ -217,20 +217,29 @@ type ChatPromptBaseline = v.InferOutput<typeof baselineSchema>;
 export const readChatPromptBaseline = (): ChatPromptBaseline =>
   v.parse(baselineSchema, JSON.parse(readFileSync(BASELINE_FILE, "utf-8")));
 
-/** Tools in `sizes` above their limit, or listed with a limit they no longer
- *  need. A listed tool `sizes` lacks is another request's to check. */
-export const findToolBudgetIssues = (
+/** Tools in `sizes` above their limit. */
+export const findToolsOverLimit = (
   { toolsOverBudget, toolTokenBudget }: ChatPromptBaseline,
   sizes: ReadonlyMap<string, number>,
 ): string[] =>
   [...sizes].flatMap(([name, tokens]) => {
-    const limit = toolsOverBudget[name]?.maxTokens;
-    if (tokens > (limit ?? toolTokenBudget)) {
-      return [
-        `${name}: ${String(tokens)} estimated tokens, over its limit of ${String(limit ?? toolTokenBudget)}; every chat step that offers the tool sends all of them, so trim it`,
-      ];
-    }
-    return limit !== undefined && tokens <= toolTokenBudget
+    const limit = toolsOverBudget[name]?.maxTokens ?? toolTokenBudget;
+    return tokens > limit
+      ? [
+          `${name}: ${String(tokens)} estimated tokens, over its limit of ${String(limit)}; every chat step that offers the tool sends all of them, so trim it`,
+        ]
+      : [];
+  });
+
+/** Listed tools whose largest size fits the shared budget. `largestSizes` must
+ *  cover every surface: one request may offer a smaller variant of a tool. */
+export const findUnneededToolLimits = (
+  { toolsOverBudget, toolTokenBudget }: ChatPromptBaseline,
+  largestSizes: ReadonlyMap<string, number>,
+): string[] =>
+  Object.keys(toolsOverBudget).flatMap((name) => {
+    const tokens = largestSizes.get(name);
+    return tokens !== undefined && tokens <= toolTokenBudget
       ? [
           `${name}: listed over budget but ${String(tokens)} estimated tokens fit it; remove the entry`,
         ]
