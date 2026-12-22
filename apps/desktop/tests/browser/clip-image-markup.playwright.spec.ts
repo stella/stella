@@ -261,15 +261,13 @@ test("a save before the drag is drawn keeps the redaction", async ({
       new KeyboardEvent("keydown", { ctrlKey: true, key: "Enter" }),
     );
   }, IMAGE.width);
-  await expect
-    .poll(async () =>
-      (await tauriInvocations(page)).flatMap(({ command }) =>
-        command.startsWith("clipboard_save_") ? [command] : [],
-      ),
-    )
-    .toEqual(["clipboard_save_marked_up_image"]);
+  // Encoding the clip has no set duration, so wait for the clip itself.
   const { pixels } = await savedClip(page, [[200, 140]]);
   expect(pixels).toEqual([[17, 17, 17, 255]]);
+  const saves = (await tauriInvocations(page)).flatMap(({ command }) =>
+    command.startsWith("clipboard_save_") ? [command] : [],
+  );
+  expect(saves).toEqual(["clipboard_save_marked_up_image"]);
 });
 
 test("a save that ends after the editor was dismissed leaves the next clip open", async ({
