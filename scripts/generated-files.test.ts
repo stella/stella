@@ -990,9 +990,10 @@ test("dispatched proofs check the original connect weights until the layout chan
   const cli = ciGeneratedStepRun(
     "CLI sharded registry and derived runtime guard",
   );
-  const guard = cli.match(
-    /^if \[\[ "\$GITHUB_EVENT_NAME"[^\n]*check-connect-weight-files\.ts[^\n]*\n[\s\S]*?^fi$/mu,
-  )?.[0];
+  const guard =
+    /^if \[\[ "\$GITHUB_EVENT_NAME"[^\n]*check-connect-weight-files\.ts[^\n]*\n[\s\S]*?^fi$/mu.exec(
+      cli,
+    )?.[0];
   if (!guard) {
     panic("Missing connect weights guard");
   }
