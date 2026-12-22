@@ -36,11 +36,6 @@ import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-compaction";
 import { refreshSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
-import {
-  chatThreadAccessColumns,
-  chatThreadAccessOf,
-  readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
 import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
 import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
@@ -66,6 +61,11 @@ import {
   localRunContextUsage,
   NO_STORED_CHAT_RUN_TARGET,
 } from "@/api/lib/chat/run-target";
+import {
+  chatThreadAccessColumns,
+  chatThreadAccessOf,
+  readableChatThreadPredicate,
+} from "@/api/lib/chat/thread-access";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";

@@ -6,8 +6,8 @@ import { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "@stll/api-contract/citation
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import {
   THREAD_STORED_CONTENT_SEND_MODE,
   threadStoredContentSendModeOf,

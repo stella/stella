@@ -42,7 +42,6 @@ import {
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatMessagePrefixRow } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePrefixOnTx } from "@/api/handlers/chat/history-window";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import type {
   ChatPart,
   PersistableChatMessage,
@@ -62,6 +61,7 @@ import {
   copyThreadArtefactTitle,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import {
   readThreadStoredContentSendModeOnTx,
   THREAD_STORED_CONTENT_SEND_MODE,

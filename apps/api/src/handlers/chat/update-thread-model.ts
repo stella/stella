@@ -8,10 +8,6 @@ import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatThreads } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
-import {
-  chatThreadCoworkSharedColumn,
-  localRunUnavailableWhileCoworkingError,
-} from "@/api/handlers/chat/thread-shares/access";
 import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -25,6 +21,10 @@ import {
   chatRunTargetOf,
   storedChatRunTarget,
 } from "@/api/lib/chat/run-target";
+import {
+  chatThreadCoworkSharedColumn,
+  localRunUnavailableWhileCoworkingError,
+} from "@/api/lib/chat/thread-access";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
