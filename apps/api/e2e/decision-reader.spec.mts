@@ -15,12 +15,12 @@ import { parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
 import APP_INPUT_SCHEMAS from "../../../packages/mcp-apps/src/shared/generated/input-schemas.json" with { type: "json" };
 import type {
-  blocksDecisionOutput,
+  browserBlocksDecisionOutput,
   openDecisionOutput,
   provisionPreviewOutput,
 } from "../src/lib/chat/decision-reader-projections";
 
-type ReaderPage = v.InferInput<typeof blocksDecisionOutput>;
+type ReaderPage = v.InferInput<typeof browserBlocksDecisionOutput>;
 type ReaderPreview = v.InferInput<typeof provisionPreviewOutput>;
 type ReaderOpen = v.InferInput<typeof openDecisionOutput>;
 type ReaderFixtureHost = {
