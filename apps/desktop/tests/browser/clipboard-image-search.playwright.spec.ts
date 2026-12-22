@@ -106,7 +106,7 @@ test("a picture is found by its words and keeps the selection when another turns
     .poll(async () =>
       (await tauriInvocations(page))
         .filter(({ command }) => command === "clipboard_copy_item")
-        .map(({ args }) => args?.["id"]),
+        .map(({ args }) => args["id"]),
     )
     .toEqual(["read"]);
 });
