@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { printedAnchor } from "@stll/legal-ast/document-ast";
 import type {
   Block,
   HeadingBlock,
@@ -238,9 +239,11 @@ describe("statute reader blocks", () => {
     const blocks = [heading("prilohy-cl_7", 2, "Čl. 7")];
 
     expect(
-      provisionCitationCountByBlockAnchor(czech(blocks), [
-        { anchor: "cl_7", decisionCount: 12 },
-      ]).get("prilohy-cl_7"),
+      provisionCitationCountByBlockAnchor(
+        czech(blocks),
+        [{ anchor: "cl_7", decisionCount: 12 }],
+        printedAnchor,
+      ).get("prilohy-cl_7"),
     ).toBe(12);
   });
 

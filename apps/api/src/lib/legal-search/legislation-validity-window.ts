@@ -15,7 +15,6 @@ import {
   type LegislationDocumentStatus,
 } from "@stll/api-contract/legislation-status";
 import { PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE } from "@stll/api-contract/public-country-legal-day";
-import { parsePlainDate } from "@stll/time";
 
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
@@ -189,30 +188,6 @@ export const statedWindowCovers = (
   versionValidFrom !== null &&
   versionValidFrom <= day &&
   (versionValidTo === null || versionValidTo > day);
-
-type WordingDayOptions = {
-  /** The day after the version's last one, or null while it is open. */
-  versionValidTo: string | null;
-  today: string;
-};
-
-/**
- * The day a stored version is read for when the caller names none: today, or
- * the last day the version applied where that has passed. An old version
- * never reads as if a change after its own end had taken effect.
- */
-export const wordingDayOf = ({
-  versionValidTo,
-  today,
-}: WordingDayOptions): string => {
-  if (versionValidTo === null || versionValidTo > today) {
-    return today;
-  }
-  const end =
-    parsePlainDate(versionValidTo) ??
-    panic(`Stored window end ${versionValidTo} is not a date`);
-  return end.subtract({ days: 1 }).toString();
-};
 
 /** Whether the version's window opens after `asOf`. */
 export const opensAfter = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>

@@ -8,8 +8,9 @@ import {
   statuteAnchorNestingFor,
   statuteAnchorSchemeFor,
 } from "@stll/api-contract/statute-anchor-schemes";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
-import { anchorOfWordingOn } from "@stll/legal-ast/provision-wording";
+import { appliedAnchor } from "@stll/legal-ast/provision-wording";
 
 import {
   legislationDocuments,
@@ -19,6 +20,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
   buildProvisionPreview,
+  previewedAnchor,
   previewVersionColumns,
 } from "@/api/lib/legal-search/legislation-provision-preview";
 import type { ProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
@@ -68,7 +70,8 @@ const previewKeyOf = (
   anchor: string,
 ): string => `${documentId}#${anchor}`;
 
-const citationAsOf = (row: CitationRow, decisionDate: string | null) =>
+/** The day a citation is read for, or null where nothing selects one. */
+export const citationAsOf = (row: CitationRow, decisionDate: string | null) =>
   provisionVersionAsOf(row, decisionDate);
 
 const workRequestsFor = (
@@ -109,6 +112,7 @@ type ResolvedVersion = LegislationVersionAstRow & {
   eli: string;
   slug: string | null;
   versionValidFrom: string | null;
+  versionValidTo: string | null;
 };
 
 type ResolvedWorks = {
@@ -255,15 +259,25 @@ export const attachDecisionProvisionPreviews = async <
       return { ...row, previewKey: null };
     }
 
-    const readAnchor = anchorOfWordingOn(
+    const readAnchor = appliedAnchor(
       {
         blocks: structure.blocks,
         scheme: statuteAnchorSchemeFor(version.country),
       },
-      { anchorId: row.anchor, day: asOf },
+      { anchorId: row.anchor, day: wordingDayOf(version, asOf) },
     );
     const key = previewKeyOf(version.id, readAnchor);
     if (!previewByKey.has(key)) {
+      const preview = buildProvisionPreview({
+        version,
+        blocks: structure.blocks,
+        anchor: provisionHeadingAnchor(
+          row.anchor,
+          statuteAnchorNestingFor(row.jurisdiction),
+        ),
+        citedAnchor: row.anchor,
+        day: wordingDayOf(version, asOf),
+      });
       previewByKey.set(key, {
         key,
         url: buildLegislationDocumentAppUrl({
@@ -272,18 +286,9 @@ export const attachDecisionProvisionPreviews = async <
           eli: version.eli,
           slug: version.slug,
           version: version.versionValidFrom,
-          anchor: readAnchor,
+          anchor: previewedAnchor(preview),
         }),
-        ...buildProvisionPreview({
-          version,
-          blocks: structure.blocks,
-          anchor: provisionHeadingAnchor(
-            row.anchor,
-            statuteAnchorNestingFor(row.jurisdiction),
-          ),
-          citedAnchor: row.anchor,
-          day: asOf,
-        }),
+        ...preview,
       });
     }
 

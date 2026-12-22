@@ -6,6 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
@@ -53,6 +54,10 @@ import {
   StatuteMasthead,
 } from "@/features/statutes/components/statute-text";
 import { StatuteValidityIndicator } from "@/features/statutes/components/statute-validity-indicator";
+import {
+  versionAnchors,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
 import { statuteOptions } from "@/features/statutes/queries/statutes";
 import type {
   PublicStatute,
@@ -405,21 +410,31 @@ const ProvisionComparison = ({
 }: ProvisionComparisonProps) => {
   const t = useTranslations();
   const { data, isError } = useQuery(
-    provisionInVersionOptions({ anchor: provision, documentId: other.id }),
+    provisionInVersionOptions({
+      anchor: provision,
+      day: legalToday(onScreen.country),
+      documentId: other.id,
+    }),
   );
   const scheme = statuteAnchorSchemeFor(onScreen.country);
+  // Each side reads today, or the nearest day its own window holds.
+  const applied = versionAnchors({
+    blocks: onScreenBlocks ?? [],
+    version: onScreen,
+    wording: wordingToday(onScreen.country),
+  })(provision);
   const heading =
     onScreenBlocks === null
       ? null
       : resolveDocumentHeadingAnchor(
           { blocks: onScreenBlocks, scheme },
-          provision,
+          applied,
         );
   const sides = orderSides({
     frame,
     onScreen: provisionCompareSide({
       blocks: onScreenBlocks,
-      provision,
+      provision: applied,
       scheme,
     }),
     onScreenId: onScreen.id,

@@ -42,6 +42,8 @@ import { serializeToolResult } from "./tool-utils";
 
 const id = "af6c7d89-41ab-42ba-814e-b657703584eb";
 const otherId = "af6c7d89-41ab-42ba-814e-b657703584ec";
+/** The day the cited provision is read for. */
+const AS_OF = "2026-06-01";
 const documentId = brandPersistedLegislationDocumentId(
   "cc6c7d89-41ab-42ba-814e-b657703584eb",
 );
@@ -119,6 +121,7 @@ const sourceOf = (
           document_id: documentId,
           anchor: "par_1",
           cited_anchor: "par_1-odst_1",
+          as_of: AS_OF,
         },
       },
     ],
@@ -311,6 +314,7 @@ describe("decision reader tool contracts", () => {
           document_id: documentId,
           anchor: `par_${page}_${index}`,
           cited_anchor: `par_${page}_${index}`,
+          as_of: AS_OF,
         },
       })),
     );
@@ -730,6 +734,7 @@ describe("decision reader tool contracts", () => {
             document_id: documentId,
             anchor: "par_1",
             cited_anchor: "par_1-odst_1",
+            as_of: AS_OF,
           },
         },
         context: contextWith({
@@ -753,8 +758,10 @@ describe("decision reader tool contracts", () => {
         documentId: receivedId,
         anchor,
         citedAnchor,
+        asOf,
       }) => {
         reads += 1;
+        expect(asOf).toBe(AS_OF);
         expect(receivedId).toBe(documentId);
         expect(anchor).toBe("par_1");
         expect(citedAnchor).toBe("par_1-odst_1");
@@ -783,6 +790,7 @@ describe("decision reader tool contracts", () => {
           document_id: documentId,
           anchor: "par_1",
           cited_anchor: "par_1-odst_1",
+          as_of: AS_OF,
         },
       },
       context,
@@ -797,7 +805,9 @@ describe("decision reader tool contracts", () => {
     );
     expect(reads).toBe(1);
     const absent = await preview({
-      args: { provision: { document_id: documentId, anchor: "par_1" } },
+      args: {
+        provision: { document_id: documentId, anchor: "par_1", as_of: AS_OF },
+      },
       context: contextWith({
         readProvisionPreviewHandler: async (read) =>
           status(404, documentMiss(read.documentId, read.anchor)),

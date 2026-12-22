@@ -17,6 +17,7 @@ import type { ProvisionGroup } from "@/features/case-law/components/case-viewer/
 import type { ResolvedCitedStatute } from "@/features/case-law/queries/provisions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { provisionInText } from "@/lib/statutes/provision-link";
 import { provisionPreviewOptions } from "@/lib/statutes/provision-preview";
 import { formatValidityRange } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
@@ -24,7 +25,10 @@ import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
 type ProvisionDocument = Pick<
   ResolvedCitedStatute,
   "country" | "eli" | "id" | "slug" | "versionValidFrom" | "versionValidTo"
->;
+> & {
+  /** The day the reference is read for, which the consolidation covers. */
+  day: string;
+};
 
 type ProvisionReferenceChipProps = {
   target:
@@ -66,6 +70,7 @@ const ProvisionReferenceBody = ({
     ...provisionPreviewOptions({
       anchor: provisionHeadingAnchor(provision.anchor, anchorNesting),
       citedAnchor: provision.anchor,
+      day: document?.day ?? "",
       documentId: document?.id ?? "",
     }),
     enabled: document !== null,
@@ -165,6 +170,7 @@ export const ProvisionReferenceChip = ({
               : () =>
                   openProvision({
                     anchorId,
+                    wording: { type: "on_day", day: document.day },
                     documentId: document.id,
                     eli: document.eli,
                     highlightAnchorId: provision.anchor,
@@ -177,7 +183,11 @@ export const ProvisionReferenceChip = ({
           openInStella:
             document === null ? null : (
               <Link
-                hash={provision.anchor}
+                {...provisionInText({
+                  anchorId: provision.anchor,
+                  day: document.day,
+                  read: null,
+                })}
                 {...createStatuteLinkTarget({
                   country: document.country,
                   documentId: document.id,

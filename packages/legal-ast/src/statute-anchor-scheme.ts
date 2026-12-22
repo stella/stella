@@ -9,6 +9,8 @@
 // parser-output-unchanged: The optional paragraph level and section designators serve provision citations and statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: Polish unnumbered wording, annex spellings and provision numbering serve statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: [case-law-citations] Polish unnumbered wording, annex spellings and provision numbering serve statute reads only; citation extraction calls none of this module.
+// parser-output-unchanged: Polish margin segments are matched only by unfiledAnchor, for provision reads and previews; decision parsers still call none of this module.
+// parser-output-unchanged: [case-law-citations] Polish margin segments are matched only by unfiledAnchor, for provision reads and previews; citation extraction never calls it.
 /**
  * The grammar a publisher writes statute anchors in, and every reading of an
  * anchor's path that the readers, previews and provision reads make.
@@ -259,7 +261,7 @@ export const PL_SEJM_ANCHORS = {
   restatementSuffix: /~\d+$/u,
   segmentSeparator: "-",
   unnumberedAnchor: null,
-  unnumberedSegment: /^(?:p|item|formula|note|cite|text|table)_\d+$/u,
+  unnumberedSegment: /^(?:p|item|formula|note|cite|margin|text|table)_\d+$/u,
   annexAnchors: [/^zal_(?<designator>[^-]+)$/u],
   annexNames: "za[lł](?:acznik)?",
   provisionNumbering: "raised",

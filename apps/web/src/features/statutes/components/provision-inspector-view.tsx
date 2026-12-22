@@ -45,6 +45,7 @@ import { ProvisionWording } from "@/features/statutes/components/provision-wordi
 import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import type { ProvisionViewPayload } from "@/features/statutes/provision-inspector.logic";
+import { wordingToday } from "@/features/statutes/provision-reading";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import {
   statuteOptions,
@@ -64,6 +65,7 @@ import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { queryView } from "@/lib/query-view.logic";
+import { provisionInText } from "@/lib/statutes/provision-link";
 import {
   formatValidityDate,
   formatValidityRange,
@@ -130,6 +132,11 @@ export const ProvisionInspectorView = ({
       documentId: next.id,
       versionCount: availableVersions.length,
       versionValidFrom: next.versionValidFrom,
+      // Another consolidation does not print the wording picked in this one.
+      wording:
+        payload.wording.type === "printed"
+          ? wordingToday(next.country)
+          : payload.wording,
     };
     updateView({ id: tab.id, label: tab.label, payload: nextPayload });
   };
@@ -228,7 +235,7 @@ export const ProvisionInspectorView = ({
                     aria-label={t("statutes.showInText")}
                     render={
                       <Link
-                        hash={payload.highlightAnchorId ?? payload.anchorId}
+                        {...provisionLocation(payload)}
                         {...statuteTarget}
                       />
                     }
@@ -293,6 +300,7 @@ export const ProvisionInspectorView = ({
                 anchorId={payload.anchorId}
                 documentId={payload.documentId}
                 highlightAnchorId={payload.highlightAnchorId}
+                wording={payload.wording}
               />
 
               <ProvisionCitingDecisions
@@ -355,6 +363,20 @@ export const ProvisionInspectorView = ({
     </div>
   );
 };
+
+/** Where the act's page opens the wording on screen. */
+const provisionLocation = ({
+  anchorId,
+  highlightAnchorId,
+  wording,
+}: ProvisionViewPayload) =>
+  wording.type === "printed"
+    ? { hash: wording.anchorId, search: {} }
+    : provisionInText({
+        anchorId: highlightAnchorId ?? anchorId,
+        day: wording.day,
+        read: null,
+      });
 
 /**
  * Opens one wording against the one before it: the act's page at a version

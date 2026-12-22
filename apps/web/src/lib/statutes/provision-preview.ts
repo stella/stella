@@ -11,12 +11,16 @@ export type ProvisionPreviewKey = {
   anchor: string;
   /** The subdivision the citation named, when it named one. */
   citedAnchor: string | undefined;
+  /** ISO day the provision is read for. */
+  day: string;
   documentId: string;
 };
 
 /** A whole provision in one consolidation, addressed by its heading anchor. */
 export type ProvisionInVersionKey = {
   anchor: string;
+  /** ISO day the provision is read for. */
+  day: string;
   documentId: string;
 };
 
@@ -27,13 +31,14 @@ const provisionPreviewKeys = {
     {
       anchor: key.anchor,
       citedAnchor: key.citedAnchor,
+      day: key.day,
       documentId: key.documentId,
     },
   ],
   inVersion: (key: ProvisionInVersionKey) => [
     ...provisionPreviewKeys.all,
     "in-version",
-    { anchor: key.anchor, documentId: key.documentId },
+    { anchor: key.anchor, day: key.day, documentId: key.documentId },
   ],
 };
 
@@ -52,8 +57,12 @@ const requestProvision = async (
     .statutes({ documentId: toSafeId<"legislationDocument">(key.documentId) })
     .provisions({ anchor: key.anchor })
     .preview.get({
-      query:
-        key.citedAnchor === undefined ? {} : { citedAnchor: key.citedAnchor },
+      query: {
+        asOf: key.day,
+        ...(key.citedAnchor === undefined
+          ? {}
+          : { citedAnchor: key.citedAnchor }),
+      },
       fetch: { signal },
     });
 
@@ -100,11 +109,11 @@ const readProvisionPreview = async (
  * one added later, repealed and dropped, or numbered differently.
  */
 const readProvisionInVersion = async (
-  { anchor, documentId }: ProvisionInVersionKey,
+  { anchor, day, documentId }: ProvisionInVersionKey,
   signal: AbortSignal,
 ) => {
   const read = await requestProvision(
-    { anchor, citedAnchor: undefined, documentId },
+    { anchor, citedAnchor: undefined, day, documentId },
     signal,
   );
   switch (read.type) {

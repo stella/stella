@@ -331,9 +331,10 @@ export const useDecisionProvisionAnchors = ({
     const versionIndex = versionedWorks.findIndex((work) => work.key === key);
     const versionQuery =
       versionIndex === -1 ? undefined : versions.at(versionIndex);
+    const asOf = provisionVersionAsOf(row, decisionAsOf);
     const placement = resolveProvisionDocument({
       row,
-      asOf: provisionVersionAsOf(row, decisionAsOf),
+      asOf,
       statute,
       versions: optionalArray(versionsByWork.get(key)),
       statuteState: statutesPending ? "loading" : "settled",
@@ -386,6 +387,10 @@ export const useDecisionProvisionAnchors = ({
             statuteAnchorNestingFor(row.jurisdiction),
           ),
           highlightAnchorId: row.anchor,
+          wording: {
+            type: "on_day",
+            day: asOf ?? panic("A placed provision has no reading day"),
+          },
           documentId: document.id,
           eli: row.workEli ?? panic("Placed provision has no work ELI"),
           jurisdiction: row.jurisdiction,
@@ -446,6 +451,7 @@ export const useDecisionProvisionAnchors = ({
             statuteAnchorNestingFor(reference.jurisdiction),
           ),
           highlightAnchorId: reference.anchor,
+          wording: { type: "on_day", day: decisionAsOf },
           documentId: document.id,
           eli,
           jurisdiction: reference.jurisdiction,

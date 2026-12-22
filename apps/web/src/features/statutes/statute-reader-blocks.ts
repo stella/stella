@@ -5,9 +5,11 @@ import {
 import { withInferredCzechSignatureRoles } from "@stll/legal-ast/czech-document-roles";
 import {
   hasInlineChildren,
+  printedAnchor,
   resolveDocumentAnchor,
 } from "@stll/legal-ast/document-ast";
 import type {
+  AppliedAnchor,
   Block,
   HeadingBlock,
   HeadingLevel,
@@ -32,6 +34,9 @@ export type PreparedStatuteReader = {
   masthead: StatuteMasthead | null;
 };
 
+/** Settles which printed wording a provision's number names. */
+type AnchorReader = (anchorId: string) => AppliedAnchor;
+
 type ProvisionCitationCount = {
   anchor: string;
   decisionCount: number;
@@ -40,11 +45,13 @@ type ProvisionCitationCount = {
 /**
  * Citation extraction stores the local provision id, while publisher ASTs
  * may namespace that id below an attachment. Resolve through the same legal
- * AST rule as deep links, then key the UI by the block it actually renders.
+ * AST rule as deep links, then key the UI by the block it actually renders:
+ * the wording `applied` reads, where a provision is printed several times.
  */
 export const provisionCitationCountByBlockAnchor = (
   statute: StatuteBlocks<Block>,
   counts: readonly ProvisionCitationCount[],
+  applied: AnchorReader,
 ): ReadonlyMap<string, number> => {
   const byAnchor = new Map<string, number>();
   if (counts.length === 0) {
@@ -55,11 +62,12 @@ export const provisionCitationCountByBlockAnchor = (
     exactAnchors.add(block.anchorId);
   }
   for (const count of counts) {
-    if (exactAnchors.has(count.anchor)) {
-      byAnchor.set(count.anchor, count.decisionCount);
+    const anchor = applied(count.anchor);
+    if (exactAnchors.has(anchor)) {
+      byAnchor.set(anchor, count.decisionCount);
       continue;
     }
-    const resolved = resolveDocumentAnchor(statute, count.anchor);
+    const resolved = resolveDocumentAnchor(statute, anchor);
     if (resolved !== null) {
       byAnchor.set(resolved.anchorId, count.decisionCount);
     }
@@ -87,7 +95,7 @@ export const statuteLandingAnchorIds = (
   },
 ): string[] => {
   const resolve = (requested: string): string[] => {
-    const block = resolveDocumentAnchor(statute, requested);
+    const block = resolveDocumentAnchor(statute, printedAnchor(requested));
     return block === null ? [] : [block.anchorId];
   };
   const cited = [...new Set(citedAnchorIds.flatMap(resolve))];

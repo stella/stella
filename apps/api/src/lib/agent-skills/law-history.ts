@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, inArray, or, sql } from "drizzle-orm";
 
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -31,7 +32,6 @@ import {
   versionAstColumns,
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
-import { legalToday } from "@/api/lib/legal-search/provision-wording-day";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 
 const version = legislationVersionRef(legislationDocuments);

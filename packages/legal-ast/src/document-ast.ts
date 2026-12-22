@@ -27,6 +27,8 @@ import * as v from "valibot";
 // parser-output-unchanged: adds the opening-formula paragraph role to the vocabulary; only the Czech and Slovak readers that emit it change their output, and each carries its own parser version bump.
 // parser-output-unchanged: persisted readers and ingestion writers accept head matter after the body and report late blocks; parsers emit the same output, and writers now store such an AST instead of refusing it.
 // parser-output-unchanged: adds withUniqueBlockIdentities and re-keys repeated identities in the persisted reader. sk-us carries its parser version bump; main already gives sk-courts unique identities; every other enrolled fixture output repeats none (replay conformance asserts it).
+// parser-output-unchanged: a heading may state from or until when its wording applies; no parser writes the field yet, and reading by number resolves anchors after parsing, so stored output is unchanged.
+// parser-output-unchanged: [case-law-citations] the optional heading wording and its anchors are read from statutes only; citation extraction reads neither.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.
 // parser-output-unchanged: [at-courts] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: [at-vfgh] registered replay fixture fields are unchanged by numeric index normalization.
@@ -427,14 +429,32 @@ const annexNamed = <TBlock extends Block>(
   return annexes.length === 1 ? (annexes[0] ?? null) : null;
 };
 
+const appliedAnchorSchema = v.pipe(v.string(), v.brand("AppliedAnchor"));
+
+/**
+ * An anchor whose wording is settled. A consolidation can print one provision
+ * in several wordings, so a provision's number names a text only with a day:
+ * `appliedAnchor` turns the two into this, and every lookup in a statute takes
+ * nothing less.
+ */
+export type AppliedAnchor = v.InferOutput<typeof appliedAnchorSchema>;
+
+/**
+ * The anchor of a block exactly as the document prints it: one read off a
+ * block, or off a link that names one. A provision's number from a citation
+ * or a request goes through `appliedAnchor` with the day it is read for.
+ */
+export const printedAnchor = (anchorId: string): AppliedAnchor =>
+  v.parse(appliedAnchorSchema, anchorId);
+
 export const resolveDocumentAnchor = (
   statute: StatuteBlocks<Block>,
-  requestedAnchorId: string,
+  requestedAnchorId: AppliedAnchor,
 ): Block | null => resolveAnchorCandidate(statute, requestedAnchorId);
 
 export const resolveDocumentHeadingAnchor = (
   { blocks, scheme }: StatuteBlocks<Block>,
-  requestedAnchorId: string,
+  requestedAnchorId: AppliedAnchor,
 ): HeadingBlock | null =>
   resolveAnchorCandidate(
     {

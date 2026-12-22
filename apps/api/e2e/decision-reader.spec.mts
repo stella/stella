@@ -144,6 +144,7 @@ const provision = {
   document_id: "00000000-0000-4000-8000-000000000003",
   anchor: "par_1",
   cited_anchor: "par_1-odst_1",
+  as_of: "2024-04-15",
 };
 const linkedText = "Cited decision and cited provision.";
 const linkedBlock = {

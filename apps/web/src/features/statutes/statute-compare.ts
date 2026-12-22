@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 import { provisionHeadingLine } from "@stll/decision-reader/reader-outline";
 import { resolveDocumentHeadingAnchor } from "@stll/legal-ast/document-ast";
-import type { Block } from "@stll/legal-ast/document-ast";
+import type { AppliedAnchor, Block } from "@stll/legal-ast/document-ast";
 import { provisionPreviewBlocks } from "@stll/legal-ast/provision-preview";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import type {
@@ -129,8 +129,8 @@ export const actCompareSide = ({
 type ProvisionCompareSideOptions = {
   /** The parsed AST's blocks, or null when it is absent or unparseable. */
   blocks: readonly Block[] | null;
-  /** The provision heading's anchor. */
-  provision: string;
+  /** The provision, in the wording the consolidation is read for. */
+  provision: AppliedAnchor;
   /** The statute publisher's anchor grammar, which its subdivisions nest in. */
   scheme: StatuteAnchorScheme;
 };

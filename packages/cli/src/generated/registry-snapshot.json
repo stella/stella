@@ -3060,6 +3060,12 @@
               "minLength": 1,
               "maxLength": 256,
               "description": "Exact cited provision anchor supplied by the anchor, when it differs from anchor."
+            },
+            "as_of": {
+              "type": "string",
+              "format": "date",
+              "maxLength": 10,
+              "description": "Day the provision is read for, supplied by the anchor (default today)."
             }
           },
           "required": ["document_id", "anchor"],

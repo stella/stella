@@ -324,6 +324,7 @@ const provisionAnchor = ({
         provisionLabel: `§ ${String(section)}`,
         statuteTitle: "Test Act",
         versionCount: 1,
+        wording: { type: "on_day", day: "2026-06-01" },
         versionValidFrom: "2026-01-01",
       },
       preview: {

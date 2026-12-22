@@ -624,14 +624,16 @@ const readCitedProvision = async (
       ? await readCitedProvision(rest, options)
       : { type: "unchecked", basis };
   }
-  const { citedAnchor } = provision;
-  return citedAnchor === undefined ||
+  // The preview names the unit by the anchor of the wording it read, which a
+  // provision printed in two wordings files apart from its number.
+  const citedAnchorId = preview.citedAnchorId ?? provision.citedAnchor;
+  return citedAnchorId === undefined ||
     preview.blocks.some(
       ({ anchorId }) =>
-        anchorId === citedAnchor ||
+        anchorId === citedAnchorId ||
         anchorEndsWithPath(options.anchorScheme, {
           anchor: anchorId,
-          tail: citedAnchor,
+          tail: citedAnchorId,
         }),
     )
     ? { type: "found", section: provision.section, preview }
@@ -840,6 +842,7 @@ const createLawResolver =
               documentId: expression.id,
               anchor,
               citedAnchor,
+              asOf,
               legislationDb,
             }),
         });
@@ -848,6 +851,7 @@ const createLawResolver =
       ): Promise<CitedProvisionRead> => {
         const preview = await readRootPreview({
           documentId: expression.id,
+          asOf,
           legislationDb,
         });
         return "blocks" in preview

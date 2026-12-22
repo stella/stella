@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { decisionParagraphRangeSchema } from "@stll/api-contract/decision-paragraph-range";
+import { boundedApiDateSchema } from "@stll/api-contract/domain-schemas";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -62,6 +63,14 @@ export const previewProvisionArgs = nullAsAbsent(
             v.maxLength(LIMITS.decisionReaderProvisionAnchorMaxChars),
             v.description(
               "Exact cited provision anchor supplied by the anchor, when it differs from anchor.",
+            ),
+          ),
+        ),
+        as_of: v.optional(
+          v.pipe(
+            boundedApiDateSchema,
+            v.description(
+              "Day the provision is read for, supplied by the anchor (default today).",
             ),
           ),
         ),

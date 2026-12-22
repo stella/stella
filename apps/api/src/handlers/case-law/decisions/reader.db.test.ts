@@ -795,6 +795,7 @@ describe("public decision reader database boundary", () => {
         document_id: statuteId,
         anchor: "par_1",
         cited_anchor: "par_1-odst_1",
+        as_of: PROVISION_DATE,
       },
     });
     // What the producer builds is what the served projection accepts.

@@ -9,6 +9,7 @@ import type {
 import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
+import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
 
 import type { ReaderCitationTreatment } from "./citation-treatment";
 import type { StatuteCitationAnchor } from "./fallback-legal-anchors";
@@ -81,6 +82,7 @@ export type ProvisionViewPayload = {
   eli: string;
   jurisdiction: string;
   anchorId: string;
+  wording: ProvisionWordingChoice;
   highlightAnchorId?: string | undefined;
   provisionLabel: string;
   statuteTitle: string;
@@ -116,7 +118,10 @@ export type CitedStatuteTarget = {
 };
 export type CitedProvisionTarget = {
   document: CitedStatuteTarget["document"];
-  payload: ProvisionViewPayload;
+  /** A citation is read for a day, never for a wording picked off a page. */
+  payload: ProvisionViewPayload & {
+    wording: Extract<ProvisionWordingChoice, { type: "on_day" }>;
+  };
   preview: ProvisionPreviewData | null;
 };
 export type ExternalDecisionProvisionAnchor = ProvisionAnchorSource<{

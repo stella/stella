@@ -321,11 +321,10 @@ const WorkReferences = ({
 
     // The wording in force is the inferred version for most references,
     // which is why the versions read is not started for them.
-    if (versionCoversDate(statute, asOf)) {
-      return statute;
-    }
-
-    return pickVersionAt(optionalArray(versions), asOf);
+    const version = versionCoversDate(statute, asOf)
+      ? statute
+      : pickVersionAt(optionalArray(versions), asOf);
+    return version === null ? null : { ...version, day: asOf };
   };
 
   const { basis, exceptions } = summarizeProvisionVersions(group.provisions);

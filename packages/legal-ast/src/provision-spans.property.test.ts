@@ -3,6 +3,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { printedAnchor } from "./document-ast.js";
 import type { Block } from "./document-ast.js";
 import {
   governingWording,
@@ -152,7 +153,10 @@ const statuteOf = (blocks: readonly Block[]) => ({
 });
 
 const read = (blocks: readonly Block[], unit: Node) => {
-  const target = { provisionAnchorId: "par_1", citedAnchorId: unit.anchor };
+  const target = {
+    provisionAnchorId: printedAnchor("par_1"),
+    citedAnchorId: printedAnchor(unit.anchor),
+  };
   return {
     span: provisionPreviewBlocks(statuteOf(blocks), target) ?? [],
     governing: governingWording(statuteOf(blocks), target),

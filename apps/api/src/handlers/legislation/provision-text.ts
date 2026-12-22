@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 
-import type { Block } from "@stll/legal-ast/document-ast";
-import { resolveDocumentAnchor } from "@stll/legal-ast/document-ast";
+import type { AppliedAnchor, Block } from "@stll/legal-ast/document-ast";
+import {
+  printedAnchor,
+  resolveDocumentAnchor,
+} from "@stll/legal-ast/document-ast";
 import {
   enclosingHeadingAnchor,
   governingWording,
@@ -9,13 +12,16 @@ import {
   provisionPreviewBlocks,
 } from "@stll/legal-ast/provision-preview";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
-import { anchorOfWordingOn } from "@stll/legal-ast/provision-wording";
+import { appliedAnchor } from "@stll/legal-ast/provision-wording";
 import { unfiledAnchor } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 
 import { LIMITS } from "@/api/lib/limits";
 
-type SubdivisionTarget = { provisionAnchorId: string; citedAnchorId: string };
+type SubdivisionTarget = {
+  provisionAnchorId: AppliedAnchor;
+  citedAnchorId: AppliedAnchor;
+};
 
 /**
  * The blocks one subdivision anchor owns, or null when the provision it is
@@ -54,10 +60,12 @@ const subdivisionBlocks = (
 const headingHolding = (
   statute: StatuteBlocks<Block>,
   block: Block,
-): string | null =>
-  statute.blocks
+): AppliedAnchor | null => {
+  const heading = statute.blocks
     .slice(0, Math.max(statute.blocks.indexOf(block), 0))
-    .findLast((candidate) => candidate.type === "heading")?.anchorId ?? null;
+    .findLast((candidate) => candidate.type === "heading");
+  return heading === undefined ? null : printedAnchor(heading.anchorId);
+};
 
 /** Where a subdivision's governing wording sits, as a reader states it. */
 type ProvisionGoverningText = {
@@ -69,11 +77,16 @@ type ProvisionGoverningText = {
 export type ProvisionReading = {
   text: string;
   /**
+   * The anchor whose text was read: the wording that applies on the day, by
+   * the anchor it is printed under. A link to the read opens here.
+   */
+  anchor: AppliedAnchor;
+  /**
    * The heading the read sits under: the anchor itself for a whole
    * provision, the provision a subdivision is filed or printed under
    * otherwise. Where a caller places the read in the act's structure.
    */
-  provisionAnchor: string;
+  provisionAnchor: AppliedAnchor;
   /**
    * Wording outside the cited subdivision that governs it: the lead-in of
    * each unit it is nested in and the closing text after their lists. Empty
@@ -133,7 +146,7 @@ export const readProvision = (
   statute: StatuteBlocks<Block>,
   { anchorId: requestedAnchorId, day }: ProvisionOnDay,
 ): ProvisionReading | null => {
-  const anchorId = anchorOfWordingOn(statute, {
+  const anchorId = appliedAnchor(statute, {
     anchorId: requestedAnchorId,
     day,
   });
@@ -144,9 +157,11 @@ export const readProvision = (
   if (whole !== null) {
     return {
       text: joinedText(whole),
-      provisionAnchor: (
-        whole.at(0) ?? panic("A provision's blocks open with its heading")
-      ).anchorId,
+      anchor: anchorId,
+      provisionAnchor: printedAnchor(
+        (whole.at(0) ?? panic("A provision's blocks open with its heading"))
+          .anchorId,
+      ),
       governing: [],
       governingTruncated: false,
     };
@@ -165,7 +180,10 @@ export const readProvision = (
   if (provisionAnchorId === null) {
     return null;
   }
-  const target = { provisionAnchorId, citedAnchorId: cited.anchorId };
+  const target = {
+    provisionAnchorId,
+    citedAnchorId: printedAnchor(cited.anchorId),
+  };
   const owned = subdivisionBlocks(statute, target);
   if (owned === null) {
     return null;
@@ -178,6 +196,7 @@ export const readProvision = (
   );
   return {
     text: joinedText(owned),
+    anchor: anchorId,
     provisionAnchor: provisionAnchorId,
     governing: governing.slice(0, LIMITS.legislationGoverningTextMax),
     governingTruncated: governing.length > LIMITS.legislationGoverningTextMax,

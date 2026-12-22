@@ -9,6 +9,8 @@ import type {
 
 type ProvisionInVersionKey = {
   anchor: string;
+  /** ISO day the provision is read for. */
+  day: string;
   documentId: string;
 };
 
@@ -61,6 +63,7 @@ const provisionInVersion = ({
   payload,
 }: CitedProvisionTarget): ProvisionInVersionKey => ({
   anchor: payload.anchorId,
+  day: payload.wording.day,
   documentId: document.id,
 });
 
@@ -68,7 +71,9 @@ const isSameProvisionInVersion = (
   left: ProvisionInVersionKey,
   right: ProvisionInVersionKey,
 ): boolean =>
-  left.anchor === right.anchor && left.documentId === right.documentId;
+  left.anchor === right.anchor &&
+  left.documentId === right.documentId &&
+  left.day === right.day;
 
 type ProvisionCitation = { id: string; target: CitedProvisionTarget };
 
@@ -279,7 +284,9 @@ export const provisionCardPassage = (
           if (citesWholeProvision(target)) {
             return { target, wording: fullRead.wording };
           }
-          const anchor = citedAnchor(target);
+          // The read prints the provision under the anchor of the wording
+          // that applies, its parts under it.
+          const anchor = `${fullRead.wording.anchorId}${citedAnchor(target).slice(target.payload.anchorId.length)}`;
           const block = fullRead.wording.blocks.find(
             (candidate) => candidate.anchorId === anchor,
           );

@@ -8,14 +8,17 @@ import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
   parseDocumentAst,
+  printedAnchor,
   resolveDocumentAnchor,
 } from "@stll/legal-ast/document-ast";
 import { provisionBlocks } from "@stll/legal-ast/provision-preview";
+import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { LEGAL_TEXT_CLASS_NAME } from "@stll/ui/prose";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
+import { versionAnchors } from "@/features/statutes/provision-reading";
 import { statuteOptions } from "@/features/statutes/queries/statutes";
 import { forceReflow } from "@/lib/utils";
 
@@ -31,8 +34,10 @@ const READER_STYLE = {
 } as const;
 
 type ProvisionWordingProps = {
-  /** The provision heading's anchor. */
+  /** The provision's number. */
   anchorId: string;
+  /** Which of its wordings is shown. */
+  wording: ProvisionWordingChoice;
   documentId: string;
   /** The subdivision to bring into view and flash; the heading by default. */
   highlightAnchorId: string | undefined;
@@ -48,6 +53,7 @@ export const ProvisionWording = ({
   anchorId,
   documentId,
   highlightAnchorId,
+  wording,
 }: ProvisionWordingProps) => {
   const t = useTranslations();
   const containerRef = useRef<HTMLElement>(null);
@@ -65,12 +71,18 @@ export const ProvisionWording = ({
           blocks: ast.blocks,
           scheme: statuteAnchorSchemeFor(statute.country),
         };
-  const blocks = read === null ? null : provisionBlocks(read, anchorId);
+  const applied =
+    statute === undefined || read === null
+      ? printedAnchor
+      : versionAnchors({ blocks: read.blocks, version: statute, wording });
+  const blocks =
+    read === null ? null : provisionBlocks(read, applied(anchorId));
   const requestedTarget = highlightAnchorId ?? anchorId;
   const target =
     read === null
       ? null
-      : (resolveDocumentAnchor(read, requestedTarget)?.anchorId ?? null);
+      : (resolveDocumentAnchor(read, applied(requestedTarget))?.anchorId ??
+        null);
   const ready = blocks !== null && blocks.length > 0;
 
   useExternalSyncEffect(() => {

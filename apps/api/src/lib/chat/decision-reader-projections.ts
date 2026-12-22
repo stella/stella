@@ -103,6 +103,7 @@ export const provisionAnchorSchema = v.strictObject({
         v.maxLength(READER_PROVISION_ANCHOR_MAX_CHARS),
       ),
     ),
+    as_of: v.string(),
   }),
 });
 const blockFragmentSchema = v.strictObject({

@@ -16,6 +16,7 @@ import {
   parseDocumentAst,
   parseUsableDocumentAst,
   persistedAstDegradations,
+  printedAnchor,
   resolveDocumentAnchor,
   resolveDocumentHeadingAnchor,
   withProjectedPlainText,
@@ -110,18 +111,21 @@ describe("document anchor resolution", () => {
   ] satisfies Block[];
 
   test("an exact anchor wins over a structurally qualified suffix", () => {
-    expect(resolveDocumentHeadingAnchor(czech(blocks), "cl_7")?.id).toBe(
-      "h-main",
-    );
+    expect(
+      resolveDocumentHeadingAnchor(czech(blocks), printedAnchor("cl_7"))?.id,
+    ).toBe("h-main");
   });
 
   test("a unique structural suffix resolves for headings and subdivisions", () => {
     expect(
-      resolveDocumentHeadingAnchor(czech(blocks.slice(1)), "cl_7")?.id,
+      resolveDocumentHeadingAnchor(
+        czech(blocks.slice(1)),
+        printedAnchor("cl_7"),
+      )?.id,
     ).toBe("h-annex");
-    expect(resolveDocumentAnchor(czech(blocks), "cl_7-odst_1")?.id).toBe(
-      "p-annex",
-    );
+    expect(
+      resolveDocumentAnchor(czech(blocks), printedAnchor("cl_7-odst_1"))?.id,
+    ).toBe("p-annex");
   });
 
   test("an ambiguous structural suffix resolves nowhere", () => {
@@ -137,7 +141,9 @@ describe("document anchor resolution", () => {
       },
     ] satisfies Block[];
 
-    expect(resolveDocumentHeadingAnchor(czech(repeated), "cl_7")).toBeNull();
+    expect(
+      resolveDocumentHeadingAnchor(czech(repeated), printedAnchor("cl_7")),
+    ).toBeNull();
   });
 
   test("a suffix is a tail of whole segments in the publisher's grammar", () => {
@@ -146,7 +152,7 @@ describe("document anchor resolution", () => {
     expect(
       resolveDocumentHeadingAnchor(
         { blocks: blocks.slice(1), scheme: SLOV_LEX_ANCHORS },
-        "cl_7",
+        printedAnchor("cl_7"),
       ),
     ).toBeNull();
   });
@@ -163,7 +169,9 @@ describe("an annex named by its number", () => {
   });
   const foundByPolishNames = (blocks: Block[], scheme: StatuteAnchorScheme) =>
     ["zal_2", "zał. 2", "Załącznik nr 2"].map(
-      (name) => resolveDocumentAnchor({ blocks, scheme }, name)?.id ?? null,
+      (name) =>
+        resolveDocumentAnchor({ blocks, scheme }, printedAnchor(name))?.id ??
+        null,
     );
 
   test("a Polish annex name finds no Czech or Slovak annex", () => {
@@ -218,8 +226,10 @@ describe("an annex named by its number", () => {
     ]) {
       expect({
         requested,
-        heading: resolveDocumentHeadingAnchor(czech(procurement), requested)
-          ?.anchorId,
+        heading: resolveDocumentHeadingAnchor(
+          czech(procurement),
+          printedAnchor(requested),
+        )?.anchorId,
       }).toEqual({ requested, heading: "pril_3" });
     }
   });
@@ -238,14 +248,17 @@ describe("an annex named by its number", () => {
     expect(
       resolveDocumentHeadingAnchor(
         { blocks: slovak, scheme: SLOV_LEX_ANCHORS },
-        "priloha_2",
+        printedAnchor("priloha_2"),
       )?.anchorId,
     ).toBe("prilohy.priloha-priloha_c_2_k_zakonu_c_108_2024_z_z");
   });
 
   test("a number no annex carries, or two annexes carry, resolves nowhere", () => {
     expect(
-      resolveDocumentHeadingAnchor(czech(procurement), "priloha_9"),
+      resolveDocumentHeadingAnchor(
+        czech(procurement),
+        printedAnchor("priloha_9"),
+      ),
     ).toBeNull();
     const twoFirstAnnexes = [
       annexHeading(
@@ -260,7 +273,7 @@ describe("an annex named by its number", () => {
     expect(
       resolveDocumentHeadingAnchor(
         { blocks: twoFirstAnnexes, scheme: SLOV_LEX_ANCHORS },
-        "priloha_1",
+        printedAnchor("priloha_1"),
       ),
     ).toBeNull();
   });
@@ -269,7 +282,7 @@ describe("an annex named by its number", () => {
     expect(
       resolveDocumentHeadingAnchor(
         czech([...procurement, annexHeading("pril_3:2", "Příloha")]),
-        "priloha 3:2",
+        printedAnchor("priloha 3:2"),
       )?.anchorId,
     ).toBe("pril_3:2");
   });

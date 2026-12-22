@@ -2,6 +2,11 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { apiDateSchema } from "@stll/api-contract/api-date";
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
+import type { LegalToday } from "@stll/api-contract/public-country-legal-day";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
+
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { provisionAnchorParam } from "@/api/handlers/legislation/provision-history";
 import {
@@ -23,16 +28,14 @@ import {
 } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   buildProvisionPreview,
+  previewedAnchor,
   previewVersionColumns,
 } from "@/api/lib/legal-search/legislation-provision-preview";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
-import { wordingDayOf } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readVersionBlocks,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
-import { legalToday } from "@/api/lib/legal-search/provision-wording-day";
-import type { LegalToday } from "@/api/lib/legal-search/provision-wording-day";
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
@@ -62,11 +65,15 @@ const config = {
   }),
   query: v.object({
     citedAnchor: v.optional(provisionAnchorParam),
+    /** The day the provision is read for; today when the reader names none. */
+    asOf: v.optional(apiDateSchema),
   }),
 } satisfies PublicHandlerConfig;
 
 type ReadDocumentPreviewOptions = {
   documentId: SafeId<"legislationDocument">;
+  /** ISO day the citation is read for, or null for today. */
+  asOf: string | null;
   legislationDb: LegislationReadDb;
   today?: LegalToday;
 };
@@ -91,7 +98,12 @@ type PreviewAt =
  * list, and the decision's own provision list), not here.
  */
 const readPreviewAt = async (
-  { documentId, legislationDb, today = legalToday }: ReadDocumentPreviewOptions,
+  {
+    asOf,
+    documentId,
+    legislationDb,
+    today = legalToday,
+  }: ReadDocumentPreviewOptions,
   at: PreviewAt,
 ) => {
   const [version] = await legislationDb(
@@ -137,10 +149,7 @@ const readPreviewAt = async (
     blocks: structure.blocks,
     anchor,
     citedAnchor,
-    day: wordingDayOf({
-      versionValidTo: version.versionValidTo,
-      today: today(version.country),
-    }),
+    day: wordingDayOf(version, asOf ?? today(version.country)),
   });
 
   if (preview.blocks.length === 0) {
@@ -158,7 +167,7 @@ const readPreviewAt = async (
       eli: version.eli,
       slug: version.slug,
       version: version.versionValidFrom,
-      anchor: citedAnchor ?? anchor,
+      anchor: previewedAnchor(preview),
     }),
   });
 };
@@ -167,11 +176,12 @@ export const readProvisionPreviewHandler = async ({
   documentId,
   anchor,
   citedAnchor,
+  asOf,
   legislationDb,
   today = legalToday,
 }: ReadProvisionPreviewOptions) =>
   await readPreviewAt(
-    { documentId, legislationDb, today },
+    { asOf, documentId, legislationDb, today },
     { type: "provision", anchor, citedAnchor },
   );
 
@@ -193,6 +203,7 @@ const readProvisionPreview = createSafeBoundedPublicHandler(
             documentId,
             anchor,
             citedAnchor: query.citedAnchor,
+            asOf: query.asOf ?? null,
             legislationDb: legislationPublicReadDb,
           }),
       ),

@@ -21,6 +21,7 @@ import {
 } from "@/components/legal-reader/reader-position";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
+import { provisionInText } from "@/lib/statutes/provision-link";
 import {
   provisionInVersionOptions,
   provisionPreviewOptions,
@@ -32,6 +33,7 @@ const citationPreviewOptions = ({ document, payload }: CitedProvisionTarget) =>
   provisionPreviewOptions({
     anchor: payload.anchorId,
     citedAnchor: payload.highlightAnchorId,
+    day: payload.wording.day,
     documentId: document.id,
   });
 
@@ -90,6 +92,7 @@ const useFullProvision = ({ enabled, first }: FullProvisionArgs) => {
   const read = useQuery({
     ...provisionInVersionOptions({
       anchor: first.payload.anchorId,
+      day: first.payload.wording.day,
       documentId: first.document.id,
     }),
     enabled,
@@ -197,9 +200,14 @@ export const CitedProvisionLink = ({
 export const provisionPageLink = ({
   document,
   payload,
+  preview,
 }: CitedProvisionTarget) => (
   <Link
-    hash={payload.highlightAnchorId ?? payload.anchorId}
+    {...provisionInText({
+      anchorId: payload.highlightAnchorId ?? payload.anchorId,
+      day: payload.wording.day,
+      read: preview,
+    })}
     {...createStatuteLinkTarget({
       country: document.country,
       documentId: document.id,

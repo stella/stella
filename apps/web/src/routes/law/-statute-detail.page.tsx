@@ -59,6 +59,7 @@ import {
 } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteReaderBody } from "@/features/statutes/components/statute-reader-body";
 import { StatuteVersionMenu } from "@/features/statutes/components/statute-version-menu";
+import type { StatuteTextVersion } from "@/features/statutes/provision-reading";
 import type {
   PublicStatute,
   StatutePageSource,
@@ -138,6 +139,8 @@ type PublicStatuteViewerProps = Omit<
   /** A provision designation the URL asked the reader to open at. */
   requestedJump: string | undefined;
   searchQuery: string | undefined;
+  /** The day the provision in the URL's fragment is read for. */
+  wordingDay: string | undefined;
 };
 
 /**
@@ -286,6 +289,7 @@ export const PublicStatuteViewer = ({
   statute,
   versions,
   windowGap,
+  wordingDay,
   work,
 }: PublicStatuteViewerProps) => {
   const t = useTranslations();
@@ -380,11 +384,12 @@ export const PublicStatuteViewer = ({
   useStatuteRouteLanding({
     blocks,
     complete,
-    country: header.country,
     exactJumpId: outlineMatches.exactId,
     readerRef,
     requestedJump,
     routeHash,
+    version: header,
+    wordingDay,
   });
 
   const sourceHref = statute
@@ -592,7 +597,7 @@ const PublicStatuteRouteView = ({
   ...search
 }: Pick<
   PublicStatuteViewerProps,
-  "asOf" | "comparison" | "requestedJump" | "searchQuery"
+  "asOf" | "comparison" | "requestedJump" | "searchQuery" | "wordingDay"
 > & {
   data: PublicStatuteRouteData;
 }) => {
@@ -638,6 +643,9 @@ export function PublicStatutePage() {
     select: (search) => search.provision,
   });
   const show = statuteRouteApi.useSearch({ select: (search) => search.show });
+  const wordingDay = statuteRouteApi.useSearch({
+    select: (search) => search.wordingDay,
+  });
 
   return (
     <PublicStatuteRouteView
@@ -646,6 +654,7 @@ export function PublicStatutePage() {
       data={data}
       requestedJump={requestedJump}
       searchQuery={searchQuery}
+      wordingDay={wordingDay}
     />
   );
 }
@@ -668,6 +677,9 @@ export function PublicStatuteVersionPage() {
   const show = statuteVersionRouteApi.useSearch({
     select: (search) => search.show,
   });
+  const wordingDay = statuteVersionRouteApi.useSearch({
+    select: (search) => search.wordingDay,
+  });
 
   return (
     <PublicStatuteRouteView
@@ -676,6 +688,7 @@ export function PublicStatuteVersionPage() {
       data={data}
       requestedJump={requestedJump}
       searchQuery={searchQuery}
+      wordingDay={wordingDay}
     />
   );
 }
@@ -780,12 +793,14 @@ type StatuteRouteLandingOptions = {
   blocks: readonly Block[];
   /** Whether `blocks` is the whole act rather than its head. */
   complete: boolean;
-  /** The statute's country, whose publisher's grammar its anchors are in. */
-  country: string;
+  /** The consolidation, whose publisher's grammar its anchors are in. */
+  version: StatuteTextVersion;
   exactJumpId: string | null;
   readerRef: RefObject<HTMLElement | null>;
   requestedJump: string | undefined;
   routeHash: string;
+  /** The day the provision in the hash is read for. */
+  wordingDay: string | undefined;
 };
 
 /**
@@ -796,11 +811,12 @@ type StatuteRouteLandingOptions = {
 function useStatuteRouteLanding({
   blocks,
   complete,
-  country,
   exactJumpId,
   readerRef,
   requestedJump,
   routeHash,
+  version,
+  wordingDay,
 }: StatuteRouteLandingOptions) {
   const landedRef = useRef(false);
   const firstRunRef = useRef(true);
@@ -815,12 +831,13 @@ function useStatuteRouteLanding({
       blocks,
       browserLands,
       complete,
-      country,
       exactJumpId,
       requestedAnchorId: routeHash.startsWith("#")
         ? routeHash.slice(1)
         : routeHash,
       requestedJump,
+      version,
+      wordingDay,
     });
     if (landing.type === "wait") {
       return;

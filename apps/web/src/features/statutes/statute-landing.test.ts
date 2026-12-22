@@ -22,7 +22,12 @@ const request = (
 ): StatuteLandingRequest => ({
   blocks: WHOLE,
   complete: true,
-  country: "CZE",
+  version: {
+    country: "CZE",
+    versionValidFrom: "2026-01-01",
+    versionValidTo: "2028-01-01",
+  },
+  wordingDay: undefined,
   exactJumpId: null,
   requestedAnchorId: "",
   requestedJump: undefined,
@@ -50,6 +55,61 @@ describe("a page with the whole act", () => {
       type: "land",
       jumps: ["prilohy-cl_7"],
     });
+  });
+});
+
+describe("a provision printed in two wordings", () => {
+  const heading = (anchorId: string, type: "until" | "from"): Block => ({
+    id: anchorId,
+    anchorId,
+    inlines: [{ type: "text", text: anchorId }],
+    plainText: anchorId,
+    type: "heading",
+    level: 2,
+    wording: { type, date: "2027-04-01" },
+  });
+  const blocks = [
+    heading("par_1", "until"),
+    block("par_1-odst_1"),
+    heading("par_1~2", "from"),
+    block("par_1~2-odst_1"),
+  ];
+  const landingOn = (wordingDay: string | undefined) =>
+    statuteLanding(
+      request({ blocks, requestedAnchorId: "par_1-odst_1", wordingDay }),
+    );
+
+  test("opens the wording the day reads", () => {
+    expect(landingOn("2027-04-01")).toEqual({
+      type: "land",
+      jumps: ["par_1~2-odst_1"],
+    });
+    expect(landingOn("2027-03-31")).toEqual({ type: "land", jumps: [] });
+  });
+
+  test("reads a day outside the version as the nearest one inside it", () => {
+    expect(landingOn("2030-01-01")).toEqual({
+      type: "land",
+      jumps: ["par_1~2-odst_1"],
+    });
+    expect(landingOn("2020-01-01")).toEqual({ type: "land", jumps: [] });
+  });
+
+  test("a fragment without a day is the anchor as printed", () => {
+    expect(landingOn(undefined)).toEqual({ type: "land", jumps: [] });
+  });
+
+  test("waits for the whole act before choosing", () => {
+    expect(
+      statuteLanding(
+        request({
+          blocks: blocks.slice(0, 2),
+          complete: false,
+          requestedAnchorId: "par_1-odst_1",
+          wordingDay: "2027-04-01",
+        }),
+      ),
+    ).toEqual({ type: "wait" });
   });
 });
 

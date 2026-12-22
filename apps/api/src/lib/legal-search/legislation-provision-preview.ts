@@ -5,7 +5,7 @@ import {
   provisionHeadingChain,
   provisionPreviewBlocks,
 } from "@stll/legal-ast/provision-preview";
-import { anchorOfWordingOn } from "@stll/legal-ast/provision-wording";
+import { appliedAnchorsOn } from "@stll/legal-ast/provision-wording";
 
 import { legislationDocuments } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -52,6 +52,9 @@ const previewBlock = (block: Block) => ({
  * an amendment may change only the designation or the caption. The consolidation's own metadata stays on the reads that address
  * it; a preview carries only the language its text renders in.
  *
+ * The anchors are those of the wording that applies on `day`, so a link built
+ * from them opens the text shown (`previewedAnchor`).
+ *
  * `blocks` is empty when the consolidation does not carry the anchor, which
  * is a real answer about that version rather than a failure.
  */
@@ -63,16 +66,13 @@ export const buildProvisionPreview = ({
   day,
 }: ProvisionPreviewInput) => {
   const statute = { blocks, scheme: statuteAnchorSchemeFor(version.country) };
-  const provisionAnchorId = anchorOfWordingOn(statute, {
-    anchorId: anchor,
-    day,
-  });
+  const applied = appliedAnchorsOn(statute, day);
+  const provisionAnchorId = applied(anchor);
+  const citedAnchorId =
+    citedAnchor === undefined ? undefined : applied(citedAnchor);
   const cited = provisionPreviewBlocks(statute, {
     provisionAnchorId,
-    citedAnchorId:
-      citedAnchor === undefined
-        ? undefined
-        : anchorOfWordingOn(statute, { anchorId: citedAnchor, day }),
+    citedAnchorId,
   });
   const chain = provisionHeadingChain(statute, provisionAnchorId);
   const own = resolveDocumentHeadingAnchor(statute, provisionAnchorId);
@@ -80,8 +80,8 @@ export const buildProvisionPreview = ({
   return {
     documentId: version.id,
     language: version.language,
-    anchorId: anchor,
-    citedAnchorId: citedAnchor ?? null,
+    anchorId: provisionAnchorId,
+    citedAnchorId: citedAnchorId ?? null,
     headings:
       chain === null
         ? []
@@ -103,5 +103,17 @@ export const buildProvisionPreview = ({
   };
 };
 
-/** The wording one citation preview shows. */
-export type ProvisionPreview = ReturnType<typeof buildProvisionPreview>;
+type BuiltProvisionPreview = ReturnType<typeof buildProvisionPreview>;
+
+/** The wording one citation preview shows, its anchors as a response states them. */
+export type ProvisionPreview = Omit<
+  BuiltProvisionPreview,
+  "anchorId" | "citedAnchorId"
+> & { anchorId: string; citedAnchorId: string | null };
+
+/** The anchor a link to the previewed wording opens at. */
+export const previewedAnchor = ({
+  anchorId,
+  citedAnchorId,
+}: Pick<ProvisionPreview, "anchorId" | "citedAnchorId">): string =>
+  citedAnchorId ?? anchorId;

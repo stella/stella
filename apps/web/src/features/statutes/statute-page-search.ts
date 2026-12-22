@@ -92,6 +92,17 @@ export const publicStatuteSearchSchema = routeSearchSchema({
     ),
   ),
   /**
+   * The day the provision in the fragment is read for, where the text prints
+   * it in more than one wording.
+   */
+  wordingDay: v.optional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.transform((value) => (isCalendarDate(value) ? value : undefined)),
+    ),
+  ),
+  /**
    * A provision designation to open at (`§ 2079`), as the statutes box sends
    * it. Read by the outline's jump field; anything it cannot parse just
    * narrows nothing.

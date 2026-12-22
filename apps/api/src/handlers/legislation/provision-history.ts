@@ -5,7 +5,10 @@ import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
+import type { LegalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { allOf } from "@/api/db/predicates";
@@ -34,14 +37,11 @@ import { derivedAiLegislationSource } from "@/api/lib/legal-search/legislation-r
 import {
   UNVERSIONED_SORT_DATE,
   versionSortKey,
-  wordingDayOf,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readVersionBlocks,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
-import { legalToday } from "@/api/lib/legal-search/provision-wording-day";
-import type { LegalToday } from "@/api/lib/legal-search/provision-wording-day";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -242,10 +242,7 @@ export const readProvisionHistoryHandler = async ({
         },
         {
           anchorId: anchor,
-          day: wordingDayOf({
-            versionValidTo: version.versionValidTo,
-            today: today(version.country),
-          }),
+          day: wordingDayOf(version, today(version.country)),
         },
       );
       return reading === null ? { type: "absent" } : { type: "found", reading };

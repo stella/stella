@@ -211,6 +211,7 @@ const renderProvision = async (
         provisionLabel: "§ 240",
         statuteTitle: "Synthetic procedure act",
         versionCount: 1,
+        wording: { type: "on_day", day: "2026-06-01" },
         versionValidFrom: wording.versionValidFrom,
       })}
     />,

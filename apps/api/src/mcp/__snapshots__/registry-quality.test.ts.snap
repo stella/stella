@@ -1261,6 +1261,12 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
               "minLength": 1,
               "maxLength": 256,
               "description": "Exact cited provision anchor supplied by the anchor, when it differs from anchor."
+            },
+            "as_of": {
+              "type": "string",
+              "format": "date",
+              "maxLength": 10,
+              "description": "Day the provision is read for, supplied by the anchor (default today)."
             }
           },
           "required": [
@@ -10161,6 +10167,12 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
               "minLength": 1,
               "maxLength": 256,
               "description": "Exact cited provision anchor supplied by the anchor, when it differs from anchor."
+            },
+            "as_of": {
+              "type": "string",
+              "format": "date",
+              "maxLength": 10,
+              "description": "Day the provision is read for, supplied by the anchor (default today)."
             }
           },
           "required": [
@@ -19642,6 +19654,12 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
               "minLength": 1,
               "maxLength": 256,
               "description": "Exact cited provision anchor supplied by the anchor, when it differs from anchor."
+            },
+            "as_of": {
+              "type": "string",
+              "format": "date",
+              "maxLength": 10,
+              "description": "Day the provision is read for, supplied by the anchor (default today)."
             }
           },
           "required": [
@@ -22260,6 +22278,12 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
               "minLength": 1,
               "maxLength": 256,
               "description": "Exact cited provision anchor supplied by the anchor, when it differs from anchor."
+            },
+            "as_of": {
+              "type": "string",
+              "format": "date",
+              "maxLength": 10,
+              "description": "Day the provision is read for, supplied by the anchor (default today)."
             }
           },
           "required": [

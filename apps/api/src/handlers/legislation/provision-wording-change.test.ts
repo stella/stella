@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { printedAnchor } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
 import type { ProvisionReading } from "@/api/handlers/legislation/provision-text";
@@ -15,7 +16,8 @@ const reading = (
   governing: ProvisionReading["governing"] = [],
 ): ProvisionReading => ({
   text,
-  provisionAnchor: "par_1",
+  anchor: printedAnchor("par_1"),
+  provisionAnchor: printedAnchor("par_1"),
   governing,
   governingTruncated: false,
 });

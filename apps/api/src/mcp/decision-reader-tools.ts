@@ -370,6 +370,7 @@ const previewTool: TypedMcpToolHandler<
         documentId: brandPersistedLegislationDocumentId(provision.document_id),
         anchor: provision.anchor,
         citedAnchor: provision.cited_anchor,
+        asOf: provision.as_of ?? null,
         legislationDb: legislationPublicReadDb,
       }),
   );

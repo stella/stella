@@ -103,6 +103,7 @@ const target = ({
       provisionLabel: cited,
       statuteTitle: "Občanský soudní řád",
       versionCount: 1,
+      wording: { type: "on_day", day: "2026-06-01" },
       versionValidFrom: null,
     },
     preview: null,
