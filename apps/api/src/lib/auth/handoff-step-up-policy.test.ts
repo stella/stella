@@ -100,6 +100,54 @@ describe("handoff sessions require recent account authentication", () => {
     expect(sensitive.length).toBeGreaterThan(20);
   });
 
+  test("thread sharing changes require a regular sign-in", () => {
+    const ordinary = new Set([
+      "GET /v1/chat/threads/:threadId/shares",
+      "DELETE /v1/chat/threads/:threadId/shares/me",
+    ]);
+    const changes = apiRoutes.filter(
+      ({ method, path }) =>
+        path.startsWith("/v1/chat/threads/:threadId/shares") &&
+        !ordinary.has(`${method} ${path}`),
+    );
+    expect(changes.length).toBeGreaterThanOrEqual(5);
+    for (const { method, path } of changes) {
+      const threadPath = path
+        .replace(/^\/v1/u, "")
+        .replace(":threadId", "thread-id")
+        .replace(":userId", "member-id");
+      for (const prefix of ["", "/v1", "/api", "/api/v1"]) {
+        const input = {
+          request: request(method, prefix + threadPath),
+          access: { permissions: { chat: ["update"] } },
+        };
+        expect(
+          refusalCode(
+            handoffStepUpRefusal({ ...input, originConsentId: "consent-id" }),
+          ),
+        ).toEqual({ status: 403, code: MCP_HANDOFF_STEP_UP_REQUIRED });
+        expect(
+          handoffStepUpRefusal({ ...input, originConsentId: null }),
+        ).toBeUndefined();
+      }
+    }
+  });
+
+  test("listing shares, leaving and editing a thread keep ordinary access", () => {
+    for (const [method, suffix] of [
+      ["GET", "/shares"],
+      ["DELETE", "/shares/me/"],
+      ["PATCH", "/title"],
+      ["PATCH", "/read-state"],
+    ] as const) {
+      expect(
+        requiresHandoffStepUpForRequest(
+          request(method, `/api/v1/chat/threads/thread-id${suffix}`),
+        ),
+      ).toBe(false);
+    }
+  });
+
   test("organization creation and sensitive export routes require step-up", () => {
     for (const path of [
       "/api/v1/organizations",

@@ -19,10 +19,19 @@ const normalizePath = (path: string) => {
   return normalized.slice(0, end) || "/";
 };
 
+// A participant can leave without managing anyone else's access.
+const changesThreadSharing = (method: string, path: string): boolean =>
+  method !== "GET" &&
+  method !== "HEAD" &&
+  method !== "OPTIONS" &&
+  /^\/chat\/threads\/[^/]+\/shares(?:\/|$)/u.test(path) &&
+  !(method === "DELETE" && /^\/chat\/threads\/[^/]+\/shares\/me$/u.test(path));
+
 export const requiresHandoffStepUpForRequest = (request: Request): boolean => {
   const path = normalizePath(new URL(request.url).pathname);
   return (
     path === "/organizations" ||
+    changesThreadSharing(request.method, path) ||
     /(?:^|[/-])exports?(?:[/-]|$)/u.test(path) ||
     /^\/style-sets\/[^/]+\/download$/u.test(path) ||
     /^\/entities\/zip(?:\/|$)/u.test(path) ||
@@ -61,8 +70,8 @@ const HANDOFF_STEP_UP_REFUSAL = {
 
 /**
  * The refusal for a session opened from an MCP web link, on a request that
- * needs the account's own recent sign-in: a sensitive path (an export, a
- * download) or a route whose access is sensitive. Every access step that
+ * needs the account's own recent sign-in: a sensitive request (export,
+ * download or sharing change) or a route with sensitive access. Each step that
  * admits a browser session asks it, with the route's declared access.
  */
 export const handoffStepUpRefusal = ({
