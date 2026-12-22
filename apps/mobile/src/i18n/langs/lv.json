@@ -310,6 +310,7 @@
     "refreshChat": "Atsvaidzināt sarunu",
     "removeAttachment": "Noņemt {name}",
     "replyKept": {
+      "answerUnconfirmed": "Jūsu atbilde, iespējams, ir saņemta. Pirms sūtāt vēlreiz, pārbaudiet sarunu.",
       "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",
       "partialNotTaken": "Šī stella desktop versija pieņem tikai atbildes uz visiem jautājumiem uzreiz. Atjauniniet stella desktop vai atbildiet uz katru kartītes jautājumu.",
       "questionClosed": "Šis jautājums vairs nav atvērts, tāpēc jūsu atbilde netika nosūtīta.",

@@ -310,6 +310,7 @@
     "refreshChat": "Atnaujinti pokalbį",
     "removeAttachment": "Pašalinti {name}",
     "replyKept": {
+      "answerUnconfirmed": "Jūsų atsakymas galėjo būti gautas. Prieš siųsdami dar kartą peržiūrėkite pokalbį.",
       "notSent": "Jūsų atsakymas neišsiųstas. Bandykite dar kartą.",
       "partialNotTaken": "Ši „stella desktop“ versija priima tik atsakymus į visus klausimus iš karto. Atnaujinkite „stella desktop“ arba atsakykite į kiekvieną kortelės klausimą.",
       "questionClosed": "Šis klausimas nebeatviras, todėl jūsų atsakymas neišsiųstas.",

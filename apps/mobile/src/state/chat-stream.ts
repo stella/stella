@@ -3,7 +3,6 @@ import * as v from "valibot";
 
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
-import { isCodeToolName } from "@stll/api-contract/chat-code-step";
 import {
   CHAT_COMMAND_CONFIRMATION_MS,
   CHAT_COMMAND_ID_HEADER,
@@ -26,7 +25,6 @@ import {
 import {
   CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY,
   chatLocalRunParentCallId,
-  isChatLocalRunToolName,
 } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
@@ -60,7 +58,7 @@ import {
   withAccessToken,
 } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
-import { answerBlocks, messageText } from "@/state/chat-answer";
+import { answerBlocks, messageText, readsToolInput } from "@/state/chat-answer";
 import { attachmentParts } from "@/state/chat-attachments";
 import type { ReadyFile } from "@/state/chat-attachments";
 import { streamedTurnFailure } from "@/state/chat-failure";
@@ -456,7 +454,7 @@ export const applyChatEvent = (
         parts: answer.parts.map((part): StreamedPart =>
           part.type === "tool-call" &&
           part.id === event.toolCallId &&
-          (isChatLocalRunToolName(part.name) || isCodeToolName(part.name))
+          readsToolInput(part.name)
             ? { ...part, args: `${part.args ?? ""}${event.delta}` }
             : part,
         ),

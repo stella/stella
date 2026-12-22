@@ -5,10 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { fetch as streamingFetch } from "expo/fetch";
 import { AppState } from "react-native";
 
-import type {
-  ChatLocalRunRequestAnswer,
-  ChatLocalRunRequestAnswerOutcome,
-} from "@stll/api-contract/chat-local-run-request";
+import type { ChatLocalRunRequestAnswer } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_LOCAL_RUN_STEER_SOURCE,
   type ChatLocalRunSteerRefusal,
@@ -25,6 +22,7 @@ import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { watchNetwork } from "@/native/dictation-device";
+import { mayHaveArrived } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import {
   sendRefusal,
@@ -43,6 +41,7 @@ import type {
   LocalRunTarget,
   PendingAnswer,
   PendingInput,
+  RequestAnswerDelivery,
 } from "@/state/chat-pending-input";
 import { enqueueChatMessage, queuesInstead } from "@/state/chat-queue";
 import type { QueuedChatItem } from "@/state/chat-queue";
@@ -140,10 +139,12 @@ type AnswerCallbacks = {
   /** The server took the answer: `turnId` goes on with it. */
   readonly onAccepted: (turnId: string) => void;
   /**
-   * The request ended before the server said it took the answer, also
-   * when the person left the thread, where `onRefused` does not run.
+   * The request ended before the server said it took the answer: refused, or
+   * without a word, as when the person left the thread, where `onRefused`
+   * does not run.
    */
-  readonly onNotTaken?: (() => void) | undefined;
+  readonly onNotTaken?:
+    ((reason: "reply-not-sent" | "reply-unconfirmed") => void) | undefined;
   readonly onRefused: () => void;
 };
 
@@ -318,7 +319,11 @@ export const useChatTurn = ({
         });
         // Leaving the thread ends the read without an error.
         if (opened.turnId === undefined) {
-          onNotTaken?.();
+          onNotTaken?.(
+            Result.isError(read) && !mayHaveArrived(read.error.error)
+              ? "reply-not-sent"
+              : "reply-unconfirmed",
+          );
         }
         return read;
       },
@@ -674,10 +679,10 @@ function requestAnswerOf({
   return async (
     requestId: string,
     reply: ChatLocalRunRequestAnswer,
-  ): Promise<ChatLocalRunRequestAnswerOutcome | null> => {
+  ): Promise<RequestAnswerDelivery> => {
     const { turnId } = turn;
     if (turnId === undefined) {
-      return null;
+      return { type: "not_sent" };
     }
     const answered = await answerChatTurnRequest({
       ...thread,
@@ -688,7 +693,7 @@ function requestAnswerOf({
     });
     if (Result.isError(answered)) {
       signedOut(answered.error);
-      return null;
+      return { type: mayHaveArrived(answered.error) ? "unknown" : "not_sent" };
     }
     return answered.value;
   };

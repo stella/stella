@@ -310,6 +310,7 @@
     "refreshChat": "Beszélgetés frissítése",
     "removeAttachment": "{name} eltávolítása",
     "replyKept": {
+      "answerUnconfirmed": "Lehet, hogy a válasza megérkezett. Mielőtt újra elküldi, nézze meg a beszélgetést.",
       "notSent": "A válasza nem lett elküldve. Próbálja újra.",
       "partialNotTaken": "A stella desktop ezen verziója csak az összes kérdésre adott választ fogadja el egyszerre. Frissítse a stella desktopot, vagy válaszoljon a kártya minden kérdésére.",
       "questionClosed": "Ez a kérdés már nincs nyitva, ezért a válasza nem lett elküldve.",

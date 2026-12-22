@@ -701,16 +701,27 @@ export const liveQuestionOf = (
 };
 
 /**
+ * What became of an answer to a run's request: what the server said, or that
+ * it said nothing. `not_sent`: it does not have the answer; `unknown`: the
+ * request got no answer, so it may.
+ */
+export type RequestAnswerDelivery =
+  | ChatLocalRunRequestAnswerOutcome
+  | { readonly type: "not_sent" }
+  | { readonly type: "unknown" };
+
+/**
  * Why the run did not take the answer a message gave it, or `null` when it
- * did. No outcome is a request that failed.
+ * did.
  */
 export const liveReplyRefusalOf = (
-  outcome: ChatLocalRunRequestAnswerOutcome | null,
+  outcome: RequestAnswerDelivery,
 ): SendRefusal | null => {
-  if (outcome === null) {
-    return "reply-not-sent";
-  }
   switch (outcome.type) {
+    case "not_sent":
+      return "reply-not-sent";
+    case "unknown":
+      return "reply-unconfirmed";
     case "answered":
       return null;
     case "refused":
@@ -738,7 +749,7 @@ export const answerThenSteer = async ({
   onNotTaken,
   steer,
 }: {
-  readonly answer: () => Promise<ChatLocalRunRequestAnswerOutcome | null>;
+  readonly answer: () => Promise<RequestAnswerDelivery>;
   readonly onNotTaken: ReturnDraft;
   /** Hands the words to the running turn; it reports a later refusal
    *  through `onNotTaken` itself. */

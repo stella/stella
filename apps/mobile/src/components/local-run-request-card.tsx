@@ -6,7 +6,6 @@ import { useTranslations } from "use-intl";
 import {
   type ChatLocalRunRequest,
   type ChatLocalRunRequestAnswer,
-  type ChatLocalRunRequestAnswerOutcome,
   type LocalRunRequestUnanswered,
   unansweredLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
@@ -14,6 +13,7 @@ import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { QuestionCard } from "@/components/chat-input-card";
+import type { RequestAnswerDelivery } from "@/state/chat-pending-input";
 
 /**
  * Why steps the run asked about went on without the person's answer, said
@@ -46,7 +46,7 @@ export const LocalRunRequestCard = ({
   onAnswer: (
     requestId: string,
     answer: ChatLocalRunRequestAnswer,
-  ) => Promise<ChatLocalRunRequestAnswerOutcome | null>;
+  ) => Promise<RequestAnswerDelivery>;
   requests: readonly ChatLocalRunRequest[];
 }) => {
   const t = useTranslations("chat");
@@ -74,12 +74,17 @@ export const LocalRunRequestCard = ({
     setSent(requestId);
     void (async () => {
       const outcome = await onAnswer(requestId, reply);
-      if (outcome?.type !== "answered") {
+      if (outcome.type !== "answered") {
         onNotTaken?.();
       }
-      // Not sent: the person can answer again. Any other outcome closes the
-      // request on the stream. A later request's answer keeps its own mark.
-      if (outcome === null || outcome.type === "refused") {
+      // Not known to be taken: the person can answer again. Any other outcome
+      // closes the request on the stream. A later request's answer keeps its
+      // own mark.
+      if (
+        outcome.type === "not_sent" ||
+        outcome.type === "unknown" ||
+        outcome.type === "refused"
+      ) {
         setSent((current) => (current === requestId ? null : current));
       }
     })();

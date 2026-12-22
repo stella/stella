@@ -310,6 +310,7 @@
     "refreshChat": "Obnovit chat",
     "removeAttachment": "Odebrat {name}",
     "replyKept": {
+      "answerUnconfirmed": "Odpověď možná dorazila. Než ji pošlete znovu, podívejte se do konverzace.",
       "notSent": "Odpověď se neodeslala. Zkuste to znovu.",
       "partialNotTaken": "Tato verze stella desktop přijímá jen odpovědi na všechny otázky najednou. Aktualizujte stella desktop, nebo odpovězte na každou otázku na kartě.",
       "questionClosed": "Tato otázka už není otevřená, proto se odpověď neodeslala.",

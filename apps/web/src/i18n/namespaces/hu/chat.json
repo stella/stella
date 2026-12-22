@@ -771,6 +771,7 @@
     "renameThread": "Beszélgetés átnevezése",
     "renameUnavailableEmptyThread": "Először küldjön egy üzenetet, utána a beszélgetés átnevezhető.",
     "replyKept": {
+      "answerUnconfirmed": "Lehet, hogy a válasza megérkezett. Mielőtt újra elküldi, nézze meg a beszélgetést.",
       "messageRefused": "A választásait elküldtük, az üzenetét viszont nem",
       "messageUnconfirmed": "Lehet, hogy az ügynök nem kapta meg az üzenetét. Mielőtt újra elküldi, nézze meg a válaszát.",
       "notSent": "A válasza nem lett elküldve. Próbálja újra.",

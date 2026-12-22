@@ -974,9 +974,7 @@ const sendRoutingOf = ({
         setPending(null);
       },
       // Whatever became of the question, the words are not lost.
-      onNotTaken: () => {
-        onRefused("reply-not-sent");
-      },
+      onNotTaken: onRefused,
       onRefused: () => {
         answerRefused(answerable);
       },

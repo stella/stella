@@ -771,6 +771,7 @@
     "renameThread": "Pārdēvēt sarunu",
     "renameUnavailableEmptyThread": "Vispirms nosūtiet ziņu, pēc tam sarunu varēs pārdēvēt.",
     "replyKept": {
+      "answerUnconfirmed": "Jūsu atbilde, iespējams, ir saņemta. Pirms sūtāt vēlreiz, pārbaudiet sarunu.",
       "messageRefused": "Jūsu izvēles tika nosūtītas, bet ziņa ne",
       "messageUnconfirmed": "Aģents, iespējams, nesaņēma jūsu ziņu. Pirms sūtāt vēlreiz, pārbaudiet tā atbildi.",
       "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",

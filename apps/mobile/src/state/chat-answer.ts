@@ -26,6 +26,7 @@ import {
 import {
   codeStepResearch,
   type CodeToolResearch,
+  isCodeToolName,
 } from "@stll/api-contract/chat-code-step";
 import {
   answeredLocalRunQuestions,
@@ -45,7 +46,10 @@ import {
   type LocalRunToolTitleKind,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
-import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
+import {
+  chatLocalRunParentCallId,
+  isChatLocalRunToolName,
+} from "@stll/api-contract/chat-local-run-tool";
 import {
   CHAT_LOCAL_RUN_QUESTION_TOOL,
   CHAT_LOCAL_RUN_STEER_TOOL,
@@ -166,9 +170,9 @@ export type AnswerBlock =
       readonly key: string;
       readonly questions: readonly {
         readonly question: string;
-        /** Its own answers; none for one only the reply may cover. */
         /** Its place or id: two questions may be worded alike. */
         readonly key: string;
+        /** Its own answers; none for one only the reply may cover. */
         readonly answers: readonly string[];
         /** Its answer is never shown back, only that it was given. */
         readonly secret?: true;
@@ -315,6 +319,15 @@ type Stretch =
       readonly part: AnswerPart;
     }
   | { readonly type: "steered"; readonly key: string; readonly text: string };
+
+/**
+ * Whether an answer shows what a call of `name` was given, which a live one
+ * then keeps as it streams in. Every other call shows by its name alone.
+ */
+export const readsToolInput = (name: string): boolean =>
+  isChatLocalRunToolName(name) ||
+  isCodeToolName(name) ||
+  name === CHAT_LOCAL_RUN_STEER_TOOL;
 
 /**
  * The words of a message the person steered a running turn with, stored as

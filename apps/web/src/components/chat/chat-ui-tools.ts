@@ -705,6 +705,20 @@ export const awaitsApprovalAnswer = (
       ),
   );
 
+/** Whether `messages` still wait on the member at the card of call
+ *  `toolCallId`, one of a suspended sub-agent run included. */
+export const awaitsCardAnswer = (
+  messages: readonly PersistedChatMessage[],
+  toolCallId: string,
+): boolean =>
+  findAwaitedAssistantMessage(
+    messages,
+    (part) =>
+      part.type === "tool-call" &&
+      part.id === toolCallId &&
+      isMemberAnsweredPart(part),
+  ) !== null;
+
 /** Whether `parts`, a suspended sub-agent run's included, hold a card only
  *  the member can answer (`isMemberAnsweredPart`). */
 export const hasUserAnswerablePart = (

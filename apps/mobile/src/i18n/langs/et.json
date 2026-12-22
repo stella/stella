@@ -310,6 +310,7 @@
     "refreshChat": "Värskenda vestlust",
     "removeAttachment": "Eemalda {name}",
     "replyKept": {
+      "answerUnconfirmed": "Teie vastus võis kohale jõuda. Enne uuesti saatmist vaadake vestlust.",
       "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
       "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
       "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",

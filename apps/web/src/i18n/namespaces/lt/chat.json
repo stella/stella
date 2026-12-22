@@ -771,6 +771,7 @@
     "renameThread": "Pervadinti pokalbį",
     "renameUnavailableEmptyThread": "Pirmiausia išsiųskite žinutę, tada pokalbį bus galima pervadinti.",
     "replyKept": {
+      "answerUnconfirmed": "Jūsų atsakymas galėjo būti gautas. Prieš siųsdami dar kartą peržiūrėkite pokalbį.",
       "messageRefused": "Jūsų pasirinkimai išsiųsti, bet žinutė – ne",
       "messageUnconfirmed": "Agentas galėjo negauti jūsų žinutės. Prieš siųsdami dar kartą peržiūrėkite jo atsakymą.",
       "notSent": "Jūsų atsakymas neišsiųstas. Bandykite dar kartą.",

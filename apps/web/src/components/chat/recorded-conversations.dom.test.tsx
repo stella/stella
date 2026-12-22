@@ -984,10 +984,13 @@ const performAction = async ({
         pendingActions.push(
           Result.tryPromise({
             try: async () => {
-              await live.session().sendMessage({
-                content: action.text,
-                id: toSafeId<"chatMessage">(action.messageId),
-              });
+              await live.session().sendMessage(
+                {
+                  content: action.text,
+                  id: toSafeId<"chatMessage">(action.messageId),
+                },
+                live.session().sendDestinationOf("send"),
+              );
             },
             catch: (cause: unknown) => cause,
           }),
@@ -1030,10 +1033,13 @@ const performAction = async ({
             try: async () => {
               expect(live.session().messageAnswers?.type).toBe("ask-user");
               expect(
-                await live.session().sendMessage({
-                  content: `<p>${action.reply}</p>`,
-                  id: toSafeId<"chatMessage">(REPLY_MESSAGE_ID),
-                }),
+                await live.session().sendMessage(
+                  {
+                    content: `<p>${action.reply}</p>`,
+                    id: toSafeId<"chatMessage">(REPLY_MESSAGE_ID),
+                  },
+                  live.session().sendDestinationOf("send"),
+                ),
               ).toEqual({ kind: "sent" });
             },
             catch: (cause: unknown) => cause,

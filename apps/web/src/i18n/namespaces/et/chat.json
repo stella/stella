@@ -771,6 +771,7 @@
     "renameThread": "Nimeta vestlus ümber",
     "renameUnavailableEmptyThread": "Saada esmalt sõnum, seejärel saab vestluse ümber nimetada.",
     "replyKept": {
+      "answerUnconfirmed": "Teie vastus võis kohale jõuda. Enne uuesti saatmist vaadake vestlust.",
       "messageRefused": "Teie valikud saadeti, kuid sõnumit mitte",
       "messageUnconfirmed": "Agent ei pruukinud teie sõnumit kätte saada. Enne uuesti saatmist vaadake tema vastust.",
       "notSent": "Teie vastust ei saadetud. Proovige uuesti.",

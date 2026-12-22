@@ -310,6 +310,7 @@
     "refreshChat": "Aggiorna chat",
     "removeAttachment": "Rimuovi {name}",
     "replyKept": {
+      "answerUnconfirmed": "La tua risposta potrebbe essere arrivata. Controlla la conversazione prima di inviarla di nuovo.",
       "notSent": "La tua risposta non è stata inviata. Riprova.",
       "partialNotTaken": "Questa versione di stella desktop accetta solo le risposte a tutte le domande insieme. Aggiorna stella desktop o rispondi a ogni domanda nella scheda.",
       "questionClosed": "Questa domanda non è più aperta, quindi la tua risposta non è stata inviata.",

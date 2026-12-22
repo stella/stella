@@ -101,6 +101,10 @@ import {
 } from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import {
+  type ChatSendDestination,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
@@ -326,7 +330,7 @@ export const ChatTabPanel = ({
     continuePausedTurn,
     resendLatestMessage,
     sendMessage,
-    sendIntentOf,
+    sendDestinationOf,
     queue,
     stop,
     stopPending,
@@ -384,9 +388,11 @@ export const ChatTabPanel = ({
   });
   const handlePromptSubmit = useLatestCallback(
     async ({
+      destination,
       prompt,
       files,
     }: {
+      destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
@@ -407,7 +413,7 @@ export const ChatTabPanel = ({
           notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
           return CHAT_SEND_KEPT;
         }
-        return await sendMessage(message.value);
+        return await sendMessage(message.value, destination);
       } catch (submitError) {
         // Reported here, so the composer only takes the draft back.
         capturePromptSubmitError(submitError);
@@ -639,6 +645,7 @@ export const ChatTabPanel = ({
         return;
       }
       const outcome = await handlePromptSubmit({
+        destination: THREAD_MESSAGE,
         prompt: queuedHtml,
         files: [],
       });
@@ -709,10 +716,9 @@ export const ChatTabPanel = ({
       // their computer opens stella desktop when none is connected. A queued
       // question sent on mount is no gesture, so it never opens it.
       if (!handledReserved) {
-        composerModels.openDesktopForSend(
-          sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
-        );
-        return await handlePromptSubmit({ prompt, files });
+        const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
+        composerModels.openDesktopForSend(destination.intent);
+        return await handlePromptSubmit({ destination, prompt, files });
       }
 
       const newThreadMessage = newThreadMessages.at(0);
@@ -877,9 +883,10 @@ export const ChatTabPanel = ({
                       );
                       detached(
                         editorController.submit(async (draft) => {
-                          composerModels.openDesktopForSend(
-                            sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                          const destination = sendDestinationOf(
+                            CHAT_MEMBER_SEND_ACTION.send,
                           );
+                          composerModels.openDesktopForSend(destination.intent);
                           if (!(await ensureAIAvailable())) {
                             return CHAT_SEND_KEPT;
                           }
@@ -891,7 +898,7 @@ export const ChatTabPanel = ({
                             );
                             return CHAT_SEND_KEPT;
                           }
-                          return await sendMessage(message.value);
+                          return await sendMessage(message.value, destination);
                         }),
                         "chat-tab-panel.submit",
                       );

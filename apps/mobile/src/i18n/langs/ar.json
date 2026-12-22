@@ -310,6 +310,7 @@
     "refreshChat": "تحديث الدردشة",
     "removeAttachment": "إزالة {name}",
     "replyKept": {
+      "answerUnconfirmed": "ربما وصلت إجابتك. راجع المحادثة قبل إرسالها مرة أخرى.",
       "notSent": "لم تُرسل إجابتك. حاول مرة أخرى.",
       "partialNotTaken": "لا يقبل هذا الإصدار من stella desktop إلا الإجابات عن جميع الأسئلة معًا. حدّث stella desktop أو أجب عن كل سؤال في البطاقة.",
       "questionClosed": "لم يعد هذا السؤال مفتوحًا، لذلك لم تُرسل إجابتك.",

@@ -23,6 +23,7 @@ import {
 import { CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
   CHAT_TURN_STEERING_EVENT,
@@ -40,6 +41,7 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import { answerBlocks } from "./chat-answer";
 import type { AnswerBlock } from "./chat-answer";
 import { toChatEntry } from "./chat-messages";
 import { queuesInstead } from "./chat-queue";
@@ -688,6 +690,29 @@ describe("drawing an answer from its events", () => {
         summary: [{ phrase: "steps", count: 2 }],
       },
     ]);
+  });
+
+  test("a message the person steered the turn with shows as it streams, as it does once stored", () => {
+    const text = "Also check the annex.";
+    const [head, tail] = [`{"text":"Also`, ` check the annex."}`];
+    const blocks = answerBlocks(
+      reduce([
+        {
+          type: "TOOL_CALL_START",
+          toolCallId: "steer_1",
+          toolCallName: CHAT_LOCAL_RUN_STEER_TOOL,
+        },
+        { type: "TOOL_CALL_ARGS", toolCallId: "steer_1", delta: head },
+        { type: "TOOL_CALL_ARGS", toolCallId: "steer_1", delta: tail },
+        { type: "TOOL_CALL_END", toolCallId: "steer_1" },
+        {
+          type: "TOOL_CALL_RESULT",
+          toolCallId: "steer_1",
+          content: '{"status":"delivered"}',
+        },
+      ]).parts,
+    );
+    expect(blocks).toMatchObject([{ type: "steered", text }]);
   });
 
   test("a subagent still open when the run fails or is stopped reads as stopped, and one waiting for the person stays open", () => {

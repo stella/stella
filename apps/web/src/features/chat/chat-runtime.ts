@@ -82,6 +82,7 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import {
   awaitsApprovalAnswer,
+  awaitsCardAnswer,
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
   isChatClientRequestActive,
@@ -575,9 +576,12 @@ type CreateChatRuntimeProps = {
 };
 
 type ActiveToolResultOperation = {
-  /** The answers of a request the server refused, told once the messages
-   *  shown are back as they were. */
-  refused: readonly HeldAnswer[];
+  /** The answers of a request the server did not accept, and whether it may
+   *  have them, told once the messages shown are back as they were. */
+  unaccepted: {
+    answers: readonly HeldAnswer[];
+    delivery: "not_sent" | "unknown";
+  };
   rejection: Error | undefined;
 };
 
@@ -630,6 +634,10 @@ const asksQuestion = (
       (part) => part.type === "tool-call" && part.id === questionId,
     ),
   );
+/** What became of an answer to a local run's request: what the server said,
+ *  or, when it said nothing, whether it may have it. */
+type LocalRunRequestAnswerDelivery =
+  ChatLocalRunRequestAnswerOutcome | { type: "not_sent" } | { type: "unknown" };
 
 /** For a result nothing on the page waits to hear about. */
 const UNHEARD_CARRIER: ToolResultCarrier = {
@@ -657,6 +665,32 @@ export const hasChatErrorCode = (error: unknown, code: string): boolean => {
   }
 
   return false;
+};
+
+const CLIENT_ERROR_STATUS = 400;
+const REQUEST_TIMEOUT_STATUS = 408;
+const SERVER_ERROR_STATUS = 500;
+
+/**
+ * Whether the server may have what a failed request carried. It does not
+ * where it refused the request; a lost response (an `APIError` without an HTTP
+ * status), or a server that broke off, says nothing either way.
+ */
+const undeliveredBy = (error: unknown): "not_sent" | "unknown" => {
+  const visited = new Set<Error>();
+  let current = error;
+  while (current instanceof Error && !visited.has(current)) {
+    if (APIError.is(current)) {
+      return current.status >= CLIENT_ERROR_STATUS &&
+        current.status < SERVER_ERROR_STATUS &&
+        current.status !== REQUEST_TIMEOUT_STATUS
+        ? "not_sent"
+        : "unknown";
+    }
+    visited.add(current);
+    current = current.cause;
+  }
+  return "unknown";
 };
 
 const isRejectedChatContinuation = (error: unknown): boolean =>
@@ -1176,11 +1210,12 @@ export const createChatRuntime = ({
           settleHeldAnswers(carried, "sent");
           return;
         }
+        const delivery = undeliveredBy(failure);
         if (activeToolResultOperation === undefined) {
-          settleHeldAnswers(carried, "not_sent");
+          settleHeldAnswers(carried, delivery);
           return;
         }
-        activeToolResultOperation.refused = carried;
+        activeToolResultOperation.unaccepted = { answers: carried, delivery };
         for (const answer of carried) {
           heldAnswers.delete(answer);
         }
@@ -2099,30 +2134,29 @@ export const createChatRuntime = ({
    */
   const localRunAnswers = new Map<
     string,
-    Promise<ChatLocalRunRequestAnswerOutcome | null>
+    Promise<LocalRunRequestAnswerDelivery>
   >();
 
   /**
    * Answer a request the run on the member's computer asked, beside its
    * running turn (`answer-request.ts`). The turn's stream says once the run
    * took it; the outcome says when it could not (resolved already, expired,
-   * refused). `null` when no turn of this page runs to take it, or the
-   * request failed.
+   * refused), and otherwise whether the request may have reached it.
    */
   const answerLocalRunRequest = async (
     requestId: string,
     answer: ChatLocalRunRequestAnswer,
-  ): Promise<ChatLocalRunRequestAnswerOutcome | null> => {
+  ): Promise<LocalRunRequestAnswerDelivery> => {
     const answering = localRunAnswers.get(requestId);
     if (answering !== undefined) {
       return await answering;
     }
-    const send = async (): Promise<ChatLocalRunRequestAnswerOutcome | null> => {
+    const send = async (): Promise<LocalRunRequestAnswerDelivery> => {
       // A request still on its way has no turn the server runs yet.
       await requestAnswered.promise;
       const answeredTurn = turnId;
       if (answeredTurn === null || isStoppedTurn()) {
-        return null;
+        return { type: "not_sent" };
       }
       const sent = await Result.tryPromise(
         async (): Promise<Result<ChatLocalRunRequestAnswerOutcome, APIError>> =>
@@ -2138,7 +2172,7 @@ export const createChatRuntime = ({
           }),
       );
       // An answer to a turn the page has left is not this turn's error.
-      const failed = (cause: unknown) => {
+      const failed = (cause: unknown): LocalRunRequestAnswerDelivery => {
         if (turnId === answeredTurn) {
           captureRuntimeError(cause);
         } else {
@@ -2147,7 +2181,7 @@ export const createChatRuntime = ({
             scope: { type: "handler", handlerId: "chatRuntime:localRunAnswer" },
           });
         }
-        return null;
+        return { type: undeliveredBy(cause) };
       };
       if (Result.isError(sent)) {
         return failed(sent.error.cause);
@@ -2160,8 +2194,12 @@ export const createChatRuntime = ({
     const answered = send();
     localRunAnswers.set(requestId, answered);
     const outcome = await answered;
-    // Not sent, or refused unsent: the member can answer again.
-    if (outcome === null || outcome.type === "refused") {
+    // Not known to be taken, or refused unsent: the member can answer again.
+    if (
+      outcome.type === "not_sent" ||
+      outcome.type === "unknown" ||
+      outcome.type === "refused"
+    ) {
       localRunAnswers.delete(requestId);
     }
     return outcome;
@@ -2193,7 +2231,7 @@ export const createChatRuntime = ({
         firstHeld?.messagesBefore ?? snapshot.messages;
       const errorBeforeResult = snapshot.error;
       const operation: ActiveToolResultOperation = {
-        refused: [],
+        unaccepted: { answers: [], delivery: "not_sent" },
         rejection: undefined,
       };
       activeToolResultOperation = operation;
@@ -2277,10 +2315,13 @@ export const createChatRuntime = ({
       }
       // Told unsent below, so shown unsent, whatever kept the request from
       // the server. A stopped turn's cards come with its reload.
-      if (operation.refused.length > 0 && !isStoppedTurn()) {
+      if (operation.unaccepted.answers.length > 0 && !isStoppedTurn()) {
         showMessages(messagesBeforeResult);
       }
-      settleHeldAnswers(operation.refused, "not_sent");
+      settleHeldAnswers(
+        operation.unaccepted.answers,
+        operation.unaccepted.delivery,
+      );
       // Held on only while its turn still waits, for another card's answer.
       if (
         heldAnswers.has(held) &&
@@ -2307,14 +2348,14 @@ export const createChatRuntime = ({
     answers: ChatLocalRunQuestionReply["answers"] | null,
   ): Promise<ChatAnswerDelivery> => {
     if (isStoppedTurn()) {
-      return "not_sent";
+      return questionAnswers.untaken(interruptId, "not_sent");
     }
     // Answered already, and the turn's stream has not closed it yet.
     if (
       !questionAnswers.isOnItsWay(interruptId) &&
       localRunAnswers.has(interruptId)
     ) {
-      return "closed";
+      return questionAnswers.untaken(interruptId, "closed");
     }
     return await questionAnswers.send({
       content: JSON.stringify(answers),
@@ -2333,12 +2374,13 @@ export const createChatRuntime = ({
       interruptId,
       answers === null ? { type: "dismiss" } : { type: "question", answers },
     );
-    switch (outcome?.type) {
+    switch (outcome.type) {
       case "answered":
         return "sent";
-      // Unsent: the question stays open for another answer.
-      case undefined:
-        return "not_sent";
+      // The question stays open for another answer.
+      case "not_sent":
+      case "unknown":
+        return outcome.type;
       case "refused":
         return outcome.reason === "partial_answer_not_taken"
           ? "partial_not_taken"
@@ -2459,7 +2501,9 @@ export const createChatRuntime = ({
         type: "approval",
         decision: localRunDecisionOf(response),
       });
-      return outcome === null || outcome.type === "refused"
+      return outcome.type === "not_sent" ||
+        outcome.type === "unknown" ||
+        outcome.type === "refused"
         ? Result.err(
             new ChatRequestError({
               kind: "preparation_failed",
@@ -2686,6 +2730,14 @@ export const createChatRuntime = ({
       await questionAnswers.send({
         content: JSON.stringify(output),
         deliver: async (progress) => {
+          // A message holds its question while it is prepared, and the
+          // question may have closed by then.
+          if (
+            !isStoppedTurn() &&
+            !awaitsCardAnswer(snapshot.messages, toolCallId)
+          ) {
+            return "closed";
+          }
           const settled = Promise.withResolvers<ChatAnswerDelivery>();
           // Settled as soon as the server says it has the answer; the turn's
           // answer streams on, and its failure is the thread's to show.

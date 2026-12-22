@@ -514,6 +514,7 @@ function useNoticeText({
       "reply-too-long": t("replyKept.tooLong"),
       "reply-partial-not-taken": t("replyKept.partialNotTaken"),
       "reply-not-sent": t("replyKept.notSent"),
+      "reply-unconfirmed": t("replyKept.answerUnconfirmed"),
       "reply-question-closed": t("replyKept.questionClosed"),
     } as const satisfies Record<Exclude<SendRefusal, object>, string>;
     if (typeof sendError === "string") {

@@ -771,6 +771,7 @@
     "renameThread": "Rename conversation",
     "renameUnavailableEmptyThread": "Send a message first, then the conversation can be renamed.",
     "replyKept": {
+      "answerUnconfirmed": "Your answer may have arrived. Check the conversation before you send it again.",
       "messageRefused": "Your choices were sent, but not your message",
       "messageUnconfirmed": "The agent may not have received your message. Check its answer before you send it again.",
       "notSent": "Your answer was not sent. Try again.",

@@ -1,12 +1,17 @@
+import { panic } from "better-result";
+
 /**
  * What became of an answer to a card. Only `sent` took the words: the server
- * has a request that carries them. Those of any other are still the member's
- * to send: `not_sent` leaves the card open for another try, as does
- * `partial_not_taken` (the computer's stella desktop takes only a whole set of
- * answers), `closed` came after another answer or the question's end.
+ * has a request that carries them.
+ * - `not_sent`: the server does not have it; the card is open for another try.
+ * - `partial_not_taken`: it leaves questions open, and the computer's stella
+ *   desktop takes only a whole set, so nothing was sent.
+ * - `closed`: it came after another answer or the question's end.
+ * - `unknown`: its request got no answer, so the server may have it. Nothing
+ *   sends its words again but the member.
  */
 export type ChatAnswerDelivery =
-  "sent" | "not_sent" | "partial_not_taken" | "closed";
+  "sent" | "not_sent" | "partial_not_taken" | "closed" | "unknown";
 
 /**
  * Where the answer to a question is. A question without one is open.
@@ -25,6 +30,24 @@ export type ChatQuestionAnswers = ReadonlyMap<string, ChatQuestionAnswer>;
 
 export const NO_QUESTION_ANSWERS: ReadonlyMap<string, ChatQuestionAnswer> =
   new Map();
+
+/** Where a question is once an attempt to answer it ended so: `null`, open. */
+const statusAfter = (
+  delivery: ChatAnswerDelivery,
+): "sent" | "closed" | null => {
+  switch (delivery) {
+    case "sent":
+    case "closed":
+      return delivery;
+    case "not_sent":
+    case "partial_not_taken":
+    case "unknown":
+      return null;
+    default:
+      delivery satisfies never;
+      return panic("Unhandled answer delivery");
+  }
+};
 
 /** Whether the server may still come to have an answer it does not yet. */
 export const isAnswerOnItsWay = (
@@ -60,6 +83,8 @@ export const createQuestionAnswers = ({
     string,
     { content: string; delivery: Promise<ChatAnswerDelivery> }
   >();
+  /** The questions an answer may have reached without the page hearing so. */
+  const unconfirmed = new Set<string>();
   const put = (
     questionId: string,
     { reply, status }: ChatQuestionAnswer,
@@ -74,6 +99,15 @@ export const createQuestionAnswers = ({
     show(answers);
   };
 
+  /**
+   * What an answer that did not go is told. One the page never heard about
+   * may be why this one was not taken, so its words cannot be told unsent.
+   */
+  const untaken = (
+    questionId: string,
+    delivery: Exclude<ChatAnswerDelivery, "sent">,
+  ): ChatAnswerDelivery => (unconfirmed.has(questionId) ? "unknown" : delivery);
+
   return {
     /** Forgets the settled answers of questions the thread shows no more. */
     dropGone: () => {
@@ -85,6 +119,7 @@ export const createQuestionAnswers = ({
         show(answers);
       }
     },
+    untaken,
     /** Whether an attempt for the question has not settled yet. */
     isOnItsWay: (questionId: string) => onTheirWay.has(questionId),
     /**
@@ -109,19 +144,21 @@ export const createQuestionAnswers = ({
       const attempt = async (): Promise<ChatAnswerDelivery> => {
         let delivery: ChatAnswerDelivery = "not_sent";
         try {
-          delivery = await deliver((status) =>
+          const outcome = await deliver((status) =>
             put(questionId, { reply, status }),
           );
+          delivery =
+            outcome === "sent" ? outcome : untaken(questionId, outcome);
         } finally {
           onTheirWay.delete(questionId);
-          if (
-            delivery === "not_sent" ||
-            delivery === "partial_not_taken" ||
-            !isAsked(questionId)
-          ) {
+          if (delivery === "unknown") {
+            unconfirmed.add(questionId);
+          }
+          const status = statusAfter(delivery);
+          if (status === null || !isAsked(questionId)) {
             reopen(questionId);
           } else {
-            put(questionId, { reply, status: delivery });
+            put(questionId, { reply, status });
           }
         }
         return delivery;

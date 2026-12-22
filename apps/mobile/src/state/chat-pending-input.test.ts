@@ -10,10 +10,7 @@ import {
   chatLocalRunQuestionReplySchema,
   type LocalRunQuestionPause,
 } from "@stll/api-contract/chat-local-run-question";
-import type {
-  ChatLocalRunRequest,
-  ChatLocalRunRequestAnswerOutcome,
-} from "@stll/api-contract/chat-local-run-request";
+import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_CLOUD_RUN_TARGET,
   type ChatLocalRunTarget,
@@ -48,7 +45,7 @@ import {
   showsPendingInput,
   unsentStepWords,
 } from "./chat-pending-input";
-import type { PendingInput } from "./chat-pending-input";
+import type { PendingInput, RequestAnswerDelivery } from "./chat-pending-input";
 import { chatContinueBody } from "./chat-stream";
 import { DRAFT_TAKEN, type DraftTake } from "./composer-drafts";
 
@@ -650,7 +647,7 @@ describe("a message sent while the turn waits", () => {
 
   test("hands several questions' words over only once the run took the options", async () => {
     const handOver = async (
-      outcome: ChatLocalRunRequestAnswerOutcome | null,
+      outcome: RequestAnswerDelivery,
       taken: DraftTake = DRAFT_TAKEN,
     ) => {
       const calls: string[] = [];
@@ -676,7 +673,8 @@ describe("a message sent while the turn waits", () => {
       "kept: failed",
     ]);
     for (const [outcome, reason] of [
-      [null, "reply-not-sent"],
+      [{ type: "not_sent" }, "reply-not-sent"],
+      [{ type: "unknown" }, "reply-unconfirmed"],
       [{ type: "already_resolved" }, "reply-question-closed"],
       [{ type: "refused", reason: "run_full" }, "reply-not-sent"],
       [

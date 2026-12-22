@@ -14,11 +14,16 @@ import {
   CHAT_LOCAL_RUN_STEER_EVENT,
   type ChatLocalRunQuestion,
 } from "@stll/api-contract/chat-run-target";
-import { DESKTOP_RUNNER_ANSWER_LIMITS } from "@stll/api-contract/desktop-runner";
+import type { ChatMemberSendAction } from "@stll/api-contract/chat-send-intent";
+import {
+  DESKTOP_RUNNER_ANSWER_LIMITS,
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+} from "@stll/api-contract/desktop-runner";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
+import type { ChatSendDestination } from "@/features/chat/chat-question-reply";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
@@ -53,6 +58,7 @@ const { openChatThreadDomPage } =
   await import("@/components/chat/chat-thread-dom-page");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
+const { THREAD_MESSAGE } = await import("@/features/chat/chat-question-reply");
 const { invalidateChatThread } = await import("@/features/chat/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -924,10 +930,13 @@ const openAskingRun = async () => {
   });
   let sent: Promise<unknown> | undefined;
   await act(async () => {
-    sent = live.session().sendMessage({
-      content: "Draft the lease",
-      id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c1"),
-    });
+    sent = live.session().sendMessage(
+      {
+        content: "Draft the lease",
+        id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c1"),
+      },
+      live.session().sendDestinationOf("send"),
+    );
     await Promise.resolve();
   });
   const card = await questionCard(live.view.container);
@@ -1137,10 +1146,13 @@ describe("a local run's question beside its running turn", () => {
     });
     await act(async () => {
       detached(
-        live.session().sendMessage({
-          content: "Use the short form",
-          id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c8"),
-        }),
+        live.session().sendMessage(
+          {
+            content: "Use the short form",
+            id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c8"),
+          },
+          live.session().sendDestinationOf("send"),
+        ),
         "local-run-question-card.send",
       );
       await Promise.resolve();
@@ -1175,7 +1187,7 @@ describe("a local run's question beside its running turn", () => {
   /** The run asking `questions`, on a server that also keeps a queue. */
   const openAsking = async (
     questions: AskedQuestions,
-    outcome?: Record<string, unknown>,
+    outcome?: Record<string, unknown> | "lost",
     /** What the turn makes of a message handed to it mid-turn; without it
      *  the turn takes none. */
     steer?: "steered" | "refused",
@@ -1213,6 +1225,9 @@ describe("a local run's question beside its running turn", () => {
         }
         if (pathname === ANSWER_PATH && outcome !== undefined) {
           handed.push(await body());
+          if (outcome === "lost") {
+            throw new TypeError("Failed to fetch");
+          }
           return Response.json({ outcome });
         }
         if (pathname === STEER_PATH && steer !== undefined) {
@@ -1253,15 +1268,19 @@ describe("a local run's question beside its running turn", () => {
     });
     const card = await questionCard(live.view.container);
     const send = async (
-      action: "sendMessage" | "queueMessage",
+      action: ChatMemberSendAction,
       content: string,
+      destination?: ChatSendDestination,
     ) => {
       let sent: unknown;
       await act(async () => {
-        sent = await live.session()[action]({
-          content,
-          id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c8"),
-        });
+        sent = await live.session().sendMessage(
+          {
+            content,
+            id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c8"),
+          },
+          destination ?? live.session().sendDestinationOf(action),
+        );
       });
       return sent;
     };
@@ -1274,7 +1293,7 @@ describe("a local run's question beside its running turn", () => {
     ]);
     expect(live.session().messageAnswers?.type).toBe("local-run");
     fireEvent.click(within(card).getByRole("button", { name: "Lessor" }));
-    expect(await send("sendMessage", "<p>and a guarantor</p>")).toEqual({
+    expect(await send("send", "<p>and a guarantor</p>")).toEqual({
       kind: "sent",
     });
     expect(server.answers.map(({ body }) => body)).toEqual([
@@ -1306,11 +1325,86 @@ describe("a local run's question beside its running turn", () => {
     const { queued, send, server } = await openAsking([openLaw]);
     const notices = heardNotices();
     const words = "a".repeat(DESKTOP_RUNNER_ANSWER_LIMITS.maxAnswerLength + 1);
-    expect(await send("sendMessage", `<p>${words}</p>`)).toEqual({
+    expect(await send("send", `<p>${words}</p>`)).toEqual({
       kind: "kept",
     });
     expect(notices()).toMatchObject([{ title: KEPT.tooLong }]);
     expect(queued).toEqual([]);
+    expect(server.answers).toEqual([]);
+  });
+
+  test("a message too long to hand over says so, whatever it asks for", async () => {
+    // Longer than a turn takes mid-turn, which once let it wait unanswered.
+    const long = `<p>${"a".repeat(DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH)}</p>`;
+    for (const questions of [
+      [openLaw],
+      [openLaw, signatories],
+    ] satisfies AskedQuestions[]) {
+      const { handed, queued, send, server } = await openAsking(
+        questions,
+        { type: "answered" },
+        "steered",
+      );
+      const notices = heardNotices();
+      expect(await send("send", long)).toEqual({ kind: "kept" });
+      expect(notices()).toMatchObject([{ title: KEPT.tooLong }]);
+      expect(handed).toEqual([]);
+      expect(queued).toEqual([]);
+      expect(server.answers).toEqual([]);
+      await act(async () => cleanup());
+      __resetChatRequestStateForTests();
+    }
+  });
+
+  test("an answer whose response is lost stays with the member and goes nowhere else", async () => {
+    for (const questions of [
+      [openLaw],
+      [openLaw, signatories],
+    ] satisfies AskedQuestions[]) {
+      const { card, handed, live, queued, send } = await openAsking(
+        questions,
+        "lost",
+        "steered",
+      );
+      fireEvent.click(within(card).getByRole("button", { name: "Czech" }));
+      const notices = heardNotices();
+      expect(await send("send", "<p>and a guarantor</p>")).toEqual({
+        kind: "kept",
+      });
+      expect(notices()).toMatchObject([{ title: KEPT.answerUnconfirmed }]);
+      expect(handed).toHaveLength(1);
+      expect(queued).toEqual([]);
+      // The card asks again: nothing says the run has an answer.
+      expect(live.session().questionAnswers.get(INTERRUPT_ID)).toBeUndefined();
+      await act(async () => cleanup());
+      __resetChatRequestStateForTests();
+    }
+  });
+
+  test("a card's answer whose response is lost says it may have arrived", async () => {
+    const { card, handed } = await openAsking([governingLaw], "lost");
+    const notices = heardNotices();
+    fireEvent.click(within(card).getByRole("button", { name: "Czech" }));
+    fireEvent.click(
+      within(card).getByRole("button", { name: messages.chat.askUser.submit }),
+    );
+    await waitFor(() => {
+      expect(handed).toHaveLength(1);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(notices()).toMatchObject([{ title: KEPT.answerUnconfirmed }]);
+  });
+
+  test("a message sent before the question opened waits behind it", async () => {
+    const { queued, send, server } = await openAsking([openLaw], {
+      type: "answered",
+    });
+    expect(
+      await send("send", "<p>Then the annex</p>", THREAD_MESSAGE),
+    ).toMatchObject({ kind: "sent" });
+    expect(queued).toHaveLength(1);
     expect(server.answers).toEqual([]);
   });
 
@@ -1330,7 +1424,7 @@ describe("a local run's question beside its running turn", () => {
     );
     expect(live.session().messageAnswers?.type).toBe("local-run");
     fireEvent.click(within(card).getByRole("button", { name: "Czech" }));
-    expect(await send("sendMessage", STEERED.text)).toEqual({ kind: "sent" });
+    expect(await send("send", STEERED.text)).toEqual({ kind: "sent" });
     expect(handed).toEqual([PICKED_LAW, STEERED]);
     expect(queued).toEqual([]);
     expect(server.unexpected).toEqual([]);
@@ -1375,7 +1469,7 @@ describe("a local run's question beside its running turn", () => {
       );
       fireEvent.click(within(card).getByRole("button", { name: "Czech" }));
       const notices = heardNotices();
-      expect(await send("sendMessage", STEERED.text)).toEqual({ kind: "kept" });
+      expect(await send("send", STEERED.text)).toEqual({ kind: "kept" });
       expect(notices()).toMatchObject([...told]);
       expect(handed).toEqual([...expected]);
       expect(queued).toEqual([]);
@@ -1393,7 +1487,7 @@ describe("a local run's question beside its running turn", () => {
     ] satisfies AskedQuestions[]) {
       const { live, queued, send, server } = await openAsking(questions);
       expect(live.session().messageAnswers).toBeNull();
-      expect(await send("sendMessage", "<p>open sesame</p>")).toMatchObject({
+      expect(await send("send", "<p>open sesame</p>")).toMatchObject({
         kind: "sent",
       });
       expect(queued).toHaveLength(1);
@@ -1405,9 +1499,9 @@ describe("a local run's question beside its running turn", () => {
 
   test("the queue action queues, and a message with more than words does too", async () => {
     const { queued, send, server } = await openAsking([openLaw]);
-    await send("queueMessage", "<p>Then the annex</p>");
+    await send("queue", "<p>Then the annex</p>");
     expect(queued).toHaveLength(1);
-    await send("sendMessage", "<ul><li><p>Then the annex</p></li></ul>");
+    await send("send", "<ul><li><p>Then the annex</p></li></ul>");
     expect(queued).toHaveLength(2);
     expect(server.answers).toEqual([]);
   });
@@ -1419,7 +1513,7 @@ describe("a local run's question beside its running turn", () => {
       { type: "cancelled" },
     ]) {
       const { queued, send } = await openAsking([openLaw], outcome);
-      expect(await send("sendMessage", "<p>Czech law</p>")).toMatchObject({
+      expect(await send("send", "<p>Czech law</p>")).toMatchObject({
         kind: "sent",
       });
       expect(queued).toHaveLength(1);
@@ -1434,7 +1528,7 @@ describe("a local run's question beside its running turn", () => {
       reason: "run_full",
     });
     const notices = heardNotices();
-    expect(await send("sendMessage", "<p>Czech law</p>")).toEqual({
+    expect(await send("send", "<p>Czech law</p>")).toEqual({
       kind: "kept",
     });
     expect(notices()).toMatchObject([{ title: KEPT.notSent }]);

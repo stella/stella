@@ -310,6 +310,7 @@
     "refreshChat": "Odśwież czat",
     "removeAttachment": "Usuń {name}",
     "replyKept": {
+      "answerUnconfirmed": "Twoja odpowiedź mogła dotrzeć. Sprawdź rozmowę, zanim wyślesz ją ponownie.",
       "notSent": "Odpowiedź nie została wysłana. Spróbuj ponownie.",
       "partialNotTaken": "Ta wersja stella desktop przyjmuje tylko odpowiedzi na wszystkie pytania naraz. Zaktualizuj stella desktop lub odpowiedz na każde pytanie na karcie.",
       "questionClosed": "To pytanie nie jest już otwarte, więc odpowiedź nie została wysłana.",

@@ -455,7 +455,7 @@ test.each(TWO_CARDS_PAGES)(
 );
 
 test.each(TWO_CARDS_PAGES)(
-  "a request that never reached the server gives both cards their answers back (restored: $restored)",
+  "a request without an answer gives both cards their answers back, as ones that may have arrived (restored: $restored)",
   async ({ restored }) => {
     const { answer, cardStates, unsubscribe } = await openTwoCards(
       restored,
@@ -467,8 +467,8 @@ test.each(TWO_CARDS_PAGES)(
       const first = answer(FIRST_CALL_ID, "Buyer words");
       const second = answer(NEXT_CALL_ID, "Seller words");
       expect(await Promise.all([first.delivery, second.delivery])).toEqual([
-        "not_sent",
-        "not_sent",
+        "unknown",
+        "unknown",
       ]);
       await settle();
       expect(cardStates()).toEqual(["input-complete", "input-complete"]);

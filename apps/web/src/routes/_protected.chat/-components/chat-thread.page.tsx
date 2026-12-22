@@ -358,8 +358,7 @@ export const ChatThreadPage = ({
     continuePausedTurn,
     resendLatestMessage,
     sendMessage,
-    queueMessage,
-    sendIntentOf,
+    sendDestinationOf,
     queue,
     stop,
     stopPending,
@@ -685,10 +684,12 @@ export const ChatThreadPage = ({
       // with a message starts a new thread's turn; any other message goes
       // where this thread's send routing puts it, and one steered into or
       // queued behind a running turn opens nothing.
+      // What it answers is read here too, not once the message is ready.
+      const destination = sendDestinationOf(action);
       if (newThreadMessages.length > 0) {
         composerModels.openDesktopForSend(CHAT_SEND_INTENT.start);
       } else if (!handledReserved) {
-        composerModels.openDesktopForSend(sendIntentOf(action));
+        composerModels.openDesktopForSend(destination.intent);
       }
       if (handledReserved) {
         const newThreadMessage = newThreadMessages.at(0);
@@ -761,11 +762,7 @@ export const ChatThreadPage = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      const send = {
-        [CHAT_MEMBER_SEND_ACTION.send]: sendMessage,
-        [CHAT_MEMBER_SEND_ACTION.queue]: queueMessage,
-      } satisfies Record<ChatMemberSendAction, typeof sendMessage>;
-      return await send[action](message.value);
+      return await sendMessage(message.value, destination);
     },
   );
   const handleSend = useLatestCallback(
@@ -919,10 +916,11 @@ export const ChatThreadPage = ({
                                 );
                                 detached(
                                   controller.submit(async (draft) => {
+                                    const destination = sendDestinationOf(
+                                      CHAT_MEMBER_SEND_ACTION.send,
+                                    );
                                     composerModels.openDesktopForSend(
-                                      sendIntentOf(
-                                        CHAT_MEMBER_SEND_ACTION.send,
-                                      ),
+                                      destination.intent,
                                     );
                                     if (!(await ensureAIAvailable())) {
                                       return CHAT_SEND_KEPT;
@@ -936,7 +934,10 @@ export const ChatThreadPage = ({
                                       );
                                       return CHAT_SEND_KEPT;
                                     }
-                                    return await sendMessage(message.value);
+                                    return await sendMessage(
+                                      message.value,
+                                      destination,
+                                    );
                                   }),
                                   "chat-thread-page.submit",
                                 );

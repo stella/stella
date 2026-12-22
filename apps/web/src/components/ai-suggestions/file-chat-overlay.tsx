@@ -161,6 +161,10 @@ import { useInspectorCommandStore } from "@/components/inspector/inspector-comma
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
 import { useAIKeyGate } from "@/components/require-ai-key";
+import {
+  type ChatSendDestination,
+  THREAD_MESSAGE,
+} from "@/features/chat/chat-question-reply";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -1552,7 +1556,7 @@ const FileChatOverlayInner = ({
     workAwaitedAtOpen,
     continuePausedTurn,
     resendLatestMessage,
-    sendIntentOf,
+    sendDestinationOf,
     sendMessage,
     queue,
     stop,
@@ -1615,9 +1619,11 @@ const FileChatOverlayInner = ({
   });
   const handlePromptSubmit = useLatestCallback(
     async ({
+      destination,
       prompt,
       files,
     }: {
+      destination: ChatSendDestination;
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
@@ -1672,7 +1678,7 @@ const FileChatOverlayInner = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value, {
+      return await sendMessage(message.value, destination, {
         body: { runTarget: composer.getRunTarget() },
       });
     },
@@ -2192,7 +2198,11 @@ const FileChatOverlayInner = ({
             detached(
               editorController.submit(
                 async ({ files, html }) =>
-                  await handlePromptSubmit({ files, prompt: html }),
+                  await handlePromptSubmit({
+                    destination: THREAD_MESSAGE,
+                    files,
+                    prompt: html,
+                  }),
               ),
               "file-chat-overlay.handoff-send",
             );
@@ -2563,8 +2573,9 @@ const FileChatOverlayInner = ({
         },
       });
       if (!handledReserved) {
-        composer.openDesktopForSend(sendIntentOf(CHAT_MEMBER_SEND_ACTION.send));
-        return await handlePromptSubmit({ prompt, files });
+        const destination = sendDestinationOf(CHAT_MEMBER_SEND_ACTION.send);
+        composer.openDesktopForSend(destination.intent);
+        return await handlePromptSubmit({ destination, prompt, files });
       }
 
       const newThreadMessage = newThreadMessages.at(0);
@@ -2764,9 +2775,10 @@ const FileChatOverlayInner = ({
                   ) {
                     return;
                   }
-                  composer.openDesktopForSend(
-                    sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                  const destination = sendDestinationOf(
+                    CHAT_MEMBER_SEND_ACTION.send,
                   );
+                  composer.openDesktopForSend(destination.intent);
                   editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
                     editorController.submit(async (draft) => {
@@ -2787,7 +2799,7 @@ const FileChatOverlayInner = ({
                         );
                         return CHAT_SEND_KEPT;
                       }
-                      return await sendMessage(message.value, {
+                      return await sendMessage(message.value, destination, {
                         body: { runTarget: composer.getRunTarget() },
                       });
                     }),

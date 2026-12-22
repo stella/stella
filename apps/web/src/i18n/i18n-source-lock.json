@@ -2148,6 +2148,7 @@
   "chat.removeSuggestion": "(remove)",
   "chat.renameThread": "Rename conversation",
   "chat.renameUnavailableEmptyThread": "Send a message first, then the conversation can be renamed.",
+  "chat.replyKept.answerUnconfirmed": "Your answer may have arrived. Check the conversation before you send it again.",
   "chat.replyKept.messageRefused": "Your choices were sent, but not your message",
   "chat.replyKept.messageUnconfirmed": "The agent may not have received your message. Check its answer before you send it again.",
   "chat.replyKept.notSent": "Your answer was not sent. Try again.",

@@ -771,6 +771,7 @@
     "renameThread": "Renomear conversa",
     "renameUnavailableEmptyThread": "Envie uma mensagem primeiro; depois será possível renomear a conversa.",
     "replyKept": {
+      "answerUnconfirmed": "Sua resposta pode ter chegado. Confira a conversa antes de enviá-la de novo.",
       "messageRefused": "Suas escolhas foram enviadas, mas sua mensagem não",
       "messageUnconfirmed": "O agente pode não ter recebido sua mensagem. Confira a resposta dele antes de enviá-la de novo.",
       "notSent": "Sua resposta não foi enviada. Tente novamente.",

@@ -771,6 +771,7 @@
     "renameThread": "Premenovať konverzáciu",
     "renameUnavailableEmptyThread": "Najprv odošlite správu, potom bude možné konverzáciu premenovať.",
     "replyKept": {
+      "answerUnconfirmed": "Odpoveď možno dorazila. Skôr než ju pošlete znova, pozrite si konverzáciu.",
       "messageRefused": "Vaše voľby sa odoslali, správa však nie",
       "messageUnconfirmed": "Agent možno vašu správu nedostal. Skôr než ju pošlete znova, pozrite si jeho odpoveď.",
       "notSent": "Odpoveď sa neodoslala. Skúste to znova.",

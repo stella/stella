@@ -18,13 +18,9 @@ import { CHAT_LOCAL_RUN_STEER_SOURCE } from "@stll/api-contract/chat-run-target"
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
-  CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
   CHAT_TURN_STEERING,
   type ChatMemberSendAction,
-  type ChatSendIntent,
-  chatSendIntent,
-  type ChatThreadSendState,
 } from "@stll/api-contract/chat-send-intent";
 import type { OlderPageAuthors } from "@stll/api-contract/chat-thread-seat";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
@@ -121,9 +117,13 @@ import { entityReferenceHref } from "@/components/references/reference.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
+  type ChatSendDestination,
+  chatSendDestination,
+  type ChatThreadSendRead,
   questionReplyNotice,
   type QuestionReplyRefusal,
-  replyToOpenQuestion,
+  routeMessage,
+  THREAD_MESSAGE,
 } from "@/features/chat/chat-question-reply";
 import {
   type ChatQueue,
@@ -150,6 +150,7 @@ import {
   queuedSendNow,
   queuedSteerOf,
   queueMoveTarget,
+  rawMessageText,
   snapshotChatRequestOptions,
   steerableMessageText,
   withQueuedMessageMoved,
@@ -786,13 +787,6 @@ export const useChatSession = ({
   const stop = useCallback(() => {
     liveChat().stop();
   }, [liveChat]);
-  const answerLocalRunQuestion = useCallback<
-    ChatRuntime["answerLocalRunQuestion"]
-  >(
-    async (interruptId, answers) =>
-      await liveChat().answerLocalRunQuestion(interruptId, answers),
-    [liveChat],
-  );
   // Leaving lets go of the runtime this render held, never a later one.
   const leave = chat.leave;
 
@@ -1054,7 +1048,7 @@ export const useChatSession = ({
   }, [liveChat]);
 
   /** What the thread is doing now, as the send routing reads it. */
-  const threadSendState = useCallback((): ChatThreadSendState => {
+  const readThreadSend = useCallback((): ChatThreadSendRead => {
     // A wait is read first: a card can show while the request that brought
     // it still ends, and a steer then has to decline it to reach the turn.
     const {
@@ -1068,28 +1062,35 @@ export const useChatSession = ({
       messages: projectCanonicalChatUIMessages(shown),
     });
     if (waiting !== null) {
-      return { type: "waiting_on_member", steering, wait: waiting.wait };
+      return {
+        state: { type: "waiting_on_member", steering, wait: waiting.wait },
+        waiting,
+      };
     }
     if (turnRuns()) {
-      return { type: "working", steering };
+      return { state: { type: "working", steering }, waiting };
     }
     // Messages queued ahead that nothing holds go first: the server is
     // about to send them, and refuses a new one that would jump them.
     const current = readQueue();
-    return current.items.length > 0 && current.hold === null
-      ? { type: "working", steering: CHAT_TURN_STEERING.notSteerable }
-      : { type: "idle" };
+    return {
+      state:
+        current.items.length > 0 && current.hold === null
+          ? { type: "working", steering: CHAT_TURN_STEERING.notSteerable }
+          : { type: "idle" },
+      waiting,
+    };
   }, [actsOnTurnOf, liveChat, readQueue, turnRuns]);
 
   /**
-   * Where a message the member sends now goes (`chatSendIntent`), read
-   * synchronously, so a send handler can decide inside the member's gesture
-   * whether the message starts a turn.
+   * Where a message the member sends now goes. Read synchronously, inside the
+   * member's gesture and before anything the send waits for: it says whether
+   * the message starts a turn, and which question it answers.
    */
-  const sendIntentOf = useCallback(
-    (action: ChatMemberSendAction): ChatSendIntent =>
-      chatSendIntent(threadSendState(), action),
-    [threadSendState],
+  const sendDestinationOf = useCallback(
+    (action: ChatMemberSendAction) =>
+      chatSendDestination(readThreadSend(), action),
+    [readThreadSend],
   );
 
   /** Put a message the server did not take back into the composer. Falls
@@ -1291,91 +1292,57 @@ export const useChatSession = ({
     [t],
   );
 
-  /**
-   * Answers the question the turn waits on with the words of `message`
-   * (`replyToOpenQuestion`). `null` when the question closed meanwhile, so
-   * the message goes where the thread now takes it.
-   */
-  const answerQuestionWith = useCallback(
-    async (
-      message: ChatUserMessageInput,
-      options?: ChatSendMessageOptions,
-    ): Promise<ChatSendOutcome | null> => {
-      const html = steerableMessageText(message, withRequestSnapshots(options));
-      const words = html === null ? null : plainTextOfChatHtml(html);
-      if (html === null || words === null) {
-        // Files, mentions or an anonymized message: an answer holds words.
-        return await enqueueMessage(message, options);
+  /** A card's answer that may have arrived says so, as a typed one does. */
+  const sayUnconfirmed = useCallback(
+    (delivery: ChatAnswerDelivery): ChatAnswerDelivery => {
+      if (delivery === "unknown") {
+        notifyReplyKept("answer_unconfirmed");
       }
-      const outcome = await replyToOpenQuestion({
-        html,
-        openWait: () => {
-          const { localRunQuestion, messages: shown } =
-            liveChat().getSnapshot();
-          return openSendWaitOf({
-            actsOnTurnOf,
-            localRunQuestion,
-            messages: projectCanonicalChatUIMessages(shown),
-          });
-        },
-        runtime: liveChat(),
-        words,
-      });
-      switch (outcome.type) {
-        case "sent":
-          return CHAT_SEND_SENT;
-        case "rerouted":
-          return null;
-        case "own_message":
-          return await enqueueMessage(message, options);
-        case "kept":
-          notifyReplyKept(outcome.reason);
-          return CHAT_SEND_KEPT;
-        default:
-          outcome satisfies never;
-          return panic("Unhandled question reply outcome");
-      }
+      return delivery;
     },
-    [
-      actsOnTurnOf,
-      enqueueMessage,
-      liveChat,
-      notifyReplyKept,
-      withRequestSnapshots,
-    ],
+    [notifyReplyKept],
+  );
+  const answerLocalRunQuestion = useCallback<
+    ChatRuntime["answerLocalRunQuestion"]
+  >(
+    async (interruptId, answers) =>
+      sayUnconfirmed(
+        await liveChat().answerLocalRunQuestion(interruptId, answers),
+      ),
+    [liveChat, sayUnconfirmed],
   );
 
-  // Where a message goes is `chatSendIntent`'s call, by what the thread is
-  // doing and whether the member sent it plainly or queued it.
-  const routeMessage = useCallback(
+  /**
+   * Sends a message where the member sent it (`sendDestinationOf`): to the
+   * question it answers, or into the thread as it is now.
+   */
+  const sendMessage = useCallback(
     async (
-      action: ChatMemberSendAction,
       message: ChatUserMessageInput,
+      destination: ChatSendDestination,
       options?: ChatSendMessageOptions,
     ): Promise<ChatSendOutcome> => {
       if (editPauseRef.current.sessions.size > 0) {
         stellaToast.info(t("chat.queue.waitForEdit"));
         return CHAT_SEND_KEPT;
       }
-      let state = threadSendState();
-      let intent = chatSendIntent(state, action);
-      if (
-        intent === CHAT_SEND_INTENT.answerQuestion ||
-        intent === CHAT_SEND_INTENT.answerThenSteer
-      ) {
-        const answered = await answerQuestionWith(message, options);
-        if (answered !== null) {
-          return answered;
-        }
-        state = threadSendState();
-        intent = chatSendIntent(state, action);
+      const html = rawMessageText(message, withRequestSnapshots(options));
+      const words = html === null ? null : plainTextOfChatHtml(html);
+      const route = await routeMessage({
+        destination,
+        message: html === null || words === null ? null : { html, words },
+        readThread: readThreadSend,
+        runtime: liveChat(),
+      });
+      if (route.type === "sent") {
+        return CHAT_SEND_SENT;
       }
+      if (route.type === "kept") {
+        notifyReplyKept(route.reason);
+        return CHAT_SEND_KEPT;
+      }
+      const { intent, state } = route;
       switch (intent) {
-        case CHAT_SEND_INTENT.answerQuestion:
-        case CHAT_SEND_INTENT.answerThenSteer:
-          // Another question opened meanwhile, which the words do not answer.
-          notifyReplyKept("question_changed");
-          return CHAT_SEND_KEPT;
         case CHAT_SEND_INTENT.steer: {
           const text = steerableMessageText(
             message,
@@ -1516,38 +1483,17 @@ export const useChatSession = ({
       return CHAT_SEND_KEPT;
     },
     [
-      answerQuestionWith,
       enqueueMessage,
       liveChat,
       notifyReplyKept,
       notifySendRefused,
       notifySteerRefused,
+      readThreadSend,
       steerQueuedMessage,
       t,
-      threadSendState,
       timingSurface,
       withRequestSnapshots,
     ],
-  );
-
-  const sendMessage = useCallback(
-    async (
-      message: ChatUserMessageInput,
-      options?: ChatSendMessageOptions,
-    ): Promise<ChatSendOutcome> =>
-      await routeMessage(CHAT_MEMBER_SEND_ACTION.send, message, options),
-    [routeMessage],
-  );
-
-  /** The member's queue action: the message waits for the turn's end
-   *  wherever a turn runs or waits; on an idle thread it is sent. */
-  const queueMessage = useCallback(
-    async (
-      message: ChatUserMessageInput,
-      options?: ChatSendMessageOptions,
-    ): Promise<ChatSendOutcome> =>
-      await routeMessage(CHAT_MEMBER_SEND_ACTION.queue, message, options),
-    [routeMessage],
   );
 
   /**
@@ -1563,7 +1509,7 @@ export const useChatSession = ({
       if (item === undefined) {
         return "done";
       }
-      const route = queuedSendNow(threadSendState(), item);
+      const route = queuedSendNow(readThreadSend().state, item);
       switch (route.type) {
         case "steer":
           detached(
@@ -1612,8 +1558,8 @@ export const useChatSession = ({
     [
       readQueue,
       steerQueuedMessage,
+      readThreadSend,
       threadRef.threadId,
-      threadSendState,
       writeQueue,
     ],
   );
@@ -1780,10 +1726,13 @@ export const useChatSession = ({
   // A turn paused on its budget runs its next step only on the user's word:
   // Continue sends that word as their next message, which opens a new budget.
   const continuePausedTurn = useCallback(async () => {
-    await sendMessage({
-      content: t("chat.turnPaused.continue"),
-      id: toSafeId<"chatMessage">(createUuid()),
-    });
+    await sendMessage(
+      {
+        content: t("chat.turnPaused.continue"),
+        id: toSafeId<"chatMessage">(createUuid()),
+      },
+      THREAD_MESSAGE,
+    );
   }, [sendMessage, t]);
 
   const resendLatestMessage = useCallback(
@@ -1924,8 +1873,8 @@ export const useChatSession = ({
       toolCallId: string,
       output: AskUserOutput,
     ): Promise<ChatAnswerDelivery> =>
-      await liveChat().answerAskUser({ toolCallId, output }),
-    [liveChat],
+      sayUnconfirmed(await liveChat().answerAskUser({ toolCallId, output })),
+    [liveChat, sayUnconfirmed],
   );
   // Submitting the decision and continuing the chat are separate
   // steps: once the server commits a decision, the card keeps the
@@ -2864,8 +2813,7 @@ export const useChatSession = ({
     loadOlderError,
     resendLatestMessage,
     sendMessage,
-    queueMessage,
-    sendIntentOf,
+    sendDestinationOf,
     continuePausedTurn,
     queue,
     editQueuedMessage,

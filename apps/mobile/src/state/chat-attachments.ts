@@ -319,6 +319,8 @@ export type SendRefusal =
   | "reply-too-long"
   | "reply-partial-not-taken"
   | "reply-not-sent"
+  /** Its request got no answer: the words may have arrived. */
+  | "reply-unconfirmed"
   | "reply-question-closed"
   | SteerDraftRefusal;
 
