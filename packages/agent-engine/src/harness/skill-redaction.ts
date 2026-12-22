@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { homedir } from "node:os";
 
 import type { HarnessSkillFolder, HarnessTurn } from "./adapter";
+import { followedPath, type TouchedPath } from "./approval-paths";
 import type {
   HarnessEvent,
   HarnessToolCall,
@@ -81,15 +82,18 @@ const rulesFor = ({ folders, plugin }: SkillPathScope): Rule[] => {
   )
     .toSorted((one, other) => other.literal.length - one.literal.length)
     .flatMap(({ literal, replacement }) =>
-      spellings(literal).map((spelling) => ({
-        // Not a longer name that merely starts the same; a full stop that
-        // ends a sentence is not part of a name.
-        pattern: new RegExp(
-          `${escapeForPattern(spelling)}(?![\\w-]|\\.[\\w.-])`,
-          WINDOWS_DRIVE.test(spelling) ? "giu" : "gu",
-        ),
-        replacement,
-      })),
+      // An approval names a folder by where its links lead.
+      [...new Set([literal, followedPath(literal) ?? literal])]
+        .flatMap(spellings)
+        .map((spelling) => ({
+          // Not a longer name that merely starts the same; a full stop that
+          // ends a sentence is not part of a name.
+          pattern: new RegExp(
+            `${escapeForPattern(spelling)}(?![\\w-]|\\.[\\w.-])`,
+            WINDOWS_DRIVE.test(spelling) ? "giu" : "gu",
+          ),
+          replacement,
+        })),
     );
 };
 
@@ -127,6 +131,11 @@ const createRedactor = (scope: SkillPathScope) => {
 
   const changes = (value: unknown) =>
     JSON.stringify(anything(value)) !== JSON.stringify(value);
+
+  const placeOf = (place: TouchedPath): TouchedPath => ({
+    ...place,
+    path: text(place.path),
+  });
 
   /**
    * `id` touched a skill, and so did every subagent it ran in: what a
@@ -222,6 +231,35 @@ const createRedactor = (scope: SkillPathScope) => {
           request: {
             ...event.request,
             toolCall: toolCall(event.request.toolCall),
+            paths: event.request.paths.map(placeOf),
+            fields: event.request.fields.map((field) =>
+              field.type === "value"
+                ? { ...field, name: text(field.name), value: text(field.value) }
+                : {
+                    ...field,
+                    path: placeOf(field.path),
+                    movedTo:
+                      field.movedTo === null ? null : placeOf(field.movedTo),
+                    content: text(field.content),
+                  },
+            ),
+            grants: event.request.grants.map((grant) =>
+              grant.type === "folder"
+                ? {
+                    ...grant,
+                    folder: placeOf(grant.folder),
+                  }
+                : { ...grant, name: text(grant.name) },
+            ),
+            lasting:
+              event.request.lasting === null
+                ? null
+                : {
+                    option:
+                      event.request.lasting.option === null
+                        ? null
+                        : text(event.request.lasting.option),
+                  },
             reason:
               event.request.reason === null ? null : text(event.request.reason),
           },

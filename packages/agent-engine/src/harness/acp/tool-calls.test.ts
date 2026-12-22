@@ -3,14 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { touchedPaths } from "../approval-paths";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import {
   type AcpToolCallState,
   boundedTail,
+  givenChanges,
   harnessToolCall,
   mcpToolOfTitle,
   mergeToolCall,
   toolCallChanged,
+  toolCallPaths,
 } from "./tool-calls";
 import { permissionDisposition } from "./turn";
 
@@ -133,6 +136,47 @@ describe("ACP tool names", () => {
   });
 });
 
+describe("what a call asks to do to its files", () => {
+  const call = (fields: Record<string, unknown>) =>
+    mergeToolCall(null, { toolCallId: "call-1", title: "Tidy up", ...fields });
+  const diff = { type: "diff", path: "/run/a.md", newText: "new" };
+
+  test("a delete reads as one, with or without what it removes", () => {
+    const locations = [{ path: "/run/a.md" }];
+    expect(givenChanges(call({ kind: "delete", locations }))).toMatchObject([
+      { kind: "delete", path: "/run/a.md", content: "" },
+    ]);
+    expect(
+      givenChanges(call({ kind: "delete", rawInput: { path: "/run/a.md" } })),
+    ).toMatchObject([{ kind: "delete", path: "/run/a.md" }]);
+    expect(
+      givenChanges(
+        call({
+          kind: "delete",
+          content: [{ ...diff, oldText: "old", newText: "" }],
+        }),
+      ),
+    ).toMatchObject([{ kind: "delete", content: "@@\n-old" }]);
+  });
+
+  test("a diff is a change whatever the call's title names it as", () => {
+    expect(
+      givenChanges(
+        call({ title: "mcp__stella__search", kind: "other", content: [diff] }),
+      ),
+    ).toMatchObject([{ kind: "add", content: "+new" }]);
+  });
+
+  test("a move names each of its files, and a read changes none", () => {
+    const locations = [{ path: "/run/a.md" }, { path: "/run/b.md" }];
+    expect(givenChanges(call({ kind: "move", locations }))).toMatchObject([
+      { kind: "move", path: "/run/a.md" },
+      { kind: "move", path: "/run/b.md" },
+    ]);
+    expect(givenChanges(call({ kind: "read", locations }))).toBeNull();
+  });
+});
+
 describe("bounded output", () => {
   test("keeps the tail and never starts inside a surrogate pair", () => {
     expect(boundedTail("abcdef", 3)).toBe("def");
@@ -162,9 +206,9 @@ describe("permission answers", () => {
   ) =>
     permissionDisposition({
       call: candidate,
+      touched: touchedPaths(toolCallPaths(candidate), workspaceDir),
       policy: { ...policy, approvals },
       workspaceDir,
-      cwd: workspaceDir,
       unreadablePaths: ["/runs", "/secrets"],
       mcpNames: NAMES,
     });
@@ -242,9 +286,9 @@ describe("permission answers", () => {
     const unplaced = (candidate: AcpToolCallState) =>
       permissionDisposition({
         call: candidate,
+        touched: touchedPaths(toolCallPaths(candidate), null),
         policy,
         workspaceDir,
-        cwd: null,
         unreadablePaths: ["/secrets"],
         mcpNames: NAMES,
       });
@@ -260,12 +304,13 @@ describe("permission answers", () => {
       mkdirSync(chat);
       mkdirSync(other);
       symlinkSync(other, path.join(chat, "elsewhere"));
+      const linked = call("read", [path.join(chat, "elsewhere", "secret.txt")]);
       expect(
         permissionDisposition({
-          call: call("read", [path.join(chat, "elsewhere", "secret.txt")]),
+          call: linked,
+          touched: touchedPaths(toolCallPaths(linked), chat),
           policy,
           workspaceDir: chat,
-          cwd: chat,
           unreadablePaths: [root],
           mcpNames: NAMES,
         }),
