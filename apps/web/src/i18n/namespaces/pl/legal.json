@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "Sprzeczne daty wydawcy",
       "promulgated": "Tekst ogłoszony",
+      "promulgatedNotice": "Tekst pierwotny w brzmieniu ogłoszonym. Nie uwzględnia późniejszych zmian ani uchylenia aktu i może się różnić od obowiązującego stanu prawnego.",
       "withdrawn": "Wydawca już go nie publikuje"
     },
     "inForceSince": "Obowiązuje od {date}",

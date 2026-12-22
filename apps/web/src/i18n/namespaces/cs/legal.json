@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "Vydavatel uvádí rozporná data",
       "promulgated": "Vyhlášené znění",
+      "promulgatedNotice": "Původní znění, jak bylo vyhlášeno. Tento text nezachycuje pozdější novely ani zrušení předpisu a může se lišit od účinného znění.",
       "withdrawn": "Vydavatel již neuvádí"
     },
     "inForceSince": "Účinné od {date}",

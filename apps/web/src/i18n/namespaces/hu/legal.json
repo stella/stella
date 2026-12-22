@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "A kiadó dátumai ellentmondásosak",
       "promulgated": "Kihirdetett szöveg",
+      "promulgatedNotice": "Eredeti szöveg, ahogyan kihirdették. Ez a szöveg nem tartalmazza a későbbi módosításokat, és nem jelzi a hatályon kívül helyezést, ezért eltérhet a hatályos jogtól.",
       "withdrawn": "A kiadó már nem közli"
     },
     "inForceSince": "Hatályos {date} óta",

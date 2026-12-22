@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "Vydavateľ uvádza rozporné dátumy",
       "promulgated": "Vyhlásené znenie",
+      "promulgatedNotice": "Pôvodné znenie, ako bolo vyhlásené. Tento text nezachytáva neskoršie novely ani zrušenie predpisu a môže sa líšiť od účinného znenia.",
       "withdrawn": "Vydavateľ už neuvádza"
     },
     "inForceSince": "Účinné od {date}",

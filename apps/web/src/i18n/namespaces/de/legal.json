@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "Widersprüchliche Daten des Herausgebers",
       "promulgated": "Verkündete Fassung",
+      "promulgatedNotice": "Ursprüngliche Fassung, wie verkündet. Spätere Änderungen oder eine Aufhebung sind in diesem Text nicht berücksichtigt; er kann vom geltenden Recht abweichen.",
       "withdrawn": "Vom Herausgeber nicht mehr geführt"
     },
     "inForceSince": "In Kraft seit {date}",
