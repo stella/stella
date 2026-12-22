@@ -35,6 +35,7 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const MATCHER_DEADLINE_MS = 10_000;
 const hash = (value: string) => hashSha256Hex(value);
 
 describe.skipIf(!runPostgresTests)("production sanctions mount", () => {
@@ -65,6 +66,19 @@ describe.skipIf(!runPostgresTests)("production sanctions mount", () => {
     closeRateLimitStore();
     connectRateLimitStore();
     const probe = new RedisRateLimitContext({ failurePolicy: "fail_closed" });
+    // This test is about the mount, not latency: the request deadline is
+    // covered on a manual clock in the screening service tests.
+    const runMatcher = sharedSanctionsMatcherPool.run;
+    const matcherRun = spyOn(
+      sharedSanctionsMatcherPool,
+      "run",
+    ).mockImplementation(
+      async (operation, options) =>
+        await runMatcher(operation, {
+          deadlineMs: MATCHER_DEADLINE_MS,
+          ...options,
+        }),
+    );
     try {
       await waitFor(
         () => (probe.storeStatus() === "ready" ? true : undefined),
@@ -172,7 +186,6 @@ describe.skipIf(!runPostgresTests)("production sanctions mount", () => {
                   cutoff: 0.8,
                   limit: 10,
                 }),
-              { deadlineMs: 10_000 },
             );
             expect(warmed.status).toBe("completed");
             if (warmed.status !== "completed") {
@@ -337,6 +350,7 @@ describe.skipIf(!runPostgresTests)("production sanctions mount", () => {
         }
       });
     } finally {
+      matcherRun.mockRestore();
       await sharedSanctionsMatcherPool.close();
       send.mockRestore();
       probe.kill();

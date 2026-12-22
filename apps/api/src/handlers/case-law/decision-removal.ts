@@ -191,6 +191,7 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     "legal_reader_annotations",
     "legal_reader_answer_messages",
     "legal_reader_answers",
+    "skill_builds",
   ].map((table): RowRemovalEntry => ({
     table,
     type: "kept",

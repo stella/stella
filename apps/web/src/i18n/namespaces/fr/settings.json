@@ -587,8 +587,7 @@
         "regenerateConfirmDescription": "Vos codes de secours actuels cesseront immédiatement de fonctionner.",
         "regenerateConfirmTitle": "Régénérer les codes de secours ?",
         "regenerateOtpDescription": "Nous avons envoyé un code de vérification à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer la régénération de vos codes de secours.",
-        "scanQrDescription": "Scannez ce code QR avec votre application d’authentification, ou saisissez la clé de configuration manuellement.",
-        "turnOn": "Activer"
+        "scanQrDescription": "Scannez ce code QR avec votre application d’authentification, ou saisissez la clé de configuration manuellement."
       },
       "wordEditIdentity": "Identité pour les modifications Word",
       "wordEditIdentitySaved": "Identité d’édition Word mise à jour",

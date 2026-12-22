@@ -14,7 +14,10 @@ import { MCP_APPS } from "../packages/mcp-apps/src/manifest";
 import { repoRelativePath } from "../packages/portable-path/src/index";
 import { API_TYPECHECK_REGENERATION_COMMANDS } from "../packages/scripts/src/api-typecheck-regenerate";
 import { ciGeneratedFiles } from "../packages/scripts/src/generated-file-inventory";
-import { MCP_APP_DIRECTORY_OUTPUTS } from "../packages/scripts/src/generated-files";
+import {
+  MCP_APP_DIRECTORY_OUTPUTS,
+  MCP_CONNECT_WEIGHT_DIRECTORY,
+} from "../packages/scripts/src/generated-files";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { parseSource } from "../packages/scripts/src/syntax-tree";
 import { createProgram } from "../packages/scripts/src/typescript-program";
@@ -997,6 +1000,9 @@ test("CI diff path guards stay pinned to manifest outputs", () => {
       break;
     }
   }
+  // Its own script checks the connect weight directory, untracked files too.
+  expect(cli).toContain("\nbun scripts/check-connect-weight-files.ts\n");
+  paths.push(MCP_CONNECT_WEIGHT_DIRECTORY);
   expect(paths.toSorted()).toEqual(
     generator("cli-registry")
       .outputs.map((glob) => glob.replace(/\/\*\*$/u, ""))

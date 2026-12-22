@@ -41,6 +41,11 @@ export default {
         reason:
           "An ELI carries an exact ISO alpha-2 segment; amendment links convert that standard identifier to the statute route's alpha-3 segment without accepting country names or aliases.",
       },
+      {
+        path: "apps/web/src/routes/knowledge/-member/skill-build/skill-build.logic.ts",
+        reason:
+          "Offers the organization's alpha-2 practice jurisdictions beside the public countries' alpha-3 codes in one picker; both sides are canonical codes and no spelling is read.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

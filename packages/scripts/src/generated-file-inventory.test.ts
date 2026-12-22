@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -52,4 +58,20 @@ test("inventories MCP source outputs and each dispatch aggregator import with it
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+// The producer reads and the restore writes every entry as one file, so a
+// directory or a pattern here fails only in CI. The synthetic tree above
+// writes a file at each path; this reads the repository's own tree.
+test("names only regular files on the repository tree", () => {
+  const root = path.resolve(import.meta.dir, "../../..");
+  const notFiles = ciGeneratedFiles(root).flatMap((file) => {
+    const stats = lstatSync(path.join(root, file), { throwIfNoEntry: false });
+    // An ignored output this checkout has not generated yet is absent.
+    return stats === undefined || stats.isFile() ? [] : [file];
+  });
+  expect(notFiles).toEqual([]);
+  expect(ciGeneratedFiles(root).filter((file) => /[*?[{]/u.test(file))).toEqual(
+    [],
+  );
 });

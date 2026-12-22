@@ -1,5 +1,17 @@
 # @stll/ui
 
+## 0.126.0
+
+### Minor Changes
+
+- [#12149](https://github.com/stella/stella/pull/12149) [`dd42370`](https://github.com/stella/stella/commit/dd4237017bbae9d13f3563da8e184202ed9f436c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ComboboxInput` selects the text of a chosen value when a single-select field gets focus, so typing replaces the choice.
+
+## 0.125.2
+
+### Patch Changes
+
+- [#12167](https://github.com/stella/stella/pull/12167) [`fb27972`](https://github.com/stella/stella/commit/fb2797272cbe0b3056a998e70c9a3ec50961cb6d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the arrow and text tool icons.
+
 ## 0.125.1
 
 ### Patch Changes

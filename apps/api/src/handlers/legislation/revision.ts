@@ -28,7 +28,10 @@ import {
   sanitizeLegislationAmendments,
 } from "@/api/lib/legal-search/legislation-amendments";
 import type { SanitizedLegislationAmendmentSnapshot } from "@/api/lib/legal-search/legislation-amendments";
-import { typedLegislationClassification } from "@/api/lib/legal-search/legislation-expression-classification";
+import {
+  storedLegislationStatus,
+  typedLegislationClassification,
+} from "@/api/lib/legal-search/legislation-expression-classification";
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { writeUnreservedCorpusDocument } from "@/api/lib/legal-search/unreserved-corpus-write";
@@ -124,7 +127,7 @@ export const legislationSourceHash = (
       input.country,
       input.language,
       input.documentType ?? null,
-      input.status ?? "current",
+      storedLegislationStatus(input.status, classification),
       input.effectiveDate ?? null,
       // The stored bounds, not the declaration: a connector that starts
       // declaring the same publisher date differently has changed what the
@@ -335,7 +338,10 @@ export class LegislationRevision {
     return legislationSourceHash(this.#input, this.window, classification);
   }
 
-  values(sourceRaw: RevisionSourceRaw) {
+  values(
+    sourceRaw: RevisionSourceRaw,
+    classification: LegislationExpressionClassification,
+  ) {
     const input = this.#input;
     const { text, sections, ast } = this.payload;
     const window = this.window;
@@ -347,7 +353,7 @@ export class LegislationRevision {
       country: input.country,
       language: input.language,
       documentType: input.documentType ?? null,
-      status: input.status ?? "current",
+      status: storedLegislationStatus(input.status, classification),
       effectiveDate: input.effectiveDate ?? null,
       ...window,
       wordingPublication: input.wordingPublication ?? null,

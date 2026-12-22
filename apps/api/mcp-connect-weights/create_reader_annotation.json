@@ -1,0 +1,9 @@
+{
+  "name": "create_reader_annotation",
+  "nameChars": 24,
+  "descriptionChars": 327,
+  "inputSchemaChars": 2216,
+  "totalChars": 2567,
+  "estimatedTokens": 1041,
+  "modelVisibleTokens": 1041
+}

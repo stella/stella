@@ -1,0 +1,9 @@
+{
+  "name": "read_site_notes",
+  "nameChars": 15,
+  "descriptionChars": 379,
+  "inputSchemaChars": 235,
+  "totalChars": 629,
+  "estimatedTokens": 230,
+  "modelVisibleTokens": 230
+}

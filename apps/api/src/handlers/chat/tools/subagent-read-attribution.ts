@@ -155,6 +155,7 @@ const SUBAGENT_TOOL_READ_ATTRIBUTION = {
   validate_skill_package: unattributable,
   read_site_notes: none,
   save_site_notes: none,
+  skill_build: none,
   spawn_subagents: none,
 } as const satisfies Record<
   SubagentExecutedChatToolName,

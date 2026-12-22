@@ -1,0 +1,9 @@
+{
+  "name": "save_contact",
+  "nameChars": 12,
+  "descriptionChars": 172,
+  "inputSchemaChars": 7926,
+  "totalChars": 8110,
+  "estimatedTokens": 3364,
+  "modelVisibleTokens": 3364
+}

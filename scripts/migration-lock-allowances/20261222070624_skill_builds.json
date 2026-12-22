@@ -1,0 +1,6 @@
+{
+  "create-policy": "The policies apply to the new empty skill_builds table in its creating transaction, under 1s lock and 5s statement timeouts.",
+  "create-table-references": "The empty table references organization, user, chat_threads and agent_skills by indexed keys. No child rows need validation and the parent locks are bounded by 1s lock and 5s statement timeouts.",
+  "create-trigger": "The row trigger is installed on the empty skill_builds table before it is visible to other transactions, under a 1s lock timeout.",
+  "row-level-security": "ENABLE and FORCE apply only to the new empty skill_builds table in its creating transaction, under a 1s lock timeout."
+}

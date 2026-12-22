@@ -8,6 +8,8 @@ import {
   type SharepointItemKind,
 } from "@stll/api-contract/sharepoint";
 
+import type { ChangedEntities } from "@/lib/workspace-realtime";
+
 type NamedRef = { id: string; name: string };
 
 /** Where browsing starts: one SharePoint site, or the member's own OneDrive. */
@@ -222,7 +224,11 @@ export const toggleSharepointFile = (
 };
 
 type ImportResult = { driveId: string; itemId: string } & (
-  | { status: "created" | "versioned" | "unchanged"; name: string }
+  | {
+      status: "created" | "versioned" | "unchanged";
+      entityId: string;
+      name: string;
+    }
   | { status: "failed"; code: string }
   // The request ran out of its time budget before this file; send it again.
   | { status: "deferred" }
@@ -269,6 +275,25 @@ export const deferredSharepointFiles = (
   return selection.filter(
     (file) => latest.get(resultKey(file))?.status === "deferred",
   );
+};
+
+/**
+ * The documents a finished import may have changed. Even an unchanged file
+ * may have switched how it is kept up to date, and a document's link is read
+ * with the document. A failed or deferred file names no document, and storing
+ * it may have begun, so then any document may have changed.
+ */
+export const sharepointImportChanges = (
+  results: readonly ImportResult[],
+): ChangedEntities => {
+  const entityIds: string[] = [];
+  for (const result of latestResults(results).values()) {
+    if (result.status === "failed" || result.status === "deferred") {
+      return { type: "unknown" };
+    }
+    entityIds.push(result.entityId);
+  }
+  return { type: "named", entityIds };
 };
 
 /**

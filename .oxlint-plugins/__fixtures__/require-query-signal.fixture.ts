@@ -168,6 +168,36 @@ export const aliasedMissingSignalReferenceOptions = {
   queryFn: secondMissingSignalAlias,
 };
 
+// A same-file factory is followed to the function it returns.
+const createMissingSignalQueryFn = () => async () =>
+  // oxlint-disable-next-line require-query-signal/require-query-signal -- fixture: the function the factory returns drops the query signal
+  await fetch(url);
+export const callResultReferenceOptions = {
+  queryKey: ["thing", "call-result-helper"],
+  queryFn: createMissingSignalQueryFn(),
+};
+
+// A request in a same-file helper the queryFn calls belongs to the query.
+const nestedNetworkHelper = async () =>
+  // oxlint-disable-next-line require-query-signal/require-query-signal -- fixture: the called helper never receives the query signal
+  await fetch(url);
+const transitiveQueryFn = async () => await nestedNetworkHelper();
+export const transitiveReferenceOptions = {
+  queryKey: ["thing", "transitive-helper"],
+  queryFn: transitiveQueryFn,
+};
+
+// So does a request in a closure defined inside the queryFn.
+export const nestedClosureOptions = {
+  queryKey: ["thing", "nested-closure"],
+  queryFn: async () => {
+    const run = async () =>
+      // oxlint-disable-next-line require-query-signal/require-query-signal -- fixture: a closure inside the queryFn drops the query signal
+      await fetch(url);
+    return await run().then((response) => response.headers.get("etag"));
+  },
+};
+
 // --- Cases the rule MUST NOT flag ---
 
 export const signalDestructuredFetchOptions = {
@@ -397,20 +427,24 @@ export const makeParameterShadowReferenceOptions = (
   queryFn: parameterShadowTarget,
 });
 
-// Call results are not stable bindings and remain opaque.
-const createOpaqueQueryFn = () => async () => await fetch(url);
-export const callResultReferenceOptions = {
-  queryKey: ["thing", "call-result-helper"],
-  queryFn: createOpaqueQueryFn(),
+// The function a same-file factory returns passes the query signal on.
+const createSafeQueryFn =
+  () =>
+  async ({ signal }: { signal: AbortSignal }) =>
+    await fetch(url, { signal });
+export const safeCallResultReferenceOptions = {
+  queryKey: ["thing", "safe-call-result-helper"],
+  queryFn: createSafeQueryFn(),
 };
 
-// Same-file resolution is intentionally one function deep: a queryFn that
-// calls another helper does not make that nested helper its owned body.
-const nestedNetworkHelper = async () => await fetch(url);
-const transitiveQueryFn = async () => await nestedNetworkHelper();
-export const transitiveReferenceOptions = {
-  queryKey: ["thing", "transitive-helper"],
-  queryFn: transitiveQueryFn,
+// A queryFn hands the query signal to the same-file helper that uses it.
+const safeNestedNetworkHelper = async (signal: AbortSignal) =>
+  await fetch(url, { signal });
+const safeTransitiveQueryFn = async ({ signal }: { signal: AbortSignal }) =>
+  await safeNestedNetworkHelper(signal);
+export const safeTransitiveReferenceOptions = {
+  queryKey: ["thing", "safe-transitive-helper"],
+  queryFn: safeTransitiveQueryFn,
 };
 
 // No direct fetch/api call in the body.
@@ -419,13 +453,11 @@ export const noNetworkCallOptions = {
   queryFn: async () => await loadFromWorker(),
 };
 
-// A network call nested inside a closure defined within the queryFn is a
-// separate function boundary and is not attributed to the outer queryFn,
-// even though the outer queryFn itself has no `signal` param either.
-export const nestedClosureOptions = {
-  queryKey: ["thing", "nested-closure"],
-  queryFn: async () => {
-    const run = async () => await fetch(url);
+// A closure inside the queryFn passes on the signal the queryFn received.
+export const safeNestedClosureOptions = {
+  queryKey: ["thing", "safe-nested-closure"],
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    const run = async () => await fetch(url, { signal });
     return await run().then((response) => response.headers.get("etag"));
   },
 };

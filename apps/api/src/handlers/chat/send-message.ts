@@ -42,6 +42,7 @@ import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
+import { resolveUiLocale } from "@stll/locales";
 import type { PermissionInput } from "@stll/permissions";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -2863,6 +2864,11 @@ const turnCopiesFiles = (
   sendMode: ChatSendMode,
 ) => localRun !== undefined && sendMode !== CHAT_SEND_MODE.anonymized;
 
+const interfaceLanguageOf = (userContext: IncomingUserContext | undefined) =>
+  userContext === undefined
+    ? undefined
+    : (resolveUiLocale(userContext.locale) ?? undefined);
+
 const localRunForTurn = (
   localRun: LocalChatRun | undefined,
   attachments: readonly LocalRunAttachment[],
@@ -4069,6 +4075,7 @@ export const createSendMessage = (
           tools: getChatTools({
             ...chatToolContext,
             downloadSource: callerDownloadSource(session),
+            interfaceLanguage: interfaceLanguageOf(body.userContext),
             // The same selection `streamChat` runs the turn on: a `deep`
             // subagent runs on the parent's own model.
             subagentTurnModel: resolveChatTurnModel({

@@ -1,0 +1,9 @@
+{
+  "name": "save_filled_template",
+  "nameChars": 20,
+  "descriptionChars": 565,
+  "inputSchemaChars": 1432,
+  "totalChars": 2017,
+  "estimatedTokens": 792,
+  "modelVisibleTokens": 832
+}

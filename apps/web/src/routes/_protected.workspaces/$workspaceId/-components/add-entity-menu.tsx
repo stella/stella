@@ -46,7 +46,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { useCreateEntities } from "@/lib/workspaces/mutations/entities";
 import { useCreateTask } from "@/lib/workspaces/mutations/tasks";
 import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
@@ -231,8 +231,10 @@ export const AddEntityMenu = ({
       return false;
     }
 
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(workspaceId),
+    await invalidateChangedEntities({
+      queryClient,
+      workspaceId,
+      entityIds: [response.data.entityId],
     });
     useInspectorTabsStore.getState().openFile({
       id: response.data.fieldId,

@@ -13,12 +13,28 @@
 // key structurally, without rebuilding a query just to access its cache.
 // Static getQueryData/setQueryData member calls are covered regardless of the
 // receiver name. Dynamic method dispatch and cross-file alias tracing are not.
+//
+// getQueryState carries the same data next to metadata that has no producer
+// type (status, error, isInvalidated). A read that provably stays on that
+// metadata may use any key, such as one yielded by a prefix iteration; reading
+// `.data`, or handing the whole state on, needs the options-derived key.
 
 import type { Plugin } from "@oxlint/plugins";
 
-import { getPropertyName, isStringLiteral, resolveVariable } from "./utils.ts";
+import {
+  type AstNode,
+  getPropertyName,
+  isAstNode,
+  isIdentifierReference,
+  isStringLiteral,
+  memberPropertyName,
+  patternKeyFor,
+  resolveVariable,
+  TRANSPARENT_WRAPPERS,
+} from "./utils.ts";
 
 const CACHE_METHODS = new Set(["getQueryData", "setQueryData"]);
+const STATE_METHOD = "getQueryState";
 const TANSTACK_MODULES = new Set([
   "@tanstack/react-query",
   "@tanstack/query-core",
@@ -334,6 +350,78 @@ const isOptionsKey = ({
   );
 };
 
+const COMPARISONS = new Set(["===", "!==", "==", "!="]);
+
+/** Whether everything read from a query state value is non-data metadata. */
+const readsOnlyMetadata = (
+  node: AstNode,
+  context,
+  seen = new Set<unknown>(),
+): boolean => {
+  let current = node;
+  let parent = isAstNode(node.parent) ? node.parent : null;
+  while (parent !== null && TRANSPARENT_WRAPPERS.has(parent.type)) {
+    current = parent;
+    parent = isAstNode(parent.parent) ? parent.parent : null;
+  }
+  if (parent === null) {
+    return false;
+  }
+  switch (parent.type) {
+    case "MemberExpression": {
+      const name = memberPropertyName(parent);
+      return parent.object === current && name !== null && name !== "data";
+    }
+    case "BinaryExpression":
+      return COMPARISONS.has(String(parent.operator));
+    case "UnaryExpression":
+      return parent.operator === "!";
+    case "ExpressionStatement":
+      return true;
+    case "IfStatement":
+      return parent.test === current;
+    case "ConditionalExpression":
+      // The test only asks whether an entry exists; a branch is the value.
+      return parent.test === current;
+    case "VariableDeclarator": {
+      const binding = parent.id;
+      if (isAstNode(binding) && binding.type === "ObjectPattern") {
+        const properties: unknown[] = Array.isArray(binding.properties)
+          ? binding.properties
+          : [];
+        return properties.every((property) => {
+          if (!isAstNode(property) || property.type !== "Property") {
+            return false;
+          }
+          const value = isAstNode(property.value) ? property.value : null;
+          const name = patternKeyFor(
+            binding,
+            value?.type === "AssignmentPattern" ? value.left : value,
+          );
+          return name !== null && name !== "data";
+        });
+      }
+      if (!isIdentifierReference(binding)) {
+        return false;
+      }
+      const variable = resolveVariable(context, binding);
+      if (variable === null || seen.has(variable)) {
+        return false;
+      }
+      seen.add(variable);
+      return variable.references.every(
+        (reference) =>
+          reference.init ||
+          (reference.isRead() &&
+            isAstNode(reference.identifier) &&
+            readsOnlyMetadata(reference.identifier, context, seen)),
+      );
+    }
+    default:
+      return false;
+  }
+};
+
 export default {
   meta: { name: "require-query-options-key" },
   rules: {
@@ -344,7 +432,7 @@ export default {
           optionsKey:
             "Use the query options' .queryKey (or an inferred const alias) for exact cache access. Bare keys lose the producer's data type; keep key factories for prefix invalidation.",
           inferredData:
-            "Infer cache data from the query options' .queryKey; explicit getQueryData/setQueryData type arguments can drift from the producer.",
+            "Infer cache data from the query options' .queryKey; explicit getQueryData/getQueryState/setQueryData type arguments can drift from the producer.",
         },
       },
       createOnce(context) {
@@ -355,7 +443,10 @@ export default {
               return;
             }
             const method = staticPropertyName(callee);
-            if (method === null || !CACHE_METHODS.has(method)) {
+            if (
+              method === null ||
+              (method !== STATE_METHOD && !CACHE_METHODS.has(method))
+            ) {
               return;
             }
             if (node.typeArguments?.params.length) {
@@ -363,6 +454,13 @@ export default {
               return;
             }
             if (!isOptionsKey({ node: node.arguments.at(0), context })) {
+              if (
+                method === STATE_METHOD &&
+                isAstNode(node) &&
+                readsOnlyMetadata(node, context)
+              ) {
+                return;
+              }
               context.report({ node, messageId: "optionsKey" });
             }
           },

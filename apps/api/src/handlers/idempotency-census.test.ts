@@ -504,6 +504,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PATCH /v1/skill-builds/:skillBuildId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/skills/:skillId": {
     type: "non-replay",
     reason: "current-state",
@@ -1242,6 +1246,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/signals/requests": {
     type: "non-replay",
     reason: "authorization-in-handler",
+  },
+  "POST /v1/skill-builds": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/skills": {
     type: "non-replay",
