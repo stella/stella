@@ -715,9 +715,11 @@
     "duplicateMatter": "Akte duplizieren",
     "duplicateMatterDescription": "Sie duplizieren die Akte, ihren Namen, Mandanten, Teammitglieder, Beteiligte und Ansichten.",
     "duplicateMatterWithContentDescription": "Sie duplizieren die Akte, ihren Namen, Mandanten, Teammitglieder, Beteiligte, Ansichten und Inhalt.",
+    "duplicateUnconfirmed": "Die Akte wird möglicherweise noch kopiert. Sehen Sie in einigen Minuten in Ihrer Aktenliste nach, bevor Sie sie erneut duplizieren.",
     "duplicateWithContent": "Mit Inhalt duplizieren",
     "duplicatingRow": "Zeile wird dupliziert…",
     "duplicatingWorkspace": "Akte wird dupliziert",
+    "duplicatingWorkspaceDescription": "Bei einer Akte mit vielen Dateien kann das einige Minuten dauern. Sie können weiterarbeiten.",
     "emptyArchivedMatters": "Keine archivierten Akten",
     "emptyDocuments": {
       "description": "Laden Sie Dokumente hoch, um Tabellenextraktion, Dokumentorganisation, Bearbeitung im Browser und Suche in dieser Akte zu ermöglichen.",

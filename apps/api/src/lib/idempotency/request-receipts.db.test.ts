@@ -1,11 +1,12 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { inArray, TransactionRollbackError } from "drizzle-orm";
+import { eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import * as v from "valibot";
 
 import { moneySchema } from "@stll/api-contract/billing-money";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   contacts,
   requestIdempotencyReceipts as receipts,
@@ -27,7 +28,11 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
+import { verifyStoredResponse } from "@/api/tests/helpers/write-workflow";
 import { scheduledMeasurementDatabase } from "@/api/tests/query-perf/scheduled-run";
 import {
   getRlsFixture,
@@ -36,6 +41,7 @@ import {
 
 import {
   REQUEST_RECEIPT_RETENTION_BATCH_SIZE,
+  runWithRequestReceipt,
   sweepExpiredRequestReceipts,
 } from "./request-receipts";
 
@@ -145,6 +151,124 @@ test("state-specific retention drains bounded mixed expiry batches and leaves th
   expect(retained.map(({ id }) => id).toSorted()).toEqual(
     live.map(({ id }) => id).toSorted(),
   );
+});
+
+test("a handler that commits its own receipt answers repeats while it runs and after it ends", async () => {
+  const { testDb, ids } = fixture;
+  const scopedDb = driverScopedDb(
+    createScopedDb(testDb, [], ids.orgA, ids.userA1),
+  );
+  const startedAt = new Date("2026-01-10T12:00:00Z");
+  const receipt = async (key: string) =>
+    await scopedDb((tx) =>
+      tx
+        .select({ state: receipts.state, claimedAt: receipts.claimedAt })
+        .from(receipts)
+        .where(eq(receipts.idempotencyKey, key)),
+    );
+  const written: string[] = [];
+  // Once the first run has started, the runner itself only renews the claim.
+  let running = false;
+  const renewed = Promise.withResolvers<undefined>();
+  const runnerDb: ScopedDb = async (fn) => {
+    const result = await scopedDb(fn);
+    if (running) {
+      renewed.resolve(undefined);
+    }
+    return result;
+  };
+  const request = async (
+    key: string,
+    work: () => Promise<void>,
+    outcome: "stored" | "refused" = "stored",
+  ) =>
+    await runWithRequestReceipt({
+      scopedDb: runnerDb,
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      key,
+      route: "/long-copy",
+      fingerprint: "a".repeat(64),
+      now: startedAt,
+      commit: "handler",
+      claimRenewalMs: 5,
+      responseStatus: () => (outcome === "stored" ? 200 : 409),
+      run: async (db, owned) => {
+        await work();
+        if (outcome === "refused") {
+          return { copyId: null };
+        }
+        const copyId = createSafeId<"contact">();
+        const completed = await Result.tryPromise(
+          async () =>
+            await db(async (tx) => {
+              await tx.insert(contacts).values({
+                id: copyId,
+                organizationId: ids.orgA,
+                type: "person",
+                displayName: key,
+              });
+              (await owned?.complete(tx, { copyId }))?.unwrap();
+            }),
+        );
+        if (completed.isErr()) {
+          return status(409, { copyId: null });
+        }
+        written.push(copyId);
+        return { copyId };
+      },
+    });
+
+  const entered = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const first = request("long", async () => {
+    entered.resolve(undefined);
+    await release.promise;
+  });
+  await entered.promise;
+  running = true;
+  // A long run keeps its claim young, so retention leaves it alone.
+  await renewed.promise;
+  const claimedAt = (await receipt("long")).at(0)?.claimedAt.getTime();
+  expect(claimedAt).toBeGreaterThan(startedAt.getTime());
+  const overlapping = await request("long", async () => undefined);
+  expect(overlapping.isErr()).toBe(true);
+  if (overlapping.isErr()) {
+    expect(overlapping.error).toMatchObject({
+      status: 409,
+      code: "idempotency_in_progress",
+    });
+  }
+  release.resolve(undefined);
+  const answered: unknown = (await first).unwrap();
+  expect(answered).toEqual({ copyId: written.at(0) });
+  expect(await receipt("long")).toMatchObject([{ state: "completed" }]);
+
+  const repeated: unknown = (
+    await request("long", async () => undefined)
+  ).unwrap();
+  await verifyStoredResponse(repeated, { value: { copyId: written.at(0) } });
+  expect(written).toHaveLength(1);
+
+  // A refusal releases the key, so the next attempt runs.
+  await request("refused", async () => undefined, "refused");
+  expect(await receipt("refused")).toEqual([]);
+
+  // A claim that is gone at the end takes the write with it.
+  const lost = await request("lost", async () => {
+    await scopedDb(
+      async (tx) =>
+        await tx.delete(receipts).where(eq(receipts.idempotencyKey, "lost")),
+    );
+  });
+  expect(lost.unwrap()).toEqual(status(409, { copyId: null }));
+  const copies = await scopedDb((tx) =>
+    tx
+      .select({ name: contacts.displayName })
+      .from(contacts)
+      .where(inArray(contacts.displayName, ["long", "lost", "refused"])),
+  );
+  expect(copies).toEqual([{ name: "long" }]);
 });
 
 test("HTTP monetary responses recheck current authority for fresh requests and stored receipts", async () => {

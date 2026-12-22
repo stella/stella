@@ -6,6 +6,7 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { panic } from "better-result";
 
+import { IDEMPOTENCY_IN_PROGRESS_CODE } from "@stll/api-contract";
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
 
 import { getCoreTranslator } from "@/i18n/translator";
@@ -14,6 +15,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import {
+  APIError,
   shouldRetryAPIRequest,
   toAPIError,
   unwrapApiResponse,
@@ -332,20 +334,45 @@ type DuplicateWorkspaceVars = {
   includeContent: boolean;
 };
 
+const DUPLICATE_NETWORK_RETRIES = 3;
+/** About ten minutes at the longest delay. */
+const DUPLICATE_WAIT_ATTEMPTS = 120;
+const DUPLICATE_RETRY_MS = 1000;
+const DUPLICATE_RETRY_MAX_MS = 5000;
+
+/**
+ * Copying a matter's files can outlast one request. Every attempt carries the
+ * same key, so asking again waits for the running copy and returns its matter.
+ */
+const awaitRunningDuplicate = (failureCount: number, error: Error) => {
+  if (!APIError.is(error)) {
+    return false;
+  }
+  if (
+    error.transportKind === "timeout" ||
+    error.code === IDEMPOTENCY_IN_PROGRESS_CODE
+  ) {
+    return failureCount < DUPLICATE_WAIT_ATTEMPTS;
+  }
+  return (
+    error.transportKind === "network" &&
+    failureCount < DUPLICATE_NETWORK_RETRIES
+  );
+};
+
+/** The caller reports a failure: only it knows the notice it opened. */
 export const useDuplicateWorkspace = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
   return useIdempotentMutation({
-    mutationFn: async ({
-      includeContent,
-      workspaceId,
-    }: DuplicateWorkspaceVars) => {
+    mutationFn: async (
+      { includeContent, workspaceId }: DuplicateWorkspaceVars,
+      request,
+    ) => {
       const response = await api
         .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .duplicate.post({
-          includeContent,
-        });
+        .duplicate.post({ includeContent }, request);
 
       return unwrapApiResponse(response);
     },
@@ -360,7 +387,9 @@ export const useDuplicateWorkspace = () => {
         fingerprintKey: "useDuplicateWorkspace:failure",
         scope: { type: "handler", handlerId: "useDuplicateWorkspace:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
+    retry: awaitRunningDuplicate,
+    retryDelay: (failureCount) =>
+      Math.min(DUPLICATE_RETRY_MS * 2 ** failureCount, DUPLICATE_RETRY_MAX_MS),
   });
 };

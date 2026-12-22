@@ -14,6 +14,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "POST", path: "/v1/case/matter-links/:workspaceId/batch" },
   { method: "POST", path: "/v1/chat/browser-site-grants" },
   { method: "POST", path: "/v1/data-exports" },
+  { method: "POST", path: "/v1/data-exports/:exportId/download" },
   { method: "POST", path: "/v1/document-types" },
   {
     method: "POST",
@@ -77,6 +78,7 @@ export const REPLAY_CAPABLE_ROUTES = [
     method: "POST",
     path: "/v1/workspaces/:workspaceId/document-translations/runs",
   },
+  { method: "POST", path: "/v1/workspaces/:workspaceId/duplicate" },
   {
     method: "POST",
     path: "/v1/workspaces/:workspaceId/recording-transcriptions/runs",
