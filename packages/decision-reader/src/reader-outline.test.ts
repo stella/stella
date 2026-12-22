@@ -133,7 +133,6 @@ describe("provisionHeadingLine", () => {
 
       expect(found?.text).toBe("§ 55");
       expect(found?.index).toBe(lines.indexOf("§ 55"));
-      expect(found?.designation.number).toBe("55");
     }
   });
 
@@ -148,14 +147,17 @@ describe("provisionHeadingLine", () => {
 
 describe("statuteOutlineFromHeadings", () => {
   test("lists a section under its designation, title-first or not", () => {
-    const outline = statuteOutlineFromHeadings([
-      heading({ anchorId: "hlava-i", level: 2, lines: ["HLAVA I", "OSOBY"] }),
-      heading({
-        anchorId: "par-55",
-        level: 5,
-        lines: ["Omezení svéprávnosti", "§ 55"],
-      }),
-    ]);
+    const outline = statuteOutlineFromHeadings(
+      [
+        heading({ anchorId: "hlava-i", level: 2, lines: ["HLAVA I", "OSOBY"] }),
+        heading({
+          anchorId: "par-55",
+          level: 5,
+          lines: ["Omezení svéprávnosti", "§ 55"],
+        }),
+      ],
+      "plain",
+    );
     const section = outline.find((item) => item.id === "par-55");
 
     expect(section?.label).toBe("§ 55");
@@ -198,7 +200,7 @@ describe("statuteOutlineFromHeadings", () => {
     ];
 
     expect(
-      statuteOutlineFromHeadings(statuteBlocks).map(({ id }) => id),
+      statuteOutlineFromHeadings(statuteBlocks, "plain").map(({ id }) => id),
     ).toEqual(["prilohy-hlava_1", "prilohy-cl_1", "prilohy-cl_2"]);
   });
 });
@@ -333,13 +335,40 @@ const outlineItem = ({
 });
 
 describe("parseProvisionDesignation", () => {
+  test("a raised digit is a footnote mark where the act numbers plainly", () => {
+    expect(parseProvisionDesignation("§ 10¹", "plain")).toEqual({
+      marker: "§",
+      number: "10",
+      unit: "section",
+    });
+    expect(parseProvisionDesignation("Čl. 5²", "plain")?.number).toBe("5");
+    expect(parseProvisionDesignation("§ 10^1", "plain")?.number).toBe("10");
+  });
+
+  test("a raised index is part of the number where it numbers a provision", () => {
+    for (const label of [
+      "Art. 385¹ § 1",
+      "Art. 385^1 § 1",
+      "Art. 385[1] § 1",
+    ]) {
+      expect(parseProvisionDesignation(label, "raised")).toEqual({
+        marker: "Art.",
+        number: "385¹",
+        unit: "article",
+      });
+    }
+    expect(parseProvisionDesignation("Art. 22¹a", "raised")?.number).toBe(
+      "22¹a",
+    );
+  });
+
   test("reads the designation a publisher prints, spacing and all", () => {
-    expect(parseProvisionDesignation("§ 265b")).toEqual({
+    expect(parseProvisionDesignation("§ 265b", "plain")).toEqual({
       marker: "§",
       number: "265b",
       unit: "section",
     });
-    expect(parseProvisionDesignation("§265")).toEqual({
+    expect(parseProvisionDesignation("§265", "plain")).toEqual({
       marker: "§",
       number: "265",
       unit: "section",
@@ -347,27 +376,27 @@ describe("parseProvisionDesignation", () => {
   });
 
   test("an article is its own unit, however it is spelled", () => {
-    expect(parseProvisionDesignation("Čl. 10")?.unit).toBe("article");
-    expect(parseProvisionDesignation("cl. 10")?.unit).toBe("article");
-    expect(parseProvisionDesignation("Art. 5a")?.unit).toBe("article");
+    expect(parseProvisionDesignation("Čl. 10", "plain")?.unit).toBe("article");
+    expect(parseProvisionDesignation("cl. 10", "plain")?.unit).toBe("article");
+    expect(parseProvisionDesignation("Art. 5a", "plain")?.unit).toBe("article");
   });
 
   test("`par.` is the section sign spelled out, not an article", () => {
-    expect(parseProvisionDesignation("par. 3")?.unit).toBe("section");
+    expect(parseProvisionDesignation("par. 3", "plain")?.unit).toBe("section");
   });
 
   test("keeps the marker as printed, so a range reads back in its own act", () => {
-    expect(parseProvisionDesignation("Čl. 10")?.marker).toBe("Čl.");
+    expect(parseProvisionDesignation("Čl. 10", "plain")?.marker).toBe("Čl.");
   });
 
   test("a container heading is not a provision", () => {
-    expect(parseProvisionDesignation("ČÁST PRVNÍ")).toBeNull();
-    expect(parseProvisionDesignation("HLAVA I")).toBeNull();
+    expect(parseProvisionDesignation("ČÁST PRVNÍ", "plain")).toBeNull();
+    expect(parseProvisionDesignation("HLAVA I", "plain")).toBeNull();
     expect(
-      parseProvisionDesignation("Zastoupení členem domácnosti"),
+      parseProvisionDesignation("Zastoupení členem domácnosti", "plain"),
     ).toBeNull();
     // A designation with no number addresses nothing.
-    expect(parseProvisionDesignation("§")).toBeNull();
+    expect(parseProvisionDesignation("§", "plain")).toBeNull();
   });
 });
 
@@ -383,70 +412,100 @@ describe("withProvisionRanges", () => {
   ];
 
   test("states the span of provisions a container holds", () => {
-    const [, hlava] = withProvisionRanges(items);
+    const [, hlava] = withProvisionRanges(items, "plain");
 
     expect(hlava?.label).toBe("HLAVA I");
     expect(hlava?.meta).toBe("§ 976–978");
   });
 
   test("a container reaches past its own children to the last provision under it", () => {
-    const [cast] = withProvisionRanges(items);
+    const [cast] = withProvisionRanges(items, "plain");
 
     expect(cast?.label).toBe("ČÁST PRVNÍ");
     expect(cast?.meta).toBe("§ 976–979");
   });
 
   test("a container holding one provision states it once, not as a range", () => {
-    expect(withProvisionRanges(items).at(-2)?.meta).toBe("§ 979");
+    expect(withProvisionRanges(items, "plain").at(-2)?.meta).toBe("§ 979");
   });
 
   test("orders by the act, not by the number, so a suffix stays in place", () => {
-    const suffixed = withProvisionRanges([
-      outlineItem({ id: "hlava", label: "HLAVA I", level: 0 }),
-      outlineItem({ id: "a", label: "§ 265", level: 1 }),
-      outlineItem({ id: "b", label: "§ 265a", level: 1 }),
-      outlineItem({ id: "c", label: "§ 265b", level: 1 }),
-    ]);
+    const suffixed = withProvisionRanges(
+      [
+        outlineItem({ id: "hlava", label: "HLAVA I", level: 0 }),
+        outlineItem({ id: "a", label: "§ 265", level: 1 }),
+        outlineItem({ id: "b", label: "§ 265a", level: 1 }),
+        outlineItem({ id: "c", label: "§ 265b", level: 1 }),
+      ],
+      "plain",
+    );
 
     expect(suffixed.at(0)?.meta).toBe("§ 265–265b");
   });
 
   test("a provision is not a range of itself", () => {
-    expect(withProvisionRanges(items).at(2)?.label).toBe("§ 976");
+    expect(withProvisionRanges(items, "plain").at(2)?.label).toBe("§ 976");
   });
 
   test("a container numbering both units states the marker at both ends", () => {
-    const mixed = withProvisionRanges([
-      outlineItem({ id: "hlava", label: "HLAVA I", level: 0 }),
-      outlineItem({ id: "p-1", label: "§ 1", level: 1 }),
-      outlineItem({ id: "cl-2", label: "Čl. 2", level: 1 }),
-    ]);
+    const mixed = withProvisionRanges(
+      [
+        outlineItem({ id: "hlava", label: "HLAVA I", level: 0 }),
+        outlineItem({ id: "p-1", label: "§ 1", level: 1 }),
+        outlineItem({ id: "cl-2", label: "Čl. 2", level: 1 }),
+      ],
+      "plain",
+    );
 
     // `§ 1–2` would state the article as a section, which it is not.
     expect(mixed.at(0)?.meta).toBe("§ 1–Čl. 2");
   });
 
   test("a container with no provisions under it is left as the act states it", () => {
-    const ranged = withProvisionRanges([
-      outlineItem({ id: "cast", label: "ČÁST PRVNÍ", level: 0 }),
-      outlineItem({ id: "hlava", label: "HLAVA I", level: 1 }),
-    ]);
+    const ranged = withProvisionRanges(
+      [
+        outlineItem({ id: "cast", label: "ČÁST PRVNÍ", level: 0 }),
+        outlineItem({ id: "hlava", label: "HLAVA I", level: 1 }),
+      ],
+      "plain",
+    );
 
     expect(ranged.map((item) => item.label)).toEqual(["ČÁST PRVNÍ", "HLAVA I"]);
   });
 
   test("carries the title through and states the range beside it", () => {
-    const [cast] = withProvisionRanges([
-      outlineItem({
-        id: "cast",
-        label: "Část první",
-        level: 0,
-        title: "Obecná část",
-      }),
-      outlineItem({ id: "p", label: "§ 1", level: 1 }),
-    ]);
+    const [cast] = withProvisionRanges(
+      [
+        outlineItem({
+          id: "cast",
+          label: "Část první",
+          level: 0,
+          title: "Obecná část",
+        }),
+        outlineItem({ id: "p", label: "§ 1", level: 1 }),
+      ],
+      "plain",
+    );
 
     expect(cast?.title).toBe("Obecná část");
     expect(cast?.meta).toBe("§ 1");
   });
+});
+
+test("an outline keeps a raised article number apart from the number it follows", () => {
+  const block: HeadingBlock = {
+    type: "heading",
+    id: "arti_385_1",
+    anchorId: "arti_385_1",
+    level: 3,
+    inlines: [
+      { type: "text", text: "Art. 385" },
+      { type: "superscript", children: [{ type: "text", text: "1" }] },
+    ],
+    plainText: "Art. 385^1",
+  };
+
+  expect(
+    statuteOutlineFromHeadings([block], "raised").map(({ label }) => label),
+  ).toEqual(["Art. 385¹"]);
 });

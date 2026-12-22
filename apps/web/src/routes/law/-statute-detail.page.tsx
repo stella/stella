@@ -9,6 +9,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import { statuteEliParts } from "@stll/api-contract/statute-act-number";
+import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import {
   createStatuteRouteParams,
@@ -23,6 +24,8 @@ import {
   statuteOutlineFromHeadings,
 } from "@stll/decision-reader/reader-outline";
 import type { Block } from "@stll/legal-ast/document-ast";
+import type { ProvisionNumbering } from "@stll/legal-ast/provision-numbering";
+import { provisionNumberingOf } from "@stll/legal-ast/statute-anchor-scheme";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { outlineEntryText, OutlineRail } from "@stll/ui/outline-rail";
 import { Separator } from "@stll/ui/separator";
@@ -194,6 +197,7 @@ const useRecordStatuteOpen = (
 const usePreparedStatuteDocument = (
   statute: PublicStatute | null,
   statuteTitle: string,
+  numbering: ProvisionNumbering,
 ) => {
   const document = useStatuteDocument(statute);
   const shownBlocks = document === null ? null : document.blocks;
@@ -214,10 +218,10 @@ const usePreparedStatuteDocument = (
       Boolean(document.statute.fulltext),
     complete,
     document,
-    outline: statuteOutlineFromHeadings([
-      ...preparedReader.blocks,
-      ...laterHeadings,
-    ]),
+    outline: statuteOutlineFromHeadings(
+      [...preparedReader.blocks, ...laterHeadings],
+      numbering,
+    ),
     preparedReader,
     shownBlocks,
   };
@@ -300,6 +304,9 @@ export const PublicStatuteViewer = ({
   } = useReaderElement<HTMLDivElement>();
   const panelRef = useRef<HTMLElement>(null);
   const header = statute ?? work;
+  const numbering = provisionNumberingOf(
+    statuteAnchorSchemeFor(header.country),
+  );
   useRecordStatuteOpen(header);
   const find = useInspectorFind({
     contentRef,
@@ -350,11 +357,11 @@ export const PublicStatuteViewer = ({
     outline,
     preparedReader,
     shownBlocks,
-  } = usePreparedStatuteDocument(statute, header.title);
+  } = usePreparedStatuteDocument(statute, header.title, numbering);
   const shown = document?.statute ?? null;
   const blocks = preparedReader.blocks;
   const textScale = useReaderTextScale();
-  const outlineMatches = rankOutlineMatches(outline, jump.query);
+  const outlineMatches = rankOutlineMatches(outline, jump.query, numbering);
   // Clamped where it is read, not where it is set: the list changes under the
   // selection whenever the reader edits the query or moves to another
   // consolidation with the field still filled.

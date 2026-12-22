@@ -9,8 +9,15 @@ import {
   magyarKozlonyWorkPattern,
   magyarKozlonyYearPattern,
 } from "@stll/api-contract/magyar-kozlony-designation";
-import { statuteEliYearPattern } from "@stll/api-contract/statute-identity";
-import { statuteWorkIdentifierForm } from "@stll/api-contract/statute-work-identifier";
+import {
+  POLISH_GAZETTE_SEGMENT_SOURCE,
+  POLISH_GAZETTE_SEGMENTS,
+  statuteEliYearPattern,
+} from "@stll/api-contract/statute-identity";
+import {
+  type StatuteWorkIdentifierForm,
+  statuteWorkIdentifierForm,
+} from "@stll/api-contract/statute-work-identifier";
 
 import { legislationDocuments } from "@/api/db/schema";
 import { escapeLike } from "@/api/lib/escape-like";
@@ -21,11 +28,26 @@ export const ACT_NUMBER_PATTERN = /^([0-9]{1,5})\/([0-9]{4})$/u;
 /** An ELI collection segment: `sb`, `zz`, `sm`. */
 const ELI_COLLECTION_RE = /^[a-z0-9]{1,8}$/u;
 
-/** What a list may filter an act number by: an ELI collection or a Magyar Közlöny series. */
+/**
+ * What a list may filter an act number by: an ELI collection, a Polish
+ * gazette or a Magyar Közlöny series.
+ */
 export const ACT_COLLECTION_PATTERN = new RegExp(
-  `^(?:[a-z0-9]{1,8}|${MAGYAR_KOZLONY_COLLECTION_SOURCE})$`,
+  `^(?:[a-z0-9]{1,8}|${POLISH_GAZETTE_SEGMENT_SOURCE}|${MAGYAR_KOZLONY_COLLECTION_SOURCE})$`,
   "u",
 );
+
+/** Whether an ELI country files acts under a collection a list names. */
+const isEliCollection = (
+  form: Extract<
+    StatuteWorkIdentifierForm,
+    { type: "eli" | "polish_gazette" | "undeclared" }
+  >,
+  collection: string,
+): boolean =>
+  form.type === "polish_gazette"
+    ? POLISH_GAZETTE_SEGMENTS.some((gazette) => gazette === collection)
+    : ELI_COLLECTION_RE.test(collection);
 
 type ActNumberConditionOptions = {
   number: string;
@@ -47,6 +69,8 @@ const NO_ACT_NUMBER = sql`FALSE`;
  *   so the number is matched on that tail: a suffix match the trigram index
  *   serves, made exact by the anchored pattern so `/2012/89` cannot answer
  *   for `/2012/189`. Without a collection every collection qualifies.
+ *   A Polish gazette stands in the collection's place
+ *   (`/eli/DU/1964/93`).
  * - A Magyar Közlöny Work is its designation
  *   (`urn:hu:magyar-kozlony:123-2020-iv-30-korm-rendelet`), matched with the
  *   pattern its owner states for a number in a series; without a series the
@@ -94,8 +118,9 @@ export const actNumberCondition = ({
     case "codified":
       return NO_ACT_NUMBER;
     case "eli":
+    case "polish_gazette":
     case "undeclared": {
-      if (collection !== undefined && !ELI_COLLECTION_RE.test(collection)) {
+      if (collection !== undefined && !isEliCollection(form, collection)) {
         return null;
       }
       const tail = `${year}/${ordinal}`;
@@ -128,6 +153,7 @@ export const actYearCondition = (year: number, country: string): SQL => {
     case "codified":
       return NO_ACT_NUMBER;
     case "eli":
+    case "polish_gazette":
     case "undeclared": {
       const token = String(year);
       // sql-perf-allow: index legislation_documents_eli_trgm_idx
