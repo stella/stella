@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
+import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { Temporal } from "@stll/time";
 import { isNotificationEmailKind } from "@stll/transactional/emails/notification";
@@ -10,6 +11,7 @@ import type { NotificationEmailKind } from "@stll/transactional/emails/notificat
 import type { NotificationDetails } from "@stll/transactional/push/notification-details";
 
 import { notifications } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { env } from "@/api/env";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -22,7 +24,7 @@ import {
   sendNotificationEmail,
 } from "@/api/lib/email/email";
 import { notificationAppPath } from "@/api/lib/email/notification-app-path";
-import type { NotificationPointer } from "@/api/lib/email/notification-app-path";
+import type { NotificationDestination } from "@/api/lib/email/notification-app-path";
 import { NOTIFICATION_EMAIL_QUEUE_NAME } from "@/api/lib/email/notification-email-queue";
 import type { NotificationEmailJobData } from "@/api/lib/email/notification-email-queue";
 import type { EmailSendOutcome } from "@/api/lib/email/transport";
@@ -30,6 +32,7 @@ import {
   createEmailUnsubscribeToken,
   emailUnsubscribeLinks,
 } from "@/api/lib/email/unsubscribe-token";
+import { LIMITS } from "@/api/lib/limits";
 import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
 import { notificationChannelEnabled } from "@/api/lib/notifications/notification-preferences";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -38,10 +41,12 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import {
+  brandPersistedEntityId,
   brandPersistedNotificationId,
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { findExtractionFileFieldRow } from "@/api/lib/search/types";
 import { getMcpBaseUrl } from "@/api/mcp/constants";
 
 const WORKER_CONCURRENCY = 5;
@@ -62,7 +67,7 @@ type VisibleEmailNotification = {
   kind: NotificationKind;
   /** What it is about, as the recipient may see it now; null when kept out. */
   details: NotificationDetails;
-} & NotificationPointer;
+} & NotificationDestination;
 
 /** One email to send, everything already decided. */
 export type NotificationEmail = {
@@ -83,7 +88,8 @@ export type NotificationEmailDeps = {
   ) => Promise<NotificationEmailRecipient | null>;
   /**
    * The notification under its recipient's membership as it stands now: null
-   * once it is read, or once they cannot reach the matter it points into.
+   * once it is read, once they cannot reach the matter it points into, or
+   * once the document it points at is gone or holds no file.
    */
   readAsRecipient: (
     recipient: NotificationEmailRecipient,
@@ -102,7 +108,7 @@ export type NotificationEmailDeps = {
     oneClickUrl: string;
   };
   /** Where a notification points, in the app; null when it cannot point. */
-  appUrl: (pointer: NotificationPointer) => string | null;
+  appUrl: (destination: NotificationDestination) => string | null;
   sendEmail: (email: NotificationEmail) => Promise<EmailSendOutcome>;
 };
 
@@ -207,6 +213,48 @@ export type NotificationEmailOptions = {
   sendEmail: NotificationEmailDeps["sendEmail"];
 };
 
+type DocumentPointer = {
+  workspaceId: SafeId<"workspace"> | null;
+  entityId: string | null;
+};
+
+/**
+ * The primary file of a document's current version, as `tx` may see it; null
+ * when the document is gone, out of reach or holds no file.
+ */
+const currentDocumentFieldId = async (
+  tx: Transaction,
+  { entityId, workspaceId }: DocumentPointer,
+): Promise<SafeId<"field"> | null> => {
+  if (entityId === null || workspaceId === null) {
+    return null;
+  }
+  const document = await tx.query.entities.findFirst({
+    where: {
+      id: { eq: brandPersistedEntityId(entityId) },
+      workspaceId: { eq: workspaceId },
+    },
+    columns: { id: true },
+    with: {
+      currentVersion: {
+        columns: { id: true },
+        with: {
+          fields: {
+            columns: { id: true, propertyId: true, content: true },
+            // Ascending id is creation order, which the file choice needs.
+            orderBy: { id: "asc" },
+            limit: LIMITS.propertiesCount,
+          },
+        },
+      },
+    },
+  });
+  const version = document?.currentVersion;
+  return version
+    ? (findExtractionFileFieldRow(version.fields)?.id ?? null)
+    : null;
+};
+
 /** Delivery that reads the database as the worker does. */
 export const createNotificationEmailDeps = (
   db: Pick<BullMqWorkerContext["db"], "select">,
@@ -264,8 +312,17 @@ export const createNotificationEmailDeps = (
         return null;
       }
       const { metadata, ...pointer } = row;
+      const pointsAtDocument =
+        pointer.entityType === NOTIFICATION_ENTITY_TYPE.DOCUMENT;
+      const documentFieldId = pointsAtDocument
+        ? await currentDocumentFieldId(tx, pointer)
+        : null;
+      if (pointsAtDocument && documentFieldId === null) {
+        return null;
+      }
       return {
         ...pointer,
+        documentFieldId,
         details: await readNotificationDetails(tx, {
           ...pointer,
           metadata,
@@ -281,8 +338,8 @@ export const createNotificationEmailDeps = (
       frontendUrl,
       token: createEmailUnsubscribeToken({ key, kind, now: now(), userId }),
     }),
-  appUrl: (pointer: NotificationPointer) => {
-    const path = notificationAppPath(pointer);
+  appUrl: (destination: NotificationDestination) => {
+    const path = notificationAppPath(destination);
     return path === null ? null : new URL(path, frontendUrl).toString();
   },
   sendEmail,

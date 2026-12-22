@@ -3,25 +3,36 @@ import { panic } from "better-result";
 import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
 import type { NotificationEntityType } from "@stll/api-contract/notifications";
 
-/** What a notification points at, as its row stores it. */
-export type NotificationPointer = {
+/** What a notification points at, as its row stores it, and a document's file. */
+export type NotificationDestination = {
   workspaceId: string | null;
   entityType: NotificationEntityType | null;
   entityId: string | null;
+  /**
+   * The current file of the document pointed at, which the row leaves out;
+   * null for other targets.
+   */
+  documentFieldId: string | null;
 };
 
 const segment = (value: string) => encodeURIComponent(value);
 
+/** The matter route's view segment that names no view: its default one. */
+const DEFAULT_VIEW_SEGMENT = "all";
+
 /**
- * The web path a notification opens, the same place its row in the inbox
- * opens. Null when the pointer is incomplete: every target but a chat lives
- * under its matter. A notification that points at nothing opens stella.
+ * The web path a notification opens: where its row in the inbox opens, as far
+ * as a URL can say it (the inspector a task opens in has none, and a document
+ * opens on its own page). Null when the destination is incomplete: every target
+ * but a chat lives under its matter, and a document page shows one file. A
+ * notification that points at nothing opens stella.
  */
 export const notificationAppPath = ({
+  documentFieldId,
   entityId,
   entityType,
   workspaceId,
-}: NotificationPointer): string | null => {
+}: NotificationDestination): string | null => {
   if (entityType === null || entityId === null) {
     return "/";
   }
@@ -35,7 +46,12 @@ export const notificationAppPath = ({
   }
   const matter = `/workspaces/${segment(workspaceId)}`;
   switch (entityType) {
-    // A comment mention lives on Lists, the surface the comment sits on.
+    // Without a field the document page redirects to the matter.
+    case NOTIFICATION_ENTITY_TYPE.DOCUMENT:
+      return documentFieldId === null
+        ? null
+        : `${matter}/${DEFAULT_VIEW_SEGMENT}/document?entity=${segment(entityId)}&field=${segment(documentFieldId)}`;
+    // A mention on a list item opens Lists, the surface the comment sits on.
     case NOTIFICATION_ENTITY_TYPE.ENTITY:
       return `${matter}/lists`;
     case NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT:
