@@ -317,6 +317,14 @@ import {
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
 import {
+  RECONCILE_SKILL_BLIND_TESTS_TASK,
+  reconcileSkillBlindTests,
+} from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
+import {
+  SWEEP_SKILL_BLIND_TESTS_TASK,
+  sweepSkillBlindTests,
+} from "@/api/lib/scheduler/tasks/skill-blind-test-retention";
+import {
   runSkillLawWatch,
   SKILL_LAW_WATCH_TASK,
 } from "@/api/lib/scheduler/tasks/skill-law-watch";
@@ -456,6 +464,8 @@ const SCHEDULER_TASKS = {
   [CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK]: cleanAgentSkillOriginalObjects,
   [REPAIR_FILE_DERIVATIVES_TASK]: repairFileDerivatives,
   [RECONCILE_FLOW_RUN_ORPHANS_TASK]: reconcileFlowRunOrphans,
+  [RECONCILE_SKILL_BLIND_TESTS_TASK]: reconcileSkillBlindTests,
+  [SWEEP_SKILL_BLIND_TESTS_TASK]: sweepSkillBlindTests,
   [RECONCILE_DOCUMENT_REVIEW_RUNS_TASK]: reconcileDocumentReviewRuns,
   [RECONCILE_LIST_VERIFICATION_RUNS_TASK]: {
     featureId: "list-verification",

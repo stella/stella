@@ -2105,6 +2105,12 @@
       }
     },
     {
+      "id": "DELETE /v1/skill-blind-tests/:testId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/skills/:skillId",
       "reason": {
         "type": "awaits-write-harness"
@@ -4324,6 +4330,30 @@
       }
     },
     {
+      "id": "POST /v1/skill-blind-tests",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/decisions",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/run-again",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-blind-tests/:testId/stop",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/skill-builds",
       "reason": {
         "type": "awaits-write-harness"
@@ -5227,6 +5257,12 @@
     },
     {
       "id": "PUT /v1/sharepoint/enablement",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/skill-blind-tests/:testId/points",
       "reason": {
         "type": "awaits-write-harness"
       }

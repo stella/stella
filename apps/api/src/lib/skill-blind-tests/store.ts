@@ -1,0 +1,596 @@
+import { panic } from "better-result";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+
+import {
+  SKILL_BLIND_TEST_ACTIVE_STATUSES,
+  SKILL_BLIND_TEST_LIMITS,
+  SKILL_BLIND_TEST_RETENTION_DAYS,
+} from "@stll/api-contract/skill-blind-test";
+import type {
+  SkillBlindTestComparison,
+  SkillBlindTestContamination,
+  SkillBlindTestDecision,
+  SkillBlindTestErrorCode,
+  SkillBlindTestPoint,
+} from "@stll/api-contract/skill-blind-test";
+import { DAY_IN_MS, Temporal } from "@stll/time";
+
+import { skillBlindTests, workspaces } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createBackgroundAuditRecorder,
+} from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
+import { transition } from "@/api/lib/db/transitions";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { BLIND_TEST_PROMPT_VERSION } from "@/api/lib/skill-blind-tests/contract";
+import type {
+  StoredAnswer,
+  StoredOutcome,
+  StoredPacket,
+} from "@/api/lib/skill-blind-tests/contract";
+import { SKILL_BLIND_TEST_TRANSITIONS } from "@/api/lib/skill-blind-tests/transitions";
+
+/**
+ * The one owner of `skill_blind_tests`. Every read names the columns it needs:
+ * a step that answers never reads the outcome, so the outcome cannot reach its
+ * model request by a later change to that step.
+ */
+
+export type BlindTestOwner = {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+};
+export type BlindTestKey = BlindTestOwner & {
+  id: SafeId<"skillBlindTest">;
+};
+
+export const ownBlindTest = ({ id, organizationId, userId }: BlindTestKey) =>
+  and(
+    eq(skillBlindTests.id, id),
+    eq(skillBlindTests.organizationId, organizationId),
+    eq(skillBlindTests.userId, userId),
+  );
+
+type Encrypted = { ciphertext: Buffer; iv: Buffer };
+
+const seal = async (
+  organizationId: SafeId<"organization">,
+  value: unknown,
+): Promise<Encrypted> =>
+  await encryptContent(organizationId, JSON.stringify(value));
+
+const open = async (
+  organizationId: SafeId<"organization">,
+  ciphertext: Buffer | null,
+  iv: Buffer | null,
+): Promise<unknown> =>
+  ciphertext === null || iv === null
+    ? null
+    : JSON.parse(await decryptContent(organizationId, ciphertext, iv));
+
+/** The stored steps and the shape each was sealed with by this module. */
+export type StepValue = {
+  packet: StoredPacket;
+  outcome: StoredOutcome;
+  points: SkillBlindTestPoint[];
+  skillAnswer: StoredAnswer;
+  plainAnswer: StoredAnswer;
+  comparison: SkillBlindTestComparison;
+};
+export type BlindTestStep = keyof StepValue;
+
+const STEP_COLUMNS = {
+  packet: {
+    ciphertext: skillBlindTests.packetCiphertext,
+    iv: skillBlindTests.packetIv,
+  },
+  outcome: {
+    ciphertext: skillBlindTests.outcomeCiphertext,
+    iv: skillBlindTests.outcomeIv,
+  },
+  points: {
+    ciphertext: skillBlindTests.pointsCiphertext,
+    iv: skillBlindTests.pointsIv,
+  },
+  skillAnswer: {
+    ciphertext: skillBlindTests.skillAnswerCiphertext,
+    iv: skillBlindTests.skillAnswerIv,
+  },
+  plainAnswer: {
+    ciphertext: skillBlindTests.plainAnswerCiphertext,
+    iv: skillBlindTests.plainAnswerIv,
+  },
+  comparison: {
+    ciphertext: skillBlindTests.comparisonCiphertext,
+    iv: skillBlindTests.comparisonIv,
+  },
+} as const satisfies Record<BlindTestStep, unknown>;
+
+/** One step's value, or null while the test has not reached it. */
+export const readBlindTestStep = async <Step extends BlindTestStep>(
+  tx: Transaction,
+  key: BlindTestKey,
+  step: Step,
+): Promise<StepValue[Step] | null> => {
+  const row = (
+    await tx
+      .select(STEP_COLUMNS[step])
+      .from(skillBlindTests)
+      .where(ownBlindTest(key))
+      .limit(1)
+  ).at(0);
+  if (row === undefined) {
+    return null;
+  }
+  // SAFETY: only this module writes these columns, each with `StepValue`'s shape for the same step.
+  return (await open(key.organizationId, row.ciphertext, row.iv)) as
+    StepValue[Step] | null;
+};
+
+export type NewBlindTest = BlindTestKey & {
+  workspaceId: SafeId<"workspace">;
+  skillId: SafeId<"agentSkill">;
+  skillContentHash: string;
+  contaminations: SkillBlindTestContamination[];
+  modelRef: string;
+  confirmedUnits: number;
+  packet: StoredPacket;
+  outcome: StoredOutcome;
+};
+
+/** False while another test of the organization is running. */
+export const insertBlindTest = async (
+  tx: Transaction,
+  { outcome, packet, ...test }: NewBlindTest,
+  recordAuditEvent: AuditRecorder,
+): Promise<boolean> => {
+  const [sealedPacket, sealedOutcome] = await Promise.all([
+    seal(test.organizationId, packet),
+    seal(test.organizationId, outcome),
+  ]);
+  const now = Temporal.Now.instant().epochMilliseconds;
+  const inserted = await tx
+    .insert(skillBlindTests)
+    .values({
+      ...test,
+      status: "queued",
+      promptVersion: BLIND_TEST_PROMPT_VERSION,
+      documentCount: packet.documents.length,
+      packetCiphertext: sealedPacket.ciphertext,
+      packetIv: sealedPacket.iv,
+      outcomeCiphertext: sealedOutcome.ciphertext,
+      outcomeIv: sealedOutcome.iv,
+      expiresAt: new Date(now + SKILL_BLIND_TEST_RETENTION_DAYS * DAY_IN_MS),
+    })
+    .onConflictDoNothing()
+    .returning({ id: skillBlindTests.id });
+  if (inserted.length === 0) {
+    return false;
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.EXECUTE,
+    resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
+    resourceId: test.id,
+    workspaceId: test.workspaceId,
+    metadata: {
+      skillId: test.skillId,
+      skillContentHash: test.skillContentHash,
+      outcomeVersionId: outcome.entityVersionId,
+      documentVersionIds: packet.documents.map(
+        ({ entityVersionId }) => entityVersionId,
+      ),
+      contaminations: test.contaminations,
+    },
+  });
+  return true;
+};
+
+const SUMMARY = {
+  id: skillBlindTests.id,
+  skillId: skillBlindTests.skillId,
+  workspaceId: skillBlindTests.workspaceId,
+  /** Null once the author can no longer open the matter. */
+  workspaceName: workspaces.name,
+  skillContentHash: skillBlindTests.skillContentHash,
+  status: skillBlindTests.status,
+  errorCode: skillBlindTests.errorCode,
+  contaminations: skillBlindTests.contaminations,
+  documentCount: skillBlindTests.documentCount,
+  createdAt: skillBlindTests.createdAt,
+  finishedAt: skillBlindTests.finishedAt,
+  expiresAt: skillBlindTests.expiresAt,
+} as const;
+
+const MATTER_OF_TEST = and(
+  eq(workspaces.id, skillBlindTests.workspaceId),
+  eq(workspaces.organizationId, skillBlindTests.organizationId),
+);
+
+export const listSkillBlindTests = async (
+  tx: Transaction,
+  {
+    organizationId,
+    skillId,
+    userId,
+  }: BlindTestOwner & { skillId: SafeId<"agentSkill"> },
+) =>
+  await tx
+    .select(SUMMARY)
+    .from(skillBlindTests)
+    .leftJoin(workspaces, MATTER_OF_TEST)
+    .where(
+      and(
+        eq(skillBlindTests.skillId, skillId),
+        eq(skillBlindTests.organizationId, organizationId),
+        eq(skillBlindTests.userId, userId),
+      ),
+    )
+    .orderBy(desc(skillBlindTests.id))
+    .limit(SKILL_BLIND_TEST_LIMITS.listed);
+
+const HAS_STEP = {
+  points: sql<boolean>`${skillBlindTests.pointsCiphertext} IS NOT NULL`,
+  skillAnswer: sql<boolean>`${skillBlindTests.skillAnswerCiphertext} IS NOT NULL`,
+  plainAnswer: sql<boolean>`${skillBlindTests.plainAnswerCiphertext} IS NOT NULL`,
+  comparison: sql<boolean>`${skillBlindTests.comparisonCiphertext} IS NOT NULL`,
+} as const;
+
+/** Where a test stands, without any text of the matter. */
+export const readBlindTestState = async (tx: Transaction, key: BlindTestKey) =>
+  (
+    await tx
+      .select({
+        ...SUMMARY,
+        confirmedUnits: skillBlindTests.confirmedUnits,
+        decisions: skillBlindTests.decisions,
+        modelRef: skillBlindTests.modelRef,
+        pointsConfirmedAt: skillBlindTests.pointsConfirmedAt,
+        reservedTokens: skillBlindTests.reservedTokens,
+        hasPoints: HAS_STEP.points,
+        hasSkillAnswer: HAS_STEP.skillAnswer,
+        hasPlainAnswer: HAS_STEP.plainAnswer,
+        hasComparison: HAS_STEP.comparison,
+      })
+      .from(skillBlindTests)
+      .leftJoin(workspaces, MATTER_OF_TEST)
+      .where(ownBlindTest(key))
+      .limit(1)
+  ).at(0) ?? null;
+export type BlindTestState = NonNullable<
+  Awaited<ReturnType<typeof readBlindTestState>>
+>;
+
+type WorkerKey = BlindTestKey & { workspaceId: SafeId<"workspace"> };
+
+const workerAudit =
+  (
+    key: WorkerKey,
+    metadata: Record<string, unknown>,
+  ): ((tx: Parameters<AuditRecorder>[0]) => Promise<void>) =>
+  async (tx) => {
+    const record = createBackgroundAuditRecorder({
+      organizationId: key.organizationId,
+      workspaceId: key.workspaceId,
+      userId: key.userId,
+      execution: {
+        performer: {
+          type: "service",
+          id: "skill-blind-test-worker",
+          name: null,
+        },
+        trigger: { type: "system", source: "skill-blind-test" },
+        runId: key.id,
+      },
+    });
+    await record(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
+      resourceId: key.id,
+      metadata,
+    });
+  };
+
+/** `queued -> running`; false for a second delivery of the same job. */
+export const claimBlindTest = async (
+  tx: Transaction,
+  key: WorkerKey,
+): Promise<boolean> => {
+  const changed = await transition({
+    tx,
+    spec: SKILL_BLIND_TEST_TRANSITIONS,
+    id: key.id,
+    options: {
+      from: ["queued"],
+      to: "running",
+      set: { startedAt: new Date(), updatedAt: new Date() },
+    },
+    recordTransitionAuditEvent: workerAudit(key, { status: "running" }),
+  });
+  return changed.type === "transitioned";
+};
+
+/** An answer, saved also when the author stopped the test meanwhile. */
+export const saveBlindTestAnswer = async (
+  tx: Transaction,
+  key: BlindTestKey,
+  {
+    answer,
+    step,
+  }: { answer: StoredAnswer; step: "skillAnswer" | "plainAnswer" },
+): Promise<void> => {
+  const { ciphertext, iv } = await seal(key.organizationId, answer);
+  // audit: skip — a step of a run audited at its start and its end.
+  await tx
+    .update(skillBlindTests)
+    .set({
+      ...(step === "skillAnswer"
+        ? { skillAnswerCiphertext: ciphertext, skillAnswerIv: iv }
+        : { plainAnswerCiphertext: ciphertext, plainAnswerIv: iv }),
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        ownBlindTest(key),
+        inArray(skillBlindTests.status, ["running", "stopped"]),
+        isNotNull(skillBlindTests.pointsConfirmedAt),
+      ),
+    );
+};
+
+export const saveReservedTokens = async (
+  tx: Transaction,
+  key: BlindTestKey,
+  reservedTokens: number,
+): Promise<void> => {
+  // audit: skip — the run's own token counter.
+  await tx
+    .update(skillBlindTests)
+    .set({ reservedTokens })
+    .where(ownBlindTest(key));
+};
+
+/** The listed points, handed to the author to confirm. */
+export const offerBlindTestPoints = async (
+  tx: Transaction,
+  key: WorkerKey,
+  points: SkillBlindTestPoint[],
+): Promise<boolean> => {
+  const { ciphertext, iv } = await seal(key.organizationId, points);
+  const changed = await transition({
+    tx,
+    spec: SKILL_BLIND_TEST_TRANSITIONS,
+    id: key.id,
+    options: {
+      from: ["running"],
+      to: "awaiting_points",
+      set: {
+        pointsCiphertext: ciphertext,
+        pointsIv: iv,
+        updatedAt: new Date(),
+      },
+    },
+    recordTransitionAuditEvent: workerAudit(key, {
+      status: "awaiting_points",
+      pointCount: points.length,
+    }),
+  });
+  return changed.type === "transitioned";
+};
+
+export const completeBlindTest = async (
+  tx: Transaction,
+  key: WorkerKey,
+  comparison: SkillBlindTestComparison,
+): Promise<boolean> => {
+  const { ciphertext, iv } = await seal(key.organizationId, comparison);
+  const changed = await transition({
+    tx,
+    spec: SKILL_BLIND_TEST_TRANSITIONS,
+    id: key.id,
+    options: {
+      from: ["running"],
+      to: "completed",
+      set: {
+        comparisonCiphertext: ciphertext,
+        comparisonIv: iv,
+        finishedAt: new Date(),
+        updatedAt: new Date(),
+      },
+    },
+    recordTransitionAuditEvent: workerAudit(key, {
+      status: "completed",
+      pointCount: comparison.results.length,
+    }),
+  });
+  return changed.type === "transitioned";
+};
+
+export const failBlindTest = async (
+  tx: Transaction,
+  key: WorkerKey,
+  errorCode: SkillBlindTestErrorCode,
+  from: readonly ("queued" | "running")[] = SKILL_BLIND_TEST_ACTIVE_STATUSES,
+): Promise<boolean> => {
+  const changed = await transition({
+    tx,
+    spec: SKILL_BLIND_TEST_TRANSITIONS,
+    id: key.id,
+    options: {
+      from,
+      to: "failed",
+      set: { errorCode, finishedAt: new Date(), updatedAt: new Date() },
+    },
+    recordTransitionAuditEvent: workerAudit(key, {
+      status: "failed",
+      errorCode,
+    }),
+  });
+  return changed.type === "transitioned";
+};
+
+const requestAudit =
+  (
+    key: BlindTestKey,
+    metadata: Record<string, unknown>,
+    recordAuditEvent: AuditRecorder,
+  ): ((tx: Transaction) => Promise<void>) =>
+  async (tx) => {
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
+      resourceId: key.id,
+      metadata,
+    });
+  };
+
+const ACTIVE_SLOT_INDEX = "skill_blind_tests_active_uidx";
+
+/**
+ * Whether a write failed because the organization already runs a test. The slot
+ * is a unique index over rows the caller may not read, so only the refused
+ * write can tell.
+ */
+export const isActiveBlindTestConflict = (error: unknown): boolean =>
+  isPgConstraintError(error, PG_ERROR.UNIQUE_VIOLATION, ACTIVE_SLOT_INDEX);
+
+/** The author's points replace the proposed ones and the test goes on. */
+export const confirmBlindTestPoints = async (
+  tx: Transaction,
+  key: BlindTestKey,
+  points: SkillBlindTestPoint[],
+  recordAuditEvent: AuditRecorder,
+): Promise<boolean> => {
+  const { ciphertext, iv } = await seal(key.organizationId, points);
+  const now = new Date();
+  const changed = await transition({
+    tx,
+    spec: SKILL_BLIND_TEST_TRANSITIONS,
+    id: key.id,
+    options: {
+      from: ["awaiting_points"],
+      to: "queued",
+      set: {
+        pointsCiphertext: ciphertext,
+        pointsIv: iv,
+        pointsConfirmedAt: now,
+        updatedAt: now,
+      },
+    },
+    recordTransitionAuditEvent: requestAudit(
+      key,
+      { status: "queued", pointCount: points.length },
+      recordAuditEvent,
+    ),
+  });
+  return changed.type === "transitioned";
+};
+
+/** A failed or stopped test continues from the first step it lacks. */
+export const requeueBlindTest = async (
+  tx: Transaction,
+  key: BlindTestKey,
+  recordAuditEvent: AuditRecorder,
+): Promise<boolean> => {
+  const changed = await transition({
+    tx,
+    spec: SKILL_BLIND_TEST_TRANSITIONS,
+    id: key.id,
+    options: {
+      from: ["failed", "stopped"],
+      to: "queued",
+      set: { errorCode: null, finishedAt: null, updatedAt: new Date() },
+    },
+    recordTransitionAuditEvent: requestAudit(
+      key,
+      { status: "queued" },
+      recordAuditEvent,
+    ),
+  });
+  return changed.type === "transitioned";
+};
+
+export const stopBlindTest = async (
+  tx: Transaction,
+  key: BlindTestKey,
+  recordAuditEvent: AuditRecorder,
+): Promise<boolean> => {
+  const changed = await transition({
+    tx,
+    spec: SKILL_BLIND_TEST_TRANSITIONS,
+    id: key.id,
+    options: {
+      from: SKILL_BLIND_TEST_ACTIVE_STATUSES,
+      to: "stopped",
+      set: { finishedAt: new Date(), updatedAt: new Date() },
+    },
+    recordTransitionAuditEvent: requestAudit(
+      key,
+      { status: "stopped" },
+      recordAuditEvent,
+    ),
+  });
+  return changed.type === "transitioned";
+};
+
+/** Sets or clears the author's word on one verdict of a finished test. */
+export const decideBlindTestPoint = async (
+  tx: Transaction,
+  key: BlindTestKey,
+  {
+    decision,
+    pointId,
+  }: { decision: SkillBlindTestDecision | null; pointId: string },
+  recordAuditEvent: AuditRecorder,
+): Promise<Record<string, SkillBlindTestDecision> | null> => {
+  const decisions: SQL =
+    decision === null
+      ? sql`${skillBlindTests.decisions} - ${pointId}::text`
+      : sql`${skillBlindTests.decisions} || jsonb_build_object(${pointId}::text, ${decision}::text)`;
+  const updated = (
+    await tx
+      .update(skillBlindTests)
+      .set({ decisions, updatedAt: new Date() })
+      .where(and(ownBlindTest(key), eq(skillBlindTests.status, "completed")))
+      .returning({ decisions: skillBlindTests.decisions })
+  ).at(0);
+  if (updated === undefined) {
+    return null;
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
+    resourceId: key.id,
+    metadata: { pointId, decision },
+  });
+  return updated.decisions;
+};
+
+export const deleteBlindTest = async (
+  tx: Transaction,
+  key: BlindTestKey,
+  recordAuditEvent: AuditRecorder,
+): Promise<boolean> => {
+  const deleted = await tx
+    .delete(skillBlindTests)
+    .where(ownBlindTest(key))
+    .returning({ id: skillBlindTests.id });
+  if (deleted.length === 0) {
+    return false;
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.DELETE,
+    resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
+    resourceId: key.id,
+    metadata: {},
+  });
+  return true;
+};
+
+export const requireStep = <T>(value: T | null, step: BlindTestStep): T =>
+  value ?? panic(`A blind test step ran before ${step} was stored`);

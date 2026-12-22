@@ -137,6 +137,8 @@ export const FREE_WITHOUT_OWN_KEY = {
   "documents.describe": "counts",
   "documents.scan-deadlines": "counts",
   "documents.suggest-name": "counts",
+  "skill-blind-tests.start": "counts",
+  "skill-blind-tests.background": "counts",
   "document-reviews.parties": "counts",
   "document-reviews.propose-positions": "counts",
   "document-reviews.start": "counts",

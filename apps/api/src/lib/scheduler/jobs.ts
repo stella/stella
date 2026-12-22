@@ -124,6 +124,8 @@ import {
   SHAREPOINT_SYNC_POLL,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import { RECONCILE_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
+import { SWEEP_SKILL_BLIND_TESTS_TASK } from "@/api/lib/scheduler/tasks/skill-blind-test-retention";
 import { SKILL_LAW_WATCH_TASK } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import { REFRESH_STATUTE_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/statute-sitemap-shard-refresh";
@@ -1008,6 +1010,23 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
     task: FINISH_MATTER_DELETIONS_TASK,
     reads: { budget: "scheduled.legalHolds.finishMatterDeletions" },
+  },
+  {
+    description:
+      "Fail stuck skill blind tests and re-drive the ones no queued job owns anymore",
+    id: "skillBlindTests.reconcileQueuedRuns.fiveMinute",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
+    task: RECONCILE_SKILL_BLIND_TESTS_TASK,
+    reads: { budget: "scheduled.skillBlindTests.reconcileQueuedRuns" },
+  },
+  {
+    description: "Delete skill blind tests past their expiry",
+    id: "skillBlindTests.sweepExpired.hourly",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    task: SWEEP_SKILL_BLIND_TESTS_TASK,
+    reads: { budget: "scheduled.skillBlindTests.sweepExpired" },
   },
   {
     description: "Delete chat subagent runs past their retention",

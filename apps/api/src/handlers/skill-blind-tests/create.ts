@@ -1,0 +1,237 @@
+import { panic, Result } from "better-result";
+
+import type {
+  SkillBlindTestContamination,
+  SkillBlindTestDocumentProblem,
+  SkillBlindTestRefusal,
+} from "@stll/api-contract/skill-blind-test";
+
+import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
+import {
+  ACCOUNT_ACCESS,
+  authorizeHandlerRunSize,
+  configuredModelAdmission,
+  createSafeRootHandler,
+} from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  BLIND_TEST_MODEL_TASK,
+  BLIND_TEST_USAGE_ACTION,
+} from "@/api/lib/skill-blind-tests/contract";
+import { loadBlindDocuments } from "@/api/lib/skill-blind-tests/documents";
+import {
+  buildChatReadMatter,
+  loadBlindTestSkill,
+  matterRefusal,
+} from "@/api/lib/skill-blind-tests/eligibility";
+import { estimateBlindTestUnits } from "@/api/lib/skill-blind-tests/estimate";
+import { skillPassageFromOutcome } from "@/api/lib/skill-blind-tests/overlap";
+import { insertBlindTest } from "@/api/lib/skill-blind-tests/store";
+import {
+  formatModelRef,
+  getTanStackTextModelInfoForTask,
+} from "@/api/lib/tanstack-ai-models";
+
+import { blindTestBusyError, startBlindTestJob } from "./job";
+import { createSkillBlindTestBodySchema } from "./schema";
+
+const config = {
+  effect: "write",
+  contract: "patch",
+  // The test is queued here; its worker takes a background slot.
+  actionAdmission: { type: "handler", actionKind: "skill-blind-tests.start" },
+  permissions: { agentSkill: ["create"], chat: ["create"] },
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  access: "write",
+  mcp: { type: "internal", reason: "chat_thread_ui" },
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Reads the chosen documents' stored text; returns an id or the reasons a document cannot be used, never file bytes.",
+  },
+  body: createSkillBlindTestBodySchema,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Inserts one author-owned test; the unique index on active tests settles a concurrent start in the organization.",
+  },
+} satisfies HandlerConfig;
+
+/** Everything the page can put right before a test costs anything. */
+type StartOutcome =
+  | { type: "started"; id: SafeId<"skillBlindTest"> }
+  | { type: "refused"; reason: SkillBlindTestRefusal }
+  | { type: "too_long"; what: "documents" | "outcome" }
+  | {
+      type: "documents";
+      problems: {
+        entityId: SafeId<"entity">;
+        problem: SkillBlindTestDocumentProblem;
+      }[];
+    };
+
+const refused = (reason: SkillBlindTestRefusal): StartOutcome => ({
+  type: "refused",
+  reason,
+});
+
+type CreateDeps = {
+  readFile?: Parameters<typeof loadBlindDocuments>[0]["readFile"];
+  startJob?: typeof startBlindTestJob;
+};
+
+/**
+ * Start a blind test of a skill on one matter: the texts are frozen as they
+ * stand, the model lists the outcome's points, and the test waits for the
+ * author to confirm them before any answer exists.
+ */
+export const createStartSkillBlindTest = ({
+  readFile,
+  startJob = startBlindTestJob,
+}: CreateDeps = {}) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      body,
+      getOrgAISettings,
+      getWorkspaceAccess,
+      modelAdmission,
+      recordAuditEvent,
+      request,
+      safeDb,
+      session,
+      user,
+    }) {
+      const organizationId = session.activeOrganizationId;
+      const { skillId } = body;
+      const scope = yield* resolveChatScope({
+        admitted: "active-or-archived",
+        getWorkspaceAccess,
+        workspaceId: body.workspaceId,
+      });
+      if (scope.scope === "global") {
+        return panic("A blind test always names its matter");
+      }
+      const { workspaceId } = scope;
+      const matter = { organizationId, userId: user.id, workspaceId };
+
+      const refusal = yield* Result.await(
+        safeDb(async (tx) => await matterRefusal(tx, matter)),
+      );
+      if (refusal !== null) {
+        return Result.ok(refused(refusal));
+      }
+      const tested = yield* Result.await(
+        loadBlindTestSkill(safeDb, { ...matter, skillId }),
+      );
+      if (tested.type === "refused") {
+        return Result.ok(refused(tested.refusal));
+      }
+      const documents = yield* Result.await(
+        loadBlindDocuments({
+          organizationId,
+          workspaceId,
+          outcomeEntityId: body.outcomeEntityId,
+          documentEntityIds: body.documentEntityIds,
+          safeDb,
+          signal: request.signal,
+          ...(readFile === undefined ? {} : { readFile }),
+        }),
+      );
+      if (documents.type === "problems") {
+        return Result.ok<StartOutcome>({
+          type: "documents",
+          problems: documents.problems,
+        });
+      }
+      if (documents.type === "too_long") {
+        return Result.ok<StartOutcome>(documents);
+      }
+
+      const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
+      const accessError = orgAIConfigStatusError(orgAIConfigStatus);
+      if (accessError) {
+        return Result.err(accessError);
+      }
+      const model = getTanStackTextModelInfoForTask(
+        BLIND_TEST_MODEL_TASK,
+        orgAIConfig,
+        {
+          dataClass: "customer",
+          organizationId,
+          modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+        },
+      );
+      const estimatedUnits = estimateBlindTestUnits({
+        modelId: model.modelId,
+        outcomeChars: documents.outcome.text.length,
+        packetChars: documents.packet.documents.reduce(
+          (total, { text }) => total + text.length,
+          0,
+        ),
+        skill: tested.skill,
+      });
+      const authorization = yield* Result.await(
+        authorizeHandlerRunSize({
+          metering: {
+            actionType: BLIND_TEST_USAGE_ACTION,
+            modelTask: BLIND_TEST_MODEL_TASK,
+          },
+          estimatedUnits,
+          confirmedUnits: body.confirmedUnits,
+          organizationId,
+          orgAIConfig,
+          workspaceId,
+          userId: user.id,
+          safeDb,
+        }),
+      );
+      const skillPassage = skillPassageFromOutcome(
+        documents.outcome.text,
+        tested.skill.files,
+      );
+      return await authorization.execute(
+        async () =>
+          await Result.gen(async function* () {
+            const id = createSafeId<"skillBlindTest">();
+            const inserted = yield* Result.await(
+              safeDb(async (tx) => {
+                const contaminations: SkillBlindTestContamination[] = [
+                  ...(skillPassage === null
+                    ? []
+                    : (["skill_shares_passage"] as const)),
+                  ...((await buildChatReadMatter(tx, { ...matter, skillId }))
+                    ? (["build_chat_read_matter"] as const)
+                    : []),
+                ];
+                return await insertBlindTest(
+                  tx,
+                  {
+                    id,
+                    ...matter,
+                    skillId,
+                    skillContentHash: tested.contentHash,
+                    contaminations,
+                    modelRef: formatModelRef(model),
+                    confirmedUnits: estimatedUnits,
+                    packet: documents.packet,
+                    outcome: { ...documents.outcome, skillPassage },
+                  },
+                  recordAuditEvent,
+                );
+              }),
+            );
+            if (!inserted) {
+              return Result.err(blindTestBusyError());
+            }
+            yield* Result.await(startJob({ id, ...matter }, { safeDb }));
+            return Result.ok<StartOutcome>({ type: "started", id });
+          }),
+      );
+    },
+  );
+
+export default createStartSkillBlindTest();

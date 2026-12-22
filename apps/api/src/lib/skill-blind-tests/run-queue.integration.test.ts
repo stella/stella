@@ -1,0 +1,820 @@
+/**
+ * What a blind test may know, driven through the start handler and the worker
+ * on a real (PGlite) database under row security, with only the model's
+ * transport scripted. Every text a run must not see carries a marker of its
+ * own, and every request the model gets is searched for them.
+ */
+
+import { panic, Result } from "better-result";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
+
+import { member } from "@/api/db/auth-schema";
+import type { SafeDb } from "@/api/db/safe-db";
+import {
+  agentSkillResources,
+  aiMemories,
+  chatMessages,
+  chatThreads,
+  entities,
+  entityVersionAiSummaries,
+  entityVersions,
+  extractedContent,
+  fields,
+  legalHolds,
+  skillBlindTests,
+  skillBuilds,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { createConfirmSkillBlindTestPoints } from "@/api/handlers/skill-blind-tests/confirm-points";
+import { createStartSkillBlindTest } from "@/api/handlers/skill-blind-tests/create";
+import decidePoint from "@/api/handlers/skill-blind-tests/decide";
+import deleteTest from "@/api/handlers/skill-blind-tests/delete";
+import getTest from "@/api/handlers/skill-blind-tests/get";
+import listTests from "@/api/handlers/skill-blind-tests/list";
+import { createRunSkillBlindTestAgain } from "@/api/handlers/skill-blind-tests/run-again";
+import stopTest from "@/api/handlers/skill-blind-tests/stop";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { encryptContent } from "@/api/lib/content-encryption";
+import { createRootRunActor } from "@/api/lib/root-scoped-db";
+import { brandPersistedSkillBlindTestId } from "@/api/lib/safe-id-boundaries";
+import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { skillBlindTestQueue } from "@/api/lib/skill-blind-tests/run-queue";
+import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
+import {
+  handlerFailure,
+  insertTestSkill,
+  skillHandlerContext,
+} from "@/api/tests/helpers/agent-skill-db";
+import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
+import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
+import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
+import {
+  skillBlindTestDetailScalingScenario,
+  skillBlindTestListScalingScenario,
+} from "@/api/tests/read-scaling/skill-blind-tests";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+// timeout: Boot the shared PGlite engine and complete schema before assertions.
+setDefaultTimeout(120_000);
+
+/** One marker per place a matter keeps what it ended in. */
+const MARKER = {
+  outcome: "MARKEROUTCOME",
+  outcomeName: "MARKEROUTCOMENAME",
+  earlierVersion: "MARKEREARLIERVERSION",
+  chat: "MARKERCHAT",
+  memory: "MARKERMEMORY",
+  summary: "MARKERSUMMARY",
+  documentName: "MARKERDOCUMENTNAME",
+  matterName: "MARKERMATTERNAME",
+} as const;
+
+const OUTCOME_QUOTE = "The claim for the contractual penalty is dismissed";
+const OUTCOME_TEXT = `${MARKER.outcome} ${OUTCOME_QUOTE} because the notice came late. The applicant bears the costs.`;
+const CONTRACT_TEXT =
+  "The supplier delivers the machine by 1 March 2026. A penalty of 500 is due for each day of delay after a written notice.";
+const LETTER_TEXT =
+  "The buyer sent the notice on 9 June 2026 and asked for the penalty.";
+const SKILL_FILE_TEXT = "Check whether the written notice came in time.";
+const SKILL_ANSWER = "The penalty is not due, because the notice came late.";
+const PLAIN_ANSWER = "The penalty is due for each day of delay.";
+
+let testDb: TestDatabase;
+let ids: TestIds;
+let skillId: SafeId<"agentSkill">;
+let outcomeId: SafeId<"entity">;
+let earlierId: SafeId<"entity">;
+let contractId: SafeId<"entity">;
+let letterId: SafeId<"entity">;
+let threadId: SafeId<"chatThread">;
+
+const insertDocument = async (name: string, text: string) => {
+  const entityId = createSafeId<"entity">();
+  const versionId = createSafeId<"entityVersion">();
+  const fieldId = createSafeId<"field">();
+  const fileId = Bun.randomUUIDv7();
+  const sha256Hex = "c".repeat(64);
+  await testDb.insert(entities).values({
+    id: entityId,
+    workspaceId: ids.wsA1,
+    kind: "document",
+    name,
+  });
+  await testDb.insert(entityVersions).values({
+    id: versionId,
+    workspaceId: ids.wsA1,
+    entityId,
+  });
+  await testDb
+    .update(entities)
+    .set({ currentVersionId: versionId })
+    .where(eq(entities.id, entityId));
+  await testDb.insert(fields).values({
+    id: fieldId,
+    workspaceId: ids.wsA1,
+    propertyId: ids.filePropertyA1,
+    entityVersionId: versionId,
+    content: {
+      version: 1,
+      type: "file",
+      id: toSafeId<"userFile">(fileId),
+      fileName: `${name}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: text.length,
+      encrypted: false,
+      sha256Hex,
+      pdfFileId: null,
+    },
+  });
+  const sealed = await encryptContent(ids.orgA, text);
+  await testDb.insert(extractedContent).values({
+    entityId,
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    sourceEntityVersionId: versionId,
+    sourceFieldId: fieldId,
+    sourceFileId: fileId,
+    sourceSha256Hex: sha256Hex,
+    ciphertext: sealed.ciphertext,
+    iv: sealed.iv,
+    charCount: text.length,
+    language: "en",
+  });
+  return { entityId, versionId };
+};
+
+beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+  await testDb
+    .update(workspaces)
+    .set({ name: MARKER.matterName })
+    .where(eq(workspaces.id, ids.wsA1));
+  const outcome = await insertDocument(MARKER.outcomeName, OUTCOME_TEXT);
+  outcomeId = outcome.entityId;
+  earlierId = (
+    await insertDocument(
+      "Draft",
+      OUTCOME_TEXT.replace(MARKER.outcome, () => MARKER.earlierVersion),
+    )
+  ).entityId;
+  contractId = (await insertDocument(MARKER.documentName, CONTRACT_TEXT))
+    .entityId;
+  letterId = (await insertDocument("Letter", LETTER_TEXT)).entityId;
+  await testDb.insert(entityVersionAiSummaries).values({
+    id: createSafeId<"entityVersionAiSummary">(),
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    entityId: outcomeId,
+    entityVersionId: outcome.versionId,
+    promptVersion: 1,
+    sourceTextHash: "d".repeat(64),
+    summary: `${MARKER.summary} the claim was dismissed`,
+    language: "en",
+    modelProvider: "anthropic",
+    modelId: "claude-haiku-4-5-20251001",
+  });
+  await testDb.insert(aiMemories).values({
+    id: createSafeId<"aiMemory">(),
+    organizationId: ids.orgA,
+    workspaceId: ids.wsA1,
+    scope: "workspace",
+    kind: "preference",
+    content: `${MARKER.memory} the claim was dismissed`,
+    dedupKey: "e".repeat(64),
+    source: "user",
+    status: "active",
+    createdBy: ids.userA1,
+  });
+  threadId = createSafeId<"chatThread">();
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: `${MARKER.chat} title`,
+    workspaceId: ids.wsA1,
+  });
+  await testDb.insert(chatMessages).values({
+    id: createSafeId<"chatMessage">(),
+    threadId,
+    userId: ids.userA1,
+    workspaceId: ids.wsA1,
+    role: "user",
+    content: toPersistedChatMessageContentV3({
+      data: [{ type: "text", content: `${MARKER.chat} it was dismissed` }],
+    }),
+  });
+  skillId = await insertTestSkill(testDb, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    body: "Read [notices](references/notices.md) first.",
+  });
+  await testDb.insert(agentSkillResources).values({
+    id: createSafeId<"agentSkillResource">(),
+    organizationId: ids.orgA,
+    skillId,
+    path: "references/notices.md",
+    content: SKILL_FILE_TEXT,
+    sizeBytes: SKILL_FILE_TEXT.length,
+  });
+});
+
+afterEach(async () => {
+  await testDb.delete(skillBlindTests);
+  await testDb.delete(legalHolds);
+});
+
+afterAll(async () => {
+  await releaseRlsFixture();
+});
+
+type Fields = { body?: unknown; params?: unknown };
+type Caller = "author" | "colleague";
+
+const contextFor = <TContext>(
+  request: Fields,
+  caller: Caller = "author",
+): TContext => {
+  const userId = caller === "author" ? ids.userA1 : ids.userA2;
+  return {
+    ...skillHandlerContext<TContext>({
+      testDb,
+      organizationId: ids.orgA,
+      userId,
+      ...request,
+    }),
+    // A session's handle covers the matters its person may open.
+    safeDb: asTestRaw<SafeDb>(
+      createSafeDb(testDb, [ids.wsA1], ids.orgA, userId),
+    ),
+    getWorkspaceAccess: async (id: SafeId<"workspace">) =>
+      await Promise.resolve(id === ids.wsA1 ? { id, status: "active" } : null),
+    getOrgAISettings: async () =>
+      await Promise.resolve({ orgAIConfig: null, orgAIConfigStatus: "ok" }),
+    modelAdmission: testModelAdmission(ids.orgA, "skill-blind-tests.start"),
+    request: new Request("https://example.test/skill-blind-tests"),
+  };
+};
+
+const isSuccess = <T>(result: T): result is Exclude<T, { code: number }> =>
+  handlerFailure(result) === null;
+const succeeded = <T>(result: T): Exclude<T, { code: number }> =>
+  isSuccess(result)
+    ? result
+    : panic(`Expected success, got ${JSON.stringify(handlerFailure(result))}`);
+
+const queued: string[] = [];
+const startJob = async (job: { id: string }) => {
+  queued.push(job.id);
+  return await Promise.resolve(Result.ok());
+};
+const start = createStartSkillBlindTest({ startJob });
+const confirm = createConfirmSkillBlindTestPoints({ startJob });
+const runAgain = createRunSkillBlindTestAgain({ startJob });
+
+type StartOverrides = {
+  outcomeEntityId?: SafeId<"entity">;
+  documentEntityIds?: SafeId<"entity">[];
+  caller?: Caller;
+};
+const startTest = async ({ caller, ...overrides }: StartOverrides = {}) =>
+  succeeded(
+    await start.handler(
+      contextFor(
+        {
+          body: {
+            skillId,
+            workspaceId: ids.wsA1,
+            outcomeEntityId: outcomeId,
+            documentEntityIds: [contractId, letterId],
+            ...overrides,
+          },
+        },
+        caller,
+      ),
+    ),
+  );
+const startedId = async () => {
+  const outcome = await startTest();
+  return outcome.type === "started"
+    ? outcome.id
+    : panic(`Expected a started test, got ${JSON.stringify(outcome)}`);
+};
+
+type Captured = { kind: "answer" | "structured"; text: string };
+
+const STRUCTURED = {
+  points: {
+    points: [
+      {
+        kind: "conclusion",
+        text: "The claim is dismissed.",
+        quote: OUTCOME_QUOTE,
+      },
+      { kind: "conclusion", text: "Invented.", quote: "never in the outcome" },
+    ],
+  },
+  matching: (text: string) => ({
+    points: [
+      {
+        id: "p1",
+        answers: ["A", "B"].map((answer) => {
+          const isSkill = text.includes(`<answer-${answer}>\n${SKILL_ANSWER}`);
+          return isSkill
+            ? {
+                answer,
+                reading: "same",
+                outcomeQuote: OUTCOME_QUOTE,
+                answerQuote: "The penalty is not due",
+              }
+            : {
+                answer,
+                reading: "different",
+                outcomeQuote: OUTCOME_QUOTE,
+                answerQuote: "The penalty is due",
+              };
+        }),
+      },
+    ],
+    extras: [],
+  }),
+} as const;
+
+/** The two tool calls and the answer of a run with the skill, then the run
+ *  without it. */
+const ANSWER_TURNS: readonly ScriptedTurn[] = [
+  { type: "tool-call", toolName: "load-skill", arguments: "{}" },
+  {
+    type: "tool-call",
+    toolName: "read-skill-resource",
+    arguments: JSON.stringify({ path: "references/notices.md" }),
+    toolCallId: "read-file",
+  },
+  { type: "text", text: SKILL_ANSWER, finishReason: "stop" },
+  { type: "text", text: PLAIN_ANSWER, finishReason: "stop" },
+];
+
+/** A model whose transport records every request it is given. */
+const capturingModel = ({
+  onAnswer,
+  turns = ANSWER_TURNS,
+}: {
+  onAnswer?: () => Promise<void>;
+  turns?: readonly ScriptedTurn[];
+} = {}) => {
+  const requests: Captured[] = [];
+  const scripted = createScriptedTextAdapter(turns);
+  const model = asTestRaw<ResolvedTanStackTextModel>({
+    keySource: "instance",
+    modelId: "blind-test-model",
+    modelOptions: {},
+    provider: "openai",
+    adapter: {
+      ...scripted,
+      async *chatStream(chat: Parameters<typeof scripted.chatStream>[0]) {
+        requests.push({ kind: "answer", text: JSON.stringify(chat) });
+        await onAnswer?.();
+        yield* scripted.chatStream(chat);
+      },
+      structuredOutput: async ({
+        chatOptions,
+      }: Parameters<typeof scripted.structuredOutput>[0]) => {
+        const text = JSON.stringify(chatOptions);
+        requests.push({ kind: "structured", text });
+        const data = text.includes("<answer-A>")
+          ? STRUCTURED.matching(
+              chatOptions.messages
+                .map(({ content }) =>
+                  typeof content === "string"
+                    ? content
+                    : JSON.stringify(content),
+                )
+                .join("\n"),
+            )
+          : STRUCTURED.points;
+        return await Promise.resolve({ data, rawText: JSON.stringify(data) });
+      },
+    },
+  });
+  return { requests, resolveTextModel: () => model };
+};
+
+const actorOf = (id: string) =>
+  createRootRunActor(
+    {
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      userId: ids.userA1,
+      runId: id,
+    },
+    brandPersistedSkillBlindTestId,
+    applicationRoleDatabase(testDb),
+  );
+
+const work = async (id: string, model = capturingModel()) => {
+  await skillBlindTestQueue.processRun({
+    actor: actorOf(id),
+    admission: testModelAdmission(ids.orgA, "skill-blind-tests.background"),
+    context: { resolveTextModel: model.resolveTextModel, random: () => 0.9 },
+  });
+  return model.requests;
+};
+
+const open = async (testId: string, caller: Caller = "author") =>
+  await getTest.handler(contextFor({ params: { testId } }, caller));
+
+const pointsOf = async (testId: string) => {
+  const opened = succeeded(await open(testId));
+  return opened.access.type === "open"
+    ? opened.access.points
+    : panic("Expected an open test");
+};
+
+const confirmPoints = async (testId: string) =>
+  succeeded(
+    await confirm.handler(
+      contextFor({
+        params: { testId },
+        body: { points: await pointsOf(testId) },
+      }),
+    ),
+  );
+
+const rowOf = async (id: string) =>
+  (
+    await testDb
+      .select()
+      .from(skillBlindTests)
+      .where(eq(skillBlindTests.id, brandPersistedSkillBlindTestId(id)))
+  ).at(0) ?? panic("Missing blind test row");
+
+const placeHold = async () => {
+  await testDb.insert(legalHolds).values({
+    id: createSafeId<"legalHold">(),
+    organizationId: ids.orgA,
+    scopeType: "matter",
+    workspaceId: ids.wsA1,
+    reason: "Fixture",
+    placedBy: ids.userA1,
+  });
+};
+
+describe("what a blind run is given", () => {
+  test("no request of a run holds the outcome, an earlier version, a chat, a memory, a summary or a name", async () => {
+    const id = await startedId();
+    const pointRequests = await work(id);
+    // The points come from the outcome, so this request must hold it: the
+    // proof that the markers would show if they reached a run.
+    expect(pointRequests).toHaveLength(1);
+    expect(pointRequests.at(0)?.text).toContain(MARKER.outcome);
+
+    await confirmPoints(id);
+    const requests = await work(id);
+    const answers = requests.filter(({ kind }) => kind === "answer");
+    expect(answers).toHaveLength(ANSWER_TURNS.length);
+    for (const { text } of answers) {
+      expect(text).toContain("The supplier delivers the machine");
+      expect(text).toContain("The buyer sent the notice");
+      expect(text).not.toContain(OUTCOME_QUOTE);
+      for (const marker of Object.values(MARKER)) {
+        expect(text).not.toContain(marker);
+      }
+    }
+    // Only the run with the skill is offered it or its files.
+    expect(answers.at(2)?.text).toContain(SKILL_FILE_TEXT);
+    expect(answers.at(3)?.text).not.toContain("load-skill");
+    expect(answers.at(3)?.text).not.toContain(SKILL_FILE_TEXT);
+
+    // What is kept beside the outcome reaches no request at all.
+    for (const { text } of [...pointRequests, ...requests]) {
+      for (const marker of [
+        MARKER.earlierVersion,
+        MARKER.chat,
+        MARKER.memory,
+        MARKER.summary,
+        MARKER.outcomeName,
+        MARKER.documentName,
+        MARKER.matterName,
+      ]) {
+        expect(text).not.toContain(marker);
+      }
+    }
+    expect((await rowOf(id)).status).toBe("completed");
+  });
+
+  test("an earlier version of the outcome is refused before any model call", async () => {
+    expect(
+      await startTest({ documentEntityIds: [contractId, earlierId] }),
+    ).toEqual({
+      type: "documents",
+      problems: [{ entityId: earlierId, problem: "shared_passage" }],
+    });
+    expect(
+      await startTest({ documentEntityIds: [contractId, outcomeId] }),
+    ).toEqual({
+      type: "documents",
+      problems: [{ entityId: outcomeId, problem: "is_outcome" }],
+    });
+  });
+});
+
+describe("the order of a blind test", () => {
+  test("the author settles the points before any answer exists", async () => {
+    const id = await startedId();
+    await work(id);
+    const waiting = await rowOf(id);
+    expect(waiting.status).toBe("awaiting_points");
+    expect(waiting.skillAnswerCiphertext).toBeNull();
+    // A point whose quote the outcome does not hold is dropped.
+    expect(await pointsOf(id)).toEqual([
+      expect.objectContaining({ id: "p1", quote: OUTCOME_QUOTE }),
+    ]);
+    // A second delivery of the job has nothing to do.
+    expect(await work(id)).toHaveLength(0);
+
+    await confirmPoints(id);
+    await work(id);
+    const done = succeeded(await open(id));
+    expect(done.access).toMatchObject({
+      type: "open",
+      results: {
+        results: [
+          {
+            withSkill: { verdict: "found", quote: "The penalty is not due" },
+            withoutSkill: { verdict: "different" },
+          },
+        ],
+        skillAnswer: {
+          text: SKILL_ANSWER,
+          filesOpened: ["SKILL.md", "references/notices.md"],
+        },
+        plainAnswer: { text: PLAIN_ANSWER, filesOpened: [] },
+      },
+    });
+  });
+
+  test("a stopped test keeps the answer it paid for and goes on from there", async () => {
+    const id = await startedId();
+    await work(id);
+    await confirmPoints(id);
+    let calls = 0;
+    await work(
+      id,
+      capturingModel({
+        onAnswer: async () => {
+          calls += 1;
+          if (calls === 3) {
+            succeeded(
+              await stopTest.handler(contextFor({ params: { testId: id } })),
+            );
+          }
+        },
+      }),
+    );
+    const stopped = await rowOf(id);
+    expect(stopped.status).toBe("stopped");
+    expect(stopped.skillAnswerCiphertext).not.toBeNull();
+    expect(stopped.plainAnswerCiphertext).toBeNull();
+
+    succeeded(await runAgain.handler(contextFor({ params: { testId: id } })));
+    const requests = await work(
+      id,
+      capturingModel({ turns: ANSWER_TURNS.slice(3) }),
+    );
+    expect(requests.filter(({ kind }) => kind === "answer")).toHaveLength(1);
+    expect((await rowOf(id)).status).toBe("completed");
+  });
+
+  test("one organization runs one test at a time", async () => {
+    await startedId();
+    expect(
+      handlerFailure(
+        await start.handler(
+          contextFor({
+            body: {
+              skillId,
+              workspaceId: ids.wsA1,
+              outcomeEntityId: outcomeId,
+              documentEntityIds: [contractId],
+            },
+          }),
+        ),
+      )?.code,
+    ).toBe(409);
+  });
+});
+
+describe("who may use a matter and see a test", () => {
+  /** A confirmed test whose job is delivered after `revoke`. */
+  const expectNothingReadAfter = async (revoke: () => Promise<unknown>) => {
+    const id = await startedId();
+    await work(id);
+    await confirmPoints(id);
+    const memberships = await testDb
+      .select()
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.userId, ids.userA1));
+    const organizationMembership = await testDb
+      .select()
+      .from(member)
+      .where(eq(member.id, ids.memberA1org));
+    await revoke();
+    expect(await work(id)).toHaveLength(0);
+    const row = await rowOf(id);
+    expect(row.skillAnswerCiphertext).toBeNull();
+    expect(row.status).not.toBe("completed");
+    await testDb
+      .insert(member)
+      .values(organizationMembership)
+      .onConflictDoNothing();
+    await testDb
+      .insert(workspaceMembers)
+      .values(memberships)
+      .onConflictDoNothing();
+  };
+
+  test("a run stops when its requester no longer has access to the matter", async () => {
+    await expectNothingReadAfter(async () => {
+      await testDb
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, ids.wsA1),
+            eq(workspaceMembers.userId, ids.userA1),
+          ),
+        );
+      expect(await startTest()).toEqual({
+        type: "refused",
+        reason: "not_matter_member",
+      });
+    });
+  });
+
+  test("a run stops when its requester has left the organization", async () => {
+    await expectNothingReadAfter(
+      async () =>
+        await testDb.delete(member).where(eq(member.id, ids.memberA1org)),
+    );
+  });
+
+  test("a legal hold placed during a run ends it and keeps the test", async () => {
+    const id = await startedId();
+    await work(id);
+    await confirmPoints(id);
+    const requests = await work(id, capturingModel({ onAnswer: placeHold }));
+    expect(requests).toHaveLength(1);
+    expect(await rowOf(id)).toMatchObject({
+      status: "failed",
+      errorCode: "legal_hold",
+    });
+    expect(succeeded(await open(id)).access).toEqual({
+      type: "refused",
+      reason: "legal_hold",
+    });
+    expect(
+      handlerFailure(
+        await deleteTest.handler(contextFor({ params: { testId: id } })),
+      ),
+    ).not.toBeNull();
+    expect((await rowOf(id)).id).toBe(brandPersistedSkillBlindTestId(id));
+    expect(await startTest()).toEqual({
+      type: "refused",
+      reason: "legal_hold",
+    });
+  });
+
+  test("only the author reads, decides or deletes a test", async () => {
+    const id = await startedId();
+    const params = { testId: id };
+    expect(handlerFailure(await open(id, "colleague"))?.code).toBe(404);
+    expect(
+      handlerFailure(
+        await deleteTest.handler(contextFor({ params }, "colleague")),
+      )?.code,
+    ).toBe(404);
+    expect(
+      succeeded(
+        await listTests.handler(
+          contextFor({ params: { skillId } }, "colleague"),
+        ),
+      ).tests,
+    ).toEqual([]);
+    succeeded(await deleteTest.handler(contextFor({ params })));
+    expect(handlerFailure(await open(id))?.code).toBe(404);
+  });
+});
+
+describe("reading blind tests", () => {
+  test("a list and a detail cost the same whatever they hold", async () => {
+    const measure = async (testId: string) => ({
+      list: (
+        await skillBlindTestListScalingScenario.measure(
+          contextFor({ params: { skillId } }),
+        )
+      ).statements,
+      detail: (
+        await skillBlindTestDetailScalingScenario.measure(
+          contextFor({ params: { testId } }),
+        )
+      ).statements,
+    });
+    const first = await startedId();
+    await work(first);
+    const waiting = await measure(first);
+    await confirmPoints(first);
+    await work(first);
+    await startedId();
+    const finished = await measure(first);
+    expect(finished.list).toBe(waiting.list);
+    // The finished test adds its two answers, once each.
+    expect(finished.detail - waiting.detail).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("a finished test", () => {
+  test("a decision stands beside the verdict and can be taken back", async () => {
+    const id = await startedId();
+    await work(id);
+    await confirmPoints(id);
+    await work(id);
+    const decide = async (decision: string | null) =>
+      succeeded(
+        await decidePoint.handler(
+          contextFor({
+            params: { testId: id },
+            body: { pointId: "p1", decision },
+          }),
+        ),
+      ).decisions;
+    expect(await decide("outcome_wrong")).toEqual({ p1: "outcome_wrong" });
+    expect(succeeded(await open(id)).access).toMatchObject({
+      results: { results: [{ withSkill: { verdict: "found" } }] },
+    });
+    expect(await decide(null)).toEqual({});
+  });
+
+  test("says when the chat that built the skill read the matter", async () => {
+    await testDb.insert(skillBuilds).values({
+      id: createSafeId<"skillBuild">(),
+      organizationId: ids.orgA,
+      userId: ids.userA1,
+      threadId,
+      skillId,
+      mode: "stella",
+    });
+    const id = await startedId();
+    expect(succeeded(await open(id)).contaminations).toEqual([
+      "build_chat_read_matter",
+    ]);
+    await testDb
+      .delete(skillBuilds)
+      .where(inArray(skillBuilds.skillId, [skillId]));
+  });
+
+  test("a test whose job was lost is closed, and a fresh one is left alone", async () => {
+    const id = await startedId();
+    const db = asTestRaw<SchedulerDb>(testDb);
+    expect(await skillBlindTestQueue.reconcileStuck({ db })).toBe(0);
+    // A time PostgreSQL wrote itself is finer than a JavaScript date.
+    await testDb
+      .update(skillBlindTests)
+      .set({ updatedAt: sql`now() - interval '2 days 0.000001 seconds'` })
+      .where(eq(skillBlindTests.id, toSafeId<"skillBlindTest">(id)));
+    expect(await skillBlindTestQueue.reconcileStuck({ db })).toBe(1);
+    expect(await rowOf(id)).toMatchObject({
+      status: "failed",
+      errorCode: "internal",
+    });
+  });
+
+  test("a skill changed after the start is not run", async () => {
+    const id = await startedId();
+    await work(id);
+    await confirmPoints(id);
+    await testDb
+      .update(skillBlindTests)
+      .set({ skillContentHash: "f".repeat(64) })
+      .where(eq(skillBlindTests.id, id));
+    expect(await work(id)).toHaveLength(0);
+    expect((await rowOf(id)).errorCode).toBe("skill_changed");
+  });
+});
