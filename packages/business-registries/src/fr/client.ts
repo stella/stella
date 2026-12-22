@@ -1,0 +1,125 @@
+import { normalizeSiren, validateSiren } from "../recherche-entreprises/validation.js";
+import { isRecord } from "../shared/guards.js";
+import {
+  performRegistryRequest,
+  readRegistryJson,
+  type RegistryClientOptions,
+} from "../shared/http.js";
+import {
+  BodaccAPIError,
+  BodaccRequestError,
+  BodaccValidationError,
+} from "./errors.js";
+
+const RECORDS_URL =
+  "https://bodacc-datadila.opendatasoft.com/api/explore/v2.1/catalog/datasets/annonces-commerciales/records";
+const MAX_NOTICES = 100;
+
+type BodaccRecord = {
+  id: string;
+  dateparution: string;
+  registre: string[];
+  typeavis?: unknown;
+  tribunal?: unknown;
+  url_complete?: unknown;
+  modificationsgenerales?: unknown;
+};
+
+type BodaccResponse = { total_count: number; results: BodaccRecord[] };
+
+export type BodaccNotice = {
+  id: string;
+  publishedAt: string;
+  noticeType: string | null;
+  court: string | null;
+  description: string | null;
+  url: string | null;
+};
+
+export type BodaccChanges = { totalCount: number; notices: BodaccNotice[] };
+
+const isBodaccRecord = (value: unknown): boolean =>
+  isRecord(value) &&
+  typeof value["id"] === "string" &&
+  typeof value["dateparution"] === "string" &&
+  Array.isArray(value["registre"]) &&
+  value["registre"].every((entry) => typeof entry === "string");
+
+const isBodaccResponse = (value: unknown): value is BodaccResponse =>
+  isRecord(value) &&
+  typeof value["total_count"] === "number" &&
+  Array.isArray(value["results"]) &&
+  value["results"].every(isBodaccRecord);
+
+const textOrNull = (value: unknown): string | null =>
+  typeof value === "string" ? value : null;
+
+// BODACC sends this field as JSON inside a string.
+const parseDescription = (value: unknown): string | null => {
+  if (typeof value !== "string") {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isRecord(parsed) ? textOrNull(parsed["descriptif"]) : null;
+  } catch {
+    return null;
+  }
+};
+
+export const lookupRegistrationChanges = async (
+  siren: string,
+  { signal, observer }: RegistryClientOptions,
+): Promise<BodaccChanges> => {
+  const normalized = normalizeSiren(siren);
+  if (!validateSiren(normalized)) {
+    throw new BodaccValidationError(`Invalid SIREN: ${siren}`);
+  }
+  const params = new URLSearchParams({
+    where: `registre="${normalized}" and familleavis="modification"`,
+    order_by: "dateparution desc",
+    limit: String(MAX_NOTICES),
+  });
+  const url = `${RECORDS_URL}?${params.toString()}`;
+
+  const response = await performRegistryRequest({
+    url,
+    observer,
+    init: { headers: { Accept: "application/json" } },
+    signal,
+    wrapRequestError: (cause) =>
+      new BodaccRequestError(url, "BODACC request failed", { cause }),
+  });
+
+  if (!response.ok) {
+    throw new BodaccAPIError(`BODACC ${response.status}`, response.status);
+  }
+
+  const data = await readRegistryJson({
+    response,
+    signal,
+    isExpectedShape: isBodaccResponse,
+    wrapParseError: (cause) =>
+      new BodaccAPIError("BODACC sent unreadable JSON", response.status, {
+        cause,
+      }),
+    wrapShapeError: () =>
+      new BodaccAPIError("BODACC sent an unexpected shape", response.status),
+  });
+
+  return {
+    totalCount: data.total_count,
+    notices: data.results
+      .filter((record) =>
+        record.registre.some((entry) => normalizeSiren(entry) === normalized),
+      )
+      .map((record) => ({
+        id: record.id,
+        publishedAt: record.dateparution,
+        noticeType: textOrNull(record.typeavis),
+        court: textOrNull(record.tribunal),
+        description: parseDescription(record.modificationsgenerales),
+        url: textOrNull(record.url_complete),
+      })),
+  };
+};
