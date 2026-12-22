@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
@@ -41,6 +42,12 @@ import {
 } from "./app-server-client";
 import { CodexProcess, type CodexProcessSettings } from "./background";
 import { readableCodexMessage, usageLimitResetsAt } from "./errors";
+import {
+  type GitConfigFolder,
+  type GitIdentityError,
+  readGitIdentity,
+  writeGitIdentity,
+} from "./git-identity";
 import {
   CODEX_CLIENT_INFO,
   CODEX_OPT_OUT_NOTIFICATIONS,
@@ -723,16 +730,27 @@ const startTurn = async (
   if (!path.isAbsolute(input.workspaceDir)) {
     panic("Codex adapter: the workspace directory must be an absolute path");
   }
+  // Asked once, beside the start; only a run kept out of the home needs it.
+  const gitIdentity =
+    input.unreadablePaths.length > 0
+      ? readGitIdentity(options.environment)
+      : null;
   // One more start after a slow one: a first launch after an update, or a
   // busy computer. A refusal is not retried.
-  const first = await startProcessTurn(options, input, standalone.value);
+  const first = await startProcessTurn(options, input, {
+    standalone: standalone.value,
+    gitIdentity,
+  });
   if (Result.isOk(first)) {
     return Result.ok(first.value);
   }
   if (!first.error.timedOut) {
     return Result.err(first.error.error);
   }
-  const second = await startProcessTurn(options, input, standalone.value);
+  const second = await startProcessTurn(options, input, {
+    standalone: standalone.value,
+    gitIdentity,
+  });
   return Result.isOk(second)
     ? Result.ok(second.value)
     : Result.err(second.error.error);
@@ -741,11 +759,55 @@ const startTurn = async (
 /** Why a new server could not take the turn, and whether it was only slow. */
 type ProcessStartFailure = { error: HarnessStartError; timedOut: boolean };
 
+/**
+ * The git config a server's commands read, kept until that server exits,
+ * however it does: later turns of a live session run in the same thread.
+ */
+const gitConfigFor = async ({
+  options,
+  client,
+  gitIdentity,
+}: {
+  options: CodexHarnessAdapterOptions;
+  client: AppServerClient;
+  gitIdentity: ReturnType<typeof readGitIdentity> | null;
+}): Promise<Result<GitConfigFolder | null, GitIdentityError>> => {
+  const identity = (await gitIdentity) ?? Result.ok(null);
+  if (Result.isError(identity)) {
+    return Result.err(identity.error);
+  }
+  if (identity.value === null) {
+    return Result.ok(null);
+  }
+  const written = await writeGitIdentity(identity.value);
+  if (Result.isError(written)) {
+    return written;
+  }
+  createDetached(options.onBackgroundError)(
+    (async () => {
+      await client.exited;
+      await rm(written.value.folder, {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+      });
+    })(),
+    "codex.git-config",
+  );
+  return written;
+};
+
 /** Start a server for the turn and begin it there. */
 const startProcessTurn = async (
   options: CodexHarnessAdapterOptions,
   input: HarnessTurnInput,
-  standalone: string,
+  {
+    standalone,
+    gitIdentity,
+  }: {
+    standalone: string;
+    gitIdentity: ReturnType<typeof readGitIdentity> | null;
+  },
 ): Promise<Result<HarnessTurn, ProcessStartFailure>> => {
   const appServer = new CodexProcess({
     gracePeriodMs: options.gracePeriodMs,
@@ -814,7 +876,12 @@ const startProcessTurn = async (
       }),
     );
   }
-  const opened = await openThread(client, input);
+  const gitConfig = await gitConfigFor({ options, client, gitIdentity });
+  // A run does without the member's identity rather than fail.
+  if (Result.isError(gitConfig)) {
+    options.onBackgroundError(gitConfig.error, "codex.git-config");
+  }
+  const opened = await openThread(client, input, gitConfig.unwrapOr(null));
   if (Result.isError(opened)) {
     return fail(opened.error);
   }
