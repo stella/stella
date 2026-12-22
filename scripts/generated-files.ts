@@ -666,6 +666,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "published-package-list": [
     "packages/scripts/src/generated-files.ts",
+    "packages/scripts/src/git-objects.ts",
     "scripts/capability-catalog-sources.ts",
     "scripts/changeset-entry.ts",
     "scripts/changeset-guard.ts",
@@ -1142,6 +1143,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["apps/landing/public/schemas/stella-data-export.v1.schema.json"],
     inputs: [
+      "packages/collections/src/index.ts",
       packageInputs("http-wire"),
       "apps/api/scripts/generate-data-export-schema.ts",
       "scripts/generated-artifacts.ts",
@@ -1370,6 +1372,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["scripts/migration-lock-baseline.ts"],
     inputs: [
+      "packages/collections/src/index.ts",
       "scripts/check-migration-locks.ts",
       "scripts/check-migration-safety.ts",
       "scripts/migration-lock-census.ts",
@@ -1426,6 +1429,7 @@ const GENERATOR_DECLARATIONS = [
     // The closure has relative imports only, so it changes only through
     // these files; the check fails when the closure outgrows this list.
     inputs: [
+      "packages/collections/src/index.ts",
       "apps/api/Dockerfile",
       "packages/scripts/src/child-exit-status.ts",
       "packages/sha256/src/bun.ts",
@@ -1768,6 +1772,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["apps/api/src/lib/db/status-tables.gen.ts"],
     inputs: [
+      "packages/collections/src/index.ts",
       "apps/api/src/db/schema/**",
       "apps/api/src/db/auth-schema.ts",
       "apps/api/src/db/agent-auth-schema.ts",
@@ -1789,6 +1794,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["apps/api/src/lib/account-export/user-owned-tables.gen.ts"],
     inputs: [
+      "packages/collections/src/index.ts",
       "apps/api/src/db/schema/**",
       "apps/api/src/db/auth-schema.ts",
       "apps/api/src/db/agent-auth-schema.ts",
@@ -1814,6 +1820,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["apps/api/src/db/schema-index/*.md"],
     inputs: [
+      "packages/collections/src/index.ts",
       "apps/api/src/db/schema/**",
       "apps/api/src/db/auth-schema.ts",
       "apps/api/src/db/agent-auth-schema.ts",
@@ -1835,6 +1842,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["apps/api/drizzle/*_flow_run_transitions/migration.sql"],
     inputs: [
+      "packages/collections/src/index.ts",
       "apps/api/src/lib/db/flow-run-transition-spec.ts",
       "apps/api/src/lib/db/transition-sql.ts",
       "apps/api/scripts/generate-transition-triggers.ts",
@@ -1957,6 +1965,7 @@ const GENERATOR_DECLARATIONS = [
       // A new edge originates in a module already reachable in the old graph.
       return [
         "scripts/generate-cli-registry-check-inputs.ts",
+        "scripts/submodule-paths.ts",
         "scripts/generated-files-guard.ts",
         "scripts/generated-files.ts",
         "scripts/api-test-impact.ts",
@@ -2058,6 +2067,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "derived",
     outputs: [...MCP_APP_GENERATED_OUTPUTS.contracts],
     inputs: [
+      "packages/collections/src/index.ts",
       packageInputs("http-wire"),
       "apps/api/scripts/generate-mcp-app-contracts.ts",
       "apps/api/scripts/lib/mcp-app-inputs.ts",
@@ -2174,6 +2184,7 @@ const GENERATOR_DECLARATIONS = [
       ...MCP_APP_GENERATED_OUTPUTS.bundles,
     ],
     inputs: [
+      "packages/collections/src/index.ts",
       "packages/mcp-apps/src/**",
       "packages/mcp-apps/scripts/build-mcp-apps.ts",
       "packages/mcp-apps/scripts/lib/mcp-app-html-guard.ts",
@@ -2319,6 +2330,10 @@ const GENERATOR_DECLARATIONS = [
       "packages/pdf-engine/editor/build.sh",
       "packages/pdf-engine/prepare-upstream.sh",
       "packages/pdf-engine/editor/pages.patch",
+      "packages/pdf-engine/editor/signing.patch",
+      "packages/pdf-engine/editor/signing.sh",
+      "packages/pdf-engine/editor/src/reservation.rs",
+      "packages/pdf-engine/editor/src/signing.rs",
       "packages/pdf-engine/editor/src/inspection.rs",
       "packages/pdf-engine/editor/src/lib.rs",
     ],
@@ -2523,6 +2538,7 @@ const GENERATOR_DECLARATIONS = [
       "scripts/check-published-package-lists.ts",
       "scripts/changeset-guard.ts",
       "scripts/changeset-entry.ts",
+      "packages/scripts/src/git-objects.ts",
     ],
     checkInputs: [...TRANSITIVE_GENERATOR_INPUTS["published-package-list"]],
     write: ["bun", "scripts/check-published-package-lists.ts", "--write"],
@@ -2699,6 +2715,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/skills/src/streaming.ts",
     ],
     inputs: [
+      "packages/collections/src/index.ts",
       "packages/ai-catalog/package.json",
       "packages/ai-catalog/src/adapter-model-metadata.ts",
       "packages/ai-catalog/src/benchmark-sources.ts",
@@ -2902,6 +2919,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/web/build-env-contract.json",
     ],
     inputs: [
+      "packages/collections/src/index.ts",
       "packages/scripts/src/git-tracked-paths.ts",
       "scripts/env-tool.ts",
       "packages/env/src/index.ts",
@@ -2956,6 +2974,7 @@ const GENERATOR_DECLARATIONS = [
       },
     ],
     inputs: [
+      "packages/collections/src/index.ts",
       "scripts/selfhost-contract.ts",
       "scripts/selfhost-tool.ts",
       "scripts/generated-artifacts.ts",
@@ -3024,6 +3043,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/scripts/src/offline-check-startup.ts",
     ],
     inputs: [
+      "packages/collections/src/index.ts",
       "packages/catalogue/entries/**",
       "packages/catalogue/scripts/check-pinned-content.ts",
       "packages/catalogue/scripts/pinned-content-facts.ts",
@@ -3103,6 +3123,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/skills/src/skills.gen.ts",
     ],
     inputs: [
+      "packages/collections/src/index.ts",
       "packages/skills/blueprints/**",
       "packages/skills/skills/**",
       "packages/skills/scripts/generate-manifests.ts",
@@ -3198,6 +3219,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["packages/legal-atlas/src/shared-subject-titles.generated.ts"],
     inputs: [
+      "packages/collections/src/index.ts",
       "packages/legal-atlas/data/statute-titles/**",
       "packages/legal-atlas/src/subject-title-key.ts",
       "scripts/generate-shared-subject-titles.ts",

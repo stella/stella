@@ -34,6 +34,7 @@ import path from "node:path";
 import { analyse } from "scslre";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   isPublicReadPathModule,
@@ -7527,10 +7528,10 @@ const projectionTieSelfTestFailures = (): string[] => {
 
 const runSelfTest = (): number => {
   const failures: string[] = [];
-  failures.push(...unsignalledSkipSelfTestFailures());
+  pushEach(failures, unsignalledSkipSelfTestFailures());
   const root = mkdtempSync(path.join(tmpdir(), "ratchet-selftest-"));
 
-  failures.push(...dependencyMetricSelfTestFailures(root));
+  pushEach(failures, dependencyMetricSelfTestFailures(root));
 
   const validConfiguration = inspectConfiguration([{ id: "one-metric" }], {
     "one-metric": {
@@ -8077,15 +8078,15 @@ const runSelfTest = (): number => {
     writeFileSync(path.join(root, "bun.lock"), "{ packages: {} }");
     const snapshot = scanAll(root);
 
-    failures.push(...schemaIntrospectionSelfTestFailures(snapshot));
+    pushEach(failures, schemaIntrospectionSelfTestFailures(snapshot));
 
-    failures.push(...asCastSelfTestFailures(snapshot));
-    failures.push(...rawNumericCoercionSelfTestFailures(snapshot));
-    failures.push(...lenientTextDecoderSelfTestFailures(snapshot));
-    failures.push(...failureSinkSelfTestFailures(snapshot));
-    failures.push(...ownerHandleAllowlistSelfTestFailures(snapshot));
+    pushEach(failures, asCastSelfTestFailures(snapshot));
+    pushEach(failures, rawNumericCoercionSelfTestFailures(snapshot));
+    pushEach(failures, lenientTextDecoderSelfTestFailures(snapshot));
+    pushEach(failures, failureSinkSelfTestFailures(snapshot));
+    pushEach(failures, ownerHandleAllowlistSelfTestFailures(snapshot));
 
-    failures.push(...ledgerSelfTestFailures(snapshot));
+    pushEach(failures, ledgerSelfTestFailures(snapshot));
 
     const nullishMetric = requireSnapshot(snapshot, "nullish-array-fallback");
     if (nullishMetric.count !== EXPECTED_NULLISH) {
@@ -8104,8 +8105,9 @@ const runSelfTest = (): number => {
       );
     }
 
-    failures.push(
-      ...unclassifiedRealtimeWriteCapabilitiesSelfTestFailures(snapshot),
+    pushEach(
+      failures,
+      unclassifiedRealtimeWriteCapabilitiesSelfTestFailures(snapshot),
     );
 
     const adHocSubjectGateMetric = requireSnapshot(
@@ -8134,7 +8136,7 @@ const runSelfTest = (): number => {
       );
     }
 
-    failures.push(...inlineClipboardSelfTestFailures(snapshot));
+    pushEach(failures, inlineClipboardSelfTestFailures(snapshot));
 
     const entityGlyphMetric = requireSnapshot(
       snapshot,
@@ -8192,7 +8194,7 @@ const runSelfTest = (): number => {
       failures.push("placeholder-party-names did not exclude a locale file");
     }
 
-    failures.push(...legacyPaintSelfTestFailures(snapshot));
+    pushEach(failures, legacyPaintSelfTestFailures(snapshot));
 
     const superLinearMetric = requireSnapshot(snapshot, "super-linear-regexes");
     if (superLinearMetric.count !== EXPECTED_SUPER_LINEAR_REGEXES) {
@@ -8375,9 +8377,9 @@ const runSelfTest = (): number => {
       );
     }
 
-    failures.push(...repoScopeSelfTestFailures(snapshot));
+    pushEach(failures, repoScopeSelfTestFailures(snapshot));
 
-    failures.push(...resultConventionSelfTestFailures(snapshot));
+    pushEach(failures, resultConventionSelfTestFailures(snapshot));
 
     // The subject-gate counter reads calls, not text: a mention in a comment
     // or a string, and a method of the same name on some object, are not the
@@ -8415,9 +8417,9 @@ const runSelfTest = (): number => {
       }
     }
 
-    failures.push(...diffScopeGapSelfTestFailures());
+    pushEach(failures, diffScopeGapSelfTestFailures());
 
-    failures.push(...projectionTieSelfTestFailures());
+    pushEach(failures, projectionTieSelfTestFailures());
 
     // Diff behavior: equal passes, a rise regresses, a fall is a drop.
     const equal = diffMetric(

@@ -174,7 +174,9 @@ export default {
               return;
             }
             for (const statement of node.body) {
-              bindings.push(...readMockBindings(statement));
+              for (const item of readMockBindings(statement)) {
+                bindings.push(item);
+              }
             }
           },
           CallExpression(node) {

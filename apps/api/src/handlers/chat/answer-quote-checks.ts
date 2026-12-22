@@ -10,6 +10,7 @@ import {
 } from "@stll/api-contract";
 import { parseCaseLawDecisionPath } from "@stll/api-contract/case-law-decision-route";
 import type { SafeId } from "@stll/api-contract/safe-id";
+import { pushEach } from "@stll/collections";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import {
   answerQuoteHasEvidence,
@@ -121,7 +122,7 @@ const readAnswerMarkdown = (markdown: string): AnswerMarkdown => {
         break;
     }
     if (node.children !== undefined) {
-      nodes.push(...node.children.toReversed());
+      pushEach(nodes, node.children.toReversed());
     }
   }
   for (const identifier of references) {

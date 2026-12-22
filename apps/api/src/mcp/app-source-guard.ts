@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import { isText } from "@stll/html/nodes";
 import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
@@ -218,7 +219,7 @@ export const inspectAppSources = (
       if (importsServerModule(node, file)) {
         issues.push(`Server modules must stay outside browser apps: ${file}`);
       }
-      issues.push(...inspectAppSizing({ node, ancestors, file }));
+      pushEach(issues, inspectAppSizing({ node, ancestors, file }));
       if (
         file !== TOOL_CALL_OWNER &&
         ((node.type === "MemberExpression" &&

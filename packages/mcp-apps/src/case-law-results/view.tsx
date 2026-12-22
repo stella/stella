@@ -17,6 +17,7 @@ import {
   parseDecisionParagraphFragment,
 } from "@stll/api-contract/decision-paragraph-range";
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
+import { SEARCH_PAGE_END, type SearchPageEnd } from "@stll/api-contract/search";
 import { foldSearchMatchText } from "@stll/text-normalize";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Temporal, todayFor } from "@stll/time";
@@ -417,52 +418,83 @@ const ResultTableRow = ({
   );
 };
 
+/**
+ * Where a search that stopped on its budget ends: in place of "no results"
+ * when it found nothing, under the results when it found some, as on the web.
+ */
+const SearchStoppedNotice = () => {
+  const t = useTranslations();
+  return (
+    <p className="text-muted-foreground p-4 text-center text-sm" role="status">
+      {t("searchStopped")}
+    </p>
+  );
+};
+
 const ResultsTable = ({
   rows,
+  end,
   bridge,
   onOpen,
 }: {
   rows: readonly ResultRow[];
+  /** What follows: a later page may hold rows, so an empty one answers nothing. */
+  end: SearchPageEnd;
   bridge: CaseLawBridge;
   onOpen: OpenReader;
 }) => {
   const t = useTranslations();
   if (rows.length === 0) {
-    return (
-      <div
-        className="bg-muted/40 flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center"
-        role="status"
-      >
-        <SearchIcon className="text-muted-foreground size-6" />
-        <p className="font-medium">{t("noResults")}</p>
-      </div>
-    );
+    switch (end) {
+      case SEARCH_PAGE_END.MORE:
+        return null;
+      case SEARCH_PAGE_END.STOPPED:
+        return <SearchStoppedNotice />;
+      case SEARCH_PAGE_END.COMPLETE:
+        return (
+          <div
+            className="bg-muted/40 flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center"
+            role="status"
+          >
+            <SearchIcon className="text-muted-foreground size-6" />
+            <p className="font-medium">{t("noResults")}</p>
+          </div>
+        );
+      default:
+        end satisfies never;
+        return panic("Unhandled search page end");
+    }
   }
   return (
-    <Table className="table-fixed">
-      <TableHeader className="max-[480px]:hidden">
-        <TableRow className="hover:bg-transparent">
-          <TableHead className="w-72 ps-4">{t("reference")}</TableHead>
-          <TableHead>{t("summary")}</TableHead>
-          <TableHead className="w-28 whitespace-nowrap">{t("date")}</TableHead>
-          <TableHead className="w-20">
-            <span className="sr-only">{t("open")}</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {[...new Map(rows.map((row) => [row.decisionId, row])).values()].map(
-          (row) => (
-            <ResultTableRow
-              key={row.decisionId}
-              row={row}
-              bridge={bridge}
-              onOpen={onOpen}
-            />
-          ),
-        )}
-      </TableBody>
-    </Table>
+    <>
+      <Table className="table-fixed">
+        <TableHeader className="max-[480px]:hidden">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-72 ps-4">{t("reference")}</TableHead>
+            <TableHead>{t("summary")}</TableHead>
+            <TableHead className="w-28 whitespace-nowrap">
+              {t("date")}
+            </TableHead>
+            <TableHead className="w-20">
+              <span className="sr-only">{t("open")}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {[...new Map(rows.map((row) => [row.decisionId, row])).values()].map(
+            (row) => (
+              <ResultTableRow
+                key={row.decisionId}
+                row={row}
+                bridge={bridge}
+                onOpen={onOpen}
+              />
+            ),
+          )}
+        </TableBody>
+      </Table>
+      {end === SEARCH_PAGE_END.STOPPED && <SearchStoppedNotice />}
+    </>
   );
 };
 
@@ -849,6 +881,7 @@ const PanelList = ({
       </div>
       <ResultsTable
         rows={sorted.slice(start, start + PANEL_PAGE_SIZE)}
+        end={SEARCH_PAGE_END.COMPLETE}
         bridge={bridge}
         onOpen={onOpen}
       />
@@ -1001,7 +1034,12 @@ const SearchResults = ({
           </p>
           <ResultSortMenu sort={sort} setSort={setSort} />
         </div>
-        <ResultsTable rows={sorted} bridge={bridge} onOpen={onOpen} />
+        <ResultsTable
+          rows={sorted}
+          end={page.end}
+          bridge={bridge}
+          onOpen={onOpen}
+        />
         <div className="border-t px-4 py-3">
           <Pagination aria-label={t("next")} className="justify-end">
             <PaginationContent>
@@ -1013,7 +1051,11 @@ const SearchResults = ({
                       variant="outline"
                       size="sm"
                       disabled={page.nextCursor === null}
-                      disabledReason={t("lastSearchResultsPage")}
+                      disabledReason={
+                        page.end === SEARCH_PAGE_END.STOPPED
+                          ? t("searchStopped")
+                          : t("lastSearchResultsPage")
+                      }
                       onClick={() =>
                         bridge.detached(
                           bridge.call({
@@ -1183,7 +1225,14 @@ const ResolveResults = ({
   const t = useTranslations();
   switch (view.status) {
     case "resolved":
-      return <ResultsTable rows={view.rows} bridge={bridge} onOpen={onOpen} />;
+      return (
+        <ResultsTable
+          rows={view.rows}
+          end={SEARCH_PAGE_END.COMPLETE}
+          bridge={bridge}
+          onOpen={onOpen}
+        />
+      );
     case "ambiguous":
       return (
         <div className="space-y-4">

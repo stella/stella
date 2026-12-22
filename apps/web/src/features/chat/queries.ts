@@ -6,6 +6,7 @@ import type {
   QueryKey,
 } from "@tanstack/react-query";
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -13,7 +14,11 @@ import {
   DOCX_SUGGESTION_SURFACE,
   type DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
-import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  type ChatContextUsage,
+  chatContextUsageSchema,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
@@ -25,7 +30,6 @@ import {
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
 
-import type { ChatContextUsage } from "@/components/chat/chat-context-meter";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
@@ -38,6 +42,7 @@ import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { invalidateWorkspaceActivity } from "@/lib/workspaces/queries";
@@ -223,7 +228,40 @@ type ThreadFetch = {
   runTarget?: ChatRunTarget | undefined;
   /** Model-context estimate for the next send; null for a missing or empty
    *  thread (nothing to meter yet). */
-  context: ChatContextUsage | null;
+  context: ValidatedChatContext | null;
+};
+
+// A browser can read a different API release. Only validated meter data may
+// enter a thread cache or the composer, independently of the conversation.
+const validatedChatContext = v.pipe(
+  chatContextUsageSchema,
+  v.brand("ValidatedChatContext"),
+);
+export type ValidatedChatContext = v.InferOutput<typeof validatedChatContext>;
+
+const readChatContext = (context: ChatContextUsage | null) => {
+  if (context === null) {
+    return null;
+  }
+  const parsed = v.safeParse(validatedChatContext, context);
+  if (parsed.success) {
+    return parsed.output;
+  }
+  // Neither the payload nor validation issues belong in telemetry.
+  getAnalytics().captureError(
+    new ClientTelemetryError({
+      area: "chat-context-meter",
+      message: "The context meter response did not match the client contract.",
+    }),
+    {
+      fingerprintKey: "chat-context-meter:invalid-response",
+      scope: {
+        type: "handler",
+        handlerId: "chat-context-meter:invalid-response",
+      },
+    },
+  );
+  return null;
 };
 
 type FetchChatMessageOptions = {
@@ -310,7 +348,7 @@ const fetchThreadMessages = async (
     model: data.model,
     reasoningEffort: data.reasoningEffort,
     runTarget: data.runTarget,
-    context: data.context,
+    context: readChatContext(data.context),
   };
 };
 
@@ -386,7 +424,7 @@ type FileChatThreadFetchResult = {
   webSearchEnabled: boolean;
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
-  context: ChatContextUsage | null;
+  context: ValidatedChatContext | null;
 };
 
 /** Read-only lookup a document open issues: never creates threads, mapping
@@ -427,7 +465,7 @@ const fetchFileChatThread = async ({
     webSearchEnabled: data.webSearchEnabled,
     model: data.model,
     reasoningEffort: data.reasoningEffort,
-    context: data.context,
+    context: readChatContext(data.context),
   };
 };
 
@@ -653,7 +691,7 @@ export type ChatThreadFetched = {
    * Model-context estimate for the next send, driving the composer
    * meter. Null for a missing or empty thread (nothing to meter yet).
    */
-  context: ChatContextUsage | null;
+  context: ValidatedChatContext | null;
 };
 
 type FileChatThreadOptionsArgs = {
@@ -890,7 +928,7 @@ export const materializeFileChatThread = async ({
         webSearchEnabled: data.webSearchEnabled,
         model: data.model,
         reasoningEffort: data.reasoningEffort,
-        context: data.context,
+        context: readChatContext(data.context),
       },
       hasDocxEditSurface,
       threadId,
@@ -1317,7 +1355,7 @@ export const chatDraftMetaOptions = ({
         threadExists: data.threadExists,
         // The draft's cache-stable context floor (system prompt + tools), so
         // the hero meter shows the honest baseline instead of 0% before send.
-        context: data.context,
+        context: readChatContext(data.context),
       };
     },
   });

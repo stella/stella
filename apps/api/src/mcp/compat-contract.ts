@@ -6,7 +6,7 @@ import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-pub
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 
 import { DECISION_REFERENCE } from "@/api/lib/chat/case-law-result-projections";
-import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
+import { SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
 
 /**
  * The wire contract the OpenAI-compatible `search`/`fetch` pair answers with,
@@ -86,7 +86,7 @@ export const COMPAT_SEARCH_OUTPUT_SCHEMA = v.strictObject({
     }),
   ),
   nextCursor: v.optional(v.nullable(v.string())),
-  paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_SCHEMA),
+  paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA),
   jurisdictionsNotSearched: v.optional(
     v.strictObject({
       caseLaw: v.array(v.picklist(PUBLIC_CASE_LAW_COUNTRIES)),

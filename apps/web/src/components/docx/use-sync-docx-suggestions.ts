@@ -27,8 +27,9 @@ import {
   summarizeOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
 import type { SnapshotBlock } from "@/components/ai-suggestions/review-suggestion-builder";
-import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import { parsePersistedDocxEdit } from "@/components/docx/operation-payload";
+import { getTranslator } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { queryView } from "@/lib/query-view.logic";
@@ -102,7 +103,7 @@ export const useSyncDocxSuggestions = ({
     if (snapshot === null) {
       return;
     }
-    const snapshotBlocks = withBlockTextHashes(snapshot);
+    const snapshotBlocks = withBlockContentHashes(snapshot);
     const blocksById = new Map<string, SnapshotBlock>(
       snapshotBlocks.map((block) => [block.id, block]),
     );
@@ -129,6 +130,37 @@ export const useSyncDocxSuggestions = ({
         );
         return [];
       }
+      const base = {
+        id: row.id,
+        origin: row.origin,
+        proposalBatchId: row.createdAt.toISOString(),
+        severity: row.severity,
+        area: row.area,
+        status: row.status,
+        applyMode: row.appliedMode,
+        revisionIds: null,
+        undoHandle: null,
+        snapshot,
+        persisted: true,
+        createdAt: row.createdAt,
+      };
+      if ("unverified" in edit) {
+        const { summary, comment, ...display } = edit.unverified;
+        const t = getTranslator();
+        return [
+          {
+            ...base,
+            ...display,
+            summary: [
+              t("docxReview.notApplied"),
+              t(summary.key, summary.values),
+            ].join(" · "),
+            comment: row.comment ?? comment,
+            pendingOperation: null,
+          },
+        ];
+      }
+
       const op = edit.pendingOperation ?? edit.reviewBatch.at(0);
       if (op === undefined) {
         return [];
@@ -148,23 +180,12 @@ export const useSyncDocxSuggestions = ({
           ? displayLabel
           : undefined;
       const item: ReviewSuggestion = {
-        id: row.id,
-        origin: row.origin,
-        proposalBatchId: row.createdAt.toISOString(),
+        ...base,
+        ...edit,
         blockId,
         type: op.type,
         summary: summarizeOperation(op, blockLabel),
         preview,
-        severity: row.severity,
-        area: row.area,
-        status: row.status,
-        applyMode: row.appliedMode,
-        revisionIds: null,
-        undoHandle: null,
-        ...edit,
-        snapshot,
-        persisted: true,
-        createdAt: row.createdAt,
       };
       if (blockLabel !== undefined) {
         item.blockLabel = blockLabel;

@@ -44,6 +44,10 @@ import type {
   LegislationWindowDisposition,
 } from "@stll/api-contract/legislation-expression";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import {
+  LIBRARY_EDITION_LABEL_MAX_LENGTH,
+  LIBRARY_WORK_TITLE_MAX_LENGTH,
+} from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
 import { describeSuggestChangesCapabilities } from "@stll/folio-agents";
@@ -115,6 +119,10 @@ import {
   CHAT_CODE_MODE_SYSTEM_PROMPT,
   chatCodeModeSystemPrompt,
 } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/handlers/chat/tools/library-tools";
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { CHAT_REFERENCE_HREF_PREFIXES } from "@/api/handlers/chat/types";
 import type { ChatMessage } from "@/api/handlers/chat/types";
@@ -175,7 +183,7 @@ import {
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
@@ -428,6 +436,11 @@ export type ChatToolAvailability = {
    * `areSubagentToolsRegistered` in chat-tools.ts).
    */
   subagents: boolean;
+  /**
+   * `search_library` and `read_library_section` are registered for this
+   * turn (see `areLibraryToolsRegistered` in library-tools.ts).
+   */
+  library: boolean;
 };
 
 const DEFAULT_CHAT_TOOL_AVAILABILITY = {
@@ -436,6 +449,7 @@ const DEFAULT_CHAT_TOOL_AVAILABILITY = {
   webResearch: true,
   folioAgentDocTools: true,
   subagents: false,
+  library: false,
 } as const satisfies ChatToolAvailability;
 
 // EXTERNAL-FACT SOURCING has two shapes: with web research the model
@@ -1475,6 +1489,9 @@ export const buildChatSystemPromptParts = async ({
           activeStatute,
           caseLawDb,
           legislationDb,
+          // An agent on the member's computer has stella's MCP tools instead.
+          libraryToolsOffered:
+            toolAvailability.library && promptTarget.type === "cloud",
           organizationId,
           safeDb,
           userId,
@@ -2153,7 +2170,7 @@ const buildEditableBlocksPromptParts = (snapshot: ActiveDocxEditSnapshot) => {
         label?: string;
         styleId?: string;
         text: string;
-        blockTextHash?: string;
+        blockContentHash?: string;
       } = {
         blockId: block.id,
         kind: block.kind,
@@ -2172,8 +2189,8 @@ const buildEditableBlocksPromptParts = (snapshot: ActiveDocxEditSnapshot) => {
       // Hash of the full block text (not the truncated prompt text) so the
       // model can pin a `suggest_changes` operation to the block as it was
       // when read; folio skips the edit if the block has moved on since.
-      if (block.blockTextHash) {
-        promptBlock.blockTextHash = block.blockTextHash;
+      if (block.blockContentHash) {
+        promptBlock.blockContentHash = block.blockContentHash;
       }
 
       return promptBlock;
@@ -2241,7 +2258,7 @@ const buildActiveTemplateEditSections = ({
         DOCX_SUGGESTION_SURFACE.templateStudio
       ],
     )} For \`replaceInBlock\`, copy \`find\` verbatim from the block text. The template studio renders text replacements only; do not promise insertions, comments, or table changes.`,
-    "PRECONDITIONS: When a block below carries a `blockTextHash`, copy it into `precondition.blockTextHash` on each operation that targets that block; omit `precondition` for a block without a hash, and never invent one.",
+    "PRECONDITIONS: When a block below carries a `blockContentHash`, copy it into `precondition.blockContentHash` on each operation that targets that block; omit `precondition` for a block without a hash, and never invent one.",
     toolAvailability.templateAuthoring
       ? FIELD_SUGGESTIONS_WITH_AUTHORING
       : FIELD_SUGGESTIONS_NO_AUTHORING,
@@ -2286,8 +2303,8 @@ const buildActiveDocxEditPrompt = (
       "CASCADING CHANGES: Before editing, scan for every place that refers to or depends on the changed value and include those dependent fixes in the same call. If the correct cascade is genuinely ambiguous, call `ask-user` once with the specific question before producing operations.",
       "Use the block ids below for operations. Prefer `replaceInBlock` with an exact `find` string for localized edits; use `replaceBlock` for a whole paragraph/list item, `deleteBlock` to remove one, and `insertAfterBlock` / `insertBeforeBlock` for new paragraphs.",
       'STRUCTURAL INSERTS: Use `pageBreakBefore: true` for a page break, `styleId: "ClauseHeading1"` (or ClauseHeading2/ClauseHeading3) for numbered headings, and `insertSignatureTable` for signature blocks. Do not emit directive markers such as `@pagebreak`, `@clause`, `@signatures`, `@title`, or `[[placeholders]]` as text.',
-      'Tool input MUST include `documentVersion`, copied exactly from the current document version exposed by the tool schema; the whole batch is skipped if the document changes before it applies. Example operation object (inside `operations`): {"type":"replaceInBlock","blockId":"1A2B3C4D","precondition":{"blockTextHash":"h1a2b3"},"find":"Acme Inc.","replace":"Example Ltd."}. Operations must be objects, not strings. Use `blockId`, not `id`; copy block ids verbatim from the list below.',
-      "PRECONDITIONS: When a block below carries a `blockTextHash`, copy it into `precondition.blockTextHash` on each operation that targets that block, so an edit against text that changed since this snapshot is skipped instead of landing on the wrong words. Omit `precondition` for a block without a hash. Never invent a hash.",
+      'Tool input MUST include `documentVersion`, copied exactly from the current document version exposed by the tool schema; the whole batch is skipped if the document changes before it applies. Example operation object (inside `operations`): {"type":"replaceInBlock","blockId":"1A2B3C4D","precondition":{"blockContentHash":"abc0000000000000000000000001a2b3"},"find":"Acme Inc.","replace":"Example Ltd."}. Operations must be objects, not strings. Use `blockId`, not `id`; copy block ids verbatim from the list below.',
+      "PRECONDITIONS: When a block below carries a `blockContentHash`, copy it into `precondition.blockContentHash` on each operation that targets that block, so an edit against text that changed since this snapshot is skipped instead of landing on the wrong words. Omit `precondition` for a block without a hash. Never invent a hash.",
       "After the tool returns, reply with one short sentence in the user's language covering what was applied and any skips. Do not enumerate block ids or before/after pairs because the new document version already contains the result.",
       "CITATIONS IN PLAIN ANSWERS: When you summarise, quote, or refer to specific content from the open document outside an edit tool call, wrap the supporting phrase in a Markdown link whose href is `#folio:<blockId>`. Use short meaningful anchor text, copy ids verbatim, cite only a few relevant blocks, and never invent ids.",
       truncationNotice,
@@ -2319,8 +2336,8 @@ const buildActiveDocxEditPrompt = (
     'CASCADING CHANGES: Before proposing any edit, scan the document for places that REFER TO or DEPEND ON the value being changed and include the dependent fixes in the SAME tool call. Examples: (a) the user changes a price — every restatement of that number in words, in totals, in instalment schedules, in deposit/balance lines, in penalty caps that reference it, must be updated together; (b) the user changes a party name — every occurrence (signature block, header, cross-reference list, defined-terms section) must follow; (c) the user changes a date — derived deadlines, anniversaries, and statute references that depend on it must follow; (d) the user changes a clause number — every cross-reference ("as set out in Article X") must follow. If the right cascade is genuinely ambiguous (e.g. user lowers the total but the document splits it into deposit + arrears and you cannot tell which side absorbs the delta), call `ask-user` ONCE with the specific cascade question before producing any operations. Don\'t propose half a change.',
     "Use the block ids below for tool operations. Prefer `replaceInBlock` with an exact `find` string for localized edits. Use `replaceBlock` when the whole paragraph/list item should change. Use `deleteBlock` to remove a paragraph. Use `insertAfterBlock` or `insertBeforeBlock` (anchored on the neighbouring block id) to add a new paragraph.",
     'STRUCTURAL INSERTS (use the canonical op, not directive text): For a page break, call `insertAfterBlock` with `pageBreakBefore: true` (the `text` may be empty). For a numbered heading (clause), call `insertAfterBlock` (or `insertBeforeBlock`) with `styleId: "ClauseHeading1"` (or `ClauseHeading2`, `ClauseHeading3`) and the heading text in `text`. For a signature block, call `insertSignatureTable` with one entry per party: its `name` and its `signatories`, one `{ name, title }` per person signing for it (both optional; `[]` leaves one blank line). Never repeat a party to add a second signer. These ops produce real structural elements in the document. DO NOT emit directive markers like `@pagebreak`, `@clause`, `@signatures`, `@title`, or `[[placeholders]]` as paragraph text — those belong to `create-document`, not to this editor; in this tool they would land in the doc as literal characters. Pick one canonical op per intent and use it.',
-    'Tool input example: {"operations":[{"type":"replaceInBlock","blockId":"1A2B3C4D","precondition":{"blockTextHash":"h1a2b3"},"find":"Acme Inc.","replace":"Example Ltd.","severity":"low","area":"Names"}]}. Operations must be objects, not strings. Use `blockId`, not `id`. Most block ids are 8-character uppercase hex (Word `w14:paraId`), with `seq-` fallback ids possible for older snapshots; always copy ids verbatim from the editable-blocks list below.',
-    "PRECONDITIONS: When a block below carries a `blockTextHash`, copy it into `precondition.blockTextHash` on each operation that targets that block, so an edit against text that changed since this snapshot is skipped instead of landing on the wrong words. Omit `precondition` for a block without a hash. Never invent a hash.",
+    'Tool input example: {"operations":[{"type":"replaceInBlock","blockId":"1A2B3C4D","precondition":{"blockContentHash":"abc0000000000000000000000001a2b3"},"find":"Acme Inc.","replace":"Example Ltd.","severity":"low","area":"Names"}]}. Operations must be objects, not strings. Use `blockId`, not `id`. Most block ids are 8-character uppercase hex (Word `w14:paraId`), with `seq-` fallback ids possible for older snapshots; always copy ids verbatim from the editable-blocks list below.',
+    "PRECONDITIONS: When a block below carries a `blockContentHash`, copy it into `precondition.blockContentHash` on each operation that targets that block, so an edit against text that changed since this snapshot is skipped instead of landing on the wrong words. Omit `precondition` for a block without a hash. Never invent a hash.",
     'ALWAYS set `severity` and `area` on each operation. `severity`: "low" for typos / spelling / minor style, "medium" for routine wording or terminology fixes, "high" for substantive changes (numbers, dates, parties, legal effect). `area`: a short topic label that groups related ops, e.g. "Spelling", "Penalty", "Payment Terms", "Names", "Cross-references". The review panel sorts and groups by these — empty severity/area collapses everything into one undifferentiated bucket and is bad UX.',
     'After the tool returns, reply with ONE short sentence (in the user\'s language) covering the count and the high-level goal — e.g. "13 spelling and typo fixes are ready to review in the panel." Do NOT enumerate the operations, do NOT list block ids or before/after pairs in your reply — the panel already shows every suggestion with its full context. Repeating them is noise. NEVER claim the document was changed; only ids that appear in `applied` represent actual document changes (rare with this tool). Never paraphrase a `queued` result as a completed change.',
     "CITATIONS IN PLAIN ANSWERS: When you summarise, quote, or refer to specific content from the open document in a normal text reply (i.e. NOT inside `suggest_changes`), wrap the supporting paragraph snippet in a Markdown link whose href is `#folio:<blockId>` (note the leading `#` — it is required, the link will be stripped without it). Example: `the contract is governed by [Delaware law](#folio:1A2B3C4D)`. Copy block ids verbatim from the block list — do NOT shorten, pad, prefix, or otherwise mangle them. The link TEXT must be a short, human-meaningful phrase quoted or paraphrased from the cited block — typically 1–6 words in the user's language (e.g. `[Delaware law]`, `[July 20, 2021]`, `[$1,500,000]`). NEVER use the href itself as the link text (NOT `[#folio:1A2B3C4D](#folio:1A2B3C4D)`), NEVER leave the text empty (`[](#folio:1A2B3C4D)`), NEVER use Markdown autolinks like `<#folio:1A2B3C4D>` — those render as broken citations. Cite at most a few blocks per reply (only the ones a user would want to verify); never invent a blockId that's not in the list.",
@@ -3192,15 +3209,26 @@ const readActiveStatuteFulltext = async (
 
 const ACTIVE_LIBRARY_OUTLINE_LIMIT = 40;
 const ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS = 6000;
+const ACTIVE_LIBRARY_METADATA_MAX_CHARS = 2000;
+const ACTIVE_LIBRARY_SECTION_TITLE_MAX_CHARS = 300;
+
+const librarySectionTitleLine = (title: string): string =>
+  sanitizePromptLine({
+    maxLength: ACTIVE_LIBRARY_SECTION_TITLE_MAX_CHARS,
+    text: title,
+  });
 
 type ActiveLibraryEditionSectionProps = {
   activeLibraryEdition: IncomingActiveLibraryEdition | undefined;
+  /** Whether this turn's model has the library tools to read further. */
+  libraryToolsOffered: boolean;
   organizationId: SafeId<"organization"> | undefined;
   safeDb: SafeDb;
 };
 
 const buildActiveLibraryEditionSection = async ({
   activeLibraryEdition,
+  libraryToolsOffered,
   organizationId,
   safeDb,
 }: ActiveLibraryEditionSectionProps): Promise<Result<string, SafeDbError>> =>
@@ -3243,13 +3271,11 @@ const buildActiveLibraryEditionSection = async ({
         }
         const outlineRead =
           row.activeRevisionId === null
-            ? { type: "complete" as const, rows: [] }
-            : await readBounded(
+            ? { rows: [], truncated: false }
+            : await readCapped(
                 tx
                   .select({
-                    headingLevel: librarySections.headingLevel,
                     id: librarySections.id,
-                    sectionIndex: librarySections.sectionIndex,
                     title: librarySections.title,
                   })
                   .from(librarySections)
@@ -3263,7 +3289,20 @@ const buildActiveLibraryEditionSection = async ({
                   .orderBy(asc(librarySections.sectionIndex)),
                 ACTIVE_LIBRARY_OUTLINE_LIMIT,
               );
-        const outline = outlineRead.type === "complete" ? outlineRead.rows : [];
+        const sectionCount =
+          row.activeRevisionId !== null && outlineRead.truncated
+            ? ((
+                await tx
+                  .select({ total: count() })
+                  .from(librarySections)
+                  .where(
+                    and(
+                      eq(librarySections.organizationId, organizationId),
+                      eq(librarySections.revisionId, row.activeRevisionId),
+                    ),
+                  )
+              ).at(0)?.total ?? panic("A count returns one row"))
+            : outlineRead.rows.length;
         const currentSection =
           row.activeRevisionId !== null &&
           activeLibraryEdition.sectionId !== undefined
@@ -3286,7 +3325,12 @@ const buildActiveLibraryEditionSection = async ({
                   .limit(1)
               ).at(0) ?? null)
             : null;
-        return { currentSection, outline, row };
+        return {
+          currentSection,
+          outline: outlineRead.rows,
+          remainingSectionCount: sectionCount - outlineRead.rows.length,
+          row,
+        };
       }),
     );
 
@@ -3294,7 +3338,7 @@ const buildActiveLibraryEditionSection = async ({
       return Result.ok("");
     }
 
-    const { currentSection, outline, row } = resolved;
+    const { currentSection, outline, remainingSectionCount, row } = resolved;
     const metadataParts: string[] = [`Work kind: ${row.workKind}`];
     if (row.authors.length > 0) {
       metadataParts.push(`Authors: ${row.authors.join(", ")}`);
@@ -3310,24 +3354,34 @@ const buildActiveLibraryEditionSection = async ({
     }
 
     const lines = [
-      `The user is currently reading the internal library book "${row.title}" (${row.editionLabel}, editionId=${row.editionId}).`,
-      `${metadataParts.join("; ")}.`,
-      `Use the library tools with editionId "${row.editionId}" to search or read other sections of this book before quoting.`,
+      `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${sanitizePromptLine({ maxLength: LIBRARY_EDITION_LABEL_MAX_LENGTH, text: row.editionLabel })}, editionId=${row.editionId}).`,
+      `${sanitizePromptLine({ maxLength: ACTIVE_LIBRARY_METADATA_MAX_CHARS, text: metadataParts.join("; ") })}.`,
     ];
-    if (currentSection) {
-      const excerpt =
-        currentSection.plainText.length > ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS
-          ? `${currentSection.plainText.slice(0, ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS)}…`
-          : currentSection.plainText;
+    if (libraryToolsOffered) {
       lines.push(
-        `Currently open section: "${currentSection.title}" (sectionId=${currentSection.id}):`,
-        excerpt,
+        `Before quoting other sections of this book, find them with ${SEARCH_LIBRARY_TOOL_NAME} (editionId) and read them with ${READ_LIBRARY_SECTION_TOOL_NAME}.`,
+      );
+    }
+    if (currentSection) {
+      lines.push(
+        `Currently open section: "${librarySectionTitleLine(currentSection.title)}" (sectionId=${currentSection.id}):`,
+        sanitizePromptBlock({
+          maxLength: ACTIVE_LIBRARY_SECTION_TEXT_MAX_CHARS,
+          text: currentSection.plainText,
+        }),
       );
     }
     if (outline.length > 0) {
       lines.push("Outline:");
       for (const section of outline) {
-        lines.push(`- ${section.title} (sectionId=${section.id})`);
+        lines.push(
+          `- ${librarySectionTitleLine(section.title)} (sectionId=${section.id})`,
+        );
+      }
+      if (remainingSectionCount > 0) {
+        lines.push(
+          `(${String(remainingSectionCount)} more sections are not listed here.)`,
+        );
       }
     }
     return Result.ok(lines.join("\n"));

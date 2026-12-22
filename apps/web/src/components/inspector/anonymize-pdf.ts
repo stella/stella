@@ -1,6 +1,8 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import { useInspectorAnonymizationStore } from "@/components/inspector/inspector-anonymization-store";
 import {
   createPipelineRunRegistry,
@@ -12,6 +14,7 @@ import {
   type FilePreviewPolicy,
 } from "@/lib/anonymize/file-anonymization-policy";
 import { extractPdfAnonymizationText } from "@/lib/anonymize/pdf-anonymization-geometry";
+import { useDocumentMaskPolicy } from "@/lib/anonymize/use-document-mask-policy";
 import { ClientOperationError } from "@/lib/errors/client";
 import { captureQueryError, readQueryResult } from "@/lib/errors/query-result";
 import {
@@ -27,10 +30,6 @@ import type {
   EntityOverlay,
   FileAnonymization,
 } from "@/lib/pdf/anonymization-types";
-import { queryView } from "@/lib/query-view.logic";
-import { useQueryViewError } from "@/lib/use-query-view";
-import { anonymizationAllowlistOptions } from "@/lib/workspaces/queries/anonymization-allowlist";
-import { anonymizationTermsOptions } from "@/lib/workspaces/queries/anonymization-terms";
 
 /** How a finished run ended: its terms were committed, or there was no text
  *  to look for them in. */
@@ -112,22 +111,12 @@ export const useFileAnonymizationPipeline = ({
     (state) => state.anonymizationPipelineStatusByFieldId[fieldId] ?? "idle",
   );
   const normalizedMimeType = mimeType ?? null;
-  const vocabularyQuery = useQuery({
-    ...anonymizationTermsOptions(workspaceId),
+  const { policy } = useDocumentMaskPolicy({
+    workspaceId,
+    fieldId,
+    entityId,
     enabled,
   });
-  const vocabularyQueryView = queryView(vocabularyQuery);
-  useQueryViewError(vocabularyQueryView, "useFileAnonymizationPipeline:query");
-  const allowlistQuery = useQuery({
-    ...anonymizationAllowlistOptions({ workspaceId, entityId }),
-    enabled,
-  });
-  const allowlistQueryView = queryView(allowlistQuery);
-  useQueryViewError(allowlistQueryView, "useFileAnonymizationPipeline:query-2");
-  const policy =
-    vocabularyQuery.status === "success" && allowlistQuery.status === "success"
-      ? { vocabulary: vocabularyQuery.data, allowlist: allowlistQuery.data }
-      : null;
   useQuery({
     enabled: enabled && pipelineStatus !== "error" && policy !== null,
     queryFn:
@@ -221,7 +210,7 @@ const runPipelineAndCommit = async ({
         }),
       );
     }
-    overlayEntities.push(...located.value);
+    pushEach(overlayEntities, located.value);
   }
 
   if (signal.aborted || !pipelineRuns.canCommit(fieldId, run)) {

@@ -11,8 +11,6 @@
  * may affect every document throws instead, and a verdict reached on a
  * source version the decision no longer holds is dropped.
  */
-
-import { PDF } from "@libpdf/core";
 import { Panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
@@ -30,6 +28,7 @@ import {
   type DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { PdfDocument } from "@stll/pdf-engine";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -336,11 +335,11 @@ const insertFetchable = async (
 };
 
 test("every complete document body remains readable from its raw envelope after parsing", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf
     .addPage({ size: "letter" })
     .drawText("Rozsudok retained document text", { x: 72, y: 720, size: 12 });
-  const parsedBytes = Uint8Array.from(await pdf.save());
+  const parsedBytes = Uint8Array.from(pdf.bytes());
   for (const { label, bytes, status } of [
     { label: "raw-parsed", bytes: parsedBytes, status: "filled" },
     { label: "raw-unreadable", bytes: UNREADABLE_PDF, status: "parked" },
@@ -513,9 +512,9 @@ describe("a failure that may affect every document", () => {
   test("a parse failure Darkline does not attribute to the bytes propagates and parks nothing", async () => {
     await insertFetchable("unattributed-parse");
 
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf.addPage({ size: "letter" });
-    const bytes = Uint8Array.from(await pdf.save());
+    const bytes = Uint8Array.from(pdf.bytes());
     const failure = new Error("Court text reader unavailable");
     const reader = spyOn(
       PdfDocument.prototype,

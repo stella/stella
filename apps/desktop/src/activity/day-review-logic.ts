@@ -1238,6 +1238,38 @@ export const recordedElsewhere = ({
   }
 };
 
+type DayEntry = DesktopDayEntriesResponse["entries"][number];
+
+/**
+ * The day's entries in day order, as the calendar shows them. An entry this
+ * computer created, and each part split from one, sits at the start of its
+ * earliest drafted time. An entry from another computer or the web holds no
+ * time of day, so those follow, in the order they were made.
+ */
+export const entriesInDayOrder = (
+  entries: readonly DayEntry[],
+  draftedEntries: MatchDayOptions["draftedEntries"],
+): DayEntry[] => {
+  const startMs = new Map<string, number>();
+  for (const { entryId, start } of draftedEntries) {
+    const ms = Temporal.Instant.from(start).epochMilliseconds;
+    startMs.set(entryId, Math.min(ms, startMs.get(entryId) ?? ms));
+  }
+  const startOf = ({ id, splitFrom }: DayEntry) =>
+    startMs.get(id) ??
+    (splitFrom === null ? undefined : startMs.get(splitFrom)) ??
+    Number.POSITIVE_INFINITY;
+  // `map` gives a fresh array to sort in place: older WebViews lack
+  // `toSorted`. The sort is stable, so entries without a time keep the
+  // order they came in.
+  return entries
+    .map((entry) => ({ entry, startMs: startOf(entry) }))
+    .sort((left, right) =>
+      left.startMs === right.startMs ? 0 : left.startMs - right.startMs,
+    )
+    .map(({ entry }) => entry);
+};
+
 /** The timesheet's side of the day, as far as it was read. */
 export type DayLineTimesheet =
   | { type: "loading" }

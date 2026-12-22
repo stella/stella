@@ -1,5 +1,6 @@
 # Patch payloads preserve upstream whitespace in their diff context.
 patches/*.patch -whitespace
+packages/pdf-engine/editor/*.patch -whitespace
 
 # Generated projections are collapsed in review; Git uses its normal merge.
 **/*.gen.* linguist-generated=true
@@ -28,3 +29,4 @@ packages/cli/capabilities/*.json linguist-generated=true
 
 # Preserve byte offsets and fixed-width cross-reference rows in PDF fixtures.
 apps/web/src/routes/dev/-components/*.pdf binary
+apps/api/src/tests/fixtures/signed/*.pdf binary

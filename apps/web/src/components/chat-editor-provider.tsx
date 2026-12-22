@@ -34,6 +34,7 @@ import {
 } from "@stll/api-contract/chat-send-intent";
 import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
 import { ChatComposerLinks } from "@stll/chat/link-editor";
+import { pushEach } from "@stll/collections";
 import {
   useDebouncedCallback,
   useExternalSyncEffect,
@@ -256,7 +257,7 @@ const readMentionSources = async (
       failures.push(error);
       continue;
     }
-    items.push(...result.value);
+    pushEach(items, result.value);
   }
   return { items, failures };
 };
@@ -549,7 +550,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
         continue;
       }
 
-      plugins.push(...registration.plugins);
+      pushEach(plugins, registration.plugins);
     }
 
     return plugins;

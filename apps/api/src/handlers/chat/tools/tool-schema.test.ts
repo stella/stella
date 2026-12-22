@@ -1731,37 +1731,27 @@ describe("chat tool schemas", () => {
       DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[
         DOCX_SUGGESTION_SURFACE.fileOverlay
       ];
-    expect(
-      parseSuggestChangesInput(
-        {
-          operations: [
-            {
-              type: "deleteBlock",
-              blockId: "block-1",
-              severity: "high",
-              area: "privacy",
-            },
-          ],
-        },
-        options,
-      ).ok,
-    ).toBe(true);
-    expect(
-      parseSuggestChangesInput(
-        {
-          operations: [
-            {
-              type: "replaceBlock",
-              blockId: "block-1",
-              text: "",
-              severity: "high",
-              area: "privacy",
-            },
-          ],
-        },
-        options,
-      ).ok,
-    ).toBe(true);
+    for (const deletion of [
+      { type: "deleteBlock" },
+      { type: "replaceBlock", text: "" },
+    ]) {
+      const operation = {
+        ...deletion,
+        blockId: "block-1",
+        severity: "high",
+        area: "privacy",
+      };
+      expect(
+        parseSuggestChangesInput({ operations: [operation] }, options).ok,
+      ).toBe(false);
+      const precondition = { blockContentHash: "a".repeat(32) };
+      expect(
+        parseSuggestChangesInput(
+          { operations: [{ ...operation, precondition }] },
+          options,
+        ).ok,
+      ).toBe(true);
+    }
 
     const localEmptyEnums = findEmptyEnumPaths(localInputSchema);
     expect(

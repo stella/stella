@@ -12,11 +12,16 @@ const VERIFIER_BYTES = 32;
 const STATE_BYTES = 32;
 
 /** RFC 4648 §5 base64url without padding. */
-export const encodeBase64Url = (bytes: Uint8Array): string =>
-  btoa(String.fromCodePoint(...bytes))
+export const encodeBase64Url = (bytes: Uint8Array): string => {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
+  }
+  return btoa(binary)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "");
+};
 
 export type PkcePair = {
   readonly codeVerifier: string;

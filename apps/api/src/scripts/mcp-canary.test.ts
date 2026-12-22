@@ -14,6 +14,7 @@ import {
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
 } from "@stll/api-contract/desktop-registry";
 import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
+import { SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET } from "@stll/api-contract/search";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Base64Url as legacySha256Base64Url } from "@stll/sha256/node";
 
@@ -1637,6 +1638,35 @@ describe("court-filtered search probe", () => {
         args,
       ),
     ).toMatchObject({ status: "failed" });
+  });
+
+  test("a phrasing whose partial matches went unread ran out of time too", () => {
+    expect(
+      answer({
+        searches: args.queries.map((query, index) =>
+          search(
+            query,
+            index === 0
+              ? SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason
+              : undefined,
+          ),
+        ),
+      }),
+    ).toMatchObject({
+      status: "failed",
+      detail: expect.stringContaining("1 of 3 phrasings ran out of time"),
+    });
+  });
+
+  test("a stop the contract does not state is not a search result", () => {
+    expect(
+      answer({
+        searches: args.queries.map((query) => search(query, "unstated")),
+      }),
+    ).toMatchObject({
+      status: "failed",
+      detail: "tool content is not a search result",
+    });
   });
 });
 

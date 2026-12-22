@@ -66,7 +66,9 @@ const children = (node: AstNode): readonly unknown[] => {
       continue;
     }
     if (Array.isArray(value)) {
-      result.push(...value);
+      for (const item of value) {
+        result.push(item);
+      }
     } else if (isAstNode(value)) {
       result.push(value);
     }

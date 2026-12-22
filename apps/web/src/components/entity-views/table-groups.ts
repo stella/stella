@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { pushEach } from "@stll/collections";
 import {
   getKanbanGroups,
   resolveKanbanGrouping,
@@ -45,8 +46,9 @@ export const useEntityTableGroups = (
       const values: (string | null)[] = [];
       if (groupBy === ENTITY_VIEW_GROUP.ASSIGNEE) {
         if (row.entry.type === "entity") {
-          values.push(
-            ...row.entry.entity.assignees.map(({ userId }) => userId),
+          pushEach(
+            values,
+            row.entry.entity.assignees.map(({ userId }) => userId),
           );
         } else if (row.entry.signal.assigneeUserId !== null) {
           values.push(row.entry.signal.assigneeUserId);

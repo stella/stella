@@ -7,7 +7,6 @@ import {
   isNull,
   ne,
   notExists,
-  or,
   sql,
   type SQLWrapper,
 } from "drizzle-orm";
@@ -41,6 +40,8 @@ import {
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { anyOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -367,8 +368,8 @@ const stampHistoricalPartPresence = async ({
           eq(row.sourceId, sourceId),
           decisionTextShownSql(row),
           isNull(row.sourceRawPartPresence),
-          or(
-            ...evidence.map(({ candidate }) =>
+          anyOf(
+            evidence.map(({ candidate }) =>
               and(
                 eq(row.id, candidate.id),
                 sql`${row.sourceRawS3Key} IS NOT DISTINCT FROM ${candidate.sourceRawS3Key}`,

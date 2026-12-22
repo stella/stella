@@ -2,7 +2,8 @@ import * as v from "valibot";
 
 import type { AgentInputRefusalReason } from "@stll/agent-input";
 
-import type { API_VALIDATION_ERROR_CODE, ApiValidationIssue } from "./error";
+import type { ACTION_ADMISSION_CODES } from "./action-admission";
+import { API_VALIDATION_CONSTRAINTS, API_VALIDATION_ERROR_CODE } from "./error";
 import type { ProviderDiagnostic } from "./provider-setup";
 import type { ApiRefusalCode } from "./refusal-codes";
 
@@ -32,19 +33,16 @@ export type HandlerErrorStatusCode = keyof ReturnType<
 export type HandlerRefusals = Record<HandlerErrorStatusCode, SafeErrorBody>;
 
 /** Request parsing can refuse a field before a handler runs. */
-export type InvalidRequestBody = {
-  code: typeof API_VALIDATION_ERROR_CODE;
-  message: string;
-  issues: ApiValidationIssue[];
-};
+export type InvalidRequestBody = v.InferOutput<typeof invalidRequestBodySchema>;
 
 export type GatewayErrorCode =
   | "PUBLIC_READ_TIMEOUT"
-  | "action_admission_configuration_incomplete"
-  | "action_admission_lease_lost"
-  | "action_admission_org_state_unreadable"
+  | (typeof ACTION_ADMISSION_CODES)[
+      | "configurationIncomplete"
+      | "leaseLost"
+      | "organizationStateUnreadable"
+      | "storeUnavailable"]
   | "configuration_unavailable"
-  | "limiter_store_unavailable"
   | "mcp_oauth_refresh_refused"
   | "upstream_unavailable";
 
@@ -196,3 +194,22 @@ export const safeHandlerErrorResponseSchema = v.looseObject({
   message: v.string(),
   code: v.optional(v.string()),
 });
+
+export const invalidRequestBodySchema = v.object({
+  ...safeHandlerErrorResponseSchema.entries,
+  code: v.literal(API_VALIDATION_ERROR_CODE),
+  issues: v.pipe(
+    v.array(
+      v.object({
+        field: v.string(),
+        constraint: v.picklist(API_VALIDATION_CONSTRAINTS),
+        limit: v.optional(v.number()),
+      }),
+    ),
+    v.minLength(1),
+  ),
+});
+export const validRefusal = (value: unknown) =>
+  v.is(safeHandlerErrorResponseSchema, value) &&
+  (value.code !== API_VALIDATION_ERROR_CODE ||
+    v.is(invalidRequestBodySchema, value));

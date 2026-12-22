@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +14,10 @@ import {
 } from "./auth/command-scopes.js";
 import { CLI_IDENTITY_SCOPES } from "./auth/constants.js";
 import { parseScopesFlag } from "./auth/scopes.js";
+import {
+  bindCapabilityCatalog,
+  boundCapabilityCatalog,
+} from "./capability-catalog-session.js";
 import type { Context } from "./context.js";
 import {
   MODEL_RUN_CAP_CODES,
@@ -956,6 +960,21 @@ describe("--schema", () => {
 });
 
 describe("confirm passthrough (capability write)", () => {
+  let previous: ReturnType<typeof boundCapabilityCatalog>;
+  beforeEach(() => {
+    previous = boundCapabilityCatalog();
+    bindCapabilityCatalog({
+      status: "bound",
+      digest: "a".repeat(64),
+      discard: async () => {
+        await Promise.resolve();
+      },
+    });
+  });
+  afterEach(() => {
+    bindCapabilityCatalog(previous);
+  });
+
   test("--yes injects confirm: true upfront (single call)", async () => {
     const server = startConfirmGateServer();
     const tty = makeTtyContext({

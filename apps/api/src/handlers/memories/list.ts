@@ -1,12 +1,13 @@
 import { Result } from "better-result";
 import type { SQL } from "drizzle-orm";
-import { and, desc, eq, ilike, ne } from "drizzle-orm";
+import { desc, eq, ilike, ne } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 import { MEMORY_SEARCH_MAX_CHARS } from "@stll/api-contract/memory-search";
 import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
 
+import { allOf } from "@/api/db/predicates";
 import { aiMemories } from "@/api/db/schema";
 import { toMemoryResponse } from "@/api/handlers/memories/response";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -171,7 +172,7 @@ const listMemories = createSafeRootHandler(
             updatedAt: aiMemories.updatedAt,
           })
           .from(aiMemories)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(desc(aiMemories.createdAt), desc(aiMemories.id))
           .limit(limit + 1),
       ),

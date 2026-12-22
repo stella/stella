@@ -8,6 +8,10 @@ import {
   historicalStatuteViewerFixture,
 } from "@stll/legal-ast/fixtures/statute-viewer";
 
+import { amendmentsNotTracked } from "../../src/__fixtures__/statute-amendments";
+
+const AMENDMENTS_NOT_TRACKED = amendmentsNotTracked();
+
 const absentText = {
   reason: "not_published",
   type: "absent",
@@ -115,14 +119,14 @@ const statute = {
   // Addressed by document id: the read tests no date.
   wordingCheck: "date_unchecked" as const,
   id: toSafeId<"legislationDocument">("019a0000-0000-7000-8000-000000000105"),
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   documentWindow: WHOLE_DOCUMENT_WINDOW,
 };
 const olderStatute = {
   ...historicalStatuteViewerFixture,
   wordingCheck: "date_unchecked" as const,
   id: toSafeId<"legislationDocument">("019a0000-0000-7000-8000-000000000107"),
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   documentWindow: WHOLE_DOCUMENT_WINDOW,
 };
 
@@ -161,7 +165,7 @@ const citationSummary = {
   incomingByYear: [],
 };
 const {
-  citationCaseCount: _citationCaseCount,
+  citedBy: _citedBy,
   documentAst: _documentAst,
   documentWindow: _documentWindow,
   fulltext: _fulltext,
@@ -172,10 +176,15 @@ const {
 } = statute;
 const versions = {
   items: [
-    { ...version, amendedBy: null, changes: null, isDefault: true },
     {
       ...version,
-      amendedBy: null,
+      amendedBy: AMENDMENTS_NOT_TRACKED,
+      changes: null,
+      isDefault: true,
+    },
+    {
+      ...version,
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       changes: null,
       id: olderStatute.id,
       status: olderStatute.status,

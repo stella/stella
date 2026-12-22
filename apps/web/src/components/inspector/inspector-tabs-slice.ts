@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import { forgetDocxDocuments } from "@/components/docx/docx-document-cache";
 import {
   CASE_DECISION_PLACEMENT,
@@ -1628,7 +1630,7 @@ export const reconcileSharedInspectorTabs = (
     const metadataLane = localMetadataLanes.get(tab.id);
     return metadataLane === undefined ? shared : { ...shared, metadataLane };
   });
-  tabs.push(...localViewTabs);
+  pushEach(tabs, localViewTabs);
   const localViewIds = new Set(localViewTabs.map((tab) => tab.id));
   const mergedGroupAssignments = {
     ...groupAssignments,

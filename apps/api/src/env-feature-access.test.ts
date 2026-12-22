@@ -7,10 +7,12 @@ import { useFakeTimers } from "@stll/test-kit";
 import {
   createFeatureAccessGrantsOwner,
   envFeatureAccess,
+  FEATURE_ACCESS_SUSTAINED_FAILURES,
   readFeatureAccessGrants,
   startFeatureAccessGrantsRefresh,
 } from "@/api/env-feature-access";
 import type { FeatureAccessGrants } from "@/api/lib/feature-access/grants-schema";
+import { resetFailureObservationsForTesting } from "@/api/lib/observability/failure-shadow";
 import { logger } from "@/api/lib/observability/logger";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 
@@ -48,8 +50,8 @@ class FakeSsmClient {
 const createOwner = (client: FakeSsmClient, failures: unknown[]) =>
   createFeatureAccessGrantsOwner({
     initial: { grants: initialGrants, version: 1 },
-    onRefreshFailure: (error) => {
-      failures.push(error);
+    onRefreshFailure: (failure) => {
+      failures.push(failure);
     },
     source: client.source,
   });
@@ -193,6 +195,7 @@ describe("feature access grant refresh", () => {
     const lateReadSettled = Promise.withResolvers<undefined>();
     let requestSignal: AbortSignal | undefined;
     const errors = spyOn(logger, "error").mockImplementation(() => {});
+    const warnings = spyOn(logger, "warn").mockImplementation(() => {});
     let stop: (() => Promise<void>) | null | undefined;
     const pending = startFeatureAccessGrantsRefresh({
       parameterName: "test-grants",
@@ -221,18 +224,23 @@ describe("feature access grant refresh", () => {
       await jest.advanceTimersByTimeAsync(1);
       expect(requestSignal?.aborted).toBe(true);
       await pending;
+      // The failure counter starts its own flush timer on its first observation.
+      resetFailureObservationsForTesting();
       // Startup has handed off to the periodic refresh.
       expect(jest.getTimerCount()).toBe(1);
       expect(readFeatureAccessGrants()).toEqual({
         grants: updatedGrants,
         version: null,
       });
-      expect(errors.mock.calls).toEqual([
+      expect(errors.mock.calls).toEqual([]);
+      expect(warnings.mock.calls).toEqual([
         [
           "feature_access.refresh_failed",
           expect.objectContaining({
             "error.type": "TimeoutError",
+            "failure.grade": "transient",
             "failure.policy": "grade",
+            "failure.reason": "upstream_unavailable",
           }),
         ],
       ]);
@@ -246,9 +254,50 @@ describe("feature access grant refresh", () => {
     } finally {
       await stop?.();
       errors.mockRestore();
+      warnings.mockRestore();
       envFeatureAccess.API_FEATURE_ACCESS_GRANTS = previous.grants;
     }
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("an unreachable parameter store grades as a transient upstream failure", async () => {
+    const previous = readFeatureAccessGrants();
+    const timeout = new ParameterStoreError({
+      message: "Parameter store read timed out",
+      reason: "timeout",
+    });
+    const errors = spyOn(logger, "error").mockImplementation(() => {});
+    const warnings = spyOn(logger, "warn").mockImplementation(() => {});
+    const stop = await startFeatureAccessGrantsRefresh({
+      parameterName: "test-grants",
+      source: {
+        readVersion: async () => {
+          throw timeout;
+        },
+        readValue: async () => {
+          throw new Error("unexpected value read");
+        },
+      },
+    });
+    try {
+      expect(readFeatureAccessGrants()).toEqual(previous);
+      expect(errors.mock.calls).toEqual([]);
+      expect(warnings.mock.calls).toEqual([
+        [
+          "feature_access.refresh_failed",
+          expect.objectContaining({
+            "error.type": "ParameterStoreError",
+            "failure.grade": "transient",
+            "failure.reason": "upstream_unavailable",
+            parameterStoreReason: "timeout",
+          }),
+        ],
+      ]);
+    } finally {
+      await stop?.();
+      errors.mockRestore();
+      warnings.mockRestore();
+    }
   });
 
   test("unknown refreshed grants report only their count once per version", async () => {
@@ -378,7 +427,81 @@ describe("feature access grant refresh", () => {
     await owner.refresh();
 
     expect(owner.read()).toEqual({ grants: initialGrants, version: 1 });
-    expect(failures).toEqual([client.error]);
+    expect(failures).toEqual([{ type: "refused", error: client.error }]);
+  });
+
+  test("an outage reports its start and that it lasts, and never hides a refusal", async () => {
+    const client = new FakeSsmClient();
+    const failures: unknown[] = [];
+    const owner = createOwner(client, failures);
+    const unreachable = new ParameterStoreError({
+      message: "Parameter store read timed out",
+      reason: "timeout",
+    });
+    const refusal = new ParameterStoreError({
+      message: "Parameter store refused the read",
+      reason: "access_denied",
+    });
+    const refreshes = async (error: Error | null, times: number) => {
+      client.error = error;
+      for (let tick = 0; tick < times; tick += 1) {
+        await owner.refresh();
+      }
+    };
+
+    await refreshes(unreachable, FEATURE_ACCESS_SUSTAINED_FAILURES - 1);
+    expect(failures).toEqual([{ type: "unreachable", error: unreachable }]);
+    await refreshes(unreachable, FEATURE_ACCESS_SUSTAINED_FAILURES);
+    await refreshes(refusal, 2);
+    expect(failures.slice(1)).toEqual([
+      { type: "unreachable-sustained", error: unreachable },
+      { type: "refused", error: refusal },
+    ]);
+
+    await refreshes(null, 1);
+    await refreshes(unreachable, 1);
+    expect(failures.slice(3)).toEqual([
+      { type: "unreachable", error: unreachable },
+    ]);
+  });
+
+  test("a lasting outage raises an error from the periodic refresh", async () => {
+    using _timers = useFakeTimers();
+    const errors = spyOn(logger, "error").mockImplementation(() => {});
+    const warnings = spyOn(logger, "warn").mockImplementation(() => {});
+    const client = new FakeSsmClient();
+    client.error = new ParameterStoreError({
+      message: "Parameter store read timed out",
+      reason: "timeout",
+    });
+    const stop = await startFeatureAccessGrantsRefresh({
+      parameterName: "test-grants",
+      source: client.source,
+    });
+    try {
+      while (client.versionChecks < FEATURE_ACCESS_SUSTAINED_FAILURES) {
+        expect(errors).not.toHaveBeenCalled();
+        const checks = client.versionChecks;
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(client.versionChecks).toBe(checks + 1);
+      }
+      expect(warnings).toHaveBeenCalledTimes(1);
+      expect(errors.mock.calls).toEqual([
+        [
+          "feature_access.refresh_failed",
+          expect.objectContaining({
+            "failure.grade": "transient",
+            "failure.reason": "upstream_unavailable",
+            parameterStoreReason: "timeout",
+          }),
+        ],
+      ]);
+    } finally {
+      await stop?.();
+      errors.mockRestore();
+      warnings.mockRestore();
+      resetFailureObservationsForTesting();
+    }
   });
 
   test("the handler read path makes zero SSM calls", () => {

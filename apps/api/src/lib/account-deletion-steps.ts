@@ -15,6 +15,7 @@ import {
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ERASURE_USER_SETTING } from "@/api/db/account-erasure-policies";
@@ -40,6 +41,7 @@ import {
   ssoProvider,
   twoFactor,
 } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import {
   accountDeletionEffectChunks,
@@ -901,7 +903,7 @@ type RetainedMatterContentOptions = {
 const erasableChatThreads = (
   retainedWorkspaceIds: readonly SafeId<"workspace">[],
 ) =>
-  and(
+  allOf([
     outsideRetainedMatters(chatThreads.workspaceId, retainedWorkspaceIds),
     // Also a thread whose own content is not held: a held subagent run in
     // it, of any member, would go with it through the cascade.
@@ -924,7 +926,7 @@ const erasableChatThreads = (
             sql`(SELECT ${fileChatThreads.chatThreadId} FROM ${fileChatThreads} WHERE ${inArray(fileChatThreads.workspaceId, [...retainedWorkspaceIds])})`,
           ),
         ]),
-  );
+  ]);
 
 const RESET_FOLIO_COLLAB_USER_STATE_TABLES = [
   folioCollabRoomTokens,
@@ -955,7 +957,7 @@ export const resetFolioCollabUserState = async ({
         .from(folioCollabRooms)
         .innerJoin(workspaces, eq(workspaces.id, folioCollabRooms.workspaceId))
         .where(
-          and(
+          allOf([
             eq(folioCollabRooms.seedClaimedBy, currentUserId),
             eq(folioCollabRooms.seedState, "claimed"),
             outsideRetainedMatters(
@@ -965,7 +967,7 @@ export const resetFolioCollabUserState = async ({
             ...(candidateIds === undefined
               ? []
               : [inArray(folioCollabRooms.id, candidateIds)]),
-          ),
+          ]),
         )
     ).map((claim) => ({
       ...claim,
@@ -1175,8 +1177,9 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
         ),
       ),
     );
-  s3KeysToDelete.push(
-    ...desktopCheckpointRows.map((row) =>
+  pushEach(
+    s3KeysToDelete,
+    desktopCheckpointRows.map((row) =>
       createFileKey({
         fileId: row.checkpointFileId,
         mimeType: desktopEditMimeTypeForFileType(row.fileType),
@@ -1265,8 +1268,9 @@ export const deletePendingUploads = async ({
     currentUserId,
     retainedWorkspaceIds,
   });
-  s3KeysToDelete.push(
-    ...stagedUploadRows.flatMap(pendingUploadS3KeysForDeletion),
+  pushEach(
+    s3KeysToDelete,
+    stagedUploadRows.flatMap(pendingUploadS3KeysForDeletion),
   );
 
   const recoverableRows = stagedUploadRows.filter(
@@ -1335,8 +1339,9 @@ export const deleteFileComparisonUploads = async ({
     .from(fileComparisonUploads)
     .where(eq(fileComparisonUploads.userId, currentUserId))
     .for("update");
-  s3KeysToDelete.push(
-    ...stagedRows.map((row) =>
+  pushEach(
+    s3KeysToDelete,
+    stagedRows.map((row) =>
       fileComparisonObjectKey({
         organizationId: row.organizationId,
         uploadId: row.id,
@@ -1398,7 +1403,7 @@ export const deleteUserFiles = async ({
         ),
     });
   for (const { keys } of exportObjects) {
-    s3KeysToDelete.push(...keys);
+    pushEach(s3KeysToDelete, keys);
   }
   const files = await tx
     .select({
@@ -1418,8 +1423,9 @@ export const deleteUserFiles = async ({
     );
 
   if (files.length > 0) {
-    s3KeysToDelete.push(
-      ...files
+    pushEach(
+      s3KeysToDelete,
+      files
         .flatMap((file) =>
           file.thumbnailFileId
             ? [

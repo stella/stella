@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { cfrAppendixEli, cfrAppendixIdentifier } from "./cfr-appendix";
-import { readCfrAppendixCitation } from "./cfr-appendix-citations";
+import {
+  locateCfrAppendices,
+  readCfrAppendixCitation,
+} from "./cfr-appendix-citations";
 
 const ECFR = "https://www.ecfr.gov/current";
 
@@ -83,6 +86,11 @@ describe("readCfrAppendixCitation", () => {
       eli,
     });
     expect(read(citation)).toEqual({ identifier, eli });
+    expect(
+      [
+        ...locateCfrAppendices(`Compare ${citation}; see also 42 USC 1983.`),
+      ].map(cfrAppendixEli),
+    ).toEqual([eli]);
   });
 
   test("a citation of a listed alias reaches the alias's own listing", () => {
@@ -118,4 +126,23 @@ describe("readCfrAppendixCitation", () => {
   ])("%s names no appendix", (citation) => {
     expect(read(citation)).toBe("not_appendix");
   });
+});
+
+test("the standalone reader requires the entire appendix span", () => {
+  const citation = "12 CFR §1026, Supp. I";
+  const expected = readCfrAppendixCitation(citation);
+  expect(expected.type).toBe("appendix");
+  if (expected.type !== "appendix") {
+    return;
+  }
+  for (const suffix of [
+    " and the",
+    " and the commentary",
+    ", the court held",
+    ", Appendix A to Chapter V, Title 31",
+  ]) {
+    const text = citation + suffix;
+    expect(readCfrAppendixCitation(text).type).toBe("unplaced");
+    expect([...locateCfrAppendices(text)].at(0)).toEqual(expected.target);
+  }
 });

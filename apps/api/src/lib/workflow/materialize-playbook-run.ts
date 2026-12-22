@@ -6,6 +6,7 @@ import {
   FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
   isFileProperty,
 } from "@stll/api-contract/property-policy";
+import { pushEach } from "@stll/collections";
 import type { ConditionNode } from "@stll/conditions";
 
 import { properties, propertyDependencies } from "@/api/db/schema";
@@ -455,8 +456,9 @@ export const materializePlaybookRun = async ({
       if (Result.isError(inputs)) {
         panic(inputs.error.message);
       }
-      dependencyRows.push(
-        ...inputs.value.map(({ dependsOnPropertyId, condition }) => ({
+      pushEach(
+        dependencyRows,
+        inputs.value.map(({ dependsOnPropertyId, condition }) => ({
           workspaceId,
           propertyId: askId,
           dependsOnPropertyId,

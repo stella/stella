@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -7,6 +8,7 @@ import { api } from "@/lib/api";
 import { deepLKeys } from "@/lib/deepl/queries";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { webSearchKeysKeys } from "@/lib/web-search/queries";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import type {
   KeySettingsDraft,
@@ -15,74 +17,70 @@ import type {
 } from "../-components/organization/ai-settings-section";
 import { useSettingsMutation } from "./use-settings-mutation";
 
-const KEY_SECTIONS = {
-  deepl: {
-    invalidate: deepLKeys.all,
-    set: async (apiKey: string) =>
-      unwrapApiResponse(
-        await api["organization-settings"].deepl.post({ apiKey }),
-      ),
-    clear: async () =>
-      unwrapApiResponse(await api["organization-settings"].deepl.delete()),
-  },
-  search: {
-    invalidate: webSearchKeysKeys.all,
-    set: async (apiKey: string) =>
-      unwrapApiResponse(
-        await api["organization-settings"]["web-search-key"].post({
-          kind: "search",
-          apiKey,
-        }),
-      ),
-    clear: async () =>
-      unwrapApiResponse(
-        await api["organization-settings"]["web-search-key"].delete({
-          kind: "search",
-        }),
-      ),
-  },
-  fetch: {
-    invalidate: webSearchKeysKeys.all,
-    set: async (apiKey: string) =>
-      unwrapApiResponse(
-        await api["organization-settings"]["web-search-key"].post({
-          kind: "fetch",
-          apiKey,
-        }),
-      ),
-    clear: async () =>
-      unwrapApiResponse(
-        await api["organization-settings"]["web-search-key"].delete({
-          kind: "fetch",
-        }),
-      ),
-  },
-} as const;
-
-type KeySection = keyof typeof KEY_SECTIONS;
+type KeySection = "deepl" | "search" | "fetch";
 type KeyChange = Exclude<KeySettingsDraft, { action: "untouched" }>;
+
+const sendDeepLKey = async (change: KeyChange) => {
+  switch (change.action) {
+    case "set":
+      return unwrapApiResponse(
+        await api["organization-settings"].deepl.post({
+          apiKey: change.apiKey.trim(),
+        }),
+      );
+    case "cleared":
+      return unwrapApiResponse(
+        await api["organization-settings"].deepl.delete(),
+      );
+    default:
+      change satisfies never;
+      return panic("Unhandled DeepL key change");
+  }
+};
+
+const sendWebSearchKey = async (
+  kind: Exclude<KeySection, "deepl">,
+  change: KeyChange,
+) => {
+  switch (change.action) {
+    case "set":
+      return unwrapApiResponse(
+        await api["organization-settings"]["web-search-key"].post({
+          kind,
+          apiKey: change.apiKey.trim(),
+        }),
+      );
+    case "cleared":
+      return unwrapApiResponse(
+        await api["organization-settings"]["web-search-key"].delete({ kind }),
+      );
+    default:
+      change satisfies never;
+      return panic("Unhandled web search key change");
+  }
+};
 
 const useKeySection = (section: KeySection) => {
   const t = useTranslations("common");
+  const queryClient = useQueryClient();
   const [draft, setDraft] = useState<KeySettingsDraft>({ action: "untouched" });
   const [feedback, setFeedback] = useState<SectionFeedback>({ status: "idle" });
+  const saveKey = resourceMutation({
+    mutation: "changeOrganizationServiceKey",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (change: KeyChange) =>
+      section === "deepl"
+        ? await sendDeepLKey(change)
+        : await sendWebSearchKey(section, change),
+  });
   const mutation = useSettingsMutation({
     exceptionScope: (change) => ({
       type: "handler",
       handlerId: `settings.key.${section}.${change.action}`,
     }),
-    invalidate: KEY_SECTIONS[section].invalidate,
-    mutationFn: async (change: KeyChange) => {
-      switch (change.action) {
-        case "set":
-          return await KEY_SECTIONS[section].set(change.apiKey.trim());
-        case "cleared":
-          return await KEY_SECTIONS[section].clear();
-        default:
-          change satisfies never;
-          return panic("Unhandled AI settings key change");
-      }
-    },
+    invalidate: section === "deepl" ? deepLKeys.all : webSearchKeysKeys.all,
+    mutationFn: saveKey,
     onSuccess: () => {
       setDraft({ action: "untouched" });
       setFeedback({ status: "idle" });

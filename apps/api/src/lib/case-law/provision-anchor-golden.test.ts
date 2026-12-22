@@ -13,6 +13,7 @@
 import { expect, test } from "bun:test";
 
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { formatProvisionKey } from "@stll/api-contract/provision-key";
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
@@ -228,6 +229,15 @@ const mint = (): Golden => {
       reference === null
         ? null
         : provisionRefOf({ jurisdiction, workIdentifier, reference });
+    if (minted?.status === "resolved") {
+      expect(formatProvisionKey(minted.provision)).toBe(
+        JSON.stringify([
+          jurisdiction,
+          minted.provision.workIdentifier,
+          minted.provision.anchor,
+        ]),
+      );
+    }
     golden[`minted ${jurisdiction} ${workIdentifier} ${printed}`] = {
       anchor,
       parsedBack:

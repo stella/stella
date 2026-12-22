@@ -426,9 +426,16 @@ export const ActivitySuggestionCard = ({
       card.current ?? panic("Suggestion card mounted without its element");
     element.focus({ preventScroll: true });
     element.scrollIntoView({ block: "nearest" });
+    // On screen means inside the page's scroll viewport, which starts below
+    // the title bar strip, not inside the window.
+    const viewport = element.closest("[data-slot=scroll-area-viewport]");
     const observer = new ResizeObserver(() => {
       const { bottom, top } = element.getBoundingClientRect();
-      if (bottom > 0 && top < window.innerHeight) {
+      const shown = viewport?.getBoundingClientRect() ?? {
+        bottom: window.innerHeight,
+        top: 0,
+      };
+      if (bottom > shown.top && top < shown.bottom) {
         element.scrollIntoView({ block: "nearest" });
       }
     });
@@ -492,9 +499,10 @@ export const ActivitySuggestionCard = ({
   return (
     <section
       aria-label={title}
-      // At most the window's height, less the calendar's sticky header: the
-      // description and evidence scroll inside, so the actions stay in view.
-      className="bg-popover text-popover-foreground ring-border flex max-h-[calc(100dvh-4rem)] scroll-mt-12 scroll-mb-2 flex-col rounded-xl text-sm shadow-lg ring-1 outline-none"
+      // At most the page's height, less the title bar strip and the
+      // calendar's sticky header: the description and evidence scroll inside,
+      // so the actions stay in view.
+      className="bg-popover text-popover-foreground ring-border flex max-h-[calc(100dvh-5.75rem)] scroll-mt-12 scroll-mb-2 flex-col rounded-xl text-sm shadow-lg ring-1 outline-none"
       data-activity-suggestion-card={suggestion.id}
       ref={card}
       tabIndex={-1}

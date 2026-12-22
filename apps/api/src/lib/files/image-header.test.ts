@@ -4,11 +4,39 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import type { HeaderReadableImageMimeType } from "@/api/lib/files/image-header";
-import { readImageHeader } from "@/api/lib/files/image-header";
+import { readImageHeader, readImageTag } from "@/api/lib/files/image-header";
 import {
   heicFixture,
   withHeifRotation,
 } from "@/api/tests/helpers/image-fixtures";
+
+test("image tags require four exact bytes at a nonnegative integer offset", () => {
+  assertProperty(
+    "image tags require four exact bytes at a nonnegative integer offset",
+    fc.property(fc.uint8Array({ minLength: 4, maxLength: 32 }), (bytes) => {
+      for (let offset = 0; offset <= bytes.length - 4; offset += 1) {
+        expect(readImageTag(bytes, offset)).toBe(
+          String.fromCodePoint(...bytes.subarray(offset, offset + 4)),
+        );
+        for (let available = 0; available < 4; available += 1) {
+          expect(
+            readImageTag(bytes.subarray(0, offset + available), offset),
+          ).toBeNull();
+        }
+      }
+      for (const invalid of [
+        -bytes.length,
+        -1,
+        0.5,
+        Number.NaN,
+        Infinity,
+        bytes.length + 1,
+      ]) {
+        expect(readImageTag(bytes, invalid)).toBeNull();
+      }
+    }),
+  );
+});
 
 const bytesOf = (
   size: number,

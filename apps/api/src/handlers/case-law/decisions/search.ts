@@ -31,13 +31,10 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
   searchPageEnd,
-  searchPageOutcome,
-  type SearchPaginationOutcome,
   type SearchPhaseCompletion,
   type SearchTotal,
 } from "@stll/api-contract/search";
@@ -56,6 +53,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawDecisionIdentifiers,
   caseLawSources,
@@ -439,6 +437,7 @@ import {
   readWordsAtCopies,
   type RelaxedExclusions,
   relaxedFetchLimit,
+  relaxedPhaseOutcome,
   type RelaxedTopUpOutcome,
   relaxedTopUpOutcome,
   shouldRelaxCaseLawSearch,
@@ -1926,7 +1925,7 @@ export const searchPostgresDecisions = async (
     interpretation,
     hitCount: hits.length,
     partialHitCount: relaxed ? hits.length : 0,
-    countsResultSet: isFirstPage,
+    countsResultSet: isFirstPage && nextCursor === null,
   });
   return projectCaseLawSearchResponse(
     {
@@ -1934,17 +1933,13 @@ export const searchPostgresDecisions = async (
       facets,
       total,
       nextCursor,
-      // The partial statement pages no further than its first page, so a
-      // partial page with rows past it stopped short of its results.
       phases: {
         scan: SEARCH_PAGINATION_COMPLETE,
         partialMatches: relaxed
-          ? {
-              state: "finished",
-              outcome: hasMore
-                ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-                : SEARCH_PAGINATION_COMPLETE,
-            }
+          ? relaxedPhaseOutcome(
+              { provider: "postgres", rows: hitsResult.length, slots: limit },
+              SEARCH_PAGINATION_COMPLETE,
+            )
           : SEARCH_PHASE_NOT_DUE,
       },
       pageReach: SEARCH_PAGE_REACH.REACHED,
@@ -2523,14 +2518,14 @@ export const unresolvedCandidateDecisionRowsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, ids),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           admission,
         ),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)
@@ -2621,14 +2616,14 @@ export const servableCandidateRevisionsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, [...ids]),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           "indexed",
         ),
-      ),
+      ]),
     )
     .limit(ids.length)
     .as("servable_candidates");
@@ -2960,14 +2955,14 @@ export const unresolvedPageDecisionRowsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, ids),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           admission,
         ),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)
@@ -3558,9 +3553,15 @@ export const decisionIdsByIdentitiesQuery = ({
   const armOf = (entry: DecisionIdentityRead, read: number) =>
     decisionIdsByIdentityQuery({ ...entry, country, read, tx });
   const [second, ...others] = rest.map((read, index) => armOf(read, index + 1));
-  return second === undefined
-    ? armOf(first, 0)
-    : unionAll(armOf(first, 0), second, ...others);
+  const firstArm = armOf(first, 0);
+  if (second === undefined) {
+    return firstArm;
+  }
+  let merged = unionAll(firstArm, second);
+  for (const arm of others) {
+    merged = unionAll(firstArm, arm);
+  }
+  return merged;
 };
 
 /**
@@ -4523,20 +4524,18 @@ const topUpSignal = (
  * is reported, and its state goes back to the caller, so a page short of its
  * partial matches does not read as a complete one.
  */
-const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
+const settledRelaxedTopUp = <
+  Hits extends { completion: SearchPhaseCompletion },
+>(
   outcome: RelaxedTopUpOutcome<Hits> | null,
-  none: Hits,
-): { value: Hits; completion: SearchPhaseCompletion } => {
+) => {
+  const none = { hits: [], scan: emptyCorpusIndexScan() };
   if (outcome === null) {
-    return { value: none, completion: SEARCH_PHASE_NOT_DUE };
+    return { ...none, completion: SEARCH_PHASE_NOT_DUE };
   }
   switch (outcome.type) {
     case "read":
-      // Its own scan's stop is the phase's: finished is not complete.
-      return {
-        value: outcome.value,
-        completion: { state: "finished", outcome: outcome.value.outcome },
-      };
+      return outcome.value;
     case "degraded":
       // Its budget ran out, as a bounded optional step may: an incomplete
       // answer, counted, and not an error.
@@ -4545,7 +4544,7 @@ const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
         reason: "relaxed_top_up_skipped",
         count: 1,
       });
-      return { value: none, completion: { state: "skipped" } };
+      return { ...none, completion: { state: "skipped" } as const };
     case "skipped":
       observeFailure(outcome.error, { sink: RELAXED_TOP_UP_SKIPPED_SINK });
       reportCaseLawIncompleteAnswer({
@@ -4553,7 +4552,7 @@ const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
         reason: "relaxed_top_up_skipped",
         count: 1,
       });
-      return { value: none, completion: { state: "skipped" } };
+      return { ...none, completion: { state: "skipped" } as const };
     default:
       outcome satisfies never;
       return panic("Unhandled relaxed top-up outcome");
@@ -5829,7 +5828,10 @@ const answerCorpusIndexSearch = async (
       return Result.ok({
         hits: [],
         scan: emptyCorpusIndexScan(),
-        outcome: SEARCH_PAGINATION_COMPLETE,
+        completion: {
+          state: "finished",
+          outcome: SEARCH_PAGINATION_COMPLETE,
+        } as const,
       });
     }
     const needed = limit - page.hits.length;
@@ -5947,13 +5949,15 @@ const answerCorpusIndexSearch = async (
     return Result.ok({
       hits: relaxedHitsPage.hits,
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
-      // The relaxed scan's own stop: a page cut at its exclusion budget, or
-      // one that read empty, is not the end of the partial matches.
-      outcome: searchPageOutcome({
-        hitCount: relaxedHitsPage.hits.length,
-        nextCursor: null,
-        outcome: relaxedPage.paginationOutcome,
-      }),
+      completion: relaxedPhaseOutcome(
+        {
+          provider: "index",
+          candidates: relaxedPage.pageRanked.length,
+          shown: ranked.length,
+          nextCursor: relaxedPage.nextCursor,
+        },
+        relaxedPage.paginationOutcome,
+      ),
     });
   };
   // Which word is the rare one, said whenever fewer decisions than the page
@@ -6084,14 +6088,8 @@ const answerCorpusIndexSearch = async (
         timedArm("countsMs", readCountsIfDue, earlyCounts?.startedAt),
       ]),
   );
-  const { value: relaxed, completion: partialMatches } = settledRelaxedTopUp(
-    relaxedOutcome,
-    {
-      hits: [],
-      scan: emptyCorpusIndexScan(),
-      outcome: SEARCH_PAGINATION_COMPLETE,
-    },
-  );
+  const relaxed = settledRelaxedTopUp(relaxedOutcome);
+  const partialMatches = relaxed.completion;
   const { counts: termDecisionCounts, parts: answerParts } = settleAnswerParts({
     counts: countsOutcome,
     facets: facetsOutcome,
@@ -6497,7 +6495,7 @@ const provisionDecisionPageQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, decisionIds),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
@@ -6505,9 +6503,9 @@ const provisionDecisionPageQuery = (
           "indexed",
         ),
         after,
-      ),
+      ]),
     )
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(limit);
 
 type BroadProvisionBody = SearchDecisionsBody & {
@@ -6579,7 +6577,7 @@ export const provisionDecisionWalkQuery = (
     })
     .from(publishedCaseLawDecisions)
     .where(and(eq(publishedCaseLawDecisions.country, body.country), after))
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(budget)
     .as("ranked");
   // One filter check per pulled row, and one link probe per row the filters
@@ -6601,10 +6599,10 @@ export const provisionDecisionWalkQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         sql`${publishedCaseLawDecisions.id} = ${ranked.id}`,
         ...broadCandidateFilters(body, generation),
-      ),
+      ]),
     )
     .limit(1)
     .as("probe");
@@ -6622,9 +6620,9 @@ export const provisionDecisionWalkQuery = (
     .where(
       sql`(${probe.provisionOutcome} ->> 'type' <> 'noMatch' OR ${ranked.ordinal} = ${budget})`,
     )
-    .orderBy(
+    .orderBy(() => [
       ...provisionRankOrderBy({ ...rank, key: ranked.rankKey }, ranked.id),
-    )
+    ])
     .limit(stopAfter);
 };
 
@@ -6692,10 +6690,10 @@ export const provisionDecisionProbeQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         ...broadCandidateFilters(body, generation),
         eq(publishedCaseLawDecisions.id, decisionId),
-      ),
+      ]),
     )
     .limit(1);
 

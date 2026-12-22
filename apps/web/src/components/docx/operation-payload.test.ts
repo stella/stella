@@ -119,6 +119,42 @@ describe("persisted review replacements", () => {
     });
   });
 
+  test("only a well-formed legacy guard may produce a display-only proposal", () => {
+    const current = { blockContentHash: "a".repeat(32) };
+    const legacy = { blockTextHash: "h9a0" };
+    const operation = { ...first, precondition: legacy };
+    expect(parsePersistedDocxOperation(operation)).toBeNull();
+    expect(
+      parsePersistedDocxEdit(
+        {
+          id: first.id,
+          type: "deleteBlock",
+          blockId: first.blockId,
+          precondition: legacy,
+        },
+        "chat",
+      ),
+    ).toMatchObject({
+      pendingOperation: null,
+      unverified: {
+        type: "deleteBlock",
+        preview: { type: "unverified", before: "", after: "" },
+      },
+    });
+    expect(
+      parsePersistedDocxEdit({ ...first, precondition: current }, "chat"),
+    ).toEqual({
+      pendingOperation: { ...first, precondition: current },
+    });
+    for (const invalid of [
+      { ...operation, find: 4 },
+      { ...operation, precondition: { ...legacy, ...current } },
+      { ...operation, precondition: { blockTextHash: "" } },
+    ]) {
+      expect(parsePersistedDocxEdit(invalid, "chat")).toBeNull();
+    }
+  });
+
   test("a malformed second operation cannot leave the first available for acceptance", () => {
     for (const invalid of [
       { ...last, blockId: first.blockId },

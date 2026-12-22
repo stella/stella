@@ -478,7 +478,9 @@ export const everyNode = (root: unknown): AstNode[] => {
   while (pending.length > 0) {
     const current = pending.pop();
     if (Array.isArray(current)) {
-      pending.push(...current);
+      for (const item of current) {
+        pending.push(item);
+      }
       continue;
     }
     if (!isAstNode(current) || seen.has(current)) {

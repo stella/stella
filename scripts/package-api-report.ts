@@ -27,6 +27,7 @@ import {
 } from "tsrs/async";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { parseChangesetEntry, parseChangesetReleases } from "./changeset-entry";
@@ -763,18 +764,19 @@ const narrowedTypeMembers = async (
       breaks.push(`${label}: member ${member.name} became readonly`);
       continue;
     }
-    breaks.push(
-      ...(await nestedNarrowing(
+    pushEach(
+      breaks,
+      await nestedNarrowing(
         comparison,
         await checker.getNonNullableType(await checker.getTypeOfSymbol(member)),
         await checker.getNonNullableType(
           await checker.getTypeOfSymbol(nextMember),
         ),
         `${label}.${member.name}`,
-      )),
+      ),
     );
   }
-  breaks.push(...(await comparison.callArity(oldType, nextType, label)));
+  pushEach(breaks, await comparison.callArity(oldType, nextType, label));
   for (const [kind, prefix] of signatureKinds) {
     const oldSignatures = await checker.getSignaturesOfType(oldType, kind);
     const nextSignatures = await checker.getSignaturesOfType(nextType, kind);
@@ -785,8 +787,9 @@ const narrowedTypeMembers = async (
       const nextSignature =
         nextSignatures[index] ?? panic("Signature counts differ");
       const signatureLabel = `${prefix}${label}${oldSignatures.length > 1 ? `#${index + 1}` : ""}`;
-      breaks.push(
-        ...(await nestedNarrowing(
+      pushEach(
+        breaks,
+        await nestedNarrowing(
           comparison,
           await checker.getNonNullableType(
             await checker.getReturnTypeOfSignature(oldSignature),
@@ -795,7 +798,7 @@ const narrowedTypeMembers = async (
             await checker.getReturnTypeOfSignature(nextSignature),
           ),
           `${signatureLabel}()`,
-        )),
+        ),
       );
       const nextParameters = await nextSignature.getParameters();
       for (const [position, parameter] of (
@@ -805,8 +808,9 @@ const narrowedTypeMembers = async (
         if (nextParameter === undefined) {
           continue;
         }
-        breaks.push(
-          ...(await nestedNarrowing(
+        pushEach(
+          breaks,
+          await nestedNarrowing(
             comparison,
             await checker.getNonNullableType(
               await checker.getTypeOfSymbol(parameter),
@@ -815,7 +819,7 @@ const narrowedTypeMembers = async (
               await checker.getTypeOfSymbol(nextParameter),
             ),
             `${signatureLabel}(${parameter.name})`,
-          )),
+          ),
         );
       }
     }
@@ -1026,14 +1030,15 @@ const incompatibleTypeSignatures = async ({
           `${label}: incompatible default after ${provided} type arguments`,
         );
       } else {
-        breaks.push(
-          ...(await narrowedMembers({
+        pushEach(
+          breaks,
+          await narrowedMembers({
             checker,
             oldType: oldDefault,
             nextType: nextDefault,
             label: `${label}<${provided} arguments>`,
             callArity,
-          })),
+          }),
         );
       }
     }
@@ -1122,27 +1127,29 @@ const incompatibleSymbolSignatures = async ({
         !hasSymbolFlag(old, SymbolFlags.Module) ||
         hasSymbolFlag(old, SymbolFlags.Class)
       ) {
-        breaks.push(
-          ...(await narrowedMembers({
+        pushEach(
+          breaks,
+          await narrowedMembers({
             checker,
             oldType,
             nextType,
             label,
             callArity,
-          })),
+          }),
         );
       }
     }
   }
   if (hasSymbolFlag(old, SymbolFlags.Type)) {
-    breaks.push(
-      ...(await incompatibleTypeSignatures({
+    pushEach(
+      breaks,
+      await incompatibleTypeSignatures({
         checker,
         old,
         next,
         label,
         callArity,
-      })),
+      }),
     );
   }
   return breaks;
@@ -1271,8 +1278,9 @@ const compareModuleEntrypoint = async ({
           prefix: `${label}.`,
         });
       }
-      breaks.push(
-        ...(
+      pushEach(
+        breaks,
+        (
           await incompatibleSymbolSignatures({
             api,
             checker,
@@ -1355,8 +1363,9 @@ export const breakingApiChanges = async ({
           continue;
         }
         if (fileName.startsWith(baseRoot)) {
-          baseDiagnostics.push(
-            ...(await program.getSemanticDiagnostics(fileName)),
+          pushEach(
+            baseDiagnostics,
+            await program.getSemanticDiagnostics(fileName),
           );
         } else {
           await assertResolvableDeclarations(program, fileName);
@@ -1405,8 +1414,9 @@ export const breakingApiChanges = async ({
         if (previous.type !== "module" || current.type !== "module") {
           continue;
         }
-        breaks.push(
-          ...(await compareModuleEntrypoint({
+        pushEach(
+          breaks,
+          await compareModuleEntrypoint({
             api,
             program,
             checker,
@@ -1417,7 +1427,7 @@ export const breakingApiChanges = async ({
             current,
             previousFile: virtualFile("before", previous.file),
             currentFile: virtualFile("after", current.file),
-          })),
+          }),
         );
       }
       return breaks;

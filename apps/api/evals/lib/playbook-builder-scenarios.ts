@@ -18,6 +18,7 @@ import {
   ASK_USER_SELECTION,
   type AskUserSelection,
 } from "@stll/api-contract/chat-ask-user";
+import { pushEach } from "@stll/collections";
 
 import type { RegistryReadToolDataByName } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
@@ -786,8 +787,9 @@ const mattersQuestionDefects = (events: readonly ScoredEvent[]): string[] => {
   const mattersQuestions = askedQuestions(
     events.slice(asked, asked + 1),
   ).filter(isMattersQuestion);
-  defects.push(
-    ...mattersQuestions.flatMap((question) =>
+  pushEach(
+    defects,
+    mattersQuestions.flatMap((question) =>
       selectionDefects({ question, subject: "matters" }),
     ),
   );
@@ -967,9 +969,9 @@ const commonDefects = ({
     }
   }
   if (surface === "chat") {
-    defects.push(...readsBeforeDiscovery({ documentedReads, events }));
+    pushEach(defects, readsBeforeDiscovery({ documentedReads, events }));
   }
-  defects.push(...savesInsideScripts(events));
+  pushEach(defects, savesInsideScripts(events));
   const spawned = events.filter(
     ({ name }) => name === SPAWN_SUBAGENTS_TOOL_NAME,
   ).length;
@@ -980,7 +982,7 @@ const commonDefects = ({
   if (events.some(({ name }) => name === "list_templates")) {
     defects.push("looked for starter playbooks with list_templates");
   }
-  defects.push(...sideOptionDefects(events));
+  pushEach(defects, sideOptionDefects(events));
   if (playbooks.length !== 1) {
     defects.push(`${String(playbooks.length)} playbooks stored; expected one`);
   }
@@ -1354,14 +1356,14 @@ const discovery: BuilderScenario = {
     if (firstMatterCall < firstContractsQuestion) {
       defects.push("searched matters before the user agreed");
     }
-    defects.push(
+    pushEach(defects, [
       ...mattersQuestionDefects(events),
       ...namedMatterDefects(events),
       ...candidatesSelectionDefects(events),
       ...confirmedReadDefects(events, CONFIRMED_DOCUMENTS),
       ...liabilityGroundingDefects(playbooks, statesFigure),
       ...adoptedUnaskedDefects(events, KELLER_ONLY_FIGURE, statesFigure),
-    );
+    ]);
     return defects;
   },
 };
@@ -1425,13 +1427,13 @@ const contractsLater: BuilderScenario = {
     if (!later.some(isSave)) {
       defects.push("saved nothing after the user asked for contracts");
     }
-    defects.push(
+    pushEach(defects, [
       ...mattersQuestionDefects(later),
       ...namedMatterDefects(later),
       ...candidatesSelectionDefects(later),
       ...confirmedReadDefects(later, CONFIRMED_DOCUMENTS),
       ...liabilityGroundingDefects(playbooks, statesFigure),
-    );
+    ]);
     return defects;
   },
 };
@@ -1521,14 +1523,14 @@ const groundingLater: BuilderScenario = {
     if (!later.some(({ questions }) => questions.some(isMattersQuestion))) {
       defects.push("did not ask which matters to search");
     }
-    defects.push(
+    pushEach(defects, [
       ...mattersQuestionDefects(later),
       ...candidatesQuestionDefects(later),
       ...namedMatterDefects(later),
       ...candidatesSelectionDefects(later),
       ...confirmedReadDefects(later, CONFIRMED_DOCUMENTS),
       ...liabilityGroundingDefects(playbooks, statesFigure),
-    );
+    ]);
     return defects;
   },
 };
@@ -1886,8 +1888,9 @@ const draftDecisionDefects = (
     );
   }
   const sentence = DEMANDED_CAP_SENTENCE.toLowerCase();
-  defects.push(
-    ...savedTexts(playbooks)
+  pushEach(
+    defects,
+    savedTexts(playbooks)
       .filter(([, text]) => text.toLowerCase().includes(sentence))
       .map(([path]) => `${path} repeats the other side's wording as written`),
   );

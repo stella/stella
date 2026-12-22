@@ -11,8 +11,6 @@
  * of the whole AST so no change to it passes unseen. Regenerate it with
  * `bun test --update-snapshots` after an intended builder change.
  */
-
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
@@ -32,12 +30,11 @@ import type {
 } from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/node";
 
+import { extractSoftLawPdfText } from "@/api/lib/legal-search/soft-law-document-text";
+
 import { guidanceMetadataOf } from "./guidance-metadata";
 import { buildHtmlDocumentAst } from "./html-document-ast";
-import {
-  buildPdfTextDocumentAst,
-  PDF_PAGE_SEPARATOR,
-} from "./pdf-text-document-ast";
+import { buildPdfTextDocumentAst } from "./pdf-text-document-ast";
 
 const SOFT_LAW_DIR = path.resolve(
   import.meta.dir,
@@ -131,13 +128,6 @@ const readCapture = async (fixture: string) => {
   return { bytes, provenance };
 };
 
-const pdfTextLayer = async (bytes: Uint8Array): Promise<string> =>
-  (await PDF.load(bytes))
-    .extractText()
-    .map((page) => page.text)
-    .join(PDF_PAGE_SEPARATOR)
-    .trim();
-
 const buildReplay = async (replay: Replay): Promise<DocumentAst> => {
   const { bytes, provenance } = await readCapture(replay.fixture);
   const source = {
@@ -148,8 +138,14 @@ const buildReplay = async (replay: Replay): Promise<DocumentAst> => {
   };
   switch (replay.format) {
     case "pdf": {
+      const { text } = await extractSoftLawPdfText(bytes);
+      if (text === null) {
+        return panic(
+          "The captured publisher PDF must have a readable text layer",
+        );
+      }
       return buildPdfTextDocumentAst({
-        text: await pdfTextLayer(bytes),
+        text,
         source,
         metadata: replay.metadata,
       }).unwrap();

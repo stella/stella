@@ -334,6 +334,7 @@
     "searchLabel": "Hľadať v judikatúre",
     "searchPlaceholder": "Spisová značka, ECLI alebo slová, napr. 1Cdo/12/2020",
     "searchStillSearching": "Vyhľadávanie je preťažené. Stále hľadáme…",
+    "searchStopped": "Vyhľadávanie sa zastavilo skôr, než sa dokončilo, takže môžu existovať výsledky, ku ktorým sa nedostalo. Skúste užšie vyhľadávanie.",
     "searchUnavailable": {
       "description": "Vyhľadávanie v judikatúre sa nepodarilo kontaktovať. Váš dotaz zostáva v adresnom riadku, skúste to prosím o chvíľu znova.",
       "title": "Vyhľadávanie je dočasne nedostupné"
@@ -414,6 +415,7 @@
       "paragraphReference": "Odsek {number}",
       "popularName": "Populárny názov",
       "portraitCredit": "Zdroj portrétov: {source}",
+      "precedentialStatus": "Precedenčná povaha",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# zmienka} few {# zmienky} other {# zmienok} many {# zmienky}}",
       "provisionsCited": "Dotknuté ustanovenia",
@@ -1605,7 +1607,6 @@
     "citingDecisionShowSnippet": "Zobraziť celý úryvok",
     "citingDecisionsCourtPlaceholder": "Všetky súdy",
     "citingDecisionsFilterPlaceholder": "Filtrovať načítané rozhodnutia",
-    "citingDecisionsNone": "Toto ustanovenie zatiaľ necituje žiadne rozhodnutie.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Zobrazené # rozhodnutie} few {Zobrazené # rozhodnutia} many {Zobrazených # rozhodnutí} other {Zobrazených # rozhodnutí}} (najviac {limit} s najväčším počtom zmienok o tomto ustanovení).",
     "citingDecisionsSortCitations": "Zmienky o tomto ustanovení",
     "citingDecisionsSortDate": "Dátum rozhodnutia",

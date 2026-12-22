@@ -303,6 +303,7 @@ describe.skipIf(!enabled)("Office citation read outcomes", () => {
           templateAuthoring: false,
           webResearch: false,
           folioAgentDocTools: false,
+          library: false,
           subagents: false,
         },
         userContext: undefined,

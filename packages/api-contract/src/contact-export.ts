@@ -1,8 +1,8 @@
 import * as v from "valibot";
 
-import type {
+import {
+  CONTACT_IMPORT_FIELDS,
   CONTACT_IMPORT_SCHEMA_VERSION,
-  ContactImportField,
 } from "./contact-import";
 
 const CONTACT_EXPORT_FORMATS = ["csv", "json"] as const;
@@ -13,16 +13,22 @@ export const CONTACT_EXPORT_MEDIA_TYPES = {
   json: "application/json",
 } as const satisfies Record<ContactExportFormat, string>;
 
+export const contactExportSchema = v.object({
+  version: v.literal(CONTACT_IMPORT_SCHEMA_VERSION),
+  contacts: v.array(
+    v.strictObject(v.entriesFromList(CONTACT_IMPORT_FIELDS, v.string())),
+  ),
+});
+export const CONTACT_EXPORT_HEADER = CONTACT_IMPORT_FIELDS.join(",");
+
 export const contactExport = {
   method: "GET",
   path: "/v1/contacts/export",
   query: v.object({
     format: v.optional(v.picklist(CONTACT_EXPORT_FORMATS)),
   }),
-  encodeJsonFile: (payload: {
-    version: typeof CONTACT_IMPORT_SCHEMA_VERSION;
-    contacts: Record<ContactImportField, string>[];
-  }) => JSON.stringify(payload),
+  encodeJsonFile: (payload: v.InferOutput<typeof contactExportSchema>) =>
+    JSON.stringify(payload),
   transport: {
     type: "file-response",
     response: { mediaTypes: Object.values(CONTACT_EXPORT_MEDIA_TYPES) },
@@ -35,6 +41,15 @@ export const resolveContactExportVariant = (
   const format = query.format ?? "csv";
   return { format, mediaType: CONTACT_EXPORT_MEDIA_TYPES[format] };
 };
+
+// Verify the envelope without copying a potentially large export.
+export const matchesContactExportEnvelope = (value: unknown) =>
+  typeof value === "object" &&
+  value !== null &&
+  "version" in value &&
+  value.version === CONTACT_IMPORT_SCHEMA_VERSION &&
+  "contacts" in value &&
+  Array.isArray(value.contacts);
 
 const mediaTypeEssence = (value: string) =>
   value.split(";", 1).at(0)?.trim().toLowerCase();

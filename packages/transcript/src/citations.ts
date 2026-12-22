@@ -63,6 +63,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { maxOf } from "@stll/collections";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import RULES from "./citations.rules.json";
@@ -596,7 +597,7 @@ const passNumber = ({ text, at, speaker, before }: PassNumberOptions): void => {
   if (at < before.takenTo || at < before.countTo) {
     return;
   }
-  const takenTo = Math.max(...speaker.map((scan) => ownNumberEnd(scan, at)));
+  const takenTo = maxOf(speaker.map((scan) => ownNumberEnd(scan, at)));
   if (takenTo > at) {
     before.takenTo = takenTo;
     return;

@@ -38,7 +38,7 @@ const docxSend = v.object({
         blocks: v.array(
           v.object({
             text: v.string(),
-            blockTextHash: v.optional(v.string()),
+            blockContentHash: v.optional(v.string()),
           }),
         ),
       }),
@@ -198,7 +198,7 @@ test(
         expect(activeFile.fileFieldId).toBe(field.id);
         const hash = activeFile.docxEditSnapshot.blocks.find(
           ({ text }) => text === source,
-        )?.blockTextHash;
+        )?.blockContentHash;
         expect(hash).toBeTruthy();
 
         const approve = chat.getByRole("button", { name: "Allow once" });
@@ -331,7 +331,7 @@ for (const { status, tag, button } of [
         const row = pending.at(0) ?? panic("Missing pending DOCX suggestion");
         const hash = sent.activeFile.docxEditSnapshot.blocks.find(
           ({ text }) => text === "Stella E2E test document.",
-        )?.blockTextHash;
+        )?.blockContentHash;
         expect(hash).toBeTruthy();
         expect(row).toMatchObject({
           origin: "chat",
@@ -340,7 +340,7 @@ for (const { status, tag, button } of [
             type: "replaceInBlock",
             find: "test document",
             replace: "revised agreement",
-            precondition: { blockTextHash: hash },
+            precondition: { blockContentHash: hash },
           },
         });
         // Facet switches keep the editor mounted but hide the document.

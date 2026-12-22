@@ -1,8 +1,9 @@
 import * as v from "valibot";
 
+export { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-create-codes";
+
 export const ORGANIZATION_EVALUATION_LIMIT = 3;
-export const ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE =
-  "organization_evaluation_limit_reached";
+
 export const ORGANIZATION_NAME_MAX_LENGTH = 50;
 export const ORGANIZATION_CREATE_SCOPE = "stella:organization_create";
 

@@ -74,10 +74,10 @@ if (
 }
 
 /**
- * @param {...string} args Arguments passed to Git.
+ * @param {string[]} args Arguments passed to Git.
  * @returns {string} Git stdout decoded as UTF-8.
  */
-const git = (...args) =>
+const git = (args) =>
   execFileSync("git", args, {
     encoding: "utf-8",
     maxBuffer: 16 * 1024 * 1024,
@@ -89,7 +89,7 @@ const git = (...args) =>
  * @param {string} path Repository-relative file path.
  * @returns {string} File contents at the requested commit.
  */
-const show = (sha, path) => git("show", `${sha}:${path}`);
+const show = (sha, path) => git(["show", `${sha}:${path}`]);
 
 /**
  * @param {string} value JSON source text.
@@ -132,7 +132,7 @@ const verifiedRange = () => {
     return [givenMainSha, givenCandidateSha];
   }
   const tree = (/** @type {string} */ sha) =>
-    git("rev-parse", sha.concat("^{tree}")).trim();
+    git(["rev-parse", sha.concat("^{tree}")]).trim();
   if (tree(givenCandidateSha) !== tree(releasePrHead)) {
     refuse(
       `version commit ${givenCandidateSha} does not hold the tree of its release pull request head ${releasePrHead}`,
@@ -156,13 +156,13 @@ try {
 
 // Rename detection would list only the new path, hiding the deleted one
 // from the allowlist.
-const changedPaths = git(
+const changedPaths = git([
   "diff",
   "--name-only",
   "--no-renames",
   "-z",
   mainSha.concat("..", candidateSha),
-)
+])
   .split("\0")
   .filter(Boolean);
 if (!changedPaths.includes("VERSION")) {
@@ -198,14 +198,14 @@ for (const path of changedPaths) {
     refuse(`executable or unrecognized path changed: ${path}`);
   }
 
-  const treeEntry = git("ls-tree", candidateSha, "--", path).trim();
+  const treeEntry = git(["ls-tree", candidateSha, "--", path]).trim();
   if (treeEntry.length === 0) {
     continue;
   }
   if (!treeEntry.startsWith("100644 blob ")) {
     refuse(`candidate data path is not a regular non-executable file: ${path}`);
   }
-  const bytes = Number(git("cat-file", "-s", candidateSha.concat(":", path)));
+  const bytes = Number(git(["cat-file", "-s", candidateSha.concat(":", path)]));
   if (generatedClass === undefined) {
     changedDataBytes += bytes;
   } else {
@@ -233,7 +233,7 @@ for (const path of changedPaths) {
  */
 const blobsUnder = (sha, prefix) =>
   new Map(
-    git("ls-tree", "-r", "-z", sha, "--", prefix)
+    git(["ls-tree", "-r", "-z", sha, "--", prefix])
       .split("\0")
       .filter(Boolean)
       .map((entry) => {
@@ -253,7 +253,7 @@ for (const [generatedClass, paths] of generatedPaths) {
   // Newest first; a path's first listing is the latest commit that wrote it.
   const latestCommitByPath = new Map(/** @type {[string, string][]} */ ([]));
   let commit = "";
-  for (const line of git(
+  for (const line of git([
     "-c",
     "core.quotePath=false",
     "log",
@@ -269,7 +269,7 @@ for (const [generatedClass, paths] of generatedPaths) {
     ...[...FIXED_DATA_PATHS]
       .filter((path) => path.startsWith(prefix))
       .map((path) => ":(exclude,literal)".concat(path)),
-  ).split("\n")) {
+  ]).split("\n")) {
     if (line.startsWith("\u0001")) {
       const [sha = "", author = "", committer = ""] = line
         .slice(1)

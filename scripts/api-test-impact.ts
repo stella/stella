@@ -4,6 +4,7 @@ import { isBuiltin } from "node:module";
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
@@ -343,7 +344,9 @@ const textReach = (file: string, source: string): ModuleReach => {
   const workspace = /^(?:apps|packages)\/[^/]+/u.exec(file)?.[0];
   const apps = new Set<string>();
   for (const segments of climbs) {
-    const target = path.posix.join(path.posix.dirname(file), ...segments);
+    const target = path.posix.normalize(
+      [path.posix.dirname(file), ...segments].filter(Boolean).join("/"),
+    );
     if (
       workspace !== undefined &&
       (target === workspace || target.startsWith(`${workspace}/`))
@@ -924,7 +927,7 @@ export const buildImportGraph = (
         continue;
       }
       seen.add(file);
-      queue.push(...(edges.get(file) ?? []));
+      pushEach(queue, edges.get(file) ?? []);
     }
     return seen;
   };

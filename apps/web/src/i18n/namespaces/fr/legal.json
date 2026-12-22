@@ -334,6 +334,7 @@
     "searchLabel": "Rechercher dans la jurisprudence",
     "searchPlaceholder": "Numéro d'affaire, ECLI ou mots-clés, p. ex. 22 Cdo 2653/2012",
     "searchStillSearching": "Le service de recherche est occupé. La recherche se poursuit…",
+    "searchStopped": "La recherche s’est arrêtée avant la fin : il peut donc exister des résultats qu’elle n’a pas atteints. Essayez une recherche plus ciblée.",
     "searchUnavailable": {
       "description": "La recherche dans la jurisprudence n’a pas pu être jointe. Votre requête reste dans la barre d’adresse : réessayez dans un instant.",
       "title": "La recherche est temporairement indisponible"
@@ -414,6 +415,7 @@
       "paragraphReference": "Paragraphe {number}",
       "popularName": "Nom courant",
       "portraitCredit": "Source des portraits : {source}",
+      "precedentialStatus": "Valeur jurisprudentielle",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# occurrence} other {# occurrences} many {# occurrences}}",
       "provisionsCited": "Dispositions citées",
@@ -1605,7 +1607,6 @@
     "citingDecisionShowSnippet": "Afficher le passage complet",
     "citingDecisionsCourtPlaceholder": "Toutes les juridictions",
     "citingDecisionsFilterPlaceholder": "Filtrer les décisions chargées",
-    "citingDecisionsNone": "Aucune décision ne cite encore cette disposition.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {# décision affichée} many {# décisions affichées} other {# décisions affichées}} (parmi les {limit} qui mentionnent le plus cette disposition).",
     "citingDecisionsSortCitations": "Mentions de cette disposition",
     "citingDecisionsSortDate": "Date de la décision",

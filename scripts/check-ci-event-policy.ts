@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import {
   contextWithPlanOutputs,
   definitelyFalse,
@@ -603,10 +605,9 @@ const checkCodeqlWorkflow = (
   }
   const scope = workflow.jobs["scope"];
   const analyze = workflow.jobs["analyze"];
-  problems.push(
-    ...checkCodeqlEventPolicy(
-      typeof scope?.if === "string" ? scope.if : "true",
-    ),
+  pushEach(
+    problems,
+    checkCodeqlEventPolicy(typeof scope?.if === "string" ? scope.if : "true"),
   );
   if (
     analyze?.needs !== "scope" ||
@@ -702,21 +703,22 @@ export const checkCiEventPolicies = ({
       v.parse(workflowSchema, raw),
     ]),
   );
-  problems.push(...checkWholeContextEnvironment(parsedWorkflows));
+  pushEach(problems, checkWholeContextEnvironment(parsedWorkflows));
   for (const [file, workflow] of Object.entries(parsedWorkflows)) {
     if (Object.hasOwn(workflow.on, "pull_request_target")) {
       problems.push(`${file}: ${PULL_REQUEST_TARGET_BANNED}`);
     }
     if (file === "codeql.yml") {
-      problems.push(...checkCodeqlWorkflow(workflow));
+      pushEach(problems, checkCodeqlWorkflow(workflow));
     }
     if (
       pushesMain(workflow.on["push"]) ||
       (file === "ci.yml" && Object.hasOwn(workflow.on, "workflow_call"))
     ) {
       mainWorkflows.add(file);
-      problems.push(
-        ...checkMainConcurrency({
+      pushEach(
+        problems,
+        checkMainConcurrency({
           file,
           workflow,
           concurrencyPolicy: declared.pushMain[file],
@@ -731,7 +733,7 @@ export const checkCiEventPolicies = ({
         problems.push(`${key}: missing event policy`);
         continue;
       }
-      problems.push(
+      pushEach(problems, [
         ...checkCompilerProofPolicy({
           key,
           job,
@@ -753,7 +755,7 @@ export const checkCiEventPolicies = ({
           periodic: declared.periodicJobs.includes(key),
           planOutputs: workflow.jobs["ci-plan"]?.outputs ?? {},
         }),
-      );
+      ]);
     }
     if (file !== "ci.yml") {
       continue;

@@ -1,3 +1,10 @@
+import path from "node:path";
+import * as ort from "onnxruntime-node";
+
+import {
+  parseDecimalToken,
+  parseIntegerToken,
+} from "@stll/agent-input/numeric-token";
 /**
  * Isolated local OCR worker.
  *
@@ -19,13 +26,7 @@
  *   stdout → JSON { pages: [{ width, height, lines: [...] }] }
  *   exit 0 = success, exit 1 = OCR error
  */
-import path from "node:path";
-import * as ort from "onnxruntime-node";
-
-import {
-  parseDecimalToken,
-  parseIntegerToken,
-} from "@stll/agent-input/numeric-token";
+import { maxOf } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -144,7 +145,7 @@ const recognize = async (
       return;
     }
     const batch = nextBatch.value;
-    const maxRatio = Math.max(...batch.map((index) => ratios[index] ?? 1));
+    const maxRatio = maxOf(batch.map((index) => ratios[index] ?? 1));
     const batchWidth = Math.min(
       REC_MAX_INPUT_WIDTH,
       Math.max(1, Math.ceil(REC_INPUT_HEIGHT * maxRatio)),

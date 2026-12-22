@@ -172,7 +172,9 @@ const mapEntrySchemas = (schema: JsonSchema): MapEntrySchema[] => {
     entries.push({ valueSchema: additional });
   }
   for (const intersection of allOf(schema)) {
-    entries.push(...mapEntrySchemas(intersection));
+    for (const entry of mapEntrySchemas(intersection)) {
+      entries.push(entry);
+    }
   }
   return entries;
 };
@@ -698,7 +700,9 @@ const patternsAcrossAllOf = (schema: JsonSchema): string[] => {
     patterns.push(pattern);
   }
   for (const intersection of allOf(schema)) {
-    patterns.push(...patternsAcrossAllOf(intersection));
+    for (const nestedPattern of patternsAcrossAllOf(intersection)) {
+      patterns.push(nestedPattern);
+    }
   }
   return patterns;
 };
@@ -769,7 +773,12 @@ const numericKeywordAcrossAllOf = (
   if (values.length === 0) {
     return undefined;
   }
-  return select === "lower" ? Math.max(...values) : Math.min(...values);
+  let bound = select === "lower" ? -Infinity : Infinity;
+  for (const value of values) {
+    bound =
+      select === "lower" ? Math.max(bound, value) : Math.min(bound, value);
+  }
+  return bound;
 };
 
 const mostSpecificAnchor = (
@@ -918,7 +927,14 @@ const stricterLowerBound = (
   const bounds = [left, right].filter(
     (value): value is number => typeof value === "number",
   );
-  return bounds.length === 0 ? undefined : Math.max(...bounds);
+  if (bounds.length === 0) {
+    return undefined;
+  }
+  let bound = -Infinity;
+  for (const value of bounds) {
+    bound = Math.max(bound, value);
+  }
+  return bound;
 };
 
 const stricterUpperBound = (
@@ -928,7 +944,14 @@ const stricterUpperBound = (
   const bounds = [left, right].filter(
     (value): value is number => typeof value === "number",
   );
-  return bounds.length === 0 ? undefined : Math.min(...bounds);
+  if (bounds.length === 0) {
+    return undefined;
+  }
+  let bound = Infinity;
+  for (const value of bounds) {
+    bound = Math.min(bound, value);
+  }
+  return bound;
 };
 
 const combineSchemasForExample = (
@@ -1058,7 +1081,9 @@ const exampleFor = (schema: JsonSchema): unknown => {
     for (const intersection of intersections) {
       const example = exampleFor(intersection);
       if (isRecord(example)) {
-        exampleEntries.push(...Object.entries(example));
+        for (const entry of Object.entries(example)) {
+          exampleEntries.push(entry);
+        }
       }
     }
     return Object.fromEntries(exampleEntries);

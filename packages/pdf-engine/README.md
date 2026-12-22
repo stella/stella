@@ -2,9 +2,11 @@
 
 Use Darkline for new PDF work. Extend the shared bindings here when a caller
 needs another Darkline operation. Keep the native CLI and both Wasm modules
-on the same revision. The reader embeds fonts and character maps. Page
-assembly, previews, raster exports, model labels, metadata, invoices and
-text markup use the separate editor module.
+on the same revision. The reader embeds fonts and character maps. Darkline
+uses DejaVu Sans for missing standard-font outlines, preserving the original
+font and metrics for glyphs that already have outlines. Page assembly,
+previews, raster exports, model labels, metadata, invoices, text markup and
+signing use the separate editor module.
 
 Run `bash packages/pdf-engine/build.sh` and
 `bash packages/pdf-engine/editor/build.sh` to rebuild. Each script lists its
@@ -54,11 +56,18 @@ removing catalog XMP. Invoice exports use the same editor to embed the
 ISDOC attachment, output intent and XMP. Validate both layouts with and
 without attachments using veraPDF's PDF/A-3b profile.
 
-Unsigned marked downloads append Darkline text markup and verify the
+Marked downloads append Darkline text markup and verify the
 original byte prefix. The Wasm patch omits free-text box layout and font
 embedding for annotations. Highlight, underline, squiggle and strikeout
-appearances still use the upstream writer. Signed copies retain LibPDF's
-incremental writer and certification checks.
+appearances still use the upstream writer. For signed documents, the
+editor checks certification and field locks before appending annotations.
+
+The signing binding uses Darkline’s byte-range reservation for an external
+signature. It returns an incremental update and the offset of its reserved
+contents. The API can then request the signature and fill that reservation
+without giving the editor access to the private key. On upgrades, check the
+revision implementation selected by `editor/signing.sh` against upstream
+and verify the two signing phases reproduce the same digest.
 
 ## Browser viewing and redaction
 
@@ -85,6 +94,7 @@ incomplete pages. The library worker checks damaged simple fonts against
 their explicit encoding on selected pages. Both operations use disposable
 in-memory copies. Never store these copies or serve them as downloads.
 
-Production LibPDF use is confined to signing, signature policy and signed
-incremental updates. Fixture generators may use LibPDF as an independent
-writer for tests.
+Signature tests use fixed uploads in `apps/api/src/tests/fixtures/signed`.
+These cover certification levels, field locks and later revisions that
+change how a signature appears in the current form. Check the original
+byte ranges and CMS digests independently when modifying these cases.

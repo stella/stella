@@ -1,3 +1,4 @@
+import { maxOf, minOf, pushEach } from "@stll/collections";
 /**
  * A PDF page's text lines in reading order.
  *
@@ -451,7 +452,7 @@ const shareBeside = (
 };
 
 const spanOf = (baselines: readonly number[]) =>
-  Math.max(...baselines) - Math.min(...baselines);
+  maxOf(baselines) - minOf(baselines);
 
 /** Whether two sides' lines, by baseline, stand beside each other: judged
  *  from the side spanning less height, or from both when they span as much.
@@ -653,16 +654,16 @@ const orderRegion = (
   const ordered: Part[] = [];
   let cursor = 0;
   for (const { from, to, gutter } of runs) {
-    ordered.push(...orderRegion(parts.slice(cursor, from), em, depth + 1));
+    pushEach(ordered, orderRegion(parts.slice(cursor, from), em, depth + 1));
     const run = parts.slice(from, to);
     const rightToLeft = readsRightToLeft(run);
     const { left, right } = splitRun(run, gutter, rightToLeft);
     for (const column of rightToLeft ? [right, left] : [left, right]) {
-      ordered.push(...orderRegion(column, em, depth + 1));
+      pushEach(ordered, orderRegion(column, em, depth + 1));
     }
     cursor = to;
   }
-  ordered.push(...orderRegion(parts.slice(cursor), em, depth + 1));
+  pushEach(ordered, orderRegion(parts.slice(cursor), em, depth + 1));
   return ordered;
 };
 
@@ -674,7 +675,7 @@ const partChars = ({ row, segments }: Part): ExtractedPdfChar[] => {
   for (const [at, segment] of segments.entries()) {
     const next = segments.at(at + 1);
     const end = next?.index === segment.index + 1 ? next.start : segment.end;
-    chars.push(...row.chars.slice(segment.start, end));
+    pushEach(chars, row.chars.slice(segment.start, end));
   }
   return chars;
 };

@@ -1,3 +1,10 @@
+import { panic } from "better-result";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import * as v from "valibot";
+
+import { compareCodeUnit } from "@stll/collation";
 // Write contracts of every mutation the API serves.
 //
 // The route table the API serves (`apiRoutes`) is read as data: every POST,
@@ -9,13 +16,7 @@
 // the handler export the route mounts. Deferred replacements sit in the
 // reasoned, shrink-only baseline and the owner's debt id list, which move
 // together.
-import { panic } from "better-result";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
-import * as v from "valibot";
-
-import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import { SAFE_HANDLER_FACTORIES } from "../apps/api/src/lib/safe-handler-factories";
 import { RAW_WRITE_CONTRACTS } from "../apps/api/src/lib/write-contract/raw-write-contracts";
@@ -2641,9 +2642,10 @@ export const checkWriteContracts = ({
 }: CheckWriteContractsOptions): string[] => {
   const errors = registrations.flatMap(writeRouteErrors);
   const { counts, deferred } = collectDeferredRegistrations(registrations);
-  errors.push(...writeDebtErrors({ baseline, debtIds }));
-  errors.push(
-    ...writeBaselineErrors({
+  pushEach(errors, writeDebtErrors({ baseline, debtIds }));
+  pushEach(
+    errors,
+    writeBaselineErrors({
       baseline,
       previous,
       registrations,

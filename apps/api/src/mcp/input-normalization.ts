@@ -11,6 +11,7 @@ import {
   withNullOptionalsOmitted,
 } from "@stll/agent-input";
 import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
+import { pushEach } from "@stll/collections";
 import { MCP_AGENT_INPUT_READERS } from "@stll/legal-atlas/agent-input-readers";
 
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
@@ -112,8 +113,9 @@ export const findRemovedInputIssues = ({
       });
       continue;
     }
-    issues.push(
-      ...findRemovedInputIssues({
+    pushEach(
+      issues,
+      findRemovedInputIssues({
         allowedRemovedPaths,
         before: value,
         after: after[key],

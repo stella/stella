@@ -499,7 +499,7 @@ test("DOCX approval stays with the initiating review across mode changes, switch
         blockId,
         type: "replaceBlock",
         text: "New text.",
-        precondition: { blockTextHash: "h00000001" },
+        precondition: { blockContentHash: "0123456789abcdef0123456789abcdef" },
       },
     });
     warning.mockClear();

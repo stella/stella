@@ -1,3 +1,7 @@
+import { panic } from "better-result";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import * as v from "valibot";
+
 // Decides what a failed marketing screenshot check means.
 //
 // The check compares product screenshots with the committed baselines. A
@@ -8,9 +12,7 @@
 // check blocks a release.
 //
 //   bun scripts/marketing-screenshot-verdict.ts <playwright-json-report> <playwright-exit-code>
-import { panic } from "better-result";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import * as v from "valibot";
+import { pushEach } from "@stll/collections";
 
 const ERROR = v.looseObject({ message: v.optional(v.string()) });
 const RESULT = v.looseObject({
@@ -59,7 +61,7 @@ const specsOf = (suites: readonly unknown[]): Spec[] | undefined => {
     if (nested === undefined) {
       return undefined;
     }
-    specs.push(...parsed.output.specs, ...nested);
+    pushEach(specs, [...parsed.output.specs, ...nested]);
   }
   return specs;
 };

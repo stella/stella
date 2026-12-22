@@ -52,8 +52,8 @@ import {
   searchDecisionsResponseSchema,
 } from "@/api/handlers/case-law/decisions/search-schema";
 import {
+  answeredSearchCallOutcome,
   recordCaseLawSearchCall,
-  SEARCH_CALL_OUTCOME,
   SEARCH_CALL_SURFACE,
   type SearchCallOutcome,
   type SearchCallSettlement,
@@ -112,14 +112,20 @@ import {
   tryCaseLawPublicRead,
 } from "@/api/lib/case-law-public-read-db";
 import { readCourtRegistry } from "@/api/lib/case-law/court-presentation";
+import {
+  finishDecisionReadTiming,
+  startDecisionReadTiming,
+} from "@/api/lib/case-law/decision-read-timing";
 import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { answeredPageOutcome } from "@/api/lib/legal-search/merged-search-part";
 import {
   readPublicLawCountry,
   tPublicLawCountry,
   withPublicCountryUnavailable,
 } from "@/api/lib/legal-search/public-law-country";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
+import { getRequestId } from "@/api/lib/observability/request-context";
 import { liveReadAdmissionOf } from "@/api/lib/rate-limit/public-corpus-live-read";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { caseLawSearchFailureOutcome } from "@/api/mcp/tool-utils";
@@ -337,20 +343,27 @@ const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
       ? countryRead
       : { kind: "slug", country: countryRead.country, slug, language };
   },
-  read: async (subject, { query: { citationsCursor, caseFileCursor } }) =>
-    await prepareDecisionDocumentRead({
+  read: async (subject, { query: { citationsCursor, caseFileCursor } }) => {
+    // The last hex digit of the server-generated UUIDv7 samples one read in 16.
+    if (getRequestId()?.endsWith("0")) {
+      startDecisionReadTiming();
+    }
+    return await prepareDecisionDocumentRead({
       provisionDemand: "reader",
       subject,
       citationsCursor,
       caseFileCursor,
-    }),
+    });
+  },
   followUp: async (read, { query: { window } }) => {
+    const started = performance.now();
     const completed = await completeDecisionDocumentRead({
       prepared: read,
       caseLawDb: caseLawPublicReadDb,
       caller: "anonymous",
       replaceDocument: reparsedDecisionForDev,
     });
+    finishDecisionReadTiming(started);
     return "documentPending" in completed
       ? projectDecisionReader(completed, window)
       : completed;
@@ -455,7 +468,7 @@ const searchDecisionsPage = (answer: SearchDecisionsAnswer) =>
   "hits" in answer ? answer : null;
 
 /** How an HTTP search call ended, from what its handler settled with. */
-const searchDecisionsCallOutcome = (
+export const searchDecisionsCallOutcome = (
   settled: SearchCallSettlement<SearchDecisionsAnswer>,
 ): SearchCallOutcome => {
   if (settled.type === "thrown") {
@@ -465,12 +478,10 @@ const searchDecisionsCallOutcome = (
   if (page === null) {
     return caseLawSearchFailureOutcome(settled.answer);
   }
-  if (page.paginationOutcome.type === "truncated") {
-    return SEARCH_CALL_OUTCOME.partial;
-  }
-  return page.hits.length === 0
-    ? SEARCH_CALL_OUTCOME.miss
-    : SEARCH_CALL_OUTCOME.hit;
+  return answeredSearchCallOutcome({
+    outcome: answeredPageOutcome(page),
+    shown: page.hits.length,
+  });
 };
 
 const searchDecisions = createSafeBoundedPublicHandler(

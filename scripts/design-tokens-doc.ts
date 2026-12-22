@@ -106,11 +106,13 @@ const describeValue = (value: string): string => {
 };
 
 const renderTable = (rows: readonly (readonly string[])[]): string[] => {
-  const widths = rows
-    .at(0)
-    ?.map((_, column) =>
-      Math.max(...rows.map((row) => (row[column] ?? "").length)),
-    );
+  const widths = rows.at(0)?.map((_, column) => {
+    let width = -Infinity;
+    for (const row of rows) {
+      width = Math.max(width, (row[column] ?? "").length);
+    }
+    return width;
+  });
   if (widths === undefined) {
     return panic("design token table has no header row");
   }

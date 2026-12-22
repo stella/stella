@@ -25,7 +25,6 @@ import {
   ListOrderedIcon,
   StrikethroughIcon,
   UnderlineIcon,
-  XIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -116,7 +115,7 @@ const closeEditor = async () => {
 };
 
 const blankEditor = (
-  <main className="clipboard-editor-window bg-background min-h-dvh" />
+  <main className="clipboard-editor-window bg-background h-dvh" />
 );
 
 type FormatCommand =
@@ -322,7 +321,11 @@ const removeFormatFromFragment = (
   tags: readonly string[],
 ) => {
   for (const element of Array.from(fragment.querySelectorAll(tags.join(",")))) {
-    element.replaceWith(...Array.from(element.childNodes));
+    const children = fragment.ownerDocument.createDocumentFragment();
+    for (const child of Array.from(element.childNodes)) {
+      children.append(child);
+    }
+    element.replaceWith(children);
   }
 };
 
@@ -955,7 +958,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
 
   if (state.type === "error") {
     return (
-      <main className="clipboard-editor-window text-foreground bg-background grid min-h-dvh place-items-center p-8">
+      <main className="clipboard-editor-window text-foreground bg-background grid h-dvh place-items-center p-8">
         <p className="text-destructive text-sm">{state.message}</p>
       </main>
     );
@@ -997,7 +1000,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   ] as const;
 
   return (
-    <main className="clipboard-editor-window text-foreground bg-background flex h-dvh min-h-dvh flex-col overflow-hidden">
+    <main className="clipboard-editor-window text-foreground bg-background flex h-dvh flex-col overflow-hidden">
       <header
         className={cn(
           "border-border flex h-14 shrink-0 items-center gap-3 border-b pe-5",
@@ -1046,16 +1049,6 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             </Tooltip>
           ) : null}
         </div>
-        <Button
-          aria-label={t("close")}
-          className="size-11 rounded-full"
-          onClick={requestClose}
-          size="icon"
-          title={t("close")}
-          variant="ghost"
-        >
-          <XIcon aria-hidden="true" className="size-4" />
-        </Button>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-5">

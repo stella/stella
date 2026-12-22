@@ -1,9 +1,29 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+import { panic } from "better-result";
+/**
+ * Canonical legal-document AST shared by legal corpus readers and parsers.
+ *
+ * Some structure deliberately does not live here. A quotation running over
+ * several paragraphs is several adjacent `quote` paragraphs: adjacency is
+ * the grouping, and no wrapper block exists for it. Scan provenance (a
+ * page image, bounding boxes per block) is not part of the AST either; if
+ * it is ever needed it belongs in a sidecar keyed by block id, so the text
+ * axis stays independent of how a document was captured. And `number` is
+ * the court's own citable paragraph number and nothing else — editorial
+ * numbering and list counters stay inside the text, which is why there is
+ * no list block.
+ */
+import * as v from "valibot";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] Registering the image marker check for JSON Schema export leaves citation extraction unchanged.
 // parser-output-unchanged: Only BOE emits the new image marker. Registering its runtime check for schema export does not alter existing document blocks.
 // parser-output-unchanged: [case-law-citations] the optional boundaries do not change citation extraction on existing blocks or scopes.
 // parser-output-unchanged: [case-law-reviews] review derivation reads the same sections for every existing document.
 // parser-output-unchanged: optional edition boundaries leave single-part documents unchanged.
 // parser-output-unchanged: an annex is also resolved by its number in statute anchor resolution; no decision parser resolves anchors, so parser output is unchanged.
+// parser-output-unchanged: statute anchor resolution reads an annex by its scheme's own names; no decision parser resolves anchors, so parser output is unchanged.
+// parser-output-unchanged: [case-law-citations] an annex is resolved by its scheme's own names in statute anchor resolution only; citation extraction resolves no anchor.
 // parser-output-unchanged: adds the opening-formula paragraph role to the vocabulary; only the Czech and Slovak readers that emit it change their output, and each carries its own parser version bump.
 // parser-output-unchanged: persisted readers and ingestion writers accept head matter after the body and report late blocks; parsers emit the same output, and writers now store such an AST instead of refusing it.
 // parser-output-unchanged: adds withUniqueBlockIdentities and re-keys repeated identities in the persisted reader. sk-us carries its parser version bump; main already gives sk-courts unique identities; every other enrolled fixture output repeats none (replay conformance asserts it).
@@ -33,22 +53,7 @@
 // parser-output-unchanged: [us-courtlistener] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: Guidance metadata is a new union branch; decision metadata keeps its fields and no parser writes the optional type.
 // parser-output-unchanged: Statute anchor resolution (`resolveDocumentAnchor`, `resolveDocumentHeadingAnchor`) now reads the publisher's scheme; no decision parser or adapter calls either.
-import { panic } from "better-result";
-/**
- * Canonical legal-document AST shared by legal corpus readers and parsers.
- *
- * Some structure deliberately does not live here. A quotation running over
- * several paragraphs is several adjacent `quote` paragraphs: adjacency is
- * the grouping, and no wrapper block exists for it. Scan provenance (a
- * page image, bounding boxes per block) is not part of the AST either; if
- * it is ever needed it belongs in a sidecar keyed by block id, so the text
- * axis stays independent of how a document was captured. And `number` is
- * the court's own citable paragraph number and nothing else — editorial
- * numbering and list counters stay inside the text, which is why there is
- * no list block.
- */
-import * as v from "valibot";
-
+import { pushEach } from "@stll/collections";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
 import {
@@ -69,7 +74,7 @@ import type { Inline } from "./inline.js";
 import {
   anchorEndsWithPath,
   annexDesignator,
-  requestedAnnexDesignator,
+  requestedAnnexDesignatorIn,
 } from "./statute-anchor-scheme.js";
 import type { StatuteBlocks } from "./statute-anchor-scheme.js";
 import { normalizeWordHyphensInDecision } from "./word-hyphens.js";
@@ -398,7 +403,7 @@ const annexNamed = <TBlock extends Block>(
   { blocks, scheme }: StatuteBlocks<TBlock>,
   requestedAnchorId: string,
 ): TBlock | null => {
-  const designator = requestedAnnexDesignator(requestedAnchorId);
+  const designator = requestedAnnexDesignatorIn(scheme, requestedAnchorId);
   if (designator === null) {
     return null;
   }
@@ -1195,7 +1200,7 @@ const blockInlineTypes = (block: {
   }
   for (const row of rows.output) {
     for (const cell of row) {
-      types.push(...rawInlineTypes(cell.inlines));
+      pushEach(types, rawInlineTypes(cell.inlines));
     }
   }
   return types;

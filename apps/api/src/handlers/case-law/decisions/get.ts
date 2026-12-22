@@ -76,6 +76,7 @@ import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
+import { decisionReadTiming } from "@/api/lib/case-law/decision-read-timing";
 import {
   readDecisionReviewsWithin,
   requireDecisionReviews,
@@ -1202,7 +1203,13 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       return status(400, { message: "Invalid cursor" });
     }
 
+    const timing = decisionReadTiming();
+    const recordStart = performance.now();
     const decision = await readDecisionRecord(subject);
+    const relatedStart = performance.now();
+    if (timing) {
+      timing.recordMs = Math.round(relatedStart - recordStart);
+    }
 
     if (!decision) {
       // The subject existed moments ago; a redaction can race the read.
@@ -1278,6 +1285,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       to: citationStreamCursorFromNext(citationsToPage.nextCursor),
     });
 
+    // Wall time includes work membership and the parallel related reads once.
+    const bodyStart = performance.now();
+    if (timing) {
+      timing.relatedMs = Math.round(bodyStart - relatedStart);
+    }
     const resolvedBody = await resolveDecisionBody({
       tx,
       decision,
@@ -1298,6 +1310,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const selectedText = selectedBodyText(readBody);
     const { documentState, normalizesEmptyAst } =
       await deriveBodyDocumentState(readBody);
+    if (timing) {
+      timing.documentMs = Math.round(performance.now() - bodyStart);
+    }
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,

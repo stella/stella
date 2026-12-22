@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
 // parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
 /**
@@ -31,6 +33,7 @@ import type {
   CitationWorkBudget,
   UsCitationWorkBudgetError,
 } from "@stll/case-law-parsers/us-citation-scanner";
+import { pushEach } from "@stll/collections";
 import { hasInlineChildren, plainTextOf } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -139,7 +142,7 @@ const dissolveWrappers = (
       return null;
     }
     if (inline.type === "citation" && crossed) {
-      out.push(...children);
+      pushEach(out, children);
     } else if (inline.type === "citation") {
       out.push({ ...withoutAnnotation(inline), children });
     } else {

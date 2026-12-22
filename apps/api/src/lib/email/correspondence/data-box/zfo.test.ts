@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -10,6 +9,7 @@ import {
   parseDataBoxDocument,
   parseDataBoxMessage,
 } from "@/api/lib/email/correspondence/data-box/zfo";
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import {
   FIXTURE_MESSAGE,
   messageXml,
@@ -95,8 +95,14 @@ describe("parseDataBoxMessage", () => {
     );
     for (const file of files) {
       if (file.mimeType === "application/pdf") {
-        const pdf = await PDF.load(file.bytes);
-        expect(pdf.isEncrypted).toBe(false);
+        const pdf = (
+          await openDarklineDocument(new Uint8Array(file.bytes))
+        ).unwrap();
+        try {
+          expect(pdf.encrypted).toBe(false);
+        } finally {
+          pdf.close();
+        }
       }
     }
   });

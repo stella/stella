@@ -334,6 +334,7 @@
     "searchLabel": "Szukaj w orzecznictwie",
     "searchPlaceholder": "Sygnatura, ECLI lub słowa, np. II CSK 123/19",
     "searchStillSearching": "Usługa wyszukiwania jest przeciążona. Nadal szukamy…",
+    "searchStopped": "Wyszukiwanie zatrzymało się przed ukończeniem, więc mogą istnieć wyniki, do których nie dotarło. Spróbuj zawęzić wyszukiwanie.",
     "searchUnavailable": {
       "description": "Nie udało się połączyć z wyszukiwaniem orzecznictwa. Twoje zapytanie pozostaje w pasku adresu, spróbuj ponownie za chwilę.",
       "title": "Wyszukiwanie jest tymczasowo niedostępne"
@@ -414,6 +415,7 @@
       "paragraphReference": "Akapit {number}",
       "popularName": "Nazwa potoczna",
       "portraitCredit": "Źródło portretów: {source}",
+      "precedentialStatus": "Status precedensowy",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# wzmianka} few {# wzmianki} many {# wzmianek} other {# wzmianki}}",
       "provisionsCited": "Powołane przepisy",
@@ -1605,7 +1607,6 @@
     "citingDecisionShowSnippet": "Pokaż cały fragment",
     "citingDecisionsCourtPlaceholder": "Wszystkie sądy",
     "citingDecisionsFilterPlaceholder": "Filtruj wczytane orzeczenia",
-    "citingDecisionsNone": "Żadne orzeczenie nie cytuje jeszcze tego przepisu.",
     "citingDecisionsSnapshotCapped": "Wyświetlono {count, plural, one {# orzeczenie} few {# orzeczenia} many {# orzeczeń} other {# orzeczenia}} (do {limit} najczęściej wspominających o tym przepisie).",
     "citingDecisionsSortCitations": "Wzmianki o tym przepisie",
     "citingDecisionsSortDate": "Data orzeczenia",

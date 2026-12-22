@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { cents } from "@stll/money";
 
+import { apiDateTimeSchema } from "./api-date";
 import { INVOICE_LANGUAGES } from "./billing";
 import { persistedContactDateSchema } from "./contact-date";
 import {
@@ -74,74 +75,81 @@ const metadata = v.intersect([
 const attorney = v.nullable(
   v.object({ id: v.string(), image: nullableText, name: v.string() }),
 );
-const matter = {
-  color: nullableText,
-  createdAt: v.date(),
-  id: v.pipe(
-    safeIdSchema,
-    v.transform((id): SafeId<"workspace"> => id),
-  ),
-  name: v.string(),
+// The server reads Date instances. JSON preserves their instants as strings,
+// including both lists of nested matters.
+const detailsWith = <Instant extends v.GenericSchema>(instant: Instant) => {
+  const matter = {
+    color: nullableText,
+    createdAt: instant,
+    id: v.pipe(
+      safeIdSchema,
+      v.transform((id): SafeId<"workspace"> => id),
+    ),
+    name: v.string(),
+  };
+
+  return v.object({
+    id: v.pipe(
+      safeIdSchema,
+      v.transform((id): SafeId<"contact"> => id),
+    ),
+    organizationId: v.pipe(
+      safeIdSchema,
+      v.transform((id): SafeId<"organization"> => id),
+    ),
+    type: v.picklist(CONTACT_TYPES),
+    prefix: nullableText,
+    firstName: nullableText,
+    middleName: nullableText,
+    lastName: nullableText,
+    suffix: nullableText,
+    dateOfBirth: v.nullable(persistedContactDateSchema),
+    nationalityCodes: v.array(v.string()),
+    organizationName: nullableText,
+    sanctionsMonitoringMode: v.picklist(SANCTIONS_CONTACT_MODES),
+    displayName: v.string(),
+    notes: nullableText,
+    emails: v.nullable(v.array(email)),
+    phones: v.nullable(v.array(phone)),
+    addresses: v.nullable(v.array(postalAddress)),
+    tags: v.nullable(v.array(v.string())),
+    metadata: v.nullable(metadata),
+    color: nullableText,
+    timeBillingFormat: v.picklist(TIME_BILLING_FORMATS),
+    registrationNumber: nullableText,
+    taxId: nullableText,
+    vatId: nullableText,
+    vatPayer: v.nullable(v.boolean()),
+    bankAccounts: v.nullable(v.array(bankAccount)),
+    billingAddress: v.nullable(v.object(address)),
+    defaultHourlyRate: v.nullable(
+      v.pipe(v.number(), v.safeInteger(), v.transform(cents)),
+    ),
+    currency: nullableText,
+    paymentTermDays: v.nullable(v.number()),
+    invoiceLanguage: v.nullable(v.picklist(INVOICE_LANGUAGES)),
+    originatingAttorneyId: nullableText,
+    originatingAttorney: attorney,
+    responsibleAttorneyId: nullableText,
+    responsibleAttorney: attorney,
+    externalSource: nullableText,
+    externalId: nullableText,
+    externalChangeKey: nullableText,
+    importedAt: v.nullable(instant),
+    createdBy: nullableText,
+    createdAt: instant,
+    updatedAt: instant,
+    clientMatterCount: v.number(),
+    clientMatters: v.array(v.object(matter)),
+    partyCount: v.number(),
+    partyMatters: v.array(
+      v.object({
+        ...matter,
+        roles: v.array(v.picklist(WORKSPACE_CONTACT_ROLES)),
+      }),
+    ),
+  });
 };
 
-export const contactDetailsSchema = v.object({
-  id: v.pipe(
-    safeIdSchema,
-    v.transform((id): SafeId<"contact"> => id),
-  ),
-  organizationId: v.pipe(
-    safeIdSchema,
-    v.transform((id): SafeId<"organization"> => id),
-  ),
-  type: v.picklist(CONTACT_TYPES),
-  prefix: nullableText,
-  firstName: nullableText,
-  middleName: nullableText,
-  lastName: nullableText,
-  suffix: nullableText,
-  dateOfBirth: v.nullable(persistedContactDateSchema),
-  nationalityCodes: v.array(v.string()),
-  organizationName: nullableText,
-  sanctionsMonitoringMode: v.picklist(SANCTIONS_CONTACT_MODES),
-  displayName: v.string(),
-  notes: nullableText,
-  emails: v.nullable(v.array(email)),
-  phones: v.nullable(v.array(phone)),
-  addresses: v.nullable(v.array(postalAddress)),
-  tags: v.nullable(v.array(v.string())),
-  metadata: v.nullable(metadata),
-  color: nullableText,
-  timeBillingFormat: v.picklist(TIME_BILLING_FORMATS),
-  registrationNumber: nullableText,
-  taxId: nullableText,
-  vatId: nullableText,
-  vatPayer: v.nullable(v.boolean()),
-  bankAccounts: v.nullable(v.array(bankAccount)),
-  billingAddress: v.nullable(v.object(address)),
-  defaultHourlyRate: v.nullable(
-    v.pipe(v.number(), v.safeInteger(), v.transform(cents)),
-  ),
-  currency: nullableText,
-  paymentTermDays: v.nullable(v.number()),
-  invoiceLanguage: v.nullable(v.picklist(INVOICE_LANGUAGES)),
-  originatingAttorneyId: nullableText,
-  originatingAttorney: attorney,
-  responsibleAttorneyId: nullableText,
-  responsibleAttorney: attorney,
-  externalSource: nullableText,
-  externalId: nullableText,
-  externalChangeKey: nullableText,
-  importedAt: v.nullable(v.date()),
-  createdBy: nullableText,
-  createdAt: v.date(),
-  updatedAt: v.date(),
-  clientMatterCount: v.number(),
-  clientMatters: v.array(v.object(matter)),
-  partyCount: v.number(),
-  partyMatters: v.array(
-    v.object({
-      ...matter,
-      roles: v.array(v.picklist(WORKSPACE_CONTACT_ROLES)),
-    }),
-  ),
-});
+export const contactDetailsSchema = detailsWith(v.date());
+export const contactDetailsWireSchema = detailsWith(apiDateTimeSchema);

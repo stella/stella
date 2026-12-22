@@ -23,7 +23,9 @@ const readSources = async (directory: string): Promise<RealtimeSource[]> => {
   for (const entry of entries) {
     const entryPath = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      sources.push(...(await readSources(entryPath)));
+      for (const item of await readSources(entryPath)) {
+        sources.push(item);
+      }
     } else if (/\.[cm]?[jt]sx?$/u.test(entry.name)) {
       sources.push({
         path: entryPath,

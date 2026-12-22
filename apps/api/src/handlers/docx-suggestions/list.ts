@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { DOCX_SUGGESTIONS_PAGE_SIZE_MAX } from "@stll/api-contract";
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { docxSuggestions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import {
@@ -203,7 +204,7 @@ const listDocxSuggestions = createSafeHandler(
               docxSuggestionCursor.cursorValue.as("created_at_cursor"),
           })
           .from(docxSuggestions)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(asc(docxSuggestions.createdAt), asc(docxSuggestions.id))
           .limit(limit + 1),
       ),

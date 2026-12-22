@@ -8,12 +8,13 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./payment-amounts": "./src/invoice-payment-amounts.ts",
     "./pay-by-square": "./src/pay-by-square.ts",
     "./ksef": "./src/ksef/client.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src",
+    "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/invoicing",
@@ -22,6 +23,7 @@
   "dependencies": {
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/money": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",

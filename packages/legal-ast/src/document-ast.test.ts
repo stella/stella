@@ -27,7 +27,12 @@ import type {
   ParagraphNote,
   ParagraphRole,
 } from "./document-ast";
-import { E_SBIRKA_ANCHORS, SLOV_LEX_ANCHORS } from "./statute-anchor-scheme";
+import {
+  E_SBIRKA_ANCHORS,
+  PL_SEJM_ANCHORS,
+  SLOV_LEX_ANCHORS,
+} from "./statute-anchor-scheme";
+import type { StatuteAnchorScheme } from "./statute-anchor-scheme";
 
 /** A Czech statute's blocks, read in e-Sbírka's anchor grammar. */
 const czech = (blocks: readonly Block[]) => ({
@@ -156,6 +161,35 @@ describe("an annex named by its number", () => {
     inlines: [{ type: "text", text }],
     plainText: text,
   });
+  const foundByPolishNames = (blocks: Block[], scheme: StatuteAnchorScheme) =>
+    ["zal_2", "zał. 2", "Załącznik nr 2"].map(
+      (name) => resolveDocumentAnchor({ blocks, scheme }, name)?.id ?? null,
+    );
+
+  test("a Polish annex name finds no Czech or Slovak annex", () => {
+    expect(
+      foundByPolishNames(
+        [annexHeading("pril_2", "Příloha č. 2")],
+        E_SBIRKA_ANCHORS,
+      ),
+    ).toEqual([null, null, null]);
+    expect(
+      foundByPolishNames(
+        [annexHeading("prilohy.priloha-priloha_c_2", "Príloha č. 2")],
+        SLOV_LEX_ANCHORS,
+      ),
+    ).toEqual([null, null, null]);
+  });
+
+  test("a Polish annex name finds the Polish annex", () => {
+    expect(
+      foundByPolishNames(
+        [annexHeading("zal_2", "Załącznik nr 2")],
+        PL_SEJM_ANCHORS,
+      ),
+    ).toEqual(["zal_2", "zal_2", "zal_2"]);
+  });
+
   // The tail of 134/2016 Sb. (public procurement): annexes after the
   // signatures, each a heading the publisher anchors `pril_<n>`.
   const procurement = [

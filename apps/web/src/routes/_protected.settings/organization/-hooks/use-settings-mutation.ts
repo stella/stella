@@ -6,6 +6,7 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { isUnconfirmedWriteError } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -27,11 +28,12 @@ type UseSettingsMutationOptions<TVariables, TData> = {
     variables: TVariables,
     request: IdempotentRequest,
   ) => Promise<TData>;
-  /** Key to invalidate once the mutation resolves. */
+  /** Key to invalidate once the write may have applied. */
   invalidate: QueryKey;
   /**
-   * Whether to invalidate on success only (default) or on settle. Use
-   * `"settled"` for optimistic reorders that must refetch even after an error.
+   * Whether to invalidate once the write may have applied (default: success or
+   * a lost reply) or on every settle. Use `"settled"` for optimistic reorders
+   * that must refetch even after a refusal.
    */
   invalidateOn?: "success" | "settled";
   successToast?: SuccessToast;
@@ -104,9 +106,6 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       return await options.mutationFn(variables, request);
     },
     onSuccess: (data, variables) => {
-      if (!invalidatesOnSettle) {
-        invalidateInBackground(variables);
-      }
       if (options.successToast) {
         stellaToast.add({
           title: options.successToast.title,
@@ -118,8 +117,12 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       }
       options.onSuccess?.(data, variables);
     },
-    onSettled: (_data, _error, variables) => {
-      if (invalidatesOnSettle) {
+    onSettled: (_data, error, variables) => {
+      if (
+        invalidatesOnSettle ||
+        error === null ||
+        isUnconfirmedWriteError(error)
+      ) {
         invalidateInBackground(variables);
       }
     },

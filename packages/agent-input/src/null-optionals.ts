@@ -322,9 +322,13 @@ const objectChildSchemas = (
 ): unknown[] => {
   const children: unknown[] = [];
   for (const branch of matchingUnionBranches(schema, value)) {
-    children.push(...objectChildSchemas(branch, key, value));
+    for (const child of objectChildSchemas(branch, key, value)) {
+      children.push(child);
+    }
   }
-  children.push(...ownChildSchemas(schema, key));
+  for (const child of ownChildSchemas(schema, key)) {
+    children.push(child);
+  }
   const additionalProperties = schema["additionalProperties"];
   if (children.length === 0 && isRecord(additionalProperties)) {
     children.push(additionalProperties);

@@ -334,6 +334,7 @@
     "searchLabel": "Ieškoti teismų praktikoje",
     "searchPlaceholder": "Bylos numeris, ECLI arba žodžiai, pvz. 22 Cdo 2653/2012",
     "searchStillSearching": "Paieškos paslauga užimta. Vis dar ieškoma…",
+    "searchStopped": "Paieška sustojo nebaigta, todėl gali būti rezultatų, kurių ji nepasiekė. Pabandykite siauresnę paiešką.",
     "searchUnavailable": {
       "description": "Nepavyko pasiekti teismų praktikos paieškos. Jūsų užklausa lieka adreso juostoje, pabandykite po akimirkos dar kartą.",
       "title": "Paieška laikinai nepasiekiama"
@@ -414,6 +415,7 @@
       "paragraphReference": "{number} pastraipa",
       "popularName": "Populiarus pavadinimas",
       "portraitCredit": "Portretų šaltinis: {source}",
+      "precedentialStatus": "Precedento statusas",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# paminėjimas} few {# paminėjimai} many {# paminėjimo} other {# paminėjimų}}",
       "provisionsCited": "Cituojamos nuostatos",
@@ -1605,7 +1607,6 @@
     "citingDecisionShowSnippet": "Rodyti visą ištrauką",
     "citingDecisionsCourtPlaceholder": "Visi teismai",
     "citingDecisionsFilterPlaceholder": "Filtruoti įkeltus sprendimus",
-    "citingDecisionsNone": "Šios nuostatos dar necituoja nė vienas sprendimas.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Rodomas # sprendimas} few {Rodomi # sprendimai} many {Rodoma # sprendimo} other {Rodoma # sprendimų}} (iki {limit} sprendimų, kuriuose ši nuostata minima dažniausiai).",
     "citingDecisionsSortCitations": "Šios nuostatos paminėjimai",
     "citingDecisionsSortDate": "Sprendimo data",

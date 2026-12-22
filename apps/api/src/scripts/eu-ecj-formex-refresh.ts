@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingestion-types";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -197,8 +198,9 @@ const resolveRows = async ({
     const documents = chunk.flatMap((identity) =>
       identity.type === "document" ? [identity.value] : [],
     );
-    rows.push(
-      ...(await ingestionDb(
+    pushEach(
+      rows,
+      await ingestionDb(
         async (tx) =>
           await tx
             .select({
@@ -222,7 +224,7 @@ const resolveRows = async ({
               ),
             )
             .limit(chunk.length),
-      )),
+      ),
     );
   }
   const byId = new Map<string, RefreshRow>(rows.map((row) => [row.id, row]));

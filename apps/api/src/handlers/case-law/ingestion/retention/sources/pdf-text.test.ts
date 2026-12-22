@@ -1,8 +1,9 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { PdfDocument } from "@stll/pdf-engine";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { RETENTION_TEXT_ABSENCE } from "@/api/handlers/case-law/ingestion/retention/retention-policy";
 import {
@@ -41,14 +42,14 @@ const LINES = BROKEN_WORDS.flatMap(([head, tail], index) => [
 ]);
 
 const pdfOf = async (lines: readonly string[]): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (let start = 0; start < lines.length; start += 30) {
     const page = pdf.addPage({ size: "a4" });
     for (const [index, line] of lines.slice(start, start + 30).entries()) {
       page.drawText(line, { x: 56, y: 790 - index * 24, size: 10 });
     }
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const paragraph = (index: number, text: string): Block => ({
@@ -112,9 +113,11 @@ describe("projectPdfText", () => {
           await pdfOf(Array.from({ length: size }, () => LINES).flat()),
       ),
     );
-    const parentParse = spyOn(PDF, "load").mockImplementation(() => {
-      throw new TypeError("PDF parsing ran in the writer process");
-    });
+    const parentParse = spyOn(PdfDocument.prototype, "text").mockImplementation(
+      () => {
+        throw new TypeError("PDF parsing ran in the writer process");
+      },
+    );
     try {
       for (const bytes of inputs) {
         expect((await projectPdfText(bytes)).type).toBe("source");

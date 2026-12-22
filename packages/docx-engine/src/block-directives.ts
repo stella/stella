@@ -62,6 +62,7 @@
 import { panic } from "better-result";
 import * as slimdom from "slimdom";
 
+import { pushEach } from "@stll/collections";
 import {
   blockDirectiveLinePattern,
   classifyMarker,
@@ -484,7 +485,7 @@ export const parseBlockTree = (
     return null;
   };
 
-  blocks.push(...parseBlocks());
+  pushEach(blocks, parseBlocks());
 
   // Check for orphaned closing directives
   while (i < directives.length) {
@@ -1415,7 +1416,7 @@ export const processBlockDirectives = (
           }
         }
       } else {
-        finalUnits.push(...clones);
+        pushEach(finalUnits, clones);
       }
     }
 

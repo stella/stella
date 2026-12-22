@@ -5,8 +5,9 @@
  */
 
 import { panic } from "better-result";
-import { and, asc, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
+import { asc, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
 
+import { allOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawDecisions } from "@/api/db/schema";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
@@ -197,7 +198,7 @@ const recheckPage = async (args: RecheckPageArgs): Promise<RecheckResult> => {
           caseLawDecisions,
           eq(caseLawDecisions.id, caseLawCitations.citingDecisionId),
         )
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(asc(caseLawCitations.id))
         .limit(pageSize),
   );

@@ -26,6 +26,7 @@ import {
   type ResourceType,
   type WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import {
   captureSessionQueryOwner,
@@ -175,6 +176,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   createContact: {
     resources: [RESOURCE_TYPE.CONTACT],
   },
+  changeSellerProfile: {
+    resources: [RESOURCE_TYPE.SELLER_PROFILE],
+  },
+  updateContact: { resources: [RESOURCE_TYPE.CONTACT] },
+  deleteContact: { resources: [RESOURCE_TYPE.CONTACT] },
   changeSellerLogo: {
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
@@ -227,6 +233,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.INVOICE],
   },
   revokeInvoiceSend: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
+  updateInvoiceLine: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
+  deleteInvoiceLine: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
   // A public invoice link's file: the server records the access and the
@@ -504,6 +516,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateOrganizationSettings: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  updatePracticeJurisdictions: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateLocalRunApprovalCeiling: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateBillingDraftSettings: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  changeOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  changeOrganizationServiceKey: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateOrganizationLetterhead: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
@@ -536,6 +554,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   acceptRoutineClaims: {
     resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
+  },
+  createSavedTimeNarrative: {
+    resources: [RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
+  },
+  deleteSavedTimeNarrative: {
+    resources: [RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
   },
   createTimeEntry: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
@@ -670,9 +694,10 @@ const invalidateAfterResourceMutation = async ({
   if (scope.type === "workspace") {
     for (const resource of resources) {
       for (const policyScope of RESOURCE_REALTIME_QUERY_POLICY[resource]) {
-        invalidations.push(
-          ...(policyScope === RESOURCE_QUERY_SCOPE.ENTITIES &&
-          scope.changedEntityId !== undefined
+        pushEach(
+          invalidations,
+          policyScope === RESOURCE_QUERY_SCOPE.ENTITIES &&
+            scope.changedEntityId !== undefined
             ? getChangedEntityInvalidations(
                 scope.workspaceId,
                 scope.changedEntityId,
@@ -682,7 +707,7 @@ const invalidateAfterResourceMutation = async ({
                   queryKey,
                   match: "prefix",
                 }),
-              )),
+              ),
         );
       }
     }
@@ -1579,8 +1604,9 @@ export const getWorkspaceReconnectQueryActions = ({
       });
     }
   }
-  actions.push(
-    ...registeredResourceQueryActions({
+  pushEach(
+    actions,
+    registeredResourceQueryActions({
       queryClient,
       resources: Object.values(RESOURCE_TYPE),
       scope: { type: "workspace", workspaceId },
@@ -1654,7 +1680,10 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resource.type);
       break;
     case REALTIME_EVENT_TYPE.RESOURCES_CHANGED:
-      resources.push(...event.changes.map(({ resource }) => resource.type));
+      pushEach(
+        resources,
+        event.changes.map(({ resource }) => resource.type),
+      );
       break;
     case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
       resources.push(event.resourceType);

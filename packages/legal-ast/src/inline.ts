@@ -1,3 +1,7 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+import * as v from "valibot";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] Only BOE emits the new image marker. Existing citation text and offsets are unchanged.
 // parser-output-unchanged: Only the new BOE parser emits inline image markers. Existing text nodes have no kind.
 // parser-output-unchanged: the citation target identifier bound keeps its value 32 under its own name.
@@ -28,8 +32,7 @@
 // parser-output-unchanged: [us-courtlistener] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: Citation tuples state their existing one-item minimum for schema publication; accepted values are identical.
 // parser-output-unchanged: Legislation citations are a new inline variant that no decision parser writes; existing citations validate as before.
-import * as v from "valibot";
-
+import { pushEach } from "@stll/collections";
 import { normalizeNumericIndices } from "@stll/text-normalize";
 
 import {
@@ -564,7 +567,10 @@ export const rawInlineTypes = (raw: unknown): string[] => {
     if (!node.success) {
       continue;
     }
-    types.push(node.output.type, ...rawInlineTypes(node.output.children));
+    pushEach(types, [
+      node.output.type,
+      ...rawInlineTypes(node.output.children),
+    ]);
   }
   return types;
 };

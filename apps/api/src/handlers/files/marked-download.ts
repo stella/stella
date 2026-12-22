@@ -8,7 +8,7 @@
  * the copy carries exactly what that caller's viewer shows and nothing more.
  * The stored version is untouched, and a file that cannot take the marks
  * without harm (a certification that forbids annotations, encryption, bytes
- * LibPDF cannot append to) is handed over exactly as stored.
+ * Darkline cannot append to) is handed over exactly as stored.
  */
 
 import { Result } from "better-result";

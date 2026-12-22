@@ -17,7 +17,7 @@ type StatutesResponse = PublicLawData<typeof api.law.statutes.get>;
 
 const statute = {
   amendmentCount: 2,
-  citationCaseCount: null,
+  citedBy: { status: "counting" as const },
   country: "CZE",
   documentType: "zákon",
   documentUrl: null,

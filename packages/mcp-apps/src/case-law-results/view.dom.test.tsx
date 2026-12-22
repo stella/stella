@@ -3,7 +3,10 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import { APP_SEARCH_FIXTURE } from "@stll/api-contract/mcp-app.fixtures";
-import { DECISION_SEARCH_MATCHES } from "@stll/api-contract/search";
+import {
+  DECISION_SEARCH_MATCHES,
+  SEARCH_PAGE_END,
+} from "@stll/api-contract/search";
 
 import { CASE_LAW_RESULTS_APP } from "../manifest";
 import { appFailure, formatAppFailure } from "../shared/app-error";
@@ -74,6 +77,7 @@ test("invalid agent filter input displays a translated hint", () => {
         results: [],
         facets: null,
         nextCursor: null,
+        end: SEARCH_PAGE_END.COMPLETE,
         searches: [],
       },
     },
@@ -100,6 +104,7 @@ test.each(["cs-CZ", "en", "ar"])(
           results: [],
           facets: null,
           nextCursor: null,
+          end: SEARCH_PAGE_END.COMPLETE,
           searches: messages.map((message) => ({
             warnings: [{ audience: "agent", message }],
           })),
@@ -157,6 +162,7 @@ test("search dates expose localized labels and calendar controls", async () => {
         results: [],
         facets: null,
         nextCursor: null,
+        end: SEARCH_PAGE_END.COMPLETE,
         searches: [],
       },
     },
@@ -242,6 +248,7 @@ test.each([
           results: [],
           facets: null,
           nextCursor: null,
+          end: SEARCH_PAGE_END.COMPLETE,
           searches: [],
         },
       },
@@ -253,6 +260,76 @@ test.each([
     ).toEqual(["Nejvyšší soud", "Ústavní soud"]);
   },
 );
+const STOPPED_SCAN = {
+  type: "truncated",
+  reason: "scan_budget",
+  hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
+} as const;
+const STOPPED_MESSAGE =
+  "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.";
+// The disabled next-page control gives the same reason, so the notice is the
+// copy announced as a status.
+const stoppedNotice = (ui: ReturnType<typeof render>) =>
+  ui
+    .queryAllByText(STOPPED_MESSAGE)
+    .find((element) => element.getAttribute("role") === "status");
+
+test.each([
+  {
+    name: "more follows",
+    page: { nextCursor: "page-2" },
+    noResults: false,
+    stopped: false,
+  },
+  {
+    name: "the scan read everything",
+    page: { nextCursor: null, paginationOutcome: { type: "complete" } },
+    noResults: true,
+    stopped: false,
+  },
+  {
+    name: "the scan stopped",
+    page: { nextCursor: null, paginationOutcome: STOPPED_SCAN },
+    noResults: false,
+    stopped: true,
+  },
+] as const)(
+  "an empty search page says no results only when none follow: $name",
+  ({ page, noResults, stopped }) => {
+    const host = fakeBridge({
+      ...baseSnapshot,
+      context: { locale: "en" },
+      input: { country: "CZE" },
+      result: {
+        status: "ready",
+        view: searchView({ ...APP_SEARCH_FIXTURE, results: [], ...page }),
+      },
+    });
+    const ui = render(<CaseLawApp bridge={host.bridge} />);
+    expect(ui.queryByText("No results") !== null).toBe(noResults);
+    expect(stoppedNotice(ui) !== undefined).toBe(stopped);
+  },
+);
+
+test("hits of a search that stopped are followed by the stop", () => {
+  const host = fakeBridge({
+    ...baseSnapshot,
+    context: { locale: "en" },
+    input: { country: "CZE" },
+    result: {
+      status: "ready",
+      view: searchView({
+        ...APP_SEARCH_FIXTURE,
+        nextCursor: null,
+        paginationOutcome: STOPPED_SCAN,
+      }),
+    },
+  });
+  const ui = render(<CaseLawApp bridge={host.bridge} />);
+  expect(ui.getByRole("button", { name: "I. ÚS 123/24" })).toBeDefined();
+  expect(stoppedNotice(ui)).toBeDefined();
+  expect(ui.queryByText("No results")).toBeNull();
+});
 test("metadata-only search hits visibly distinguish summaries from decision text", () => {
   const host = fakeBridge({
     ...baseSnapshot,

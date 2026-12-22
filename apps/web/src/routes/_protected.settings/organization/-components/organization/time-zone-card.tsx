@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -15,6 +15,7 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { TimeZonePicker } from "@/lib/time-zone-picker";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   organizationSettingsKeys,
   organizationSettingsOptions,
@@ -34,6 +35,7 @@ export const OrganizationTimeZoneCard = () => {
   const t = useTranslations();
   const selectId = useId();
   const user = useAuthenticatedUser();
+  const queryClient = useQueryClient();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const view = queryView(
     useQuery(
@@ -49,8 +51,15 @@ export const OrganizationTimeZoneCard = () => {
       type: "handler",
       handlerId: "OrganizationTimeZoneCard.mutation.useSettingsMutation",
     },
-    mutationFn: async (timeZone: string | null) =>
-      unwrapApiResponse(await api["organization-settings"].post({ timeZone })),
+    mutationFn: resourceMutation({
+      mutation: "updateOrganizationSettings",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (timeZone: string | null) =>
+        unwrapApiResponse(
+          await api["organization-settings"].post({ timeZone }),
+        ),
+    }),
     invalidate: organizationSettingsKeys.all,
     successToast: { title: t("settings.organization.timeZone.updated") },
     errorToast: { title: t("errors.actionFailed") },

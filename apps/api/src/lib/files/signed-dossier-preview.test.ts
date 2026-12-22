@@ -1,4 +1,3 @@
-import { PDF, StandardFonts } from "@libpdf/core";
 import { expect, test } from "bun:test";
 
 import { FILE_PART_KINDS } from "@stll/api-contract/file-parts";
@@ -9,6 +8,7 @@ import {
 } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { readSignedDossierPreview } from "@/api/lib/files/archive-preview";
 import { readPartOfFile } from "@/api/lib/files/file-part";
@@ -24,14 +24,14 @@ import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 const marker = "Text of the signed decision";
 
 const pdfBytes = async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 300, height: 200 }).drawText(marker, {
     x: 20,
     y: 60,
     size: 14,
-    font: StandardFonts.Helvetica,
+    font: "Helvetica",
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const stored = (bytes: Uint8Array, fileName: string, mimeType: string) =>

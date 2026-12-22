@@ -17,6 +17,7 @@ import {
   nonEmptyStringSchema,
   positiveIntegerSchema,
 } from "@stll/api-contract/domain-schemas";
+import { pushEach } from "@stll/collections";
 import { BLOCK_DIRECTIVE_KINDS } from "@stll/template-conditions";
 
 import { listCategoriesHandler } from "@/api/handlers/clauses/categories";
@@ -319,8 +320,9 @@ const readClauseDetail = async ({
     clauseCoreTextFieldSpecs(organizationId),
     { clause },
   );
-  textFields.push(
-    ...runTextFieldSpecs(
+  pushEach(
+    textFields,
+    runTextFieldSpecs(
       [
         clauseBodyTextFieldSpec({
           path: CLAUSE_BODY_TEXT_FIELD_PATH,
@@ -332,13 +334,15 @@ const readClauseDetail = async ({
     ),
   );
   for (const variant of clause.variants) {
-    textFields.push(
-      ...runTextFieldSpecs(variantLabelTextFieldSpecs(organizationId), {
+    pushEach(
+      textFields,
+      runTextFieldSpecs(variantLabelTextFieldSpecs(organizationId), {
         variant,
       }),
     );
-    textFields.push(
-      ...runTextFieldSpecs(
+    pushEach(
+      textFields,
+      runTextFieldSpecs(
         [
           clauseBodyTextFieldSpec({
             path: CLAUSE_VARIANT_BODY_TEXT_FIELD_PATH,

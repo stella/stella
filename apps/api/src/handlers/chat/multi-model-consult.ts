@@ -23,6 +23,7 @@ import {
   type ChatConsultWorkerTarget,
 } from "@stll/api-contract/chat-consult";
 import type { SafeId } from "@stll/api-contract/safe-id";
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -813,7 +814,7 @@ export const buildConsultSynthesisInstructions = (
   ];
 
   if (failed.length > 0) {
-    sections.push("", "Unavailable participants:", ...failed);
+    pushEach(sections, ["", "Unavailable participants:", ...failed]);
   }
 
   return sections.join("\n");

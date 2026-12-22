@@ -245,6 +245,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -343,6 +345,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -618,6 +622,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -773,6 +779,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -856,6 +864,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -941,6 +951,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1023,6 +1035,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1079,17 +1093,11 @@
       ],
       "cache": false
     },
+    // A package's Tear models run as their own task so that `bun run test
+    // <file>` passes the file to the test runner (check-workspace-test-gating).
     "test": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:tear"],
       "inputs": ["$TURBO_DEFAULT$"]
-    },
-    "@stll/chat#test": {
-      "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-tear.ts"]
-    },
-    "@stll/concurrency#test": {
-      "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-tear.ts"]
     },
     // These test scripts run the shared cargo test runner.
     "@stll/heic-decoder#test": {
@@ -1235,6 +1243,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1317,6 +1327,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1390,14 +1402,13 @@
       ]
     },
     "@stll/agent-engine#test": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:tear"],
       // The real CLIs CI installed (scripts/ci-harness-clis.sh): their suites
       // run only where one is installed, so a pass without one never replays
       // where one is.
       "env": ["STELLA_REAL_HARNESS_CLIS"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/.github/workflows/agent-sandbox-canary.yml",
         "$TURBO_ROOT$/.github/workflows/scheduled-run-alerts.yml",
         // The compatibility test binds the policy to the pinned releases.
@@ -1518,6 +1529,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1893,6 +1906,7 @@
         "$TURBO_ROOT$/packages/agent-input/**",
         "$TURBO_ROOT$/packages/ai-catalog/**",
         "$TURBO_ROOT$/packages/anonymize-chat/**",
+        "$TURBO_ROOT$/packages/api-client/**",
         "$TURBO_ROOT$/packages/api-contract/**",
         "$TURBO_ROOT$/packages/auth-model/**",
         "$TURBO_ROOT$/packages/boe/**",
@@ -2180,6 +2194,7 @@
       "inputs": [
         "$TURBO_ROOT$/packages/agent-input/**",
         "$TURBO_ROOT$/packages/api-contract/**",
+        "$TURBO_ROOT$/packages/collections/**",
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/errors/**",
@@ -2245,6 +2260,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -2331,6 +2348,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -2432,6 +2451,7 @@
     "@stll/api#test": {
       "dependsOn": [
         "transit",
+        "test:tear",
         "@stll/cli#codegen:runtime",
         "generate:capability-runtime"
       ],
@@ -2457,7 +2477,6 @@
         "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/source-line-number.ts",
-        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         // A run started at the repository root, in scripts/test-start-guards.test.ts.
         "$TURBO_ROOT$/bunfig.toml",
@@ -2552,6 +2571,7 @@
         "$TURBO_ROOT$/scripts/oxlint-config-scopes.ts",
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/provider-client-modules.ts",
@@ -2568,10 +2588,9 @@
     // The app is held to the web it is styled from: its tests read the web's
     // sign-in backdrop, navigation, icons and button variants.
     "@stll/mobile#test": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:tear"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/apps/web/src/styles/app.css",
         "$TURBO_ROOT$/apps/web/src/components/workspace-primary-nav.ts",
         "$TURBO_ROOT$/apps/web/src/components/sidebar-user-menu.tsx",
@@ -2586,6 +2605,7 @@
     "@stll/web#test": {
       "dependsOn": [
         "transit",
+        "test:tear",
         "generate:api-types",
         "generate:route-tree",
         "generate:messages"
@@ -2593,7 +2613,6 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/source-line-number.ts",
-        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/scripts/mutation-query-invalidation-baseline.json",
         "$TURBO_ROOT$/packages/ui/src/**",
         "$TURBO_ROOT$/packages/workspace-ui/src/**",
@@ -2601,7 +2620,6 @@
         "$TURBO_ROOT$/apps/api/src/**",
         "$TURBO_ROOT$/apps/api/scripts/**",
         "$TURBO_ROOT$/apps/desktop/src/**",
-        "$TURBO_ROOT$/apps/landing/public/fonts/CabinetGrotesk-Regular.otf",
         "$TURBO_ROOT$/apps/landing/public/images/gradients/**",
         "$TURBO_ROOT$/apps/landing/public/robots.txt",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
@@ -2611,6 +2629,22 @@
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/network-baseline-scope.ts"
+      ]
+    },
+    // The web's Tear models load the generated message loaders.
+    "@stll/web#test:tear": {
+      "dependsOn": [
+        "transit",
+        "generate:api-types",
+        "generate:route-tree",
+        "generate:messages"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        // The shared runner and what it imports outside the package graph.
+        "$TURBO_ROOT$/scripts/run-tear.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/test-policy/**"
       ]
     },
     // The palette test checks the colours DESIGN.md documents.
@@ -2747,6 +2781,18 @@
       "dependsOn": [],
       "inputs": ["$TURBO_DEFAULT$"],
       "cache": false
+    },
+    // Seeded models are deterministic, so a cached pass replays like the
+    // `test` task it gates.
+    "test:tear": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        // The shared runner and what it imports outside the package graph.
+        "$TURBO_ROOT$/scripts/run-tear.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/test-policy/**"
+      ]
     }
   }
 }

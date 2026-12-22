@@ -1,5 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
+import { pushEach } from "@stll/collections";
+
 import { api } from "@/lib/api";
 import { toAPIError } from "@/lib/errors/api";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
@@ -67,7 +69,7 @@ export const legalListsOptions = (workspaceId: string) =>
         if (response.error) {
           throw toAPIError(response.error);
         }
-        items.push(...response.data.items);
+        pushEach(items, response.data.items);
         cursor = response.data.nextCursor ?? undefined;
       }
       return { items };

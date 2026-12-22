@@ -5,6 +5,7 @@ import { isCountryCode } from "@stll/country-codes";
 import { SANCTIONS_SOURCES } from "@stll/sanctions";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   contacts,
   organizationSettings,
@@ -258,7 +259,7 @@ export const readContactSanctions = async (
               eq(sanctionsContactMatches.contactId, contactId),
               eq(sanctionsContactMatches.state, "active"),
               eq(sanctionsContactMatches.contactFingerprint, fingerprint),
-              or(...eligibleSources),
+              anyOf(eligibleSources),
               typeof afterSource === "string" && typeof afterEntry === "string"
                 ? sql`(${sanctionsContactMatches.sourceId}, ${sanctionsContactMatches.sourceEntryId}) > (${afterSource}, ${afterEntry})`
                 : undefined,
@@ -455,7 +456,7 @@ export const listOpenSanctionsMatches = async (
           eq(organizationSettings.sanctionsMonitoringMode, "enabled"),
         ),
         isNull(sanctionsContactMarks.contactId),
-        freshEditions.length === 0 ? sql`false` : or(...freshEditions),
+        freshEditions.length === 0 ? sql`false` : anyOf(freshEditions),
         typeof contactId === "string" &&
           typeof sourceId === "string" &&
           typeof sourceEntryId === "string"

@@ -24,6 +24,7 @@ import {
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { pushEach } from "@stll/collections";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
@@ -339,7 +340,7 @@ const snap = async (targets: string[], options: DriveOptions) => {
         screenshotPath: screenshot,
       });
       const findings = await tracked.finish();
-      findings.navigationProblems.push(...ready.problems);
+      pushEach(findings.navigationProblems, ready.problems);
       sections.push({
         findings,
         lines: [`- URL: ${tracked.page.url()}`, `- Screenshot: ${screenshot}`],
@@ -401,8 +402,9 @@ const executeScript = async ({
           tracked,
           snapOptions?.waitFor ?? options.waitFor,
         );
-        stepProblems.push(
-          ...ready.problems.map((problem) => `${label}: ${problem}`),
+        pushEach(
+          stepProblems,
+          ready.problems.map((problem) => `${label}: ${problem}`),
         );
         const screenshot = path.join(outputDir, `${slugify(label)}.png`);
         await capture({
@@ -420,7 +422,7 @@ const executeScript = async ({
         error instanceof Error ? error : new Error(String(error)),
       );
     findings = await tracked.finish();
-    findings.navigationProblems.push(...stepProblems);
+    pushEach(findings.navigationProblems, stepProblems);
     if (scriptResult !== null) {
       // The failure screenshot is the most useful evidence of a broken step.
       const screenshot = path.join(outputDir, "failure.png");
@@ -585,7 +587,7 @@ const measurePerformanceOnce = async (
     settledMs,
   };
   const findings = await tracked.finish();
-  findings.navigationProblems.push(...ready.problems);
+  pushEach(findings.navigationProblems, ready.problems);
   await context.close();
   return { findings, sample };
 };
@@ -603,7 +605,7 @@ const measureDepthOnce = async (
   tracked.network.finishRounds();
   const depth = summarizeCapture(await tracked.network.capture()).depth;
   const findings = await tracked.finish();
-  findings.navigationProblems.push(...ready.problems);
+  pushEach(findings.navigationProblems, ready.problems);
   await context.close();
   return { depth, findings };
 };
@@ -646,9 +648,9 @@ const measure = async (target: string, options: DriveOptions) => {
     navigationProblems: [],
   };
   const addFindings = (next: PageFindings) => {
-    findings.browserErrors.push(...next.browserErrors);
-    findings.failedRequests.push(...next.failedRequests);
-    findings.navigationProblems.push(...next.navigationProblems);
+    pushEach(findings.browserErrors, next.browserErrors);
+    pushEach(findings.failedRequests, next.failedRequests);
+    pushEach(findings.navigationProblems, next.navigationProblems);
   };
   try {
     // The warm-up pays the dev server's on-demand compile, so its timings are

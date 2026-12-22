@@ -95,6 +95,7 @@ export const BROWSER_SUITES = [
       "apps/extension/scripts",
       "apps/extension/wxt.config.ts",
       "apps/extension/tsconfig.json",
+      "packages/api-contract/src/browser-control-codes.ts",
       "packages/api-contract/src/browser-control.ts",
     ],
     pr: { kind: "ci-browser-leg", leg: "ui" },

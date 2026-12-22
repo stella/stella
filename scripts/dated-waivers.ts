@@ -1,6 +1,3 @@
-// Add each new dated exception at its owner, then register its adapter here.
-// The census covers policy/config expiry keys; prose-only review promises need
-// an explicit adapter (see docs/maintenance/dated-waivers.md).
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -8,6 +5,10 @@ import { isDeepStrictEqual } from "node:util";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+// Add each new dated exception at its owner, then register its adapter here.
+// The census covers policy/config expiry keys; prose-only review promises need
+// an explicit adapter (see docs/maintenance/dated-waivers.md).
+import { pushEach } from "@stll/collections";
 
 import {
   DOC_SOURCE_EXCLUSIONS,
@@ -238,7 +239,7 @@ export const collectWaivers = ({
       },
     });
   }
-  entries.push(...readTestQuarantines(quarantineSources));
+  pushEach(entries, readTestQuarantines(quarantineSources));
   for (const rollout of guardRollouts) {
     if (rollout.type !== "changed-lines") {
       continue;

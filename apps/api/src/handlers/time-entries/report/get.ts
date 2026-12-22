@@ -36,6 +36,13 @@ const memberId = sql<string>`coalesce(${timeEntries.userId}::text, 'unassigned')
 const matterId = sql<string>`coalesce(${timeEntries.workspaceId}::text, ${INTERNAL_ROW})`;
 // Internal work has no matter; a matter without a client is client work and
 // keeps its own row.
+const childColumns = [
+  memberId,
+  timeEntries.userId,
+  matterId,
+  timeEntries.workspaceId,
+  workspaces.name,
+];
 const clientId = sql<string>`case when ${timeEntries.workspaceId} is null then ${INTERNAL_ROW} else coalesce(${workspaces.clientId}::text, ${NO_CLIENT_ROW}) end`;
 
 const getTimeReport = createSafeRootHandler(
@@ -214,15 +221,7 @@ const getTimeReport = createSafeRootHandler(
               .where(and(scope, gte(timeEntries.dateWorked, query.from)))
               .groupBy(
                 bucket,
-                ...(children
-                  ? [
-                      memberId,
-                      timeEntries.userId,
-                      matterId,
-                      timeEntries.workspaceId,
-                      workspaces.name,
-                    ]
-                  : group.columns),
+                sql.join(children ? childColumns : group.columns, sql`, `),
               )
               .orderBy(bucket, children ? memberId : group.id),
             cap,

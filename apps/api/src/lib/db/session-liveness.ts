@@ -1,7 +1,8 @@
-import { and, isNull, or, sql } from "drizzle-orm";
+import { isNull, or, sql } from "drizzle-orm";
 import type { AnyColumn } from "drizzle-orm";
 
 import { session } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import { SESSION_ABSOLUTE_AGE_SECONDS } from "@/api/env-session";
 import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import { SYNTHETIC_SESSION_PREFIX } from "@/api/lib/synthetic-principal/constants";
@@ -60,7 +61,7 @@ export const liveSessionPredicate = (
   now: Date,
   table: SessionLivenessColumns = session,
 ) =>
-  and(
+  allOf([
     accountAllowsAccess(table),
     ...liveSessionAdapterWhere(now).map(
       ({ field, value }) => sql`${table[field]} > ${value}::timestamptz`,
@@ -78,4 +79,4 @@ export const liveSessionPredicate = (
       isNull(table.originConsentId),
       sql`COALESCE(${table.lastSeenAt}, ${table.createdAt}) > ${new Date(now.getTime() - SESSION_IDLE_AGE_MS)}::timestamptz`,
     ),
-  );
+  ]);

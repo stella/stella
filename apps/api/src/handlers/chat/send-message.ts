@@ -299,6 +299,10 @@ import type {
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
 import {
+  libraryToolsOffered,
+  readableOpenLibraryEdition,
+} from "@/api/handlers/chat/tools/library-tools";
+import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,
 } from "@/api/handlers/chat/tools/past-chat-tools";
@@ -323,6 +327,7 @@ import {
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
+import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
 import {
   type AssistantTurnFailure,
@@ -3142,24 +3147,15 @@ export const createSendMessage = (
             cause,
           }),
       });
-      const orgSettingsForChat = yield* Result.await(
-        safeDb((tx) =>
-          tx.query.organizationSettings.findFirst({
-            where: {
-              organizationId: { eq: session.activeOrganizationId },
-            },
-            columns: {
-              practiceJurisdictions: true,
-              nativeToolOverrides: true,
-            },
-          }),
-        ),
+      const turnOrganization = yield* Result.await(
+        loadTurnOrganization({
+          organizationId: session.activeOrganizationId,
+          safeDb,
+        }),
       );
       const disabledNativeToolSlugs = getDisabledNativeToolSlugs({
-        practiceJurisdictions: normalizeOptionalArray(
-          orgSettingsForChat?.practiceJurisdictions,
-        ),
-        nativeToolOverrides: orgSettingsForChat?.nativeToolOverrides ?? {},
+        practiceJurisdictions: turnOrganization.practiceJurisdictions,
+        nativeToolOverrides: turnOrganization.nativeToolOverrides,
       });
       const registryDispatch = yield* Result.await(registryDispatchResult);
 
@@ -3814,8 +3810,10 @@ export const createSendMessage = (
             createAbortSignal: createMeteredAIAbortSignal,
           }),
         );
+        const { libraryReadable } = turnOrganization;
         const chatToolContext = {
           calendarTools,
+          libraryReadable,
           contextMode: thread.data.writeAccess.contextMode,
           memoryInAnswers,
           visualTools,
@@ -3928,7 +3926,10 @@ export const createSendMessage = (
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
           activeFile: boundActiveFile,
-          activeLibraryEdition: body.activeLibraryEdition,
+          activeLibraryEdition: readableOpenLibraryEdition({
+            activeLibraryEdition: body.activeLibraryEdition,
+            memberRole,
+          }),
           activeSkillContext: validationActiveSkillContext,
           activeStatute: body.activeStatute,
           activeTemplate: body.activeTemplate,
@@ -3961,6 +3962,11 @@ export const createSendMessage = (
             folioAgentDocTools: hasActiveDocxFileClient,
             subagents: areSubagentToolsAvailableForTurn({
               activeSkillContext: validationActiveSkillContext,
+              toolScope: body.toolScope,
+            }),
+            library: libraryToolsOffered({
+              libraryReadable,
+              memberRole,
               toolScope: body.toolScope,
             }),
           },

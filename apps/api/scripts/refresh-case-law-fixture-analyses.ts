@@ -26,6 +26,8 @@
 
 import { gzipSync } from "node:zlib";
 
+import { pushEach } from "@stll/collections";
+
 import {
   CASE_LAW_FIXTURES_DIR,
   type CaseLawFixtureAnalysis,
@@ -46,7 +48,7 @@ for (const {
   if (drifted.length === 0) {
     continue;
   }
-  stale.push(...drifted);
+  pushEach(stale, drifted);
   if (check) {
     continue;
   }

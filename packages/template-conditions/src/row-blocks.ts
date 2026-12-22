@@ -102,7 +102,10 @@ const danglingBlockMarkers = (text: string): ScannedMarker[] => {
   // A frame still open at the end of the paragraph reaches outside it, and so
   // does every branch marker that belonged to it.
   for (const { branches, marker } of open) {
-    dangling.push(marker, ...branches);
+    dangling.push(marker);
+    for (const branch of branches) {
+      dangling.push(branch);
+    }
   }
   return dangling.toSorted((a, b) => a.start - b.start);
 };

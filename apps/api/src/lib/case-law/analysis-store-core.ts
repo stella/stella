@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 /**
  * The row a decision analysis lives in, and the compare-and-swap that takes
  * it. Pure over a Drizzle handle: no env, no connection of its own, so the
@@ -10,20 +11,14 @@
  */
 
 import { panic, Result, type UnhandledException } from "better-result";
-import {
-  and,
-  eq,
-  or,
-  type SQL,
-  sql,
-  TransactionRollbackError,
-} from "drizzle-orm";
+import { and, eq, type SQL, sql, TransactionRollbackError } from "drizzle-orm";
 
 import type {
   AnalysisGenerating,
   DecisionAnalysis,
 } from "@stll/legal-ast/analysis";
 
+import { allOf, anyOf } from "@/api/db/predicates";
 import { caseLawAnalysisFailures, caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -342,7 +337,10 @@ const writeAnalysisRow = async (
     .update(caseLawDecisions)
     .set({ analysis: update.analysis })
     .where(
-      and(eq(caseLawDecisions.id, write.save.decisionId), ...update.conditions),
+      allOf([
+        eq(caseLawDecisions.id, write.save.decisionId),
+        ...update.conditions,
+      ]),
     )
     .returning({ id: caseLawDecisions.id });
   return written.length > 0;
@@ -404,14 +402,14 @@ export const createDbAnalysisStore = (
                 eq(caseLawAnalysisFailures.keySource, unlessFailed.keySource),
                 sql`${caseLawAnalysisFailures.provider} IS NOT DISTINCT FROM ${unlessFailed.provider}`,
                 // The same hold as `failureMatchesGuard`.
-                or(
+                anyOf([
                   sql`${caseLawAnalysisFailures.retryAfter} > ${unlessFailed.now.toISOString()}::timestamptz`,
                   ...(unlessFailed.heldSince === null
                     ? []
                     : [
                         sql`${caseLawAnalysisFailures.recordedAt} > ${unlessFailed.heldSince.toISOString()}::timestamptz`,
                       ]),
-                ),
+                ]),
               ),
             )
             .limit(1);

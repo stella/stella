@@ -4,6 +4,8 @@ import { createFolioAIEditSnapshot } from "@stll/folio-core/ai-edits";
 import { schema } from "@stll/folio-core/prosemirror";
 import type { DocxEditorRef, FolioAIEditOperation } from "@stll/folio-react";
 
+import { parsePersistedDocxEdit } from "@/components/docx/operation-payload";
+
 import {
   applyReviewChange,
   skipEveryMember,
@@ -72,6 +74,48 @@ const fakeEditor = (lands: (operation: FolioAIEditOperation) => boolean) => {
   };
   return { editor, batches, undone };
 };
+
+test("a persisted text-only anchor stays reviewable but cannot reach the editor", () => {
+  const operation = {
+    type: "replaceInBlock",
+    id: "proposal",
+    blockId: "A1",
+    find: "30 days",
+    replace: "45 days",
+  };
+  const edit = parsePersistedDocxEdit(
+    {
+      ...operation,
+      precondition: { blockTextHash: "h1a2b3" },
+    },
+    "chat",
+  );
+  if (!edit || !("unverified" in edit)) {
+    expect.unreachable("Expected an unverified preview");
+  }
+  expect(edit.unverified.preview).toMatchObject({
+    before: operation.find,
+    after: operation.replace,
+  });
+  expect(edit.pendingOperation).toBeNull();
+  const { editor, batches } = fakeEditor(() => true);
+  const member = {
+    ...deletion(operation.id, operation.blockId),
+    ...edit,
+    preview: edit.unverified.preview,
+    type: operation.type,
+  };
+  const outcomes = applyReviewChange({
+    editor,
+    members: [member],
+    mode: "direct",
+    author: "Reviewer",
+  });
+  expect(batches).toHaveLength(0);
+  expect(outcomes).toEqual(
+    skipEveryMember([member], "direct", "documentNotEditable"),
+  );
+});
 
 describe("accepting a deletion run", () => {
   const heading = deletion("heading", "b13");

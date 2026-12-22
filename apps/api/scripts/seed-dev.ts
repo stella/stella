@@ -39,6 +39,7 @@ import {
   EML_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { ConditionNode } from "@stll/conditions";
@@ -3309,8 +3310,9 @@ export async function seed(organizationId?: string, userId?: string) {
   // 4. Entities + entity versions
   const allEntities: EntitySeed[] = [];
   for (let i = 0; i < seedWorkspaces.length; i++) {
-    allEntities.push(
-      ...buildEntities(at(seedWorkspaces, i).id, at(WS_LABELS, i)),
+    pushEach(
+      allEntities,
+      buildEntities(at(seedWorkspaces, i).id, at(WS_LABELS, i)),
     );
   }
   // Also create entities in extra workspaces, cycling through
@@ -3319,7 +3321,7 @@ export async function seed(organizationId?: string, userId?: string) {
     const mw = at(MORE_WORKSPACES, i);
     const wsId = seedId(`extra-ws-${mw.reference}`);
     const label = `extra-ws-${mw.reference}`;
-    allEntities.push(...buildEntities(wsId, label));
+    pushEach(allEntities, buildEntities(wsId, label));
   }
   // Rows are written in multi-row chunks: one transaction per row cost
   // seconds of round trips, and every seeded stack start pays for them.
@@ -3723,7 +3725,7 @@ export async function seed(organizationId?: string, userId?: string) {
   const allFields: FieldSeed[] = [];
   for (const plan of docPlans) {
     const wsEntities = allEntities.filter((e) => e.workspaceId === plan.wsId);
-    allFields.push(...buildFields(plan.wsLabel, wsEntities));
+    pushEach(allFields, buildFields(plan.wsLabel, wsEntities));
   }
   for (const chunk of chunkItems(allFields, SEED_INSERT_CHUNK_SIZE)) {
     await db.transaction(
@@ -3747,8 +3749,9 @@ export async function seed(organizationId?: string, userId?: string) {
   const allJustifications: JustificationSeed[] = [];
   for (const plan of docPlans) {
     const wsEntities = allEntities.filter((e) => e.workspaceId === plan.wsId);
-    allJustifications.push(
-      ...buildExportReviewJustifications(plan.wsId, plan.wsLabel, wsEntities),
+    pushEach(
+      allJustifications,
+      buildExportReviewJustifications(plan.wsId, plan.wsLabel, wsEntities),
     );
   }
   for (const chunk of chunkItems(allJustifications, SEED_INSERT_CHUNK_SIZE)) {

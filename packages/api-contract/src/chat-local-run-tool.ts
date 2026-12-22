@@ -427,13 +427,15 @@ export type ChatLocalRunToolStatus =
 const statusSchema = v.picklist(CHAT_LOCAL_RUN_TOOL_STATUSES);
 const statusOnly = v.object({ status: statusSchema });
 
+export const chatLocalRunExitCodeSchema = v.pipe(v.number(), v.safeInteger());
+
 /** A harness-native step's result: how it ended, never what it produced. */
 export const chatLocalRunToolResultSchema = v.variant("name", [
   v.object({
     name: v.literal(CHAT_LOCAL_RUN_TOOL_NAMES.commandExecution),
     // The cloud translator's field order, so a local turn reads as one.
     result: v.object({
-      exit_code: v.optional(v.pipe(v.number(), v.safeInteger())),
+      exit_code: v.optional(chatLocalRunExitCodeSchema),
       status: statusSchema,
     }),
   }),

@@ -334,6 +334,7 @@
     "searchLabel": "Rechtsprechung durchsuchen",
     "searchPlaceholder": "Aktenzeichen, ECLI oder Stichwörter, z. B. 22 Cdo 2653/2012",
     "searchStillSearching": "Die Suche ist ausgelastet. Es wird weiter gesucht…",
+    "searchStopped": "Die Suche wurde beendet, bevor sie abgeschlossen war. Es kann daher Ergebnisse geben, die sie nicht erreicht hat. Versuchen Sie eine engere Suche.",
     "searchUnavailable": {
       "description": "Die Suche in der Rechtsprechung war nicht erreichbar. Ihre Suchanfrage bleibt in der Adresszeile, versuchen Sie es gleich noch einmal.",
       "title": "Die Suche ist vorübergehend nicht verfügbar"
@@ -414,6 +415,7 @@
       "paragraphReference": "Absatz {number}",
       "popularName": "Populärer Name",
       "portraitCredit": "Quelle der Porträts: {source}",
+      "precedentialStatus": "Präzedenzstatus",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# Erwähnung} other {# Erwähnungen}}",
       "provisionsCited": "Angeführte Vorschriften",
@@ -1605,7 +1607,6 @@
     "citingDecisionShowSnippet": "Vollständige Passage anzeigen",
     "citingDecisionsCourtPlaceholder": "Alle Gerichte",
     "citingDecisionsFilterPlaceholder": "Geladene Entscheidungen filtern",
-    "citingDecisionsNone": "Noch keine Entscheidung zitiert diese Vorschrift.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {# Entscheidung} other {# Entscheidungen}} angezeigt (höchstens die {limit} mit den meisten Erwähnungen dieser Vorschrift).",
     "citingDecisionsSortCitations": "Erwähnungen dieser Vorschrift",
     "citingDecisionsSortDate": "Entscheidungsdatum",

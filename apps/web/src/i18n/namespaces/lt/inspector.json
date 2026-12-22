@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Atitinkančių žymų nėra.",
       "labelPickerPlaceholder": "Žyma",
       "matchCount": "Šiame dokumente {count, plural, one {paryškintas # atitikmuo} few {paryškinti # atitikmenys} many {paryškinta # atitikmens} other {paryškinta # atitikmenų}}.",
+      "matchedOrganizationTermsHeading": "Organizacijos terminai šiame dokumente ({count})",
       "matchedWorkspaceTermsHeading": "Atitinkantys darbo srities terminai ({count})",
       "noMatchesInDocument": "Nė vienas darbo srities terminas šiame dokumente nerastas.",
       "noText": "Šiame dokumente nėra teksto, kurį būtų galima anonimizuoti. Jei tai skenuotas dokumentas, pirmiausia paleiskite teksto atpažinimą.",

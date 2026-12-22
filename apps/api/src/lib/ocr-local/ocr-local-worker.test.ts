@@ -5,10 +5,10 @@
  * additionally spawns the bundled worker in its smoke stage, which keeps
  * the shipped artifact covered even where this suite skips.
  */
-
-import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
+
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import { parseOcrPage } from "@/api/lib/document-processing-ocr-result";
@@ -26,14 +26,14 @@ const modelsPresent = await Promise.all(
 ).then((results) => results.every(Boolean));
 
 const buildTextPdf = async (): Promise<Uint8Array> => {
-  const pdf = PDF.create();
-  const font = StandardFonts.Helvetica;
+  const pdf = new PdfFixture();
+  const font = "Helvetica";
   const first = pdf.addPage({ width: 612, height: 792 });
   first.drawText("Smlouva o dilo 2026", { x: 72, y: 700, size: 24, font });
   first.drawText("Rechnung Nr 4711", { x: 72, y: 640, size: 24, font });
   const second = pdf.addPage({ width: 612, height: 792 });
   second.drawText("Second page heading", { x: 72, y: 700, size: 24, font });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const runWorker = async (pdfBytes: Uint8Array): Promise<string> => {

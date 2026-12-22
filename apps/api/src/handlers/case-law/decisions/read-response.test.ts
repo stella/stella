@@ -4,6 +4,7 @@ import fc from "fast-check";
 import * as v from "valibot";
 
 import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-source";
+import { DECISION_FACT_METADATA_KEYS } from "@stll/api-contract/case-law-decision-facts";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
@@ -707,6 +708,24 @@ test("metadata projection preserves source credits and publisherBlocked even whe
     blocked: true,
     dateBlocked: "2020-01-01",
   });
+});
+
+test("metadata projection keeps every fact the reader prints when earlier keys exceed the node cap", () => {
+  const facts = Object.fromEntries(
+    DECISION_FACT_METADATA_KEYS.map((key) => [key, `stated ${key}`]),
+  );
+  const projected = projectDecisionReader({
+    ...decisionWithText("text"),
+    metadata: {
+      ...Object.fromEntries(
+        Array.from({ length: 40 }, (_, index) => [`extra_${index}`, index]),
+      ),
+      ...facts,
+    },
+  });
+  expect(schemaIssues(projected)).toEqual([]);
+  expect(projected.metadata).toMatchObject(facts);
+  expect(projected.metadataOmitted).toBeGreaterThan(0);
 });
 
 test("metadata projection counts skipped branches once and captures one cut per read", () => {

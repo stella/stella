@@ -424,21 +424,21 @@ test("each DOCX turn calls once with its own version and paragraph hash", async 
     {
       content: MOCK_CHAT_PROMPT.editDocument,
       version: "fixture-version",
-      hash: "h1a2b3",
+      hash: "abc0000000000000000000000001a2b3",
       find: "test document",
       replace: "revised agreement",
     },
     {
       content: MOCK_CHAT_PROMPT.editDocumentAgain,
       version: "revised-version",
-      hash: "h4d5e6",
+      hash: "abc0000000000000000000000004d5e6",
       find: "revised agreement",
       replace: "final contract",
     },
   ]) {
     const block = {
       blockId: "1234ABCD",
-      blockTextHash: edit.hash,
+      blockContentHash: edit.hash,
       text: `Stella E2E ${edit.find}.`,
     };
     const suggestChanges = {
@@ -501,14 +501,15 @@ test("each DOCX turn calls once with its own version and paragraph hash", async 
     );
     expect(parsed).toMatchObject({
       ok: true,
-      precondition: { documentVersion: suggestChanges.documentVersion.current },
+      read: "document",
+      version: suggestChanges.documentVersion.current,
       operations: [
         {
           type: "replaceInBlock",
           blockId: block.blockId,
           find: edit.find,
           replace: edit.replace,
-          precondition: { blockTextHash: block.blockTextHash },
+          precondition: { blockContentHash: block.blockContentHash },
         },
       ],
     });
@@ -537,7 +538,7 @@ test.each([
     const tool = createSuggestChangesTools(surface)[SUGGEST_CHANGES_TOOL_NAME];
     const block = {
       blockId: "23AB45CD",
-      blockTextHash: "hb7c92",
+      blockContentHash: "abc000000000000000000000000b7c92",
       text: "Stella E2E test document.",
     };
     const inputSchema =
@@ -588,7 +589,9 @@ test.each([
               {
                 type: "replaceInBlock",
                 blockId: block.blockId,
-                precondition: { blockTextHash: "hb7c90" },
+                precondition: {
+                  blockContentHash: "abc000000000000000000000000b7c90",
+                },
                 find: "Stella",
                 replace: "Customer",
                 severity: "low",
@@ -599,7 +602,7 @@ test.each([
         {
           type: "replaceInBlock",
           blockId: block.blockId,
-          precondition: { blockTextHash: block.blockTextHash },
+          precondition: { blockContentHash: block.blockContentHash },
           find: "test document",
           replace: "revised agreement",
           severity: "low",

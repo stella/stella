@@ -2,6 +2,8 @@ import { EventType } from "@tanstack/ai";
 import type { AdapterYieldChunk } from "@tanstack/ai";
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import {
   createTextRecovery,
   TEXT_RECOVERY_MODE,
@@ -204,7 +206,7 @@ export async function* withTextRecovery(
     if (active.type === "active") {
       const { recovery, messageId } = active;
       active = { type: "idle" };
-      flushed.push(...emitSegments(recovery.end(), messageId, meta));
+      pushEach(flushed, emitSegments(recovery.end(), messageId, meta));
     }
     return [...flushed, ...closeText(meta), ...closeReasoning(meta)];
   };
