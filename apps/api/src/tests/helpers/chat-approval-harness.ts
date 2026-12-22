@@ -787,12 +787,14 @@ export const createApprovalHarness = ({
   /** A request built by hand rather than by a web client. */
   const sendContext = ({
     activeFile,
+    consult,
     message,
     resume,
     runId,
     threadId,
   }: {
     activeFile?: IncomingActiveFile | undefined;
+    consult?: ChatSendRequest["consult"];
     message: ChatSendRequest["message"];
     /** A continuation names the interrupted run it resumes. */
     resume?: { interruptedRunId: string; items: InterruptResume } | undefined;
@@ -805,6 +807,7 @@ export const createApprovalHarness = ({
         : { parentRunId: resume.interruptedRunId, resume: resume.items };
     const forwardedProps = {
       activeFile,
+      ...(consult === undefined ? {} : { consult }),
       workspaceId: homeWorkspaceId,
       contextMatterIds: [],
       message,

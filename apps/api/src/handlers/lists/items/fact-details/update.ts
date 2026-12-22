@@ -34,50 +34,57 @@ import type {
 // `v.picklist` over the const tuples keeps the literal unions in the
 // inferred body type, which the web client reads its types from.
 
+// A detail left out keeps its stored value; null clears it.
+
 const bodySchema = v.object({
   listId: resourceIdSchema("legalList"),
   itemEntityId: resourceIdSchema("entity"),
-  occurredOn: v.nullable(
-    v.object({
-      date: apiDateSchema,
-      precision: v.picklist(FACT_DATE_PRECISIONS),
-    }),
-  ),
-  evidenceKind: v.nullable(
-    v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(FACT_DETAIL_LIMITS.EVIDENCE_KIND_MAX),
+  occurredOn: v.exactOptional(
+    v.nullable(
+      v.object({
+        date: apiDateSchema,
+        precision: v.picklist(FACT_DATE_PRECISIONS),
+      }),
     ),
   ),
-  medium: v.nullable(
-    v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(FACT_DETAIL_LIMITS.MEDIUM_MAX),
+  evidenceKind: v.exactOptional(
+    v.nullable(
+      v.pipe(
+        v.string(),
+        v.minLength(1),
+        v.maxLength(FACT_DETAIL_LIMITS.EVIDENCE_KIND_MAX),
+      ),
     ),
   ),
-  confidence: v.nullable(v.picklist(FACT_CONFIDENCES)),
-  interpretationNote: v.nullable(
-    v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(FACT_DETAIL_LIMITS.INTERPRETATION_NOTE_MAX),
+  medium: v.exactOptional(
+    v.nullable(
+      v.pipe(
+        v.string(),
+        v.minLength(1),
+        v.maxLength(FACT_DETAIL_LIMITS.MEDIUM_MAX),
+      ),
     ),
   ),
-  scoring: v.picklist(FACT_SCORING),
+  confidence: v.exactOptional(v.nullable(v.picklist(FACT_CONFIDENCES))),
+  interpretationNote: v.exactOptional(
+    v.nullable(
+      v.pipe(
+        v.string(),
+        v.minLength(1),
+        v.maxLength(FACT_DETAIL_LIMITS.INTERPRETATION_NOTE_MAX),
+      ),
+    ),
+  ),
+  scoring: v.exactOptional(v.picklist(FACT_SCORING)),
 });
 
 const config = {
   effect: "write",
-  contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/lists/items/fact-details/update.ts",
-  },
+  contract: "patch",
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   description:
-    "Set the evidential detail of one fact item, replacing what it had: when " +
+    "Set evidential details of one fact item. Send at least one; a detail " +
+    "left out keeps its value and null clears it. The details are when " +
     "it happened (a date with day, month or year precision; a partial date " +
     "is stored as its first day), what kind of evidence and medium carry it, " +
     "how unambiguous its meaning is (confidence; null when not stated), a note where that meaning " +
@@ -104,22 +111,46 @@ const FACT_DETAIL_FIELDS = [
   "scoring",
 ] as const satisfies readonly (keyof typeof legalListFactDetails.$inferSelect)[];
 
+type FactDetailValues = Pick<
+  typeof legalListFactDetails.$inferSelect,
+  (typeof FACT_DETAIL_FIELDS)[number]
+>;
+
+/** The columns a request sets; the ones it leaves out are absent. */
+const sentDetails = ({
+  occurredOn,
+  evidenceKind,
+  medium,
+  confidence,
+  interpretationNote,
+  scoring,
+}: v.InferOutput<typeof bodySchema>): Partial<FactDetailValues> => ({
+  ...(occurredOn === null && { occurredOn: null, occurredOnPrecision: null }),
+  ...(occurredOn && {
+    occurredOn: canonicalFactDate(occurredOn.date, occurredOn.precision),
+    occurredOnPrecision: occurredOn.precision,
+  }),
+  ...(evidenceKind !== undefined && { evidenceKind }),
+  ...(medium !== undefined && { medium }),
+  ...(confidence !== undefined && { confidence }),
+  ...(interpretationNote !== undefined && { interpretationNote }),
+  ...(scoring !== undefined && { scoring }),
+});
+
 const updateFactDetails = createSafeHandler(
   config,
   async function* ({ safeDb, workspaceId, user, body, recordAuditEvent }) {
-    const { listId, itemEntityId, occurredOn, ...detail } = body;
-    const values = {
-      ...detail,
-      ...(occurredOn === null
-        ? { occurredOn: null, occurredOnPrecision: null }
-        : {
-            occurredOn: canonicalFactDate(
-              occurredOn.date,
-              occurredOn.precision,
-            ),
-            occurredOnPrecision: occurredOn.precision,
-          }),
-    };
+    const { listId, itemEntityId } = body;
+    const sent = sentDetails(body);
+    if (Object.keys(sent).length === 0) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "fact_detail_required",
+          message: "Send at least one detail to change.",
+        }),
+      );
+    }
 
     const result = yield* Result.await(
       safeDb(async (tx) => {
@@ -150,7 +181,14 @@ const updateFactDetails = createSafeHandler(
           return { type: "not-a-fact" } as const;
         }
 
-        const existing = (
+        // A first detail has no row to lock. Inserting it waits for anyone
+        // describing the same fact, so the read below sees what they stored.
+        const inserted = await tx
+          .insert(legalListFactDetails)
+          .values({ itemEntityId, workspaceId, listId, updatedBy: user.id })
+          .onConflictDoNothing({ target: legalListFactDetails.itemEntityId })
+          .returning({ itemEntityId: legalListFactDetails.itemEntityId });
+        const stored = (
           await tx
             .select()
             .from(legalListFactDetails)
@@ -163,7 +201,21 @@ const updateFactDetails = createSafeHandler(
             .limit(1)
             .for("update")
         ).at(0);
+        if (stored === undefined) {
+          return { type: "not-found" } as const;
+        }
 
+        const existing = inserted.length === 0 ? stored : undefined;
+        const values: FactDetailValues = {
+          occurredOn: stored.occurredOn,
+          occurredOnPrecision: stored.occurredOnPrecision,
+          evidenceKind: stored.evidenceKind,
+          medium: stored.medium,
+          confidence: stored.confidence,
+          interpretationNote: stored.interpretationNote,
+          scoring: stored.scoring,
+          ...sent,
+        };
         const changeEntries = new Map<string, { old: unknown; new: unknown }>();
         for (const key of FACT_DETAIL_FIELDS) {
           const old = existing?.[key] ?? null;
@@ -173,23 +225,18 @@ const updateFactDetails = createSafeHandler(
         }
         const changes: FieldDiffs = Object.fromEntries(changeEntries);
         if (existing !== undefined && changeEntries.size === 0) {
-          return { type: "unchanged" } as const;
+          return { type: "unchanged", values } as const;
         }
 
-        const now = new Date();
         await tx
-          .insert(legalListFactDetails)
-          .values({
-            itemEntityId,
-            workspaceId,
-            listId,
-            ...values,
-            updatedBy: user.id,
-          })
-          .onConflictDoUpdate({
-            target: legalListFactDetails.itemEntityId,
-            set: { ...values, updatedBy: user.id, updatedAt: now },
-          });
+          .update(legalListFactDetails)
+          .set({ ...sent, updatedBy: user.id, updatedAt: new Date() })
+          .where(
+            and(
+              eq(legalListFactDetails.itemEntityId, itemEntityId),
+              eq(legalListFactDetails.workspaceId, workspaceId),
+            ),
+          );
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST_ITEM,
@@ -200,7 +247,7 @@ const updateFactDetails = createSafeHandler(
             listId,
           },
         });
-        return { type: "updated" } as const;
+        return { type: "updated", values } as const;
       }),
     );
 
@@ -218,7 +265,10 @@ const updateFactDetails = createSafeHandler(
         }),
       );
     }
-    const projected: FactDetailsProjection = { itemEntityId, ...values };
+    const projected: FactDetailsProjection = {
+      itemEntityId,
+      ...result.values,
+    };
     return Result.ok(projected);
   },
 );

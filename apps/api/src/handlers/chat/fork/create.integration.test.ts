@@ -53,6 +53,7 @@ import {
 import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
@@ -138,11 +139,11 @@ const scopedFor = ({
     ),
   );
 
-const rootSafeDb = () =>
+const rootSafeDb = (database: TestDatabase = testDb) =>
   asTestRaw<SafeDb>(
     async (run: Parameters<SafeDb>[0]) =>
       await Result.tryPromise(
-        async () => await testDb.transaction(asTestRaw(run)),
+        async () => await database.transaction(asTestRaw(run)),
       ),
   );
 
@@ -330,7 +331,8 @@ const forkContext = ({
   newThreadId: SafeId<"chatThread">;
   organizationId?: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
-  upToMessageId: SafeId<"chatMessage">;
+  /** Left out, every answer so far is copied. */
+  upToMessageId?: SafeId<"chatMessage">;
   userId?: SafeId<"user">;
   workspaceId?: SafeId<"workspace">;
 }): ForkCtx =>
@@ -358,6 +360,23 @@ const threadsContext = (): ThreadsCtx =>
     memberRole: sessionMemberRole("owner"),
     query: { limit: 100 },
     safeDb,
+    session: { activeOrganizationId: ids.orgA },
+    user: { id: ids.userA1 },
+  });
+
+const messagesContext = (
+  threadId: SafeId<"chatThread">,
+  db: SafeDb = safeDb,
+): MessagesCtx =>
+  asTestRaw<MessagesCtx>({
+    getWorkspaceAccess: async () => await Promise.resolve(null),
+    memberRole: sessionMemberRole("owner"),
+    getOrgAISettings: createTestOrgAISettingsGetter(),
+    params: { threadId },
+    query: {},
+    request: new Request("http://localhost/v1/chat/threads/messages"),
+    route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
+    safeDb: db,
     session: { activeOrganizationId: ids.orgA },
     user: { id: ids.userA1 },
   });
@@ -977,20 +996,7 @@ test("get-messages reports the fork's provenance and loses it when the parent go
   );
 
   const readProvenance = async () => {
-    const response = await getMessages.handler(
-      asTestRaw<MessagesCtx>({
-        getWorkspaceAccess: async () => await Promise.resolve(null),
-        memberRole: sessionMemberRole("owner"),
-        getOrgAISettings: createTestOrgAISettingsGetter(),
-        params: { threadId: newThreadId },
-        query: {},
-        request: new Request("http://localhost/v1/chat/threads/messages"),
-        route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
-        safeDb,
-        session: { activeOrganizationId: ids.orgA },
-        user: { id: ids.userA1 },
-      }),
-    );
+    const response = await getMessages.handler(messagesContext(newThreadId));
     if ("code" in response) {
       throw new TypeError(`get-messages failed: ${JSON.stringify(response)}`);
     }
@@ -1012,6 +1018,122 @@ test("get-messages reports the fork's provenance and loses it when the parent go
   expect(orphaned?.parentThreadId).toBeNull();
   expect(orphaned?.forkedFromMessageId).toBe(messageAt(source, 1));
   expect(await readProvenance()).toEqual({ type: "parent-unavailable" });
+});
+
+/** Statements a turn may be accepted just before. */
+const readsMessageContent = (statement: string) =>
+  /^select .*"content".* from "chat_messages"/su.test(statement);
+const readsNewestAnswer = (statement: string) =>
+  statement.startsWith('select "id" from "chat_messages"');
+const readsOnlyTheFlag = (statement: string) =>
+  statement.startsWith('select "used_anonymization" from "chat_threads"');
+
+const WITHHELD_ANSWER = "The clause binds the withheld party.";
+
+/** An anonymized turn as its transaction stores it: messages and flag. */
+const acceptAnonymizedTurn = async (
+  database: TestDatabase,
+  threadId: SafeId<"chatThread">,
+) => {
+  await database.insert(chatMessages).values(
+    [
+      { role: "user" as const, text: "Whom does it bind?" },
+      { role: "assistant" as const, text: WITHHELD_ANSWER },
+    ].map(({ role, text }, index) => ({
+      content: toPersistedChatMessageContentV3({
+        data: [{ content: text, type: "text" as const }],
+      }),
+      createdAt: new Date(Date.parse("2026-08-31T10:00:00.000Z") + index),
+      id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+      role,
+      threadId,
+      userId: ids.userA1,
+    })),
+  );
+  await database
+    .update(chatThreads)
+    .set({ usedAnonymization: true })
+    .where(eq(chatThreads.id, threadId));
+};
+
+test.each([
+  {
+    name: "before the messages are read",
+    matches: readsNewestAnswer,
+    copiesTheTurn: true,
+  },
+  {
+    name: "after the messages are read",
+    matches: readsOnlyTheFlag,
+    copiesTheTurn: false,
+  },
+])(
+  "a fork is marked anonymized when an anonymized turn is accepted $name",
+  async ({ copiesTheTurn, matches }) => {
+    const source = await seedThread({ texts: ["Ask", "Answer"] });
+    const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    seededThreadIds.push(newThreadId);
+    const raced = actBeforeStatement(testDb, {
+      matches,
+      act: async (database) =>
+        await acceptAnonymizedTurn(database, source.threadId),
+    });
+
+    await expectForked(
+      forkThread.handler(
+        forkContext({
+          db: rootSafeDb(raced.database),
+          newThreadId,
+          threadId: source.threadId,
+        }),
+      ),
+    );
+
+    expect(raced.acted()).toBe(true);
+    const copied = JSON.stringify(await readMessages(newThreadId));
+    expect(copied.includes(WITHHELD_ANSWER)).toBe(copiesTheTurn);
+    const forked = await testDb
+      .select({ usedAnonymization: chatThreads.usedAnonymization })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, newThreadId));
+    expect(forked).toEqual([{ usedAnonymization: true }]);
+  },
+);
+
+test("a fork of a chat that never anonymized is not marked", async () => {
+  const source = await seedThread({ texts: ["Ask", "Answer"] });
+  const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  seededThreadIds.push(newThreadId);
+
+  await expectForked(
+    forkThread.handler(forkContext({ newThreadId, threadId: source.threadId })),
+  );
+
+  const forked = await testDb
+    .select({ usedAnonymization: chatThreads.usedAnonymization })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, newThreadId));
+  expect(forked).toEqual([{ usedAnonymization: false }]);
+});
+
+test("get-messages reports an anonymized turn accepted after it read the thread", async () => {
+  const source = await seedThread({ texts: ["Ask", "Answer"] });
+  const raced = actBeforeStatement(testDb, {
+    matches: readsMessageContent,
+    act: async (database) =>
+      await acceptAnonymizedTurn(database, source.threadId),
+  });
+
+  const page = await getMessages.handler(
+    messagesContext(source.threadId, rootSafeDb(raced.database)),
+  );
+
+  if ("code" in page) {
+    throw new TypeError(`get-messages failed: ${JSON.stringify(page)}`);
+  }
+  expect(raced.acted()).toBe(true);
+  expect(JSON.stringify(page.messages)).toContain(WITHHELD_ANSWER);
+  expect(page.usedAnonymization).toBe(true);
 });
 
 test("a parent outside the reader's scope reports as unavailable, not by title", async () => {

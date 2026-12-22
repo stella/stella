@@ -335,6 +335,7 @@
         "notDelivered": "Toimetamata: {addresses}",
         "notOpened": "Pole veel avatud",
         "opened": "Avatud {date}",
+        "outcomeUnknown": "Pole selge, kas arve saadeti e-postiga. Enne uuesti saatmist küsige saajatelt või vaadake saatmisajalugu.",
         "recipients": "Saajad",
         "recipientsHint": "Üks aadress rea kohta või komadega eraldatult, kõige rohkem {max, number}.",
         "recipientsInvalid": "Kontrollige e-posti aadresse.",

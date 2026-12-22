@@ -36,18 +36,7 @@ export const organizationAnonymizationBlacklistOptions = ({
           "anonymization-blacklist"
         ].get({ fetch: { signal } });
 
-        // The terms as a save answers them, so a saved list can stand in for
-        // the read; nothing here needs a row's id.
-        return {
-          entries: unwrapApiResponse(response).entries.map(
-            ({ canonical, enabled, label, variants }) => ({
-              canonical,
-              enabled,
-              label,
-              variants,
-            }),
-          ),
-        };
+        return unwrapApiResponse(response);
       },
     }),
     {

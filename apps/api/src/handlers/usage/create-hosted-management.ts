@@ -10,6 +10,7 @@ import { requireCurrentOrganizationMemberPermission } from "@/api/lib/db/member-
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createHostedManagementSession } from "@/api/lib/hosted-usage-provider/client";
 import { getApiCredentials } from "@/api/lib/hosted-usage-provider/config";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 /** Create a hosted usage-management session for the caller's organisation. */
 
@@ -19,6 +20,9 @@ const config = {
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
   mcp: { type: "internal", reason: "hosted_billing" },
+  realtime: noResourceSetUpdates(
+    "Opens a session at the hosted usage provider; nothing a web view lists changes.",
+  ),
 } satisfies HandlerConfig;
 
 const createHostedManagement = createSafeRootHandler(

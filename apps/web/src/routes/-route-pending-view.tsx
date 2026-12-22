@@ -121,7 +121,8 @@ const leafPageRoute = (
 // is enforced to be a `framePendingView` by the `route-pending-component`
 // lint rule; the own `preload` property distinguishes a router-split lazy
 // wrapper from an unmarked inline component (and survives minification and
-// post-load `preload = undefined` cleanup).
+// post-load `preload = undefined` cleanup). A layout's `LeafPendingView` is
+// never split (`route-code-splitting.ts`), so it is never taken for a page's.
 type SplitLazyPendingComponent = RouteComponent & {
   preload?: (() => Promise<void>) | undefined;
 };

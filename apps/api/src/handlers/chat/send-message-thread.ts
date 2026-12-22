@@ -29,12 +29,6 @@ import {
   sendThreadFieldsChanged,
   type SendThreadFieldsRequest,
 } from "@/api/handlers/chat/send-thread-fields";
-import {
-  CHAT_THREAD_RUN_TARGETS,
-  type ChatThreadWriteAccess,
-  chatThreadWriterOf,
-  relationalChatThreadWriter,
-} from "@/api/handlers/chat/thread-shares/access";
 import type {
   ChatMessage,
   PersistedChatMessageContent,
@@ -44,6 +38,12 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { chatRunTargetOf } from "@/api/lib/chat/run-target";
+import {
+  CHAT_THREAD_RUN_TARGETS,
+  type ChatThreadWriteAccess,
+  chatThreadWriterOf,
+  relationalChatThreadWriter,
+} from "@/api/lib/chat/thread-access";
 import {
   type ChatThreadNamesRead,
   EMPTY_CHAT_THREAD_NAMES_READ,

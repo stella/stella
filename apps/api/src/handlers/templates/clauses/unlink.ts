@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { templateClauseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -23,6 +24,7 @@ const config = {
     "so the slot marker stays in it.",
   permissions: { template: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateClauseRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

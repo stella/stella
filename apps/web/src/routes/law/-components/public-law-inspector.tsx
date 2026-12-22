@@ -13,6 +13,7 @@ import { useMainLegalDocument } from "@/components/ai-suggestions/use-main-legal
 import { useRequireAccount } from "@/components/auth/use-require-account";
 import { railChatOpenArgs } from "@/components/inspector/inspector-rail-chat.logic";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
+import { toggleInspectorPane } from "@/components/inspector/inspector-tab-selection";
 import {
   isGenericInspectorTab,
   useInspectorTabsStore,
@@ -157,7 +158,6 @@ const PublicLawRail = ({
 const SessionRailPlaceholder = () => {
   const t = useTranslations();
   const minimized = useInspectorTabsStore((state) => state.minimized);
-  const setMinimized = useInspectorTabsStore((state) => state.setMinimized);
   const openChat = useInspectorTabsStore((state) => state.openChat);
   const legalDocument = useMainLegalDocument();
 
@@ -175,7 +175,7 @@ const SessionRailPlaceholder = () => {
           status: "enabled",
         }}
         minimized={minimized}
-        onToggle={() => setMinimized(!minimized)}
+        onToggle={toggleInspectorPane}
       />
     </div>
   );

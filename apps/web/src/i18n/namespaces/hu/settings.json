@@ -153,6 +153,7 @@
       "anthropicKeyDisabled": "Hozzon létre aktív API-kulcsot az Anthropic konzoljában, és cserélje le ezt a kulcsot.",
       "anthropicNoCredits": "Töltsön fel API-egyenleget az Anthropic konzoljának számlázási részében, majd próbálja újra.",
       "anthropicOrganizationRestricted": "Kérjen hozzáférést az Anthropic-szervezet rendszergazdájától, vagy használjon engedélyezett szervezethez tartozó kulcsot.",
+      "anthropicRetentionRequired": "Ehhez a modellhez az Anthropicnak 30 napig meg kell őriznie az adatokat. Kapcsolja be az adatmegőrzést a munkaterületéhez az Anthropic konzoljában, vagy válasszon másik modellt.",
       "anthropicSubscriptionToken": "A Claude-előfizetés tokenje helyett az Anthropic konzoljában létrehozott API-kulcsot használjon.",
       "anthropicWorkspaceId": "Munkaterület-azonosító",
       "anthropicWorkspaceRequired": "Ehhez az Anthropic-kulcshoz munkaterület szükséges. Adja meg az azonosítóját az Anthropic konzoljából, majd mentse újra.",

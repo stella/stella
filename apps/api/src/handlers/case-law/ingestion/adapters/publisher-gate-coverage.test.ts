@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import nodePath from "node:path";
 
+import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import { repoRelativePath } from "@stll/portable-path";
 
 const caseLawRoot = nodePath.resolve(import.meta.dirname, "../..");
@@ -67,10 +68,13 @@ const UNGATED_CALL_PATTERNS = [
 
 /**
  * The module without its comments. A doc comment is free to name
- * `fetchWithTimeout`; only a call site spends a request.
+ * `fetchWithTimeout`; only a call site spends a request. The slashes of an
+ * address start no comment.
  */
 const withoutComments = (source: string): string =>
-  source.replaceAll(/\/\*[\s\S]*?\*\//gu, "").replaceAll(/\/\/[^\n]*/gu, "");
+  source
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, "")
+    .replaceAll(/(?<!:)\/\/[^\n]*/gu, "");
 
 /** Every module of a scanned tree, by its path under the handler root. */
 const modulesUnder = (tree: string): readonly string[] =>
@@ -105,6 +109,48 @@ const sourceOf = async (entry: string): Promise<string> =>
 
 const codeOf = async (entry: string): Promise<string> =>
   withoutComments(await sourceOf(entry));
+
+/** The hosts of gates that admit requests on one connection only. */
+const EXCLUSIVE_HOSTS = Object.values(PUBLISHER_GATES).flatMap((gate) =>
+  "exclusiveAccess" in gate ? [...gate.hosts] : [],
+);
+
+/**
+ * The trees a publisher request is written in. The test sees no other package:
+ * a module elsewhere that names an exclusive host is not checked here.
+ */
+const PUBLISHER_REQUEST_TREES = [
+  "apps/api/src",
+  "packages/case-law-adapters/src",
+  "packages/case-law-ingestion-core/src",
+];
+
+/** Every module of those trees that names one of those hosts. */
+const exclusiveHostModules = async (): Promise<
+  { entry: string; code: string }[]
+> => {
+  const named: { entry: string; code: string }[] = [];
+  const sources = PUBLISHER_REQUEST_TREES.flatMap((tree) => {
+    const files = [
+      ...new Bun.Glob("**/*.ts").scanSync(nodePath.join(repoRoot, tree)),
+    ];
+    // An empty tree means the scan looked in the wrong place.
+    expect(files).not.toEqual([]);
+    return files.map((file) => `${tree}/${file}`);
+  });
+  for (const entry of sources) {
+    if (
+      /\.test\.ts$|(?:^|[\\/])tests[\\/]|\.gen(?:erated)?\.ts$/u.test(entry)
+    ) {
+      continue;
+    }
+    const code = await codeOf(entry);
+    if (EXCLUSIVE_HOSTS.some((host) => code.includes(host))) {
+      named.push({ entry, code });
+    }
+  }
+  return named;
+};
 
 const apiSrcRoot = nodePath.resolve(caseLawRoot, "../..");
 
@@ -169,6 +215,16 @@ describe("every publisher request goes through the gate", () => {
       expectNoUngatedCall(entry, await codeOf(entry));
     },
   );
+
+  test("no module names an exclusive host beside a fetch of its own", async () => {
+    const modules = await exclusiveHostModules();
+    expect(modules.map(({ entry }) => entry.replaceAll("\\", "/"))).toContain(
+      "packages/case-law-adapters/src/at-ris-throttle.ts",
+    );
+    for (const { entry, code } of modules) {
+      expectNoUngatedCall(entry, code);
+    }
+  });
 
   test.each(INJECTED_FETCH_MODULES)(
     "%s holds no fetch of its own, so its caller's gated one is the only one",

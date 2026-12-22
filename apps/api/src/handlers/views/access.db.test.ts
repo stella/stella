@@ -174,6 +174,67 @@ afterAll(async () => {
   }
 });
 
+test("edits of different layout parts by two people both stay", async () => {
+  const viewId = createSafeId<"workspaceView">();
+  seededIds.push(viewId);
+  const stored = {
+    type: "table",
+    version: 1,
+    filters: [],
+    sorts: [],
+    hiddenProperties: [],
+    calculations: [],
+    columnOrder: [],
+    columnPinning: [],
+    groupByPropertyId: "_kind",
+  } as const satisfies ViewLayout;
+  await testDb.insert(workspaceViews).values({
+    id: viewId,
+    workspaceId: ids.wsA1,
+    name: "Shared table",
+    layout: stored,
+    position: 0,
+  });
+  type Context = Parameters<typeof updateView.handler>[0];
+  const edit = async (layoutChange: Context["body"]["layout"]) =>
+    await updateView.handler(
+      createTestHandlerContext<Context>({
+        ...context(),
+        params: { workspaceId: ids.wsA1, viewId },
+        body: { layout: layoutChange },
+      }),
+    );
+  const readLayout = async () =>
+    (
+      await testDb.query.workspaceViews.findFirst({
+        where: { id: { eq: viewId } },
+      })
+    )?.layout;
+  const filters = [
+    {
+      type: "predicate" as const,
+      operand: { type: "kind" as const },
+      op: "in" as const,
+      value: ["document"],
+    },
+  ];
+  const sorts = [{ propertyId: "_name", desc: true }];
+
+  // Neither person read the other's change: each names only their own part.
+  expect(await edit({ type: "table", filters })).toEqual({});
+  expect(await edit({ type: "table", sorts })).toEqual({});
+  expect(await readLayout()).toEqual({ ...stored, filters, sorts });
+
+  expect(await edit({ type: "table", groupByPropertyId: null })).toEqual({});
+  const { groupByPropertyId: _cleared, ...ungrouped } = stored;
+  expect(await readLayout()).toEqual({ ...ungrouped, filters, sorts });
+
+  expect(await edit({ type: "kanban", sorts: [] })).toMatchObject({
+    code: 400,
+    response: { message: "Cannot change view type" },
+  });
+});
+
 describe("AVT views follow the current access grant", () => {
   test("denies proposed AVT creation without inserting a view", async () => {
     const id = createSafeId<"workspaceView">();

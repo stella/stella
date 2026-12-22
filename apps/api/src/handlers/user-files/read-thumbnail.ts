@@ -5,11 +5,11 @@ import * as v from "valibot";
 import { linkDeliveryQuerySchema } from "@stll/api-contract/storage-link";
 
 import { chatThreads, userFiles } from "@/api/db/schema";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedDownloadLink } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileThumbnailKey } from "@/api/lib/file-key";

@@ -31,7 +31,10 @@ test("saved template previews request storage directly after redeeming the grant
   const client = new QueryClient();
   try {
     const result = await client.query(
-      templateDocxBufferOptions(ORG_A, "agreement", grant),
+      templateDocxBufferOptions(ORG_A, "agreement", {
+        downloadUrl: grant,
+        sha256: "first",
+      }),
     );
     expect(new Uint8Array(result)).toEqual(bytes);
     expect(fetch.mock.calls.map(([input]) => input)).toEqual([
@@ -60,7 +63,10 @@ test("saved template previews use the browser API mount for file delivery", asyn
   try {
     const url = new URL(deliveryPath, apiOrigin).href;
     const result = await client.query(
-      templateDocxBufferOptions(ORG_A, "template-a", url),
+      templateDocxBufferOptions(ORG_A, "template-a", {
+        downloadUrl: url,
+        sha256: "first",
+      }),
     );
     expect(new Uint8Array(result)).toEqual(bytes);
     expect(fetch).toHaveBeenCalledWith(

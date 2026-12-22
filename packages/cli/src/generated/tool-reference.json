@@ -1238,7 +1238,7 @@
   {
     "access": "destructive",
     "command": ["capability", "entities", "copy"],
-    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Fields whose property has no counterpart in the target matter are dropped rather than remapped, so a move can lose column values; read-only entities are refused.",
+    "description": "Copy a document or folder subtree into another matter, or move it with deleteSource, which permanently deletes the source documents and their no-longer-referenced files. A copy starts a new version history; a move carries the existing one across, so every printed reference keeps resolving. Fields whose property has no counterpart in the target matter are dropped rather than remapped, so a move can lose column values; read-only entities are refused. Send your own targetEntityId with a copy to repeat it safely: a repeat returns the first copy.",
     "name": "capability:entities.copy",
     "title": "entities.copy"
   },
@@ -1252,7 +1252,7 @@
   {
     "access": "destructive",
     "command": ["capability", "entities", "delete"],
-    "description": "Permanently delete documents, folders, or tasks from one matter, together with their versions, field values, and stored files. Refused while any of them is read-only or has a document-processing run in flight; unlike entities.versions.delete this is a real delete, not a tombstone.",
+    "description": "Permanently delete documents, folders, or tasks from one matter, together with their versions, field values, and stored files. Refused while any of them is read-only or has a document-processing run in flight; unlike entities.versions.delete this is a real delete, not a tombstone. A folder takes everything inside it along; mode only_if_empty refuses instead.",
     "name": "capability:entities.delete",
     "title": "entities.delete"
   },
@@ -1525,7 +1525,7 @@
   {
     "access": "write",
     "command": ["capability", "fields", "upsert"],
-    "description": "Set a document's value for a property (a cell in the matter's table). Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
+    "description": "Set a document's value for a property (a cell in the matter's table). Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings, replacing the options; or type multi-select-change with added and removed options, keeping the rest), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
     "name": "capability:fields.upsert",
     "title": "fields.upsert"
   },
@@ -1581,14 +1581,14 @@
   {
     "access": "write",
     "command": ["capability", "flows", "runs-review"],
-    "description": "Resolve a flow run waiting at a review gate: pass decision approved or rejected, with an optional note. The run continues or stops accordingly, and its id and new status come back.",
+    "description": "Resolve a flow run waiting at a review gate: pass decision approved or rejected, with an optional note. The run continues or stops accordingly, and its id and new status come back. Send as stepIndex the index that flows.runs.get lists for the step under review; a decision on a step the run no longer waits on is refused.",
     "name": "capability:flows.runs.review",
     "title": "flows.runs.review"
   },
   {
     "access": "write",
     "command": ["capability", "flows", "runs-start"],
-    "description": "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status.",
+    "description": "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status. Send your own runId to repeat a start safely: a repeat returns the run it already started.",
     "name": "capability:flows.runs.start",
     "title": "flows.runs.start"
   },
@@ -1714,7 +1714,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "sends-create"],
-    "description": "Email an issued invoice to the given addresses as a secure stella link to view and download it. Replies go to the seller email when it belongs to a verified current organization member, otherwise the sender's verified email. A finalized invoice becomes sent. Refused for drafts and void invoices. Each send makes a new link; see invoices.sends.list.",
+    "description": "Email an issued invoice to the given addresses as a secure stella link to view and download it. Replies go to the seller email when it belongs to a verified current organization member, otherwise the sender's verified email. A finalized invoice becomes sent. Refused for drafts and void invoices. Each send makes a new link; see invoices.sends.list. Resending the same requestId returns the send it already made and emails nobody.",
     "name": "capability:invoices.sends.create",
     "title": "invoices.sends.create"
   },
@@ -2142,7 +2142,7 @@
   {
     "access": "write",
     "command": ["capability", "lists", "items-fact-details-update"],
-    "description": "Set the evidential detail of one fact item, replacing what it had: when it happened (a date with day, month or year precision; a partial date is stored as its first day), what kind of evidence and medium carry it, how unambiguous its meaning is (confidence; null when not stated), a note where that meaning is contested, and whether verifications may rely on it (`held` keeps it out until confirmed). Only `fact` items carry detail.",
+    "description": "Set evidential details of one fact item. Send at least one; a detail left out keeps its value and null clears it. The details are when it happened (a date with day, month or year precision; a partial date is stored as its first day), what kind of evidence and medium carry it, how unambiguous its meaning is (confidence; null when not stated), a note where that meaning is contested, and whether verifications may rely on it (`held` keeps it out until confirmed). Only `fact` items carry detail.",
     "name": "capability:lists.items.fact-details.update",
     "title": "lists.items.fact-details.update"
   },
@@ -2479,7 +2479,7 @@
   {
     "access": "write",
     "command": ["capability", "matters", "duplicate"],
-    "description": "Copy a matter into a new one: its columns with their dependencies, views, members, party contacts, client, billing reference, colour, and lead. With includeContent true its documents, folders, tasks, and their stored files are copied as well; with false the new matter starts empty. The copy takes the organization's next matter number and its name gains a numeric suffix when earlier copies exist. Refused once the organization is at its matter limit.",
+    "description": "Copy a matter into a new one: its columns with their dependencies, views, members, party contacts, client, billing reference, colour, and lead. With includeContent true its documents, folders, tasks, and their stored files are copied as well; with false the new matter starts empty. The copy takes the organization's next matter number and its name gains a numeric suffix when earlier copies exist. Refused once the organization is at its matter limit. A repeat under the same Idempotency-Key returns the first copy, or says that it is still running.",
     "name": "capability:matters.duplicate",
     "title": "matters.duplicate"
   },
@@ -2711,7 +2711,7 @@
       "organization-settings",
       "anonymization-blacklist-update"
     ],
-    "description": "Replace the organization-wide always-mask list with the entries you pass: terms not in the list are deleted, terms already present are updated, and the rest are inserted, so this is a whole-list replacement rather than a merge, and an empty list clears every organization-wide term. Matter-scoped terms in the same table are left untouched.",
+    "description": "Add terms to the organization-wide always-mask list and remove others in one change; every term you do not name stays as it is. A term already listed (in any case) is skipped, and removing a term that is not listed succeeds, so the same change can be sent again. To change a listed term, name it in both remove and add. The change is refused whole when it would take the list over its limit. Matter-scoped terms are managed separately.",
     "name": "capability:organization-settings.anonymization-blacklist.update",
     "title": "organization-settings.anonymization-blacklist.update"
   },
@@ -2975,7 +2975,7 @@
       "organization-settings",
       "practice-jurisdictions-update"
     ],
-    "description": "Set the practice jurisdictions for the user's stella organization. Call this when the org's practice jurisdictions are empty (e.g., the user signed up via an OAuth client and skipped onboarding). Pass an array of {countryCode, isPrimary}; exactly one entry should be primary.",
+    "description": "Add practice jurisdictions to the user's stella organization, remove others, or choose the primary one; every country you do not name stays as it is. A country already listed is skipped, and removing one that is not listed succeeds, so the same change can be sent again. Exactly one listed country is primary: the first one, until another is chosen. The change is refused whole when it would take the list over its limit.",
     "name": "capability:organization-settings.practice-jurisdictions.update",
     "title": "organization-settings.practice-jurisdictions.update"
   },
@@ -4663,7 +4663,7 @@
   {
     "access": "write",
     "command": ["capability", "views", "update"],
-    "description": "Rename one view of a matter or replace its layout. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
+    "description": "Rename one view of a matter or change parts of its layout. Send the layout's current type and the parts to change, each whole; a part left out keeps its value and null clears an optional one. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
     "name": "capability:views.update",
     "title": "views.update"
   },

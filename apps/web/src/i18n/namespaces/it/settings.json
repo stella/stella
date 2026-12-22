@@ -153,6 +153,7 @@
       "anthropicKeyDisabled": "Crea una chiave API attiva in Anthropic Console e sostituisci questa chiave.",
       "anthropicNoCredits": "Aggiungi crediti API nella fatturazione di Anthropic Console, poi riprova.",
       "anthropicOrganizationRestricted": "Chiedi all’amministratore della tua organizzazione Anthropic di concedere l’accesso, oppure usa una chiave di un’organizzazione autorizzata.",
+      "anthropicRetentionRequired": "Questo modello richiede che Anthropic conservi i dati per 30 giorni. Attiva la conservazione per il tuo workspace in Anthropic Console oppure scegli un altro modello.",
       "anthropicSubscriptionToken": "Usa una chiave API creata in Anthropic Console al posto di un token di abbonamento Claude.",
       "anthropicWorkspaceId": "Workspace ID",
       "anthropicWorkspaceRequired": "Questa chiave Anthropic richiede un workspace. Inserisci il suo Workspace ID da Anthropic Console, poi salva di nuovo.",

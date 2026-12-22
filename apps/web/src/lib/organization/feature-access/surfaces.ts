@@ -38,7 +38,7 @@ export const CALLER_FEATURE = {
     routeImports: ["@/features/avt/"],
   },
   legalLists: LEGAL_LISTS_FEATURE,
-  // Gates the document editor's citation check, not a route.
+  // Gates the citation check in documents and chat answers, not a route.
   citationCheck: {
     id: "citation-check",
     requires: [],

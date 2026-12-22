@@ -4,6 +4,7 @@
     "messages": [],
     "olderCursor": null,
     "shared": false,
+    "usedAnonymization": false,
     "lastActivityAt": null
   },
   "scenario": "deny",
@@ -243,6 +244,7 @@
             ],
             "olderCursor": null,
             "shared": false,
+            "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:10.000Z"
           }
         }
@@ -511,6 +513,7 @@
             ],
             "olderCursor": null,
             "shared": false,
+            "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:19.000Z"
           }
         }

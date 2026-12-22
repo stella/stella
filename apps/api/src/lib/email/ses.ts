@@ -25,7 +25,8 @@ export type SesSendEmailInput = {
   };
 };
 
-const SES_REQUEST_TIMEOUT_MS = 10_000;
+/** Covers one message whole, its repeated attempts included. */
+export const SES_REQUEST_TIMEOUT_MS = 10_000;
 const SES_MAX_RESPONSE_BYTES = 64 * 1024;
 
 const sesSendEmailResponseSchema = v.object({

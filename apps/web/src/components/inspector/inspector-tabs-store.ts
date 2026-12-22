@@ -60,6 +60,14 @@ useInspectorTabsStore.subscribe((state, previousState) => {
   }
 });
 
+// A closed tab, a folded pane and another tab in front all end a request for
+// the caret, wherever the change came from.
+useInspectorTabsStore.subscribe(({ activeId, minimized }) => {
+  useInspectorCommandStore
+    .getState()
+    .retainComposerFocusFor(minimized ? null : activeId);
+});
+
 export const initializeInspectorTabBroadcast = (
   scope: InspectorBroadcastScope,
 ) => initializeBroadcast(useInspectorTabsStore, scope);

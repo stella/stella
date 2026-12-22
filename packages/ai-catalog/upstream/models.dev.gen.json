@@ -7841,6 +7841,40 @@
         "temperature": false,
         "tool_call": true
       },
+      "claude-opus-5-6": {
+        "cost": {
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "input": 4,
+          "output": 20
+        },
+        "limit": {
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-12-21",
+        "temperature": false,
+        "tool_call": true
+      },
       "claude-sonnet-4-6": {
         "cost": {
           "cache_read": 0.3,
@@ -7949,6 +7983,40 @@
           }
         ],
         "release_date": "2026-09-28",
+        "temperature": false,
+        "tool_call": true
+      },
+      "claude-sonnet-5-6": {
+        "cost": {
+          "cache_read": 0.1,
+          "cache_write": 2.5,
+          "input": 2,
+          "output": 10
+        },
+        "limit": {
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-12-21",
         "temperature": false,
         "tool_call": true
       }
@@ -12096,30 +12164,46 @@
         "temperature": false,
         "tool_call": true
       },
+      "anthropic/claude-opus-5.6": {
+        "cost": {
+          "cache_read": 0.2,
+          "cache_write": 5,
+          "input": 4,
+          "output": 20
+        },
+        "limit": {
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-12-21",
+        "temperature": false,
+        "tool_call": true
+      },
       "anthropic/claude-sonnet-4.5": {
         "cost": {
           "cache_read": 0.3,
           "cache_write": 3.75,
-          "context_over_200k": {
-            "cache_read": 0.6,
-            "cache_write": 7.5,
-            "input": 6,
-            "output": 22.5
-          },
           "input": 3,
-          "output": 15,
-          "tiers": [
-            {
-              "cache_read": 0.6,
-              "cache_write": 7.5,
-              "input": 6,
-              "output": 22.5,
-              "tier": {
-                "size": 200000,
-                "type": "context"
-              }
-            }
-          ]
+          "output": 15
         },
         "limit": {
           "output": 64000
@@ -12241,6 +12325,40 @@
           }
         ],
         "release_date": "2026-09-28",
+        "temperature": false,
+        "tool_call": true
+      },
+      "anthropic/claude-sonnet-5.6": {
+        "cost": {
+          "cache_read": 0.1,
+          "cache_write": 2.5,
+          "input": 2,
+          "output": 10
+        },
+        "limit": {
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-12-21",
         "temperature": false,
         "tool_call": true
       },
@@ -12435,8 +12553,8 @@
       },
       "cognitivecomputations/dolphin-mistral-24b-venice-edition": {
         "cost": {
-          "input": 0.2,
-          "output": 0.9
+          "input": 0.1,
+          "output": 0.45
         },
         "limit": {
           "output": 8192
@@ -12790,9 +12908,9 @@
       },
       "deepseek/deepseek-v4-pro": {
         "cost": {
-          "cache_read": 0.2,
-          "input": 0.888188,
-          "output": 1.5082
+          "cache_read": 0.21,
+          "input": 0.69296,
+          "output": 1.5522
         },
         "limit": {
           "output": 393216
@@ -12942,9 +13060,9 @@
       },
       "deepseek/deepseek-v4.1-flash-1214": {
         "cost": {
-          "cache_read": 0.0165,
+          "cache_read": 0.009,
           "input": 0.034,
-          "output": 0.6
+          "output": 0.46
         },
         "limit": {
           "output": 384000
@@ -14068,9 +14186,9 @@
       },
       "google/gemma-4-26b-a4b-it": {
         "cost": {
-          "cache_read": 0.0375,
-          "input": 0.075,
-          "output": 0.225
+          "cache_read": 0.031875,
+          "input": 0.06375,
+          "output": 0.19125
         },
         "limit": {
           "output": 32768
@@ -15149,7 +15267,7 @@
           "output": 3.1
         },
         "limit": {
-          "output": 524288
+          "output": 262144
         },
         "modalities": {
           "input": [
@@ -15643,9 +15761,9 @@
       },
       "moonshotai/kimi-k3.1-pro": {
         "cost": {
-          "cache_read": 0.155,
-          "input": 0.207,
-          "output": 8.1
+          "cache_read": 0.17205,
+          "input": 0.2298,
+          "output": 8.991
         },
         "limit": {
           "output": 1048576
@@ -15671,6 +15789,38 @@
         ],
         "release_date": "2026-10-23",
         "temperature": true,
+        "tool_call": true
+      },
+      "moonshotai/kimi-k3.1-pro:tee": {
+        "cost": {
+          "cache_read": 0.4,
+          "input": 4,
+          "output": 20
+        },
+        "limit": {
+          "output": 1048576
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "none",
+              "low",
+              "high",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-10-23",
+        "temperature": false,
         "tool_call": true
       },
       "moonshotai/kimi-k3:tee": {
@@ -18047,9 +18197,8 @@
       },
       "openai/gpt-oss-120b": {
         "cost": {
-          "cache_read": 0.0185,
-          "input": 0.037,
-          "output": 0.17
+          "input": 0.09,
+          "output": 0.36
         },
         "limit": {
           "output": 131072
@@ -19008,9 +19157,9 @@
       },
       "qwen/qwen3.5-9b": {
         "cost": {
-          "cache_read": 0.067,
-          "input": 0.075,
-          "output": 0.11
+          "cache_read": 0.0765,
+          "input": 0.085,
+          "output": 0.125
         },
         "limit": {
           "output": 40960
@@ -20229,6 +20378,40 @@
         "temperature": true,
         "tool_call": true
       },
+      "subquadratic/subq-savant-1.5": {
+        "cost": {
+          "cache_read": 0.005,
+          "input": 0.05,
+          "output": 0.25
+        },
+        "limit": {
+          "output": 32768
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-12-21",
+        "temperature": false,
+        "tool_call": true
+      },
       "tencent/hy-mt2-1.8b": {
         "cost": {
           "input": 0.044,
@@ -21342,9 +21525,9 @@
       },
       "z-ai/glm-5.3": {
         "cost": {
-          "cache_read": 0.0689,
-          "input": 0.0697,
-          "output": 1.4
+          "cache_read": 0.0765,
+          "input": 0.0774,
+          "output": 1.554
         },
         "limit": {
           "output": 131072
@@ -21371,9 +21554,9 @@
       },
       "z-ai/glm-5.3-flash": {
         "cost": {
-          "cache_read": 0.041,
-          "input": 0.042,
-          "output": 0.184
+          "cache_read": 0.02,
+          "input": 0.11,
+          "output": 0.6
         },
         "limit": {
           "output": 131072
@@ -21548,6 +21731,35 @@
         ],
         "release_date": "2026-08-14",
         "temperature": true,
+        "tool_call": true
+      },
+      "z-ai/glm-5.3:tee": {
+        "cost": {
+          "cache_read": 0.45,
+          "input": 1.8,
+          "output": 5.75
+        },
+        "limit": {
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "high",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-08-14",
+        "temperature": false,
         "tool_call": true
       },
       "z-ai/glm-5.4": {
@@ -21758,9 +21970,9 @@
       },
       "~deepseek/deepseek-flash-latest": {
         "cost": {
-          "cache_read": 0.0165,
+          "cache_read": 0.009,
           "input": 0.034,
-          "output": 0.6
+          "output": 0.46
         },
         "limit": {
           "output": 943718
@@ -22124,9 +22336,9 @@
       },
       "~moonshotai/kimi-pro-latest": {
         "cost": {
-          "cache_read": 0.155,
-          "input": 0.207,
-          "output": 8.1
+          "cache_read": 0.17205,
+          "input": 0.2298,
+          "output": 8.991
         },
         "limit": {
           "output": 943718
@@ -22152,6 +22364,38 @@
         ],
         "release_date": "2026-11-30",
         "temperature": true,
+        "tool_call": true
+      },
+      "~moonshotai/kimi-pro-latest:tee": {
+        "cost": {
+          "cache_read": 0.4,
+          "input": 4,
+          "output": 20
+        },
+        "limit": {
+          "output": 943718
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "none",
+              "low",
+              "high",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-11-30",
+        "temperature": false,
         "tool_call": true
       },
       "~openai/gpt-astra-latest": {
@@ -22448,9 +22692,9 @@
       },
       "~z-ai/glm-flash-latest": {
         "cost": {
-          "cache_read": 0.041,
-          "input": 0.042,
-          "output": 0.184
+          "cache_read": 0.02,
+          "input": 0.11,
+          "output": 0.6
         },
         "limit": {
           "output": 943718
@@ -22537,6 +22781,35 @@
         ],
         "release_date": "2026-08-19",
         "temperature": true,
+        "tool_call": true
+      },
+      "~z-ai/glm-latest:tee": {
+        "cost": {
+          "cache_read": 0.45,
+          "input": 1.8,
+          "output": 5.75
+        },
+        "limit": {
+          "output": 943718
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "high",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-08-19",
+        "temperature": false,
         "tool_call": true
       }
     }

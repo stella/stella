@@ -25,7 +25,13 @@ testPostgresWriteWorkflow(
             events: [],
           },
           refused: input("member"),
-          refusal: { code: 404, response: { message: "Time entry not found" } },
+          refusal: {
+            code: 404,
+            response: {
+              code: "time_entry_not_found",
+              message: "Time entry not found",
+            },
+          },
           retry: input("owner"),
           success: { deleted: true },
           after: {

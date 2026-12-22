@@ -144,6 +144,7 @@ import type {
   SequencedRunMessage,
 } from "@/api/lib/desktop-runner/store";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { toolNameOnMcpServer } from "@/api/lib/mcp-upstream/namespace";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -1274,7 +1275,7 @@ const finishedRunChunks = ({
 };
 
 /** Telling a turn's agent where the member's files go, on local runs only. */
-export const LOCAL_RUN_OUTPUTS_INSTRUCTIONS = `Files meant for the member go in the outputs/ folder of your working folder, as ${RUN_OUTPUT_FILE_EXTENSIONS.join(", ")}: when your turn ends, the chat shows what you wrote there. Everything else in the working folder, scratch files and caches included, stays on this computer.`;
+export const LOCAL_RUN_OUTPUTS_INSTRUCTIONS = `Files meant for the member go in the outputs/ folder of your working folder, as ${RUN_OUTPUT_FILE_EXTENSIONS.join(", ")}: when your turn ends, the chat shows what you wrote there. Everything else in the working folder, scratch files and caches included, stays on this computer. Create scratch files by path in the folder $TMPDIR names, as in mktemp "$TMPDIR/draft.XXXXXX"; plain mktemp and /tmp may not be writable. On macOS, redirect what textutil converts, as in textutil -convert docx -stdout letter.txt > outputs/letter.docx, instead of letting it save the file.`;
 
 /**
  * Why a lost run ended the turn: its computer was linked again under a new
@@ -1745,8 +1746,7 @@ const isPlainArgs = (value: unknown): value is Record<string, unknown> =>
  * stella server.
  */
 const presentedTool = (name: string, serverName: string): string | null => {
-  const prefix = `mcp__${serverName}__`;
-  const tool = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  const tool = toolNameOnMcpServer(name, { serverName });
   return chatMcpAppForTool(tool) === undefined ? null : tool;
 };
 

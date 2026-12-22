@@ -78,9 +78,13 @@ export type SellerProfileInput = Parameters<
   (typeof api)["seller-profiles"]["post"]
 >[0];
 
+export type SellerProfilePatch = Parameters<
+  ReturnType<(typeof api)["seller-profiles"]>["patch"]
+>[0];
+
 export type SellerProfileCommand =
   | { type: "create"; values: SellerProfileInput }
-  | { type: "update"; id: string; values: SellerProfileInput }
+  | { type: "update"; id: string; values: SellerProfilePatch }
   | { type: "default"; id: string }
   | { type: "archive"; id: string };
 
@@ -98,26 +102,7 @@ export const sendSellerProfileCommand = async (
   });
   switch (command.type) {
     case "update":
-      return unwrapApiResponse(
-        await profile.patch({
-          ...command.values,
-          registrationId: command.values.registrationId ?? null,
-          taxId: command.values.taxId ?? null,
-          vatId: command.values.vatId ?? null,
-          registerEntry: command.values.registerEntry ?? null,
-          barRegistration: command.values.barRegistration ?? null,
-          addressLine1: command.values.addressLine1 ?? null,
-          addressLine2: command.values.addressLine2 ?? null,
-          city: command.values.city ?? null,
-          postalCode: command.values.postalCode ?? null,
-          country: command.values.country ?? null,
-          email: command.values.email ?? null,
-          iban: command.values.iban ?? null,
-          bic: command.values.bic ?? null,
-          accountNumber: command.values.accountNumber ?? null,
-          footerNotes: command.values.footerNotes ?? null,
-        }),
-      );
+      return unwrapApiResponse(await profile.patch(command.values));
     case "default":
       return unwrapApiResponse(await profile.default.post());
     case "archive":

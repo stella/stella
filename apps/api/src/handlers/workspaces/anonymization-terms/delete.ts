@@ -54,11 +54,7 @@ const deleteWorkspaceAnonymizationTerm = createSafeHandler(
               eq(anonymizationBlacklistEntries.workspaceId, workspaceId),
             ),
           )
-          .returning({
-            id: anonymizationBlacklistEntries.id,
-            canonical: anonymizationBlacklistEntries.canonical,
-            label: anonymizationBlacklistEntries.label,
-          });
+          .returning({ id: anonymizationBlacklistEntries.id });
 
         if (!deleted) {
           return Result.err(
@@ -73,11 +69,11 @@ const deleteWorkspaceAnonymizationTerm = createSafeHandler(
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
           resourceId: workspaceId,
-          changes: {
-            anonymizationTerms: {
-              old: { removed: deleted },
-              new: null,
-            },
+          // Counts only: the log outlives a term's removal.
+          metadata: {
+            field: "anonymizationTerms",
+            addedCount: 0,
+            deletedCount: 1,
           },
         });
         return Result.ok();

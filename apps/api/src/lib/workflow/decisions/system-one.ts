@@ -21,10 +21,15 @@ import { maxOf } from "@stll/collections";
  * choice outside its own criteria is a transport error, never a value.
  */
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
+import { classifyFailure } from "@stll/errors";
 import { createFetchWithTimeout } from "@stll/fetch";
 import type { Fetcher } from "@stll/fetch";
 
 import type { DecisionModelProvider } from "@/api/lib/ai-config";
+import {
+  PROVIDER_CALL_FAILURE_REASON,
+  providerStatusKind,
+} from "@/api/lib/errors/provider-call-error";
 
 const SYSTEM_ONE_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 export const DEFAULT_SYSTEM_ONE_MODEL =
@@ -138,6 +143,27 @@ export class SystemOneError extends TaggedError("SystemOneError")<{
   status?: number | undefined;
   cause?: unknown;
 }> {}
+
+type DecisionHttpErrorOptions = { provider: string; status: number };
+
+/**
+ * A decision provider's unsuccessful answer. A status that says whose fault it
+ * is names the reason, the way generation reads it; any other stays a defect.
+ */
+export const decisionHttpError = ({
+  provider,
+  status,
+}: DecisionHttpErrorOptions) => {
+  const error = new SystemOneError({
+    kind: "http",
+    status,
+    message: `${provider} responded with HTTP ${String(status)}`,
+  });
+  const kind = providerStatusKind(status);
+  return kind === null
+    ? error
+    : classifyFailure(error, PROVIDER_CALL_FAILURE_REASON[kind]);
+};
 
 /** Typed constructors, so a question's option type flows into its answer. */
 export const choice = <const TOption extends string>(
@@ -435,11 +461,7 @@ export const createSystemOneClient = ({
         attempt === MAX_ATTEMPTS - 1
       ) {
         return Result.err(
-          new SystemOneError({
-            kind: "http",
-            status: response.status,
-            message: `TypeSafe responded with HTTP ${String(response.status)}`,
-          }),
+          decisionHttpError({ provider: "TypeSafe", status: response.status }),
         );
       }
       const waited = await Result.tryPromise({

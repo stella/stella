@@ -216,6 +216,10 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
             startRendering,
           }: PageRender): Promise<Response> => {
             if (isSsrDocumentRequest(request)) {
+              // Set once the start handler has matched the request.
+              let readMatches = (): readonly { routeId: string }[] => [];
+              const reportError = (error: unknown) =>
+                reportSsrError(error, readMatches());
               return await fetchBoundedSsrResponse({
                 request,
                 // The slot outlives an early answer: a request cut short
@@ -229,6 +233,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
                       createStartHandler(
                         defineHandlerCallback(
                           async ({ router, responseHeaders }) => {
+                            readMatches = () => router.state.matches;
                             // A client-only route can opt in to request-local
                             // labels before its root loader runs in the browser.
                             if (
@@ -258,7 +263,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
                               router,
                               responseHeaders,
                               children: createElement(StartServer, { router }),
-                              reportError: reportSsrError,
+                              reportError,
                             });
                             if (rendered.isErr()) {
                               throw rendered.error;
@@ -279,7 +284,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
                       )(renderRequest),
                     ),
                   ),
-                reportError: reportSsrError,
+                reportError,
                 deadlineEnding,
               });
             }
@@ -291,7 +296,8 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
                 request,
                 fetchResponse: async (renderRequest) =>
                   await hold(Promise.resolve(handler.fetch(renderRequest))),
-                reportError: reportSsrError,
+                // The default start handler keeps its router to itself.
+                reportError: (error) => reportSsrError(error, []),
                 deadlineEnding,
               });
             }

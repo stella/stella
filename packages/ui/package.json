@@ -338,6 +338,7 @@
     "./hooks/use-mobile": "./src/hooks/use-mobile.ts",
     "./hooks/use-prefers-reduced-motion": "./src/hooks/use-prefers-reduced-motion.ts",
     "./hooks/use-viewport-width": "./src/hooks/use-viewport-width.ts",
+    "./editable-target": "./src/lib/editable-target.ts",
     "./file-picker": "./src/lib/file-picker.ts",
     "./lib/overlay-layer": "./src/lib/overlay-layer.ts",
     "./lib/utils": "./src/lib/utils.ts",
