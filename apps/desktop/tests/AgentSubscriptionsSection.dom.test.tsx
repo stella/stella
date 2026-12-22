@@ -622,7 +622,7 @@ test("Check again shows the check running, then what the CLI answered", async ()
 
 test("every subscription row says its sign-in the same way and keeps one text edge", async () => {
   const email = "counsel.with.a.long.address@example-law-firm.test";
-  const { findByText, getByText } = renderSection({
+  const { findByText, getByText, queryByText } = renderSection({
     harnesses: () =>
       statuses(
         { state: "ready", active: "0.164.0" },
@@ -638,8 +638,22 @@ test("every subscription row says its sign-in the same way and keeps one text ed
     claudeCode: () => ({ state: "signed_in", email, plan: "pro" }),
     antigravity: () => ({ state: "signed_in", version: "1.5.17" }),
   });
+  const versions = [
+    ["Codex", "0.164.0"],
+    ["Claude Code", "2.1.309"],
+    [antigravityMessages.title, "1.5.17"],
+  ] as const;
   const signedInAs = message(defaultMessages.agentSubscriptions.signedInAs, {
     email,
+  });
+  await Promise.all(
+    versions.map(async ([name, version]) =>
+      findByText(message(install.ready, { name, version })),
+    ),
+  );
+  // Every greyed out stand-in has given way to its row.
+  await waitFor(() => {
+    expect(queryByText(antigravityMessages.checking)).toBeNull();
   });
   const rows = await Promise.all(
     [
@@ -685,13 +699,6 @@ test("every subscription row says its sign-in the same way and keeps one text ed
   );
   expect(signOuts).toHaveLength(2);
   expect(getByText(defaultMessages.agentSubscriptions.signedIn)).toBeTruthy();
-  for (const [name, version] of [
-    ["Codex", "0.164.0"],
-    ["Claude Code", "2.1.309"],
-    [antigravityMessages.title, "1.5.17"],
-  ] as const) {
-    expect(getByText(message(install.ready, { name, version }))).toBeTruthy();
-  }
 });
 
 test("shown again, a row starts from its last answer while a slow read runs", async () => {
@@ -767,5 +774,83 @@ test("shown again, a row starts from its last answer while a slow read runs", as
     expect(
       calls.slice(readsBefore).includes("claude_code_auth_get_status"),
     ).toBe(true);
+  });
+});
+
+test("every row is there, greyed out, until its status is read, and goes when it is refused", async () => {
+  const answers = {
+    chatGpt: Promise.withResolvers<unknown>(),
+    claudeCode: Promise.withResolvers<unknown>(),
+    antigravity: Promise.withResolvers<unknown>(),
+  };
+  const view = renderSection({
+    harnesses: async () => Promise.withResolvers<never>().promise,
+    chatGpt: async () => answers.chatGpt.promise,
+    claudeCode: async () => answers.claudeCode.promise,
+    antigravity: async () => answers.antigravity.promise,
+  });
+  const messages = defaultMessages.agentSubscriptions;
+  const rows = () =>
+    view.getAllByRole("listitem").map((row) => ({
+      waiting: "disabled" in row.dataset,
+      title: [
+        messages.chatGpt,
+        messages.claudeCode.title,
+        messages.antigravity.title,
+      ].find((title) => row.textContent.startsWith(title)),
+    }));
+  expect(rows()).toEqual([
+    { waiting: true, title: messages.chatGpt },
+    { waiting: true, title: messages.claudeCode.title },
+    { waiting: true, title: messages.antigravity.title },
+  ]);
+
+  await act(async () => {
+    answers.chatGpt.resolve(SIGNED_OUT_CHATGPT);
+    await drainReactScheduler();
+  });
+  await view.findByText(messages.notSignedIn);
+  expect(rows()).toEqual([
+    { waiting: false, title: messages.chatGpt },
+    { waiting: true, title: messages.claudeCode.title },
+    { waiting: true, title: messages.antigravity.title },
+  ]);
+
+  await act(async () => {
+    answers.claudeCode.resolve({ state: "signed_out" });
+    answers.antigravity.resolve(null);
+    await drainReactScheduler();
+  });
+  await waitFor(() => {
+    expect(rows()).toEqual([
+      { waiting: false, title: messages.chatGpt },
+      { waiting: false, title: messages.claudeCode.title },
+    ]);
+  });
+});
+
+test("nothing can be installed from a row that is still greyed out", async () => {
+  const claudeCode = Promise.withResolvers<unknown>();
+  const view = renderSection({
+    harnesses: () =>
+      statuses(
+        { state: "ready", active: "0.164.0" },
+        { state: "not_installed" },
+      ),
+    claudeCode: async () => claudeCode.promise,
+  });
+  const installs = () =>
+    view.calls.filter(({ command }) => command === "harness_install").length;
+  const button = await view.findByRole("button", { name: install.install });
+  fireEvent.click(button);
+  expect(installs()).toBe(0);
+
+  await act(async () => {
+    claudeCode.resolve({ state: "not_installed" });
+    await drainReactScheduler();
+  });
+  fireEvent.click(await view.findByRole("button", { name: install.install }));
+  await waitFor(() => {
+    expect(installs()).toBe(1);
   });
 });

@@ -57,6 +57,7 @@
     "billingDraftsForgetPreference": "Zapomenout preferenci",
     "billingDraftsGranted": "Navrhuje popisy vašich časových záznamů.",
     "billingDraftsManaged": "Vaše organizace v tomto počítači vypnula návrhy od služby stella AI.",
+    "billingDraftsOff": "Návrhy od služby stella AI jsou pro vaši organizaci vypnuté.",
     "billingDraftsPreference": "Vaše preference pro návrhy",
     "billingDraftsRevoked": "Navrhne popisy časových záznamů, jakmile to povolíte.",
     "billingDraftsTitle": "Návrhy stella AI",

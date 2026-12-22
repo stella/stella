@@ -57,6 +57,7 @@
     "billingDraftsForgetPreference": "Preferencia törlése",
     "billingDraftsGranted": "Leírást javasol az időbejegyzéseihez.",
     "billingDraftsManaged": "A szervezete ezen a számítógépen kikapcsolta a stella AI-javaslatokat.",
+    "billingDraftsOff": "A stella AI-javaslatok ki vannak kapcsolva a szervezeténél.",
     "billingDraftsPreference": "Az Ön javaslati preferenciája",
     "billingDraftsRevoked": "Leírást javasol az időbejegyzéseihez, amint engedélyezi.",
     "billingDraftsTitle": "stella AI javaslatok",

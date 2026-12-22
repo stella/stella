@@ -57,6 +57,7 @@
     "billingDraftsForgetPreference": "Aizmirst preferenci",
     "billingDraftsGranted": "Sagatavo jūsu laika ierakstu aprakstus.",
     "billingDraftsManaged": "Jūsu organizācija šajā datorā ir izslēgusi stella AI melnrakstus.",
+    "billingDraftsOff": "stella AI melnraksti jūsu organizācijā ir izslēgti.",
     "billingDraftsPreference": "Jūsu melnrakstu preference",
     "billingDraftsRevoked": "Sagatavos laika ierakstu aprakstus, tiklīdz to atļausiet.",
     "billingDraftsTitle": "stella AI melnraksti",

@@ -81,6 +81,7 @@ import {
   hasConsentToWithdraw,
 } from "./billing-draft-logic";
 import { useBillingDraftSettings } from "./billing-draft-settings";
+import type { BillingDraftSettings } from "./billing-draft-settings";
 import type { DraftConsentStatus } from "./billing-draft-transport";
 import {
   CAPTURE_MODES,
@@ -1310,36 +1311,34 @@ export const ActivitySettingsPane = () => {
  * withdraws it.
  * Withdrawing stays possible whenever consent exists, even where the firm
  * has drafting off; it applies in this window at once and is sent again
- * until the server confirms it. Where managed policy turns drafts off, the
- * row says so and only withdrawing remains.
+ * until the server confirms it. The row is always there: while the settings
+ * are read, or where the choice does not apply, it is greyed out and says so.
  */
 const BillingDraftConsentSettings = () => {
   const t = useTranslations("activity");
   const { settings, setConsent, setPreference } = useBillingDraftSettings(true);
-  // A read that failed is said, not hidden as a choice that does not apply.
-  if (settings.type === "failed") {
+  const ids = settingsRowIds(AI_DRAFTS_ROW_ID);
+  if (settings.type !== "ready" || aiDraftsChoice(settings) === "notOffered") {
     return (
       <SettingsRow
-        description={t("billingDraftsUnavailable")}
+        description={t(lockedDraftsLine(settings))}
+        disabled
+        id={AI_DRAFTS_ROW_ID}
         title={t("billingDraftsTitle")}
-      />
+      >
+        <Switch
+          aria-describedby={ids.description}
+          aria-labelledby={ids.label}
+          checked={false}
+          disabled
+          id={ids.control}
+        />
+      </SettingsRow>
     );
   }
-  if (settings.type !== "ready") {
-    return null;
-  }
   const managed = settings.policy === "managedOff";
-  if (aiDraftsChoice(settings) === "notOffered") {
-    return managed ? (
-      <SettingsRow
-        description={t("billingDraftsManaged")}
-        title={t("billingDraftsTitle")}
-      />
-    ) : null;
-  }
   const { consent, preference } = settings;
   const { checked, disabled } = draftConsentSwitch(consent);
-  const ids = settingsRowIds(AI_DRAFTS_ROW_ID);
   return (
     <>
       <SettingsRow
@@ -1412,6 +1411,26 @@ const AI_DRAFTS_ROW_ID = "activity-ai-drafts";
 /** A withdrawal applies here at once, before the server confirms it. */
 const isWithdrawing = (consent: DraftConsentStatus) =>
   consent === "pending-withdrawal" || consent === "withdrawal-unconfirmed";
+
+/** Why the drafts switch cannot be used, or what drafts do while the settings
+ *  are still being read. */
+const lockedDraftsLine = (settings: BillingDraftSettings) => {
+  switch (settings.type) {
+    case "loading":
+    case "unavailable":
+      return "billingDraftsGranted";
+    // A read that failed is said, not shown as a choice that does not apply.
+    case "failed":
+      return "billingDraftsUnavailable";
+    case "ready":
+      return settings.policy === "managedOff"
+        ? "billingDraftsManaged"
+        : "billingDraftsOff";
+    default:
+      settings satisfies never;
+      return panic("Unknown stella AI draft settings.");
+  }
+};
 
 /** What drafts do while consent is in this state. */
 const draftsLine = (consent: DraftConsentStatus) => {

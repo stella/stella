@@ -57,6 +57,7 @@
     "billingDraftsForgetPreference": "Forget preference",
     "billingDraftsGranted": "Drafts the descriptions of your time entries.",
     "billingDraftsManaged": "Your organization has turned off stella AI drafts on this computer.",
+    "billingDraftsOff": "stella AI drafts are turned off for your organization.",
     "billingDraftsPreference": "Your drafting preference",
     "billingDraftsRevoked": "Drafts time entry descriptions once you allow it.",
     "billingDraftsTitle": "stella AI drafts",

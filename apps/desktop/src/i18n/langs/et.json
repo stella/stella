@@ -57,6 +57,7 @@
     "billingDraftsForgetPreference": "Unusta eelistus",
     "billingDraftsGranted": "Koostab teie ajakannete selgitused.",
     "billingDraftsManaged": "Teie organisatsioon on selles arvutis stella AI mustandid välja lülitanud.",
+    "billingDraftsOff": "stella AI mustandid on teie organisatsioonis välja lülitatud.",
     "billingDraftsPreference": "Teie kavandite eelistus",
     "billingDraftsRevoked": "Koostab ajakannete selgitused, kui olete selle lubanud.",
     "billingDraftsTitle": "stella AI kavandid",

@@ -57,6 +57,7 @@
     "billingDraftsForgetPreference": "Zapomnij preferencję",
     "billingDraftsGranted": "Proponuje opisy Twoich wpisów czasu.",
     "billingDraftsManaged": "Twoja organizacja wyłączyła na tym komputerze propozycje stella AI.",
+    "billingDraftsOff": "Propozycje stella AI są wyłączone w Twojej organizacji.",
     "billingDraftsPreference": "Twoja preferencja dla propozycji",
     "billingDraftsRevoked": "Zaproponuje opisy wpisów czasu, gdy na to zezwolisz.",
     "billingDraftsTitle": "Propozycje stella AI",
