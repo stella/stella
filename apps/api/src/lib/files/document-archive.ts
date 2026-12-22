@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import { inflateRawSync } from "node:zlib";
+import { constants, inflateRawSync } from "node:zlib";
 
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -199,6 +199,36 @@ export const openDocumentArchive = async (bytes: Uint8Array) => {
   }
   return Result.ok(files);
 };
+
+/** What the start of a part may inflate to. */
+const ENTRY_START_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The beginning of a part, from at most the given number of its stored bytes.
+ * For a caller that needs a book's first pages and not the book; a part read
+ * this way has no integrity check, because its checksum covers all of it.
+ */
+export const readArchiveEntryStart = (
+  entry: ZipEntry,
+  maxStoredBytes: number,
+) =>
+  Result.try({
+    try: (): Uint8Array => {
+      const start = entry.data.subarray(0, maxStoredBytes);
+      return entry.method === ZIP_METHOD_STORED
+        ? start
+        : inflateRawSync(start, {
+            finishFlush: constants.Z_SYNC_FLUSH,
+            maxOutputLength: ENTRY_START_MAX_BYTES,
+          });
+    },
+    catch: () =>
+      new DocumentPackageError({
+        message: "The start of a ZIP entry could not be decompressed",
+        reason: "invalid",
+      }),
+  });
+
 export const readArchiveEntry = (entry: ZipEntry) => {
   const content = Result.try({
     try: () =>

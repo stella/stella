@@ -46,10 +46,8 @@ import {
   assembleMultiPartLibraryRevision,
   type MultiPartRevisionInput,
 } from "@/api/lib/library/assemble-revision";
-import {
-  deriveLibraryFileMetadata,
-  toDerivedMetadataSnapshot,
-} from "@/api/lib/library/derive-metadata";
+import { toDerivedMetadataSnapshot } from "@/api/lib/library/derive-metadata";
+import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import {
   cleanupLibrarySourceObject,
@@ -508,9 +506,11 @@ const prepareImportParts = async ({
   };
   inputs: readonly ScannedLibraryImportInput[];
 }): Promise<Result<PreparedImportPart[], HandlerError | SafeDbError>> => {
+  const metadata = await readScannedMetadata(inputs);
   const partEntries = manifest.parts.flatMap((partDef, ordinal) => {
     const input = inputs[partDef.fileIndex];
-    return input ? [{ partDef, ordinal, input }] : [];
+    const derived = metadata[partDef.fileIndex];
+    return input && derived ? [{ partDef, ordinal, input, derived }] : [];
   });
   // db-await-in-loop: each staged part uploads and records its own pending-upload intent
   const preparedResults = await Promise.all(
@@ -518,17 +518,10 @@ const prepareImportParts = async ({
       async ({
         partDef,
         ordinal,
-        input,
+        input: { scanned },
+        derived,
       }): Promise<Result<PreparedImportPart, HandlerError | SafeDbError>> => {
-        const { format, scanned } = input;
         const safeFilename = sanitizeFilename(scanned.fileName);
-        const derived = deriveLibraryFileMetadata({
-          filename: safeFilename,
-          format,
-          sha256Hex: scanned.sha256Hex,
-          byteSize: scanned.byteSize,
-          bytes: new Uint8Array(scanned.file.bytes),
-        });
         const storedResult = await storeLibraryEditionSource({
           safeDb,
           organizationId,

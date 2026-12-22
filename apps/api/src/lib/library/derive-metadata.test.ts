@@ -112,6 +112,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
         sha256Hex: "c".repeat(64),
         byteSize: 100,
         bytes: emptyBytes,
+        openingText: "",
       }),
       deriveLibraryFileMetadata({
         filename: "01_Kapitola_1.docx",
@@ -119,6 +120,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
         sha256Hex: "a".repeat(64),
         byteSize: 100,
         bytes: emptyBytes,
+        openingText: "",
       }),
       deriveLibraryFileMetadata({
         filename: "01_Kapitola_1_dup.docx",
@@ -126,6 +128,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
         sha256Hex: "d".repeat(64),
         byteSize: 100,
         bytes: emptyBytes,
+        openingText: "",
       }),
     ];
 
@@ -175,6 +178,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
       bytes: new Uint8Array(),
       sha256Hex: "0".repeat(64),
       byteSize: 0,
+      openingText: "",
     });
     expect(derived.commonStem).toBe("Civil Code – Commentary on Family Law");
     expect(derived.partLabel?.value).toBe("§§ 655–975");

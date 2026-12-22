@@ -181,13 +181,19 @@ const normalizeWhitespace = (value: string): string =>
 const stripExtension = (filename: string): string =>
   filename.replace(/\.(?:docx|pdf|epub)$/iu, "");
 
-const decodeXmlEntities = (value: string): string =>
-  value
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'");
+const XML_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
+
+export const decodeXmlEntities = (value: string): string =>
+  value.replaceAll(
+    /&(amp|lt|gt|quot|apos);/gu,
+    (entity, name: string) => XML_ENTITIES.get(name) ?? entity,
+  );
 
 const readXmlTagValues = (xml: string, localName: string): string[] => {
   const lower = xml.toLowerCase();
@@ -723,13 +729,17 @@ const extractPdfInfoMetadata = (pdfInfo?: {
   return result;
 };
 
+/** How much of a file's opening text its metadata is read from. */
+export const OPENING_TEXT_MAX_CHARS = 6000;
+
 export type DeriveLibraryFileMetadataOptions = {
   filename: string;
   format: LibrarySourceFormat;
   sha256Hex: string;
   byteSize: number;
   bytes: Uint8Array;
-  openingText?: string;
+  /** What the file prints on its opening pages, or "" where it prints nothing. */
+  openingText: string;
   pdfInfo?: {
     title?: string;
     author?: string;
@@ -742,11 +752,12 @@ export const deriveLibraryFileMetadata = ({
   sha256Hex,
   byteSize,
   bytes,
-  openingText = "",
+  openingText: printedOpening,
   pdfInfo,
 }: DeriveLibraryFileMetadataOptions): DerivedLibraryFileMetadata => {
   const fnSignals = extractFilenameSignals(filename);
-  const sampleText = `${fnSignals.readable}\n${openingText.slice(0, 6000)}`;
+  const openingText = printedOpening.slice(0, OPENING_TEXT_MAX_CHARS);
+  const sampleText = `${fnSignals.readable}\n${openingText}`;
 
   let formatMeta: FormatSpecificMetadata;
   if (format === "docx") {
