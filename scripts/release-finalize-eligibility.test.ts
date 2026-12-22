@@ -119,6 +119,13 @@ test("a staging run title naming the candidate tag is eligible", () => {
   expect(output).toBe(`sha=${sha}\n`);
 });
 
+test("a later tag that names no canonical candidate leaves the candidate eligible", () => {
+  const { sha, output } = decide({
+    laterTags: ["v1.2.3-rc.notes", "v1.2.3-rc.10x"],
+  });
+  expect(output).toBe(`sha=${sha}\n`);
+});
+
 test("a later candidate of another release leaves the candidate eligible", () => {
   const { sha, output } = decide({ laterTags: ["v1.2.4-rc.1"] });
   expect(output).toBe(`sha=${sha}\n`);
