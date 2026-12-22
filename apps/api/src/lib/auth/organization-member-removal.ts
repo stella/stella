@@ -72,6 +72,19 @@ const leaveFailure = (error: unknown): HandlerError | UnhandledException => {
         "You are the only owner. Make another member an owner before you leave.",
     });
   }
+  if (
+    refusal instanceof APIError &&
+    refusal.body?.["error"] ===
+      ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth
+  ) {
+    return new HandlerError({
+      cause: error,
+      status: 400,
+      code: ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth,
+      message:
+        "Your running timer is in a locked month. Ask an administrator to unlock that month before you leave.",
+    });
+  }
   return (
     databaseConstraintRefusal(error) ?? new UnhandledException({ cause: error })
   );

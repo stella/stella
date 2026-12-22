@@ -161,6 +161,7 @@ test.each([
     "organization_leave_organization_changed",
     messages.admin.leaveRefusedOrganizationChanged,
   ],
+  ["time_period_locked", messages.admin.leaveRefusedLockedMonth],
   ["member_removal_busy", messages.errors.actionAdmission.concurrencyBusy],
 ])(
   "leave refusal %s explains the next step and keeps membership",

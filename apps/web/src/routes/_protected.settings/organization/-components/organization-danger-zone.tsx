@@ -58,6 +58,8 @@ const resolveRefusalMessageKey = (code: string | undefined) => {
       return "admin.leaveRefusedOnlyOwner";
     case ORGANIZATION_LEAVE_REFUSAL_CODE.organizationChanged:
       return "admin.leaveRefusedOrganizationChanged";
+    case ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth:
+      return "admin.leaveRefusedLockedMonth";
     case MATTER_STEWARD_HANDOVER_REQUIRED_CODE:
       return "admin.leaveRefusedLastAssigned";
     case MEMBER_REMOVAL_BUSY_CODE:

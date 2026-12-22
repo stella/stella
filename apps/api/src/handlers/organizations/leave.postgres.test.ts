@@ -3,6 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import {
   MEMBER_REMOVAL_BUSY_CODE,
   ORGANIZATION_LEAVE_REFUSAL_CODE,
@@ -14,14 +15,18 @@ import { rootDb } from "@/api/db/root";
 import {
   auditLogs,
   entities,
+  organizationSettings,
   taskAssignees,
+  timeEntries,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { organizationsRoute } from "@/api/handlers/organizations/routes";
 import { getAuth } from "@/api/lib/auth";
+import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { cents } from "@/api/lib/money";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
@@ -301,6 +306,53 @@ describe.skipIf(!runPostgresTests)("leaving an organization (postgres)", () => {
     );
     expect(await assigneeCount(task.taskId)).toBe(1);
     expect(await membershipAudit(organizationId)).toEqual([]);
+  });
+
+  test("a running timer in a locked month keeps the member", async () => {
+    const owner = await signIn("owner");
+    const leaver = await signIn("leaver");
+    const organizationId = await createOrganization(owner);
+    await join(leaver, { owner, organizationId, role: "member" });
+    await rootDb
+      .insert(organizationSettings)
+      .values({ organizationId, timeLockedThroughMonth: "2026-10-31" })
+      .onConflictDoUpdate({
+        target: organizationSettings.organizationId,
+        set: { timeLockedThroughMonth: "2026-10-31" },
+      });
+    const timerId = createSafeId<"timeEntry">();
+    await rootDb.insert(timeEntries).values({
+      id: timerId,
+      organizationId,
+      workspaceId: null,
+      activityGroup: TIME_ENTRY_ACTIVITY_GROUP.INTERNAL,
+      userId: leaver.userId,
+      dateWorked: "2026-10-15",
+      timezoneId: "UTC",
+      durationMinutes: 0,
+      billedMinutes: 0,
+      rateAtEntry: cents(0),
+      billable: false,
+      currency: UNPRICED_TIME_ENTRY_CURRENCY,
+      narrative: "",
+      source: "timer",
+      timerStartedAt: new Date("2026-10-15T09:00:00Z"),
+    });
+
+    const response = await leave(leaver, {
+      expectedOrganizationId: organizationId,
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      code: ORGANIZATION_LEAVE_REFUSAL_CODE.timerInLockedMonth,
+    });
+    expect(await membersOf(organizationId)).toContain(leaver.userId);
+    const [timer] = await rootDb
+      .select({ stoppedAt: timeEntries.timerStoppedAt })
+      .from(timeEntries)
+      .where(eq(timeEntries.id, timerId));
+    expect(timer?.stoppedAt).toBeNull();
   });
 
   test("an owner is refused when the other owner's departure commits first", async () => {
