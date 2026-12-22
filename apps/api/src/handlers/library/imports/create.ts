@@ -229,6 +229,8 @@ type ResolvedImportTarget = {
   workPrimaryActEli: string | null;
   targetWorkId: SafeId<"libraryWork">;
   targetEditionId: SafeId<"libraryEdition">;
+  /** The day of the law of an existing edition; null without one. */
+  existingCutoffDate: string | null;
   nextRevisionNumber: number;
   existingParts: ExistingRevisionPart[];
 };
