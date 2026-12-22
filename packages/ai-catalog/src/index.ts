@@ -29,6 +29,7 @@ import {
   MODEL_IMAGE_INPUT_CAPABILITIES,
   MODEL_OUTPUT_TOKEN_LIMITS,
   MODEL_REASONING_EFFORTS,
+  MODEL_RELEASE_DATES,
   MODEL_TEMPERATURE_POLICIES,
 } from "./capabilities.gen";
 import {
@@ -1364,6 +1365,20 @@ const MODEL_TEMPERATURE_POLICY_BY_ID: Readonly<
  */
 export const shouldEmitTemperature = (modelId: string): boolean =>
   MODEL_TEMPERATURE_POLICY_BY_ID[normalizeModelCatalogId(modelId)] === "emit";
+
+const MODEL_RELEASE_DATE_BY_ID: Readonly<Record<string, string | null>> =
+  MODEL_RELEASE_DATES;
+
+/**
+ * The ISO day a model was released, or null when the provider published none
+ * or the catalog does not list the id.
+ */
+export const getModelReleaseDate = (modelId: string): string | null => {
+  const id = normalizeModelCatalogId(modelId);
+  return Object.hasOwn(MODEL_RELEASE_DATE_BY_ID, id)
+    ? (MODEL_RELEASE_DATE_BY_ID[id] ?? null)
+    : null;
+};
 
 const MODEL_OUTPUT_TOKEN_LIMIT_BY_ID: Readonly<Record<string, number>> =
   MODEL_OUTPUT_TOKEN_LIMITS;

@@ -41,10 +41,8 @@ import type {
 } from "@stll/ai-catalog/benchmark-frontier";
 import {
   getModelBenchmarkMeasurements,
-  getModelUnratedReason,
   getTypicalCallCostUsd,
 } from "@stll/ai-catalog/benchmarks";
-import type { ModelUnratedReason } from "@stll/ai-catalog/benchmarks";
 import {
   AZURE_FOUNDRY_FAMILIES,
   resolveDeploymentCapability,
@@ -442,8 +440,6 @@ type BenchmarkRouteOption = CatalogChatModelOption & {
   availability: ModelBenchmarkAvailability;
   costPerTypicalCallUsd: number | null;
   measurements: ModelBenchmarkMeasurement[];
-  /** Why the catalog has no exact Arena row for this model; `null` if it has one. */
-  unratedReason: ModelUnratedReason | null;
 };
 
 export type ChatModelBenchmarkOption =
@@ -476,7 +472,6 @@ export const getChatModelBenchmarkOptions = (
             reasoningEffort === null ||
             (option.reasoningEfforts?.includes(reasoningEffort) ?? false),
         ),
-        unratedReason: getModelUnratedReason(modelId),
       } satisfies Omit<BenchmarkRouteOption, keyof CatalogChatModelOption>;
       routes.push({ ...option, ...benchmark });
     }
