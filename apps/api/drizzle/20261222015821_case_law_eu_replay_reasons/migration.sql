@@ -1,5 +1,6 @@
 -- requires: 20261003123500_case_law_replay_receipts
 -- requires: 20261022120000_case_law_batch_slots
+-- requires: 20261206070849_shared_text_rule_replay_identity
 -- requires: 20261209110213_case_law_decision_retired_at
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
@@ -9,8 +10,9 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- latest replay was written, or none has read this payload yet.
 -- - A receipt speaks only for the payload it read, so one for an earlier
 --   payload of the decision is not an answer.
--- - The newest parser version answers. At one version the terminal receipt
---   stands over a failed attempt, also where the receipt says it was written.
+-- - The newest parser version answers, and at one version the newest shared
+--   text rule epoch. At one epoch the terminal receipt stands over a failed
+--   attempt, also where the receipt says it was written.
 -- - A batch that ends held writes no receipt; its outcome is the reason,
 --   returned as a literal because the column itself is not constrained.
 -- - A redacted or listing-only decision is not answered for, nor one retired
@@ -33,18 +35,19 @@ BEGIN
   CROSS JOIN LATERAL (
     SELECT attempt.version, attempt.reason
     FROM (
-      SELECT receipt.parser_version_to AS version, receipt.reason,
-        0 AS precedence
+      SELECT receipt.parser_version_to AS version,
+        receipt.shared_text_rule_epoch AS epoch, receipt.reason,
+        0 AS precedence, receipt.created_at
       FROM public.case_law_replay_blocked AS receipt
       WHERE receipt.decision_id = decision.id
         AND receipt.source_id = decision.source_id
         AND receipt.source_raw_s3_key = decision.source_raw_s3_key
       UNION ALL
-      SELECT batch.parser_version_to,
+      SELECT batch.parser_version_to, batch.shared_text_rule_epoch,
         CASE WHEN batch.status <> 'blocked' THEN batch.failure_code
           WHEN batch.outcome = 'held-until-complete' THEN 'held-until-complete'
         END,
-        1
+        1, batch.created_at
       FROM public.case_law_replay_batches AS batch
       WHERE batch.source_id = decision.source_id
         AND batch.first_decision_id = decision.id
@@ -60,7 +63,8 @@ BEGIN
           )
         )
     ) AS attempt
-    ORDER BY attempt.version DESC, attempt.precedence
+    ORDER BY attempt.version DESC, attempt.epoch DESC, attempt.precedence,
+      attempt.created_at DESC
     LIMIT 1
   ) AS latest
   WHERE decision.id = ANY (decision_ids)

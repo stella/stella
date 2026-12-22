@@ -7,6 +7,7 @@ import path from "node:path";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawReplayBatches,
@@ -22,7 +23,7 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const MIGRATION_PATH = path.resolve(
   import.meta.dir,
-  "../../drizzle/20261218130800_case_law_eu_replay_reasons/migration.sql",
+  "../../drizzle/20261222015821_case_law_eu_replay_reasons/migration.sql",
 );
 const RAW_KEY = "raw/current";
 const EARLIER_RAW_KEY = "raw/earlier";
@@ -194,6 +195,24 @@ test("the newest parser version answers, and a terminal receipt stands over an a
   ).toEqual([]);
 });
 
+test("at one parser version the newest shared text rule epoch answers", async () => {
+  const written = { ...rejected, outcome: "changed", reason: null } as const;
+  for (const receipt of [rejected, written]) {
+    expect(
+      await reasonOf({
+        receipts: [{ ...receipt, sharedTextRuleEpoch: 0 }],
+        batches: [{ ...exhausted, sharedTextRuleEpoch: 1 }],
+      }),
+    ).toEqual([[VERSION, "adapter-exception"]]);
+  }
+  expect(
+    await reasonOf({
+      receipts: [{ ...rejected, sharedTextRuleEpoch: 1 }],
+      batches: [{ ...exhausted, sharedTextRuleEpoch: 0 }],
+    }),
+  ).toEqual([[VERSION, "no-document"]]);
+});
+
 test("nothing is answered for another payload, a dry run or a batch that is over", async () => {
   expect(
     await reasonOf({
@@ -241,9 +260,11 @@ test("only the named EU decisions that are neither redacted nor retired are answ
   });
   const retired = await addDecision({ receipts: [rejected] });
   expect(await readAs("stella_ingestion", [retired])).toHaveLength(1);
-  await db
-    .insert(caseLawDecisionAliases)
-    .values({ retiredDecisionId: retired, canonicalDecisionId: named });
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: retired,
+    canonicalDecisionId: named,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
   expect(
     await db
       .select({ retiredAt: caseLawDecisions.retiredAt })
