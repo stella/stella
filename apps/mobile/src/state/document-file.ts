@@ -38,17 +38,27 @@ import type { ApiError } from "@/state/api-request";
 import { entityPath } from "@/state/matter-entities";
 
 /**
- * Where a file opens: a Word document in folio and a PDF in pdf.js, both the
+ * Where a file opens: a Word document in folio and a PDF in Darkline, both the
  * web's own rendering; anything else in the system's Quick Look.
  */
 export type DocumentViewer = "docx" | "pdf" | "quick-look";
 
-export const viewerFor = (mimeType: string): DocumentViewer => {
+export const viewerFor = (
+  mimeType: string,
+  fileName = "",
+  encrypted = false,
+): DocumentViewer => {
   const type = mimeType.split(";", 1)[0]?.trim().toLowerCase();
-  if (type === DOCX_MIME_TYPE) {
+  if (
+    type === PDF_MIME_TYPE ||
+    fileName.trimEnd().toLowerCase().endsWith(".pdf")
+  ) {
+    return "pdf";
+  }
+  if (!encrypted && type === DOCX_MIME_TYPE) {
     return "docx";
   }
-  return type === PDF_MIME_TYPE ? "pdf" : "quick-look";
+  return "quick-look";
 };
 
 const versionFileSchema = v.object({
@@ -423,8 +433,11 @@ const documentFileOf = (
   fileName: delivered.fileName,
   mimeType: delivered.mimeType,
   url: delivered.presignedUrl,
-  viewer:
-    delivered.encrypted === true ? "quick-look" : viewerFor(delivered.mimeType),
+  viewer: viewerFor(
+    delivered.mimeType,
+    delivered.fileName,
+    delivered.encrypted,
+  ),
 });
 
 /**
@@ -743,9 +756,5 @@ const openVersionFile = async ({
     const stored = yield* Result.await(
       readOriginalDocumentFile({ fetch, source, workspaceId, fieldId }),
     );
-    const original: NativeDocumentFile = {
-      ...documentFileOf(stored, file),
-      viewer: "quick-look",
-    };
-    return Result.ok(original);
+    return Result.ok(documentFileOf(stored, file));
   });

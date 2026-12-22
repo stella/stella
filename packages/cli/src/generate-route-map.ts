@@ -639,8 +639,7 @@ const resolveLocalFileProp = ({
     ? properties[prop]
     : undefined;
   if (
-    propSchema === undefined ||
-    propSchema["type"] !== "string" ||
+    propSchema?.["type"] !== "string" ||
     typeof propSchema["maxLength"] !== "number"
   ) {
     return undefined;

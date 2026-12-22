@@ -40,7 +40,7 @@ test("a store that stalls a read stops it at the read's deadline", async () => {
       bucket: "transform-bucket",
       extractPrefix: "extract/",
       signal: run.signal,
-      deadlinesMs: { read: 50, list: 50, tag: 50 },
+      deadlinesMs: { read: 50, list: 50, tag: 50, put: 50 },
     });
     const stalled = await rejectionOf(
       objects.objects.read("shards/part-00001-00000/shard.json"),

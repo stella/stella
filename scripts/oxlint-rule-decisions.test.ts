@@ -54,7 +54,17 @@ const useBeforeDefineFindings = async (
     );
     await Bun.write(input, lines.join("\n"));
     const lint = Bun.spawn(
-      ["bun", "--bun", "oxlint", "-c", configPath, "--format", "json", input],
+      [
+        "bun",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
+        "-c",
+        configPath,
+        "--format",
+        "json",
+        input,
+      ],
       { cwd: repositoryRoot, stdout: "pipe", stderr: "pipe" },
     );
     const [stdout] = await Promise.all([

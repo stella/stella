@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { cents } from "@stll/money";
@@ -15,13 +16,20 @@ GlobalRegistrator.register({
 const { act } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
-  await import("@tanstack/react-query");
+const {
+  defaultScheduler,
+  notifyManager,
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} = await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { allInvoicesQueryRoot, allTimeEntriesQueryRoot } =
-  await import("@/lib/resource-query-roots.logic");
+const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
+const { timeEntriesKeys } =
+  await import("@/lib/workspaces/queries/time-entries");
+const { expensesQueryRoot } = await import("@/lib/resource-query-roots.logic");
 const { InvoiceLineEditor } = await import("./invoice-line-editor");
 
 type InvoiceLine = Parameters<typeof InvoiceLineEditor>[0]["line"];
@@ -33,10 +41,16 @@ const LINE_PATH = `/invoices/${WORKSPACE}/${INVOICE}/lines/${LINE}`;
 // A currency without minor units: happy-dom's step check flags whole amounts
 // against a 0.01 step as mismatched, which a browser accepts.
 const CURRENCY = "JPY";
+const INVOICE_KEY = invoicesKeys.byId(WORKSPACE, INVOICE);
+const TIME_KEY = [...timeEntriesKeys.all(WORKSPACE), "list"];
+// Another matter billed on the same invoice.
+const OTHER_TIME_KEY = [...timeEntriesKeys.all("matter-2"), "list"];
+const OTHER_EXPENSE_KEY = expensesQueryRoot("matter-2");
 const originalFetch = globalThis.fetch;
 
 afterEach(async () => {
   globalThis.fetch = originalFetch;
+  notifyManager.setScheduler(defaultScheduler);
   await act(async () => {
     cleanup();
   });
@@ -89,7 +103,10 @@ type ApiCall = {
 };
 
 /** The line endpoints: each write answers ok unless the test refuses it. */
-const serveLines = ({ refuse = false }: { refuse?: boolean } = {}) => {
+const serveLines = ({
+  refuse = false,
+  loseReply = false,
+}: { refuse?: boolean; loseReply?: boolean } = {}) => {
   const calls: ApiCall[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -112,6 +129,9 @@ const serveLines = ({ refuse = false }: { refuse?: boolean } = {}) => {
           { status: 409 },
         );
       }
+      if (loseReply) {
+        throw new TypeError("Line response lost");
+      }
       return Response.json({ id: LINE });
     },
     { preconnect: originalFetch.preconnect },
@@ -129,8 +149,10 @@ const mount = (
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   // The invoice and the time behind it, as the detail page holds them.
-  client.setQueryData([...allInvoicesQueryRoot(), "detail"], { id: INVOICE });
-  client.setQueryData([...allTimeEntriesQueryRoot(), "list"], { items: [] });
+  client.setQueryData(INVOICE_KEY, { id: INVOICE });
+  client.setQueryData(TIME_KEY, { items: [] });
+  client.setQueryData(OTHER_TIME_KEY, { items: [] });
+  client.setQueryData(OTHER_EXPENSE_KEY, { items: [] });
   render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -191,12 +213,8 @@ describe("editing a draft invoice line", () => {
       body: { description: "Lease review, call" },
     });
     await waitFor(() => {
-      expect(invalidated(client, [...allInvoicesQueryRoot(), "detail"])).toBe(
-        true,
-      );
-      expect(invalidated(client, [...allTimeEntriesQueryRoot(), "list"])).toBe(
-        true,
-      );
+      expect(invalidated(client, INVOICE_KEY)).toBe(true);
+      expect(invalidated(client, TIME_KEY)).toBe(true);
     });
   });
 
@@ -293,10 +311,160 @@ describe("editing a draft invoice line", () => {
       body: { resetToRecorded: true },
     });
     await waitFor(() => {
-      expect(invalidated(client, [...allInvoicesQueryRoot(), "detail"])).toBe(
-        true,
-      );
+      expect(invalidated(client, INVOICE_KEY)).toBe(true);
     });
+  });
+
+  const writes = {
+    save: async () => {
+      await typeInto(field(messages.common.description), "Lease review, call");
+      await click(messages.common.save);
+    },
+    reset: async () =>
+      await click(messages.billing.invoices.lineOverrides.resetRecorded),
+    remove: async () => await click(messages.common.remove),
+  };
+
+  test.each([
+    { name: "save", write: writes.save },
+    { name: "reset", write: writes.reset },
+    { name: "remove", write: writes.remove },
+  ])(
+    "a $name whose reply is lost refreshes every matter on the invoice without a retry",
+    async ({ write }) => {
+      const calls = serveLines({ loseReply: true });
+      const client = mount(draftLine({ description: "Lease review and call" }));
+
+      await write();
+
+      await waitFor(() => {
+        for (const key of [
+          INVOICE_KEY,
+          TIME_KEY,
+          OTHER_TIME_KEY,
+          OTHER_EXPENSE_KEY,
+        ]) {
+          expect(invalidated(client, key)).toBe(true);
+        }
+      });
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    { write: "save", loseReply: false },
+    { write: "save", loseReply: true },
+    { write: "reset", loseReply: false },
+    { write: "reset", loseReply: true },
+  ] as const)(
+    "a $write keeps the line locked until the invoice is read back once, reply lost $loseReply",
+    async ({ write, loseReply }) => {
+      serveLines({ loseReply });
+      notifyManager.setScheduler(queueMicrotask);
+      const toasts = spyOn(stellaToast, "add");
+      const stored = draftLine({ description: "Lease review and call" });
+      const saved = draftLine({ description: "Stored by the server" });
+      const readback = Promise.withResolvers<InvoiceLine>();
+      let reads = 0;
+      // The invoice page remounts the editor when the stored line changes.
+      const InvoicePage = () => {
+        const { data } = useQuery({
+          queryKey: INVOICE_KEY,
+          queryFn: async () => {
+            reads += 1;
+            return await readback.promise;
+          },
+          initialData: stored,
+          staleTime: Infinity,
+        });
+        return (
+          <InvoiceLineEditor
+            key={data.description}
+            currency={CURRENCY}
+            editable
+            invoiceId={INVOICE}
+            line={data}
+            workspaceId={WORKSPACE}
+          />
+        );
+      };
+      try {
+        render(
+          <QueryClientProvider client={new QueryClient()}>
+            <IntlProvider locale="en" messages={messages} timeZone="UTC">
+              <FormattingProvider locale="en-GB" timeZone="UTC">
+                <InvoicePage />
+              </FormattingProvider>
+            </IntlProvider>
+          </QueryClientProvider>,
+        );
+
+        if (write === "reset") {
+          // An unsaved edit offers Save beside the reset; both must wait.
+          await typeInto(
+            field(messages.billing.invoices.lineOverrides.quantity),
+            "2",
+          );
+        }
+        await writes[write]();
+        await waitFor(() => expect(reads).toBe(1));
+        expect(
+          screen.getByRole("button", { name: messages.common.save }),
+        ).toBeTruthy();
+        // Render every settled state: only the readback is outstanding.
+        await act(async () => {
+          await nextMacrotask();
+        });
+        expect(field(messages.common.description)).toHaveProperty(
+          "disabled",
+          true,
+        );
+        for (const button of screen.getAllByRole("button")) {
+          expect(
+            button.hasAttribute("disabled") ||
+              button.getAttribute("aria-disabled") === "true",
+          ).toBe(true);
+        }
+
+        await act(async () => {
+          readback.resolve(saved);
+          await readback.promise;
+        });
+        await waitFor(() => {
+          const description = field(messages.common.description);
+          expect(description).toHaveProperty("value", "Stored by the server");
+          expect(description).toHaveProperty("disabled", false);
+        });
+        expect(reads).toBe(1);
+        expect(toasts).toHaveBeenCalledTimes(loseReply ? 1 : 0);
+      } finally {
+        toasts.mockRestore();
+      }
+    },
+  );
+
+  test("a refused removal leaves the cached invoice as it was", async () => {
+    serveLines({ refuse: true });
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      const client = mount(draftLine());
+
+      await click(messages.common.remove);
+
+      await waitFor(() => {
+        expect(toasts).toHaveBeenCalled();
+      });
+      for (const key of [
+        INVOICE_KEY,
+        TIME_KEY,
+        OTHER_TIME_KEY,
+        OTHER_EXPENSE_KEY,
+      ]) {
+        expect(invalidated(client, key)).toBe(false);
+      }
+    } finally {
+      toasts.mockRestore();
+    }
   });
 
   test("a line as recorded offers no reset", () => {
@@ -327,9 +495,7 @@ describe("editing a draft invoice line", () => {
       body: {},
     });
     await waitFor(() => {
-      expect(invalidated(client, [...allTimeEntriesQueryRoot(), "list"])).toBe(
-        true,
-      );
+      expect(invalidated(client, TIME_KEY)).toBe(true);
     });
   });
 

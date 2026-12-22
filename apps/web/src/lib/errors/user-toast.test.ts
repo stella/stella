@@ -1,3 +1,4 @@
+import { CancelledError } from "@tanstack/react-query";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
@@ -188,7 +189,27 @@ describe("notifyUserError", () => {
     expect(add).toHaveBeenCalledTimes(2);
   });
 
-  test("aborted fetch errors are neither shown nor reported", () => {
+  test("only a missing write response replaces the usual error guidance", () => {
+    spyOn(getAnalytics(), "captureError").mockImplementation(() => undefined);
+    const add = spyOn(stellaToast, "add").mockReturnValue("failure-toast");
+    const options = { unconfirmedWriteMessage: "Check the ledger first." };
+    notifyUserError(
+      toAPIError({ status: 0, value: null, kind: "timeout" }),
+      FAILURE,
+      options,
+    );
+    const refusedWrite = toAPIError({
+      status: 400,
+      value: { code: "some_refusal" },
+    });
+    notifyUserError(refusedWrite, FAILURE, options);
+    expect(add.mock.calls).toEqual([
+      [expect.objectContaining({ title: options.unconfirmedWriteMessage })],
+      [expect.objectContaining({ title: FAILURE })],
+    ]);
+  });
+
+  test("aborted fetches and silently cancelled reads are neither shown nor reported", () => {
     const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
       () => undefined,
     );
@@ -203,6 +224,8 @@ describe("notifyUserError", () => {
 
     expect(notifyUserError(error, FAILURE)).toBe(false);
     expect(notifyUserError(abort, FAILURE)).toBe(false);
+    const cancelled = new CancelledError({ silent: true });
+    expect(notifyUserError(cancelled, FAILURE)).toBe(false);
     expect(userVisibleReports(capture)).toEqual([]);
     expect(add).not.toHaveBeenCalled();
   });

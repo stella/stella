@@ -2,6 +2,9 @@
 
 import { panic } from "better-result";
 
+import init from "@stll/pdf-engine";
+import engineUrl from "@stll/pdf-engine/darkline.wasm?url";
+
 import type {
   PDFPageTextWorkerRequest,
   PDFPageTextWorkerResponse,
@@ -23,6 +26,7 @@ const handle = async (
   request: PDFPageTextWorkerRequest,
 ): Promise<PDFPageTextWorkerResponse> => {
   try {
+    await init({ module_or_path: engineUrl });
     const pages = await extractPDFPageSearchTexts({
       bytes: new Uint8Array(request.bytes),
       pageNumbers: request.pageNumbers,

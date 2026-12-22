@@ -1,6 +1,7 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { ENTITY_KINDS } from "@stll/api-contract";
 import { documentFormat } from "@stll/api-contract/document-format";
 import type { DocumentFormat } from "@stll/api-contract/document-format";
 
@@ -26,6 +27,7 @@ export const entityPath = (workspaceId: string, entityId: string) =>
 const entityRowSchema = v.object({
   entityId: v.pipe(v.string(), v.minLength(1)),
   kind: v.string(),
+  readOnly: v.optional(v.boolean()),
   name: v.nullable(v.string()),
   createdAt: v.string(),
   updatedAt: v.nullish(v.string()),
@@ -86,6 +88,19 @@ export type KnownEntityKind = "folder" | "document" | "task";
 export const isKnownEntityKind = (kind: string): kind is KnownEntityKind =>
   kind === "folder" || kind === "document" || kind === "task";
 
+export const MATTER_FILTERS = ["all", "documents", "folders", "tasks"] as const;
+export type MatterFilter = (typeof MATTER_FILTERS)[number];
+
+// Filter before pagination, keeping the folder tree navigable for documents.
+const excludedKinds = {
+  all: ENTITY_KINDS.filter((kind) => !isKnownEntityKind(kind)),
+  documents: ENTITY_KINDS.filter(
+    (kind) => kind !== "document" && kind !== "folder",
+  ),
+  folders: ENTITY_KINDS.filter((kind) => kind !== "folder"),
+  tasks: ENTITY_KINDS.filter((kind) => kind !== "task"),
+} satisfies Record<MatterFilter, readonly string[]>;
+
 export type EntityPage = {
   readonly items: MatterEntity[];
   readonly nextCursor: string | null;
@@ -100,12 +115,14 @@ export const listMatterEntities = async ({
   source,
   workspaceId,
   cursor,
+  filter,
   fileFieldId,
 }: {
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
   readonly workspaceId: string;
   readonly cursor: string | null;
+  readonly filter: MatterFilter;
   /** The matter's documents column, when known: the one column asked for. */
   readonly fileFieldId: string | null;
 }): Promise<Result<EntityPage, ApiError>> =>
@@ -118,7 +135,7 @@ export const listMatterEntities = async ({
         schema: entityPageSchema,
         body: {
           limit: ENTITY_PAGE_SIZE,
-          excludedKinds: ["message", "link"],
+          excludedKinds: excludedKinds[filter],
           // The built-in fields, and the documents column for each file's type.
           fieldMode: "visible",
           fieldIds: fileFieldId === null ? [] : [fileFieldId],
@@ -298,4 +315,87 @@ export const entitySections = (
     { key: "documents" as const, data: tree },
     { key: "tasks" as const, data: tasks },
   ].filter((section) => section.data.length > 0);
+};
+
+type MatterRequest = {
+  fetch: Fetch;
+  source: AccessTokenSource;
+  workspaceId: string;
+};
+
+const folderSchema = v.object({
+  id: v.string(),
+  name: v.nullable(v.string()),
+  parentId: v.nullable(v.string()),
+});
+
+export type MatterFolder = v.InferOutput<typeof folderSchema>;
+
+export const listFileDestinations = async ({
+  workspaceId,
+  cursor,
+  ...request
+}: MatterRequest & { cursor: string | null }) =>
+  await requestApi({
+    ...request,
+    path: `/v1/entities/${encodeURIComponent(workspaceId)}/folders${cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`}`,
+    schema: v.object({
+      items: v.array(folderSchema),
+      nextCursor: v.nullable(v.string()),
+    }),
+  });
+
+/** A parent moved later can be on a newer page. Never label that child as top-level. */
+export const folderTrail = (
+  folder: MatterFolder,
+  byId: ReadonlyMap<string, MatterFolder>,
+  untitled: string,
+) => {
+  const segments: string[] = [];
+  const seen = new Set([folder.id]);
+  let id = folder.parentId;
+  while (id !== null) {
+    const parent = byId.get(id);
+    if (!parent || seen.has(id)) {
+      segments.push("…");
+      break;
+    }
+    seen.add(id);
+    segments.push(parent.name || untitled);
+    id = parent.parentId;
+  }
+  return segments.reverse().join(" / ");
+};
+
+export type FileChange =
+  { type: "rename"; name: string } | { type: "move"; parentId: string | null };
+
+export const changeMatterFile = async ({
+  workspaceId,
+  entityId,
+  change,
+  ...request
+}: MatterRequest & { entityId: string; change: FileChange }) => {
+  const path = `/v1/entities/${encodeURIComponent(workspaceId)}/${change.type}`;
+  switch (change.type) {
+    case "rename":
+      return await requestApi({
+        ...request,
+        path,
+        method: "PATCH",
+        body: { entityId, name: change.name },
+        schema: v.object({ entityId: v.literal(entityId), name: v.string() }),
+      });
+    case "move":
+      return await requestApi({
+        ...request,
+        path,
+        method: "PATCH",
+        body: { entityId, parentId: change.parentId },
+        schema: v.object({}),
+      });
+    default:
+      change satisfies never;
+      return panic("Unknown file change");
+  }
 };

@@ -1,7 +1,7 @@
 /**
  * Pure decisions behind the document crumb's inline rename: whether the crumb
  * offers one at all and what a keystroke on the focused crumb means. The name
- * a commit sends comes from `@/lib/files/file-name-edit`. The editor itself
+ * a commit sends comes from `@stll/api-contract/file-name-edit`. The editor itself
  * is the shared `InlineEdit` driven by `useInlineRename`, so those own the
  * draft buffer and the Escape/blur wiring.
  */

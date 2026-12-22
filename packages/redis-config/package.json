@@ -20,13 +20,13 @@
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/redis-config",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/redis-config"
   },
   "dependencies": {
     "@stll/errors": "workspace:*",
-    "@stll/time": "0.5.1",
+    "@stll/time": "0.5.2",
     "better-result": "catalog:",
     "valibot": "catalog:"
   },

@@ -16,6 +16,7 @@ import { numberFromString } from "@stll/api-contract/http-input";
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { auditLogs, auditPeoplePerformerSql } from "@/api/db/schema";
 import {
@@ -550,7 +551,7 @@ export const queryAuditLogPage = async function* ({
           createdAtCursor: auditLogCursor.cursorValue.as("created_at_cursor"),
         })
         .from(auditLogs)
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
         .limit(limit + 1);
 

@@ -58,6 +58,9 @@ export const finishHandoff = async () => {
     return;
   }
   const result = await redeem({ ...pending, confirmation: "confirmed" });
+  if (confirmation !== pending) {
+    return;
+  }
   confirmation = undefined;
   window.location.replace(
     handoffNavigationDestination(
@@ -100,8 +103,11 @@ export const loadMcpHandoff = async () => {
     return undefined;
   }
   redemption ??= prepareHandoff();
-  const pending = await redemption;
-  redemption = undefined;
+  const current = redemption;
+  const pending = await current;
+  if (redemption === current) {
+    redemption = undefined;
+  }
   if (!pending) {
     return undefined;
   }

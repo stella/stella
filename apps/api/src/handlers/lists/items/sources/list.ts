@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { asc, eq, gt } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { legalListItemSources } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -129,7 +130,7 @@ const readItemSources = createSafeHandler(
             createdAt: legalListItemSources.createdAt,
           })
           .from(legalListItemSources)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(asc(legalListItemSources.id))
           .limit(limit + 1);
       }),

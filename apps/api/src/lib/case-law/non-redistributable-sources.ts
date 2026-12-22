@@ -21,7 +21,7 @@ export class NonRedistributableSourcesError extends TaggedError(
   cause?: unknown;
 }> {}
 
-const sourceRegistryError = (cause: unknown) =>
+export const sourceRegistryError = (cause: unknown) =>
   new NonRedistributableSourcesError({
     message:
       cause instanceof Error

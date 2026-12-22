@@ -1,11 +1,11 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isAstNode } from "./utils.ts";
 
 const GLOBAL_REGISTRATOR = "GlobalRegistrator";
 const UNREGISTER = "unregister";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-dom-unregister" },
   rules: {
     "no-direct-dom-unregister": {
@@ -35,4 +35,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

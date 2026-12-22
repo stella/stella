@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, UnhandledException } from "better-result";
 import type { InferOk } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
@@ -89,6 +89,7 @@ import {
   persistMessage,
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
+  withoutSettlementRefusal,
 } from "@/api/handlers/chat/chat-message-persistence";
 import type { StoredContinuationAnswers } from "@/api/handlers/chat/chat-message-persistence";
 import {
@@ -136,6 +137,8 @@ import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
   bindChatTurnRunId,
   CHAT_METERED_PROVIDER_TIMEOUT_MS,
+  ChatTurnNotOwnedError,
+  ChatTurnStopRequestedError,
   claimChatTurnForExecution,
   createChatTurnAcceptance,
   isChatTurnRunIdTaken,
@@ -319,6 +322,7 @@ import {
   restrictChatToolsToScope,
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
+import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
 import {
   type AssistantTurnFailure,
@@ -337,6 +341,7 @@ import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
 import { refreshLinkedDocumentBeforeAgentEdit } from "@/api/handlers/sharepoint/sync/agent-write";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
+import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import type { ResponseHeaders } from "@/api/http/context";
 import { HTTP_FAILURE } from "@/api/http/errors";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
@@ -534,6 +539,7 @@ const config = {
   },
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  responseMediaType: SSE_MEDIA_TYPE,
   mcp: { type: "internal", reason: "realtime_stream" },
   body: agUiSendMessageBodySchema,
   requiresUsage: { actionType: "chat", laneRouting: true },
@@ -1176,7 +1182,13 @@ export class ChatSendLifecycle {
       this.countPreflightSettlement("interrupted", null, settlementResult);
       this.claimedTurn = { status: "unclaimed" };
     }
-    return settlementResult;
+    // The request answers a settlement refusal as the unhandled failure it
+    // reached the handler as before the refusal was typed.
+    return settlementResult.mapError((error) =>
+      ChatTurnNotOwnedError.is(error) || ChatTurnStopRequestedError.is(error)
+        ? new UnhandledException({ cause: error })
+        : error,
+    );
   }
 
   async cleanup(): Promise<void> {
@@ -1756,11 +1768,14 @@ const acceptIncomingTurn = async ({
     let deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[] = [];
     let incomingMessageExists = false;
     if (replayTargetMessageId !== undefined) {
-      if (parsedMessage.message.id !== replayTargetMessageId) {
+      if (
+        parsedMessage.message.role !== "user" ||
+        parsedMessage.message.id !== replayTargetMessageId
+      ) {
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "Truncation target must match the incoming message",
+            message: "Truncation target must match the incoming user message",
           }),
         );
       }
@@ -1923,14 +1938,6 @@ const acceptIncomingTurn = async ({
         recomputedDataWorkspaceIds === null
           ? { newWorkspaceIds: incomingMessageWorkspaceIds }
           : undefined,
-      deleteMessageIds: deleteMessageIdsBeforeLatest,
-      dataScopeReplacement:
-        recomputedDataWorkspaceIds === null
-          ? undefined
-          : {
-              observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
-              newDataWorkspaceIds: recomputedDataWorkspaceIds,
-            },
       indexThread,
     } as const;
 
@@ -1985,7 +1992,7 @@ const acceptIncomingTurn = async ({
     } else if (turnAcceptance === undefined) {
       const persistenceResult = await persistMessage(persistenceProps);
       if (Result.isError(persistenceResult)) {
-        return Result.err(persistenceResult.error);
+        return Result.err(withoutSettlementRefusal(persistenceResult.error));
       }
       turnExecution = yield* Result.await(
         claimChatTurnForExecution({
@@ -2012,6 +2019,14 @@ const acceptIncomingTurn = async ({
     } else {
       const persistenceResult = await persistAcceptedMessageWithClaim({
         ...persistenceProps,
+        deleteMessageIds: deleteMessageIdsBeforeLatest,
+        dataScopeReplacement:
+          recomputedDataWorkspaceIds === null
+            ? undefined
+            : {
+                observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
+                newDataWorkspaceIds: recomputedDataWorkspaceIds,
+              },
         placement:
           replayTargetMessageId === undefined
             ? { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append }
@@ -4033,9 +4048,10 @@ export const createSendMessage = (
             lifecycle,
           ),
         );
+        const owningAssistantMessageId = owningAssistantMessage?.id;
         const usedSkillIds = resumedSkillIds(
           authorizedHistory,
-          owningAssistantMessage?.id,
+          owningAssistantMessageId,
         );
         const chatTools = applyChatToolGrants({
           answeredApprovalToolNames: answeredApprovalToolNamesOf({
@@ -4047,6 +4063,18 @@ export const createSendMessage = (
           tools: getChatTools({
             ...chatToolContext,
             downloadSource: callerDownloadSource(session),
+            // The same selection `streamChat` runs the turn on: a `deep`
+            // subagent runs on the parent's own model.
+            subagentTurnModel: resolveChatTurnModel({
+              messages: chatContext.hydratedMessages,
+              owningAssistantMessageId,
+              requestedModelId: chatModelOverride,
+              requestedReasoningEffort: chatReasoningEffort,
+              canServe: (modelId) =>
+                Result.isOk(
+                  validateTanStackDevModelOverride(modelId, orgAIConfig),
+                ),
+            }),
             sourceScopes,
             mentionedEntities: chatContext.mentionedEntities,
             latestUserMessageUrls,

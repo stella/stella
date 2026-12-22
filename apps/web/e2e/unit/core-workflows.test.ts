@@ -1,12 +1,22 @@
-import type { TestInfo } from "@playwright/test";
+import {
+  type APIResponse,
+  request as playwrightRequest,
+  type TestInfo,
+} from "@playwright/test";
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, onTestFinished, test } from "bun:test";
+
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@stll/api-contract/audit-log";
 
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
   observeFulfillment,
   observeRead,
+  OVERLAPPING_READ_ANNOTATION,
   readDownload,
   startWorkflow,
 } from "../core/evidence";
@@ -15,6 +25,7 @@ import {
   REQUIRED_EVIDENCE,
   workflowFailures,
 } from "../core/workflows";
+import { apiGet } from "../helpers/api";
 
 const passing = Object.values(CORE_WORKFLOW).map((tag) => ({
   tags: [tag],
@@ -75,11 +86,353 @@ test("each workflow needs its own ordered evidence, even when the browser passes
   }
 });
 
+test.each([
+  {
+    tag: CORE_WORKFLOW.chat,
+    method: "PATCH",
+    write: "/chat/threads/one/title",
+    read: "/chat/threads/one/title",
+    unrelated: ["/chat/threads/two/title"],
+    body: {},
+  },
+  {
+    tag: CORE_WORKFLOW.template,
+    method: "POST",
+    write: "/templates/one/document",
+    read: "/templates/one",
+    unrelated: ["/templates/two"],
+    body: {},
+  },
+  {
+    tag: CORE_WORKFLOW.rename,
+    method: "PATCH",
+    write: "/entities/m/rename",
+    read: "/entities/m/entity/one",
+    unrelated: ["/entities/other/entity/one", "/entities/m/entity/two"],
+    body: { entityId: "one" },
+  },
+  {
+    tag: CORE_WORKFLOW.taskName,
+    method: "PATCH",
+    write: "/tasks/m",
+    read: "/tasks/m/one",
+    unrelated: ["/tasks/other/one", "/tasks/m/two"],
+    body: { taskId: "one" },
+  },
+])(
+  "a different target cannot satisfy the readback for %o",
+  async ({ tag, method, write, read, unrelated, body }) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    const ok = () => true;
+    const navigate = () =>
+      workflow.navigation({ ok, url: () => "http://localhost/app" });
+    const check = () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      );
+    const verify = async (path: string) => {
+      await observeRead("GET", async () => ({
+        response: { ok, url: () => `http://localhost/v1${path}/?cache=off` },
+        value: undefined,
+      }));
+      if (tag === CORE_WORKFLOW.template) {
+        await readDownload(async () => ({
+          ok,
+          body: async () => await Promise.resolve(Buffer.from("bytes")),
+        }));
+      }
+      if (tag === CORE_WORKFLOW.template || tag === CORE_WORKFLOW.taskName) {
+        navigate();
+      }
+    };
+    try {
+      // A setup read cannot select which resource subsequent writes belong to.
+      await verify(unrelated.at(0) ?? panic("Missing unrelated path"));
+      workflow.response({
+        ok,
+        request: () => ({
+          method: () => method,
+          url: () => `http://localhost/v1${write}`,
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+      if (tag === CORE_WORKFLOW.rename) {
+        navigate();
+      }
+      for (const path of unrelated) {
+        await verify(path);
+        expect(check()).toHaveLength(1);
+      }
+      await verify(read);
+    } finally {
+      await workflow.stop();
+    }
+    expect(check()).toEqual([]);
+  },
+);
+
+test("a second matter's write cannot finish the first matter's visibility round trip", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const tag = CORE_WORKFLOW.visibility;
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  const ok = () => true;
+  const change = async (id: string) => {
+    const url = () => `http://localhost/v1/workspaces/${id}`;
+    workflow.response({
+      ok,
+      request: () => ({ method: () => "POST", url }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+    await observeRead("GET", async () => ({
+      response: { ok, url },
+      value: undefined,
+    }));
+  };
+  try {
+    await change("one");
+    await change("two");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "update-matter",
+      "matter",
+    ]);
+    await change("one");
+    await change("one");
+    workflow.navigation({ ok, url: () => "http://localhost/app" });
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    ...REQUIRED_EVIDENCE[tag],
+  ]);
+});
+
+const observeConversation = (
+  tag:
+    | typeof CORE_WORKFLOW.newThread
+    | typeof CORE_WORKFLOW.sendAfterStop
+    | typeof CORE_WORKFLOW.teamSkill,
+) => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+  onTestFinished(async () => await workflow.stop());
+  const ok = () => true;
+  return {
+    workflow,
+    send: ({ threadId, id }: { threadId: string; id: string }) =>
+      workflow.response({
+        ok,
+        request: () => ({
+          method: () => "POST",
+          url: () => "http://localhost/v1/chat",
+          postDataJSON: () => ({
+            forwardedProps: { threadId, message: { id, role: "user" } },
+          }),
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      }),
+    read: async (id: string) =>
+      await observeRead("GET", async () => ({
+        response: {
+          ok,
+          url: () => `http://localhost/v1/chat/threads/${id}/messages`,
+        },
+        value: undefined,
+      })),
+    reload: () =>
+      workflow.navigation({ ok, url: () => "http://localhost/chat" }),
+    failures: () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      ),
+  };
+};
+
+test("skill evidence requires one access for the edited skill after the turn and a matching reopen", async () => {
+  const { workflow, send, reload, failures } = observeConversation(
+    CORE_WORKFLOW.teamSkill,
+  );
+  const ok = () => true;
+  const read = async (path: string, value: unknown) =>
+    await observeRead("GET", async () => ({
+      response: { ok, url: () => `http://localhost/v1/${path}` },
+      value,
+    }));
+  const saved = { id: "one", scope: "team", enabled: true };
+  const access = {
+    action: AUDIT_ACTION.ACCESS,
+    resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    resourceId: "one",
+  };
+  const path = `audit-logs?${new URLSearchParams(access)}`;
+  const page = { items: [access], nextCursor: null };
+  for (const body of [
+    { name: "Review" },
+    { description: "Check terms" },
+    { enabled: true },
+  ]) {
+    workflow.response({
+      ok,
+      request: () => ({
+        method: () => "PATCH",
+        url: () => "http://localhost/v1/skills/one",
+        postDataJSON: () => body,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  }
+  await read("skills/one", saved);
+  reload();
+  await read(path, page);
+  send({ threadId: "first", id: "question" });
+  await read(path, { ...page, items: [] });
+  await read(path, { ...page, items: [{ ...access, resourceId: "other" }] });
+  await read(path, { ...page, items: [access, access] });
+  await read(path, { ...page, nextCursor: "more" });
+  await read(`${path}&limit=1`, page);
+  await read("skills/one", saved);
+  expect(failures()).toHaveLength(1);
+  await read(path, page);
+  await read("skills/other", saved);
+  await read("skills/one", { ...saved, id: "other" });
+  await read("skills/one", { ...saved, enabled: false });
+  await read("skills/one", { ...saved, scope: "personal" });
+  expect(failures()).toHaveLength(1);
+  await read("skills/one", saved);
+  expect(failures()).toEqual([]);
+});
+
+test("/new needs independent reads for both submitted threads, even when history polling repeats", async () => {
+  const { send, read, reload, failures } = observeConversation(
+    CORE_WORKFLOW.newThread,
+  );
+  send({ threadId: "first", id: "opening" });
+  send({ threadId: "second", id: "question" });
+  await read("second");
+  await read("second");
+  await read("unrelated");
+  reload();
+  expect(failures()).toHaveLength(1);
+  await read("first");
+  reload();
+  expect(failures()).toEqual([]);
+});
+
+test("a replayed send or another thread cannot complete a stopped conversation", async () => {
+  const { send, read, reload, failures } = observeConversation(
+    CORE_WORKFLOW.sendAfterStop,
+  );
+  send({ threadId: "first", id: "opening" });
+  send({ threadId: "first", id: "stopped" });
+  send({ threadId: "first", id: "stopped" });
+  send({ threadId: "other", id: "unrelated" });
+  await read("first");
+  reload();
+  await read("first");
+  expect(failures()).toHaveLength(1);
+
+  send({ threadId: "first", id: "followup" });
+  await read("first");
+  reload();
+  await read("other");
+  expect(failures()).toHaveLength(1);
+  await read("first");
+  expect(failures()).toEqual([]);
+});
+
+type Observer = NonNullable<ReturnType<typeof startWorkflow>>;
+
+const openDocument = (
+  workflow: Observer,
+  sessionId: string | Promise<string>,
+  entityId: string,
+) =>
+  workflow.response({
+    ok: () => true,
+    request: () => ({
+      method: () => "POST",
+      url: () => "http://localhost/v1/entities/m/desktop-edit-sessions/open",
+      postDataJSON: () => ({ entityId }),
+    }),
+    json: async () => ({ sessionId: await sessionId }),
+    serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+  });
+
+test("checkpoint and finish evidence must belong to one editing session", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.checkpoints], annotations }) ??
+    panic("Missing observer");
+  const post = (path: string) =>
+    workflow.response({
+      ok: () => true,
+      request: () => ({
+        method: () => "POST",
+        url: () => `http://localhost/v1/desktop-edit-sessions/${path}`,
+      }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  try {
+    post("unopened/checkpoint");
+    const original = Promise.withResolvers<string>();
+    openDocument(workflow, original.promise, "a");
+    openDocument(workflow, "other", "b");
+    post("original/checkpoint");
+    post("other/checkpoint");
+    post("other/finalize");
+    original.resolve("original");
+    const versions = async (target: string) =>
+      await observeRead("GET", async () => ({
+        response: {
+          ok: () => true,
+          url: () => `http://localhost/v1/entities/${target}/versions`,
+        },
+        value: undefined,
+      }));
+    await versions("m/entity/b");
+    await versions("other/entity/a");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "checkpoint",
+    ]);
+    post("original/checkpoint");
+    post("original/finalize");
+    await versions("m/entity/b");
+    workflow.navigation({ ok: () => true, url: () => "http://localhost/app" });
+    openDocument(workflow, "original", "a");
+    await versions("m/entity/a");
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "checkpoint",
+    "checkpoint",
+    "finalize",
+    "navigation",
+    "versions",
+  ]);
+});
+
 test("only real post-write reads and completed downloads count", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
     startWorkflow({ tags: [CORE_WORKFLOW.resume], annotations }) ??
     panic("Missing observer");
+  const read = async (
+    method: "GET" | "POST",
+    response: Pick<APIResponse, "ok" | "url">,
+  ) => await observeRead(method, async () => ({ response, value: undefined }));
   const url = () => "http://localhost/v1/entities/m/entity/e/versions";
   const request = () => ({
     method: () => "POST",
@@ -89,36 +442,37 @@ test("only real post-write reads and completed downloads count", async () => {
   const serverAddr = async () =>
     await Promise.resolve({ ipAddress: "127.0.0.1", port: 3001 });
   try {
-    observeRead("GET", { url, ok: () => false });
-    observeRead("GET", {
+    await read("GET", { url, ok: () => false });
+    await read("GET", {
       ok,
       url: () => "http://localhost/api/auth/get-session",
     });
-    observeRead("GET", { ok, url: () => "http://localhost/v1/files/m/url/f" });
-    observeRead("POST", { ok, url: () => "http://localhost/v1/workspaces/m/" });
-    observeRead("GET", {
+    await read("GET", { ok, url: () => "http://localhost/v1/files/m/url/f" });
+    await read("POST", { ok, url: () => "http://localhost/v1/workspaces/m/" });
+    await read("GET", {
       ok,
       url: () => "http://localhost/v1/entities/m/filesystem-tree",
     });
     workflow.response({ request, serverAddr, ok: () => false });
     workflow.navigation({ url, ok: () => false });
     workflow.navigation({ ok, url: () => "about:blank" });
-    await readDownload({
+    await readDownload(async () => ({
       ok,
       body: async () => await Promise.resolve(Buffer.alloc(0)),
-    });
+    }));
     observeFulfillment({
       method: () => "POST",
       url: () => "http://localhost/v1/chat/threads/t/title/suggest",
     });
     expect(annotations).toEqual([]);
 
+    openDocument(workflow, "s", "e");
     workflow.response({ request, serverAddr, ok });
-    observeRead("GET", { url, ok });
-    await readDownload({
+    await read("GET", { url, ok });
+    await readDownload(async () => ({
       ok,
       body: async () => await Promise.resolve(Buffer.from("bytes")),
-    });
+    }));
     workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
     expect(annotations.map(({ description }) => description)).toEqual([
       "finalize",
@@ -142,7 +496,7 @@ test("only real post-write reads and completed downloads count", async () => {
     expect(annotations.at(-1)?.description).toBe("restore");
     workflow.navigation({ ok, url: () => "http://localhost/workspaces" });
     expect(annotations.at(-1)?.description).toBe("matter-list");
-    observeRead("POST", {
+    await read("POST", {
       ok,
       url: () => "http://localhost/v1/entities/m/filesystem-tree/",
     });
@@ -162,8 +516,117 @@ test("only real post-write reads and completed downloads count", async () => {
     annotations.filter(({ type }) => type === MOCK_ANNOTATION),
   ).toHaveLength(3);
   const count = annotations.length;
-  observeRead("GET", { url, ok });
+  await read("GET", { url, ok });
   expect(annotations).toHaveLength(count);
+});
+
+test.each([
+  CORE_WORKFLOW.overviewTask,
+  CORE_WORKFLOW.searchTask,
+  CORE_WORKFLOW.listItem,
+])(
+  "task collection evidence must cover the submitted target for %s",
+  async (tag) => {
+    const annotations: TestInfo["annotations"] = [];
+    const workflow =
+      startWorkflow({ tags: [tag], annotations }) ?? panic("Missing observer");
+    const ok = () => true;
+    const write = (method: string, path: string, body: unknown) =>
+      workflow.response({
+        ok,
+        json: async () =>
+          path === "/lists/m" ? { id: "a" } : { entityId: "one" },
+        request: () => ({
+          method: () => method,
+          url: () => `http://localhost/v1${path}`,
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+    const read = async (path: string, id = "one") =>
+      await observeRead("GET", async () => ({
+        response: { ok, url: () => `http://localhost/v1${path}` },
+        value: { items: [{ id }], nextCursor: null },
+      }));
+    const failures = () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(tag)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      );
+    try {
+      const list = tag === CORE_WORKFLOW.listItem;
+      if (list) {
+        write("PUT", "/lists/m", { name: "Checklist" });
+        write("PUT", "/tasks/m", { listId: "b" });
+        workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+        await read("/lists/m");
+        await read("/lists/m/b/items");
+        expect(failures()).toHaveLength(1);
+      }
+      write("PUT", "/tasks/m", list ? { listId: "a" } : { name: "" });
+      if (tag === CORE_WORKFLOW.searchTask) {
+        write("PATCH", "/tasks/m", { taskId: "two" });
+        await read("/tasks/m/two");
+        workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+        await read("/tasks?assignee=any&openOnly=false&matterId=m", "two");
+        expect(failures()).toHaveLength(1);
+        write("PATCH", "/tasks/m", { taskId: "one" });
+        await read("/tasks/m/one");
+      }
+      workflow.navigation({ ok, url: () => "http://localhost/workspaces/m" });
+      if (list) {
+        await read("/lists/m");
+        await read("/lists/m/b/items");
+        expect(failures()).toHaveLength(1);
+        await read("/lists/m/a/items", "two");
+        expect(failures()).toHaveLength(1);
+        await read("/lists/m/a/items");
+      } else {
+        for (const query of [
+          "matterId=other&assignee=any&openOnly=false",
+          "matterId=m&matterId=other&assignee=any&openOnly=false",
+          "assignee=any&openOnly=false",
+          "matterId=m",
+          "matterId=m&assignee=any&openOnly=false&cursor=next",
+        ]) {
+          await read(`/tasks?${query}`);
+          expect(failures()).toHaveLength(1);
+        }
+        await read("/tasks?assignee=any&openOnly=false&matterId=m", "two");
+        expect(failures()).toHaveLength(1);
+        await read("/tasks?assignee=any&openOnly=false&matterId=m");
+      }
+    } finally {
+      await workflow.stop();
+    }
+    expect(failures()).toEqual([]);
+  },
+);
+
+test("a successful PATCH without its target ID cannot prove a task rename", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.taskName], annotations }) ??
+    panic("Missing observer");
+  try {
+    for (const body of [null, { taskId: "" }, { entityId: "other" }]) {
+      workflow.response({
+        ok: () => true,
+        request: () => ({
+          method: () => "PATCH",
+          url: () => "http://localhost/v1/tasks/m",
+          postDataJSON: () => body,
+        }),
+        serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
+      });
+    }
+  } finally {
+    await workflow.stop();
+  }
+  expect(annotations).toEqual([]);
 });
 
 test("a synthetic browser write cannot count even when the helper is bypassed", async () => {
@@ -186,30 +649,229 @@ test("a synthetic browser write cannot count even when the helper is bypassed", 
   expect(annotations).toContainEqual({ type: MOCK_ANNOTATION });
 });
 
-test("an upload reservation alone cannot prove that the file was saved", async () => {
+test("upload evidence follows the finalized document through the tree, stored field and download", async () => {
   const annotations: TestInfo["annotations"] = [];
   const workflow =
     startWorkflow({ tags: [CORE_WORKFLOW.upload], annotations }) ??
     panic("Missing observer");
-  const post = (path: string) =>
+  const post = (path: string, finalizedResult?: unknown) =>
     workflow.response({
       request: () => ({
         method: () => "POST",
         url: () => `http://localhost/v1/uploads/m/${path}`,
       }),
+      json: async () => ({ finalizedResult }),
       ok: () => true,
-      serverAddr: async () =>
-        await Promise.resolve({ ipAddress: "127.0.0.1", port: 3001 }),
+      serverAddr: async () => ({ ipAddress: "127.0.0.1", port: 3001 }),
     });
+  const tree = async (matter: string, entityId: string) =>
+    await observeRead("POST", async () => ({
+      response: {
+        ok: () => true,
+        url: () => `http://localhost/v1/entities/${matter}/filesystem-tree`,
+      },
+      value: { items: [{ entityId }] },
+    }));
+  const entity = async (id: string) =>
+    await observeRead("GET", async () => ({
+      response: {
+        ok: () => true,
+        url: () => `http://localhost/v1/entities/m/entity/${id}`,
+      },
+      value: { fields: [{ id: "stored", content: { type: "file" } }] },
+    }));
+  const download = async (workspaceId: string, fieldId: string) =>
+    await readDownload(
+      async () => ({
+        ok: () => true,
+        body: async () => Buffer.from("bytes"),
+      }),
+      { workspaceId, fieldId },
+    );
   try {
     post("entity-create/tree");
     post("presign");
-    expect(annotations).toEqual([]);
-    post("file-id/finalize");
+    post("wrong/finalize", { type: "entity_version", entityId: "other" });
+    post("empty/finalize");
+    post("upload/finalize", { type: "entity_create", entityId: "saved" });
+    await tree("other", "saved");
+    await tree("m", "other");
+    await tree("m", "saved");
+    await entity("other");
+    await download("m", "stored");
+    await entity("saved");
+    await download("other", "stored");
+    await download("m", "wrong");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "upload",
+      "tree",
+      "entity",
+    ]);
+    await download("m", "stored");
   } finally {
     await workflow.stop();
   }
-  expect(annotations).toEqual([
-    { type: EVIDENCE_ANNOTATION, description: "upload" },
+  expect(annotations.map(({ description }) => description)).toEqual([
+    "upload",
+    "tree",
+    "entity",
+    "download",
   ]);
+});
+
+test("review evidence distinguishes pending from rejected records and requires successful writes", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.aiReview], annotations }) ??
+    panic("Missing review observer");
+  const path = "http://localhost/v1/docx-suggestions/m/entity/e";
+  const send = (method: string, url: string, success: boolean) =>
+    workflow.response({
+      ok: () => success,
+      request: () => ({ method: () => method, url: () => url }),
+      serverAddr: async () =>
+        await Promise.resolve({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = async (status: string, target = path) =>
+    await observeRead("GET", async () => ({
+      value: undefined,
+      response: {
+        ok: () => true,
+        url: () => `${target}?status=${status}`,
+      },
+    }));
+  try {
+    send("PUT", path, false);
+    send("PATCH", path, true);
+    await read("accepted");
+    expect(annotations).toEqual([]);
+    send("PUT", path, true);
+    for (const other of [path.replace("/m/", "/other/"), `${path}-other`]) {
+      await read("pending", other);
+      send("PATCH", `${other}/suggestion/s/resolve`, true);
+    }
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "propose",
+    ]);
+    await read("pending");
+    send("PATCH", `${path}/suggestion/s/resolve`, true);
+    await read("rejected");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "propose",
+      "pending-suggestions",
+      "resolve-proposal",
+      "rejected-suggestions",
+    ]);
+  } finally {
+    await workflow.stop();
+  }
+});
+
+test("an earlier read finishing after a write cannot certify the saved title", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.chat], annotations }) ??
+    panic("Missing observer");
+  onTestFinished(async () => await workflow.stop());
+  const started = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const path = "/chat/threads/thread/title";
+  let title = "Before";
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      if (new URL(request.url).pathname !== `/v1${path}`) {
+        return new Response(null, { status: 404 });
+      }
+      const snapshot = title;
+      started.resolve(undefined);
+      await release.promise;
+      return Response.json({ title: snapshot });
+    },
+  });
+  onTestFinished(async () => await server.stop(true));
+  const api = await playwrightRequest.newContext();
+  onTestFinished(async () => await api.dispose());
+  const get = api.get.bind(api);
+  api.get = async (url, options) =>
+    await get(new URL(new URL(url).pathname, server.url).href, options);
+  const read = async () => await apiGet(api, path);
+  try {
+    const before = read();
+    await started.promise;
+    title = "After";
+    workflow.response({
+      request: () => ({
+        method: () => "PATCH",
+        url: () => new URL(`/v1${path}`, server.url).href,
+      }),
+      ok: () => true,
+      serverAddr: async () => ({
+        ipAddress: "127.0.0.1",
+        port: Number(server.url.port),
+      }),
+    });
+    release.resolve(undefined);
+    expect(await before).toEqual({ title: "Before" });
+    const failures = () =>
+      workflowFailures(
+        passing.map((run) =>
+          run.tags.includes(CORE_WORKFLOW.chat)
+            ? { ...run, results: [{ status: "passed", annotations }] }
+            : run,
+        ),
+      );
+    expect(failures()).toHaveLength(1);
+    expect(annotations.at(-1)).toEqual({
+      type: OVERLAPPING_READ_ANNOTATION,
+      description: "title",
+    });
+    expect(await read()).toEqual({ title: "After" });
+    expect(failures()).toEqual([]);
+  } finally {
+    release.resolve(undefined);
+  }
+});
+
+test("a download begun before navigation or in an earlier workflow cannot certify a reopen", async () => {
+  for (const transition of ["navigation", "new-workflow"]) {
+    const annotations: TestInfo["annotations"] = [];
+    const start = () =>
+      startWorkflow({ tags: [CORE_WORKFLOW.close], annotations }) ??
+      panic("Missing observer");
+    let workflow = start();
+    const release = Promise.withResolvers<Buffer>();
+    try {
+      const download = readDownload(async () => ({
+        ok: () => true,
+        body: async () => await release.promise,
+      }));
+      if (transition === "navigation") {
+        workflow.navigation({
+          ok: () => true,
+          url: () => "http://localhost/workspaces/m",
+        });
+      } else {
+        await workflow.stop();
+        workflow = start();
+      }
+      release.resolve(Buffer.from("earlier"));
+      expect((await download).toString()).toBe("earlier");
+      expect(
+        annotations.some(
+          ({ type, description }) =>
+            type === EVIDENCE_ANNOTATION && description === "download",
+        ),
+      ).toBe(false);
+      await readDownload(async () => ({
+        ok: () => true,
+        body: async () => Buffer.from("fresh"),
+      }));
+      expect(annotations.at(-1)?.description).toBe("download");
+    } finally {
+      release.resolve(Buffer.alloc(0));
+      await workflow.stop();
+    }
+  }
 });

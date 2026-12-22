@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { createContext, runInContext } from "node:vm";
+import { createContext, runInContext, Script } from "node:vm";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -13,7 +13,7 @@ import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { testProcessBudgets } from "../apps/api/scripts/test-process-supervisor";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
-import { CANONICAL_CANCEL_STEP } from "./ci-cancellation-contract";
+import { CANCEL_JOBS, CANONICAL_CANCEL_STEP } from "./ci-cancellation-contract";
 import {
   CHECK_POOL_JOBS,
   CHECK_POOL_STEP_NAMES,
@@ -35,6 +35,7 @@ import {
 } from "./generated-files-guard";
 import { stepConditionCovers } from "./github-expression";
 import { customLintTestCommand } from "./run-custom-lint-tests";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 import { jobCachePolicy } from "./workflow-cache-policy.ts";
 import { flattenWorkflowSteps, isWorkflowBarrier } from "./workflow-steps";
 
@@ -138,6 +139,8 @@ const cancellationJobSchema = (
     }),
   );
 const headCancellationSchema = cancellationJobSchema(CANONICAL_CANCEL_STEP);
+/** Jobs a separate job cancels for, so they end without the canonical step. */
+const CANCELLED_SEPARATELY = new Set<string>(Object.values(CANCEL_JOBS));
 const partitionJobSchema = (
   cancellation: ReturnType<typeof cancellationJobSchema>,
 ) =>
@@ -460,8 +463,10 @@ const setupPrerequisites = new Set([
   "Prepare environment",
 ]);
 // Generation and hydration are preparation; their complete consumer and
-// provenance contract is owned by ci-generated-sources.test.ts.
+// provenance contract is owned by ci-generated-sources.test.ts. The blob
+// prefetch completes the checkout; check-ci-network-steps.ts owns its placement.
 const preparationSteps = new Set([
+  "Fetch comparison blobs",
   "Generate web sources",
   "Generate web route tree",
   "Generate web compiler sources",
@@ -1228,6 +1233,19 @@ const expectScope = ({
   ) {
     originalScope["permissions"] = { contents: "read" };
   }
+  // A leg a separate job cancels for keeps the read scope that its artifact
+  // downloads need, which its former write scope covered.
+  if (
+    job !== undefined &&
+    CANCELLED_SEPARATELY.has(job) &&
+    isDeepStrictEqual(originalScope["permissions"], { contents: "read" }) &&
+    isDeepStrictEqual(scope["permissions"], {
+      contents: "read",
+      actions: "read",
+    })
+  ) {
+    originalScope["permissions"] = scope["permissions"];
+  }
   // Normalize only an added handoff. A baseline that owns it must retain it.
   if (hydrationDependency) {
     const { CI_GENERATED_SOURCES_MANIFEST: _added, ...environment } = v.parse(
@@ -1340,9 +1358,21 @@ const stepFieldsSchema = v.looseObject({
 });
 const stepFields = (step: Step | undefined) =>
   v.parse(stepFieldsSchema, step ?? {});
+const bunLibraryCheck = "Bun library declarations and entry points";
+const bunLibraryScript = "scripts/check-bun-library-outputs.sh";
 // Brings each recorded baseline step up to the current workflow shape.
 const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
   const fields = stepFields(step);
+  if (
+    step.name === bunLibraryCheck &&
+    fields.if ===
+      `\${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}`
+  ) {
+    return {
+      ...step,
+      if: `${fields.if.slice(0, -3)} && (github.event_name != 'workflow_dispatch' || hashFiles('${bunLibraryScript}') != '') }}`,
+    };
+  }
   if (
     step.name === "Test remaining repository scripts" &&
     isDeepStrictEqual(fields.env, {
@@ -2587,7 +2617,7 @@ test("repository checks run in one pool after preparation and before receipts", 
 
 const CONTENDED_TEST_TIMEOUTS = {
   "Test capability shard merge and package parity": 400_000,
-  "Test remaining repository scripts": 35_000,
+  "Test remaining repository scripts": SCRIPT_TEST_TIMEOUT_MS,
   "Test release image CI gate": 50_000,
   "Test api scripts": 12_000,
   "Test CLI runtime package parity": 240_000,
@@ -2941,6 +2971,7 @@ test("dependent CI guards require the producing step's successful outcome", () =
 });
 
 type ConditionContextOptions = {
+  files?: ReadonlySet<string>;
   outcomes: Record<
     string,
     { outcome: string; outputs?: Record<string, string> }
@@ -2949,13 +2980,18 @@ type ConditionContextOptions = {
   event: string;
   cancelled: boolean;
 };
+// Conditions repeat across generated plans. Share compiled code only.
+// Each evaluation must still see that plan's live step outcomes.
+const compiledConditions = new Map<string, Script>();
 const conditionEvaluator = ({
+  files = trackedFiles,
   outcomes,
   scopes,
   event,
   cancelled,
 }: ConditionContextOptions) => {
   const context = createContext({
+    hashFiles: (path: string) => (files.has(path) ? "digest" : ""),
     cancelled: () => cancelled,
     github: { event_name: event },
     // A pull request or merge group run carries no workflow inputs.
@@ -2966,18 +3002,52 @@ const conditionEvaluator = ({
     needs: { "ci-plan": { outputs: { ...scopes, root_checks: "" } } },
   });
   return (condition: string) => {
-    const expression = condition.startsWith(`\${{`)
-      ? condition.slice(4, -3)
-      : condition;
-    return v.parse(
-      v.boolean(),
-      runInContext(
+    let script = compiledConditions.get(condition);
+    if (!script) {
+      const expression = condition.startsWith("${{")
+        ? condition.slice(4, -3)
+        : condition;
+      script = new Script(
         expression.replaceAll("needs.ci-plan", 'needs["ci-plan"]'),
-        context,
-      ),
-    );
+      );
+      compiledConditions.set(condition, script);
+    }
+    return v.parse(v.boolean(), script.runInContext(context));
   };
 };
+
+test("only dispatched checkouts predating the Bun library script skip its check", () => {
+  const condition = v.parse(
+    v.string(),
+    stepFields(actualSteps.find(({ name }) => name === bunLibraryCheck)).if,
+  );
+  expect(trackedFiles.has(bunLibraryScript)).toBe(true);
+  for (const event of [
+    "pull_request",
+    "merge_group",
+    "push",
+    "workflow_dispatch",
+  ]) {
+    for (const present of [false, true]) {
+      const evaluate = conditionEvaluator({
+        event,
+        cancelled: false,
+        files: new Set(present ? [bunLibraryScript] : []),
+        outcomes: {
+          install: { outcome: "success" },
+          generated_sources: { outcome: "success" },
+        },
+        scopes: {
+          package_checks_required: "true",
+          published_exports_required: "true",
+        },
+      });
+      expect(evaluate(condition)).toBe(
+        present || event !== "workflow_dispatch",
+      );
+    }
+  }
+});
 
 type SimulateLegOptions = {
   failures: readonly string[];
@@ -3430,6 +3500,14 @@ const expectCancellationNormalization = (
       (step) => !isWorkflowBarrier(step),
     );
     const normalized = v.parse(schema, original);
+    if (
+      CANCELLED_SEPARATELY.has(id) &&
+      !leaves.some((step) => step["name"] === CANONICAL_CANCEL_STEP.name)
+    ) {
+      // The wider leaves are the subject of Bun’s typed equality matcher.
+      expect(leaves).toEqual(normalized.steps);
+      continue;
+    }
     // The wider leaves are the subject of Bun’s typed equality matcher.
     expect(leaves.slice(0, -1)).toEqual(normalized.steps);
     const tail = leaves.at(-1);

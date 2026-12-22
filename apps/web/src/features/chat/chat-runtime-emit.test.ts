@@ -26,6 +26,8 @@ import {
   sendThreadChatMessageUntilAccepted,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { createManualScheduler } from "@/features/chat/chat-runtime-scheduler.test-support";
+import type { ManualScheduler } from "@/features/chat/chat-runtime-scheduler.test-support";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { chatRefusal } from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
@@ -82,32 +84,6 @@ const installStream = (): ServerStream => {
           encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
         );
       }
-    },
-  };
-};
-
-/** The emits the runtime asked for and has not cancelled, run by the test. */
-type ManualScheduler = {
-  pending: () => number;
-  run: () => void;
-  schedule: (callback: () => void) => () => void;
-};
-
-const createManualScheduler = (): ManualScheduler => {
-  const callbacks = new Set<() => void>();
-  return {
-    pending: () => callbacks.size,
-    run: () => {
-      for (const scheduled of [...callbacks]) {
-        callbacks.delete(scheduled);
-        scheduled();
-      }
-    },
-    schedule: (callback) => {
-      callbacks.add(callback);
-      return () => {
-        callbacks.delete(callback);
-      };
     },
   };
 };
@@ -211,9 +187,18 @@ const openStreamingPage = async () => {
   const server = installStream();
   const page = openPage();
   const sent = send(page);
-  await tick();
-  server.push(RUN_STARTED, ANSWER_STARTED);
-  await tick();
+  server.push(RUN_STARTED);
+  await waitFor(() => page.runtime.getSnapshot().sessionGenerating);
+  server.push(ANSWER_STARTED);
+  // Answer start publishes the streaming status immediately and schedules
+  // the message. Drain both before measuring notifications for later chunks.
+  await waitFor(() => {
+    const snapshot = page.runtime.getSnapshot();
+    return (
+      snapshot.status === "streaming" &&
+      snapshot.messages.at(-1)?.id === ANSWER_ID
+    );
+  });
   page.scheduler.run();
   return { page, server, sent };
 };

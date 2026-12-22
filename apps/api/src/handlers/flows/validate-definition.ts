@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { workspaces } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -45,38 +46,62 @@ export const parseAndValidateFlowDefinition = async ({
     }
     const input = parsed.output;
 
-    const triggerWorkspaceIds = collectTriggerWorkspaceIds(input.trigger);
-    if (triggerWorkspaceIds.length > 0) {
-      const owned = yield* Result.await(
-        safeDb((tx) =>
-          tx
-            .select({ id: workspaces.id })
-            .from(workspaces)
-            .where(
-              and(
-                eq(workspaces.organizationId, organizationId),
-                inArray(workspaces.id, triggerWorkspaceIds),
-              ),
-            ),
+    const workspaceIds = collectTriggerWorkspaceIds(input.trigger);
+    if (workspaceIds.length > 0) {
+      const access = yield* Result.await(
+        safeDb(
+          async (tx) =>
+            await validateFlowTriggerAccess({
+              tx,
+              organizationId,
+              workspaceIds,
+            }),
         ),
       );
-      const ownedIds = new Set(owned.map((row) => row.id));
-      const missing = triggerWorkspaceIds.filter((id) => !ownedIds.has(id));
-      if (missing.length > 0) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message:
-              "The trigger references a workspace outside this organization or one you cannot access.",
-          }),
-        );
+      if (access.isErr()) {
+        return Result.err(access.error);
       }
     }
-
     return Result.ok(input);
   });
 
-const collectTriggerWorkspaceIds = (
+export const validateFlowTriggerAccess = async ({
+  tx,
+  organizationId,
+  workspaceIds,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  workspaceIds: SafeId<"workspace">[];
+}): Promise<Result<void, HandlerError>> => {
+  if (workspaceIds.length > 0) {
+    const owned = await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(
+        and(
+          eq(workspaces.organizationId, organizationId),
+          inArray(workspaces.id, workspaceIds),
+        ),
+      );
+    const ownedIds = new Set(owned.map((row) => row.id));
+    const missing = workspaceIds.filter((id) => !ownedIds.has(id));
+    if (missing.length > 0) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "access_denied",
+          message:
+            "The trigger references a workspace outside this organization or one you cannot access.",
+        }),
+      );
+    }
+  }
+
+  return Result.ok(undefined);
+};
+
+export const collectTriggerWorkspaceIds = (
   trigger: FlowTrigger,
 ): SafeId<"workspace">[] => {
   if (trigger.type === "schedule") {

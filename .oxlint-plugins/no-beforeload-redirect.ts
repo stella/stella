@@ -31,7 +31,7 @@
 // Keep redirect control flow inline in the handler, or — for an alias route —
 // in a mounted component, so a helper cannot hide the dangerous shape.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isIdentifier } from "./utils.ts";
 
@@ -183,7 +183,7 @@ const getStaticProperties = (node) => {
   return properties;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-beforeload-redirect" },
   rules: {
     "no-beforeload-redirect": {
@@ -229,4 +229,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

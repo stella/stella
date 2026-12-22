@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -31,7 +31,7 @@ const ROUTE_METHODS = new Set([
 // and any statically named useRouteContext member or destructured method;
 // route API objects can originate outside this module. Dynamic property names
 // and context reads hidden inside another module are outside this detector.
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-route-context-in-panel-tabs" },
   rules: {
     "no-route-context-in-panel-tabs": {
@@ -119,4 +119,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

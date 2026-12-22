@@ -1,5 +1,7 @@
+import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { create } from "zustand";
 
+import { pushEach } from "@stll/collections";
 import type { DirectiveRange, TemplatePreviewValue } from "@stll/folio-react";
 
 import type { GroupDirectiveKind } from "@/features/knowledge/views/templates/directive-kinds";
@@ -45,7 +47,7 @@ type TemplateStudioSession = {
 };
 
 /** One deferred link-row slot rename in the replay log
- *  (see {@link TemplateStudioState.pendingSlotRenames}). `fromSlot` is the
+ *  (see {@link StudioState.pendingSlotRenames}). `fromSlot` is the
  *  name the step renames away from: until the flush lands, the server row
  *  (first step) or the replay sequence (intermediate steps) still claims it,
  *  so new-slot pickers must treat both names as reserved. */
@@ -148,14 +150,12 @@ type StudioUiState = {
   metaLabel: string;
   showDirectives: boolean;
   hasSelection: boolean;
-  isSaving: boolean;
 };
 
 const DEFAULT_UI: StudioUiState = {
   metaLabel: "",
   showDirectives: true,
   hasSelection: false,
-  isSaving: false,
 };
 
 export type OutlineNode =
@@ -177,7 +177,7 @@ const fieldCounts = (outline: OutlineNode[]) => {
   const pending = [...outline];
   for (const node of pending) {
     if (node.type === "group") {
-      pending.push(...node.children);
+      pushEach(pending, node.children);
     }
     if (node.type === "field") {
       counts.set(node.path, (counts.get(node.path) ?? 0) + 1);
@@ -186,7 +186,12 @@ const fieldCounts = (outline: OutlineNode[]) => {
   return counts;
 };
 
-type TemplateStudioState = {
+export type StudioSaveCheckpoint = {
+  fields: readonly StudioField[];
+  document: DocumentNode;
+};
+
+type StudioState = {
   /** Null until a template page mounts and seeds the session. */
   templateId: string | null;
   fields: StudioField[];
@@ -240,7 +245,15 @@ type TemplateStudioState = {
   adaptMirroredField: (path: string) => void;
   setSelected: (selected: DirectiveRange | null) => void;
   markDirty: () => void;
-  markSaved: () => void;
+  activeSave: symbol | null;
+  beginSave: (templateId: string) => {
+    isCurrent: () => boolean;
+    markSaved: (
+      checkpoint: StudioSaveCheckpoint,
+      currentDocument: DocumentNode,
+    ) => boolean;
+    release: () => void;
+  } | null;
   /** Bilingual-mirror proposals waiting for the chat surface to place. */
   pendingMirrorRequests: MirrorSuggestionRequest[];
   enqueueMirrorRequests: (requests: MirrorSuggestionRequest[]) => void;
@@ -265,7 +278,7 @@ const syncMirrorAdaptation = (
   return next.some((field, index) => field !== fields[index]) ? next : fields;
 };
 
-export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
+export const useTemplateStudioStore = create<StudioState>((set, get) => ({
   templateId: null,
   fields: [],
   outline: [],
@@ -304,6 +317,7 @@ export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
   init: (session) =>
     set({
       templateId: session.templateId,
+      activeSave: null,
       fields: session.fields,
       selected: null,
       isDirty: false,
@@ -313,12 +327,10 @@ export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
     }),
   reset: (templateId) =>
     set((state) =>
-      // Skip the reset while a save is in flight: handleSave reads `fields`
-      // after the network round-trip, so clearing them here (e.g. on a
-      // "Save and leave" unmount) would persist an empty field list.
-      state.templateId === templateId && !state.ui.isSaving
+      state.templateId === templateId
         ? {
             templateId: null,
+            activeSave: null,
             fields: [],
             selected: null,
             isDirty: false,
@@ -426,5 +438,37 @@ export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
     }),
   setSelected: (selected) => set({ selected }),
   markDirty: () => set({ isDirty: true }),
-  markSaved: () => set({ isDirty: false }),
+  activeSave: null,
+  beginSave: (templateId) => {
+    const current = get();
+    if (current.templateId !== templateId || current.activeSave !== null) {
+      return null;
+    }
+    // Reopening the same template creates a new editing session.
+    const token = Symbol("template-save");
+    set({ activeSave: token });
+    const isCurrent = () => get().activeSave === token;
+    return {
+      isCurrent,
+      markSaved: (checkpoint, currentDocument) => {
+        if (!isCurrent()) {
+          return false;
+        }
+        // ProseMirror documents and field arrays are immutable. Moving the
+        // caret changes editor state without changing the saved document.
+        const { fields, pendingSlotRenames } = get();
+        const saved =
+          fields === checkpoint.fields &&
+          currentDocument === checkpoint.document &&
+          pendingSlotRenames.length === 0;
+        set({ isDirty: !saved });
+        return saved;
+      },
+      release: () => {
+        if (isCurrent()) {
+          set({ activeSave: null });
+        }
+      },
+    };
+  },
 }));

@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 
-import { withFakeTimers } from "@stll/test-kit";
+import { useFakeTimers } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -159,22 +159,23 @@ describe.skipIf(!enabled)("the production readiness marker read", () => {
       );
       const hold = store.holdNext({ method: "GET", keyIncludes: markerKey });
       try {
-        await withFakeTimers(async (timers) => {
+        {
+          using _timers = useFakeTimers();
           const state = { settled: false };
           const outcome = probeApiReadiness().then((result) => {
             state.settled = true;
             return result;
           });
           await hold.reached;
-          await timers.advance(4999);
+          await jest.advanceTimersByTimeAsync(4999);
           expect(state.settled).toBe(false);
-          await timers.advance(1);
+          await jest.advanceTimersByTimeAsync(1);
           const result = await outcome;
           expect(result.status).toBe("not-ready");
           if (result.status === "not-ready") {
             expect(result.failed).toContain(READINESS_DEPENDENCY.objectStorage);
           }
-        });
+        }
         expect(markerRequests(store)).toEqual(["GET"]);
       } finally {
         hold.release();

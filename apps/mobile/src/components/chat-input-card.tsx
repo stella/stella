@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { use, useRef, useState, useTransition } from "react";
 
 import { Result } from "better-result";
-import { View } from "react-native";
+import * as WebBrowser from "expo-web-browser";
+import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
@@ -31,6 +32,7 @@ import {
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
+  unsentOwnWords,
 } from "@stll/api-contract/chat-local-run-question";
 import {
   localRunProposedPlan,
@@ -50,6 +52,8 @@ import { Input } from "@stll/ui/input";
 import { Text } from "@stll/ui/text";
 
 import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
+import { useThreadDrafts } from "@/components/thread-drafts";
+import { ThreadMatter } from "@/components/thread-matter";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -67,7 +71,17 @@ import type {
   PendingDocument,
   PendingInput,
 } from "@/state/chat-pending-input";
+import { chatWebUrl } from "@/state/chat-references";
 import { storeToolGrant } from "@/state/chat-tool-grants";
+
+/**
+ * Sends the answer to what a turn waits for. `onNotTaken` runs when the turn
+ * did not take it, or left before saying so, also once the card is gone.
+ */
+export type AnswerPendingInput = (
+  answer: PendingAnswer,
+  onNotTaken?: () => void,
+) => void;
 
 /** Why the card's last answer did not continue the turn. */
 export type InputNotice = "failed" | "alreadyAnswered";
@@ -84,30 +98,80 @@ export const ChatInputCard = ({
   busy,
   notice,
   onAnswer,
+  onRefresh,
   pending,
   source,
   threadId,
 }: {
   busy: boolean;
   notice: InputNotice | undefined;
-  onAnswer: (answer: PendingAnswer) => void;
+  onAnswer: AnswerPendingInput;
+  onRefresh: () => Promise<boolean>;
   pending: PendingInput | null;
   source: AccessTokenSource;
   threadId: string;
 }) => {
   const t = useTranslations("chat");
-  if (pending === null || pending.type === "elsewhere") {
-    const said = [
-      pending === null ? undefined : t(ELSEWHERE_NOTES[pending.reason]),
-      notice === "alreadyAnswered" ? t("alreadyAnswered") : undefined,
-    ].filter((line) => line !== undefined);
-    return said.length === 0 ? null : (
-      <View className="gap-1 px-4">
-        {said.map((line) => (
-          <Text key={line} variant="caption">
-            {line}
-          </Text>
-        ))}
+  const link = useTranslations("link");
+  const matterId = use(ThreadMatter);
+  const [refreshing, startRefresh] = useTransition();
+  const refresh = () => {
+    startRefresh(async () => {
+      if (!(await onRefresh())) {
+        Alert.alert(t("threadLoadFailed"));
+      }
+    });
+  };
+  if (pending === null) {
+    return notice === "alreadyAnswered" ? (
+      <Text variant="caption">{t("alreadyAnswered")}</Text>
+    ) : null;
+  }
+  if (pending.type === "elsewhere") {
+    const openChat = async () => {
+      const session = source.session();
+      if (!session) {
+        refresh();
+        return;
+      }
+      const opened = await Result.tryPromise(
+        async () =>
+          await WebBrowser.openBrowserAsync(
+            chatWebUrl({ issuer: session.issuer, matterId, threadId }),
+          ),
+      );
+      if (Result.isError(opened)) {
+        Alert.alert(link("openFailed"));
+      }
+    };
+    return (
+      <View className="border-border bg-card gap-3 rounded-xl border p-3">
+        {notice === "alreadyAnswered" ? (
+          <Text variant="caption">{t("alreadyAnswered")}</Text>
+        ) : null}
+        <Text>{t(ELSEWHERE_NOTES[pending.reason])}</Text>
+        <View className="flex-row flex-wrap gap-2">
+          {pending.reason === "review" || pending.reason === "other" ? (
+            <Button
+              disabled={busy || refreshing}
+              onPress={() => {
+                void openChat();
+              }}
+              size="sm"
+            >
+              {t("openChatWeb")}
+            </Button>
+          ) : null}
+          <Button
+            disabled={busy || refreshing}
+            loading={refreshing}
+            onPress={refresh}
+            size="sm"
+            variant="outline"
+          >
+            {t("refreshChat")}
+          </Button>
+        </View>
       </View>
     );
   }
@@ -147,7 +211,8 @@ const ELSEWHERE_NOTES = {
   browser: "elsewhereBrowser",
   secret: "elsewhereSecret",
   connector: "elsewhereConnector",
-  other: "elsewhereOther",
+  other: "elsewhereUnreadable",
+  review: "elsewhereReview",
 } as const satisfies Record<ElsewhereReason, string>;
 
 type AskDrafts = Readonly<
@@ -174,7 +239,7 @@ const StepsCard = ({
   threadId,
 }: {
   busy: boolean;
-  onAnswer: (answer: PendingAnswer) => void;
+  onAnswer: AnswerPendingInput;
   pending: Extract<PendingInput, { type: "steps" }>;
   source: AccessTokenSource;
   threadId: string;
@@ -593,6 +658,41 @@ const ApprovalRow = ({
 };
 
 /**
+ * Keeps words typed into a card that closes without the turn taking them (it
+ * stopped, or it was answered elsewhere): they wait in the thread's drafts.
+ * Returns what to call as the answer goes out, which returns what to call if
+ * the turn did not take it. The card may be gone by then, so that keeps the
+ * words itself.
+ */
+const useKeepUnsentWords = (words: string) => {
+  const { drafts } = useThreadDrafts();
+  const sent = useRef(false);
+  const closed = useRef(false);
+  const keepUnsent = useLatestCallback(() => {
+    if (!sent.current && words !== "") {
+      drafts.handBack(words);
+    }
+  });
+  // Only on unmount: the callback is stable, so no re-render runs it.
+  useExternalSyncEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      keepUnsent();
+    };
+  }, [keepUnsent]);
+  return () => {
+    sent.current = true;
+    return () => {
+      sent.current = false;
+      if (closed.current && words !== "") {
+        drafts.handBack(words);
+      }
+    };
+  };
+};
+
+/**
  * A coding agent's blocking question, as the web's card asks it: each
  * question with its options, the person's own words where the agent takes
  * them, and a secret typed hidden. Submit continues the agent's turn with
@@ -604,7 +704,7 @@ export const QuestionCard = ({
   pause,
 }: {
   busy: boolean;
-  onAnswer: (answer: PendingAnswer) => void;
+  onAnswer: AnswerPendingInput;
   pause: LocalRunQuestionPause;
 }) => {
   const t = useTranslations("chat");
@@ -612,6 +712,10 @@ export const QuestionCard = ({
     Readonly<Record<string, LocalRunQuestionDraft>>
   >({});
   const { questions } = pause;
+  const markSent = useKeepUnsentWords(unsentOwnWords(questions, drafts));
+  const send = (answers: Record<string, string[]> | null) => {
+    onAnswer({ type: "question", answers }, markSent());
+  };
   const draftOf = (question: ChatLocalRunQuestion): LocalRunQuestionDraft =>
     Object.hasOwn(drafts, question.id)
       ? (drafts[question.id] ?? EMPTY_LOCAL_RUN_QUESTION_DRAFT)
@@ -649,10 +753,7 @@ export const QuestionCard = ({
           disabled={busy || !canSubmitLocalRunAnswers(questions, drafts)}
           loading={busy}
           onPress={() => {
-            onAnswer({
-              type: "question",
-              answers: localRunAnswersOf(questions, drafts),
-            });
+            send(localRunAnswersOf(questions, drafts));
           }}
           size="sm"
         >
@@ -661,7 +762,7 @@ export const QuestionCard = ({
         <Button
           disabled={busy}
           onPress={() => {
-            onAnswer({ type: "question", answers: null });
+            send(null);
           }}
           size="sm"
           variant="muted"

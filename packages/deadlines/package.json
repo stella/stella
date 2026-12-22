@@ -13,13 +13,13 @@
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/deadlines",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/deadlines",
     "format": "bun fmt ."
   },
   "dependencies": {
-    "@stll/time": "0.5.1",
+    "@stll/time": "0.5.2",
     "better-result": "catalog:"
   },
   "devDependencies": {

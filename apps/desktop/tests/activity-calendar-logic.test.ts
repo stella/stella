@@ -927,7 +927,7 @@ describe("suggestions", () => {
 
   test("rows combined are one entry holding all their time, on a matter only when they share it", () => {
     const rows = reviewSuggestions(fixture().groups, new Set());
-    const [unmatched, lease, services] = rows;
+    const [services, lease, unmatched] = rows;
     if (
       unmatched === undefined ||
       lease === undefined ||
@@ -961,21 +961,44 @@ describe("suggestions", () => {
     );
   });
 
-  test("the review lists unmatched work too, most recent first, and leaves skipped rows out", () => {
+  test("the review lists unmatched work too, in day order, and leaves skipped rows out", () => {
     const { groups } = fixture();
     const rows = reviewSuggestions(groups, new Set());
     expect(rows.map((row) => row.matter?.id ?? null)).toEqual([
-      null,
-      "lease",
       "services",
+      "lease",
+      null,
     ]);
     // Unmatched work claims exactly what it recorded.
-    expect(rows.at(0)?.runs).toEqual([{ startMs: ms(90), endMs: ms(100) }]);
+    expect(rows.at(2)?.runs).toEqual([{ startMs: ms(90), endMs: ms(100) }]);
     expect(
       reviewSuggestions(groups, new Set(["lease"])).map(
         (row) => row.matter?.id ?? null,
       ),
-    ).toEqual([null, "services"]);
+    ).toEqual(["services", null]);
+  });
+
+  test("review rows read as the calendar does: earliest start first, whatever ended last", () => {
+    // A terminal session with a chat inside it, then two more sessions:
+    // the chat ends before the session around it, so the latest end first
+    // listed the day backwards and the chat after the session it sits in.
+    const segments = [
+      segment({ from: 0, to: 3, app: "editor", title: "Terminal" }),
+      segment({ from: 3, to: 11, app: "meetings", title: "Chat" }),
+      segment({ from: 11, to: 20, app: "editor", title: "Terminal" }),
+      segment({ from: 30, to: 88, app: "editor", title: "Terminal" }),
+      segment({ from: 125, to: 136, app: "editor", title: "Terminal" }),
+    ];
+    const rows = reviewSuggestions(day(segments).groups, new Set());
+    const starts = rows.map(({ startMs }) => startMs);
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    expect(starts).toEqual(starts.toSorted((left, right) => left - right));
+    // The same rows in any order come out the same.
+    expect(
+      reviewSuggestions(day(segments).groups.toReversed(), new Set()).map(
+        ({ id }) => id,
+      ),
+    ).toEqual(rows.map(({ id }) => id));
   });
 
   test("a long idle gap splits a suggestion into separate blocks", () => {

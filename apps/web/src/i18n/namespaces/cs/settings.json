@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Po uložení změn nahradí uložený klíč.",
       "noModelResults": "Žádné odpovídající nabízené modely",
       "noProviders": "Zatím nejsou přidané žádné klíče poskytovatelů.",
+      "openAICompatible": {
+        "addModel": "Přidat model",
+        "checkFailed": "Server kontrolou neprošel. Zkontrolujte jeho základní URL, klíč a modely.",
+        "contextWindowFor": "Kontextové okno modelu {model} v tokenech",
+        "contextWindowInvalid": "Zadejte kontextové okno modelu {model}, od {min} do {max} tokenů.",
+        "endpointHint": "Kořenová adresa API serveru končící na /v1. Server v privátní síti je dostupný jen na vlastní instalaci, jejíž provozovatel jeho adresu povolí.",
+        "keyOptional": "API klíč je nepovinný. U serveru, který klíč nevyžaduje, nechte pole prázdné.",
+        "keyRemovedOnSave": "Uložením s prázdným polem klíče se uložený klíč odebere.",
+        "modelDuplicate": "{model} už v seznamu je.",
+        "modelIdPlaceholder": "ID modelu",
+        "modelInvalid": "ID modelu začíná písmenem nebo číslicí a obsahuje jen písmena, číslice a znaky . _ : / @ + -, nejvýše 256 znaků.",
+        "modelLimit": "Seznam je plný. Chcete-li přidat další model, některý odeberte.",
+        "models": "Modely na tomto serveru",
+        "modelsHint": "Zadejte ID každého modelu přesně tak, jak ho server uvádí.",
+        "needsValidation": "Adresa tohoto serveru už není povolena. Zadejte povolenou základní URL a uložte ji, aby se ověřila. Do té doby požadavky AI na tento server selžou.",
+        "noModels": "Zatím nejsou uvedeny žádné modely.",
+        "provider": "Server kompatibilní s OpenAI",
+        "replyStart": {
+          "answer": "Začíná odpovědí",
+          "reasoning": "Začíná uvažováním"
+        },
+        "replyStartFor": "Kde model {model} začíná odpověď",
+        "replyStartHint": "Některé modely s uvažováním otevírají blok uvažování už v samotném promptu, takže jejich odpovědi začínají uvažováním.",
+        "toolCalling": {
+          "supported": "Volá nástroje",
+          "unsupported": "Nevolá nástroje"
+        },
+        "toolCallingFor": "Volání nástrojů modelem {model}"
+      },
       "openaiInsufficientQuota": "Zkontrolujte rozpočet projektu OpenAI a fakturaci API. Doplňte kredit nebo zvyšte příslušný limit a zkuste to znovu.",
       "openaiProjectOrganizationMismatch": "Použijte API klíč z požadovaného projektu a organizace OpenAI. Zkontrolujte jejich nastavení přístupu a zkuste to znovu.",
       "openrouterNoCredits": "Doplňte kredit ve fakturaci OpenRouter a zkuste to znovu.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Pouze soukromé přihlašovací údaje",
       "searchPlaceholder": "Hledat připojení",
       "title": "Připojení",
-      "turnedOff": "Vypnuto"
+      "turnedOff": "Vypnuto",
+      "writePolicyAllowWrites": "Povolit zápis",
+      "writePolicyAskBeforeWriting": "Zeptat se před zápisem",
+      "writePolicyLabel": "Oprávnění k zápisu pro {name}",
+      "writePolicyReadOnly": "Pouze pro čtení",
+      "writePolicyUpdateError": "Nepodařilo se aktualizovat oprávnění k zápisu"
     },
     "organization": {
       "activeMembers": "Aktivní členové",
@@ -987,7 +1021,6 @@
           "certificateLoaded": "Načten",
           "clientIdLabel": "ID klienta",
           "clientSecretLabel": "Tajný klíč klienta",
-          "importPhotos": "Při prvním přihlášení načíst profilové fotky (User.Read)",
           "connectionCheck": "Poskytovatel identity musí mít přesně tyto hodnoty. Obsahují ID tohoto připojení, které si nastavení převzaté z odkazu jiného správce ponechává.",
           "connectionIdLabel": "ID připojení",
           "discoveryEndpointLabel": "Discovery endpoint (nepovinné)",
@@ -1002,6 +1035,7 @@
           "idpCertLabel": "Podpisový certifikát X.509 (PEM)",
           "idpEntityIdLabel": "Entity ID poskytovatele identity",
           "idpSignInUrlLabel": "Přihlašovací URL poskytovatele identity",
+          "importPhotos": "Při prvním přihlášení načíst profilové fotky (User.Read)",
           "issuerLabel": "URL vydavatele (Issuer)",
           "keepPrevious": "Ponechat předchozí údaje",
           "load": "Načíst",

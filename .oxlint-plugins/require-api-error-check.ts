@@ -1,8 +1,4 @@
-import {
-  eslintCompatPlugin,
-  type Ranged,
-  type Variable,
-} from "@oxlint/plugins";
+import type { Plugin, Ranged, Variable } from "@oxlint/plugins";
 // Prevents API client responses from being consumed through promise
 // chaining or discarded outright, either of which lets a failed API call
 // masquerade as success.
@@ -156,7 +152,7 @@ const isThenOrCatchCall = (node: unknown): boolean => {
   return method === "then" || method === "catch";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-api-error-check" },
   rules: {
     "require-api-error-check": {
@@ -412,7 +408,7 @@ export default eslintCompatPlugin({
         };
 
         const mergeStates = (
-          ...stateSets: readonly ReadonlySet<FlowState>[]
+          stateSets: readonly ReadonlySet<FlowState>[],
         ): Set<FlowState> => {
           const merged = new Set<FlowState>();
           for (const states of stateSets) {
@@ -604,7 +600,7 @@ export default eslintCompatPlugin({
               binding,
             );
             return {
-              states: mergeStates(consequent.states, alternate.states),
+              states: mergeStates([consequent.states, alternate.states]),
               unsafe: test.unsafe || consequent.unsafe || alternate.unsafe,
             };
           }
@@ -617,7 +613,7 @@ export default eslintCompatPlugin({
               binding,
             );
             return {
-              states: mergeStates(left.states, right.states),
+              states: mergeStates([left.states, right.states]),
               unsafe: left.unsafe || right.unsafe,
             };
           }
@@ -820,7 +816,7 @@ export default eslintCompatPlugin({
                 unsafeExit: undefined,
               };
           return {
-            states: mergeStates(consequent.states, alternate.states),
+            states: mergeStates([consequent.states, alternate.states]),
             unsafe: consequent.unsafe || alternate.unsafe,
             unsafeExit: consequent.unsafeExit ?? alternate.unsafeExit,
           };
@@ -871,7 +867,7 @@ export default eslintCompatPlugin({
           const body = analyzeStatement(node.body, right.states, binding);
           const update = analyzeExpression(node.update, body.states, binding);
           return {
-            states: mergeStates(test.states, update.states),
+            states: mergeStates([test.states, update.states]),
             unsafe:
               entry.unsafe ||
               test.unsafe ||
@@ -925,7 +921,7 @@ export default eslintCompatPlugin({
             unsafeExit ??= test.unsafeExit ?? branch.unsafeExit;
           }
           return {
-            states: mergeStates(...branches),
+            states: mergeStates(branches),
             unsafe,
             unsafeExit,
           };
@@ -948,7 +944,7 @@ export default eslintCompatPlugin({
                 unsafeExit: undefined,
               };
           const combined = {
-            states: mergeStates(tried.states, caught.states),
+            states: mergeStates([tried.states, caught.states]),
             unsafe: tried.unsafe || caught.unsafe,
             unsafeExit: tried.unsafeExit ?? caught.unsafeExit,
           };
@@ -956,7 +952,7 @@ export default eslintCompatPlugin({
             return combined;
           }
           const finalizerInput = combined.unsafeExit
-            ? mergeStates(combined.states, states)
+            ? mergeStates([combined.states, states])
             : combined.states;
           const finalized = analyzeStatement(
             node.finalizer,
@@ -1007,7 +1003,7 @@ export default eslintCompatPlugin({
               const body = analyzeStatement(node.body, states, binding);
               const test = analyzeExpression(node.test, body.states, binding);
               return {
-                states: mergeStates(body.states, test.states),
+                states: mergeStates([body.states, test.states]),
                 unsafe: body.unsafe || test.unsafe,
                 unsafeExit: body.unsafeExit ?? test.unsafeExit,
               };
@@ -1380,4 +1376,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

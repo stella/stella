@@ -199,7 +199,7 @@ system sans serif stands in. The document page uses Tailwind's `font-serif`.
 ## Development
 
 ```sh
-bun run build       # tsdown, one output module per source module
+bun run build       # Bun emits ESM entry points, shared chunks and declarations
 bun run test        # bun test; pass a file to run only that file
 bun run typecheck
 bun run lint

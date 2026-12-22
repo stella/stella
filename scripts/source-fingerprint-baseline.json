@@ -29,8 +29,8 @@
       "version": 0
     },
     "at-findok::decision": {
-      "fingerprint": "d895815cb021c4725bdb7460592cd73ab48f394c2637471e8554935243d26ccf",
-      "storedInputIdentity": "ef3edf67d03c0bf39f63fd4db21546535e4bd6e60243dea3ce1fb6b180732e05",
+      "fingerprint": "65ec5a07c99427cb14f20e17f3b493fe8a550880bfe5c8d097b65515a24f148a",
+      "storedInputIdentity": "f9d3e10c484e79f7b42c530f1e162506d89c1f4f9b6b1c4e4ea78ec7d9132a50",
       "version": 0
     },
     "at-lvwg::decision": {
@@ -119,15 +119,25 @@
       "version": 0,
       "parserVersion": 52
     },
+    "es-tc-boe::decision": {
+      "fingerprint": "0b036a64be65c149d02b3c0b79a8267c0e892000c7856c2f00c3f9a39bea91b3",
+      "storedInputIdentity": "3c1b26f6ff536d15221aadc48a4d9c8a7ef27e551da87db0cf76788413770715",
+      "version": 0
+    },
     "eu-ecj::decision": {
       "fingerprint": "6f42763d4600f1e9d9c94d08d18ccb1337ec2ea857f4500e7831837181f4342a",
       "storedInputIdentity": "68f416ec43ae70e336493ba4de91ccd73957dd874af059a662ce28a223cd3861",
       "version": 0,
-      "parserVersion": 36
+      "parserVersion": 40
     },
     "hu-bhgy::decision": {
       "fingerprint": "f67e12e7e7ddb7394ae99e14351857119e61ed18f2a609b636f6fabce1f3851d",
       "storedInputIdentity": "501c400415fec47ca77c75e00c27544433695a49cdad2946c7fd1b7bcc0950ec",
+      "version": 0
+    },
+    "it-constitutional::decision": {
+      "fingerprint": "f968f868562db6a8f417a386c0953f3bf60257a7ea5e6b60eae9e05e6c6aabcf",
+      "storedInputIdentity": "07b909c388cf8a8f3873e093727b6c6ec9b29fbe21f99bd7df3ff2319ccac9cb",
       "version": 0
     },
     "pl-courts::decision": {
@@ -206,7 +216,7 @@
       "fingerprint": "6834d901d93db99b40342b5b274f0f271a1d59cc18c9acebc6aae76111a19edd",
       "storedInputIdentity": "d5d5179e2bd7892b8815d8f1949416aa57bbc8ddebf97772fef2093379b9621a",
       "version": 0,
-      "parserVersion": 31
+      "parserVersion": 32
     }
   },
   "files": {

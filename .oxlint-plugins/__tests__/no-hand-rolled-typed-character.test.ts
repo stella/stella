@@ -77,6 +77,23 @@ describe("no-hand-rolled-typed-character", () => {
     ).toEqual([1]);
   });
 
+  test("keeps nested evidence local and recognizes escaped modifier names", async () => {
+    expect(
+      await lint(
+        [
+          "function outer(e) {",
+          "  const alt = e.altKey;",
+          "  const inner = (k) => k.altKey && k.key.length === 1;",
+          "  return alt && inner(e);",
+          "}",
+          'const escaped = (e) => e.alt\\u004bey && e.key === "a";',
+          'const graph = (e) => e.getModifierState("\\x41ltGraph") && e.key === "b";',
+          'const unrelated = (e) => e.key === "c";',
+        ].join("\n"),
+      ),
+    ).toEqual([3, 6, 7]);
+  });
+
   test("leaves the helper's own module alone", async () => {
     const source = [
       "export const typedCharacter = (event: KeyboardEvent) =>",

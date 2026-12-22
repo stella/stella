@@ -1,7 +1,9 @@
-// The resident memory of this process's children: the TypeScript 7 compiler
-// runs as one, so the generator's own peak says nothing about the program.
 import { Result } from "better-result";
 import { readFileSync } from "node:fs";
+
+// The resident memory of this process's children: the TypeScript 7 compiler
+// runs as one, so the generator's own peak says nothing about the program.
+import { maxOf } from "@stll/collections";
 
 const MIB = 1024;
 
@@ -40,4 +42,4 @@ const residentKiB = (pid: string): number => {
 
 /** The largest child's peak resident memory in MiB (0 without children). */
 export const childPeakRssMiB = (): number =>
-  Math.round(Math.max(0, ...childPids().map(residentKiB)) / MIB);
+  Math.round(maxOf([0, ...childPids().map(residentKiB)]) / MIB);

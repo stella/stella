@@ -1,6 +1,8 @@
-import { load } from "@stll/html";
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 import { isTag, isText } from "@stll/html/nodes";
+
+import { loadHtml } from "./column-tree";
+import { createTextBudget, type TextBudget } from "./outcome";
 
 const STRUCTURAL_TAGS = new Set([
   "div",
@@ -23,11 +25,23 @@ const STRUCTURAL_TAGS = new Set([
   "table",
 ]);
 
-/** Prose outside structural roots keeps the plain column's literal markup. */
-export const plainTextStructureOf = (text: string): "plain" | "html" => {
-  const $ = load(text, {}, false);
+/**
+ * Prose outside structural roots keeps the plain column's literal markup. A
+ * text whose tree is refused is HTML, for its parser to refuse as well.
+ */
+export const plainTextStructureOf = (
+  text: string,
+  budget: TextBudget = createTextBudget(),
+): "plain" | "html" => {
+  if (!text.includes("<")) {
+    return "plain";
+  }
+  const tree = loadHtml({ budget, html: text, isDocument: false });
+  if (tree.status === "over-limit") {
+    return "html";
+  }
   let hasStructuralRoot = false;
-  for (const node of $.root().contents().toArray()) {
+  for (const node of tree.$.root().contents().toArray()) {
     if (isText(node)) {
       if (node.data.trim() !== "") {
         return "plain";

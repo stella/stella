@@ -37,8 +37,8 @@ type ReadStoredCorpusCopyOptions = {
  * refuse is never kept. A write that ends the row's withdrawal has less proof:
  * a withdrawal holds a row's objects when it empties the row, but rows were
  * also withdrawn when it deleted or denied the copies first and could stop in
- * between. So that write keeps packed members, which no withdrawal deletes,
- * and stores anything else again. A write that moves the pointers of a
+ * between. Only a still-referenced pack member can be kept.
+ * Standalone objects have to be stored again. A write that moves the pointers of a
  * withdrawn row gives up what they named in the same commit
  * (`giveUpWithdrawnCorpusCopyTx`).
  *
@@ -68,7 +68,11 @@ export const readStoredCorpusCopy = async ({
     return { type: "confirmed", written };
   }
   const service = await scopedDb(
-    async (tx) => await readCorpusCopyServiceTx(tx, written),
+    async (tx) =>
+      await readCorpusCopyServiceTx(tx, written, {
+        type: "stored",
+        decisionId: existing.id,
+      }),
   );
   if (service.type === "served") {
     return { type: "confirmed", written };
@@ -103,6 +107,11 @@ export const keptCorpusCopyRefusedTx = async (
   return (
     written !== null &&
     !withdrawalKeepsPointers(withdrawn, withdrawalEnd) &&
-    (await readCorpusCopyServiceTx(tx, written)).type === "refused"
+    (
+      await readCorpusCopyServiceTx(tx, written, {
+        type: "stored",
+        decisionId: existing.id,
+      })
+    ).type === "refused"
   );
 };

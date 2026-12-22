@@ -32,6 +32,7 @@ const defaultCaseLawSourceRow = () =>
     observationOrder: 0n,
     checkpointObservationOrder: 0n,
     removalCheckpoint: null,
+    arrivalsRemovedIn: null,
     ingestionLeaseToken: null,
     ingestionLeaseExpiresAt: null,
     ingestionLeaseReconciliation: null,

@@ -30,7 +30,11 @@ import {
 } from "./api-worker-discovery.ts";
 
 const root = path.resolve(import.meta.dir, "..");
-const validators = ["createEnv", "secretExampleInvariantViolation"];
+const validators = [
+  "createServerEnv",
+  "createClientEnv",
+  "secretExampleInvariantViolation",
+];
 
 /** Whether a validator runs at module load: called outside every function. */
 const validatesOnLoad = (file: string, source: string): boolean => {
@@ -142,7 +146,12 @@ launch(
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/files/pdf-utils.artifact.test.ts:86",
+  "lib/file-scan/signatures.artifact.test.ts:40",
+  "AOT fixture imports the embedded signature scanner",
+  "lib/file-scan/signatures.ts",
+);
+launch(
+  "lib/files/pdf-utils.artifact.test.ts:94",
   "Temporary bundled PDF caller",
   "lib/files/pdf-utils.ts",
   "lib/files/pdf-text-lines.ts",
@@ -151,7 +160,7 @@ launch(
   "lib/files/pdf-render-budget.ts",
 );
 launch(
-  "lib/ocr-local/ocr-local-worker.image-layout.test.ts:87",
+  "lib/ocr-local/ocr-local-worker.image-layout.test.ts:83",
   "Temporary build of the OCR worker",
   "lib/ocr-local/ocr-local-worker.ts",
 );
@@ -166,24 +175,24 @@ launch(
   "scripts/plan-decision-body-restoration.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:103",
-  "Runtime OCR bundle under the image worker directory",
-  "lib/ocr-local/ocr-local-worker.ts",
+  "lib/files/darkline.ts:60",
+  "The PDF bridge invokes the pinned native Darkline executable, which loads no Bun modules",
+  "lib/files/darkline.ts",
 );
 launch(
-  "scripts/image-smoke.ts:120",
+  "scripts/image-smoke.ts:107",
   "Image model ingress bundle",
   "scripts/image-smoke-model-ingress.ts",
 );
 launch(
-  "scripts/image-smoke.ts:161",
+  "scripts/image-smoke.ts:152",
   "Long-running image entrypoints",
   "server.ts",
   "scripts/document-processing-worker.ts",
   "/apps/legal-atlas-runner/src/index.ts",
 );
 launch(
-  "scripts/image-smoke.ts:228",
+  "scripts/image-smoke.ts:219",
   "Operator scripts emitted by the Docker split build",
   ...scripts.map((file) => `/${file}`),
 );
@@ -208,15 +217,16 @@ launch(
 const packageLaunches = [
   "packages/agent-engine/scripts/build-sidecar.test.ts:59",
   "packages/agent-engine/scripts/fake-browser.ts:150",
-  "packages/agent-engine/scripts/fake-codex-app-server.ts:1806",
+  "packages/agent-engine/scripts/fake-codex-app-server.ts:1808",
   "packages/agent-engine/src/harness/acp/antigravity.ts:424",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2811",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2984",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:3127",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:3153",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2866",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3039",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3182",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3208",
   "packages/agent-engine/src/harness/process-tree.ts:412",
   "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts:384",
   "packages/api-client/src/replay-contract.test.ts:31",
+  "packages/api-contract/src/operations.artifact.test.ts:15",
   "packages/business-registries/src/browser.test.ts:4",
   "packages/cli/src/auth/browser-open.ts:52",
   "packages/cli/src/commands/update.test.ts:357",
@@ -231,7 +241,7 @@ const packageLaunches = [
   "packages/render-probe/src/probe.ts:302",
   "packages/render-probe/src/probe.ts:307",
   "packages/render-probe/src/probe.ts:308",
-  "packages/runtime-mode/src/index.artifact.test.ts:122",
+  "packages/runtime-mode/src/index.artifact.test.ts:123",
   "packages/sanctions/src/matcher-memory.test.ts:14",
   "packages/sanctions/src/process-peak-memory.test.ts:6",
   "packages/scripts/src/agent-local-runner.ts:364",
@@ -253,7 +263,7 @@ const packageLaunches = [
   "packages/scripts/src/api-typecheck-projects.test.ts:264",
   "packages/scripts/src/api-typecheck-regenerate.ts:31",
   "packages/scripts/src/api-typecheck.ts:10",
-  "packages/scripts/src/chat-matrix-scenarios.test.ts:53",
+  "packages/scripts/src/chat-matrix-scenarios.test.ts:54",
   "packages/scripts/src/dev-docker.test.ts:236",
   "packages/scripts/src/dev-docker.ts:688",
   "packages/scripts/src/dev-host-admission.ts:84",
@@ -262,13 +272,14 @@ const packageLaunches = [
   "packages/scripts/src/dev-runner.ts:1656",
   "packages/scripts/src/dev-runner.ts:1674",
   "packages/scripts/src/dev-runner.ts:2335",
-  "packages/scripts/src/fixtures/dev-process-tree.ts:21",
+  "packages/scripts/src/fixtures/dev-process-tree.ts:24",
   "packages/scripts/src/generated-artifact-format.ts:100",
   "packages/scripts/src/generated-artifact-format.ts:29",
-  "packages/scripts/src/generated-output-cache.test.ts:52",
+  "packages/scripts/src/generated-output-cache.test.ts:56",
   "packages/scripts/src/generation-lock.test.ts:38",
   "packages/scripts/src/junit-test-cases.test.ts:46",
   "packages/scripts/src/model-catalog-benchmarks-gen.test.ts:225",
+  "packages/scripts/src/model-catalog-capabilities-gen.test.ts:360",
   "packages/scripts/src/model-catalog-snapshot.test.ts:127",
   "packages/scripts/src/process-spawn.ts:138",
   "packages/scripts/src/process-spawn.ts:57",
@@ -282,12 +293,12 @@ const packageLaunches = [
   "packages/scripts/src/test-fixtures/job-launcher-leader.ts:57",
   "packages/scripts/src/test-fixtures/job-launcher-leader.ts:96",
   "packages/scripts/src/test-fixtures/signal-cleanup-child.ts:29",
-  "packages/scripts/src/test-source-write-census.ts:547",
+  "packages/scripts/src/test-source-write-census.ts:551",
   "packages/scripts/src/tsc-native.ts:51",
-  "packages/scripts/src/web-generation-cache.test.ts:126",
-  "packages/scripts/src/web-generation-cache.test.ts:459",
-  "packages/scripts/src/web-generation-cache.test.ts:520",
-  "packages/scripts/src/workspace-hygiene.ts:169",
+  "packages/scripts/src/web-generation-cache.test.ts:133",
+  "packages/scripts/src/web-generation-cache.test.ts:507",
+  "packages/scripts/src/web-generation-cache.test.ts:568",
+  "packages/scripts/src/workspace-hygiene.ts:168",
   "packages/test-state/src/test-state.test.ts:34",
   "packages/typescript-config/bun-test-each.test.ts:80",
   "packages/ui/src/components/hex-color-picker.tsx:251",
@@ -379,7 +390,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:433",
+  "lib/subprocess.ts:439",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );
@@ -411,7 +422,7 @@ test("every launch resolves", () => {
   // By file: the launch's line moves with every edit above it.
   const ocrLaunches = launches
     .filter(({ site }) =>
-      site.startsWith(`${api}lib/ocr-local/recognize-local.ts:`),
+      site.startsWith(`${api}lib/ocr-local/local-pages.ts:`),
     )
     .map(({ configuration, worker }) => ({ configuration, worker }));
   expect(ocrLaunches).toEqual([
@@ -774,6 +785,7 @@ review(
   ...[
     "import-cz-us-roster",
     "eu-completion-control",
+    "link-source-twins",
     "load-bulk-case-law-part",
     "corpus-generation",
   ].map((name) => `${api}scripts/${name}.ts`),

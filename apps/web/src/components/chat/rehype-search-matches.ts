@@ -1,5 +1,6 @@
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 
+import { pushEach } from "@stll/collections";
 import { SEARCH_HIT_MARK, textMarkClass } from "@stll/ui/text-mark";
 
 import { findSearchTextMatches } from "@/lib/document-search";
@@ -93,10 +94,11 @@ export function rehypeSearchMatches(
       const next: ElementContent[] = [];
       for (const child of parent.children) {
         if (isText(child)) {
-          next.push(
-            ...(skipsSearchHighlight(parent.tagName)
+          pushEach(
+            next,
+            skipsSearchHighlight(parent.tagName)
               ? [child]
-              : splitTextNode(child)),
+              : splitTextNode(child),
           );
           continue;
         }
@@ -111,7 +113,7 @@ export function rehypeSearchMatches(
     const next: RootContent[] = [];
     for (const child of tree.children) {
       if (isText(child)) {
-        next.push(...splitTextNode(child));
+        pushEach(next, splitTextNode(child));
         continue;
       }
       if (isElement(child) && !skipsSearchHighlight(child.tagName)) {

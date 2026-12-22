@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
+import type { ChatContextEstimate } from "@stll/api-contract/chat-run-target";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -17,7 +18,6 @@ import {
 } from "@/api/handlers/chat/chat-prompt";
 import { readChatRevisionContextChanges } from "@/api/handlers/chat/chat-revision-context";
 import { computeThreadContextUsage } from "@/api/handlers/chat/compaction";
-import type { ThreadContextUsage } from "@/api/handlers/chat/compaction";
 import type {
   FileThreadLookupInput,
   FileThreadMetadata,
@@ -105,7 +105,7 @@ export type FileThreadMessagePage = {
   webSearchEnabled: boolean;
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
-  context: ThreadContextUsage | null;
+  context: ChatContextEstimate | null;
 };
 
 /** The message page for a thread that does not exist yet (or was created in
@@ -245,7 +245,7 @@ export const loadResolvedThreadMessagePage = async ({
     organizationId,
     modelTier: await readManagedModelTierOnTx(tx, organizationId),
   });
-  const context: ThreadContextUsage | null = hasContext
+  const context: ChatContextEstimate | null = hasContext
     ? computeThreadContextUsage({
         messages: windowedMessages.map((message) => ({
           id: message.id,

@@ -72,6 +72,11 @@ const GROUP_LABEL = {
 } as const satisfies Record<MatterOptionGroupKey, TranslationKey>;
 
 type MatterComboboxProps = {
+  popup?: {
+    disabled: boolean;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+  };
   /**
    * Whose matters to offer. Passed in rather than read from the authenticated
    * user context: the public case-law page has no such context and still opens
@@ -98,6 +103,7 @@ type MatterComboboxProps = {
  * own group; typing collapses the groups into one filtered list.
  */
 export const MatterCombobox = ({
+  popup,
   activeOrganizationId,
   userId,
   id,
@@ -156,6 +162,7 @@ export const MatterCombobox = ({
   return (
     <div className="flex flex-col gap-2">
       <Combobox
+        {...popup}
         // While the input still shows the chosen matter's name, Base UI
         // skips the filter and keeps every matter in view.
         // A callback, so the combobox takes its item type from `items`.

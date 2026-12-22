@@ -37,6 +37,7 @@ import {
   UNRECOGNIZED_STOP_REASON,
   withDecidedStopReasons,
 } from "@/api/lib/chat/provider-stop-reasons";
+import type { StopReasonSource } from "@/api/lib/chat/provider-stop-reasons";
 import { reasoningProvenanceForSignature } from "@/api/lib/chat/reasoning-provenance";
 import { TOOL_CALL_STEP_METADATA_KEY } from "@/api/lib/chat/tool-call-step";
 import { withUniqueToolCallIds } from "@/api/lib/chat/unique-tool-call-ids";
@@ -452,16 +453,18 @@ async function* withOneTerminalEvent(
 /**
  * Who decides a contracted adapter's stream: a catalog provider, whose
  * adapter speaks its own API and whose requested ids are catalog ids, or a
- * deployment. A deployment's adapter speaks `wire`'s API (its stop reasons,
- * output ceiling option and transcript rules apply), while its reasoning
- * stays the deployment provider's and its reasoning capabilities are its
- * underlying catalog model's, when stella knows it.
+ * deployment. A deployment's adapter speaks `wire`'s API (its output ceiling
+ * option and transcript rules apply) and ends with `stopReasons`' stop
+ * reasons, while its reasoning stays the deployment provider's and its
+ * reasoning capabilities are its underlying catalog model's, when stella
+ * knows it.
  */
 export type StreamContractTarget =
   | TanStackAIProvider
   | {
       provider: TanStackDeploymentAIProvider;
       wire: TanStackAIProvider;
+      stopReasons: StopReasonSource;
       catalogModelId: string | undefined;
     };
 
@@ -481,6 +484,10 @@ const transcriptTargetOf = (
         wire: target.wire,
         reasoningModelId: target.catalogModelId,
       };
+
+/** Whose stop reasons end the target's stream. */
+const stopReasonsOf = (target: StreamContractTarget): StopReasonSource =>
+  typeof target === "string" ? target : target.stopReasons;
 
 /** Who owns the reasoning a target's adapter produces. */
 const providerOf = (target: StreamContractTarget): OrganizationAIProvider =>
@@ -612,10 +619,10 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
   const wire = target === undefined ? undefined : wireOf(target);
   const onReasoningDropped = createTurnReasoningDropEmitter();
   const decided = (chunks: AsyncIterable<StreamChunk>) =>
-    wire === undefined
+    target === undefined
       ? chunks
       : withDecidedStopReasons(chunks, {
-          provider: wire,
+          provider: stopReasonsOf(target),
           unfinishedCode: INCOMPLETE_STREAM_CODE,
         });
   const closeMessages = (

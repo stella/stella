@@ -2,10 +2,10 @@ import { useState } from "react";
 import type { RefObject } from "react";
 
 import { getRouteApi } from "@tanstack/react-router";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { SearchIcon } from "@stll/ui/icons";
 import {
   InputGroup,

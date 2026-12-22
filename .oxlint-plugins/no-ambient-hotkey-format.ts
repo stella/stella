@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getImportedName, isFileIn } from "./utils.ts";
 
@@ -22,7 +22,7 @@ const ALLOWED_FILES = [
   "apps/web/src/lib/hotkeys.logic.test.ts",
 ];
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ambient-hotkey-format" },
   rules: {
     "no-ambient-hotkey-format": {
@@ -69,4 +69,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

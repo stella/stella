@@ -140,6 +140,7 @@
     "currency": "Mena",
     "currentPage": "Aktuálna stránka",
     "custom": "Vlastné",
+    "customize": "Prispôsobiť",
     "date": "Dátum",
     "datePicker": {
       "label": "Výber dátumu",
@@ -304,6 +305,14 @@
     "lastUpdated": "Naposledy aktualizované",
     "layoutResetAfterProblem": "Po probléme bolo obnovené predvolené rozloženie.",
     "legalDatabase": "Právna databáza",
+    "letterhead": {
+      "description": "Vyberte súbor DOCX s hlavičkou alebo pätou vrátane prípadných variantov pre prvú stranu. Existujúce dokumenty sa nezmenia.",
+      "remove": "Odstrániť hlavičkový papier pre budúce dokumenty a vzory?",
+      "replace": "Nahradiť DOCX",
+      "template": "Pridať hlavičkový papier, ak vzor nemá hlavičku ani pätu",
+      "title": "Hlavičkový papier organizácie",
+      "use": "Použiť hlavičkový papier organizácie"
+    },
     "loadFailed": "Nepodarilo sa načítať.",
     "loadMore": "Načítať ďalšie",
     "loading": "Načítavanie",
@@ -601,6 +610,7 @@
       "legalHoldActive": "Vymazanie je zablokované, pretože tieto záznamy musia byť zachované.",
       "legalSourceEntityLimitReached": "Tento spis dosiahol limit položiek, preto dokument nebolo možné vytvoriť.",
       "legalSourceFilePropertyMissing": "V tomto spise chýba vlastnosť súboru, preto dokument nebolo možné vytvoriť.",
+      "letterheadNotApplied": "Hlavičkový papier sa nepodarilo pridať. Skontrolujte hlavičky a päty alebo vypnite hlavičkový papier a skúste to znova.",
       "localRunAnonymizedRefusal": "Programovací agent vo vašom počítači číta vaše dokumenty tak, ako sú, takže správu preň nemožno anonymizovať. Odošlite ju bez anonymizácie.",
       "matterContactCapacityExceeded": "Tento spis obsahuje viac kontaktov, než možno zobraziť. Odstránením viditeľných prepojení s kontaktmi zobrazíte zostávajúce kontakty.",
       "matterContactCapacityReached": "Tento spis dosiahol limit kontaktov. Pred pridaním ďalšieho kontaktu odstráňte jedno prepojenie s kontaktom.",
@@ -666,6 +676,7 @@
       "skillFromChatLocalRunThread": "Táto konverzácia beží na vašom počítači, preto sa z nej zručnosť v cloude nevytvára.",
       "skillFromChatThreadNotFound": "Túto konverzáciu sa nepodarilo nájsť.",
       "skillFromChatWithdrawn": "Obsah tejto konverzácie bol stiahnutý, preto z nej nemožno vytvoriť zručnosť.",
+      "skillProposalNotFound": "Tento návrh zmeny bol odstránený alebo už nemáte prístup k jeho zručnosti.",
       "skillSourceUnreachable": "Zdroj zručnosti sa nepodarilo načítať. Skontrolujte, či odkaz vedie na verejný repozitár GitHub, alebo to skúste neskôr.",
       "ssoAlreadyReviewed": "Táto žiadosť už bola schválená alebo zamietnutá.",
       "ssoDomainAlreadyExists": "Táto doména už je pridaná.",

@@ -36,10 +36,7 @@ import {
   boldStampFonts,
   type StampFonts,
 } from "@/api/lib/files/pdf-signing/stamp-font";
-import {
-  drawStampRows,
-  pdfNumber,
-} from "@/api/lib/files/pdf-signing/stamp-glyphs";
+import { drawStampRows } from "@/api/lib/files/pdf-signing/stamp-glyphs";
 import {
   FIRST_STRONG_ISOLATE,
   layoutStampColumns,
@@ -57,6 +54,7 @@ import {
   stampTextCheck,
   stampValue,
 } from "@/api/lib/files/pdf-signing/stamp-text";
+import { pdfNumber } from "@/api/lib/files/pdf-text-operators";
 
 /** The stamp cannot be put on the document it was placed for. */
 export class PdfSigningStampError extends TaggedError("PdfSigningStampError")<{

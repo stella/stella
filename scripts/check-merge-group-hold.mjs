@@ -279,12 +279,18 @@ if (
 ) {
   /** @type {unknown} */
   let group;
+  const verificationFailure = () =>
+    new MergeGroupHoldError({
+      code: "HOLD_API_OR_EVENT_ERROR",
+      group,
+      detail: "verification failed closed",
+    });
   try {
     const eventPath = process.env["GITHUB_EVENT_PATH"];
-    if (!eventPath) throw new TypeError("GITHUB_EVENT_PATH is required");
+    if (!eventPath) throw verificationFailure();
     /** @type {unknown} */
     const event = JSON.parse(readFileSync(eventPath, "utf8"));
-    if (!record(event)) throw new TypeError("Invalid GitHub event");
+    if (!record(event)) throw verificationFailure();
     const eventGroup = event["merge_group"];
     group = record(eventGroup)
       ? { ...eventGroup, base_sha: process.env["MERGE_GROUP_BASE_SHA"] }
@@ -331,11 +337,7 @@ if (
       error instanceof MergeGroupHoldError ||
       error instanceof HeldPullRequestError
         ? error
-        : new MergeGroupHoldError({
-            code: "HOLD_API_OR_EVENT_ERROR",
-            group,
-            detail: "verification failed closed",
-          });
+        : verificationFailure();
     console.error(`${failure.name}: ${failure.message}`);
     process.exitCode = 1;
   }

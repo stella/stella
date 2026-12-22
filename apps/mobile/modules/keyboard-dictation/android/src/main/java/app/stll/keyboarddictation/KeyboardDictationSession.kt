@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.net.URI
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.log10
@@ -37,6 +38,7 @@ data class CapturedPiece(
   val modelId: String? = null,
   val durationMs: Long,
   val last: Boolean,
+  val cancelled: Boolean = false,
 )
 
 interface KeyboardDeliveryListener {
@@ -54,7 +56,6 @@ object KeyboardDictationSession {
   private const val KEY_KEEP_WARM = "keepWarmSeconds"
   private const val KEY_LAYOUT = "layout"
   private const val KEY_HAPTICS = "haptics"
-  private const val KEY_MODE = "mode"
   private const val KEY_CLOUD_MODELS = "cloudModels"
   private const val KEY_CLOUD_MODEL_ID = "cloudModelId"
   private const val KEY_LANGUAGE = "language"
@@ -68,7 +69,6 @@ object KeyboardDictationSession {
   val SUPPORTED_LANGUAGES = listOf("auto", "cs", "sk", "en", "de", "pl")
   val SUPPORTED_LAYOUTS = setOf("qwertz", "qwerty")
   val SUPPORTED_HAPTICS = setOf("off", "light", "medium", "strong")
-  val SUPPORTED_MODES = setOf("full", "dictation-bar")
   val SUPPORTED_MICROPHONES = setOf("built-in", "system")
 
   @Volatile var onCapture: (() -> Unit)? = null
@@ -196,21 +196,6 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun setMode(context: Context, mode: String): Boolean {
-    if (!SUPPORTED_MODES.contains(mode)) return false
-    appContext = context.applicationContext
-    prefs(context).edit().putString(KEY_MODE, mode).apply()
-    emitStatus()
-    return true
-  }
-
-  @Synchronized
-  fun getMode(context: Context): String {
-    val saved = prefs(context).getString(KEY_MODE, null)
-    return if (saved != null && SUPPORTED_MODES.contains(saved)) saved else "full"
-  }
-
-  @Synchronized
   fun setCloudModels(context: Context, models: List<CloudModel>, selectedModelId: String?): Boolean {
     appContext = context.applicationContext
     val sanitized = models.mapNotNull { model ->
@@ -267,25 +252,6 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun cycleCloudModel(context: Context): String? {
-    val models = getCloudModels(context)
-    if (models.isEmpty()) return null
-    val options: List<String?> = listOf(null) + models.map { it.id }
-    val current = getSelectedCloudModelId(context)
-    val currentIndex = options.indexOf(current).coerceAtLeast(0)
-    val next = options[(currentIndex + 1) % options.size]
-    val editor = prefs(context).edit()
-    if (next != null) {
-      editor.putString(KEY_CLOUD_MODEL_ID, next)
-    } else {
-      editor.remove(KEY_CLOUD_MODEL_ID)
-    }
-    editor.apply()
-    emitStatus()
-    return next
-  }
-
-  @Synchronized
   fun setMicrophone(context: Context, microphone: String): Boolean {
     if (!SUPPORTED_MICROPHONES.contains(microphone)) return false
     appContext = context.applicationContext
@@ -294,18 +260,17 @@ object KeyboardDictationSession {
   }
 
   @Synchronized
-  fun getLanguage(context: Context): String {
-    val saved = prefs(context).getString(KEY_LANGUAGE, "auto")
-    return if (saved != null && SUPPORTED_LANGUAGES.contains(saved)) saved else "auto"
+  fun setLanguage(context: Context, language: String): Boolean {
+    if (language !in SUPPORTED_LANGUAGES) return false
+    prefs(context).edit().putString(KEY_LANGUAGE, language).apply()
+    emitStatus()
+    return true
   }
 
   @Synchronized
-  fun cycleLanguage(context: Context): String {
-    val current = getLanguage(context)
-    val nextIndex = (SUPPORTED_LANGUAGES.indexOf(current) + 1) % SUPPORTED_LANGUAGES.size
-    val next = SUPPORTED_LANGUAGES[nextIndex]
-    prefs(context).edit().putString(KEY_LANGUAGE, next).apply()
-    return next
+  private fun getLanguage(context: Context): String {
+    val saved = prefs(context).getString(KEY_LANGUAGE, "auto")
+    return if (saved != null && SUPPORTED_LANGUAGES.contains(saved)) saved else "auto"
   }
 
   fun isHostAttached(): Boolean = onCapture != null
@@ -347,7 +312,7 @@ object KeyboardDictationSession {
   @Synchronized
   fun startCaptureFromIme(context: Context): String? {
     appContext = context.applicationContext
-    if (!hasRecordPermission(context)) return null
+    if (phase != "ready" || !isHostAttached() || !hasRecordPermission(context)) return null
     val jobId = UUID.randomUUID().toString()
     val language = getLanguage(context)
     val modelId = getSelectedCloudModelId(context)
@@ -443,6 +408,7 @@ object KeyboardDictationSession {
         }
         put("durationMs", piece.durationMs)
         put("last", piece.last)
+        if (piece.cancelled) put("cancelled", true)
       }
     }
     pendingCaptures.clear()
@@ -456,11 +422,11 @@ object KeyboardDictationSession {
     val seenAt = ctx?.let { prefs(it).getLong(KEY_SEEN_AT, -1L) } ?: -1L
     val layout = ctx?.let { prefs(it).getString(KEY_LAYOUT, null) }
     val haptics = ctx?.let { getHaptics(it) } ?: "off"
-    val mode = ctx?.let { getMode(it) } ?: "full"
     val selectedModelId = ctx?.let { getSelectedCloudModelId(it) }
     return buildMap {
       put("active", active)
       put("phase", phase)
+      ctx?.let { put("language", getLanguage(it)) }
       put("keepWarmSeconds", keepWarmSeconds)
       if (active) {
         put("warmUntil", warmUntilMs.toDouble())
@@ -473,7 +439,6 @@ object KeyboardDictationSession {
         put("layout", layout)
       }
       put("haptics", haptics)
-      put("mode", mode)
       if (selectedModelId != null) {
         put("selectedModelId", selectedModelId)
       }
@@ -579,6 +544,26 @@ object KeyboardDictationSession {
     val (file, durationMs) = stopRecorderLocked()
     if (cancelled || jobId == null) {
       file?.delete()
+      if (jobId != null && pieceIndex > 0) {
+        // Drop queued audio and release any partial job already claimed by JS.
+        pendingCaptures.removeAll { piece ->
+          if (piece.jobId != jobId) return@removeAll false
+          piece.uri?.let { File(URI(it)).delete() }
+          true
+        }
+        pendingCaptures.add(
+          CapturedPiece(
+            jobId = jobId,
+            index = pieceIndex,
+            uri = null,
+            language = currentLanguage,
+            durationMs = 0L,
+            last = true,
+            cancelled = true,
+          ),
+        )
+        emitCapture()
+      }
       phase = "ready"
       currentJobId = null
       currentModelId = null

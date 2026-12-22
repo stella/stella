@@ -23,9 +23,9 @@
 // synchronous call statement, use `x satisfies never` for an exhaustive
 // switch default, or `() => undefined` for a deliberate no-op.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-detached-void" },
   rules: {
     "no-detached-void": {
@@ -55,4 +55,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

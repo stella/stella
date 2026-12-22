@@ -33,7 +33,7 @@
     "extract:exemplars": "bun scripts/extract-exemplars.ts",
     "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/mojibake",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/mojibake"
   },

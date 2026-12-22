@@ -2,6 +2,12 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { createTestState } from "@stll/test-state";
+
+// Production capture is disabled in development. Bun test defaults DEV to
+// true and reads an empty environment override as the boolean false.
+const testState = createTestState({ file: import.meta.path, config: {} });
+testState.setEnv("DEV", "");
 
 // The real SDK, unmocked: only its transport is replaced. The SDK keeps the
 // `fetch` it finds when it loads, so the recorder is installed first.

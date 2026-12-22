@@ -14,6 +14,9 @@
  */
 
 import { TaggedError } from "better-result";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
 
 /** A Docker Engine API call failed (non-2xx, malformed response, …). */
 export class DockerApiError extends TaggedError("DockerApiError")<{
@@ -74,7 +77,7 @@ type BunFetchInit = RequestInit & { unix?: string };
 
 type SendOptions = {
   body?: unknown;
-  timeoutMs?: number;
+  signal?: AbortSignal;
 };
 
 const send = async (
@@ -86,7 +89,7 @@ const send = async (
   const init: BunFetchInit = {
     method,
     unix: conn.socketPath,
-    signal: AbortSignal.timeout(options.timeoutMs ?? DOCKER_REQUEST_TIMEOUT_MS),
+    signal: options.signal ?? AbortSignal.timeout(DOCKER_REQUEST_TIMEOUT_MS),
     ...(options.body === undefined
       ? {}
       : {
@@ -97,13 +100,16 @@ const send = async (
   return await fetch(dockerUrl(path), init);
 };
 
-const ensureOk = async (res: Response, what: string): Promise<Response> => {
+const ensureOk = async (
+  res: Response,
+  what: string,
+  detail?: string,
+): Promise<Response> => {
   if (res.ok) {
     return res;
   }
-  const detail = await res.text();
   throw new DockerApiError({
-    message: `Docker API ${what} → HTTP ${res.status}: ${detail}`,
+    message: `Docker API ${what} → HTTP ${res.status}: ${detail ?? (await res.text())}`,
   });
 };
 
@@ -382,8 +388,14 @@ export const startContainer = async (
 export const inspectContainerRunning = async (
   conn: DockerConn,
   containerId: string,
+  options: Pick<SendOptions, "signal"> = {},
 ): Promise<boolean | null> => {
-  const res = await send(conn, "GET", `/containers/${containerId}/json`);
+  const res = await send(
+    conn,
+    "GET",
+    `/containers/${containerId}/json`,
+    options,
+  );
   if (res.status === 404) {
     return null;
   }
@@ -417,8 +429,30 @@ export const removeContainer = async (
   if (res.status === 404) {
     return;
   }
-  await ensureOk(res, `remove ${containerId}`);
+  const detail =
+    res.status === 409
+      ? await readBodyTextWithIdleDeadline(res, {
+          idleMs: DOCKER_REQUEST_TIMEOUT_MS,
+          maxBytes: MAX_REMOVAL_CONFLICT_BYTES,
+        })
+      : undefined;
+  if (detail !== undefined && REMOVAL_IN_PROGRESS.test(detail)) {
+    // All inspections and pauses share one deadline, including a stalled socket.
+    const signal = AbortSignal.timeout(REMOVAL_WAIT_MS);
+    while (
+      (await inspectContainerRunning(conn, containerId, { signal })) !== null
+    ) {
+      await delay(REMOVAL_POLL_INTERVAL_MS, undefined, { signal });
+    }
+    return;
+  }
+  await ensureOk(res, `remove ${containerId}`, detail);
 };
+
+const MAX_REMOVAL_CONFLICT_BYTES = 64 * 1024;
+const REMOVAL_IN_PROGRESS = /removal of container .+ is already in progress/u;
+const REMOVAL_POLL_INTERVAL_MS = 100;
+const REMOVAL_WAIT_MS = 10_000;
 
 export const imageExists = async (
   conn: DockerConn,
@@ -481,7 +515,7 @@ export const pullImage = async (
       "POST",
       `/images/create?fromImage=${encodeURIComponent(image)}`,
       {
-        timeoutMs: DOCKER_IMAGE_PULL_TIMEOUT_MS,
+        signal: AbortSignal.timeout(DOCKER_IMAGE_PULL_TIMEOUT_MS),
       },
     ),
     `pull ${image}`,

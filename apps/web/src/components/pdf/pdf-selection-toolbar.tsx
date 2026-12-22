@@ -60,7 +60,7 @@ type PdfSelectionDocument = PdfCitedDocument & {
 
 /** What the bar does with a highlight or comment on the selected words. */
 export type PdfSelectionMarking = {
-  onComment: (passage: PdfSelectionPassage) => void;
+  onComment: ((passage: PdfSelectionPassage) => void) | undefined;
   onHighlight: (
     passage: PdfSelectionPassage,
     look: { color: ReaderAnnotationColor; style: ReaderAnnotationStyle },
@@ -334,18 +334,23 @@ export const PdfSelectionToolbar = ({
                 }}
               />
             </div>
-            <span className="bg-border mx-1 h-4 w-px" />
-            <Button
-              onClick={() => {
-                marking.onComment(passage);
-                clearSelection();
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              <AddCommentIcon className="size-3.5" />
-              {t("folio.comment")}
-            </Button>
+            {marking.onComment !== undefined && (
+              <>
+                {" "}
+                <span className="bg-border mx-1 h-4 w-px" />
+                <Button
+                  onClick={() => {
+                    marking.onComment?.(passage);
+                    clearSelection();
+                  }}
+                  size="sm"
+                  variant="ghost"
+                >
+                  <AddCommentIcon className="size-3.5" />
+                  {t("folio.comment")}
+                </Button>
+              </>
+            )}
           </>
         )}
       </div>

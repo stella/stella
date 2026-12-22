@@ -13,10 +13,7 @@ and coordinate development.
    `packageManager` field of `package.json`, and Docker (the local stack
    runs its services in containers). `bun run verify` also needs
    [Node](https://nodejs.org) (the Oxlint rule tests run on it;
-   `.node-version` names a version), `zip` and `unzip`. On a change to
-   case-law code, `bun run verify:fast` also checks parser versions, which
-   needs Git 2.45 or newer for its `--no-lazy-fetch` option: Ubuntu 24.04
-   ships 2.43.
+   `.node-version` names a version), `zip` and `unzip`.
 2. Fork the repository and clone your fork with its submodules:
    `git clone --recurse-submodules <your fork URL>` (in an existing clone,
    run `git submodule update --init`).
@@ -56,7 +53,7 @@ structure.
 Run `bun run typecheck` for workspace checks or `bun run typecheck:repo` for
 repository tooling. These commands use Bun’s native checker locally and in
 CI. For a direct project check, use
-`bun check --no-pretty --all --project=<tsconfig path>`; add `--build` for a
+`bun check -i --no-pretty --all --project=<tsconfig path>`; add `--build` for a
 solution config with project references. Bun's checker is the only type
 checker. The seeded-error probe, which verifies that the checker rejects known
 errors, runs on manual dispatch.
@@ -128,6 +125,13 @@ dated-waiver inventory and healing checks enforce its seven-day deadline.
    ratchets, design backlog, test weights and policy guards. `--fix` runs
    the workflow's safe changed-file fixes first; `--all` checks all packages,
    and `--list` prints the derived plan. Expensive suites remain in CI.
+
+   For a focused check of commits since the merge base with `origin/main`,
+   run `bun run code-check:affected`. It checks formatting on changed files,
+   then runs affected lint and type checks. Changes to formatter settings or
+   shared dependencies trigger a full formatting check. Use `bun run code-check`
+   for the full tree. CI checks formatting once in the policy job and splits
+   lint and type checks across jobs.
 
    Hosts with resource admission configure `~/.config/stella/verify.json`:
    Command settings are argument arrays: `localGate` defaults to

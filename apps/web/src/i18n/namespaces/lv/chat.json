@@ -980,6 +980,19 @@
       "browseWeb": "Tīmekļa pārlūkošana",
       "generic": "Apakšuzdevuma izpilde"
     },
+    "subagentTask": {
+      "continued": "Turpinājums",
+      "effort": {
+        "deep": "Padziļināti",
+        "quick": "Ātri",
+        "standard": "Standarta"
+      },
+      "question": "Jautājums asistentam",
+      "status": {
+        "budgetExhausted": "Nepabeigts",
+        "needsInput": "Ir jautājums"
+      }
+    },
     "suggestTitle": "Ieteikt nosaukumu",
     "suggestTitleUnavailableAnonymized": "Anonimizētām sarunām nosaukuma ieteikumi nav pieejami.",
     "suggestingTitle": "Notiek nosaukuma ieteikšana…",
@@ -1111,6 +1124,7 @@
       "show_app": "Rāda interaktīvu skatu",
       "show_in_document": "Rādīšana dokumentā",
       "spawn_subagents": "Deleģēšana apakšaģentiem",
+      "run_document_review": "Sākt dokumenta pārbaudi",
       "suggestChangesApplied": "{applied, plural, zero {Nav lietots neviens labojums} one {Lietots # labojums} other {Lietoti # labojumi}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, zero {Nav lietots neviens labojums} one {Lietots # labojums} other {Lietoti # labojumi}} ({skipped, plural, zero {neviens nav izlaists} one {izlaists #} other {izlaisti #}})",
       "suggestChangesAuthorNameDialogDescription": "Automātiskie dokumenta labojumi tiek attiecināti uz jums kā izsekoto izmaiņu autoru. Lai turpinātu, iestatiet vēlamo vārdu.",

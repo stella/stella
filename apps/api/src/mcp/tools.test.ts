@@ -17,11 +17,9 @@ import {
   agentInputNormalizationGuidance,
   agentInputNormalizationMetadata,
   COUNTRY_INPUT_MAX_CHARS,
-  normalizeEnumValue,
 } from "@stll/agent-input";
 import {
   BUSINESS_REGISTRY_SEARCH_CAPABILITIES,
-  BUSINESS_REGISTRY_SLUGS,
   CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
 } from "@stll/api-contract";
 import {
@@ -43,7 +41,10 @@ import {
   PPTX_MIME_TYPE,
   XLSX_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-capability";
+import {
+  PUBLIC_COUNTRY_CAPABILITIES,
+  publicCountryUnavailable,
+} from "@stll/api-contract/public-country-capability";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
   countedSearchTotal,
@@ -100,6 +101,7 @@ import * as auditLogQuery from "@/api/handlers/audit-logs/query";
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
 import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
+import type { CaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
 import * as searchInterpretation from "@/api/handlers/case-law/decisions/search-interpretation";
 import { coverageResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import * as contactsListQuery from "@/api/handlers/contacts/list-query";
@@ -108,6 +110,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { courtProceedingInput } from "@/api/lib/business-registries/court-proceedings";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type { executeRegistryLookup } from "@/api/lib/business-registries/dispatch";
 import type {
@@ -135,8 +138,15 @@ import { DatabaseError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { createFileKey } from "@/api/lib/file-key";
-import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
-import type { ServingCorpusIndexTarget } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
+import { CorpusServingGenerationAbsentError } from "@/api/lib/legal-search/corpus-index-generation-store";
+import {
+  corpusIndexGroupContractForJurisdiction,
+  corpusIndexReadTarget,
+} from "@/api/lib/legal-search/corpus-index-group-contract";
+import type {
+  ServingCorpusIndexTarget,
+  ServingCorpusIndexTargetError,
+} from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { readCorpusSearchFacets } from "@/api/lib/legal-search/corpus-index-search-facets";
 import { corpusQueryVariantCursorTarget } from "@/api/lib/legal-search/corpus-query-variant-policy";
@@ -150,6 +160,7 @@ import {
 } from "@/api/lib/legal-search/corpus-search-cursor";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { resolveLegislationAmendmentEffect } from "@/api/lib/legal-search/legislation-amendment-observations";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
@@ -191,6 +202,7 @@ import { CASE_LAW_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/case-law-search-inp
 import { COMPAT_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/compat-shared";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
+import { normalizeObjectInputAtBoundary } from "@/api/mcp/input-normalization";
 import {
   deriveContactDisplayName,
   MATTER_TOOL_SET,
@@ -198,7 +210,10 @@ import {
 import type { ReadCaseLawDecisionSuccess } from "@/api/mcp/public-law-handlers";
 import { getMcpResourceModeConfig } from "@/api/mcp/resource-policy-contract";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  DEFAULT_MCP_TOOL_DEFINITIONS,
+  listStaticMcpToolDefinitions,
+} from "@/api/mcp/static-tool-definitions";
 import {
   READ_DECISION_BATCH_MAX_TEXT_CHARS,
   READ_DECISION_FULL_MAX_TEXT_CHARS,
@@ -277,6 +292,7 @@ beforeEach(() => {
   loadAllowlistByWorkspaceMock.mockClear();
   loadGazetteerByWorkspaceMock.mockClear();
   readCaseLawProvisionScopeMock.mockReset();
+  readCaseLawServingTargetMock.mockReset();
   readContactExecute.mockReset();
   readContentAcrossMattersExecute.mockReset();
   readDecisionHandlerMock.mockReset();
@@ -567,6 +583,40 @@ const searchProviderSearchMock = mock(
 const searchDecisionsHandlerMock = mock();
 const listCaseLawProvisionDecisionsMock = mock();
 const readCaseLawProvisionScopeMock = mock();
+const readCaseLawServingTargetMock =
+  mock<
+    (
+      country: string,
+    ) => Promise<
+      Result<ServingCorpusIndexTarget, ServingCorpusIndexTargetError>
+    >
+  >();
+/** The generation serving Czech decisions where they carry provision keys. */
+const czeServingTarget = (): ServingCorpusIndexTarget => {
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v11;
+  const { indexGroup } = corpusIndexGroupContractForJurisdiction(
+    manifest,
+    "CZE",
+  );
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set([indexGroup]),
+    enrolledGroups: new Set([indexGroup]),
+  });
+  if (resolution.type !== "ready") {
+    return panic("Expected the Czech group to be ready");
+  }
+  return {
+    ...resolution.target,
+    manifest,
+    serving: {
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+    },
+  };
+};
 const readProvisionWorkLinkedMock = mock();
 const searchLegislationHandlerMock = mock();
 const missingBasis = {
@@ -882,9 +932,13 @@ const createStatuteReadResult = ({
   allowsDerivedAi = true,
 }: { allowsDerivedAi?: boolean } = {}) => ({
   wordingCheck: "dated_wording",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   allowsDerivedAi,
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "partly_tracked" as const,
+  },
   country: "CZE",
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   documentAst: createStatuteAst(),
@@ -913,18 +967,31 @@ const EFFECTIVE_LABEL = {
   windowDispositionBasis: null,
 } as const;
 
+/**
+ * The same consolidation behind a provision read. Its publisher states no
+ * status, which a `found` provision must still say.
+ */
+const PROVISION_LABEL = {
+  ...EFFECTIVE_LABEL,
+  documentStatus: "unknown",
+} as const;
+
 const createStatuteVersionsPage = () => ({
   items: [
     {
       id: STATUTE_ID,
+      status: "unknown",
       versionValidFrom: "2014-01-01",
       versionValidTo: null,
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       ...EFFECTIVE_LABEL,
     },
     {
       id: STATUTE_PRIOR_ID,
+      status: "historical",
       versionValidFrom: "2012-03-22",
       versionValidTo: "2013-12-31",
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       ...EFFECTIVE_LABEL,
     },
   ],
@@ -955,7 +1022,7 @@ const createProvisionVersionRow = ({
   id: toSafeId<"legislationDocument">(id),
   versionValidFrom,
   versionValidTo: null,
-  ...EFFECTIVE_LABEL,
+  ...PROVISION_LABEL,
 });
 
 const createSelectBuilder = (rows: unknown[]) => {
@@ -1437,6 +1504,7 @@ const createContext = ({
       searchDecisionsHandler: searchDecisionsHandlerMock,
       listCaseLawProvisionDecisions: listCaseLawProvisionDecisionsMock,
       readCaseLawProvisionScope: readCaseLawProvisionScopeMock,
+      readCaseLawServingTarget: readCaseLawServingTargetMock,
       readProvisionWorkLinked: readProvisionWorkLinkedMock,
       readCaseLawCourtNames: async () => STORED_CZ_COURTS,
       searchLegislationHandler: searchLegislationHandlerMock,
@@ -1529,6 +1597,17 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "decisions",
       decisionIds: [],
     });
+    // No generation serves unless a test says so: under a corpus-index
+    // provider the provision read then keeps its warning.
+    readCaseLawServingTargetMock.mockReset();
+    readCaseLawServingTargetMock.mockResolvedValue(
+      Result.err(
+        new CorpusServingGenerationAbsentError({
+          message: "No serving corpus generation: case_law",
+          family: "case_law",
+        }),
+      ),
+    );
     readProvisionWorkLinkedMock.mockReset();
     readProvisionWorkLinkedMock.mockResolvedValue(true);
     searchLegislationHandlerMock.mockReset();
@@ -1616,6 +1695,56 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("shows overlapping case-law groups from one public summary read", async () => {
+    const reads: string[][] = [];
+    const groups = [
+      { label: "Liability", decision_ids: [DECISION_ID, CITING_DECISION_ID] },
+      { label: " Liability ", decision_ids: [DECISION_ID] },
+      { label: "Remedies", decision_ids: [DECISION_ID] },
+    ];
+    const result = await handleMcpToolCall({
+      args: { groups },
+      context: createContext({
+        testDependencies: {
+          readPublicDecisionSummaries: async ({ decisionIds }) => {
+            reads.push([...decisionIds]);
+            return await Promise.resolve([
+              {
+                id: toSafeId<"caseLawDecision">(DECISION_ID),
+                caseNumber: "29 Cdo 123/2024",
+                caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+                citationCount: 0,
+                country: "CZE",
+                court: "Nejvyšší soud",
+                createdAt: "2024-02-01T00:00:00.000Z",
+                decisionDate: "2024-02-01",
+                decisionType: "rozsudek",
+                ecli: null,
+                headnote: { type: "absent", reason: "not_published" },
+                language: "cs",
+                languageAlternates: [],
+                slug: "stable-official-slug",
+                sourceUrl: "https://example.test/decision",
+                textWithheldReason: null,
+              },
+            ]);
+          },
+        },
+      }),
+      toolName: "preview_case_law_results",
+    });
+    expect(result.isError).not.toBe(true);
+    expect(reads).toEqual([[DECISION_ID, CITING_DECISION_ID]]);
+    expect(parseToolPayload(result)).toMatchObject({
+      groups: [
+        { label: "Liability", decisionIds: [DECISION_ID] },
+        { label: "Remedies", decisionIds: [DECISION_ID] },
+      ],
+      results: [{ decisionId: DECISION_ID }],
+      unavailableCount: 1,
+    });
+  });
+
   test("advertises the case-law search tool with filter support", async () => {
     const searchTool = (await listMcpTools(createContext())).find(
       (tool) => tool.name === "search_case_law",
@@ -1635,7 +1764,7 @@ describe("OpenAI-compatible MCP tools", () => {
         queries: {
           type: "array",
           description:
-            "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
+            "Several phrasings of ONE question, at most 5. One phrasing is valid. Results merge and deduplicate within each page. Omit queries and pass provision to list decisions with a recorded link to the provision, by authority or date, paged without a total.",
           items: { type: "string", minLength: 1, maxLength: 500 },
           minItems: 1,
           maxItems: 5,
@@ -1653,7 +1782,7 @@ describe("OpenAI-compatible MCP tools", () => {
         cursor: {
           type: "string",
           description:
-            "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId.",
+            "Same queries/order. Deduplicate overlapping pages by decisionId.",
           // Derived from the engine cursor codec's own maximum times the query
           // cap, so the tool takes back the longest cursor it can emit.
           maxLength: CASE_LAW_SEARCH_CURSOR_MAX_LENGTH,
@@ -1692,7 +1821,7 @@ describe("OpenAI-compatible MCP tools", () => {
             minLength: 1,
             maxLength: 128,
             description:
-              'Exact metadata.category, e.g. "A"/"B"; does not imply Sbírka publication. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable.',
+              'Exact metadata.category ("A"/"B"), independent of Sbírka publication. Bounded scan without facets or total.',
           },
           FILTER_KIND,
         ),
@@ -1703,7 +1832,7 @@ describe("OpenAI-compatible MCP tools", () => {
             minItems: 1,
             maxItems: 8,
             description:
-              'Only decisions whose Czech or Slovak docket carries one of these registers, case-insensitive: ["Cdo"] keeps Supreme Court civil appeals and leaves out "Tdo" criminal ones. Applied to live rows within the bounded candidate scan; corpus-index facets and total are unavailable. Other countries have no register to filter by and refuse it; a docket without one (Constitutional Court) never matches.',
+              'CZ/SK only. Match any register, ignoring case, e.g. ["Cdo"]. Unregistered dockets never match. Bounded scan without facets or total.',
           },
           { kind: AGENT_INPUT_NORMALIZATION_KIND.stringList },
         ),
@@ -1712,7 +1841,7 @@ describe("OpenAI-compatible MCP tools", () => {
           minimum: 1,
           maximum: 999,
           description:
-            'The senate number a Czech or Slovak docket opens with, for example 21 in "21 Cdo 641/2018". Same limits as docket_registers.',
+            'CZ/SK docket prefix, e.g. 21 in "21 Cdo 641/2018". Same limits as docket_registers.',
         },
         preferred_language: withKind(
           {
@@ -1720,7 +1849,7 @@ describe("OpenAI-compatible MCP tools", () => {
             minLength: 1,
             maxLength: 8,
             description:
-              "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language.",
+              "Prefer this version (cs, en, etc.) before organization languages and English. Snippets keep the matched language. Ignored with language.",
           },
           FILTER_KIND,
         ),
@@ -1729,12 +1858,12 @@ describe("OpenAI-compatible MCP tools", () => {
           minLength: 1,
           maxLength: 256,
           description:
-            'Only decisions citing this provision, as a lawyer writes it: "§ 316 odst. 2 ZP", "§ 52 písm. g) zákoníku práce", "čl. 10 Listiny". EU acts such as GDPR have no recorded links yet: use queries. A section includes its subsections. Abbreviations name the act in force today; cite an earlier act by number (č. 65/1965 Sb.). With queries: topic decisions applying it. Without: every citing decision, paged, no total.',
+            'Cites this provision or a subsection, e.g. "§ 316 odst. 2 ZP", "čl. 10 Listiny". Abbreviations mean current acts. Cite earlier acts by number (č. 65/1965 Sb.). EU acts have no recorded links. Use queries instead.',
         },
         has_legal_sentence: {
           type: "boolean",
           description:
-            "True: nonempty stored legal sentence (právní věta); false: none. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable.",
+            "Has a stored legal sentence (právní věta). Bounded scan without facets or total.",
         },
         country: {
           type: "string",
@@ -1778,7 +1907,7 @@ describe("OpenAI-compatible MCP tools", () => {
           {
             type: "string",
             format: "date",
-            description: "Filter decisions from this ISO date (YYYY-MM-DD)",
+            description: "From YYYY-MM-DD",
             maxLength: 10,
           },
           { kind: AGENT_INPUT_NORMALIZATION_KIND.date, bound: "start" },
@@ -1787,7 +1916,7 @@ describe("OpenAI-compatible MCP tools", () => {
           {
             type: "string",
             format: "date",
-            description: "Filter decisions up to this ISO date (YYYY-MM-DD)",
+            description: "Through YYYY-MM-DD",
             maxLength: 10,
           },
           { kind: AGENT_INPUT_NORMALIZATION_KIND.date, bound: "end" },
@@ -1797,13 +1926,13 @@ describe("OpenAI-compatible MCP tools", () => {
           enum: [...SEARCH_SORTS],
           default: DEFAULT_SEARCH_SORT,
           description:
-            "relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
+            "relevance weighs text, citations and court rank. newest puts undated last. Docket/ECLI lookups ignore sort.",
         },
         strict: {
           type: "boolean",
           default: false,
           description:
-            "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+            "Require every word including function words. searches[].queryUsed reports required words.",
         },
       },
       required: ["country"],
@@ -2003,6 +2132,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "list_matters",
       "search_across_matters",
       "search_case_law",
+      "preview_case_law_results",
       "case_law_coverage",
       "read_content_across_matters",
       "read_case_law_decision",
@@ -2051,6 +2181,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "search",
       "fetch",
       "search_case_law",
+      "preview_case_law_results",
       "case_law_coverage",
       "read_case_law_decision",
       "read_case_law_citations",
@@ -2205,30 +2336,30 @@ describe("OpenAI-compatible MCP tools", () => {
       }
       expect(named.map(({ label }) => label)).toContain("GLEIF");
 
-      // Which register a spelling names is the enum reader's answer; that the
-      // call takes it rather than refusing it is the tool's.
-      const read: { label: string; slug: string }[] = [];
-      for (const { label } of named) {
-        const reading = normalizeEnumValue(label, BUSINESS_REGISTRY_SLUGS);
-        const result = await handleMcpToolCall({
-          args: { registry: label, query: "27074358" },
-          context: createContext(),
-          toolName: uncheckedMcpToolName(
-            "lookup_business_registry",
-            "sends display labels read from the tool description so runtime enum normalization answers",
-          ),
+      // Stop at the handler schema. Dispatch would require each register's
+      // configuration and could contact its publisher for every mention.
+      const definition = DEFAULT_MCP_TOOL_DEFINITIONS.find(
+        (candidate) => candidate.name === "lookup_business_registry",
+      );
+      if (definition === undefined || !("inputSchemaSource" in definition)) {
+        panic("Expected the business registry input schema");
+      }
+      for (const { label, slug } of named) {
+        const reading = normalizeObjectInputAtBoundary({
+          access: definition.access,
+          tool: definition,
+          value: { registry: label, query: "27074358" },
         });
-        const payload = parseToolPayload(result);
-        const refused =
-          isRecord(payload) &&
-          isRecord(payload["error"]) &&
-          payload["error"]["code"] === "validation_error";
-        read.push({
+        if (!reading.ok) {
+          panic(`Registry spelling ${label} was refused: ${reading.hint}`);
+        }
+        expect(
+          v.parse(definition.inputSchemaSource, reading.value),
           label,
-          slug: reading.ok && !refused ? reading.value : "refused",
+        ).toMatchObject({
+          registry: slug,
         });
       }
-      expect(read).toEqual(named);
     });
 
     test("allows a manual lookup outside the advertised home jurisdictions", async () => {
@@ -2437,6 +2568,76 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("refuses a court InfoSoud cannot identify on the court field", async () => {
+    const { client } = replayInfoSoudClient(await infoSoudReplayBody());
+    const result = await handleMcpToolCall({
+      args: {
+        source: { ...INFO_SOUD_LOOKUP_ARGS.source, court: "Neexistující soud" },
+      },
+      context: createContext({ testDependencies: { infoSoudClient: client } }),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toEqual([
+      {
+        path: "source.court",
+        message: "InfoSoud could not identify a single court",
+        reason: "unrecognized",
+      },
+    ]);
+  });
+
+  // A counterparty check reports an insolvency file number without its court
+  // prefix, so a lookup that omits the court is refused on that field.
+  test("refuses an insolvency file number without its court on the court field", async () => {
+    const result = await handleMcpToolCall({
+      args: { source: { type: "cz-isir", file_number: "25 INS 61432/2016" } },
+      context: createContext(),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toEqual([
+      {
+        path: "source.court",
+        message: "The insolvency file number needs a court code",
+        reason: "missing",
+      },
+    ]);
+  });
+
+  // The court is read through the court directory, so a name without
+  // diacritics or with a comma for the branch dash names the same court:
+  // here it reads as KSOL and so conflicts with the file number's KSPH.
+  test("reads an insolvency court name as the court directory does", async () => {
+    const result = await handleMcpToolCall({
+      args: {
+        source: {
+          type: "cz-isir",
+          court: "Krajsky soud v Ostrave, pobocka v Olomouci",
+          file_number: "KSPH 25 INS 61432/2016",
+        },
+      },
+      context: createContext(),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toMatchObject([
+      { path: "source.court", reason: "conflict" },
+    ]);
+  });
+
+  test("takes an insolvency court by the full name the register prints", () => {
+    expect(
+      v.safeParse(courtProceedingInput, {
+        source: {
+          type: "cz-isir",
+          court: "Krajský soud v Českých Budějovicích – pobočka v Táboře",
+          file_number: "25 INS 61432/2016",
+        },
+      }).success,
+    ).toBe(true);
+  });
+
   describe("check_counterparty", () => {
     const source = CZ_INSOLVENCY_SOURCE;
     const company = { type: "company-id", value: "99300516" } as const;
@@ -2629,6 +2830,8 @@ describe("OpenAI-compatible MCP tools", () => {
           Result.err(
             new EntityCheckInputError({
               message: "Company ID must be a valid Czech IČO (8 digits)",
+              input: "value",
+              reason: "unrecognized",
             }),
           ),
         {
@@ -2640,6 +2843,13 @@ describe("OpenAI-compatible MCP tools", () => {
         result,
         "Company ID must be a valid Czech IČO (8 digits)",
       );
+      expect(validationEnvelope(result)["issues"]).toEqual([
+        {
+          path: "subject.company_id",
+          message: "Company ID must be a valid Czech IČO (8 digits)",
+          reason: "unrecognized",
+        },
+      ]);
     });
 
     describe("sanctions", () => {
@@ -6563,20 +6773,22 @@ describe("OpenAI-compatible MCP tools", () => {
         versionValidFrom: "2014-01-01",
         versionValidTo: null,
         ...EFFECTIVE_LABEL,
-        pendingChanges: null,
+        pendingChanges: AMENDMENTS_NOT_TRACKED,
         versions: [
           {
-            amendedBy: null,
+            amendedBy: AMENDMENTS_NOT_TRACKED,
             documentId: STATUTE_ID,
             resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
+            status: "unknown",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
             ...EFFECTIVE_LABEL,
           },
           {
-            amendedBy: null,
+            amendedBy: AMENDMENTS_NOT_TRACKED,
             documentId: STATUTE_PRIOR_ID,
             resourceName: `stella://resource/legislation_document/id=${STATUTE_PRIOR_ID}`,
+            status: "historical",
             versionValidFrom: "2012-03-22",
             versionValidTo: "2013-12-31",
             ...EFFECTIVE_LABEL,
@@ -6722,7 +6934,10 @@ describe("OpenAI-compatible MCP tools", () => {
         expect(parseToolPayload(result)).toMatchObject({
           statute: {
             pendingChanges: expectedChanges,
-            versions: [{ amendedBy: expectedChanges }, { amendedBy: null }],
+            versions: [
+              { amendedBy: expectedChanges },
+              { amendedBy: AMENDMENTS_NOT_TRACKED },
+            ],
           },
         });
         expect(result.structuredContent).toMatchObject({
@@ -7400,6 +7615,7 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_ID,
           eli: STATUTE_ELI,
           status: "found",
+          documentStatus: "unknown",
           // A provision is bounded far below the document text window, so
           // this fixture's long body is cut here and says so.
           truncated: true,
@@ -7880,6 +8096,72 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(readVersionBlocksMock).not.toHaveBeenCalled();
   });
 
+  test("read_statute_provisions reads a work under another identifier the publisher gives it", async () => {
+    const alias = "https://www.e-sbirka.cz/eli/cz/sb/2012/8900";
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      asOf: "2020-01-01",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
+
+    const read = async (eli: string) =>
+      asTestRaw<{ items: { eli: string; nextTextCursor: string }[] }>(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { items: [{ anchor: PROVISION_ANCHOR, eli }] },
+            context: createContext(),
+            toolName: "read_statute_provisions",
+          }),
+        ),
+      ).items;
+    const named = await read(STATUTE_ELI);
+
+    expect(named).toMatchObject([{ status: "found" }]);
+    // A cursor continues the identifier it was issued for.
+    expect(await read(alias)).toEqual(
+      named.map((item) => ({
+        ...item,
+        eli: alias,
+        nextTextCursor: expect.any(String),
+      })),
+    );
+  });
+
+  test("read_statute_provisions does not blame the eli for a consolidation it no longer holds", async () => {
+    readLegislationProvisionVersionsMock.mockResolvedValue([]);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            {
+              anchor: PROVISION_ANCHOR,
+              consolidation_id: STATUTE_ID,
+              eli: STATUTE_ELI,
+            },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [
+        {
+          basis: { read: "document", completeness: "unchecked" },
+          message: "This wording is unavailable. Retry with read_statute.",
+          status: "not_found",
+        },
+      ],
+    });
+    expect(readVersionBlocksMock).not.toHaveBeenCalled();
+  });
+
   test("read_statute_provisions refuses a document handle with as_of", async () => {
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -8207,7 +8489,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           country: "CZE",
@@ -8221,7 +8503,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           // A consolidation whose structure could not be read: leaving it out
@@ -8234,7 +8516,7 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_UNREADABLE_ID,
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: "history_cursor_2",
@@ -8277,7 +8559,7 @@ describe("OpenAI-compatible MCP tools", () => {
           truncated: false,
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2012-03-22#${PROVISION_ANCHOR}`,
@@ -8292,7 +8574,7 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2012-03-22",
           nextTextCursor: null,
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2010-01-01#${PROVISION_ANCHOR}`,
@@ -8304,7 +8586,7 @@ describe("OpenAI-compatible MCP tools", () => {
           message: expect.stringContaining("was not checked"),
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: "history_cursor_2",
@@ -8331,7 +8613,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           // The Work was re-licensed between consolidations, so the gate is
@@ -8347,7 +8629,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,
@@ -8378,7 +8660,7 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2014-01-01",
           nextTextCursor: null,
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2012-03-22#${PROVISION_ANCHOR}`,
@@ -8391,7 +8673,7 @@ describe("OpenAI-compatible MCP tools", () => {
           status: "text_withheld",
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,
@@ -8415,7 +8697,7 @@ describe("OpenAI-compatible MCP tools", () => {
         documentId: STATUTE_UNREADABLE_ID,
         versionValidFrom: "2010-01-01",
         versionValidTo: "2012-03-21",
-        ...EFFECTIVE_LABEL,
+        ...PROVISION_LABEL,
       })),
       nextCursor: null,
     });
@@ -8454,7 +8736,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: null,
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,
@@ -8858,16 +9140,18 @@ describe("OpenAI-compatible MCP tools", () => {
       });
     };
 
+    const emptyPage = () => ({
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      facets: null,
+      hits: [],
+      nextCursor: null,
+      total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 0),
+      queryUsed: "promlčení náhrady škody",
+      warnings: [],
+    });
+
     beforeEach(() => {
-      searchDecisionsHandlerMock.mockResolvedValue({
-        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-        facets: null,
-        hits: [],
-        nextCursor: null,
-        total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 0),
-        queryUsed: "promlčení náhrady škody",
-        warnings: [],
-      });
+      searchDecisionsHandlerMock.mockResolvedValue(emptyPage());
     });
 
     test.each([true, false])(
@@ -9045,6 +9329,21 @@ describe("OpenAI-compatible MCP tools", () => {
       },
     );
 
+    /** An index search with no serving generation, so no key filter. */
+    const indexWithoutGeneration = () => {
+      readCaseLawServingTargetMock.mockResolvedValue(
+        Result.err(
+          new CorpusServingGenerationAbsentError({
+            message: "No serving corpus generation: case_law",
+            family: "case_law",
+          }),
+        ),
+      );
+      return createContext({
+        testDependencies: { legalSearchProvider: "corpus-index" },
+      });
+    };
+
     test("a provision cited too widely for one search says so once per call without counting every citation", async () => {
       readCaseLawProvisionScopeMock.mockResolvedValue({
         type: "broad",
@@ -9055,7 +9354,7 @@ describe("OpenAI-compatible MCP tools", () => {
           country: "CZE",
           provision: "§ 2910 OZ",
         },
-        context: createContext(),
+        context: indexWithoutGeneration(),
         toolName: "search_case_law",
       });
       expect(result.isError).toBeUndefined();
@@ -9073,8 +9372,115 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(warnings).toHaveLength(1);
       expect(warnings[0]?.message).toContain("citation links");
       expect(warnings[0]?.message).toContain("§ 2910 OZ");
+      expect(warnings[0]?.message).toContain("may be missing");
       expect(warnings[0]?.hint).toContain("subsection");
     });
+
+    /** A broad § 2910 search under the corpus-index provider. */
+    const searchWidelyCited = async (provision: string) => {
+      readCaseLawProvisionScopeMock.mockResolvedValue({ type: "broad" });
+      // Each phrasing reads the target through the call scope, as the
+      // search does, and answers a failed read in its own outcome; a second
+      // read of it would panic.
+      const targetsSeen: unknown[] = [];
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ callScope }: { callScope: CaseLawSearchCallScope }) => {
+          targetsSeen.push(
+            await Result.tryPromise(
+              async () =>
+                await callScope.servingTarget("CZE", async () =>
+                  panic("The serving target is read once per call"),
+                ),
+            ),
+          );
+          return emptyPage();
+        },
+      );
+      const result = await handleMcpToolCall({
+        args: {
+          queries: ["odpovědnost lékaře", "újma na zdraví"],
+          country: "CZE",
+          provision,
+        },
+        context: createContext({
+          testDependencies: { legalSearchProvider: "corpus-index" },
+        }),
+        toolName: "search_case_law",
+      });
+      expect(result.isError).toBeUndefined();
+      return {
+        targetsSeen,
+        warned: searchWarnings(result).some(
+          ({ code }) => code === "provision_cited_widely",
+        ),
+      };
+    };
+
+    test.each([
+      { provision: "§ 2910 OZ", warned: false },
+      { provision: "§ 2910 odst. 1 OZ", warned: true },
+    ])(
+      "the served Czech index decides $provision by its key or leaves it to the links, warned: $warned, reading the call's one serving target",
+      async ({ provision, warned }) => {
+        const target = Result.ok(czeServingTarget());
+        readCaseLawServingTargetMock.mockResolvedValue(target);
+        const { targetsSeen, warned: seen } =
+          await searchWidelyCited(provision);
+        expect(seen).toBe(warned);
+        // Read once for the provision and both phrasings.
+        expect(readCaseLawServingTargetMock).toHaveBeenCalledTimes(1);
+        expect(readCaseLawServingTargetMock).toHaveBeenCalledWith("CZE");
+        expect(targetsSeen).toEqual([Result.ok(target), Result.ok(target)]);
+      },
+    );
+
+    test.each([
+      {
+        name: "throws",
+        read: async () => panic("The serving target read failed"),
+      },
+      {
+        name: "finds no serving generation",
+        read: async () =>
+          Result.err(
+            new CorpusServingGenerationAbsentError({
+              message: "No serving corpus generation: case_law",
+              family: "case_law",
+            }),
+          ),
+      },
+    ])(
+      "a serving target read that $name keeps the widely cited warning",
+      async ({ read }) => {
+        readCaseLawServingTargetMock.mockImplementation(read);
+        const { warned } = await searchWidelyCited("§ 2910 OZ");
+        expect(warned).toBe(true);
+        expect(readCaseLawServingTargetMock).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    test.each([{ type: "broad" }, { type: "unread" }] as const)(
+      "under the database search, which checks every match against the links, a $type scope warns of no scan and reads no serving target",
+      async (scope) => {
+        readCaseLawProvisionScopeMock.mockResolvedValue(scope);
+        const result = await handleMcpToolCall({
+          args: {
+            queries: ["odpovědnost lékaře"],
+            country: "CZE",
+            provision: "§ 2910 OZ",
+          },
+          context: createContext({
+            testDependencies: { legalSearchProvider: "pg-fts" },
+          }),
+          toolName: "search_case_law",
+        });
+        expect(result.isError).toBeUndefined();
+        expect(readCaseLawServingTargetMock).not.toHaveBeenCalled();
+        const codes = searchWarnings(result).map(({ code }) => code);
+        expect(codes).not.toContain("provision_cited_widely");
+        expect(codes).not.toContain("provision_scope_unread");
+      },
+    );
 
     test("a scope read that ran out of budget does not claim the provision is widely cited", async () => {
       readCaseLawProvisionScopeMock.mockResolvedValue({ type: "unread" });
@@ -9084,7 +9490,7 @@ describe("OpenAI-compatible MCP tools", () => {
           country: "CZE",
           provision: "§ 2910 OZ",
         },
-        context: createContext(),
+        context: indexWithoutGeneration(),
         toolName: "search_case_law",
       });
       expect(result.isError).toBeUndefined();
@@ -9586,6 +9992,16 @@ describe("OpenAI-compatible MCP tools", () => {
       "123/2020. (IV. 30.) Korm. rendelet",
       "urn:hu:magyar-kozlony:123-2020-iv-30-korm-rendelet",
     ],
+    ["/us/usc/t42/s1983", "/us/usc/t42/s1983"],
+    ["42 U.S.C. § 1983", "/us/usc/t42/s1983"],
+    [
+      "ecfr.gov/current/title-31/appendix-Appendix A to Chapter V/",
+      "https://www.ecfr.gov/current/title-31/appendix-Appendix%20A%20to%20Chapter%20V",
+    ],
+    [
+      "ecfr.gov/current/title-41/section-101-26.506/",
+      "https://www.ecfr.gov/current/title-41/section-101-26.506",
+    ],
   ])(
     "read_statute reads the work identifier %p in its publisher's form",
     async (eli, canonical) => {
@@ -9604,6 +10020,94 @@ describe("OpenAI-compatible MCP tools", () => {
         resolveStatuteExpressionMock.mock.calls.at(0)?.at(0),
       ).toMatchObject({
         eli: canonical,
+      });
+    },
+  );
+
+  test.each([
+    ["CZE", "https://www.e-sbirka.cz/eli/cz/sb/9999/1"],
+    ["HUN", "urn:hu:magyar-kozlony:2013-evi-v-torveny"],
+    ["USA", "/us/usc/t42/s1983"],
+    ["USA", "https://www.ecfr.gov/current/title-12/section-1026.18"],
+    [
+      "USA",
+      "https://www.ecfr.gov/current/title-48/appendix-List%20of%20IAAR%20Forms",
+    ],
+  ])(
+    "statute tools answer an unresolved %s identifier %p with the country's admission",
+    async (country, eli) => {
+      const basis = { ...missingBasis, scope: eli };
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "unknown-work",
+        basis,
+      });
+      resolveStatuteWorkVersionMock.mockResolvedValue({
+        type: "unknown-work",
+        basis,
+      });
+      readLegislationProvisionVersionsMock.mockResolvedValue([]);
+      const closed = publicCountryUnavailable(country, {
+        domain: "legislation",
+        surface: "search",
+      });
+      const requested = {
+        read: "request",
+        scope: eli,
+        asOf: null,
+        completeness: "unchecked",
+      } as const;
+
+      const unresolved = [
+        await handleMcpToolCall({
+          args: { eli },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+        await handleMcpToolCall({
+          args: { anchor: PROVISION_ANCHOR, eli },
+          context: createContext(),
+          toolName: "read_provision_history",
+        }),
+      ];
+      for (const result of unresolved) {
+        expectErrorEnvelope(
+          result,
+          closed === null
+            ? {
+                code: "not_found",
+                message: "Legislation document not found",
+                legalAnswer: { reason: "unknown_document", basis },
+                hint: "Find the ELI with search_legislation and pass it as eli.",
+              }
+            : {
+                code: "not_found",
+                message: closed.message,
+                legalAnswer: { reason: closed.code, basis: requested },
+                hint: closed.hint,
+              },
+        );
+      }
+
+      expect(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { items: [{ anchor: PROVISION_ANCHOR, eli }] },
+            context: createContext(),
+            toolName: "read_statute_provisions",
+          }),
+        ),
+      ).toMatchObject({
+        items: [
+          {
+            basis: closed === null ? basis : requested,
+            ...(closed === null ? {} : { reason: closed.code }),
+            message:
+              closed === null
+                ? "No stored work matched this ELI. Find the ELI with search_legislation and pass it as eli."
+                : `${closed.message} ${closed.hint}`,
+            status: "not_found",
+          },
+        ],
       });
     },
   );
@@ -10228,6 +10732,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     // The raw citation pages are not read: the summary has its own read.
     expect(readGatedDecisionMock).toHaveBeenCalledWith({
+      provisionDemand: "mcp-metadata",
       locator: { kind: "id", id: DECISION_ID },
       caseLawDb: caseLawPublicReadDb,
       caller: "attributed",
@@ -10384,7 +10889,7 @@ describe("OpenAI-compatible MCP tools", () => {
       ).toMatchObject({
         "error.code": "validation_error",
         refused_fields: "section",
-        refused_reasons: "section:conflict",
+        refused_reasons: "section/conflict",
       });
     });
 
@@ -16287,6 +16792,24 @@ describe("undeclared-argument backstop", () => {
     ]);
   });
 });
+
+// timeout: initializes the PGlite tenant schema before dispatch.
+test("a document review pins one checklist, queues only its target and reads persisted findings in panel order", async () => {
+  const { exerciseDocumentReviewTools } =
+    await import("@/api/tests/helpers/mcp-document-review");
+  for (const mode of ["default", "anonymized"] as const) {
+    const tools = await listMcpTools(createBillingContext(), mode);
+    const names = tools.map((tool) => tool.name);
+    expect(names).not.toContain("run_document_review");
+    expect(names).not.toContain("read_document_review");
+    if (mode === "default") {
+      const matter = tools.find((tool) => tool.name === "run_playbook");
+      expect(matter?.description).toContain("matter-wide");
+      expect(matter?.description).not.toContain("run_document_review");
+    }
+  }
+  await exerciseDocumentReviewTools(handleMcpToolCall);
+}, 120_000);
 
 /**
  * Tools with an output schema that no test in this file has yet called to a

@@ -9,6 +9,7 @@ import {
   type LocalRunQuestionDraft,
   localRunQuestionPauseOf,
   toggleLocalRunOption,
+  unsentOwnWords,
 } from "./chat-local-run-question";
 import { DESKTOP_RUNNER_ANSWER_LIMITS } from "./desktop-runner-answers";
 
@@ -55,6 +56,33 @@ const questionInterrupt = (metadataQuestions: unknown) => ({
     toolName: "request_user_input",
     questions: metadataQuestions,
   },
+});
+
+describe("words left in a question card that closed", () => {
+  const typed = (text: string): LocalRunQuestionDraft => ({
+    ...EMPTY_LOCAL_RUN_QUESTION_DRAFT,
+    text,
+    ownWords: true,
+  });
+
+  test("are kept one question per line, in the order asked", () => {
+    expect(
+      unsentOwnWords([governingLaw, signatories], {
+        parties: typed(" The guarantor signs too. "),
+        law: typed("Polish law"),
+      }),
+    ).toBe("Polish law\nThe guarantor signs too.");
+  });
+
+  test("never include a secret, a blank or a picked option", () => {
+    expect(
+      unsentOwnWords(questions, {
+        law: { ...EMPTY_LOCAL_RUN_QUESTION_DRAFT, picked: ["Czech"] },
+        parties: typed("  "),
+        passphrase: typed("synthetic passphrase"),
+      }),
+    ).toBe("");
+  });
 });
 
 describe("a local run's question pause", () => {

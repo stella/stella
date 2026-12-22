@@ -8,7 +8,7 @@
 //   4. require-secure-document-response — direct raw document Response
 //      construction outside the typed security boundary
 
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -440,7 +440,7 @@ const hasAttachmentDisposition = (node): boolean => {
 
 const FILE_HANDLER_DIRECTORY = "apps/api/src/handlers/files/";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "security-guards" },
   rules: {
     // ── no-raw-filename-write ──────────────────────────────────
@@ -1102,4 +1102,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

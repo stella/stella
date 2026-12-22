@@ -532,17 +532,22 @@ test("an unmeasured queue never refuses for its estimate", async () => {
 });
 
 test("a patient run counts the reads admitted and those that left the queue unadmitted", async () => {
-  const admission = createCorpusSearchAdmission({ slots: 1 });
+  let clock = 0;
+  const admission = createCorpusSearchAdmission({ slots: 1, now: () => clock });
   const held = await admitted(admission);
   const reads = noPatientCorpusReads();
-  const expired = await runWithPatientCorpusReads(
-    async () => await admission.acquire({ waitLimit: AbortSignal.timeout(5) }),
+  const limit = new AbortController();
+  const waiting = runWithPatientCorpusReads(
+    async () => await admission.acquire({ waitLimit: limit.signal }),
     reads,
   );
+  expect(reads.waiting).toBe(1);
+  clock += 5;
+  limit.abort();
+  const expired = await waiting;
   expect(expired).toMatchObject({ type: "refused", reason: "expired" });
   expect(reads).toMatchObject({ admitted: 0, leftQueued: 1 });
-  // The time a read was waiting: at least its limit.
-  expect(reads.queuedMs).toBeGreaterThanOrEqual(4);
+  expect(reads.queuedMs).toBe(5);
   expect(reads.waiting).toBe(0);
   held();
   const later = await runWithPatientCorpusReads(

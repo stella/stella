@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -18,7 +18,7 @@ const OWNER_EXPORTS = new Set([
   "createPolitePublisherFetch",
 ]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-polite-publisher-fetch" },
   rules: {
     "require-polite-publisher-fetch": {
@@ -117,4 +117,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

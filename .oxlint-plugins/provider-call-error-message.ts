@@ -3,7 +3,7 @@
 // stable application-owned constant. ProviderCallError and ModelRunError own
 // their fixed messages; callers must not supply one at all.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -110,7 +110,7 @@ const isTargetHandlerFile = (context) => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "provider-call-error-message" },
   rules: {
     "provider-call-error-message": {
@@ -176,4 +176,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,0 +1,5 @@
+{
+  "create-table-references": "The child table starts empty. Installing its decision foreign key briefly locks the parent under a one-second lock timeout without scanning or rewriting existing decisions.",
+  "row-level-security": "Row security is enabled and forced on the new empty headnote table before ingestion receives access. The catalog changes run under a one-second lock timeout and a five-second statement timeout.",
+  "create-policy": "The ingestion policy is installed on the new empty table before the ingestion grant. These catalog changes scan no decision rows and use the same one-second lock timeout and five-second statement timeout."
+}

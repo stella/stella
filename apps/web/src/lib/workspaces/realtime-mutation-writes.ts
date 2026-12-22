@@ -111,6 +111,28 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/contacts",
     },
   ],
+  changeSellerProfile: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/seller-profiles",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/seller-profiles/:sellerProfileId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/seller-profiles/:sellerProfileId/default",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/seller-profiles/:sellerProfileId/archive",
+    },
+  ],
   changeSellerLogo: [
     {
       type: "handler-route",
@@ -257,6 +279,20 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "POST",
       route: "/invoices/:workspaceId/:invoiceId/sends/:sendId/revoke",
+    },
+  ],
+  updateInvoiceLine: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/invoices/:workspaceId/:invoiceId/lines/:lineId",
+    },
+  ],
+  deleteInvoiceLine: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/invoices/:workspaceId/:invoiceId/lines/:lineId",
     },
   ],
   openInvoiceLinkFile: [
@@ -645,6 +681,13 @@ export const RESOURCE_MUTATION_WRITES = {
   saveMcpToken: [
     { type: "handler-route", method: "POST", route: "/mcp/connections" },
   ],
+  updateMcpConnection: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/mcp/connections/:connectionId",
+    },
+  ],
   removeBrowserSiteNote: [
     {
       type: "handler-route",
@@ -739,6 +782,78 @@ export const RESOURCE_MUTATION_WRITES = {
   updateOrganizationSettings: [
     { type: "handler-route", method: "POST", route: "/organization-settings" },
   ],
+  updatePracticeJurisdictions: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/practice-jurisdictions",
+    },
+  ],
+  updateLocalRunApprovalCeiling: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/local-runs",
+    },
+  ],
+  updateBillingDraftSettings: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/billing-drafts",
+    },
+  ],
+  changeOrganizationServiceKey: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/deepl",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/deepl",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/web-search-key",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/web-search-key",
+    },
+  ],
+  updateDocumentDesigns: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/document-designs",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/document-designs",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/document-designs/letterheads",
+    },
+  ],
+  updateOrganizationLetterhead: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/letterhead",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/letterhead",
+    },
+  ],
   recordClaimReview: [
     {
       type: "handler-route",
@@ -795,6 +910,20 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/lists/:workspaceId/claim-reviews/bulk",
     },
   ],
+  createSavedTimeNarrative: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/saved-time-narratives",
+    },
+  ],
+  deleteSavedTimeNarrative: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/saved-time-narratives/:id",
+    },
+  ],
   createTimeEntry: [
     {
       type: "handler-route",
@@ -822,6 +951,9 @@ export const RESOURCE_MUTATION_WRITES = {
       method: "POST",
       route: "/time-entries/:workspaceId/suggestions/decisions",
     },
+  ],
+  createExpense: [
+    { type: "handler-route", method: "PUT", route: "/expenses/:workspaceId" },
   ],
   updateExpense: [
     {

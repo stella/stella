@@ -13,15 +13,15 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { OxlintConfig } from "oxlint";
 import {
   cacheArtifactPaths,
   writeDeclarationAnswers,
 } from "oxlint-tailwindcss";
 import * as v from "valibot";
 
+import { nestedScope } from "../lint/scopes.ts";
+import tailwindConfig from "../lint/tailwind/oxlint.config.ts";
 import oxlintConfig from "../oxlint.config.ts";
-import tailwindConfig from "../oxlint.tailwind.config.ts";
 import {
   CI_GENERATED_DIRECTORIES,
   TAILWIND_CLASS_CACHE,
@@ -37,6 +37,7 @@ import {
   writeCache,
 } from "./generate-tailwind-classes";
 import { GENERATORS } from "./generated-files";
+import type { LintConfig } from "./lint-config.ts";
 import { TAILWIND_LINT_CACHE_DIR } from "./tailwind-lint-cache";
 
 const repositoryRoot = path.resolve(import.meta.dir, "..");
@@ -273,7 +274,17 @@ const lintFixture = async ({
       })};`,
     );
     const child = Bun.spawn(
-      ["bun", "--bun", "oxlint", "-c", config, "--format", "json", input],
+      [
+        "bun",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
+        "-c",
+        config,
+        "--format",
+        "json",
+        input,
+      ],
       {
         cwd: repositoryRoot,
         env: {
@@ -576,6 +587,10 @@ test("concurrent generators wait for the writer lock and leave a complete cache"
       builds.add(name);
     }
   });
+  const watchErrors: Error[] = [];
+  watcher.on("error", (error) => {
+    watchErrors.push(error);
+  });
   const writers = [writeCache(cache), writeCache(cache)];
   try {
     // real-time: the lock must remain exclusive while another writer owns it.
@@ -593,6 +608,7 @@ test("concurrent generators wait for the writer lock and leave a complete cache"
   }
   await Promise.all(writers);
   watcher.close();
+  expect(watchErrors).toEqual([]);
   // The second writer asked before the first took the lock, so the first
   // writer's cache already reflects its sources: one compilation serves both.
   expect(builds.size).toBe(1);
@@ -661,8 +677,9 @@ test("the repository lint refuses a missing cache without any env", async () => 
     const child = Bun.spawn(
       [
         "bun",
-        "--bun",
-        "oxlint",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
         "-c",
         "oxlint.config.ts",
         "--format",
@@ -917,12 +934,12 @@ test.each([
 );
 
 test("the generation config sees every Tailwind rule the repository lint enables", () => {
-  // oxlint.tailwind.config.ts copies the Tailwind rules of oxlint.config.ts
+  // lint/tailwind/oxlint.config.ts copies the Tailwind rules of oxlint.config.ts
   // and its overrides; a preset naming one would escape it.
   expect(JSON.stringify(oxlintConfig.extends)).not.toContain('"tailwindcss/');
-  const repository: OxlintConfig = oxlintConfig;
-  const generation: OxlintConfig = tailwindConfig;
-  const scopes = (config: OxlintConfig) =>
+  const repository: LintConfig = oxlintConfig;
+  const generation: LintConfig = tailwindConfig;
+  const scopes = (config: LintConfig) =>
     [
       ...Object.entries(config.rules ?? {}).map(([rule, value]) => ({
         scope: "*",
@@ -938,10 +955,15 @@ test("the generation config sees every Tailwind rule the repository lint enables
       ),
     ].filter(({ rule }) => rule.startsWith("tailwindcss/"));
   expect(scopes(generation).length).toBeGreaterThan(0);
-  expect(scopes(generation)).toEqual(scopes(repository));
+  expect(scopes(generation)).toEqual(
+    scopes({
+      ...repository,
+      overrides: repository.overrides?.map(nestedScope) ?? [],
+    }),
+  );
   expect(generation.jsPlugins).toEqual(["oxlint-tailwindcss"]);
   expect(generation.ignorePatterns).toEqual(repository.ignorePatterns);
   expect(generation.settings).toEqual({
-    tailwindcss: repository.settings?.["tailwindcss"],
+    tailwindcss: repository.settings?.tailwindcss,
   });
 });

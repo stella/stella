@@ -53,6 +53,9 @@ const opened = {
     ],
     skippedActiveCount: 0,
     uncoveredCount: 0,
+    skippedNotDocxCount: 0,
+    skippedUnclassifiedCount: 0,
+    skippedTypeMismatchCount: 0,
     expectedFindingCount: 1,
   },
 } satisfies OpenPlaybookRunResult;

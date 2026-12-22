@@ -1,7 +1,11 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import * as v from "valibot";
 
 import { STRUCTURE_FIDELITY_RULES } from "@stll/case-law-parsers/structure-fidelity";
+import { listCommitBlobs, readBlobs } from "@stll/scripts/src/git-objects";
+import { sha256Hex } from "@stll/sha256/bun";
 
 const STRUCTURE_FIDELITY_FINDING_KINDS = [
   ...Object.values(STRUCTURE_FIDELITY_RULES),
@@ -86,15 +90,138 @@ const readCommittedStructureFidelityBaseline = ({
   repositoryRoot,
   revision,
 }: ReadCommittedBaselineOptions) => {
-  const path = STRUCTURE_FIDELITY_BASELINE_PATH;
+  const baselinePath = STRUCTURE_FIDELITY_BASELINE_PATH;
   if (
-    git(repositoryRoot, ["ls-tree", "--name-only", revision, "--", path]) === ""
+    git(repositoryRoot, [
+      "ls-tree",
+      "--name-only",
+      revision,
+      "--",
+      baselinePath,
+    ]) === ""
   ) {
     return null;
   }
   return v.parse(
     structureFidelityBaselineSchema,
-    JSON.parse(git(repositoryRoot, ["show", `${revision}:${path}`])),
+    JSON.parse(git(repositoryRoot, ["show", `${revision}:${baselinePath}`])),
+  );
+};
+
+const INGESTION_PATH = "apps/api/src/handlers/case-law/ingestion";
+const FIXTURE_ROOTS = [
+  `${INGESTION_PATH}/parsers/__fixtures__`,
+  `${INGESTION_PATH}/adapters/__fixtures__`,
+] as const;
+
+/** A census row read from one recorded file, which its label opens with. */
+const RECORDED_DOCUMENT_LABEL =
+  /^(?<file>[^\s[\]+]+) \(recorded (?:portal )?document; census metadata\)$/u;
+
+type NewFixtureOptions = { repositoryRoot: string; baseRevision: string };
+
+const GZIP_MAGIC = [0x1f, 0x8b] as const;
+
+/**
+ * The hash of what a fixture records: its bytes as served, whether or not the
+ * directory stores them compressed. A compressed file that does not open is
+ * hashed as it is.
+ */
+const contentHashOf = (bytes: Uint8Array<ArrayBuffer>): string => {
+  if (!GZIP_MAGIC.every((byte, index) => bytes[index] === byte)) {
+    return sha256Hex(bytes);
+  }
+  return sha256Hex(Result.try(() => Bun.gunzipSync(bytes)).unwrapOr(bytes));
+};
+
+type ContentHashesOptions = {
+  repositoryRoot: string;
+  /** One file of each object. */
+  fileByObject: ReadonlyMap<string, string>;
+};
+
+/** The content hash of every given object, read through one git process. */
+const contentHashesOf = ({
+  repositoryRoot,
+  fileByObject,
+}: ContentHashesOptions): ReadonlySet<string> => {
+  const read = readBlobs(
+    Array.from(fileByObject, ([object, file]) => ({ file, object })),
+    repositoryRoot,
+  );
+  if (read.type === "failed") {
+    return panic(`Cannot read structure-fidelity fixtures: ${read.detail}`);
+  }
+  return new Set(
+    Array.from(read.contents.values(), (bytes) =>
+      contentHashOf(new Uint8Array(bytes)),
+    ),
+  );
+};
+
+/**
+ * Whether a census row reads a fixture file the base revision does not have.
+ * A file counts as new only by a name and by a content the base has nowhere
+ * among its fixtures, so a page renamed, moved, compressed again or recaptured
+ * under its name stays an existing one. A row that names no single file is
+ * never new.
+ */
+const newFixtureReader = ({
+  repositoryRoot,
+  baseRevision,
+}: NewFixtureOptions) => {
+  const names = new Set<string>();
+  const fileByObject = new Map<string, string>();
+  let contents: ReadonlySet<string> | undefined;
+  const listing = listCommitBlobs({
+    repository: repositoryRoot,
+    revision: baseRevision,
+    paths: [INGESTION_PATH],
+  });
+  if (listing.type === "failed") {
+    return panic(`Cannot list structure-fidelity fixtures: ${listing.detail}`);
+  }
+  for (const { file, object } of listing.blobs) {
+    if (file.includes("/__fixtures__/")) {
+      names.add(path.basename(file));
+      fileByObject.set(object, file);
+    }
+  }
+  return (label: string): boolean => {
+    const file = RECORDED_DOCUMENT_LABEL.exec(label)?.groups?.["file"];
+    if (file === undefined || names.has(path.basename(file))) {
+      return false;
+    }
+    const recorded = FIXTURE_ROOTS.map((root) =>
+      path.join(repositoryRoot, root, file),
+    ).filter((candidate) => existsSync(candidate));
+    const [only] = recorded;
+    if (only === undefined || recorded.length > 1) {
+      return false;
+    }
+    // Read only where a page has a new name, and then once.
+    contents ??= contentHashesOf({ repositoryRoot, fileByObject });
+    return !contents.has(contentHashOf(new Uint8Array(readFileSync(only))));
+  };
+};
+
+type WithoutNewFixturesOptions = NewFixtureOptions & {
+  findings: StructureFidelityCensus;
+};
+
+/** The findings of the pages the base revision has, which may only shrink. */
+const findingsOfExistingFixtures = ({
+  findings,
+  ...options
+}: WithoutNewFixturesOptions): StructureFidelityCensus => {
+  const isNew = newFixtureReader(options);
+  return Object.fromEntries(
+    Object.entries(findings).map(([adapter, fixtures]) => [
+      adapter,
+      Object.fromEntries(
+        Object.entries(fixtures).filter(([label]) => !isNew(label)),
+      ),
+    ]),
   );
 };
 
@@ -133,26 +260,33 @@ type CheckBaselineHistoryOptions = {
   findings: StructureFidelityCensus;
 };
 
-/** HEAD protects edits before commit; the merge base protects committed rewrites. */
+/**
+ * HEAD protects edits before commit; the merge base protects committed
+ * rewrites. A page recorded since the merge base brings its first findings,
+ * each listed in the baseline like any other; the pages the merge base has
+ * only lose theirs.
+ */
 export const assertStructureFidelityBaselineHistory = ({
   repositoryRoot,
   baseRevision = process.env["BASE_SHA"],
   findings,
 }: CheckBaselineHistoryOptions) => {
-  assertStructureFidelityBaselineShrinks({
-    repositoryRoot,
-    findings,
-    revision: "HEAD",
-  });
   const revision = git(
     repositoryRoot,
     baseRevision
       ? ["rev-parse", "--verify", `${baseRevision}^{commit}`]
       : ["merge-base", "HEAD", "origin/main"],
   );
-  assertStructureFidelityBaselineShrinks({
+  const existing = findingsOfExistingFixtures({
     repositoryRoot,
+    baseRevision: revision,
     findings,
-    revision,
   });
+  for (const compared of ["HEAD", revision]) {
+    assertStructureFidelityBaselineShrinks({
+      repositoryRoot,
+      findings: existing,
+      revision: compared,
+    });
+  }
 };

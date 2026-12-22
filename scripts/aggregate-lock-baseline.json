@@ -904,12 +904,6 @@
   },
   {
     "file": "apps/api/src/handlers/entities/upload.ts",
-    "fingerprint": "b79125d91c6eab3e75f76c7d116fb206807a209af72c8201de6c25acbbd36432",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/upload.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/upload.ts",
     "fingerprint": "c7dbde2755755987135a22d275c6164313472a7a0d2cf3164e4e2012dc178dba",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/entities/upload.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -1005,12 +999,6 @@
     "reason": "builder-for in apps/api/src/handlers/fields/column-flag/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/fields/column-flag/update.ts",
-    "fingerprint": "c5a27f4d26cc77f65c3b57158847b2b621637837024fe76d1a7ffcb82823e90a",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/fields/column-flag/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/hosted-usage-webhook/dispatch.ts",
     "fingerprint": "314c5a3686fc06ef95fe3673ae2e80117eed8dfb6303bf6f28726ee77d73bd81",
     "count": 1,
@@ -1072,12 +1060,6 @@
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/legislation/work-name-backfill.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/handlers/lists/columns/create.ts",
-    "fingerprint": "5b09d460c9371da93ebbdbbf491849a24daabd81c09203d3a2462c5fa31c9232",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/lists/columns/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/lists/create.ts",
@@ -1146,18 +1128,6 @@
     "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/add.ts",
-    "fingerprint": "ee47ac42c533f40b322dc285742b6ae6cde50dc4bf668e4010462c4af904be03",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/add.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/remove.ts",
-    "fingerprint": "8225105c16c6000341a81cae4c2869da47210a2edaf847fcc4c7705875bb673b",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/organization-settings/correspondence/allowed-senders/scope/remove.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/organization-settings/update.ts",
     "fingerprint": "939a41ef5abaae42b9dc4e8a11e2cf17d26a02422209beced1d98261b2dbb789",
     "count": 1,
@@ -1216,30 +1186,6 @@
     "fingerprint": "5ffac904ba623fc6e5e375de08bef306b4e9c27b22c0de3934b7a0fd55d78c55",
     "count": 1,
     "reason": "The same row lock now also reads vat_id and vat_payer so the VAT payer rule is checked against the locked row; no new acquisition."
-  },
-  {
-    "file": "apps/api/src/handlers/skills/delete.ts",
-    "fingerprint": "be66524f1a87939c8c87b6eb92b8f9ac14258173610829e71ff9b39146132f79",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/skills/delete.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/skills/proposals/delete.ts",
-    "fingerprint": "79ed7d2f7d0d9b336d52dbb3ca85c21f877f18ccffaab77a9ade584ef724af69",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/skills/proposals/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/style-sets/delete.ts",
-    "fingerprint": "40f72130f05402fe4c92c3e8bbd413c543e4c60654220fad6f858da434d6b6b7",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/style-sets/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/style-sets/storage.ts",
-    "fingerprint": "74fc6b664ad3ced12b15c390657f1d48d699a3c1cfe86188abdf453203980f7c",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/style-sets/storage.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/style-sets/storage.ts",
@@ -1336,12 +1282,6 @@
     "fingerprint": "8bb9094427bacec02060cd43ec37e477a8e74b2db34a8fb567363db73126daf0",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/views/create.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/views/delete.ts",
-    "fingerprint": "d751eec79335db467b51d0cda24f5938e66e4fa6965852e0811d691f4f88d09a",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/views/delete.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/work-obligations/update.ts",
@@ -1507,6 +1447,12 @@
     "reason": "builder-for in apps/api/src/lib/agent-skills/content-hash.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
+    "file": "apps/api/src/lib/agent-skills/proposal-access.ts",
+    "fingerprint": "8cabb66c5a76f8a0264617e40a95d2f38abf8163f25660bb44cd19472b4be828",
+    "count": 1,
+    "reason": "Proposal delete takes the proposal row lock through loadWritableProposal, after the same skill read as before; the lock reads only the id, status and author."
+  },
+  {
     "file": "apps/api/src/lib/anonymization-write-cap.ts",
     "fingerprint": "2579b3c3d051b1b10e78f5a5c4726f1f335b8484bcacdc2f313283a333b2d376",
     "count": 1,
@@ -1532,9 +1478,9 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "93f02f053635a2b9da1d223e93a26f63e9dabe3b58b5a67743388ebe790df978",
+    "fingerprint": "860c81f68a923c929494b9aa13dba580dde7905cd1e4f84cb1660350140e988d",
     "count": 1,
-    "reason": "The provider write transaction also reads the organization's SSO decision for the token's session after the credential fence, and fills the grant's session when it has none; it takes no new lock and the single in-transaction create is unchanged."
+    "reason": "The session update shares the existing organization grant check with the SSO decision. Its session and client checks, write order and transaction locks are unchanged."
   },
   {
     "file": "apps/api/src/lib/auth.ts",
@@ -1578,12 +1524,6 @@
     "fingerprint": "843c3c089ea63ede290e9f4599e4ad419f56006954fa15d36605b00060457b36",
     "count": 1,
     "reason": "pg_advisory_xact_lock( in apps/api/src/lib/billing/time-entry-running.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/billing/time-timers.ts",
-    "fingerprint": "04a4541da5c2ce0425b9a8ae11b4f38034c69d0e0e9682bfa6d0f26b93b568b5",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/billing/time-timers.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/billing/time-timers.ts",
@@ -1679,6 +1619,12 @@
   },
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
+    "fingerprint": "53fd273f2d00819104b7a879c4d4c0e4d8b6fbe58d04b98a1d123d540e0998e4",
+    "count": 1,
+    "reason": "The lock and its ordering stay unchanged. The update uses the same keys through the array predicate owner."
+  },
+  {
+    "file": "apps/api/src/lib/chat/run-log.ts",
     "fingerprint": "5418d07926b673fcafdd8099fd69be64d7f47a41df405066e9092e9d62ee29c5",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -1688,12 +1634,6 @@
     "fingerprint": "7c296f0c33c1be86a77cf86c90d74ad6be5df9a4e706df18ee6db14717e4f413",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/chat/run-log.ts",
-    "fingerprint": "9414e3e1cb65f74c280fce4bacd12f63744d9fef3af730850d8d60a8fcab03eb",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/chat/run-log.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
@@ -2153,9 +2093,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "e7402b15ad69e354ec1fa956ae1512cdb2c1e6d2e710b0006350b7e148b7f4ca",
+    "fingerprint": "2450bd2e6fa150375284880e0295d48ad731eeb2e4a819b899c9d3ec30551633",
     "count": 1,
-    "reason": "The legislation bootstrap canonical row read re-applies the walk's country condition on the locked rows, with the same lock, the other predicates, ordering and row bound unchanged.",
+    "reason": "The projection join combines the same conditions in order through the array predicate owner.",
     "holder": "stella_ingestion"
   },
   {
@@ -2251,16 +2191,16 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
-    "fingerprint": "4a9743fc72ceb929b9dcae232415bbb0702af7b5106153f209b3bdbaec893309",
+    "fingerprint": "3edebeeb55a0ced3cbcaefa77b73dbf993f2b9cabfc170f19c1b684d8144384e",
     "count": 1,
-    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value.",
+    "reason": "The same lock order is returned by the Drizzle orderBy callback.",
     "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
-    "fingerprint": "4aea8686d9c32761e3c57591f9694b940d8e64112dd03998c78ad474aba09779",
+    "fingerprint": "4a9743fc72ceb929b9dcae232415bbb0702af7b5106153f209b3bdbaec893309",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value.",
     "holder": "stella_ingestion"
   },
   {
@@ -2560,12 +2500,6 @@
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
-    "fingerprint": "729fa437573451081ab824c7c2897581c5e0f75fb4167a482e60039923296af2",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/member-assignment-offboarding.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "fingerprint": "7658f64321021ba1b9c84e4ead3ba0bccfb7c7c7044f666bfb6c61073345c999",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/member-assignment-offboarding.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -2760,33 +2694,21 @@
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
+    "fingerprint": "31bbd98c5f73b097e86671c25021ae03dd3e50aa979258e0372c80b37c966840",
     "count": 1,
-    "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The existing native extraction transaction normalizes driver results after both statements. Its SQL, lock order and transaction scope are unchanged."
   },
   {
     "file": "apps/api/src/lib/search/process-extraction.ts",
-    "fingerprint": "bafef3180a607f1e28266adf36a58a23fd8466b1f77c8cfeb2cafbd77dc31815",
+    "fingerprint": "b28e61552ca0d85d6dfbfcd337d2e95b9a8a2d332ee12016471a6ad50b8bb93d",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/search/process-extraction.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
+    "reason": "for update in apps/api/src/lib/search/process-extraction.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/skills/install.ts",
     "fingerprint": "76727bd1bcb80d354fdb9ec31d7ce40203045f2a0796c1a0ddf306fb33fcd4de",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/skills/install.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/skills/install.ts",
-    "fingerprint": "8907dc3cefa69056632c67d5ca5215597099b9a612c00ac89aee8d4e34977289",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/skills/install.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/skills/install.ts",
-    "fingerprint": "cd246b637610a8596fe324ced47287dc453055a44b48c9eed85fa4394834b372",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/skills/install.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/smoke-session/store.ts",
@@ -2835,12 +2757,6 @@
     "fingerprint": "4b93b5570dce433ab518168df216f242d3a95a2ca3566da2f021d11e47980281",
     "count": 1,
     "reason": "pg_advisory_xact_lock( in apps/api/src/lib/templates/write-template.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/time-entry-offboarding.ts",
-    "fingerprint": "0898321459580d9a2370941b7931855ba0061ee7ce2c71cccde2699dcf049796",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/time-entry-offboarding.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/time-entry-offboarding.ts",
@@ -3027,6 +2943,12 @@
   },
   {
     "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
+    "fingerprint": "3ed730135931c53b4ca83c793c43e2dd3c2e8291255c0e58bcf523ff2957825b",
+    "count": 1,
+    "reason": "The backfill opens its transaction through transactionResult, which rolls back on a typed refusal; same transaction boundary, same rows, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
     "fingerprint": "5a6ad1d58dfdccc3d88746cb556d1e0ce2061ead2958a1437a128ced6c871a2a",
     "count": 1,
     "reason": "lock table in apps/api/src/scripts/better-auth-17-backfill.logic.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -3054,12 +2976,6 @@
   },
   {
     "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
-    "fingerprint": "bdf6f156988cf8e719636d86ee56d8f3ddf50eaba446301b8ca8eff1b13a32ef",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/scripts/better-auth-17-backfill.logic.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
     "fingerprint": "d6189172e7084d0c9694a986710fbb8b76456df2c68e062f5a27f1022b940293",
     "count": 1,
     "reason": "for update in apps/api/src/scripts/better-auth-17-backfill.logic.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -3074,9 +2990,9 @@
   },
   {
     "file": "apps/api/src/scripts/better-auth-17-backfill.ts",
-    "fingerprint": "7796b4fb382f2e8e4130dc97867162fe71f2aef5060d23da16651bb1bae65a91",
+    "fingerprint": "3ed730135931c53b4ca83c793c43e2dd3c2e8291255c0e58bcf523ff2957825b",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/scripts/better-auth-17-backfill.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
+    "reason": "The backfill command opens its transaction through transactionResult, which rolls back on a typed refusal; same transaction boundary, same rows, no additional acquisition."
   },
   {
     "file": "apps/api/src/scripts/better-auth-microsoft-identity-map.ts",

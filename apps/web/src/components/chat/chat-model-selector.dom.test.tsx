@@ -1,13 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
-import type {
-  ChatLocalRunReadiness,
-  ChatRunTarget,
-} from "@stll/api-contract/chat-run-target";
+import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
+import type { WebApiRoutes } from "@/lib/api-contract";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 
 GlobalRegistrator.register({ url: "https://app.example.test/chat/thread" });
@@ -41,6 +39,9 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+type LocalRunnersResponse =
+  WebApiRoutes["chat"]["local-runners"]["get"]["response"][200];
+
 const ORGANIZATION_ID = "org-local-run";
 const LOCAL_TARGET = {
   kind: "local",
@@ -50,7 +51,7 @@ const LOCAL_TARGET = {
   reasoningEffort: null,
 } as const satisfies ChatRunTarget;
 
-const READINESS: ChatLocalRunReadiness = {
+const READINESS: LocalRunnersResponse = {
   status: "enabled",
   runners: [
     {
@@ -100,7 +101,7 @@ const AZURE_DEPLOYMENT = {
 const renderChips = (
   initial: ChatRunTarget,
   /** `unreadable`: reading the member's computers fails. */
-  readiness: ChatLocalRunReadiness | "unreadable" = READINESS,
+  readiness: LocalRunnersResponse | "unreadable" = READINESS,
   cloudOptions: readonly (typeof CLOUD_MODEL | typeof AZURE_DEPLOYMENT)[] = [
     CLOUD_MODEL,
   ],

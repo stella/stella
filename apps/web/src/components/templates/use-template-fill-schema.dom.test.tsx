@@ -3,7 +3,14 @@ import type { ReactElement } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
+import {
+  downloadDocxFixture,
+  downloadedDocumentXml,
+} from "@/testing/download-docx.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/template-fill" });
 
@@ -30,6 +37,8 @@ const linkedClause = () => ({
 });
 const requests: string[] = [];
 const submittedFills: unknown[] = [];
+let filledDocument: ArrayBuffer | undefined;
+let fillGate: Promise<Response | undefined> | undefined;
 const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   requests.push(url.pathname);
@@ -38,10 +47,15 @@ const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
       throw new TypeError("Expected JSON fill body");
     }
     submittedFills.push(JSON.parse(init.body));
+    const refusal = await fillGate;
+    if (refusal) {
+      return refusal.clone();
+    }
     return Response.json({
       download: {
         downloadUrl: "http://localhost:3001/filled.docx",
         fileName: "filled-Restored_Contract.docx",
+        contentType: DOCX_MIME_TYPE,
       },
       diagnostics: {
         aiFieldErrors: [],
@@ -73,7 +87,14 @@ const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
     });
   }
   if (url.pathname === "/source.docx" || url.pathname === "/filled.docx") {
-    return new Response(new Uint8Array([1, 2, 3]));
+    const bytes =
+      url.pathname === "/source.docx"
+        ? await downloadDocxFixture("{{party}}")
+        : filledDocument;
+    if (!bytes) {
+      throw new TypeError("Unexpected template download");
+    }
+    return new Response(bytes, { headers: { "content-type": DOCX_MIME_TYPE } });
   }
   if (url.pathname === "/v1/templates/discover") {
     const body = init?.body;
@@ -112,7 +133,7 @@ globalThis.fetch = Object.assign(fakeFetch, {
   preconnect: originalFetch.preconnect,
 });
 
-const { cleanup, render, waitFor, fireEvent } =
+const { act, cleanup, render, waitFor, fireEvent } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -122,6 +143,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { letterheadOptions } = await import("@/queries/organization-settings");
 const { TemplateForm } = await import("./template-form");
 const { ClauseDriftPopover } =
   await import("@/routes/knowledge/-components/template-studio-inspector");
@@ -137,6 +160,11 @@ const renderFillPage = (children: ReactElement) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  queryClient.setQueryData(roleOptions.queryKey, "member");
+  queryClient.setQueryData(
+    letterheadOptions({ organizationId: "org-1", userId: "user-1" }).queryKey,
+    { configured: true, revision: "a".repeat(64) },
+  );
   const rootRoute = router.createRootRoute({ component: () => children });
   const appRouter = router.createRouter({
     routeTree: rootRoute,
@@ -251,6 +279,8 @@ test("saved-template discovery supplies a required clause-only input to the moun
 
 test("submitting restored values copies nested paths and preserves existing numeric and repeat values", async () => {
   submittedFills.length = 0;
+  filledDocument = await downloadDocxFixture("Main, Prague");
+  using saved = observeDownloads();
   const downloads: string[] = [];
   const restoredAddress = { city: "Prague" };
   const segments = Array.from(
@@ -331,6 +361,11 @@ test("submitting restored values copies nested paths and preserves existing nume
       expect(downloads).toEqual(["filled-Restored_Contract.docx"]),
     );
     expect(requests).toContain("/filled.docx");
+    expect(
+      await downloadedDocumentXml(
+        saved.singleBlob("filled-Restored_Contract.docx"),
+      ),
+    ).toContain("Main, Prague");
     expect(submittedFills).toHaveLength(1);
     expect(restoredAddress).toEqual({ city: "Prague" });
     const submitted = submittedFills.at(0);
@@ -364,6 +399,124 @@ test("submitting restored values copies nested paths and preserves existing nume
     expect(current).toBe("Deep clause");
     expect(initialValues[deepPath]).toBe("Deep clause");
   } finally {
+    filledDocument = undefined;
+    submittedFills.length = 0;
+    view.unmount();
+    queryClient.clear();
+  }
+});
+
+test("template generation holds the submitted fields through refusal and downloads one corrected document after retry", async () => {
+  submittedFills.length = 0;
+  const completed: string[] = [];
+  using downloads = observeDownloads();
+  const held = Promise.withResolvers<Response>();
+  const retry = Promise.withResolvers<undefined>();
+  filledDocument = await downloadDocxFixture("Corrected party");
+  fillGate = held.promise;
+  const { view, queryClient } = renderFillPage(
+    <TemplateForm
+      conditions={[]}
+      fields={[
+        {
+          path: "party",
+          kind: "string",
+          label: "Party",
+          required: true,
+          count: 1,
+        },
+      ]}
+      fileName="Restored_Contract.docx"
+      structureErrors={[]}
+      templateId={TEMPLATE_ID}
+      onBack={() => undefined}
+      onDone={(filename) => {
+        completed.push(filename);
+      }}
+    />,
+  );
+  try {
+    const field = () => view.getByRole("textbox", { name: /^Party/u });
+    const input = await view.findByRole("textbox", { name: /^Party/u });
+    const form = input.closest("form");
+    if (!form) {
+      throw new TypeError("Expected fill form");
+    }
+    fireEvent.change(input, { target: { value: "First party" } });
+    fireEvent.click(
+      await view.findByRole("button", { name: messages.common.download }),
+    );
+    fireEvent.click(
+      await view.findByRole("menuitem", {
+        name: messages.templates.downloadDocx,
+      }),
+    );
+    await waitFor(() => expect(submittedFills).toHaveLength(1));
+    expect(submittedFills.at(0)).toMatchObject({
+      applyLetterhead: true,
+      values: { party: "First party" },
+    });
+    await waitFor(() => expect(view.queryByRole("menu") === null).toBe(true));
+    // Each group has its own fieldset inside the submission lock.
+    expect(input.closest("fieldset[disabled][inert]")).not.toBeNull();
+    fireEvent.submit(form);
+    await act(async () => {
+      held.resolve(
+        Response.json({ message: "Generation refused" }, { status: 422 }),
+      );
+      await held.promise;
+    });
+    await waitFor(() =>
+      expect(
+        field().closest("fieldset[disabled],fieldset[inert]") === null,
+      ).toBe(true),
+    );
+    expect(submittedFills).toHaveLength(1);
+    expect(view.getByDisplayValue("First party")).toBe(field());
+    expect(completed).toEqual([]);
+    expect(downloads.clicks).toEqual([]);
+    const letterhead = view.getByRole("switch", {
+      name: messages.common.letterhead.template,
+    });
+    fireEvent.click(letterhead);
+    await waitFor(() =>
+      expect(letterhead.getAttribute("aria-checked")).toBe("false"),
+    );
+    fillGate = retry.promise;
+    fireEvent.change(field(), { target: { value: "Corrected party" } });
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    await waitFor(() => expect(submittedFills).toHaveLength(2));
+    expect(submittedFills.at(1)).toMatchObject({
+      applyLetterhead: false,
+      values: { party: "Corrected party" },
+    });
+    expect(input.closest("fieldset[disabled][inert]")).not.toBeNull();
+    await act(async () => {
+      retry.resolve(undefined);
+      await retry.promise;
+    });
+    await waitFor(() =>
+      expect(completed).toEqual(["filled-Restored_Contract.docx"]),
+    );
+    expect(submittedFills).toHaveLength(2);
+    const file = downloads.singleBlob("filled-Restored_Contract.docx");
+    expect(file.type).toBe(DOCX_MIME_TYPE);
+    const xml = await downloadedDocumentXml(file);
+    expect(xml).toContain("Corrected party");
+    expect(xml).not.toContain("{{party}}");
+    expect(field().closest("fieldset[disabled],fieldset[inert]") === null).toBe(
+      true,
+    );
+  } finally {
+    held.resolve(
+      Response.json({ message: "Generation refused" }, { status: 422 }),
+    );
+    retry.resolve(undefined);
+    fillGate = undefined;
+    filledDocument = undefined;
     submittedFills.length = 0;
     view.unmount();
     queryClient.clear();

@@ -803,6 +803,38 @@ describe("projectToProviderSafeJsonSchema", () => {
     });
   });
 
+  test.each(["json-schema", "openapi"] as const)(
+    "a branch description preserves nullable input constraints in %s",
+    (nullUnionStrategy) => {
+      const { schema, droppedKeywords } = projectToProviderSafeJsonSchema(
+        {
+          description: "Pass null to clear.",
+          anyOf: [
+            { type: "string", pattern: "^x+$", description: "Which item." },
+            { type: "null" },
+          ],
+        },
+        { nullUnionStrategy },
+      );
+      const text = {
+        type: "string",
+        pattern: "^x+$",
+        description: "Pass null to clear.\nWhich item.",
+      };
+      expect(schema).toEqual(
+        nullUnionStrategy === "openapi"
+          ? { ...text, nullable: true }
+          : {
+              anyOf: [
+                text,
+                { type: "null", description: "Pass null to clear." },
+              ],
+            },
+      );
+      expect(droppedKeywords).toEqual([]);
+    },
+  );
+
   test("lowers nullable anyOf branches to nullable: true in OpenAPI mode", () => {
     const { schema, droppedKeywords } = projectToProviderSafeJsonSchema(
       {

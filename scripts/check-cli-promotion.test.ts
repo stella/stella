@@ -23,13 +23,14 @@ const run = async ({
   const gitRunner: GitRunner = (args) => {
     const ref = args.at(1) ?? "";
     if (missingHistory && ref.startsWith("v1.0.0")) {
-      return { exitCode: 1, stdout: "" };
+      return { exitCode: 1, stdout: "", stderr: "" };
     }
     if (args.at(0) !== "show") {
-      return { exitCode: 1, stdout: "" };
+      return { exitCode: 1, stdout: "", stderr: "" };
     }
     return {
       exitCode: 0,
+      stderr: "",
       stdout: JSON.stringify({
         name: "@stll/cli",
         version: ref.startsWith("v2.0.0") ? "6.0.2" : previousVersion,
@@ -161,6 +162,7 @@ describe("promoted release listing", () => {
     };
   const gitRunner: GitRunner = () => ({
     exitCode: 0,
+    stderr: "",
     stdout: JSON.stringify({ name: "@stll/cli", version: "6.0.2" }),
   });
   const check = async (listing: Parameters<typeof pagedListing>[0]) =>

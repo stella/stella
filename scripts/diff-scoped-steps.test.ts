@@ -44,6 +44,27 @@ test("every step that reads a base revision carries a scope decision", () => {
   }
 });
 
+test("only a step that does nothing but prefetch blobs needs no decision", () => {
+  const prefetch =
+    "bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh";
+  const env = { CI_COMPARISON_BASE: "needs.ci-plan.outputs.target_base_sha" };
+
+  for (const run of [
+    prefetch,
+    `${prefetch} -- .github`,
+    'bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"',
+  ]) {
+    expect(readsBaseRevision({ run, env }), run).toBe(false);
+  }
+  for (const run of [
+    `${prefetch}\nbun check.ts`,
+    `${prefetch} && bun check.ts`,
+    `${prefetch} -- .github; bun check.ts`,
+  ]) {
+    expect(readsBaseRevision({ run, env }), run).toBe(true);
+  }
+});
+
 test("a base reaches the census through the script, env, inputs or a script it runs", () => {
   expect(
     readsBaseRevision({ run: 'bun check.ts --base "origin/$BASE_REF"' }),

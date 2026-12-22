@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] only stored edge reads skip rival checks for a single populated citing version. Extraction is unchanged.
 /**
  * The work a decision row belongs to: one judgment, however many language
  * versions of it the corpus holds.
@@ -151,6 +152,10 @@ export type DecisionWork = {
   readonly subjectId: SafeId<"caseLawDecision">;
   /** Ascending by id; always holds the subject. */
   readonly manifestationIds: readonly SafeId<"caseLawDecision">[];
+  /** All versions with rows in each direction, before visibility or cursor filtering. */
+  readonly citationAnchors?: Readonly<
+    Record<CitationDirection, readonly SafeId<"caseLawDecision">[]>
+  >;
 };
 
 /**
@@ -177,37 +182,75 @@ export const isSingleManifestationWork = (work: DecisionWork): boolean =>
 export const canonicalRuleApplies = (
   direction: CitationDirection,
   work: DecisionWork,
-): boolean => direction === "incoming" || !isSingleManifestationWork(work);
+): boolean =>
+  direction === "incoming" ||
+  (work.citationAnchors?.outgoing ?? work.manifestationIds).length > 1;
 
-/** The statement `readDecisionWork` runs; the query-plan registry reads it. */
+// A scalar LIMIT keeps each probe on the endpoint index. An EXISTS in a
+// projection can instead hash the entire citation table for a handful of ids.
+const hasCitation = (direction: CitationDirection) => sql<boolean>`coalesce((
+  select true from ${caseLawCitations}
+  where ${CITATION_WORK_ENDPOINTS[direction].anchor} = decision_work.id
+  limit 1
+), false)`;
+
+type WorkProjection = "membership" | "citation-pages";
+
+/** The statement `readDecisionWork` runs, also used by the query-plan registry. */
 export const decisionWorkQuery = (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
   subjectId: SafeId<"caseLawDecision">,
+  projection: WorkProjection = "membership",
 ) =>
   tx
-    .select({ id: sql<string>`decision_work.id` })
+    .select({
+      id: sql<string>`decision_work.id`,
+      ...(projection === "citation-pages"
+        ? {
+            incoming: hasCitation("incoming"),
+            outgoing: hasCitation("outgoing"),
+          }
+        : {}),
+    })
     .from(sql`(${decisionWorkMembersSql(sql`${subjectId}`)}) AS decision_work`);
 
 export const readDecisionWork = async (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
   subjectId: SafeId<"caseLawDecision">,
+  projection: WorkProjection = "membership",
 ): Promise<DecisionWork> => {
   const read = await readBounded(
-    decisionWorkQuery(tx, subjectId),
+    decisionWorkQuery(tx, subjectId, projection),
     DECISION_WORK_MANIFESTATIONS_MAX,
   );
   if (read.type === "overflow") {
-    // The member set keeps a group past the ceiling to the subject alone.
     return panic("A decision's work exceeded its manifestation ceiling");
   }
-  // Canonical lowercase UUID text sorts as PostgreSQL orders the UUIDs.
-  const ids = read.rows
-    .map((row) => brandPersistedCaseLawDecisionId(row.id))
-    .toSorted(compareCodeUnit);
+  const versions = read.rows
+    .map((row) => ({
+      ...row,
+      id: brandPersistedCaseLawDecisionId(row.id),
+    }))
+    .toSorted((left, right) => compareCodeUnit(left.id, right.id));
+  const ids = versions.map((row) => row.id);
   if (!ids.includes(subjectId)) {
     return panic("A decision's work must hold the decision itself");
   }
-  return { subjectId, manifestationIds: ids };
+  const work = { subjectId, manifestationIds: ids };
+  if (projection === "membership") {
+    return work;
+  }
+  return {
+    ...work,
+    citationAnchors: {
+      incoming: versions
+        .filter((row) => row.incoming !== false)
+        .map((row) => row.id),
+      outgoing: versions
+        .filter((row) => row.outgoing !== false)
+        .map((row) => row.id),
+    },
+  };
 };
 
 // oxlint-disable-next-line no-retained-promise/no-retained-promise -- keyed by one request's subject object, which no other request holds
@@ -223,12 +266,13 @@ const workBySubject = new WeakMap<
  */
 export const decisionWorkOf = async (
   subject: RedistributableDecisionSubject,
+  projection: WorkProjection = "membership",
 ): Promise<DecisionWork> => {
   const cached = workBySubject.get(subject);
   if (cached !== undefined) {
     return await cached;
   }
-  const read = readDecisionWork(subject.tx, subject.id);
+  const read = readDecisionWork(subject.tx, subject.id, projection);
   workBySubject.set(subject, read);
   return await read;
 };
@@ -477,7 +521,14 @@ export const workCitationStream = ({
           after === undefined ? undefined : gt(caseLawCitations.id, after),
         ),
       );
-  const [first, ...rest] = work.manifestationIds.map(branch);
+  // Other consumers require a SQL relation even for an empty direction.
+  // Detail pages short-circuit that case before constructing the stream.
+  const populated = work.citationAnchors?.[direction];
+  const anchors =
+    populated !== undefined && populated.length > 0
+      ? populated
+      : work.manifestationIds;
+  const [first, ...rest] = anchors.map(branch);
   if (first === undefined) {
     return panic("A work holds at least its subject");
   }

@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 
 import { attachClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/attach-closest-edge";
 import { extractClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/extract-closest-edge";
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { flexRender } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 
@@ -141,7 +140,11 @@ export const DraggableHeaderCell = <TRow extends TableRowData>({
       );
     }
 
-    return combine(...cleanups);
+    return () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    };
   }, [canReorderColumn, header.column, pinning]);
 
   let headerContent: ReactNode = null;

@@ -14,6 +14,10 @@ if [[ $# -ne 2 ]]; then
 fi
 base_ref="$1"
 directory="$2"
+script_dir="${BASH_SOURCE[0]%/*}"
+if [[ "$script_dir" == "${BASH_SOURCE[0]}" ]]; then
+  script_dir=.
+fi
 
 merge_base="$(git merge-base "$base_ref" HEAD)"
 mkdir -p "$directory/tree"
@@ -26,5 +30,7 @@ git ls-tree -r --name-only "$merge_base" -- packages .changeset |
     mkdir -p "$directory/tree/$(dirname "$file")"
     git show "$merge_base:$file" >"$directory/tree/$file"
   done
-git diff --name-only --diff-filter=AM "$merge_base" -- .changeset \
-  >"$directory/changed-changesets"
+{
+  git diff --name-only --diff-filter=AM "$merge_base" -- .changeset
+  bun "$script_dir/git-path-list.ts" untracked . .changeset
+} >"$directory/changed-changesets"

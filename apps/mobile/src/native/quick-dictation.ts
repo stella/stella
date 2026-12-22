@@ -16,8 +16,8 @@ type QuickDictationModule = {
   configure: (configuration: string) => boolean;
   clear: () => Promise<void>;
   phase: () => Promise<string>;
-  take: () => Promise<string[] | null>;
-  discard: () => Promise<void>;
+  take: (reader: string) => Promise<string[] | null>;
+  discard: (reader: string) => Promise<void>;
   copy: (text: string) => Promise<void>;
 };
 
@@ -65,11 +65,13 @@ export const watchQuickDictation = (
  * recording first; null when there is none. They stay on the phone until
  * `discardQuickDictation`.
  */
-export const takeQuickDictation = async (): Promise<readonly string[] | null> =>
-  (await quickDictation?.take()) ?? null;
+export const takeQuickDictation = async (
+  reader: string,
+): Promise<readonly string[] | null> =>
+  (await quickDictation?.take(reader)) ?? null;
 
-export const discardQuickDictation = async (): Promise<void> => {
-  await quickDictation?.discard();
+export const discardQuickDictation = async (reader: string): Promise<void> => {
+  await quickDictation?.discard(reader);
 };
 
 /** Puts text on the clipboard; false in a build that cannot. */

@@ -73,7 +73,7 @@ describe("generateFileThumbnail", () => {
     expect(lumaAt(0.5, 0.8)).toBeGreaterThan(208);
   });
 
-  test("refuses bytes PDFium cannot open as the worker's verdict", async () => {
+  test("refuses bytes Darkline cannot open as the worker's verdict", async () => {
     const result = await generateFileThumbnail({
       bytes: new TextEncoder().encode("not a pdf"),
       mimeType: PDF_MIME_TYPE,

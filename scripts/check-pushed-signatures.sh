@@ -28,42 +28,64 @@ gh_retry_script="${GH_RETRY_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/gh-retry.sh}"
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
-# The keys GitHub verifies against, as an allowed-signers file and a key ID
-# list. Returns 1 when they cannot be read.
-load_registered_keys() {
-  local ssh_keys gpg_ids
+login=""
+# The account `gh` is signed in as. A token in the environment, or another
+# host, can make that differ from the user name `gh` stores, so ask GitHub.
+load_login() {
+  [[ -n "${login}" ]] && return 0
+  command -v gh >/dev/null 2>&1 || return 1
+  login=$(bash "${gh_retry_script}" api user --jq .login 2>/dev/null) || return 1
+  [[ -n "${login}" ]]
+}
+
+# The SSH keys GitHub verifies against, as an allowed-signers file. Returns 1
+# when they cannot be read.
+load_ssh_keys() {
+  local ssh_keys
   if [[ -n "${SIGNING_KEYS_DIR:-}" ]]; then
     ssh_keys=$(cat "${SIGNING_KEYS_DIR}/ssh" 2>/dev/null || true)
-    gpg_ids=$(cat "${SIGNING_KEYS_DIR}/gpg" 2>/dev/null || true)
   else
-    command -v gh >/dev/null 2>&1 || return 1
-    local login
-    login=$(bash "${gh_retry_script}" api user --jq .login 2>/dev/null) || return 1
-    [[ -n "${login}" ]] || return 1
+    load_login || return 1
     ssh_keys=$(bash "${gh_retry_script}" api --paginate "users/${login}/ssh_signing_keys" --jq '.[].key' 2>/dev/null) || return 1
-    gpg_ids=$(bash "${gh_retry_script}" api --paginate "users/${login}/gpg_keys" --jq '.[] | .key_id, .subkeys[].key_id' 2>/dev/null) || return 1
   fi
   : > "${work}/allowed_signers"
   while read -r key; do
     [[ -z "${key}" ]] && continue
     printf '* namespaces="git" %s\n' "${key}" >> "${work}/allowed_signers"
   done <<< "${ssh_keys}"
+}
+
+# The GPG key IDs GitHub verifies against. Returns 1 when they cannot be read.
+load_gpg_ids() {
+  local gpg_ids
+  if [[ -n "${SIGNING_KEYS_DIR:-}" ]]; then
+    gpg_ids=$(cat "${SIGNING_KEYS_DIR}/gpg" 2>/dev/null || true)
+  else
+    load_login || return 1
+    gpg_ids=$(bash "${gh_retry_script}" api --paginate "users/${login}/gpg_keys" --jq '.[] | .key_id, .subkeys[].key_id' 2>/dev/null) || return 1
+  fi
   tr '[:lower:]' '[:upper:]' <<< "${gpg_ids}" | sed '/^$/d' > "${work}/gpg_ids"
 }
 
-keys_loaded=unknown
+# Each kind is read only when a commit is signed with it.
+ssh_loaded=unknown
+gpg_loaded=unknown
 # Whether `commit`'s signature is by a registered key.
 signed_by_registered_key() {
   local commit=$1
-  if [[ "${keys_loaded}" == unknown ]]; then
-    if load_registered_keys; then keys_loaded=yes; else keys_loaded=no; fi
-  fi
-  [[ "${keys_loaded}" == no ]] && return 0
   if git cat-file commit "${commit}" | awk '/^$/ { exit 1 } /^gpgsig(-sha256)? -----BEGIN SSH SIGNATURE-----/ { found = 1; exit 0 } END { exit !found }'; then
+    if [[ "${ssh_loaded}" == unknown ]]; then
+      if load_ssh_keys; then ssh_loaded=yes; else ssh_loaded=no; fi
+    fi
+    [[ "${ssh_loaded}" == no ]] && return 0
     git -c gpg.ssh.allowedSignersFile="${work}/allowed_signers" \
       verify-commit "${commit}" >/dev/null 2>&1
     return
   fi
+  if [[ "${gpg_loaded}" == unknown ]]; then
+    if load_gpg_ids; then gpg_loaded=yes; else gpg_loaded=no; fi
+  fi
+  [[ "${gpg_loaded}" == no ]] && return 0
   # A registered key ID on a bad, expired or uncheckable signature proves
   # nothing: GitHub verifies the signature too.
   local status key_id
@@ -82,6 +104,12 @@ while read -r local_ref local_oid remote_ref remote_oid; do
     git cat-file -e "${remote_oid}^{commit}" 2>/dev/null; then
     range+=("^${remote_oid}")
   fi
+  # A process substitution would drop the listing's exit status, and a listing
+  # that failed would read as nothing to sign.
+  if ! commits=$(git rev-list "${range[@]}" --not --remotes); then
+    echo "error: cannot list the commits ${local_ref} would publish at ${local_oid}; run \`git fetch origin\`, then push again." >&2
+    exit 1
+  fi
   while read -r commit; do
     [[ -z "${commit}" ]] && continue
     # The header ends at the first blank line; the message cannot fake one.
@@ -90,10 +118,10 @@ while read -r local_ref local_oid remote_ref remote_oid; do
     elif ! signed_by_registered_key "${commit}"; then
       unknown_key+=("${commit}")
     fi
-  done < <(git rev-list "${range[@]}" --not --remotes)
+  done <<< "${commits}"
 done
 
-if [[ "${keys_loaded}" == no ]]; then
+if [[ "${ssh_loaded}" == no || "${gpg_loaded}" == no ]]; then
   echo "signatures: could not read the signing keys on your GitHub account (gh); skipped the key check." >&2
 fi
 

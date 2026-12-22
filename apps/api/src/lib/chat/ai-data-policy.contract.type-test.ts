@@ -50,8 +50,11 @@ type FactoryOptions = Parameters<typeof createTanStackTextAdapterFactory>[0];
 
 test("adapter entries require the applicable request policy", () => {
   expectTypeOf<FactoryOptions>().toExtend<{ dataClass: AIDataClass }>();
+  // An organization key, or the organization's own OpenAI-compatible
+  // server, is the organization's policy; every other entry is the
+  // instance's and states it.
   expectTypeOf<
-    Exclude<FactoryOptions, { apiKey: string }>
+    Exclude<FactoryOptions, { apiKey: string } | { openAICompatible: object }>
   >().toExtend<AIRequestPolicy>();
 });
 

@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 
 import { isEligibleLegislationExpression } from "@stll/api-contract/legislation-expression";
+import { isLegislationWindowStatus } from "@stll/api-contract/legislation-status";
 import { versionCoversDate } from "@stll/api-contract/statute-version";
+import { maxOf, minOf } from "@stll/collections";
 import { DAY_IN_MS } from "@stll/time";
 import { diffWords } from "@stll/ui/review-word-diff";
 
@@ -28,7 +30,14 @@ export const mergeHistory = (
   };
 };
 
-export const isCurrentVersion = versionCoversDate;
+/**
+ * Whether a version is in force today: its window covers the day, and its
+ * status is one the window answers. A publisher statement (`unknown`,
+ * `repealed`, `draft`) is never overridden by dates.
+ */
+export const isCurrentVersion = (version: ProvisionVersion, today: string) =>
+  isLegislationWindowStatus(version.documentStatus) &&
+  versionCoversDate(version, today);
 
 export const versionWording = (version: ProvisionVersion) => {
   switch (version.status) {
@@ -76,8 +85,8 @@ export const timelineWindows = (items: ProvisionVersion[], today: string) => {
     .filter((date) => date !== null)
     .map((date) => new Date(date).getTime());
   const now = new Date(today).getTime();
-  const minimum = Math.min(now, ...bounds);
-  const maximum = Math.max(now, ...bounds);
+  const minimum = minOf([now, ...bounds]);
+  const maximum = maxOf([now, ...bounds]);
   const padding = Math.max((maximum - minimum) * 0.05, DAY_IN_MS);
   return {
     domain: [new Date(minimum - padding), new Date(maximum + padding)] as const,

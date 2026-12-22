@@ -1,5 +1,7 @@
+import { Result } from "better-result";
 import { expect } from "bun:test";
 import { eq, getColumns, sql } from "drizzle-orm";
+import fc from "fast-check";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
 
@@ -16,6 +18,10 @@ import {
   opinionRow,
 } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import {
+  type BulkRestoreOptions,
+  restoreBulkLoadPart,
+} from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
 import {
   type BulkLoadRunOptions,
   type BulkLoadWriteDoor,
@@ -191,6 +197,33 @@ export const editedCorpus = (numbers: readonly number[]): Corpus =>
     ]),
   );
 
+const statedArbitrary = (n: number): fc.Arbitrary<Stated> =>
+  fc.record({
+    paragraphs: fc.uniqueArray(
+      fc.constantFrom(
+        `The petition in matter ${n} is granted.`,
+        `The judgment below in matter ${n} is vacated.`,
+        "It is so ordered.",
+        "Justice White dissents from the denial of certiorari.",
+      ),
+      { minLength: 1, maxLength: 3 },
+    ),
+    quoted: fc.boolean(),
+    caseName: fc.constantFrom(`Petitioner ${n} v. Warden`, `In re Matter ${n}`),
+    docketNumber: fc.constantFrom(`No. 91-${1000 + n}`, `No. 92-${1000 + n}`),
+    page: fc.constantFrom(100 + n, 200 + n),
+    author: fc.constantFrom("White", "Souter", ""),
+    dissenters: fc.shuffledSubarray(["White", "Souter"]),
+    court: fc.constantFrom("scotus", "ca9"),
+    snapshot: fc.constantFrom("2026-03-31", "2026-06-30", "2026-09-30"),
+  });
+
+/** Any corpus of so many decisions, each saying anything a publisher may. */
+export const corpusArbitrary = (size: number): fc.Arbitrary<Corpus> =>
+  fc
+    .tuple(...Array.from({ length: size }, (_, n) => statedArbitrary(n)))
+    .map((versions): Corpus => new Map(versions.entries()));
+
 export type PlannedDecision = Awaited<
   ReturnType<typeof planCourtListenerBulkDecision>
 >;
@@ -208,6 +241,8 @@ export const loadedSummary = (outcome: LoadOutcome) =>
         excepted: outcome.summary.excepted,
       }
     : outcome;
+
+export const TEST_PRIOR_ROWS_PREFIX = "fixture/prior-rows/";
 
 /** Where one test stores its decisions. */
 export type ReplaceLoadScope = {
@@ -239,6 +274,59 @@ export const replaceLoader = ({
   sourceId,
   whileWaiting = async () => await Promise.resolve(),
 }: ReplaceLoadScope) => {
+  /** What the loads' replacements saved, by key. */
+  const priors = new Map<string, Uint8Array>();
+
+  /** Undo the replacement a run's load made. */
+  const restore = async (
+    runId: string,
+    overrides: Partial<BulkRestoreOptions> = {},
+  ) => {
+    let now = 1_000_000;
+    return await restoreBulkLoadPart({
+      objects: {
+        list: async (prefix) =>
+          await Promise.resolve(
+            Result.ok(
+              [...priors.keys()].filter((key) => key.startsWith(prefix)),
+            ),
+          ),
+        read: async (key) => {
+          const bytes = priors.get(key);
+          return await Promise.resolve(
+            bytes === undefined ? null : { bytes, versionId: null },
+          );
+        },
+      },
+      runId,
+      priorRowsPrefix: TEST_PRIOR_ROWS_PREFIX,
+      extract: TEST_EXTRACT,
+      part: TEST_PART,
+      sourceId,
+      adapterKey: courtListenerImport.key,
+      jurisdiction: courtListenerImport.country,
+      read: scopedDb,
+      write: openDoor(scopedDb),
+      readFreeStorage: async () =>
+        await Promise.resolve({ type: "available", freeBytes: 10 ** 15 }),
+      governor: {
+        readVerdict: async () =>
+          await Promise.resolve({ kind: "normal", signals: [] }),
+        config: { ...defaultConfig, busyWindows: [], maxHeldMs: 10 * 60_000 },
+        clock: () => now,
+        sleep: async (milliseconds) => {
+          now += milliseconds;
+          await whileWaiting(milliseconds);
+        },
+      },
+      chunking: { initial: 2, floor: 1, attempts: 2 },
+      dryRun: false,
+      log: () => undefined,
+      signal: new AbortController().signal,
+      ...overrides,
+    });
+  };
+
   /** A transform run over a corpus, in shards of three. */
   const transform = async (
     corpus: Corpus,
@@ -288,6 +376,14 @@ export const replaceLoader = ({
       read: scopedDb,
       write: openDoor(scopedDb),
       putPacks: putCorpusPacks,
+      priorRows: {
+        prefix: TEST_PRIOR_ROWS_PREFIX,
+        put: async (key, bytes) => {
+          expect(priors.has(key)).toBe(false);
+          priors.set(key, bytes);
+          await Promise.resolve();
+        },
+      },
       prepare: prepareBulkChunk,
       readFreeStorage: async () =>
         await Promise.resolve({ type: "available", freeBytes: 10 ** 15 }),
@@ -336,5 +432,5 @@ export const replaceLoader = ({
       ).map((row) => [row.sourceDocumentId, row]),
     );
 
-  return { transform, load, insertAll, rowsByDocument };
+  return { transform, load, insertAll, restore, priors, rowsByDocument };
 };

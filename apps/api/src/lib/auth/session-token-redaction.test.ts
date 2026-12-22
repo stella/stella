@@ -223,14 +223,16 @@ const apiRoot = path.resolve(import.meta.dir, "../../..");
 // Only these modules read the session table outside Better Auth: the lifetime
 // store (credential checks), the new-device notice (address and user agent),
 // the MCP web handoff (id and client name), the monitoring session authority
-// (id and expiry only), the event-stream liveness sweep (id and owner only)
-// and the sign-in store (id beside its own sign-in columns).
+// (id and expiry only), the event-stream liveness sweep (id and owner only),
+// the sign-in store (id beside its own sign-in columns), and two-factor
+// administration (id, creation time, handoff reference and coverage).
 const SESSION_TABLE_READERS = new Set([
   "src/lib/auth/mcp-web-handoff.ts",
   "src/lib/auth/session-history.ts",
   "src/lib/auth/session-lifetime-store.ts",
   "src/lib/auth/session-sign-ins.ts",
   "src/lib/auth/sse-session-liveness.ts",
+  "src/lib/db/two-factor-access.ts",
   "src/lib/synthetic-principal/session-authority.ts",
 ]);
 const SESSION_TABLE_READ =
@@ -257,5 +259,11 @@ describe("session table census", () => {
         "utf-8",
       ),
     ).not.toMatch(/token:\s*true/u);
+    expect(
+      readFileSync(
+        path.join(apiRoot, "src/lib/db/two-factor-access.ts"),
+        "utf-8",
+      ),
+    ).not.toMatch(/\bsession\.token\b|\.select\(\s*\)\s*\.from\(session\)/u);
   });
 });

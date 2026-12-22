@@ -234,15 +234,15 @@ describe("mermaid engine census", () => {
   });
 
   test("no tracked source file imports a mermaid engine", () => {
-    // `git grep` narrows to lines that load a module by that name; the
-    // specifier check then keeps only exact mermaid engine specifiers.
+    // A literal prefilter keeps the repository scan cheap. IMPORT_SPECIFIER
+    // owns the syntax check, including whitespace around dynamic imports.
     const grep = Bun.spawnSync(
       [
         "git",
         "grep",
         "-n",
-        "-E",
-        String.raw`(from|import|import\(|mock\.module\(|require\()[[:space:]]*["'](@streamdown/)?mermaid`,
+        "-F",
+        "mermaid",
         "--",
         "*.ts",
         "*.tsx",
@@ -252,7 +252,7 @@ describe("mermaid engine census", () => {
       ],
       { cwd: REPO_ROOT },
     );
-    expect([0, 1]).toContain(grep.exitCode);
+    expect(grep.exitCode === 0 || grep.exitCode === 1).toBe(true);
     const offenders = grep.stdout
       .toString()
       .split("\n")

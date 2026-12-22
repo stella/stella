@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import type { ConditionNode } from "@stll/template-conditions";
 
 import {
   applyOmittedOptionalPlaceholderDefaults,
@@ -11,6 +12,11 @@ import {
 } from "./template-optional-defaults";
 
 const fieldPath = fc.stringMatching(/^[a-z][a-z0-9_]{0,15}$/u);
+const paymentCondition = {
+  type: "predicate",
+  operand: { type: "path", path: "paid_on" },
+  op: "is_truthy",
+} as const satisfies ConditionNode;
 
 describe("optional template placeholder defaults", () => {
   test("defaults exactly omitted optional placeholders and is idempotent", () => {
@@ -94,7 +100,7 @@ describe("optional template placeholder defaults", () => {
     const derivedFields = [
       { path: "formula", formula: "subtotal * tax" },
       { path: "condition", condition: "amount > 0" },
-      { path: "conditionAst", conditionAst: { type: "literal" } },
+      { path: "conditionAst", conditionAst: paymentCondition },
       { path: "source", source: { type: "matter" } },
     ];
 
@@ -150,7 +156,7 @@ describe("isMissingRequiredFieldValue", () => {
       {
         path: "conditionAst",
         required: true,
-        conditionAst: { type: "literal" },
+        conditionAst: paymentCondition,
       },
       {
         path: "source",
@@ -171,24 +177,24 @@ describe("isMissingRequiredFieldValue", () => {
         fieldPath,
         fc.boolean(),
         fc.boolean(),
-        fc.boolean(),
+        fc.constantFrom(undefined, "", "Draft it."),
         // undefined = the key is omitted from `values` entirely.
         fc.option(fc.string(), { nil: undefined }),
-        (path, required, isDerived, isAiFillable, value) => {
+        (path, required, isDerived, aiPrompt, value) => {
           const field = {
             path,
             required,
             source: isDerived
               ? { kind: "matter", field: "reference" }
               : undefined,
-            aiPrompt: isAiFillable ? "Draft it." : undefined,
+            aiPrompt,
           };
           const values = value === undefined ? {} : { [path]: value };
 
           const expected =
             required &&
             !isDerived &&
-            !isAiFillable &&
+            (aiPrompt === undefined || aiPrompt === "") &&
             (value === undefined || value.trim() === "");
 
           expect(isMissingRequiredFieldValue({ field, values })).toBe(expected);

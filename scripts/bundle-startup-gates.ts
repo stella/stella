@@ -45,6 +45,8 @@
 
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 export const INITIAL_GROWTH_LIMIT_BYTES = 8 * 1024;
 export const PENDING_MODULE_LIMIT_BYTES = 6 * 1024;
 export const PENDING_SLACK_BYTES = 1024;
@@ -310,7 +312,7 @@ const lateChunks = (
     const chunk = graph.chunks.get(file);
     if (chunk !== undefined) {
       late.push(chunk);
-      pending.push(...chunk.staticImports);
+      pushEach(pending, chunk.staticImports);
     }
   }
   return late;
@@ -775,12 +777,12 @@ export const startupSummary = (evaluation: StartupEvaluation): string => {
     ),
   ];
   if (rows.length > 0) {
-    lines.push(
+    pushEach(lines, [
       "| Offender | Gate | Minified |",
       "| --- | --- | ---: |",
       ...rows,
       "",
-    );
+    ]);
   }
   return `${lines.join("\n")}\n`;
 };

@@ -17,6 +17,7 @@ import {
   readScopes,
   stringArray,
 } from "./oxlint-config-scopes.ts";
+import { bunLintDecisions } from "./oxlint-presets/bun-lint-decisions.ts";
 import {
   builtinRules,
   pluginScope,
@@ -84,11 +85,15 @@ const staleScopedPlugins = Object.keys(SCOPED_PLUGINS).filter(
 const undecided = rules
   .filter(
     (rule) =>
+      !bunLintDecisions.has(rule.id) &&
       rule.category !== NURSERY &&
       basePlugins.has(rule.scope) &&
       !mentioned.has(`${rule.scope}/${rule.value}`),
   )
-  .map((rule) => `${rule.scope}/${rule.value} (${rule.category})`)
+  .map(
+    (rule) =>
+      `${rule.scope}/${rule.value} (${rule.category ?? "uncategorized"})`,
+  )
   .toSorted();
 
 const unexplainedOff = readBaseOffEntries(

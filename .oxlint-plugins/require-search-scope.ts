@@ -7,7 +7,7 @@
 // of the small approved, import-verified scope builders; compiled-SQL and
 // adversarial integration tests prove the predicates those builders emit.
 
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import {
@@ -1420,7 +1420,7 @@ const sqlScopeContextAfter = (
   return context;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-search-scope" },
   rules: {
     "require-search-scope": {
@@ -2510,7 +2510,9 @@ export default eslintCompatPlugin({
               if (spreadElements === null) {
                 return null;
               }
-              elements.push(...spreadElements);
+              for (const item of spreadElements) {
+                elements.push(item);
+              }
               continue;
             }
             elements.push(element);
@@ -2776,7 +2778,9 @@ export default eslintCompatPlugin({
                   localHelper.parameterBindings,
                 );
                 if (helperPaths !== null) {
-                  paths.push(...helperPaths);
+                  for (const item of helperPaths) {
+                    paths.push(item);
+                  }
                 }
               }
               if (hasEligibleHelper) {
@@ -3512,4 +3516,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

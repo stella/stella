@@ -390,18 +390,20 @@ const workflowRunBlocks = (
         continue;
       }
       const jobDir = workingDirectory(job["defaults"]);
-      blocks.push(
-        ...stepRunBlocks(
-          job["steps"],
-          jobDir === undefined ? workflowDir : resolveDir("", jobDir),
-          `${file} job "${jobName}"`,
-        ),
-      );
+      for (const item of stepRunBlocks(
+        job["steps"],
+        jobDir === undefined ? workflowDir : resolveDir("", jobDir),
+        `${file} job "${jobName}"`,
+      )) {
+        blocks.push(item);
+      }
     }
   }
   const runs = parsed["runs"];
   if (isRecord(runs)) {
-    blocks.push(...stepRunBlocks(runs["steps"], "", file));
+    for (const item of stepRunBlocks(runs["steps"], "", file)) {
+      blocks.push(item);
+    }
   }
   return blocks;
 };

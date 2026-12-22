@@ -1,5 +1,6 @@
-import { createEnv } from "@t3-oss/env-core";
 import { panic } from "better-result";
+
+import { createServerEnv } from "@stll/env";
 
 import { envPublicCorpusServerSchema } from "@/api/env-public-corpus-schema";
 import { resolveConfigurationPlaceholders } from "@/api/lib/configuration-placeholders";
@@ -15,7 +16,7 @@ if (publicCorpusRuntimeEnv.violation !== null) {
   panic(publicCorpusRuntimeEnv.violation);
 }
 
-export const envPublicCorpus = createEnv({
+export const envPublicCorpus = createServerEnv({
   server: envPublicCorpusServerSchema,
   emptyStringAsUndefined: true,
   runtimeEnv: publicCorpusRuntimeEnv.runtimeEnv,

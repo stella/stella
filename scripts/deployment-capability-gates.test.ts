@@ -12,11 +12,10 @@ const NAME_CHECKS_ALLOWED = {
   "apps/api/src/handlers/ai-config/validate-provider.ts": 2,
   "apps/api/src/handlers/organization-settings/update-ai-config.ts": 8,
   "apps/api/src/lib/ai-provider-probe.ts": 1,
-  "apps/api/src/lib/chat-model-selection.ts": 2,
-  // The regional route refusal and two narrowings of the stored config.
-  "apps/api/src/lib/tanstack-ai-models.ts": 3,
-  "apps/web/src/components/ai-config-role-model-picker.tsx": 1,
-  "apps/web/src/components/ai-config-role-models.logic.ts": 14,
+  "apps/api/src/lib/chat-model-selection.ts": 1,
+  // The regional route refusal and a narrowing of the stored config.
+  "apps/api/src/lib/tanstack-ai-models.ts": 2,
+  "apps/web/src/components/ai-config-role-models.logic.ts": 8,
   "apps/web/src/routes/_protected.settings/organization/-components/organization/ai-provider-rows.tsx": 2,
 } as const satisfies Record<string, number>;
 

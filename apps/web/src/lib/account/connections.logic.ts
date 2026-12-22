@@ -24,7 +24,7 @@ export const matchesConnectionQuery = (
 
 export type IntegrationConnection = Pick<
   McpConnectionsResponse["connections"][number],
-  "enabled" | "responseDisposition" | "status"
+  "enabled" | "id" | "responseDisposition" | "status" | "writePolicy"
 >;
 export type IntegrationAuthorizationStatus =
   McpConnectorsResponse["connectors"][number]["authorizationStatus"];
@@ -47,7 +47,9 @@ type IntegrationStatus = {
 type IntegrationStatusOptions = {
   authType: "none" | "bearer" | "oauth";
   authorizationStatus: IntegrationAuthorizationStatus | undefined;
-  connection: IntegrationConnection | undefined;
+  connection:
+    | Pick<IntegrationConnection, "enabled" | "responseDisposition" | "status">
+    | undefined;
 };
 
 export const integrationStatus = ({

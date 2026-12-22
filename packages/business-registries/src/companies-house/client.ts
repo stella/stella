@@ -403,7 +403,9 @@ export const lookupOfficersByCompanyNumber = async (
       return collected;
     }
     const parsed = parseOfficersResponse(raw);
-    collected.push(...parsed);
+    for (const officer of parsed) {
+      collected.push(officer);
+    }
     if (collected.length >= limit) {
       return collected.slice(0, limit);
     }

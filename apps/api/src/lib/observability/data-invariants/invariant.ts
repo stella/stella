@@ -42,6 +42,8 @@ export const DATA_INVARIANT_ID = {
   queryExpansionDictionaries: "legal_search.expansion_dictionaries",
   corpusChangeLogSize: "legal_search.change_log_size",
   schedulerParkedJobs: "scheduler.parked_jobs",
+  databaseIndexBloat: "database.index_bloat",
+  databaseMaintenanceOwed: "database.maintenance_owed",
 } as const;
 
 export type DataInvariantId =
@@ -49,7 +51,11 @@ export type DataInvariantId =
 
 /** The slice that answers for an invariant's subject. */
 type DataInvariantOwner =
-  "sanctions" | "case-law-ingestion" | "legal-search" | "scheduler";
+  | "sanctions"
+  | "case-law-ingestion"
+  | "legal-search"
+  | "scheduler"
+  | "database";
 
 /**
  * `critical`: output a user relies on is wrong now. `warning`: output is

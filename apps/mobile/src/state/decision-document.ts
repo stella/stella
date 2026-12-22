@@ -123,6 +123,7 @@ const blockSchema = v.looseObject({
 export const readerBlocks = (
   blocks: readonly unknown[],
   publisherUrl: string | null = null,
+  displayText?: (text: string) => string,
 ): ReaderBlock[] => {
   const publisherHost = publisherUrl === null ? null : hostOf(publisherUrl);
   return blocks.flatMap((raw, index): ReaderBlock[] => {
@@ -133,13 +134,13 @@ export const readerBlocks = (
     const block = parsed.output;
     const id = block.id ?? String(index);
     if (block.type === "heading") {
-      const runs = readerRuns(block.inlines ?? [], publisherHost);
+      const runs = readerRuns(block.inlines ?? [], publisherHost, displayText);
       return runs.length === 0
         ? []
         : [{ kind: "heading", id, level: block.level ?? 2, runs }];
     }
     if (block.type === "paragraph") {
-      const runs = readerRuns(block.inlines ?? [], publisherHost);
+      const runs = readerRuns(block.inlines ?? [], publisherHost, displayText);
       return runs.length === 0
         ? []
         : [
@@ -159,7 +160,7 @@ export const readerBlocks = (
           id: `${id}.${rowIndex}`,
           cells: row.map((cell, cellIndex) => ({
             id: `${id}.${rowIndex}.${cellIndex}`,
-            text: readerRuns(cell.inlines ?? [])
+            text: readerRuns(cell.inlines ?? [], null, displayText)
               .map((run) => run.text)
               .join("")
               .trim(),
@@ -179,6 +180,7 @@ export const readerBlocks = (
 export const readerRuns = (
   inlines: readonly unknown[],
   publisherHost: string | null = null,
+  displayText: (text: string) => string = (text) => text,
 ): ReaderRun[] => {
   const runs: MarkedText[] = [];
   for (const run of inlineRuns(inlines, PLAIN, publisherHost)) {
@@ -196,7 +198,11 @@ export const readerRuns = (
   }
   return runs.every((run) => run.text.trim() === "")
     ? []
-    : runs.map((run, index) => ({ id: String(index), ...run }));
+    : runs.map((run, index) => ({
+        id: String(index),
+        ...run,
+        text: displayText(run.text),
+      }));
 };
 
 /**

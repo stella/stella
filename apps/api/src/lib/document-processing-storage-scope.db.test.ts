@@ -23,6 +23,7 @@ import {
   documentProcessingRuns,
   entities,
   entityVersions,
+  extractedContent,
   fields,
   organizationFileObjects,
   organizationSettings,
@@ -33,6 +34,7 @@ import type { FieldContent } from "@/api/db/schema-validators";
 import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { createSafeId } from "@/api/lib/branded-types";
+import { decryptContent } from "@/api/lib/content-encryption";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
   DOCUMENT_OCR_PROCESSOR_VERSION,
@@ -89,6 +91,8 @@ const MAILBOX_TEXT = [
   "Vyzva k uhrade dluzne castky.",
   "",
 ].join("\n");
+
+const NATIVE_TEXT = "Smlouva o nájmu bytu";
 
 const SOURCES = {
   original: {
@@ -272,14 +276,13 @@ type ProcessOptions = {
 };
 
 /**
- * Run the queue's own processing with its own storage reads. Only the text
- * parser, the text projection (its driver is not PGlite's) and the hand-offs
- * to other queues are replaced.
+ * Exercise the queue's storage reads and projection writes. Replace the
+ * text parser and the hand-offs to other queues.
  */
 const processRun = async (
   runId: Awaited<ReturnType<typeof seedRun>>["runId"],
   {
-    extractText = async () => Result.ok("Smlouva o nájmu bytu"),
+    extractText = async () => Result.ok(NATIVE_TEXT),
     recognizePdfText = recognizePdfTextLocally,
     redirectTo,
   }: ProcessOptions = {},
@@ -311,7 +314,6 @@ const processRun = async (
                   extractMailboxText: async (read) =>
                     await readTenantMailboxText({ ...read, key: redirectTo }),
                 }),
-            persistProjection: async () => "persisted",
             requestAutomaticOcr: async () => undefined,
           },
         }),
@@ -397,9 +399,28 @@ describe("document processing storage scope", () => {
 
       expect(store.requests.map(({ key: read }) => read)).toContain(key);
       expect(store.ownerRequests()).toEqual([]);
-      expect((await storedRun(runId)).errorCode).toBe(
-        STAGE_AFTER_STORAGE[SOURCES[name].kind],
-      );
+      const run = await storedRun(runId);
+      expect(run.errorCode).toBe(STAGE_AFTER_STORAGE[SOURCES[name].kind]);
+      if (name === "original" || name === "preview") {
+        const [saved] = await db
+          .select()
+          .from(extractedContent)
+          .where(eq(extractedContent.entityId, run.entityId));
+        if (!saved) {
+          panic("Missing native projection after source read");
+        }
+        expect(saved).toMatchObject({
+          organizationId,
+          workspaceId: run.workspaceId,
+          sourceEntityVersionId: run.entityVersionId,
+          sourceFieldId: run.fieldId,
+          sourceFileId: run.sourceFileId,
+          sourceSha256Hex: run.sourceSha256Hex,
+        });
+        expect(
+          await decryptContent(organizationId, saved.ciphertext, saved.iv),
+        ).toBe(NATIVE_TEXT);
+      }
     },
   );
 

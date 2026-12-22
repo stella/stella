@@ -13,6 +13,7 @@ import {
   DEFAULT_DESKTOP_AI_ACTION_POLICY,
   DESKTOP_AI_ACTION_POLICIES,
 } from "@stll/api-contract/desktop-ai-actions";
+import type { SavedDesign } from "@stll/api-contract/document-design";
 import {
   LOCAL_RUN_DEFAULT_NETWORK_MODE,
   LOCAL_RUN_NETWORK_LISTED_MODES,
@@ -214,6 +215,27 @@ export const documentReferenceCounters = p.pgTable(
   ],
 );
 
+/** Immutable named alternatives to the organization default. Listing designs
+ * never transfers the underlying DOCX packages. */
+export const organizationLetterheads = p.pgTable(
+  "organization_letterheads",
+  {
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    id: p.uuid().notNull(),
+    name: p.varchar({ length: 80 }).notNull(),
+    docx: bytea("docx").notNull(),
+  },
+  (table) => [
+    p.primaryKey({ columns: [table.organizationId, table.id] }),
+    p
+      .uniqueIndex("organization_letterheads_name_idx")
+      .on(table.organizationId, sql`lower(${table.name})`),
+    ...orgPolicies(),
+  ],
+);
+
 export const organizationSettings = p.pgTable(
   "organization_settings",
   {
@@ -222,6 +244,15 @@ export const organizationSettings = p.pgTable(
       .notNull()
       .unique()
       .references(() => organization.id, { onDelete: "cascade" }),
+    /** A normalized, body-free DOCX for new documents, never the administrator's original file. */
+    letterheadDocx: bytea("letterhead_docx"),
+    /** Reusable choices only. Never persist draft names or body text here. */
+    savedDesigns: jsonb("saved_designs")
+      .$type<SavedDesign[]>()
+      .notNull()
+      .default([]),
+    /** Changes on removal too, so clearing and uploading again invalidates earlier edits. */
+    letterheadRevision: p.text("letterhead_revision").notNull().default("none"),
     aiBillingDraftsMode: p
       .text("ai_billing_drafts_mode", { enum: AI_BILLING_DRAFTS_MODES })
       .notNull()

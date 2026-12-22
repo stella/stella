@@ -511,7 +511,7 @@ describe("table export", () => {
     const styles = await zip.entry("xl/styles.xml")?.text();
 
     expect(sheet).toContain('<pane ySplit="1"');
-    expect(sheet).toContain('<autoFilter ref="A1:D1"/>');
+    expect(sheet).toContain('<autoFilter ref="A1:D2"/>');
     expect(sheet).toContain(
       '<col min="1" max="1" width="42" customWidth="1"/>',
     );
@@ -521,6 +521,79 @@ describe("table export", () => {
     expect(styles).toContain('fgColor rgb="FFE5E7EB"');
     expect(styles).toContain(`fgColor rgb="${flagFillColors["needs-review"]}"`);
     expect(styles).toContain('wrapText="1"');
+  });
+
+  test("xlsx filters reach the last finding across blank rows and wide reviews", async () => {
+    const columns = Array.from({ length: 27 }, (_, index) => ({
+      header: `Finding ${String(index + 1)}`,
+    }));
+    const finding =
+      "Notice due within five days.\nConsent required.\nEscalate to counsel.";
+    const linked = {
+      ...textCell("Lease.docx"),
+      hyperlink: "https://app.example.test/document/lease",
+    };
+    const rows = [
+      columns.map(() => textCell("")),
+      columns.map((_, index) => (index === 26 ? linked : textCell(finding))),
+    ];
+    const zip = await ZipArchive.read(await buildXlsxExport({ columns, rows }));
+    const sheet = await zip.entry("xl/worksheets/sheet1.xml")?.text();
+    expect(sheet).toContain('<autoFilter ref="A1:AA3"/>');
+    expect(sheet).toContain('<row r="3">');
+    expect(sheet).toContain(finding);
+    expect(sheet).toContain('topLeftCell="A2"');
+    expect(sheet).not.toContain("xSplit=");
+  });
+
+  test("xlsx pins the document column even when the first row has no file", async () => {
+    const columns = [{ header: "Document" }, { header: "Risk" }];
+    const rows = [
+      [textCell(""), textCell("Pending")],
+      [
+        {
+          ...textCell("Lease.docx"),
+          hyperlink: "https://app.example.test/document/lease",
+        },
+        textCell("High"),
+      ],
+    ];
+    const zip = await ZipArchive.read(await buildXlsxExport({ columns, rows }));
+    const sheet = await zip.entry("xl/worksheets/sheet1.xml")?.text();
+    expect(sheet).toContain('topLeftCell="B2"');
+    expect(sheet).toContain(
+      '<selection pane="bottomRight" activeCell="B2" sqref="B2"/>',
+    );
+  });
+
+  test("xlsx names the same filter range for readers that use the workbook definition", async () => {
+    const zip = await ZipArchive.read(
+      await buildXlsxExport({
+        worksheetName: "O'Brien & Co/Review",
+        columns: [{ header: "Risk" }],
+        rows: [[textCell("Low")], [textCell("High")]],
+      }),
+    );
+    const workbook = await zip.entry("xl/workbook.xml")?.text();
+    expect(workbook).toContain('name="O&apos;Brien &amp; Co Review"');
+    expect(workbook).toContain(
+      `<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'O&apos;&apos;Brien &amp; Co Review'!$A$1:$A$3</definedName>`,
+    );
+    const sheet = await zip.entry("xl/worksheets/sheet1.xml")?.text();
+    expect(sheet).toContain('<autoFilter ref="A1:A3"/>');
+    expect(sheet).not.toContain("xSplit=");
+  });
+
+  test("xlsx omits both filter references without columns", async () => {
+    const zip = await ZipArchive.read(
+      await buildXlsxExport({ columns: [], rows: [] }),
+    );
+    expect(await zip.entry("xl/workbook.xml")?.text()).not.toContain(
+      "_FilterDatabase",
+    );
+    expect(await zip.entry("xl/worksheets/sheet1.xml")?.text()).not.toContain(
+      "<autoFilter",
+    );
   });
 
   test("xlsx package contains no macro or external relationship parts", async () => {
@@ -916,6 +989,9 @@ describe("table export", () => {
       ?.text();
     const comments = await zip.entry("xl/comments1.xml")?.text();
 
+    expect(sheet).toContain(
+      'xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight"',
+    );
     expect(sheet).toContain('<hyperlink ref="A2" r:id="rId1"/>');
     expect(sheetRels).toContain('TargetMode="External"');
     expect(sheetRels).toContain(

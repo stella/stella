@@ -14,6 +14,7 @@ import { OrganizationDangerZone } from "@/routes/_protected.settings/organizatio
 import { OrganizationDataBoxesCard } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card";
 import { IdentifierPanel } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 import { OrganizationJurisdictionsCard } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card";
+import { OrganizationLetterheadCard } from "@/routes/_protected.settings/organization/-components/organization/letterhead-card";
 import { OrganizationNotificationDetailsCard } from "@/routes/_protected.settings/organization/-components/organization/notification-details-card";
 import { OrganizationProfileCard } from "@/routes/_protected.settings/organization/-components/organization/profile-card";
 import { OrganizationSlugCard } from "@/routes/_protected.settings/organization/-components/organization/slug-card";
@@ -54,6 +55,7 @@ export function OrganizationGeneralPage() {
       }
       dataBoxes={<OrganizationDataBoxesCard />}
       jurisdictions={<OrganizationJurisdictionsCard />}
+      letterhead={<OrganizationLetterheadCard key={activeOrganizationId} />}
       notificationDetails={<OrganizationNotificationDetailsCard />}
       organizationId={
         <IdentifierPanel

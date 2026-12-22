@@ -29,6 +29,7 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 // scope and the enrolment guard cannot drift apart.
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/file-delivery/**/*.ts",
+  "apps/api/src/lib/openai-compatible/**/*.ts",
   "apps/api/src/lib/templates/library-usage/**/*.ts",
   "packages/registry-protocols/src/**/*.ts",
   "packages/normattiva/src/**/*.ts",
@@ -126,6 +127,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/vat-rates/**/*.ts",
   "apps/api/src/handlers/organization-settings/**/*.ts",
   "apps/api/src/handlers/organizations/**/*.ts",
+  "apps/api/src/handlers/pin-sync/**/*.ts",
   "apps/api/src/handlers/public-knowledge/**/*.ts",
   "apps/api/src/handlers/data-exports/**/*.ts",
   "apps/api/src/handlers/reports/**/*.ts",
@@ -222,6 +224,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/components/flows/**/*.{ts,tsx}",
   "apps/web/src/components/inbox/**/*.{ts,tsx}",
   "apps/web/src/components/legal-reader/**/*.{ts,tsx}",
+  "apps/web/src/components/letterhead/**/*.{ts,tsx}",
   "packages/markdown-editor/src/**/*.{ts,tsx}",
   "apps/web/src/components/oauth-consent/**/*.{ts,tsx}",
   "apps/web/src/components/organization/**/*.{ts,tsx}",
@@ -285,6 +288,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/catalogue/src/**/*.ts",
   "packages/chat-limits/src/**/*.ts",
   "packages/clipboard/src/**/*.ts",
+  "packages/collections/src/**/*.ts",
   "packages/concurrency/src/**/*.ts",
   "packages/conditions/src/**/*.ts",
   "packages/country-codes/src/**/*.ts",
@@ -298,6 +302,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/errors/src/**/*.ts",
   "packages/fetch/src/**/*.ts",
   "packages/invoicing/src/**/*.ts",
+  "packages/env/src/**/*.ts",
   "packages/legal-morphology/src/**/*.ts",
   "packages/legal-atlas/src/**/*.ts",
   "packages/mojibake/src/**/*.ts",
@@ -335,6 +340,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   // The tools/call callback observer preserves the SDK's result/rejection contract;
   // it records thrown failures and rethrows the original value to the protocol owner.
   "apps/api/src/mcp/observe-tool-call.ts",
+  // The OpenAI client consumes its fetch function's failures through Promise
+  // rejection, as fetch does: an aborted signal or a refused destination.
+  "apps/api/src/lib/openai-compatible/transport.ts",
   // Process startup consumes login refusals through Promise rejection before accepting work.
   "apps/api/src/lib/db/assert-database-login-posture.ts",
   // The HTTP core turns thrown pipeline failures (a malformed body, an unknown

@@ -1,6 +1,6 @@
 // Authentication lifecycle operations share one transaction.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -302,7 +302,7 @@ const deletedAuthTable = (
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "auth-lifecycle" },
   rules: {
     "member-removal-revokes-artifacts": {
@@ -425,4 +425,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,5 +1,5 @@
 /**
- * The one place server code writes PDF bytes that a person will keep.
+ * Signature checks shared by the PDF writers and LibPDF save helpers.
  *
  * A digital signature covers the exact bytes of the revision it was made over.
  * A full save renumbers and re-encodes every object, so the covered ranges no
@@ -14,8 +14,8 @@
  * or silently change the document's protection.
  */
 
-import type { PDF, SaveOptions } from "@libpdf/core";
-import { panic, Result, TaggedError } from "better-result";
+import type { PDF } from "@libpdf/core";
+import { Result, TaggedError } from "better-result";
 
 /** An appended revision was asked for where only a rewrite is possible. */
 export class PdfRevisionAppendError extends TaggedError(
@@ -45,7 +45,7 @@ const decodeName = (name: string) =>
  * none of which unsigns the earlier bytes, so this reads the source itself
  * rather than the current form. A stray match only keeps a file unchanged.
  */
-const rawBytesCarrySignature = (source: Uint8Array): boolean => {
+export const rawBytesCarrySignature = (source: Uint8Array): boolean => {
   const text = Buffer.from(
     source.buffer,
     source.byteOffset,
@@ -89,61 +89,6 @@ export const carriesSignatureValue = ({ pdf, source }: PdfSource): boolean =>
     ?.getSignatureFields()
     .some((field) => field.isSigned()) === true ||
   rawBytesCarrySignature(source);
-
-type PdfRewriteBlocker = "encrypted" | "signed";
-
-/** Why `pdf` must not be rewritten, or null when a full save is safe. */
-export const findPdfRewriteBlocker = ({
-  pdf,
-  source,
-}: PdfSource): PdfRewriteBlocker | null => {
-  if (pdf.isEncrypted) {
-    return "encrypted";
-  }
-  return isSignedPdf({ pdf, source }) ? "signed" : null;
-};
-
-export type SavePdfRewriteResult =
-  { status: "saved"; bytes: Uint8Array } | { status: PdfRewriteBlocker };
-
-/**
- * Fully rewrites `pdf`, or answers why it must stay as `source` is. Callers
- * refuse the operation or keep `source`; they never fall back to another save.
- */
-export const savePdfRewrite = async ({
-  pdf,
-  source,
-  options = {},
-}: PdfSource & {
-  options?: Omit<SaveOptions, "incremental">;
-}): Promise<SavePdfRewriteResult> => {
-  const blocker = findPdfRewriteBlocker({ pdf, source });
-  if (blocker !== null) {
-    return { status: blocker };
-  }
-  return { status: "saved", bytes: await pdf.save(options) };
-};
-
-/**
- * Saves a PDF built here from nothing (`PDF.create()`), which can be
- * neither signed nor encrypted.
- */
-export const saveCreatedPdf = async (pdf: PDF): Promise<Uint8Array> => {
-  const saved = await savePdfRewrite({ pdf, source: new Uint8Array() });
-  switch (saved.status) {
-    case "saved": {
-      return saved.bytes;
-    }
-    case "signed":
-    case "encrypted": {
-      return panic("A created PDF cannot be signed or encrypted");
-    }
-    default: {
-      saved satisfies never;
-      return panic("Unknown created PDF save status");
-    }
-  }
-};
 
 /**
  * Appends a signing revision: the incremental update a signature, the
@@ -202,11 +147,3 @@ export const appendAnnotationRevision = async (
   }
   return Result.ok(await pdf.save({ incremental: true }));
 };
-
-/**
- * Serialises a transient copy that only ever goes to a model as input (a
- * Bates-stamped document, a single extracted page). Its bytes are never stored
- * or handed to a person, so the signature rules above do not apply.
- */
-export const savePdfForModelInput = async (pdf: PDF): Promise<Uint8Array> =>
-  await pdf.save();

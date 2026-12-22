@@ -12,6 +12,10 @@ import {
   STEP_HEADROOM_MS,
 } from "./check-ci-network-steps";
 import {
+  CHECKOUT_RETRY_MINUTES,
+  RETRYING_CHECKOUT_ACTION,
+} from "./ci-job-classification/checkout-actions";
+import {
   buildBudgetMs,
   IMAGE_MODE_BUDGET_MS,
   LOCAL_IMAGE_MODES,
@@ -33,7 +37,7 @@ on: pull_request
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
 ${steps}`;
 
@@ -133,6 +137,329 @@ describe("run step fetches", () => {
         `${WORKFLOW}: build: Download assets: route gh release download (${WORKFLOW}) through scripts/retry.sh`,
       ]);
     }
+  });
+});
+
+describe("comparison blob prefetch", () => {
+  const PREFETCH = "scripts/prefetch-comparison-objects.sh";
+  const RESOLVER = "scripts/merge-target-base.sh";
+  const missingBase = `${WORKFLOW}: build: Fetch comparison blobs: the job compares with the planned base, so set CI_COMPARISON_BASE to it in this step's env; the prefetch covers that commit only when named`;
+  const files = (steps: string): Files => ({
+    [WORKFLOW]: workflow(steps),
+    [PREFETCH]: readFileSync(PREFETCH, "utf-8"),
+  });
+  const historyCheckout = `      - name: Checkout
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        with:
+          fetch-depth: 0
+`;
+  const prefetchStep = `      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash ${PREFETCH}
+`;
+
+  test("a blobless checkout with history must prefetch before its first command", () => {
+    const report = check(
+      files(`${historyCheckout}      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - name: Compare with the base
+        run: bun scripts/compare.ts
+`),
+    );
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Checkout: the first step after a blobless checkout with history, or after scripts/merge-target-base.sh, runs ${PREFETCH} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`,
+    ]);
+  });
+
+  test("a prefetch right after the checkout passes", () => {
+    const report = check(
+      files(`${historyCheckout}${prefetchStep}      - name: Compare with the base
+        run: bun scripts/compare.ts
+`),
+    );
+
+    expect(report.errors).toEqual([]);
+  });
+
+  test("the prefetch fetches, so it must retry and carry a timeout", () => {
+    const report = check(
+      files(`${historyCheckout}      - name: Fetch comparison blobs
+        run: bash ${PREFETCH}
+`),
+    );
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Fetch comparison blobs: route git fetch (${PREFETCH}) through scripts/retry.sh`,
+      `${WORKFLOW}: build: Fetch comparison blobs: git fetch (${PREFETCH}) needs a step timeout-minutes`,
+    ]);
+  });
+
+  test("a shallow or sparse checkout has no history to prefetch", () => {
+    const report = check(
+      files(`      - name: Checkout
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+      - name: Checkout tooling
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        with:
+          path: .tooling
+          fetch-depth: 0
+          sparse-checkout: scripts/retry.sh
+      - name: Build
+        run: bun run build
+`),
+    );
+
+    expect(report.errors).toEqual([]);
+  });
+
+  test("a fetch into the blobless clone must prefetch what it brought in", () => {
+    const fetchMain = `      - name: Fetch main
+        timeout-minutes: 5
+        run: |
+          bash scripts/retry.sh git fetch --no-tags origin main
+`;
+    const report = check(
+      files(`${historyCheckout}${prefetchStep}${fetchMain}`),
+    );
+    const prefetched = check(
+      files(`${historyCheckout}${prefetchStep}${fetchMain}          bash scripts/retry.sh bash ${PREFETCH} FETCH_HEAD
+`),
+    );
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} after it in the same step, naming those commits`,
+    ]);
+    expect(prefetched.errors).toEqual([]);
+  });
+
+  test("a prefetch before the fetch does not cover what the fetch brings", () => {
+    const fetch = "bash scripts/retry.sh git fetch --no-tags origin main";
+    const prefetch = `bash scripts/retry.sh bash ${PREFETCH}`;
+    for (const commands of [
+      [prefetch, fetch],
+      [`${prefetch} && ${fetch}`],
+      [prefetch, fetch, `# then ${PREFETCH}`],
+      [prefetch, fetch, `echo "${PREFETCH}"`],
+      ["bash scripts/update.sh", fetch],
+    ]) {
+      const report = check({
+        ...files(`${historyCheckout}${prefetchStep}      - name: Fetch main
+        timeout-minutes: 5
+        run: |
+${commands.map((command) => `          ${command}\n`).join("")}`),
+        "scripts/update.sh": `${fetch}\n${prefetch}\n`,
+      });
+
+      expect(report.errors, commands.join("\n")).toContainEqual(
+        expect.stringContaining("brings commits into a blobless clone"),
+      );
+    }
+  });
+
+  test("a composite action's prefetch covers only the fetches before it", () => {
+    const steps = {
+      fetch: `    - shell: bash
+      run: bash scripts/retry.sh git fetch --no-tags origin main
+`,
+      prefetch: `    - shell: bash
+      run: bash scripts/retry.sh bash ${PREFETCH}
+`,
+    };
+    const errors = (order: readonly (keyof typeof steps)[]) =>
+      check({
+        ...files(`${historyCheckout}${prefetchStep}      - name: Fetch main
+        timeout-minutes: 5
+        uses: ./.github/actions/fetch-main
+`),
+        ".github/actions/fetch-main/action.yml": `name: Fetch main
+runs:
+  using: composite
+  steps:
+${order.map((step) => steps[step]).join("")}`,
+      }).errors;
+
+    expect(errors(["fetch", "prefetch"])).toEqual([]);
+    expect(errors(["prefetch", "fetch"])).toEqual([
+      expect.stringContaining("brings commits into a blobless clone"),
+    ]);
+  });
+
+  test("each clone needs a prefetch of its own", () => {
+    const second = `      - name: Checkout tooling
+        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        with:
+          fetch-depth: 0
+          path: .tooling
+`;
+    const inSecond = `      - name: Fetch tooling blobs
+        timeout-minutes: 5
+        working-directory: .tooling
+        run: bash "$GITHUB_WORKSPACE/scripts/retry.sh" bash "$GITHUB_WORKSPACE/${PREFETCH}"
+`;
+    const compare = `      - name: Compare with the base
+        run: bun scripts/compare.ts
+`;
+    const errors = (steps: string) =>
+      check(files(`${historyCheckout}${second}${steps}${compare}`)).errors;
+
+    expect(errors(`${prefetchStep}${inSecond}`)).toEqual([]);
+    expect(errors(prefetchStep)).toEqual([missingPrefetch("Checkout tooling")]);
+    expect(errors(inSecond)).toEqual([missingPrefetch("Checkout")]);
+  });
+
+  const missingPrefetch = (step: string) =>
+    `${WORKFLOW}: build: ${step}: the first step after a blobless checkout with history, or after ${RESOLVER}, runs ${PREFETCH} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`;
+
+  test("naming the prefetch without running it is not a prefetch", () => {
+    for (const run of [
+      `# bash scripts/retry.sh bash ${PREFETCH}\n          bun scripts/compare.ts`,
+      `echo "bash ${PREFETCH}"`,
+      `bash scripts/retry.sh printf '%s\\n' ' bash ${PREFETCH}'`,
+      `bash scripts/retry.sh printf '%s\\n' "run: bash ${PREFETCH}"`,
+      `cp ${PREFETCH} "$RUNNER_TEMP/prefetch-comparison-objects.sh"`,
+    ]) {
+      const report = check(
+        files(`${historyCheckout}      - name: Compare with the base
+        timeout-minutes: 5
+        run: |
+          ${run}
+`),
+      );
+
+      expect(report.errors, run).toContain(missingPrefetch("Checkout"));
+    }
+  });
+
+  test("a prefetch through $BASH or inside a command string runs", () => {
+    for (const run of [
+      `"$BASH" scripts/retry.sh "$BASH" ${PREFETCH}`,
+      `bash scripts/retry.sh bash -c 'bash ${PREFETCH}'`,
+      `bash scripts/retry.sh bash -ec "cd . && bash ${PREFETCH}"`,
+      `bash scripts/retry.sh bash -c "ref=$(git rev-parse 'HEAD') && bash ${PREFETCH}"`,
+    ]) {
+      const { errors } = check(
+        files(`${historyCheckout}      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        run: |
+          ${run}
+`),
+      );
+
+      expect(errors, run).toEqual([]);
+    }
+  });
+
+  test("a staged copy follows the same retry and timeout rules", () => {
+    const staged = (step: string) =>
+      check(
+        files(`${historyCheckout}      - name: Fetch comparison blobs
+${step}`),
+      ).errors;
+
+    for (const copy of [
+      '"$RUNNER_TEMP/prefetch-comparison-objects.sh"',
+      `"\${RUNNER_TEMP}/tooling/prefetch-comparison-objects.sh"`,
+      `"\${{ runner.temp }}/prefetch-comparison-objects.sh"`,
+      `"$GITHUB_WORKSPACE/.workflow-tooling/${PREFETCH}"`,
+    ]) {
+      expect(staged(`        run: bash ${copy}\n`), copy).toEqual([
+        `${WORKFLOW}: build: Fetch comparison blobs: route git fetch (${PREFETCH}) through scripts/retry.sh`,
+        `${WORKFLOW}: build: Fetch comparison blobs: git fetch (${PREFETCH}) needs a step timeout-minutes`,
+      ]);
+      expect(
+        staged(
+          `        timeout-minutes: 5\n        run: bash "$RUNNER_TEMP/retry.sh" bash ${copy}\n`,
+        ),
+        copy,
+      ).toEqual([]);
+    }
+  });
+
+  test("staging a copy of a script that fetches does not fetch", () => {
+    const report = check(
+      files(`      - name: Preserve tooling
+        run: |
+          cp "$GITHUB_WORKSPACE/.workflow-tooling/${PREFETCH}" "$RUNNER_TEMP/prefetch-comparison-objects.sh"
+          git show origin/main:README.md > "$RUNNER_TEMP/prefetch-comparison-objects.sh"
+`),
+    );
+
+    expect(report.errors).toEqual([]);
+  });
+
+  test("the prefetch follows a staged base resolver and names its base", () => {
+    const resolver = (timeout: string) => `      - name: Resolve comparison base
+        id: target-base
+${timeout}        run: bash "$RUNNER_TEMP/merge-target-base.sh"
+`;
+    const prefetch = (env: string) => `      - name: Fetch comparison blobs
+        timeout-minutes: 5
+${env}        run: bash scripts/retry.sh bash ${PREFETCH}
+`;
+    const compare = `      - name: Compare with the base
+        env:
+          BASE: \${{ steps.target-base.outputs.base_sha }}
+        run: bun scripts/compare.ts
+`;
+    const base = `        env:
+          CI_COMPARISON_BASE: \${{ steps.target-base.outputs.base_sha }}
+`;
+    const timeout = "        timeout-minutes: 5\n";
+    const errors = (steps: string) =>
+      check({
+        ...files(`${historyCheckout}${steps}`),
+        [RESOLVER]: readFileSync(RESOLVER, "utf-8"),
+      }).errors;
+
+    expect(errors(`${resolver(timeout)}${prefetch(base)}${compare}`)).toEqual(
+      [],
+    );
+    expect(errors(`${resolver("")}${prefetch(base)}${compare}`)).toEqual([
+      `${WORKFLOW}: build: Resolve comparison base: git fetch (${RESOLVER}) needs a step timeout-minutes`,
+    ]);
+    expect(errors(`${prefetch("")}${resolver(timeout)}${compare}`)).toEqual([
+      missingPrefetch("Resolve comparison base"),
+    ]);
+    expect(errors(`${resolver(timeout)}${prefetch("")}${compare}`)).toEqual([
+      missingBase,
+    ]);
+  });
+
+  test("a job that compares with the planned base names it to the prefetch", () => {
+    const planned = `\${{ needs.ci-plan.outputs.target_base_sha }}`;
+    const errors = (variable: string, env = "") =>
+      check(
+        files(`${historyCheckout}${prefetchStep}${env}      - name: Compare with the base
+        env:
+          ${variable}: ${planned}
+        run: bun scripts/compare.ts
+`),
+      ).errors;
+
+    expect(errors("CI_COMPARISON_BASE")).toEqual([missingBase]);
+    expect(errors("BASE_SHA")).toEqual([missingBase]);
+    expect(
+      errors(
+        "BASE_SHA",
+        `        env:\n          CI_COMPARISON_BASE: ${planned}\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  test("a blobless fetch makes a full clone partial", () => {
+    const report = check(
+      files(`      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Fetch main
+        timeout-minutes: 5
+        run: bash scripts/retry.sh git fetch --filter=blob:none origin main
+`),
+    );
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} after it in the same step, naming those commits`,
+    ]);
   });
 });
 
@@ -1051,6 +1378,154 @@ jobs:
       ),
     );
   });
+});
+
+describe("checkout retry budget", () => {
+  type CheckoutJob = {
+    limit: number | string | undefined;
+    checkoutLimit?: number;
+    always?: readonly number[];
+    conditional?: readonly number[];
+    steps?: readonly Record<string, unknown>[];
+  };
+
+  const CHECKOUT = `${RETRYING_CHECKOUT_ACTION}1213d3f5eba28aa3c223dfc67b94fbd28b90d83b`;
+
+  const job = ({
+    limit,
+    checkoutLimit,
+    always = [],
+    conditional = [],
+    steps: extra = [],
+  }: CheckoutJob) => {
+    const steps = [
+      {
+        name: "Checkout",
+        uses: CHECKOUT,
+        "timeout-minutes": checkoutLimit,
+      },
+      ...always.map((minutes) => ({
+        name: `Always ${String(minutes)}`,
+        run: "true",
+        "timeout-minutes": minutes,
+      })),
+      ...conditional.map((minutes) => ({
+        name: `Conditional ${String(minutes)}`,
+        if: "github.event_name == 'merge_group'",
+        run: "true",
+        "timeout-minutes": minutes,
+      })),
+      ...extra,
+    ];
+    return check({
+      [WORKFLOW]: JSON.stringify({
+        on: "pull_request",
+        jobs: {
+          build: {
+            "runs-on": "ubuntu-latest",
+            "timeout-minutes": limit,
+            steps,
+          },
+        },
+      }),
+    }).errors;
+  };
+
+  test.each<{
+    name: string;
+    job: Omit<CheckoutJob, "limit">;
+    needed: number;
+  }>([
+    { name: "no other deadline", job: {}, needed: 7 },
+    {
+      name: "every unconditional deadline",
+      job: { always: [5, 20] },
+      needed: 32,
+    },
+    {
+      name: "only the longest conditional deadline",
+      job: { always: [5], conditional: [10, 20] },
+      needed: 32,
+    },
+  ])("a job holds one retry beside $name", ({ job: fixture, needed }) => {
+    expect(CHECKOUT_RETRY_MINUTES).toBe(6);
+    expect(job({ ...fixture, limit: needed })).toEqual([]);
+    expect(job({ ...fixture, limit: needed - 1 })).toEqual([
+      expect.stringContaining(
+        `build: Checkout: the job needs a numeric timeout-minutes of at least ${String(needed)}`,
+      ),
+    ]);
+  });
+
+  test("a deadline on the checkout itself holds the retry too", () => {
+    const limit = 60;
+    expect(job({ limit, checkoutLimit: CHECKOUT_RETRY_MINUTES })).toEqual([]);
+    expect(job({ limit, checkoutLimit: CHECKOUT_RETRY_MINUTES - 1 })).toEqual([
+      expect.stringContaining("drop the step's timeout-minutes"),
+    ]);
+  });
+
+  test("a job without a deadline passes and an expression does not", () => {
+    expect(job({ limit: undefined })).toEqual([]);
+    expect(job({ limit: `\${{ inputs.minutes }}` })).toHaveLength(1);
+  });
+
+  test.each([
+    {
+      name: "an expression",
+      step: {
+        name: "Unread",
+        run: "true",
+        "timeout-minutes": `\${{ inputs.minutes }}`,
+      },
+      label: "Unread",
+    },
+    {
+      name: "a conditional expression",
+      step: {
+        name: "Unread",
+        if: "always()",
+        run: "true",
+        "timeout-minutes": `\${{ inputs.minutes }}`,
+      },
+      label: "Unread",
+    },
+    {
+      name: "a parallel group",
+      step: {
+        parallel: [{ name: "Grouped", run: "true", "timeout-minutes": 5 }],
+      },
+      label: "step 2",
+    },
+    {
+      name: "a parallel group with a checkout",
+      step: { parallel: [{ name: "Grouped", uses: CHECKOUT }] },
+      label: "step 2",
+    },
+  ])("a job deadline beside $name cannot be checked", ({ step, label }) => {
+    expect(job({ limit: 300, steps: [step] })).toEqual([
+      expect.stringContaining(
+        `build: ${label}: the job's deadline must hold one checkout retry beside this step`,
+      ),
+    ]);
+    expect(job({ limit: undefined, steps: [step] })).toEqual([]);
+  });
+
+  test.each([2, `\${{ inputs.minutes }}`])(
+    "a grouped checkout's deadline of %p is too short without a job deadline",
+    (minutes) => {
+      const grouped = {
+        name: "Grouped",
+        uses: CHECKOUT,
+        "timeout-minutes": minutes,
+      };
+      expect(
+        job({ limit: undefined, steps: [{ parallel: [grouped] }] }),
+      ).toEqual([
+        expect.stringContaining("build: step 2: one checkout retry takes"),
+      ]);
+    },
+  );
 });
 
 describe("allowlist", () => {

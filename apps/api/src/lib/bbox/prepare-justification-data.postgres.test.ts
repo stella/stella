@@ -142,9 +142,11 @@ describe.skipIf(!enabled).each(SOURCE_KINDS)(
               "The document contains the cited text.",
             );
             expect(result.value.pageNumbers).toEqual([1]);
-            expect(result.value.pdf.getPage(0)?.width).toBe(612);
-            expect(result.value.pdf.getPage(0)?.height).toBe(792);
-            expect(result.value.pdf.getPageCount()).toBe(1);
+            using pdf = result.value.pdf;
+            const page = pdf.extractPage(1);
+            expect(page.width).toBe(612);
+            expect(page.height).toBe(792);
+            expect((await PDF.load(page.pdfData)).getPageCount()).toBe(1);
           }
           expect(
             store.requests.map(({ method, key: requested }) => [

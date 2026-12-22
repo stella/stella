@@ -155,6 +155,7 @@ const testSourceLease = (
   beforeDatabaseMark: async () => undefined,
   beforeRemoteEffect: async (effect) => await effect(),
   leaseToken: createSafeId<"caseLawSourceIngestionLease">(),
+  publisherHeldUntilMs: undefined,
   purpose: "ingestion",
   release: async () => undefined,
   source,

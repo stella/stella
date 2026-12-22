@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import type WorldAtlasCountries from "world-atlas/countries-50m.json";
 
+import { pushEach } from "@stll/collections";
 import type { CountryCode } from "@stll/country-codes";
 import { encodeRgbPng } from "@stll/png-encode";
 
@@ -215,7 +216,7 @@ const homeFeatures = (
     if (matches.length === 0) {
       return { type: "unresolved" };
     }
-    indexes.push(...matches);
+    pushEach(indexes, matches);
   }
   return { type: "shaded", indexes };
 };

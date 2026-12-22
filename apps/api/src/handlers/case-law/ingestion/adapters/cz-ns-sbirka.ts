@@ -1,54 +1,3 @@
-// parser-output-unchanged: Sitemap and archive checks preserve the existing XML and HTML field projections.
-// parser-output-unchanged: [cz-ns-sbirka] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: dot-notation property access on LANGUAGE_STOPWORDS preserves identical runtime output
-/**
- * The Supreme Court's official collection, the Sbírka soudních rozhodnutí a
- * stanovisek, from sbirka.nsoud.cz.
- *
- * The collection is a WordPress site. Each entry is one post with one detail
- * page (`/sbirka/<post id>/`) stating the entry's fields in a labelled table
- * and the collection's edited text of the decision beneath them; see the
- * parser for the page. The research note beside this file records the
- * surfaces, counts and pace.
- *
- * Identity. The post id is the document id. The ECLI the page heading states
- * is stored as the publisher spells it: for many entries that spelling differs
- * from the court's own database (a four-digit docket year, `NSČR` with its
- * diacritic), and no stage of the pipeline rewrites a stated ECLI, so the
- * stated one does not name the decision across sources.
- *
- * Crawl. The publisher lists every entry in its sitemaps
- * (`collection-sitemap.xml`, `collection-sitemap2.xml`, …), one entry per URL
- * with its `lastmod`, ordered by `lastmod` across the whole set: an entry the
- * publisher edits moves to the end. So the cursor is the last entry read, by
- * `lastmod` and post id, not a position: the walk reads every entry once,
- * reaches the newest, and from then on meets each new or edited entry as it
- * appears after the cursor. The sitemap the cursor sits in is re-read before
- * the walk moves to the next, because an edit elsewhere shifts every later
- * entry one place towards the start and can carry one across the boundary.
- *
- * Detail pages are read one at a time at the publisher's gate (one request a
- * second). A page the publisher no longer serves (404, 410) is skipped; a
- * refused one is counted. An unrecognized detail is rechecked as an unread
- * entry. A failed transport or a source-wide refusal holds the cycle.
- *
- * Reconciliation. The collection archive lists entries by collection year
- * (`/year-collection/rok-1971/`), the interwar Vážný volumes under one term of
- * their own, seven to a page. A slice is one year, or the Vážný volumes.
- *
- * Merging. A post-1993 Supreme Court entry is a decision `cz-ns` also holds.
- * This adapter builds every entry as a decision of its own, carrying the
- * typed collection entry under one metadata key
- * (`lib/legal-search/cz-ns-collection-entry.ts`); whether an entry becomes a
- * row of its own or attaches to the decision already held is decided where it
- * is written, not here.
- */
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
@@ -127,6 +76,60 @@ import {
 } from "@stll/case-law-parsers/cz-ns-sbirka";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [cz-ns-sbirka] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Sitemap and archive checks preserve the existing XML and HTML field projections.
+// parser-output-unchanged: [cz-ns-sbirka] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: dot-notation property access on LANGUAGE_STOPWORDS preserves identical runtime output
+/**
+ * The Supreme Court's official collection, the Sbírka soudních rozhodnutí a
+ * stanovisek, from sbirka.nsoud.cz.
+ *
+ * The collection is a WordPress site. Each entry is one post with one detail
+ * page (`/sbirka/<post id>/`) stating the entry's fields in a labelled table
+ * and the collection's edited text of the decision beneath them; see the
+ * parser for the page. The research note beside this file records the
+ * surfaces, counts and pace.
+ *
+ * Identity. The post id is the document id. The ECLI the page heading states
+ * is stored as the publisher spells it: for many entries that spelling differs
+ * from the court's own database (a four-digit docket year, `NSČR` with its
+ * diacritic), and no stage of the pipeline rewrites a stated ECLI, so the
+ * stated one does not name the decision across sources.
+ *
+ * Crawl. The publisher lists every entry in its sitemaps
+ * (`collection-sitemap.xml`, `collection-sitemap2.xml`, …), one entry per URL
+ * with its `lastmod`, ordered by `lastmod` across the whole set: an entry the
+ * publisher edits moves to the end. So the cursor is the last entry read, by
+ * `lastmod` and post id, not a position: the walk reads every entry once,
+ * reaches the newest, and from then on meets each new or edited entry as it
+ * appears after the cursor. The sitemap the cursor sits in is re-read before
+ * the walk moves to the next, because an edit elsewhere shifts every later
+ * entry one place towards the start and can carry one across the boundary.
+ *
+ * Detail pages are read one at a time at the publisher's gate (one request a
+ * second). A page the publisher no longer serves (404, 410) is skipped; a
+ * refused one is counted. An unrecognized detail is rechecked as an unread
+ * entry. A failed transport or a source-wide refusal holds the cycle.
+ *
+ * Reconciliation. The collection archive lists entries by collection year
+ * (`/year-collection/rok-1971/`), the interwar Vážný volumes under one term of
+ * their own, seven to a page. A slice is one year, or the Vážný volumes.
+ *
+ * Merging. A post-1993 Supreme Court entry is a decision `cz-ns` also holds.
+ * This adapter builds every entry as a decision of its own, carrying the
+ * typed collection entry under one metadata key
+ * (`lib/legal-search/cz-ns-collection-entry.ts`); whether an entry becomes a
+ * row of its own or attaches to the decision already held is decided where it
+ * is written, not here.
+ */
+import { maxOf } from "@stll/collections";
 import { load } from "@stll/html";
 import {
   DECISION_IDENTIFIER_TYPES,
@@ -1268,13 +1271,16 @@ const totalCount = async (signal: AbortSignal): Promise<SourceTotalCount> => {
     catch: (error) => error,
   });
   if (Result.isError(counted)) {
-    return { type: "probe-failed", errorTag: errorTag(counted.error) };
+    return sourceTotalProbeFailed(errorTag(counted.error), counted.error);
   }
   if (Result.isError(counted.value)) {
-    return { type: "probe-failed", errorTag: errorTag(counted.value.error) };
+    return sourceTotalProbeFailed(
+      errorTag(counted.value.error),
+      counted.value.error,
+    );
   }
   return counted.value.value === null
-    ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS)
+    ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS, null)
     : sourceTotalListed(counted.value.value);
 };
 
@@ -1346,7 +1352,7 @@ export const readCzNsSbirkaArchivePage = (
       const number = PAGE_NUMBER.test(text) ? integerOf(text) : undefined;
       return number === undefined ? [] : [number];
     });
-  return { postIds, lastPage: Math.max(1, ...pages) };
+  return { postIds, lastPage: maxOf([1, ...pages]) };
 };
 
 const isListingRow = (value: unknown): value is { postId: string } =>

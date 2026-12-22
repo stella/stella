@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 
 import type { ZipEntry } from "@/api/lib/file-scan/zip";
 import type { ContainerMember } from "@/api/lib/files/asic-preview-worker";
@@ -145,8 +146,9 @@ export const readZepContainer = async (
     if (content.isErr()) {
       return Result.err(content.error);
     }
-    signers.push(
-      ...signatureSigners(content.value, extension, `signature-${index}`),
+    pushEach(
+      signers,
+      signatureSigners(content.value, extension, `signature-${index}`),
     );
   }
   for (const [index, { fileName, entry }] of envelopes.entries()) {
@@ -176,8 +178,9 @@ export const readZepContainer = async (
         .toLowerCase();
       // E.1: an S/MIME envelope carries its own detached CMS signature.
       if (mimeType !== undefined && PKCS7_SIGNATURE_TYPES.has(mimeType)) {
-        signers.push(
-          ...signatureSigners(
+        pushEach(
+          signers,
+          signatureSigners(
             attachment.bytes,
             "p7s",
             `envelope-${index}-signature-${signers.length}`,

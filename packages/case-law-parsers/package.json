@@ -107,6 +107,10 @@
       "types": "./src/courtlistener/source-defects.ts",
       "import": "./src/courtlistener/source-defects.ts"
     },
+    "./courtlistener/stray-marks": {
+      "types": "./src/courtlistener/stray-marks.ts",
+      "import": "./src/courtlistener/stray-marks.ts"
+    },
     "./courtlistener/usability": {
       "types": "./src/courtlistener/usability.ts",
       "import": "./src/courtlistener/usability.ts"
@@ -151,6 +155,10 @@
       "types": "./src/entity-residue.ts",
       "import": "./src/entity-residue.ts"
     },
+    "./es-tc-boe": {
+      "types": "./src/es-tc-boe.ts",
+      "import": "./src/es-tc-boe.ts"
+    },
     "./eu-ecj": {
       "types": "./src/eu-ecj.ts",
       "import": "./src/eu-ecj.ts"
@@ -179,9 +187,13 @@
       "types": "./src/inline-style.ts",
       "import": "./src/inline-style.ts"
     },
-    "./libpdf-utils": {
-      "types": "./src/libpdf-utils.ts",
-      "import": "./src/libpdf-utils.ts"
+    "./it-constitutional": {
+      "types": "./src/it-constitutional.ts",
+      "import": "./src/it-constitutional.ts"
+    },
+    "./court-pdf-text": {
+      "types": "./src/court-pdf-text.ts",
+      "import": "./src/court-pdf-text.ts"
     },
     "./marker-injection.test-helper": {
       "types": "./src/marker-injection.test-helper.ts",
@@ -190,6 +202,10 @@
     "./markup-residue": {
       "types": "./src/markup-residue.ts",
       "import": "./src/markup-residue.ts"
+    },
+    "./mixed-fraction": {
+      "types": "./src/mixed-fraction.ts",
+      "import": "./src/mixed-fraction.ts"
     },
     "./note-call-links": {
       "types": "./src/note-call-links.ts",
@@ -348,28 +364,30 @@
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/case-law-parsers",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/case-law-parsers"
   },
   "dependencies": {
-    "@libpdf/core": "catalog:",
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/docx-core": "catalog:",
     "@stll/errors": "workspace:*",
     "@stll/html": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/mojibake": "workspace:*",
+    "@stll/pdf-engine": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",
-    "@stll/time": "0.5.1",
+    "@stll/time": "0.5.2",
     "better-result": "catalog:",
     "entities": "^9.0.0",
     "slimdom": "^4.3.5",
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@libpdf/core": "catalog:",
     "@stll/folio-core": "catalog:",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",

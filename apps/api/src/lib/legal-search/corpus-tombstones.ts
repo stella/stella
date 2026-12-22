@@ -1,4 +1,4 @@
-import { and, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
@@ -97,6 +97,10 @@ type CorpusCopyAddresses = Readonly<
 type CorpusCopyService =
   { type: "served" } | { type: "refused"; refused: ReadonlySet<string> };
 
+type CorpusCopyOrigin =
+  | { type: "stored"; decisionId: SafeId<"caseLawDecision"> }
+  | { type: "uploaded" };
+
 /**
  * The question every write asks before it keeps a row's packed payload
  * pointers or gives the row new ones.
@@ -110,14 +114,38 @@ type CorpusCopyService =
  * commits. Publisher originals are not payload and are not asked about here.
  */
 export const readCorpusCopyServiceTx = async (
-  tx: CorpusTombstoneQueryTransaction,
+  tx: Transaction,
   { textKey, sectionsKey, astKey }: CorpusCopyAddresses,
+  origin: CorpusCopyOrigin,
 ): Promise<CorpusCopyService> => {
-  const refused = await corpusTombstoneReaderForTx(tx)([
-    textKey,
-    sectionsKey,
-    astKey,
-  ]);
+  const packed = packedAddresses([textKey, sectionsKey, astKey]);
+  if (packed.length === 0) {
+    return { type: "served" };
+  }
+  // An upload acquires its references only when the row is published.
+  // A stored member must still have one: retiring a pack also removes
+  // its temporary tombstones, so their absence alone proves nothing.
+  if (origin.type === "stored") {
+    const rows = await tx
+      .select({ location: caseLawCorpusPackRefs.location })
+      .from(caseLawCorpusPackRefs)
+      .leftJoin(
+        caseLawCorpusTombstones,
+        eq(caseLawCorpusTombstones.location, caseLawCorpusPackRefs.location),
+      )
+      .where(
+        and(
+          eq(caseLawCorpusPackRefs.decisionId, origin.decisionId),
+          isNull(caseLawCorpusTombstones.location),
+        ),
+      );
+    const served = new Set(rows.map(({ location }) => location));
+    const refused = new Set(packed.filter((location) => !served.has(location)));
+    return refused.size === 0
+      ? { type: "served" }
+      : { type: "refused", refused };
+  }
+  const refused = await selectCorpusTombstones(tx, packed);
   return refused.size === 0 ? { type: "served" } : { type: "refused", refused };
 };
 
@@ -187,23 +215,36 @@ export const primedCorpusTombstoneReader = ({
   denied: answered,
   read,
 }: PrimedCorpusTombstoneOptions): CorpusTombstoneReader => {
-  let primed = new Set(packedAddresses(locations));
-  let denied = answered;
-  let primedAtMs = Temporal.Now.instant().epochMilliseconds;
+  const cache = {
+    generation: 0,
+    snapshot: {
+      primed: new Set(packedAddresses(locations)),
+      denied: answered,
+      primedAtMs: Temporal.Now.instant().epochMilliseconds,
+    },
+  };
   return async (asked) => {
     const packed = packedAddresses(asked);
     if (packed.length === 0) {
       return new Set();
     }
+    // A mixed read keeps the same answer across its lookup of unprimed keys.
+    const { primed, denied, primedAtMs } = cache.snapshot;
     const nowMs = Temporal.Now.instant().epochMilliseconds;
     if (nowMs - primedAtMs >= CORPUS_TOMBSTONE_PRIME_MAX_AGE_MS) {
-      // Aged out: this read re-asks for everything it needs rather than
-      // answering from what an earlier moment learned, and the answer it
-      // gets primes the next window.
-      primed = new Set(packed);
-      denied = await read(packed);
-      primedAtMs = Temporal.Now.instant().epochMilliseconds;
-      return new Set(asked.filter((value) => denied.has(value)));
+      // Concurrent reads ask about different members. Only the latest request
+      // may publish, and its time in flight counts toward the reuse window.
+      cache.generation += 1;
+      const { generation } = cache;
+      const refreshed = await read(packed);
+      if (cache.generation === generation) {
+        cache.snapshot = {
+          primed: new Set(packed),
+          denied: refreshed,
+          primedAtMs: nowMs,
+        };
+      }
+      return new Set(asked.filter((value) => refreshed.has(value)));
     }
     const unprimed = packed.filter((value) => !primed.has(value));
     const late =

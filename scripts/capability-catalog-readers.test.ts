@@ -71,7 +71,7 @@ test("catalog consumers cannot reintroduce the removed monolithic paths", () => 
         stderr: "pipe",
       },
     );
-    expect([0, 1], matches.stderr.toString()).toContain(matches.exitCode);
+    expect(matches.exitCode, matches.stderr.toString()).toBeOneOf([0, 1]);
     const readers = matches.stdout.toString().split("\0").filter(Boolean);
     expect(
       readers.filter((file) => !owners.has(file)),

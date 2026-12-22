@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
+
+import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { WORKFLOW_START_STATUSES } from "@/api/lib/workflow-queue";
@@ -36,11 +39,50 @@ const { scopedDb, safeDb } = createScopedDbMock(
   { visibleResources: { entity: [entityId] } },
 );
 
-const startWorkspaceWorkflow = async () =>
+const OWN_SERVER: OrgAIConfig["providers"][number] = {
+  provider: "openai_compatible",
+  baseURL: "https://models.example.test/v1",
+  models: [
+    {
+      id: "org-llama-70b",
+      toolCalling: "supported",
+      replyStart: "answer",
+      contextWindowTokens: 32_768,
+    },
+  ],
+};
+
+// An organization whose only provider is its own server: no model reads
+// PDFs, so the PDF task every extraction runs on has none.
+const ownServerOnly: OrgAIConfig = {
+  providers: [OWN_SERVER],
+  overrideModels: {
+    chat: { provider: "openai_compatible", modelId: "org-llama-70b" },
+    fast: { provider: "openai_compatible", modelId: "org-llama-70b" },
+    reasoning: { provider: "openai_compatible", modelId: "org-llama-70b" },
+  },
+  decision: null,
+};
+
+// The organization's own server for chat, and an OpenAI key for the PDF task.
+const pdfServed: OrgAIConfig = {
+  providers: [
+    OWN_SERVER,
+    { provider: "openai", apiKey: "test-openai-org-key" },
+  ],
+  overrideModels: {
+    ...ownServerOnly.overrideModels,
+    pdf: { provider: "openai", modelId: "gpt-5.4" },
+  },
+  decision: null,
+};
+
+const startWorkspaceWorkflow = async (orgAIConfig: OrgAIConfig = pdfServed) =>
   await workflowStart.handler(
     createTestHandlerContext<WorkflowStartCtx>({
       audit: NO_AUDIT,
       body,
+      orgAIConfig,
       safeDb,
       scopedDb,
       session: { activeOrganizationId: organizationId },
@@ -70,6 +112,23 @@ describe("workflow start handler", () => {
       serviceTier: "standard",
       extractionRunStore: requestExtractionRunStore,
     });
+  });
+
+  test("refuses before starting when no model serves the PDF task", async () => {
+    const result = await startWorkspaceWorkflow(ownServerOnly);
+
+    expect(result).toMatchObject({
+      code: 403,
+      response: { code: AI_FAILURE_CODES.role_not_configured },
+    });
+    expect(startWorkflowMock).not.toHaveBeenCalled();
+  });
+
+  test("starts when a configured model serves the PDF task", async () => {
+    const result = await startWorkspaceWorkflow(pdfServed);
+
+    expect(result).toEqual({ status: "started" });
+    expect(startWorkflowMock).toHaveBeenCalledTimes(1);
   });
 
   test("a failed enqueue is answered as an error status, never as a started workflow", async () => {

@@ -179,7 +179,7 @@ const delivered = (mimeType: string, extra: object = {}) => ({
 });
 
 describe("where a file opens", () => {
-  test("a Word document in folio and a PDF in pdf.js", () => {
+  test("a Word document in folio and a PDF in Darkline", () => {
     expect(viewerFor(DOCX_MIME_TYPE)).toBe("docx");
     expect(viewerFor("application/pdf")).toBe("pdf");
     expect(viewerFor("Application/PDF; charset=binary")).toBe("pdf");
@@ -308,6 +308,30 @@ describe("reading a document's file", () => {
       "unsupportedCompression",
     ]);
   });
+
+  test.each(["display", "download"])(
+    "keeps %s PDFs in Darkline",
+    async (purpose) => {
+      const { fetch } = server((path) => {
+        if (path.endsWith("/versions")) {
+          return Response.json(
+            history("version-1", [
+              { id: "version-1", file: { fieldId: "field-1" } },
+            ]),
+          );
+        }
+        return purpose === "download" && path.endsWith("purpose=display")
+          ? Response.json({ message: "Not displayable" }, { status: 400 })
+          : Response.json(
+              delivered("application/octet-stream", {
+                fileName: "decision.PDF",
+                encrypted: true,
+              }),
+            );
+      });
+      expect((await read(fetch)).unwrap().viewer).toBe("pdf");
+    },
+  );
 
   test("opens the stored file in Quick Look when there is nothing to display", async () => {
     const { fetch, calls } = server((path) => {

@@ -32,12 +32,12 @@ instructions, because an orchestrator picks tools from the names it was handed:
   the version-upload lifecycle through `write_capability`, whose capability IDs
   are allowlisted for that surface.
 - `/mcp-law`: the public legal corpus. Exactly 16 read tools (`search`,
-  `fetch`, `search_case_law`, `resolve_case_law_decision`, `resolve_law_citation`, `read_case_law_decision`,
-  `read_case_law_citations`, `open_case_law_decision`, `verify_quote`, `case_law_coverage`,
+  `fetch`, `search_case_law`, `preview_case_law_results`, `resolve_case_law_decision`, `resolve_law_citation`, `read_case_law_decision`,
+  `read_case_law_citations`, `verify_quote`, `case_law_coverage`,
   `search_legislation`, `read_statute`, `read_statute_provisions`,
   `read_provision_history`, `search_guidance`, `read_guidance`). Resolution uses `stella:law_read` (also implied by
   `stella:read`); the other tools use `stella:search` or `stella:read`. The
-  decision reader app also calls two app-only tools there; `tools/list` keeps
+  results and reader apps also call three app-only tools there; `tools/list` keeps
   them for the host, which hides them from the model, and they are not
   counted here. No matter, document, contact or billing data is reachable
   through it. `search`/`fetch` are the OpenAI-compatible pair, defined and

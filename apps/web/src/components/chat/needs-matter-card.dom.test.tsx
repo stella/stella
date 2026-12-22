@@ -14,7 +14,10 @@ import type { DraftVerification } from "@stll/api-contract/chat-draft-verificati
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { RegisteredChatUIToolCallPart } from "@/components/chat/chat-ui-tools";
-import type { NeedsMatterMatter } from "@/components/chat/needs-matter-card";
+import type {
+  CreateDocumentDestination,
+  NeedsMatterMatter,
+} from "@/components/chat/needs-matter-card";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
@@ -27,6 +30,10 @@ const { QueryClient, QueryClientProvider, useQuery } =
 const { IntlProvider } = await import("use-intl");
 const { queryView } = await import("@/lib/query-view.logic");
 const { ChatMattersContext } = await import("./chat-matters-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { letterheadOptions } = await import("@/queries/organization-settings");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
 const { NeedsMatterCard } = await import("./needs-matter-card");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -73,11 +80,17 @@ const mountPicker = (
   queryFn: () => Promise<NeedsMatterMatter[]>,
   cached?: NeedsMatterMatter[],
   shownPart: Parameters<typeof NeedsMatterCard>[0]["part"] = part,
+  onResolve?: Parameters<typeof NeedsMatterCard>[0]["onResolve"],
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
+  client.setQueryData(roleOptions.queryKey, "member");
+  client.setQueryData(
+    letterheadOptions({ organizationId: "org-1", userId: "user-1" }).queryKey,
+    { configured: onResolve !== undefined, revision: "a".repeat(64) },
+  );
   if (cached) {
     client.setQueryData(queryKey, cached);
   }
@@ -90,7 +103,7 @@ const mountPicker = (
       <ChatMattersContext value={value}>
         <NeedsMatterCard
           part={shownPart}
-          onResolve={() => {}}
+          onResolve={onResolve ?? (() => {})}
           onOpenCreated={() => {}}
         />
       </ChatMattersContext>
@@ -99,7 +112,20 @@ const mountPicker = (
   return render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <Picker />
+        <AuthenticatedUserProvider
+          user={{
+            activeOrganizationId: "org-1",
+            email: "member@example.test",
+            id: "user-1",
+            image: null,
+            name: "Member",
+            preferredName: null,
+            timezoneId: "UTC",
+            wordEditShortcut: null,
+          }}
+        >
+          <Picker />
+        </AuthenticatedUserProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
@@ -256,4 +282,51 @@ test.each([
     view.getByText(messages.chat.createDocument.headerReady),
   ).toBeDefined();
   expect(checkLine(view)).toBeNull();
+});
+
+test("draft download and matter filing share one choice; a new toggle resets the prepared output", async () => {
+  const destinations: CreateDocumentDestination[] = [];
+  const view = mountPicker(
+    async () => [matter],
+    [matter],
+    part,
+    (_, destination) => {
+      destinations.push(destination);
+    },
+  );
+  const control = view.getByRole("switch", {
+    name: messages.common.letterhead.use,
+  });
+  const download = view.getByRole("button", { name: messages.common.download });
+  const submit = view.getByRole("button", {
+    name: messages.chat.createDocument.continue,
+  });
+  expect(control.getAttribute("aria-checked")).toBe("true");
+  await act(async () => {
+    fireEvent.click(download);
+  });
+  expect(destinations.at(0)?.type).toBe("download");
+  expect(typeof destinations.at(0)?.letterhead).toBe("function");
+  fireEvent.click(view.getByRole("button", { name: matter.name }));
+  await act(async () => {
+    fireEvent.click(submit);
+  });
+  expect(destinations.at(1)?.type).toBe("matter");
+  expect(destinations.at(1)?.letterhead).toBe(destinations.at(0)?.letterhead);
+  fireEvent.click(control);
+  await waitFor(() =>
+    expect(control.getAttribute("aria-checked")).toBe("false"),
+  );
+  await act(async () => {
+    fireEvent.click(submit);
+  });
+  expect(destinations.at(2)?.letterhead).toBeNull();
+  fireEvent.click(control);
+  await act(async () => {
+    fireEvent.click(download);
+  });
+  expect(typeof destinations.at(3)?.letterhead).toBe("function");
+  expect(destinations.at(3)?.letterhead).not.toBe(
+    destinations.at(0)?.letterhead,
+  );
 });

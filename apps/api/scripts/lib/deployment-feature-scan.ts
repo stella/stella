@@ -29,6 +29,7 @@
 import { panic } from "better-result";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import {
   type CallExpression,
   isObjectLiteralProperty,
@@ -406,7 +407,7 @@ const scanReaders = ({
       record.file !== DEPLOYMENT_FEATURE_OWNER_FILE &&
       record.source.includes(FEATURE_PREFIX)
     ) {
-      reads.push(...fileFlagReads(cache, record));
+      pushEach(reads, fileFlagReads(cache, record));
     }
   }
   for (const [capability, flag] of input.catalogFeatures) {

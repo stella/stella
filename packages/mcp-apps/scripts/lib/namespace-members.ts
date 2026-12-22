@@ -1,3 +1,4 @@
+import { pushEach } from "@stll/collections";
 import { walk } from "@stll/scripts/src/syntax-tree";
 import type { Node, Program } from "@stll/scripts/src/syntax-tree";
 
@@ -87,7 +88,10 @@ const varNames = (body: Node): readonly string[] => {
       return "skip-children";
     }
     if (node.type === "VariableDeclaration" && node.kind === "var") {
-      names.push(...node.declarations.flatMap(({ id }) => patternNames(id)));
+      pushEach(
+        names,
+        node.declarations.flatMap(({ id }) => patternNames(id)),
+      );
     }
     return undefined;
   });

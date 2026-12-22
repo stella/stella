@@ -24,6 +24,7 @@ const productionDependencyRoots = new Set([
   "valibot",
   "@stll/api-contract",
   "@stll/clipboard",
+  "@stll/collections",
   "@stll/legal-ast",
   "@stll/legal-atlas",
   "@stll/locales",

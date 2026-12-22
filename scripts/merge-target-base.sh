@@ -28,7 +28,8 @@ retry_script="$script_dir/retry.sh"
 base=""
 if [[ "$EVENT_NAME" == pull_request ]]; then
   base="$PR_BASE_SHA"
-  read -r -a commits <<<"$(git rev-list --parents -n 1 HEAD 2>/dev/null || true)"
+  head_parents="$(git rev-list --parents -n 1 HEAD)"
+  read -r -a commits <<<"$head_parents"
   if [[ ${#commits[@]} -eq 3 && -n "${PR_HEAD_SHA:-}" && "${commits[2]}" == "$PR_HEAD_SHA" ]]; then
     base="${commits[1]}"
   fi

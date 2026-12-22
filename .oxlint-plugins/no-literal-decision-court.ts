@@ -33,7 +33,7 @@
 //   return { caseNumber, court: item.sud?.nazov, country: "SVK" };
 //   return { court: "", isListingOnly: true, caseNumberIsPlaceholder: true };
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isAstNode, unwrapExpression } from "./utils.ts";
 
@@ -97,7 +97,7 @@ const isAbsentQuarantineCourt = (node: unknown): boolean => {
   return remaining.size === 0;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-literal-decision-court" },
   rules: {
     "no-literal-decision-court": {
@@ -127,4 +127,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

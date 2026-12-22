@@ -1,5 +1,5 @@
 import { APIError } from "@/lib/errors/api";
-import { PDFViewerError } from "@/lib/pdf/pdf-errors";
+import { PDFViewerError, ViewerWorkerError } from "@/lib/pdf/pdf-errors";
 import { isStaleDeploymentLoadError } from "@/lib/preload-error-recovery";
 
 /**
@@ -8,7 +8,7 @@ import { isStaleDeploymentLoadError } from "@/lib/preload-error-recovery";
  * - `reload-app`: the running bundle is stale (a chunk or worker script from
  *   an earlier deploy is gone); only a fresh page module graph recovers.
  * - `retry`: worth another attempt with fresh data (a new signed URL, a new
- *   PDF.js worker): network loss, server errors, an expired storage URL.
+ *   PDF worker): network loss, server errors, an expired storage URL.
  * - `final`: the server or the file answered for good (no rendition, no
  *   access, wrong password, a corrupt file); retrying repeats the answer.
  */
@@ -17,12 +17,6 @@ export type ViewerErrorRecovery =
 
 const RETRYABLE_API_STATUSES: ReadonlySet<number> = new Set([0, 408, 429]);
 const SERVER_ERROR_STATUS = 500;
-
-/** PDF.js names a file it cannot parse; that does not change on retry. */
-const FINAL_PDFJS_ERROR_NAMES: ReadonlySet<string> = new Set([
-  "InvalidPDFException",
-  "PasswordException",
-]);
 
 const FINAL_PDF_VIEWER_CODES = {
   BROWSER_UNSUPPORTED: true,
@@ -33,8 +27,8 @@ const FINAL_PDF_VIEWER_CODES = {
   PASSWORD_REQUIRED: true,
 } as const satisfies Record<PDFViewerError["code"], boolean>;
 
-const errorName = (error: unknown): string | undefined =>
-  error instanceof Error ? error.name : undefined;
+const isInvalidPdf = (error: unknown) =>
+  ViewerWorkerError.is(error) && error.message === "invalid_pdf";
 
 const classifyAPIError = (error: APIError): ViewerErrorRecovery => {
   // A presigned storage URL answers 403 once it expires: the file is fine,
@@ -65,15 +59,9 @@ export const classifyViewerError = (error: unknown): ViewerErrorRecovery => {
     if (isStaleDeploymentLoadError(error.cause)) {
       return { type: "reload-app" };
     }
-    const causeName = errorName(error.cause);
-    return causeName !== undefined && FINAL_PDFJS_ERROR_NAMES.has(causeName)
-      ? { type: "final" }
-      : { type: "retry" };
+    return isInvalidPdf(error.cause) ? { type: "final" } : { type: "retry" };
   }
-  const name = errorName(error);
-  return name !== undefined && FINAL_PDFJS_ERROR_NAMES.has(name)
-    ? { type: "final" }
-    : { type: "retry" };
+  return isInvalidPdf(error) ? { type: "final" } : { type: "retry" };
 };
 
 /** Automatic attempts after the first failure, and the wait before each. */

@@ -156,12 +156,12 @@ const OPEN_DECISION_TOOL_DEFINITION = defineValibotMcpTool({
   name: "open_case_law_decision",
   annotations: { ...readOnlyAnnotations, title: "Open case-law decision" },
   description:
-    "Open a decision the user asks to read/open: metadata, outline, small target window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader. Once per answer at most.",
+    "Open a selected decision in the embedded reader. Returns metadata, outline and a text window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader.",
   inputSchema: openDecisionArgs,
   _meta: {
     ui: {
       resourceUri: DECISION_READER_RESOURCE_URI,
-      visibility: ["model", "app"],
+      visibility: ["app"],
     },
   },
 });
@@ -213,7 +213,11 @@ const openTool: TypedMcpToolHandler<
   }
   const source = read.value;
   const { paragraphs } = parsed.output;
-  const metadata = metadataWithFragment(metadataOf(source), paragraphs);
+  const { sourceAttribution } = source.decision;
+  const metadata = {
+    ...metadataWithFragment(metadataOf(source), paragraphs),
+    ...(sourceAttribution === undefined ? {} : { sourceAttribution }),
+  };
   // The model audience read enforces text access; every outcome retains the target range.
   if (source.textAccess === "withheld") {
     return toolDataResult({ status: "withheld", metadata, withheldReason });

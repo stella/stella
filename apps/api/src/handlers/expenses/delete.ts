@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -64,58 +64,56 @@ const deleteExpense = createSafeHandler(
           );
         }
 
+        const target = and(
+          eq(expenses.id, body.id),
+          eq(expenses.workspaceId, workspaceId),
+        );
         if (existing.status === BILLING_STATUS.DRAFT) {
-          await tx
-            .delete(expenses)
-            .where(
-              and(
-                eq(expenses.id, body.id),
-                eq(expenses.workspaceId, workspaceId),
-              ),
-            );
+          const [deleted] = await tx.delete(expenses).where(target).returning({
+            id: expenses.id,
+            amount: expenses.amount,
+            currency: expenses.currency,
+            category: expenses.category,
+            matterId: expenses.matterId,
+            dateIncurred: expenses.dateIncurred,
+          });
 
+          if (!deleted) {
+            return panic("Locked expense delete returned no row");
+          }
+
+          const { id, ...old } = deleted;
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.DELETE,
             resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
-            resourceId: body.id,
-            changes: {
-              deleted: {
-                old: {
-                  amount: existing.amount,
-                  currency: existing.currency,
-                  category: existing.category,
-                  matterId: existing.matterId,
-                  dateIncurred: existing.dateIncurred,
-                },
-                new: null,
-              },
-            },
+            resourceId: id,
+            changes: { deleted: { old, new: null } },
           });
           return Result.ok({ deleted: true });
         }
 
         // Non-draft expenses get written off instead of deleted
-        await tx
+        const [updated] = await tx
           .update(expenses)
           .set({
             status: BILLING_STATUS.WRITTEN_OFF,
             updatedAt: new Date(),
           })
-          .where(
-            and(
-              eq(expenses.id, body.id),
-              eq(expenses.workspaceId, workspaceId),
-            ),
-          );
+          .where(target)
+          .returning({ id: expenses.id, status: expenses.status });
+
+        if (!updated) {
+          return panic("Locked expense write-off returned no row");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
-          resourceId: body.id,
+          resourceId: updated.id,
           changes: {
             status: {
               old: existing.status,
-              new: BILLING_STATUS.WRITTEN_OFF,
+              new: updated.status,
             },
           },
         });

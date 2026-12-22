@@ -16,6 +16,7 @@ import {
   aiUnavailableResponse,
 } from "@/__fixtures__/ai-availability";
 import { isDisabledControl } from "@/__fixtures__/disabled-control";
+import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cz/cases/1" });
 
@@ -30,6 +31,23 @@ let unavailableReason: NonNullable<
 let providerConfiguration: OrganizationAIAvailability["providerConfiguration"] =
   "allowed";
 let aiConfigRequests = 0;
+const model = { provider: "google", modelId: "gemini-3.8-flash" } as const;
+const defaultModels = {
+  chat: model,
+  fast: model,
+  reasoning: model,
+  pdf: model,
+  browse: model,
+};
+const googlePreview = {
+  defaultModels,
+  providerDefaultModels: [{ provider: "google", defaultModels }],
+} satisfies Pick<
+  OrganizationAIConfig,
+  "defaultModels" | "providerDefaultModels"
+>;
+let orgConfigured = false;
+const submissions: unknown[] = [];
 let saveFailure: { code: string; status: number } | null = null;
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -55,9 +73,11 @@ globalThis.fetch = Object.assign(
           }),
         );
       }
-      if (instanceProvisioned) {
+      if (instanceProvisioned || orgConfigured) {
         return Response.json({
           ...aiAvailableResponse(),
+          instanceProvisioned,
+          orgConfigured,
           providerConfiguration,
         });
       }
@@ -68,39 +88,45 @@ globalThis.fetch = Object.assign(
     if (
       url.pathname.endsWith("/organization-settings/ai-config/defaults-preview")
     ) {
-      return Response.json({
-        defaultModels: {
-          chat: { provider: "google", modelId: "gemini-3.8-flash" },
-          fast: { provider: "google", modelId: "gemini-3.8-flash" },
-          reasoning: { provider: "google", modelId: "gemini-3.8-flash" },
-          pdf: { provider: "google", modelId: "gemini-3.8-flash" },
-          browse: { provider: "google", modelId: "gemini-3.8-flash" },
-        },
-        providerDefaultModels: [
-          {
-            provider: "google",
-            defaultModels: {
-              chat: { provider: "google", modelId: "gemini-3.8-flash" },
-              fast: { provider: "google", modelId: "gemini-3.8-flash" },
-              reasoning: { provider: "google", modelId: "gemini-3.8-flash" },
-              pdf: { provider: "google", modelId: "gemini-3.8-flash" },
-              browse: { provider: "google", modelId: "gemini-3.8-flash" },
-            },
-          },
-        ],
-      });
+      return Response.json(googlePreview);
+    }
+    if (url.pathname.endsWith("/templates/suggest-fields")) {
+      return orgConfigured
+        ? Response.json({
+            suggestions: [{ literalText: "Brno", fieldPath: "address.city" }],
+            ranOn: { target: "cloud" },
+          })
+        : Response.json({}, { status: 400 });
     }
     if (url.pathname.endsWith("/organization-settings/ai-config")) {
       aiConfigRequests += 1;
       if (
-        saveFailure &&
         (init?.method ?? (input instanceof Request ? input.method : "GET")) ===
-          "POST"
+        "POST"
       ) {
-        return Response.json(
-          { code: saveFailure.code, message: "Internal diagnostic" },
-          { status: saveFailure.status },
-        );
+        submissions.push(await new Request(input, init).json());
+        if (saveFailure) {
+          return Response.json(
+            { code: saveFailure.code, message: "Internal diagnostic" },
+            { status: saveFailure.status },
+          );
+        }
+        orgConfigured = true;
+      }
+      if (orgConfigured) {
+        return Response.json({
+          ...googlePreview,
+          providers: [
+            { provider: "google", region: "global", apiKeyMasked: "****tial" },
+          ],
+          overrideModels: null,
+          decision: null,
+
+          configured: true,
+          instanceProvisioned: false,
+          decisionInstanceProvisioned: false,
+          verificationDecisionModel: { enabled: false, available: false },
+        } satisfies OrganizationAIConfig);
       }
       return configStatus === 200
         ? Response.json({
@@ -157,6 +183,8 @@ afterEach(() => {
   instanceProvisioned = false;
   unavailableReason = "provider_not_configured";
   aiConfigRequests = 0;
+  orgConfigured = false;
+  submissions.length = 0;
   saveFailure = null;
 });
 
@@ -522,11 +550,19 @@ test.each([
     message: messages.errors.apiCodes.aiConfigProviderUnavailable,
   },
 ])(
-  "a failed provider save keeps corrective guidance in the dialog for $code",
+  "a rejected provider save keeps guidance until correction, then enables template suggestions after $code",
   async ({ code, status, message }) => {
     configStatus = 200;
     saveFailure = { code, status };
-    const { queryClient } = renderSurface(surfaceBoundaries.panel);
+    const suggestions = new Map<
+      string,
+      ReturnType<typeof useTemplateFieldSuggestions>
+    >();
+    const Probe = () => {
+      suggestions.set("template", useTemplateFieldSuggestions());
+      return null;
+    };
+    const { queryClient } = renderSurface(surfaceBoundaries.panel, <Probe />);
     fireEvent.click(
       await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
     );
@@ -542,10 +578,31 @@ test.each([
     fireEvent.click(save);
     expect(await dialog.findByText(message)).toBeDefined();
     expect(dialog.queryByText("Internal diagnostic")).toBeNull();
+    expect(suggestions.get("template")).toBeNull();
+    saveFailure = null;
     fireEvent.change(input, { target: { value: "corrected-credential" } });
     await waitFor(() =>
       expect(dialog.queryByText(message) === null).toBe(true),
     );
+    expect(suggestions.get("template")).toBeNull();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    expect(submissions).toMatchObject(
+      ["example-credential", "corrected-credential"].map((apiKey) => ({
+        providers: [{ provider: "google", apiKey }],
+      })),
+    );
+    await waitFor(() =>
+      expect(typeof suggestions.get("template")).toBe("function"),
+    );
+    const response = await suggestions.get("template")?.({
+      text: "Place of signing: Brno",
+    });
+    expect(response?.data?.suggestions).toEqual([
+      { literalText: "Brno", fieldPath: "address.city" },
+    ]);
     queryClient.clear();
   },
 );

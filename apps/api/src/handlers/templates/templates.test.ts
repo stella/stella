@@ -355,6 +355,37 @@ describe("extractDocxDocument with headers and footers", () => {
 // ── Fill ─────────────────────────────────────────────────
 
 describe("template fill", () => {
+  test("discovery, extraction and filling follow the same referenced stories", async () => {
+    const linked = await makeDocxWithParts({
+      documentXml: WRAP(P("Body {{client}}")),
+      headers: { "bands/firm.xml": WRAP_HDR(P("Letter {{client}}")) },
+      footers: { "footer_lh_1.xml": WRAP_FTR(P("Reference {{reference}}")) },
+    });
+    const archive = await ZipArchive.read(linked.bytes);
+    const unused = WRAP_HDR(P("Old {{client}} {{retired}}"));
+    archive.set("word/header1.xml", unused);
+    const template = testDocxFile(await archive.generate());
+    const discovered = await discoverTemplate(template);
+    expect(discovered.placeholders.map(({ name }) => name).toSorted()).toEqual([
+      "client",
+      "reference",
+    ]);
+    const filled = await fillTemplate(template, {
+      client: "Alba",
+      reference: "0042",
+    });
+    expect(filled.unmatchedPlaceholders).toEqual([]);
+    expect(filled.unusedValues).toEqual([]);
+    const reopened = await extractDocxDocument(filled.file);
+    expect(reopened.paragraphs.map(({ text }) => text).toSorted()).toEqual([
+      "Body Alba",
+      "Letter Alba",
+      "Reference 0042",
+    ]);
+    const output = await ZipArchive.read(filled.file.bytes);
+    expect(await output.entry("word/header1.xml")?.text()).toBe(unused);
+  });
+
   test("fills simple placeholders successfully", async () => {
     const xml = WRAP([P("Name: {{name}}"), P("Date: {{date}}")].join(""));
     const buf = await makeDocx(xml);

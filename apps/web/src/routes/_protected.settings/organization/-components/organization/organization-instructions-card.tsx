@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
@@ -19,6 +19,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   organizationSettingsKeys,
   organizationSettingsOptions,
@@ -68,6 +69,7 @@ const OrganizationInstructionsEditor = ({
   const format = useFormatter();
   const headingId = useId();
   const descriptionId = useId();
+  const queryClient = useQueryClient();
   const editor = useRef<MarkdownHybridEditorHandle>(null);
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const [editorRevision, setEditorRevision] = useState(0);
@@ -92,17 +94,23 @@ const OrganizationInstructionsEditor = ({
     guard: "confirm-navigation",
     isDirty: canEdit && dirty,
   });
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "OrganizationInstructionsEditor.save",
-    },
+  const saveInstructions = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (aiInstructions: string) =>
       await invokeCapability("organization-settings.update", async (request) =>
         unwrapApiResponse(
           await api["organization-settings"].post({ aiInstructions }, request),
         ),
       ),
+  });
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "OrganizationInstructionsEditor.save",
+    },
+    mutationFn: saveInstructions,
     invalidate: organizationSettingsKeys.all,
     successToast: { title: t("common.saved") },
     errorToast: { title: t("errors.actionFailed") },

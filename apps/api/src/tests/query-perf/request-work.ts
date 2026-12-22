@@ -116,13 +116,12 @@ const processSessions = async (database: GatedTestDb, name: string) =>
  * Every statement is planned serially. The gate bounds how a request's page
  * reads grow from N to 2N under serial plans; production may run the same
  * statement with parallel workers, so it does not bound production's page
- * count. Two sources of a reading that moves on identical code are known:
- * - parallel workers, closed here: a participant that gets outer rows builds
- *   its own copy of an unshared hash, so the count depends on how many arrive
- *   in time;
- * - a plan that flips with the ANALYZE sample, which at 2N covers 30,000 of
- *   a larger table's rows: bounded by an allowance at the higher of the
- *   plans' exact readings, named in its reason.
+ * count. Two sources of a reading that moves on identical code are closed:
+ * - parallel workers, here: a participant that gets outer rows builds its
+ *   own copy of an unshared hash, so the count depends on how many arrive in
+ *   time;
+ * - a plan that flips with a random ANALYZE sample: every fixture table is
+ *   analyzed whole (`QUERY_PERF_FULL_SAMPLE_ROWS`).
  */
 export const measureRequestWork = async <T>({
   label,

@@ -295,6 +295,41 @@ describe("signed thinking keeps its place", () => {
     type: "thinking",
   };
 
+  test("Anthropic wire checks distinguish tool results from the next user prompt", () => {
+    const history = [
+      { role: "user", content: "Edit" },
+      { role: "assistant", content: [signedThinking, toolUse] },
+      {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "a", content: "saved" }],
+      },
+    ];
+    const check = (messages: unknown[]) =>
+      problemsOf({
+        body: { messages },
+        format: "anthropic-messages",
+      });
+    expect(check(history)).toEqual([]);
+    for (const content of ["Continue", [{ type: "text", text: "Continue" }]]) {
+      const followUp = { role: "user", content };
+      const answer = { role: "assistant", content: "Done" };
+      expect(check([...history, answer, followUp])).toEqual([
+        "thinking from an earlier Anthropic turn was replayed",
+      ]);
+      expect(
+        check([
+          ...history.map((message) =>
+            message.role === "assistant"
+              ? { ...message, content: [toolUse] }
+              : message,
+          ),
+          answer,
+          followUp,
+        ]),
+      ).toEqual([]);
+    }
+  });
+
   test("thinking that opens its message passes", () => {
     expect(problemsOf(anthropicTurn([signedThinking, toolUse]))).toEqual([]);
   });

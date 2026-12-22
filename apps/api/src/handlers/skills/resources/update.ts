@@ -119,6 +119,7 @@ const updateSkillResource = createSafeRootHandler(
             id: agentSkillResources.id,
             sizeBytes: agentSkillResources.sizeBytes,
             path: agentSkillResources.path,
+            sameContent: eq(agentSkillResources.content, nextContent),
           })
           .from(agentSkillResources)
           .where(
@@ -133,6 +134,13 @@ const updateSkillResource = createSafeRootHandler(
           return Result.err(
             new HandlerError({ status: 404, message: "Resource not found" }),
           );
+        }
+
+        if (
+          existingResource.sameContent === true &&
+          existingResource.sizeBytes === nextSizeBytes
+        ) {
+          return Result.ok({ updatedAt: existing.updatedAt, existingResource });
         }
 
         const lockedSkill = await lockSkillForResourceWrite(tx, params.skillId);

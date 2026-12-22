@@ -1,7 +1,9 @@
-/** Read-only fixture audit. Optional argument: a JSON array of DecisionKindAuditRow exports. */
 import { readdir } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import * as v from "valibot";
+
+/** Read-only fixture audit. Optional argument: a JSON array of DecisionKindAuditRow exports. */
+import { pushEach } from "@stll/collections";
 
 import inventory from "@/api/lib/case-law/decision-type-inventory.json" with { type: "json" };
 
@@ -42,8 +44,9 @@ const fixtureSchema = v.object({
 const rows: DecisionKindAuditRow[] = [];
 const input = Bun.argv.at(2);
 if (input !== undefined) {
-  rows.push(
-    ...v
+  pushEach(
+    rows,
+    v
       .parse(v.array(rowSchema), await Bun.file(input).json())
       .map((row) => ({ ...row, ecli: row.ecli ?? null })),
   );

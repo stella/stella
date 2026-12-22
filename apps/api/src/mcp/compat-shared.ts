@@ -1,8 +1,14 @@
 import { panic } from "better-result";
 
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
-import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
-import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import {
+  PUBLIC_CASE_LAW_COUNTRIES,
+  type PublicCaseLawCountry,
+} from "@stll/api-contract/case-law-launch-readiness";
+import {
+  PUBLIC_LEGISLATION_COUNTRIES,
+  type PublicLegislationCountry,
+} from "@stll/api-contract/legislation-publication";
 
 import { readCorpusSubCursors } from "@/api/lib/legal-search/case-law-multi-country";
 import {
@@ -21,6 +27,7 @@ import {
 import { encodeCursor } from "@/api/lib/search/cursor";
 import {
   type CompatCorpusCursors,
+  type CompatCorpusNotSearched,
   EMPTY_CORPUS_CURSORS,
   readCompatDecision,
   readCompatStatute,
@@ -51,6 +58,36 @@ import {
  * tool stays deferred.
  */
 export const COMPAT_PAIR_HOST_META = { "anthropic/alwaysLoad": true } as const;
+
+/** Where both audiences' `search` looks in the corpus, as their descriptions say it. */
+export const COMPAT_CORPUS_SCOPE_DESCRIPTION =
+  "from practice jurisdictions and the EU first, the rest if those answer " +
+  "thin (all if none set); jurisdictionsNotSearched lists any skipped";
+
+/**
+ * The answer's typed record of the countries this search has not asked, or
+ * nothing when it asked every admitted one.
+ */
+export const jurisdictionsNotSearchedField = (
+  notSearched: CompatCorpusNotSearched,
+):
+  | Record<string, never>
+  | {
+      jurisdictionsNotSearched: {
+        caseLaw: PublicCaseLawCountry[];
+        legislation: PublicLegislationCountry[];
+        hint: string;
+      };
+    } =>
+  notSearched.caseLaw.length === 0 && notSearched.legislation.length === 0
+    ? {}
+    : {
+        jurisdictionsNotSearched: {
+          caseLaw: [...notSearched.caseLaw],
+          legislation: [...notSearched.legislation],
+          hint: "Searched the organization's practice jurisdictions and the EU first; these were not searched. To search one, use search_case_law or search_legislation with its country.",
+        },
+      };
 
 export type CompatSearchPosition = {
   /**
@@ -233,10 +270,14 @@ export const compatSearchPageLimitResult = (audience: "tenant" | "law") => {
   if (combinedLimit <= policy.pageSize) {
     return null;
   }
+  const message =
+    "The configured page limit cannot include the combined search page";
   return structuredErrorResult({
     code: "validation_error",
-    message:
-      "The configured page limit cannot include the combined search page",
+    message,
     hint: "Use search_case_law or search_legislation with an explicit smaller limit; search matters separately with search_across_matters.",
+    issues: [
+      { path: "", message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+    ],
   });
 };

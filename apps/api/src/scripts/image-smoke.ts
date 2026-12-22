@@ -3,8 +3,8 @@
  *
  * The container loads several runtimes and external assets lazily: the native
  * anonymization engine and the QuickJS sandbox WASM from bundle sidecars,
- * compiled YARA rules, worker bundles with their sidecars, OCR models, and the
- * OCR PDF font. apps/api/Dockerfile bundles this entry like the server and
+ * embedded file signatures, worker bundles with their sidecars and OCR
+ * models. apps/api/Dockerfile bundles this entry like the server and
  * runs it in a throwaway stage on top of the runner filesystem; a missing or
  * unloadable dependency fails the image build.
  *
@@ -24,7 +24,7 @@ import { validateIco } from "@stll/business-registries/ares";
 import { buildScreeningIndex, DEFAULT_CUTOFF, screen } from "@stll/sanctions";
 import { TextSearch } from "@stll/text-search";
 
-import { yaraRuleFileCount, yaraScanner } from "@/api/lib/file-scan/yara";
+import { signatureScanner } from "@/api/lib/file-scan/signatures";
 import {
   boldStampFonts,
   loadStampFontLicenses,
@@ -36,7 +36,6 @@ import { newQuickJsAsyncContext } from "@/api/lib/quickjs-runtime";
 import {
   RUNTIME_WORKER_FILES,
   RUNTIME_WORKER_SIDECAR_FILES,
-  runtimeOcrPdfFontPath,
   runtimeWorkerDir,
 } from "@/api/lib/runtime-worker-path";
 import { checkBundledPublicTemplates } from "@/api/scripts/image-smoke-template-packs";
@@ -62,15 +61,12 @@ await probe("quickjs sandbox wasm", async () => {
   }
 });
 
-await probe("yara rules", async () => {
-  if (yaraRuleFileCount === 0) {
-    panic("no YARA rule files were compiled; rules directory missing?");
-  }
-  const matches = await yaraScanner.scan(
-    new TextEncoder().encode("image smoke probe"),
+await probe("file signatures", async () => {
+  const matches = await signatureScanner.scan(
+    Buffer.from("<svg><script></script></svg>"),
   );
-  if (!Array.isArray(matches)) {
-    panic("yara scan returned no match list");
+  if (!matches.some(({ rule }) => rule === "svg_script_tag")) {
+    panic("Image scanner did not recognize the SVG fixture");
   }
 });
 
@@ -91,15 +87,6 @@ await probe("runtime worker bundles", async () => {
   ).filter((file) => file !== null);
   if (missing.length > 0) {
     panic(`runtime worker dir is missing: ${missing.join(", ")}`);
-  }
-});
-
-await probe("ocr pdf font", async () => {
-  const fontPath =
-    runtimeOcrPdfFontPath() ??
-    panic("STELLA_OCR_PDF_FONT_PATH must be set for the image smoke");
-  if (!(await Bun.file(fontPath).exists())) {
-    panic(`missing OCR PDF font at ${fontPath}`);
   }
 });
 
@@ -144,21 +131,25 @@ await probe("model ingress script bundle", async () => {
   }
 });
 
-// Error fingerprints group by source positions, so the long-running bundles
-// must map their frames through the shipped, content-stripped source maps.
+// Error fingerprints need source positions from the AOT executable and
+// the stripped source maps that accompany the JavaScript workers.
 // Started without configuration, each fails environment validation; its stack
 // must name a source file rather than a bundle offset.
 // The case-law runner maps relative to its own package, so its frames read
 // /api/src/... rather than /apps/api/src/....
 const SOURCE_FRAME = /\/api\/src\/\S+\.ts:\d+:\d+/u;
 const LONG_RUNNING_BUNDLES = [
-  ["/app/server.js"],
+  ["/app/server.aot"],
   ["/app/document-processing-worker.js"],
-  ["/app/legal-atlas.js", "run", "case-law-ingest", "__smoke__"],
+  ["/app/legal-atlas.js", "run", "case-law-ingest"],
 ] as const;
 for (const [bundle, ...args] of LONG_RUNNING_BUNDLES) {
   await probe(`${bundle} frames map to source`, async () => {
-    const subprocess = Bun.spawn(["bun", "--no-env-file", bundle, ...args], {
+    const command =
+      bundle === "/app/server.aot"
+        ? ["bun", "--aot-program-file", bundle]
+        : ["bun", "--no-env-file", bundle, ...args];
+    const subprocess = Bun.spawn(command, {
       stdout: "pipe",
       stderr: "pipe",
       timeout: 30_000,

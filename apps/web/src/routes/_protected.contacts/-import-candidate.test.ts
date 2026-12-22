@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import {
   customFieldId,
+  IMPORT_EDITABLE_FIELDS,
   readCandidateField,
   readCustomFields,
   toWireCandidate,
+  withCandidateType,
   withCustomFields,
   writeCandidateField,
 } from "@/routes/_protected.contacts/-import-candidate";
@@ -33,10 +35,28 @@ describe("import candidate fields", () => {
     expect(readCandidateField(CANDIDATE, "notes")).toBe("");
   });
 
-  test("clearing the e-mail drops the collection rather than emptying it", () => {
-    const cleared = writeCandidateField(CANDIDATE, "primary_email", "");
+  test.each(
+    IMPORT_EDITABLE_FIELDS.filter(
+      (field) => field !== "type" && field !== "display_name",
+    ),
+  )("clearing %s removes only that field", (field) => {
+    const { emails: _emails, addresses: _addresses, ...seed } = CANDIDATE;
+    const edited = writeCandidateField(seed, field, "value");
+    expect(readCandidateField(edited, field)).toBe("value");
+    expect(writeCandidateField(edited, field, "")).toStrictEqual(seed);
+  });
 
-    expect(cleared.emails).toBeUndefined();
+  test("switching to an organization omits person details", () => {
+    expect(
+      withCandidateType(
+        {
+          ...CANDIDATE,
+          dateOfBirth: { precision: "year", year: 1991 },
+          nationalityCodes: ["CZ"],
+        },
+        "organization",
+      ),
+    ).toStrictEqual({ ...CANDIDATE, type: "organization" });
   });
 
   test("clearing the street keeps an address that still carries a city", () => {
@@ -78,13 +98,18 @@ describe("import custom fields", () => {
     ]);
 
     expect(readCustomFields(withField)).toHaveLength(1);
-    expect(withCustomFields(withField, []).metadata).toBeUndefined();
+    expect(withCustomFields(withField, [])).toStrictEqual(CANDIDATE);
   });
 });
 
 describe("wire candidate", () => {
   test("omits absent fields instead of sending them as undefined", () => {
-    const wire = toWireCandidate({ ...CANDIDATE, prefix: undefined });
+    const cleared = writeCandidateField(
+      { ...CANDIDATE, notes: "note" },
+      "notes",
+      "",
+    );
+    const wire = toWireCandidate(cleared);
 
     expect(Object.hasOwn(wire, "prefix")).toBe(false);
     expect(Object.hasOwn(wire, "notes")).toBe(false);

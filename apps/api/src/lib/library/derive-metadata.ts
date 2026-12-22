@@ -3,6 +3,7 @@ import { inflateRawSync } from "node:zlib";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { compareCodeUnit } from "@stll/collation";
+import { locateEuInstrumentReferences } from "@stll/legal-atlas/eu-provision-citations";
 import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
 import { slugify } from "@stll/text-normalize";
 
@@ -282,41 +283,32 @@ const extractYear = (text: string): number | null => {
   }).unwrapOr(null);
 };
 
-const jurisdictionFromEli = (eli: string): string => {
-  if (eli.includes("/cz/")) {
-    return "CZE";
-  }
-  if (eli.includes("/sk/")) {
-    return "SVK";
-  }
-  return "EU";
-};
-
 const extractDominantActEli = (
   text: string,
 ): { eli: string; jurisdiction: string } | null => {
   const sample = text.slice(0, 8000);
-  const hits = locateGazetteCitations(sample);
-  if (hits.length === 0) {
-    return null;
-  }
+  const hits = [
+    ...locateGazetteCitations(sample),
+    ...locateEuInstrumentReferences(sample).map(({ act }) => ({
+      eli: act.eli,
+      jurisdiction: "EU",
+    })),
+  ];
   const counts = new Map<string, number>();
+  let best = null;
+  let bestCount = 0;
   for (const hit of hits) {
     const eli = normalizeLibraryEli(hit.eli);
-    counts.set(eli, (counts.get(eli) ?? 0) + 1);
-  }
-  let bestEli: string | null = null;
-  let bestCount = 0;
-  for (const [eli, count] of counts) {
-    if (count > bestCount) {
-      bestEli = eli;
+    const count = (counts.get(eli) ?? 0) + 1;
+    counts.set(eli, count);
+    if (count === bestCount) {
+      best = null;
+    } else if (count > bestCount) {
+      best = { eli, jurisdiction: hit.jurisdiction };
       bestCount = count;
     }
   }
-  if (bestEli === null) {
-    return null;
-  }
-  return { eli: bestEli, jurisdiction: jurisdictionFromEli(bestEli) };
+  return best;
 };
 
 const extractFilenameSignals = (filename: string) => {
@@ -735,7 +727,11 @@ export const deriveLibraryFileMetadata = ({
     confidence: "low",
   };
 
-  const actMatch = extractDominantActEli(sampleText);
+  const actMatch = extractDominantActEli(
+    formatMeta.title && formatMeta.title.value !== fnSignals.readable
+      ? `${formatMeta.title.value}\n${sampleText}`
+      : sampleText,
+  );
   const primaryActEli: DerivedField<string> | null = actMatch
     ? { value: actMatch.eli, source: "citation_scan", confidence: "medium" }
     : null;

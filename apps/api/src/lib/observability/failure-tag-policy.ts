@@ -35,6 +35,7 @@ export const TAGGED_FAILURE_REASON = {
   AggregateLockUpgradeRefused: "tagged_failure",
   AnonymizedFieldBoundaryError: "tagged_failure",
   ApiAccessTokenError: "tagged_failure",
+  ApiProtocolFailure: "tagged_failure",
   AppServerRequestError: "tagged_failure",
   ApnsProviderTokenError: "tagged_failure",
   ApnsTransportError: "upstream_unavailable",
@@ -77,6 +78,7 @@ export const TAGGED_FAILURE_REASON = {
   CaseLawBatchApplyError: "tagged_failure",
   CaseLawBatchBoundsError: "tagged_failure",
   CaseLawPayloadDeniedError: "tagged_failure",
+  CaseLawRouteChangedError: "conflict",
   CaseLawServingFlipClusterMismatchError: "tagged_failure",
   CaseLawServingFlipIncompleteError: "tagged_failure",
   CaseLawServingFlipNoServingGenerationError: "tagged_failure",
@@ -191,6 +193,7 @@ export const TAGGED_FAILURE_REASON = {
   CorpusSliceManifestError: "tagged_failure",
   CorpusSliceTransferError: "tagged_failure",
   CorpusStatusError: "tagged_failure",
+  CorruptProvisionStorageError: "tagged_failure",
   CourtListenerRawDecodeError: "tagged_failure",
   CourtListenerRecordRejectedError: "tagged_failure",
   // The court filter's loader reads it as "keep the filter as sent" and logs
@@ -338,6 +341,7 @@ export const TAGGED_FAILURE_REASON = {
   HostedCustomerErasureTerminalError: "tagged_failure",
   // Fetched markup that builds more DOM than its reader budgets for.
   HtmlAllocationBudgetExceeded: "publisher_resource_limit",
+  HtmlNodeLimitExceeded: "publisher_resource_limit",
   HtmlParseFailed: "tagged_failure",
   HtmlReadFailed: "tagged_failure",
   HostedEventNeedsOperator: "tagged_failure",
@@ -362,6 +366,7 @@ export const TAGGED_FAILURE_REASON = {
   IngestionFailureEvidenceError: "tagged_failure",
   IngestionStallError: "tagged_failure",
   InvalidCompactUuidError: "tagged_failure",
+  InvalidItalianIdentity: "tagged_failure",
   InvalidLegalSearchCursorError: "tagged_failure",
   InvalidNumericTokenError: "request_invalid",
   InvalidParentError: "tagged_failure",
@@ -369,13 +374,16 @@ export const TAGGED_FAILURE_REASON = {
   InvalidUuidError: "tagged_failure",
   InvoiceExportUnsupportedError: "conflict",
   InvoicingInputError: "tagged_failure",
-  // The register's filings are left out of the answer, with the reason. A page
-  // whose layout changed is a defect of its reader, reported on its own.
-  IsirDocketError: "upstream_unavailable",
+  // A page whose layout changed is a defect of its reader.
   IsirDocketPageError: "tagged_failure",
   // A lookup the register's request budget cannot pay for: the register is
   // not asked, and the caller is told it is unavailable for now.
   IsirLookupBudgetError: "upstream_unavailable",
+  // The register's filings or document are left out of the answer, with the
+  // reason.
+  IsirReadError: "upstream_unavailable",
+  ItalianArchiveError: "tagged_failure",
+  ItalianArchiveTruncation: "tagged_failure",
   JustificationDataError: "tagged_failure",
   JustificationTextError: "tagged_failure",
   // The caller's own deadline passed before a kept answer was copied.
@@ -389,6 +397,7 @@ export const TAGGED_FAILURE_REASON = {
   LegalHoldActiveError: "conflict",
   LegalSearchUnavailableError: "tagged_failure",
   LegalSourceCompileError: "tagged_failure",
+  LetterheadApplicationError: "tagged_failure",
   LegislationAmendmentObservationError: "tagged_failure",
   LegislationCorpusReadError: "tagged_failure",
   LegislationCountryChangeRefused: "tagged_failure",
@@ -468,6 +477,7 @@ export const TAGGED_FAILURE_REASON = {
   PartnerClientOperatorError: "tagged_failure",
   PatternError: "tagged_failure",
   PayloadBudgetError: "tagged_failure",
+  PdfEngineError: "tagged_failure",
   PdfFirstPageError: "tagged_failure",
   PdfRenderError: "tagged_failure",
   PdfRenderInputError: "tagged_failure",
@@ -481,7 +491,6 @@ export const TAGGED_FAILURE_REASON = {
   PdfSigningTimestampInvalidError: "tagged_failure",
   PdfSigningTimestampUnavailableError: "tagged_failure",
   PdfSigningWouldBreakSignaturesError: "tagged_failure",
-  PdfiumError: "tagged_failure",
   PlKioHtmlBudgetError: "publisher_resource_limit",
   PlainTextError: "tagged_failure",
   PolarityCompareArgumentError: "tagged_failure",
@@ -514,6 +523,8 @@ export const TAGGED_FAILURE_REASON = {
   ReaderAnswerCorpusError: "tagged_failure",
   ReaderProvisionSpanMismatchError: "tagged_failure",
   ReconciliationPayloadSerializationError: "tagged_failure",
+  // Always unwrapped by the transaction that threw it; one seen is a defect.
+  RefusalBox: "tagged_failure",
   ReconciliationRepeatedInternalFailure: "tagged_failure",
   RecordingReaderWorkerError: "tagged_failure",
   RecordingRefusedError: "request_invalid",
@@ -622,6 +633,7 @@ export const TAGGED_FAILURE_REASON = {
   SourceReportedTotalError: "tagged_failure",
   SourceStoredTotalAdmissionExpired: "tagged_failure",
   SourceStoredTotalOutcomeUnrecorded: "tagged_failure",
+  SourceTwinFileError: "tagged_failure",
   SqlClientCodecError: "invalid_declaration",
   SsrDocumentAssertionError: "tagged_failure",
   StaleCorrespondenceAttachmentError: "tagged_failure",
@@ -668,6 +680,7 @@ export const TAGGED_FAILURE_REASON = {
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",
+  UnreadableCourtPdfError: "tagged_failure",
   UnrecognizedDerivativeStateError: "tagged_failure",
   UnrecognizedProviderStopReasonError: "tagged_failure",
   UnregisteredCaseLawSourceError: "tagged_failure",
@@ -752,6 +765,7 @@ export const TAGGED_FAILURE_REASON = {
   IngestPdfError: "tagged_failure",
   // A second primary practice jurisdiction is the caller's input to correct.
   MultiplePrimaryJurisdictionsError: "request_invalid",
+  EnvValidationError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

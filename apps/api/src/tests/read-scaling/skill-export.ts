@@ -20,7 +20,11 @@ import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 /** One private skill holding `size` files, as its author exports it. */
-export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
+export const seedSkillExportScaling = async (
+  db: GatedTestDb,
+  size: number,
+  updatedAt?: Date,
+) => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
   const email = `${userId}@example.test`;
@@ -80,6 +84,7 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
           origin: "authored",
           scope: "private",
           slug: "export-scaling",
+          updatedAt,
           userId,
         })
         .returning({ updatedAt: agentSkills.updatedAt });

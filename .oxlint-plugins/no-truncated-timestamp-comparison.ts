@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -841,7 +840,7 @@ const dateRenderingSource = (wrapped: unknown): unknown => {
 
 const MAX_DATE_SOURCE_STEPS = 6;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-truncated-timestamp-comparison" },
   rules: {
     "no-truncated-timestamp-comparison": {
@@ -1886,4 +1885,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

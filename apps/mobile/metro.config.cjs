@@ -45,6 +45,10 @@ if (!config.resolver.assetExts.includes("woff2")) {
   config.resolver.assetExts.push("woff2");
 }
 
+if (!config.resolver.assetExts.includes("wasm")) {
+  config.resolver.assetExts.push("wasm");
+}
+
 // Tailwind classes, compiled to native styles, over the web's tokens.
 module.exports = withUniwindConfig(config, {
   cssEntryFile: "./global.css",

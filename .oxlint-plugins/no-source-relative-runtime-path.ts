@@ -36,8 +36,7 @@
 // (`RUNTIME_WORKER_SIDECAR_FILES`) or read a directory the image's
 // environment names first.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -110,7 +109,7 @@ const isOwnedSourceDir = (context: Context, member: AstNode): boolean => {
 const MESSAGE =
   'A path built from this module\'s source location does not exist in the API image, which runs bundles from /app without the source tree or node_modules. Import the asset with `with { type: "file" }`, or resolve a spawned entry or runtime directory through @/api/lib/runtime-worker-path (passing `sourceDir: import.meta.dir`).';
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -188,4 +187,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

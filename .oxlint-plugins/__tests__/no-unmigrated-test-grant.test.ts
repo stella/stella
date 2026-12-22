@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { locator } from "../../packages/scripts/src/syntax-tree.ts";
 import { directedLines, isDirected } from "../no-unmigrated-test-grant.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
@@ -236,12 +237,9 @@ describe.serial("grants a test runs for production roles", () => {
         range: [match.index, match.index + match[0].length],
       }),
     );
-    const lineOf = (index: number) => ({
-      line: text.slice(0, index).split("\n").length,
-    });
     const directed = directedLines({
       getAllComments: () => comments,
-      getLocFromIndex: lineOf,
+      getLocFromIndex: locator(text),
     });
     const lines = Array.from({ length: 12 }, (_, index) => index + 1);
     expect(lines.filter((line) => isDirected(directed, line))).toEqual([

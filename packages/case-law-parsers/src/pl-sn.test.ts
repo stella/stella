@@ -1,7 +1,7 @@
 import { ops, PDF, PdfArray, PdfNumber, PdfString } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
-import { readPdfTextPages } from "@stll/case-law-parsers/libpdf-utils";
+import { readPdfTextPages } from "@stll/case-law-parsers/court-pdf-text";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {
   assemblePdfParagraphs,

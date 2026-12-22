@@ -7,7 +7,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -43,6 +43,11 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  BlockingFields,
+  BlockingSubmissionGroup,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -53,7 +58,6 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { fieldIssueOrToast, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
@@ -138,6 +142,7 @@ export const RateManagementDialog = ({
     case RATE_OWNER_SCOPE.MATTER:
       return (
         <MatterRateManagementDialog
+          key={owner.workspaceId}
           onOpenChange={onOpenChange}
           open={open}
           workspaceId={owner.workspaceId}
@@ -147,6 +152,10 @@ export const RateManagementDialog = ({
     case RATE_OWNER_SCOPE.CLIENT:
       return (
         <RateCardManagementDialog
+          key={JSON.stringify([
+            owner.organizationId,
+            owner.scope === RATE_OWNER_SCOPE.CLIENT ? owner.clientId : null,
+          ])}
           onOpenChange={onOpenChange}
           open={open}
           owner={owner}
@@ -180,7 +189,7 @@ type RateWrites = {
   createTable: (values: RateTableBody) => Promise<unknown>;
   setDefaultTable: (id: string) => void;
   deleteTable: (id: string) => void;
-  createEntry: (values: RateEntryVars, onCreated: () => void) => void;
+  createEntry: (values: RateEntryVars) => Promise<unknown>;
   deleteEntry: (values: { rateTableId: string; id: string }) => void;
 };
 
@@ -301,8 +310,7 @@ const MatterRateManagementDialog = ({
         createTable: async (values) => await createTable.mutateAsync(values),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
         deleteTable: (id) => deleteTable.mutate(id, { onError }),
-        createEntry: (values, onCreated) =>
-          createEntry.mutate(values, { onSuccess: onCreated, onError }),
+        createEntry: async (values) => await createEntry.mutateAsync(values),
         deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
       }}
     />
@@ -434,8 +442,7 @@ const RateCardManagementDialog = ({
         createTable: async (values) => await createTable.mutateAsync(values),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
         deleteTable: (id) => deleteTable.mutate(id, { onError }),
-        createEntry: (values, onCreated) =>
-          createEntry.mutate(values, { onSuccess: onCreated, onError }),
+        createEntry: async (values) => await createEntry.mutateAsync(values),
         deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
       }}
     />
@@ -461,22 +468,24 @@ const RateEditorDialog = ({
       open={open}
     >
       <DialogPopup className="max-w-lg">
-        <div className="p-4">
-          {selectedTableId ? (
-            <RateEntriesView
-              onBack={() => setSelectedTableId(null)}
-              owner={owner}
-              rateTableId={selectedTableId}
-              writes={writes}
-            />
-          ) : (
-            <RateTablesView
-              onSelectTable={setSelectedTableId}
-              owner={owner}
-              writes={writes}
-            />
-          )}
-        </div>
+        <BlockingSubmissionGroup>
+          <div className="p-4">
+            {selectedTableId ? (
+              <RateEntriesView
+                onBack={() => setSelectedTableId(null)}
+                owner={owner}
+                rateTableId={selectedTableId}
+                writes={writes}
+              />
+            ) : (
+              <RateTablesView
+                onSelectTable={setSelectedTableId}
+                owner={owner}
+                writes={writes}
+              />
+            )}
+          </div>
+        </BlockingSubmissionGroup>
       </DialogPopup>
     </Dialog>
   );
@@ -815,6 +824,9 @@ export const CreateRateTableForm = ({
       },
     }),
   );
+  const submission = useBlockingSubmission({
+    onSubmit: async () => await form.handleSubmit(),
+  });
   const { formErrors, dirty } = useSelector(form.store, (state) => ({
     formErrors: toFormErrors(state.fieldMeta),
     dirty: !state.isDefaultValue,
@@ -827,24 +839,41 @@ export const CreateRateTableForm = ({
         onDiscard={() => form.reset()}
         density="snug"
         errors={formErrors}
-        onSubmit={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          detached(form.handleSubmit(), "rate-management-dialog.submit");
-        }}
+        aria-busy={submission.pending}
+        onSubmit={submission.submit}
       >
-        <div className="flex gap-3">
-          <div className="flex flex-1 flex-col gap-1.5">
-            <form.Field name="name">
+        <BlockingFields pending={submission.pending}>
+          <div className="flex gap-3">
+            <div className="flex flex-1 flex-col gap-1.5">
+              <form.Field name="name">
+                {(field) => (
+                  <Field className="w-full" name={field.name}>
+                    <FieldLabel>{t("common.name")}</FieldLabel>
+                    <Input
+                      autoFocus
+                      maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                      onBlur={field.handleBlur}
+                      onChange={(e) =>
+                        field.handleChange(e.currentTarget.value)
+                      }
+                      placeholder={t("billing.rates.tableNamePlaceholder")}
+                      value={field.state.value}
+                    />
+                    <FieldError />
+                  </Field>
+                )}
+              </form.Field>
+            </div>
+            <form.Field name="currency">
               {(field) => (
-                <Field className="w-full" name={field.name}>
-                  <FieldLabel>{t("common.name")}</FieldLabel>
+                <Field className="w-24" name={field.name}>
+                  <FieldLabel>{t("common.currency")}</FieldLabel>
                   <Input
-                    autoFocus
-                    maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-                    onBlur={field.handleBlur}
-                    onChange={(e) => field.handleChange(e.currentTarget.value)}
-                    placeholder={t("billing.rates.tableNamePlaceholder")}
+                    dir="ltr"
+                    maxLength={CURRENCY_CODE_LENGTH}
+                    onChange={(e) =>
+                      field.handleChange(e.currentTarget.value.toUpperCase())
+                    }
                     value={field.state.value}
                   />
                   <FieldError />
@@ -852,55 +881,44 @@ export const CreateRateTableForm = ({
               )}
             </form.Field>
           </div>
-          <form.Field name="currency">
+
+          <form.Field name="isDefault">
             {(field) => (
-              <Field className="w-24" name={field.name}>
-                <FieldLabel>{t("common.currency")}</FieldLabel>
-                <Input
-                  dir="ltr"
-                  maxLength={CURRENCY_CODE_LENGTH}
-                  onChange={(e) =>
-                    field.handleChange(e.currentTarget.value.toUpperCase())
-                  }
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    checked={!hasDefaultTable || field.state.value}
+                    disabled={!hasDefaultTable}
+                    id={`${field.name}-checkbox`}
+                    onCheckedChange={(checked) => field.handleChange(checked)}
+                  />
+                  <Label htmlFor={`${field.name}-checkbox`}>
+                    {t("billing.rates.setAsDefault")}
+                  </Label>
+                </div>
+                <p className="text-muted-foreground text-xs">
+                  {hasDefaultTable
+                    ? t(labels.onlyDefaultApplies)
+                    : t(labels.firstIsDefault)}
+                </p>
+              </div>
             )}
           </form.Field>
-        </div>
 
-        <form.Field name="isDefault">
-          {(field) => (
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  checked={!hasDefaultTable || field.state.value}
-                  disabled={!hasDefaultTable}
-                  id={`${field.name}-checkbox`}
-                  onCheckedChange={(checked) => field.handleChange(checked)}
-                />
-                <Label htmlFor={`${field.name}-checkbox`}>
-                  {t("billing.rates.setAsDefault")}
-                </Label>
-              </div>
-              <p className="text-muted-foreground text-xs">
-                {hasDefaultTable
-                  ? t(labels.onlyDefaultApplies)
-                  : t(labels.firstIsDefault)}
-              </p>
-            </div>
-          )}
-        </form.Field>
-
-        <div className="flex justify-end gap-2">
-          <Button onClick={onCancel} size="sm" type="button" variant="outline">
-            {t("common.cancel")}
-          </Button>
-          <Button size="sm" type="submit">
-            {t("common.save")}
-          </Button>
-        </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              onClick={onCancel}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button loading={submission.pending} size="sm" type="submit">
+              {t("common.save")}
+            </Button>
+          </div>
+        </BlockingFields>
       </Form>
     </div>
   );
@@ -934,6 +952,17 @@ const RateEntriesView = ({
 
   const table = tables.find((tbl) => tbl.id === rateTableId);
   const members = org.members;
+
+  const submitRateEntry = async (values: RateEntryBody) => {
+    const created = await Result.tryPromise(
+      async () => await writes.createEntry({ rateTableId, ...values }),
+    );
+    if (created.isErr()) {
+      notifyUserError(created.error.cause, t("common.somethingWentWrong"));
+      return;
+    }
+    setShowForm(false);
+  };
 
   const handleDelete = (id: string) => writes.deleteEntry({ rateTableId, id });
 
@@ -978,12 +1007,7 @@ const RateEntriesView = ({
           owner={owner}
           members={members}
           onCancel={() => setShowForm(false)}
-          onSubmit={(values) => {
-            writes.createEntry(
-              { rateTableId, currency: table.currency, ...values },
-              () => setShowForm(false),
-            );
-          }}
+          onSubmit={submitRateEntry}
           today={today}
         />
       )}
@@ -1042,14 +1066,7 @@ const CreateRateEntryForm = ({
   owner: RateOwner;
   currency: string;
   today: string;
-  onSubmit: (values: {
-    userId?: string | null;
-    role?: (typeof ORGANIZATION_ROLE_NAMES)[number] | null;
-    activityCodeId?: string | null;
-    hourlyRate: number;
-    effectiveFrom: string;
-    effectiveTo?: string | null;
-  }) => void;
+  onSubmit: (values: RateEntryBody) => Promise<void>;
   onCancel: () => void;
 }) => {
   const t = useTranslations();
@@ -1108,11 +1125,14 @@ const CreateRateEntryForm = ({
         effectiveFrom: today,
         effectiveTo: "",
       },
-      onSubmit: ({ value }) => {
-        onSubmit(value);
+      onSubmit: async ({ value }) => {
+        await onSubmit({ ...value, currency });
       },
     }),
   );
+  const submission = useBlockingSubmission({
+    onSubmit: async () => await form.handleSubmit(),
+  });
   const { formErrors, dirty } = useSelector(form.store, (state) => ({
     formErrors: toFormErrors(state.fieldMeta),
     dirty: !state.isDefaultValue,
@@ -1125,127 +1145,142 @@ const CreateRateEntryForm = ({
         onDiscard={() => form.reset()}
         density="snug"
         errors={formErrors}
-        onSubmit={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          detached(form.handleSubmit(), "rate-management-dialog.submit");
-        }}
+        aria-busy={submission.pending}
+        onSubmit={submission.submit}
       >
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={userFieldId}>{t("common.user")}</Label>
-          <form.Field name="userId">
+        <BlockingFields pending={submission.pending}>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={userFieldId}>{t("common.user")}</Label>
+            <form.Field name="userId">
+              {(field) => (
+                <MemberCombobox
+                  popup={submission.picker(field.name)}
+                  choice={{
+                    type: MEMBER_CHOICE.memberOrNone,
+                    noneLabel: t("billing.rates.defaultRate"),
+                  }}
+                  id={userFieldId}
+                  label={t("common.user")}
+                  members={memberOptions}
+                  onValueChange={(userId) => {
+                    field.handleChange(userId ?? "");
+                    if (userId) {
+                      form.setFieldValue("role", null);
+                    }
+                  }}
+                  placeholder={t("billing.rates.defaultRate")}
+                  value={field.state.value || null}
+                />
+              )}
+            </form.Field>
+          </div>
+
+          <form.Field name="role">
             {(field) => (
-              <MemberCombobox
-                choice={{
-                  type: MEMBER_CHOICE.memberOrNone,
-                  noneLabel: t("billing.rates.defaultRate"),
-                }}
-                id={userFieldId}
-                label={t("common.user")}
-                members={memberOptions}
-                onValueChange={(userId) => {
-                  field.handleChange(userId ?? "");
-                  if (userId) {
-                    form.setFieldValue("role", null);
+              <RateRoleSelect
+                picker={submission.picker(field.name)}
+                value={field.state.value}
+                onChange={(role) => {
+                  field.handleChange(role);
+                  if (role) {
+                    form.setFieldValue("userId", "");
                   }
                 }}
-                placeholder={t("billing.rates.defaultRate")}
-                value={field.state.value || null}
               />
             )}
           </form.Field>
-        </div>
-
-        <form.Field name="role">
-          {(field) => (
-            <RateRoleSelect
-              value={field.state.value}
-              onChange={(role) => {
-                field.handleChange(role);
-                if (role) {
-                  form.setFieldValue("userId", "");
+          <QueryViewFeedback view={activityView} />
+          <form.Field name="activityCodeId">
+            {(field) => (
+              <RateActivitySelect
+                picker={submission.picker(field.name)}
+                value={field.state.value}
+                onChange={field.handleChange}
+                codes={
+                  activityView.type === "items" ? activityView.items : undefined
                 }
-              }}
-            />
-          )}
-        </form.Field>
-        <QueryViewFeedback view={activityView} />
-        <form.Field name="activityCodeId">
-          {(field) => (
-            <RateActivitySelect
-              value={field.state.value}
-              onChange={field.handleChange}
-              codes={
-                activityView.type === "items" ? activityView.items : undefined
-              }
-            />
-          )}
-        </form.Field>
-        <div className="flex gap-3">
-          <div className="flex flex-1 flex-col gap-1.5">
-            <form.Field name="hourlyRate">
-              {(field) => (
-                <Field className="w-full" name={field.name}>
-                  <FieldLabel>{`${t("billing.rates.hourlyRate")} (${currency})`}</FieldLabel>
-                  <Input
-                    dir="ltr"
-                    inputMode="decimal"
-                    onBlur={field.handleBlur}
-                    onChange={(e) =>
-                      field.handleChange(localeInputText(e.currentTarget))
-                    }
-                    placeholder="350.00"
+              />
+            )}
+          </form.Field>
+          <div className="flex gap-3">
+            <div className="flex flex-1 flex-col gap-1.5">
+              <form.Field name="hourlyRate">
+                {(field) => (
+                  <Field className="w-full" name={field.name}>
+                    <FieldLabel>{`${t("billing.rates.hourlyRate")} (${currency})`}</FieldLabel>
+                    <Input
+                      dir="ltr"
+                      inputMode="decimal"
+                      onBlur={field.handleBlur}
+                      onChange={(e) =>
+                        field.handleChange(localeInputText(e.currentTarget))
+                      }
+                      placeholder="350.00"
+                      value={field.state.value}
+                    />
+                    <FieldError />
+                  </Field>
+                )}
+              </form.Field>
+            </div>
+          </div>
+
+          <div className="flex gap-3">
+            <div className="flex flex-1 flex-col gap-1.5">
+              <Label>{t("billing.rates.effectiveFrom")}</Label>
+              <form.Field name="effectiveFrom">
+                {(field) => (
+                  <DatePickerPopover
+                    {...submission.picker(field.name)}
+                    onChange={(value) => field.handleChange(value ?? "")}
                     value={field.state.value}
                   />
-                  <FieldError />
-                </Field>
-              )}
-            </form.Field>
+                )}
+              </form.Field>
+            </div>
+            <div className="flex flex-1 flex-col gap-1.5">
+              <Label>{t("billing.rates.effectiveTo")}</Label>
+              <form.Field name="effectiveTo">
+                {(field) => (
+                  <DatePickerPopover
+                    {...submission.picker(field.name)}
+                    onChange={(value) => field.handleChange(value ?? "")}
+                    value={field.state.value}
+                  />
+                )}
+              </form.Field>
+            </div>
           </div>
-        </div>
 
-        <div className="flex gap-3">
-          <div className="flex flex-1 flex-col gap-1.5">
-            <Label>{t("billing.rates.effectiveFrom")}</Label>
-            <form.Field name="effectiveFrom">
-              {(field) => (
-                <DatePickerPopover
-                  onChange={(value) => field.handleChange(value ?? "")}
-                  value={field.state.value}
-                />
-              )}
-            </form.Field>
+          <div className="flex justify-end gap-2">
+            <Button
+              onClick={onCancel}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button loading={submission.pending} size="sm" type="submit">
+              {t("common.save")}
+            </Button>
           </div>
-          <div className="flex flex-1 flex-col gap-1.5">
-            <Label>{t("billing.rates.effectiveTo")}</Label>
-            <form.Field name="effectiveTo">
-              {(field) => (
-                <DatePickerPopover
-                  onChange={(value) => field.handleChange(value ?? "")}
-                  value={field.state.value}
-                />
-              )}
-            </form.Field>
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <Button onClick={onCancel} size="sm" type="button" variant="outline">
-            {t("common.cancel")}
-          </Button>
-          <Button size="sm" type="submit">
-            {t("common.save")}
-          </Button>
-        </div>
+        </BlockingFields>
       </Form>
     </div>
   );
 };
 
+type RatePicker = ReturnType<
+  ReturnType<typeof useBlockingSubmission>["picker"]
+>;
+
 const RateRoleSelect = ({
+  picker,
   value,
   onChange,
 }: {
+  picker: RatePicker;
   value: (typeof ORGANIZATION_ROLE_NAMES)[number] | null;
   onChange: (value: (typeof ORGANIZATION_ROLE_NAMES)[number] | null) => void;
 }) => {
@@ -1254,6 +1289,7 @@ const RateRoleSelect = ({
     <Field name="role">
       <FieldLabel>{t("common.role")}</FieldLabel>
       <Select
+        {...picker}
         value={value ?? "none"}
         onValueChange={(selected) =>
           onChange(
@@ -1280,12 +1316,14 @@ const RateRoleSelect = ({
 };
 
 const RateActivitySelect = ({
+  picker,
   value,
   onChange,
   codes,
 }: {
   value: string;
   onChange: (value: string) => void;
+  picker: RatePicker;
   codes: { id: string; code: string; label: string }[] | undefined;
 }) => {
   const t = useTranslations();
@@ -1293,6 +1331,7 @@ const RateActivitySelect = ({
     <Field name="activityCodeId">
       <FieldLabel>{t("billing.codes.activityCode")}</FieldLabel>
       <Select
+        {...picker}
         value={value || "none"}
         onValueChange={(selected) =>
           onChange(selected === "none" || selected === null ? "" : selected)

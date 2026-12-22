@@ -20,7 +20,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@stll/ui/dialog";
-import { useLatestCallback } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -39,10 +38,12 @@ import {
   InviteMemberTriggerContent,
 } from "@/components/organization/invite-member-trigger.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
-import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import { AuthClientError } from "@/lib/errors/auth";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { roleTranslationKeys } from "@/lib/organization/consts";
 import { useInviteMember } from "@/lib/organization/mutations";
 import {
@@ -117,8 +118,8 @@ const InviteMemberForm = ({
 }: InviteMemberFormProps) => {
   const t = useTranslations();
   const [isOpen, setIsOpen] = useState(false);
-  const isDialogOpen = useLatestCallback(() => isOpen);
-  const inviteMember = useInviteMember(isDialogOpen);
+  const visit = useAsyncOwner(isOpen);
+  const inviteMember = useInviteMember("dialog");
   const schema = inviteMemberSchema(
     currentUserRole,
     t("validation.invalidEmail"),
@@ -139,6 +140,9 @@ const InviteMemberForm = ({
       defaultValues,
       submitValues: "schema-output",
       onSubmit: async ({ value, formApi }) => {
+        // The form stays editable and can reopen before the response arrives.
+        // Editing back to the same email still starts a new draft.
+        const submitted = formApi.state.values;
         const inviteResult = await Result.tryPromise(
           async () =>
             await inviteMember.mutateAsync({
@@ -147,11 +151,16 @@ const InviteMemberForm = ({
             }),
         );
 
+        const current = visit.isCurrent() && formApi.state.values === submitted;
         if (Result.isError(inviteResult)) {
-          const message = userErrorFromThrown(
-            inviteResult.error,
-            t("errors.actionFailed"),
-          );
+          const { cause } = inviteResult.error;
+          // A transport failure says nothing about the address. A field error
+          // would prevent retrying until the user changed a valid address.
+          if (!current || !AuthClientError.is(cause)) {
+            notifyUserError(inviteResult.error, t("errors.actionFailed"));
+            return;
+          }
+          const { message } = cause;
           formApi.setErrorMap({
             onSubmit: { fields: { email: message } },
           });
@@ -162,6 +171,9 @@ const InviteMemberForm = ({
           title: t("success.invitationSent"),
           type: "success",
         });
+        if (!current) {
+          return;
+        }
         formApi.reset();
         setIsOpen(false);
         onInvited?.();
@@ -200,7 +212,6 @@ const InviteMemberForm = ({
       <DialogPopup>
         <Form
           dirty={dirty}
-          onDiscard={() => form.reset()}
           layout="sections"
           errors={formErrors}
           onSubmit={(e) => {

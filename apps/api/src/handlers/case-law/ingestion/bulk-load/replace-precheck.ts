@@ -67,6 +67,8 @@ export type PlannedReplacement = {
   decisionId: SafeId<"caseLawDecision">;
   /** Stated content differs, or only an older parser read the same content. */
   change: "content" | "parser-version";
+  /** The content hash the decision has once it is replaced. */
+  incomingHash: string;
   /** The stored row's last modification, as the comparison read it. */
   generation: StoredRow["generation"];
   /**
@@ -96,7 +98,8 @@ type ReplacePrecheck = {
   exceptions: ReplacePrecheckException[];
 };
 
-const readStoredRowsTx = async (
+/** What stored decisions hold, as a replacement and its restore compare it. */
+export const readStoredRowsTx = async (
   tx: Pick<Transaction, "select">,
   decisionIds: readonly SafeId<"caseLawDecision">[],
 ) =>
@@ -106,6 +109,7 @@ const readStoredRowsTx = async (
         .select({
           ...STATED_COLUMNS,
           id: caseLawDecisions.id,
+          sourceId: caseLawDecisions.sourceId,
           sourceDocumentId: caseLawDecisions.sourceDocumentId,
           contentHash: caseLawDecisions.contentHash,
           textS3Key: caseLawDecisions.textS3Key,
@@ -131,22 +135,33 @@ type StoredRow = Awaited<ReturnType<typeof readStoredRowsTx>>[number];
 type ReadingRecord = Pick<BulkDecisionRecord, "row" | "parseProof">;
 
 /**
- * What holds a stored row off, the stricter reason first: its content was
- * taken down, it answers through another decision, a newer reading than this
- * one wrote it, or another writer has not settled it yet.
+ * What no writer of a document puts one back over, the stricter reason first:
+ * the content was taken down, or the row answers through another decision.
+ */
+export const removedRowKindOf = (
+  stored: Pick<StoredRow, "redactedAt" | "textWithdrawnAt" | "retiredAt">,
+) => {
+  if (stored.redactedAt !== null) {
+    return "redacted" as const;
+  }
+  if (stored.textWithdrawnAt !== null) {
+    return "withdrawn" as const;
+  }
+  return stored.retiredAt === null ? null : ("identity-retired" as const);
+};
+
+/**
+ * What holds a stored row off, the stricter reason first: it was removed
+ * (`removedRowKindOf`), a newer reading than this one wrote it, or another
+ * writer has not settled it yet.
  */
 const heldRowKindOf = (
   stored: StoredRow,
   { row, parseProof }: ReadingRecord,
 ): HeldStoredKind | null => {
-  if (stored.redactedAt !== null) {
-    return "redacted";
-  }
-  if (stored.textWithdrawnAt !== null) {
-    return "withdrawn";
-  }
-  if (stored.retiredAt !== null) {
-    return "identity-retired";
+  const removed = removedRowKindOf(stored);
+  if (removed !== null) {
+    return removed;
   }
   const storedSnapshot = snapshotOf(stored.metadata);
   const snapshot = snapshotOf(row.metadata);
@@ -351,6 +366,7 @@ export const precheckReplaceChunkTx = async (
       sourceDocumentId,
       decisionId: row.id,
       change: contentDiffers ? "content" : "parser-version",
+      incomingHash: compared.incomingHash,
       generation: row.generation,
       reusableFiles: reusableFilesOf(row, record),
       storedContentHash: row.contentHash,

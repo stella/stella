@@ -1,5 +1,0 @@
-{
-  "metric": "lib-to-handler-imports",
-  "delta": 2,
-  "reason": "Validate selected lines with the existing law citation resolver and protect metadata with the existing skill frontmatter reader."
-}

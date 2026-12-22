@@ -127,9 +127,25 @@
       "types": "./src/printed-date.ts",
       "import": "./src/printed-date.ts"
     },
+    "./cfr-appendix": {
+      "types": "./src/cfr-appendix.ts",
+      "import": "./src/cfr-appendix.ts"
+    },
+    "./cfr-appendix-citations": {
+      "types": "./src/cfr-appendix-citations.ts",
+      "import": "./src/cfr-appendix-citations.ts"
+    },
     "./us-code-citations": {
       "types": "./src/us-code-citations.ts",
       "import": "./src/us-code-citations.ts"
+    },
+    "./us-code-section-list": {
+      "types": "./src/us-code-section-list.ts",
+      "import": "./src/us-code-section-list.ts"
+    },
+    "./us-regulation-parts": {
+      "types": "./src/us-regulation-parts.ts",
+      "import": "./src/us-regulation-parts.ts"
     },
     "./link-recall-reference": {
       "types": "./src/link-recall-reference.ts",
@@ -148,20 +164,21 @@
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/legal-atlas",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/legal-atlas"
   },
   "dependencies": {
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/locales": "workspace:*",
     "@stll/sha256": "workspace:^",
     "@stll/text-normalize": "workspace:*",
-    "@stll/time": "0.5.1",
+    "@stll/time": "0.5.2",
     "better-result": "catalog:",
     "valibot": "catalog:"
   },

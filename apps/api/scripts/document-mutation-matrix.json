@@ -13,6 +13,20 @@
         "test": "inspector retains the editor until leave succeeds (saved=true)"
       },
       "oracle": "docx.release.leave"
+    },
+    {
+      "id": "document-download-stale-url",
+      "fix": "maintenance",
+      "behaviour": "The clicked link delivers the live document blob after a corrected template fill.",
+      "status": "active",
+      "file": "../web/src/lib/utils.ts",
+      "search": "link.href = url;",
+      "replace": "link.href = \"blob:stale-output\";",
+      "scenario": {
+        "file": "../web/src/components/templates/use-template-fill-schema.dom.test.tsx",
+        "test": "template generation holds the submitted fields through refusal and downloads one corrected document after retry"
+      },
+      "oracle": "document.download.live-blob"
     }
   ]
 }

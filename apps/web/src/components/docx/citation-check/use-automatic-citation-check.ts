@@ -12,7 +12,7 @@
 import { useRef } from "react";
 import type { RefObject } from "react";
 
-import { useDebouncedCallback } from "use-debounce";
+import { useDebouncedCallback } from "@stll/ui/effects";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
 import { detached } from "@/lib/detached";

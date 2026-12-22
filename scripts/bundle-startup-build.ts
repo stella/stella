@@ -18,6 +18,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { ROUTE_TREE_OPTIONS } from "../apps/web/route-tree.config";
 import {
   CHUNK_MODULES_FILE,
@@ -448,7 +450,7 @@ export const componentDeclarationLines = (
       for (const declaration of declarations) {
         if (declaration.names.includes(name)) {
           reached.add(declaration.node);
-          pending.push(...declaration.references);
+          pushEach(pending, declaration.references);
         }
       }
     }

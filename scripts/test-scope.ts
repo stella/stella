@@ -42,7 +42,7 @@ const run = (
   });
   if (result.exitCode !== 0) {
     panic(
-      `Command failed (${result.exitCode}): ${command.join(" ")}\n${result.stderr.toString()}`,
+      `Command failed (${result.exitCode ?? result.signalCode ?? "unknown"}): ${command.join(" ")}\n${result.stderr.toString()}`,
     );
   }
   return result.stdout.toString();

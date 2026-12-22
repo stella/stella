@@ -12,6 +12,7 @@ import type {
 import { panic, TaggedError } from "better-result";
 import { deepEquals } from "bun";
 
+import { pushEach } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 
 import { TANSTACK_TOOL_RESULT_STATE_LIFECYCLE } from "@/api/handlers/chat/tanstack-chat-lifecycle";
@@ -923,7 +924,9 @@ export class SnapshotPartReconciler {
       if (replacements === undefined) {
         parts.splice(index, 1);
       } else {
-        parts.splice(index, 1, ...replacements);
+        const tail = parts.splice(index);
+        pushEach(parts, replacements);
+        pushEach(parts, tail.slice(1));
       }
     }
     for (const range of incomingRanges) {

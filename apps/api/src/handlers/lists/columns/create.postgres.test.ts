@@ -34,6 +34,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 import readList from "../get";
 import createColumn from "./create";
@@ -48,13 +49,13 @@ if (!databaseUrl || !runPostgres) {
     test("requires DATABASE_URL and STELLA_RUN_POSTGRES_TESTS=true", () => {});
   });
 } else {
-  test("parallel distinct columns admit one at the final slot and reads preserve the complete set", async () => {
+  test("column binding observes a concurrent property removal and admits one writer at the final slot", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-      const { db: rootDb } = openClient();
+      const { db: rootDb, sql: observer } = openClient();
       const db = markRlsDatabase(rootDb);
       const { db: controlDb } = openClient();
       const workerDbs = Array.from({ length: 4 }, () =>
-        markRlsDatabase(openClient().db),
+        markRlsDatabase(openClient({ max: 1 }).db),
       );
       const organizationId = mintAuthProviderId<"organization">();
       const userId = mintAuthProviderId<"user">();
@@ -100,8 +101,9 @@ if (!databaseUrl || !runPostgres) {
           name: "Fixture list",
           createdBy: userId,
         });
+        const retiring = createSafeId<"property">();
         await db.insert(properties).values(
-          propertyIds.map((id) => ({
+          [...propertyIds, retiring].map((id) => ({
             id,
             workspaceId,
             name: id,
@@ -163,25 +165,59 @@ if (!databaseUrl || !runPostgres) {
               panic("Worker property must exist");
             return {
               pid,
-              create: async () =>
+              create: async (id = propertyId) =>
                 await createColumn.handler(
                   createTestHandlerContext<
                     Parameters<typeof createColumn.handler>[0]
                   >({
                     scopedDb: NO_DB,
                     ...baseContext,
+                    request: new Request(
+                      `https://example.test/v1/lists/${workspaceId}/columns`,
+                      { method: "POST" },
+                    ),
+                    route: "/v1/lists/:workspaceId/columns",
                     safeDb: createSafeDb(
                       workerDb,
                       [workspaceId],
                       organizationId,
                       userId,
                     ),
-                    body: { listId, propertyId },
+                    body: { listId, propertyId: id },
                   }),
                 ),
             };
           }),
         );
+        const binding = workers.at(0) ?? panic("Missing binding worker");
+        const attempts: ReturnType<typeof binding.create>[] = [];
+        try {
+          await controlDb.transaction(async (tx) => {
+            const deleted = await tx
+              .delete(properties)
+              .where(eq(properties.id, retiring))
+              .returning({ pid: sql<number>`pg_backend_pid()` });
+            const holdingPid =
+              deleted.at(0)?.pid ?? panic("Missing retiring property");
+            attempts.push(binding.create(retiring));
+            await waitForBlockedPid(observer, {
+              holdingPid,
+              waitingPid: binding.pid,
+            });
+          });
+        } finally {
+          await Promise.allSettled(attempts);
+        }
+        const [missing] = await Promise.all(attempts);
+        if (!(missing instanceof HttpStatusResponse)) {
+          panic("A removed property cannot be bound");
+        }
+        expect(missing.code).toBe(404);
+        expect(missing.response).toEqual({
+          message: "List or property not found",
+        });
+        expect(auditedOperations).toEqual([]);
+
         const pending: ReturnType<(typeof workers)[number]["create"]>[] = [];
         try {
           await controlDb.transaction(async (tx) => {

@@ -511,7 +511,7 @@ export const tearTestCollects = (
     targets.push(target);
   }
   return (
-    (targets.length === 0 && file.split("/").length - 1 <= 4) ||
+    (targets.length === 0 && !/^(?:[^/]*\/){5}/u.test(file)) ||
     targets.some((target) => file === target || file.startsWith(`${target}/`))
   );
 };

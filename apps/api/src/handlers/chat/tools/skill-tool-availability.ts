@@ -1,3 +1,5 @@
+import { pushEach } from "@stll/collections";
+
 import {
   getChatTools,
   type GetChatToolsProps,
@@ -18,7 +20,7 @@ import { roleForDisplay } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import { isMemberAuthorizedForMcpTool } from "@/api/mcp/write-tool-authority";
 
@@ -36,7 +38,7 @@ const isRegistryToolUsable = ({
   memberRole: AuthorizedMemberRole;
   context: McpFeatureAccessContext;
 }): boolean => {
-  const definition = getStaticMcpToolDefinition(toolName);
+  const definition = getChatRegistryToolDefinition(toolName);
   if (definition === undefined) {
     return isMcpDescriptorFeatureEnabled({
       context,
@@ -76,7 +78,7 @@ const chatOfferedToolNames = ({
     tool === undefined ? [] : [name],
   );
   if (names.includes(CODE_MODE_EXECUTE_TOOL_NAME)) {
-    names.push(...chatScriptReadToolNames(context));
+    pushEach(names, chatScriptReadToolNames(context));
   }
   for (const [readName, directTool] of Object.entries(
     DIRECT_ONLY_CHAT_READ_TOOLS,

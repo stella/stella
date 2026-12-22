@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { readUsProvisionFilter } from "@/api/lib/case-law/us-provision-filter";
 import {
   corpusIndexGroupConfig,
   corpusIndexGroupContractForJurisdiction,
@@ -34,11 +35,13 @@ const REVISION = toSafeId<"corpusIndexProjectionIntent">(
 const SAMPLE_LANGUAGE = {
   AUT: "de",
   BRA: "pt",
+  ESP: "es",
   COE: "fr",
   CZE: "cs",
   EU: "en",
   GBR: "en",
   HUN: "hu",
+  ITA: "it",
   POL: "pl",
   SVK: "sk",
   USA: "en",
@@ -55,6 +58,7 @@ const CITING_PAYLOAD = {
     PAYLOAD.text,
     "The claim arises under 42 U.S.C. §§ 2000e-2(a)(1), (b) and 2000e-5(f)(1)(A)-(C).",
     "See 28 U.S.C. § 1915(e)(2)(B)(i), (ii); 20 C.F.R. § 404.1520(a)(4)(v), (g); Treas. Reg. § 1.401(k)-1(a)(4)(iii).",
+    "See 12 C.F.R. pt. 1026, Supp. I. 10 CFR pt. 2, app. B. 31 CFR ch. V, app. A. 14 CFR pt. 91, SFAR No. 108.",
     "Nothing follows from 5 U.S.C. § 552(b)(6), 100 Stat. 1234.",
   ].join("\n\n"),
   ast: null,
@@ -210,32 +214,32 @@ const frozenContractOf = (manifest: CorpusIndexManifest) => {
  */
 const FROZEN_CONTRACTS = {
   case_law_v5: {
-    groups: "f40048869f7a6221b99b42072af7ad789607ce3e554a01e524e86ac4d46dfb79",
+    groups: "67bce130915ecfcc8b3083eb9a04f68914b52ea152def6c14a8892be3f2b21c4",
     fingerprints:
-      "62d81cbca4c6280d3af7eedce93f0d8d91d1cf82471177732400d68952d3bec2",
+      "d3a2e55c3f315a2e6eb5e82422d5cfd8eaf16968c4f9a747dfda3711f0775585",
     documents:
-      "13bf354fca35025df1229349e074a61931310813e2f8cc21b125ce5f6c0277f3",
+      "5f494a1ad48a5d9e9012a5b9b72d655f0d4f92786bd38456592ba9b648a55b2e",
   },
   case_law_v6: {
-    groups: "4bf9a0966715614c6d43976180192e3470acf0dc246fd3c42a97e69caacf2104",
+    groups: "4490143d57997b01ea45eb4379f83bb9375f4ff4df2f4dd0ec644f1b02ea5b32",
     fingerprints:
-      "d11ee12fd96323cb6aef47d0e898c00935df72cea78028d6f10816af4705fe7d",
+      "b52d1541cdedf570edaaf937123642dddacfd9e6668342e5a9e98fd0ed7ca633",
     documents:
-      "a37e646575b800f42c5b6517ac755b9b0e4c6b1c823813a073f6eaeffacf1201",
+      "3212c7e382255a6cb2faef0894f4ad4a2587e6ad96a7e436231dd852eb7571e5",
   },
   case_law_v7: {
-    groups: "711aa4c55da86592e1a678208e48827e52d43fb4d3a89297928e06b85e844d95",
+    groups: "6dc1f7c0e814423fbd429c7685e94b2d7c2235ab4992c0195161f6f1effcd6cc",
     fingerprints:
-      "54b64715900ab83489ccbc1e796b584db4d8556c0150778e1ca161e90194c534",
+      "69d6b1fd1d8c7ed5397011ce232780ff63337c9a8e5e22c3e1146961cbe0b05f",
     documents:
-      "8f9837ec3598f3aadccfea58ac120103e9ee195318e44fd3716977369179ff6f",
+      "4276b0e29192bb53d8466256114ae21d3f900d028eb195e3c4c4470592361a26",
   },
   case_law_v8: {
-    groups: "a2018c75ffdfa7ddb7b04ed84ae4158b56e1b552bfaadd6c717d96995729098c",
+    groups: "330f489497850b392ad8a2681ff61dd07b6c3c027014e579158e0598bba66050",
     fingerprints:
-      "8598d8d213527ae4dd7c56c6482df4cd3daea17166ced62a9b14fdf4dac37082",
+      "90a133b258b3672a96a081a581ec8a4a20fc5626f65156e71730ea36b45edecc",
     documents:
-      "14b5a85c467849cd7bcc8df2488492dbe8d9e81fbf26b3ad2b9b2f73daaf29e2",
+      "e51c3b2d22d0cfa515f8f0c45a2f83afe3f400659d1ef7d1f56ec4930e4a774f",
   },
   case_law_v9: {
     groups: "5ee5e92746b27ebc75f0b6033dad4c8b9de12cf2bb06922bbab53dbfd5afe459",
@@ -245,18 +249,18 @@ const FROZEN_CONTRACTS = {
       "283533037e10749f56c2de294e52a5da1a0a6d7f3eef94e787c21cc0c5e57325",
   },
   case_law_v10: {
-    groups: "95327242ad1caa3b79038c657974dc42f55ab67ae57a08b220e022661e747fd2",
+    groups: "0676260ec2d41ed61521cfb114492774579049fb7f2f1dd352dc384fa3dd89d5",
     fingerprints:
-      "f2f49044605e1faf6334546fa7335510568b65168d5c925fa4b5d508a8464f92",
+      "13d1fb0294acd06792b6f92006d5758221a900eed6dc6eded89ae62f55aeced2",
     documents:
-      "f97c1780bb1137c362f45e764d821e27efe380acb154d3a12bc91f59998f34a9",
+      "5fad6985debe2ef6edf8d79d28d3fadcc5cd692dc3cf6d62ccef786d1887c8c7",
   },
   case_law_v11: {
-    groups: "87ef747a004d9311e0a9997fd56b3307d2ecce9d5bf2db0774cd7c9c6649cf44",
+    groups: "78c1c3d59586ae6e1b0f25196757bd568b425afdbff8b374d7572d663fd0ce1c",
     fingerprints:
-      "e4e1a01c4985544ec4f0666ba986fa81110346775590c3ae5792df1782278698",
+      "270f59ba6ae9dc71be4d0d7bb0092ee9344867f73d38840a5ae01cddaccc61cd",
     documents:
-      "72e578bf83f883db28afa7d172918a0fe9d550f08683409da000ef0d6d1042c5",
+      "cacb3e3ddca19ddf330c16141916b650813b27e136e6767700241ad1fc7a691b",
   },
   case_law_v12: {
     groups: "02aad6904415f83ad2a765313fca878ab51476bb696c9122a8679b76a7b1a32c",
@@ -266,11 +270,11 @@ const FROZEN_CONTRACTS = {
       "01ad7f4e57a505dc5c8ac558fd98e40f5a7193251b0796d9719f2067c289fbe2",
   },
   case_law_v13: {
-    groups: "66304af90d4c762f474aa09a4a2d1f6960570a1d1564df6e375b6833ae4f6fb3",
+    groups: "60fabac78a4ddcb771e1116f33c90ea6db280bee70809b4ffb025a2151006b6b",
     fingerprints:
-      "29a2bef89034cde3654af364ccf2d55df4029263bd51348867b2016a06e11856",
+      "9244eeee0c191c7f122fb167dd1d5d27a453ee1829424ed9fc0349e442ac17fd",
     documents:
-      "42da33891ad3c5663d3d81824b3095929be27e9515158fc1bd70231a579a95c2",
+      "325a8135695fbfd227a79af8093a5f281b0d5f200c95e6205615db9561e1bdd1",
   },
   legislation_v2: {
     groups: "42013b5f1ae0430d68165adf80e2094e438916f75ded71661bdaca7094180384",
@@ -327,13 +331,24 @@ test("the sampled decision of a group that reads its keys carries them on every 
     ({ jurisdiction }) => jurisdiction === "USA",
   );
   expect(samples).toHaveLength(1);
+  const appendixTerms = [
+    "12 CFR Supplement I to Part 1026",
+    "10 CFR Appendix B to Part 2",
+    "Appendix A to Chapter V, Title 31",
+    "14 CFR pt. 91, SFAR No. 108",
+  ].map((text) => {
+    const read = readUsProvisionFilter(text);
+    return read.type === "resolved" ? read.key : panic(text);
+  });
   for (const document of samples.flatMap(({ documents }) => documents)) {
     expect(document).toHaveProperty(
       "provision_keys",
       expect.arrayContaining([
         "42 U.S.C. 2000e-5|s2000e-5/f/1/C",
         "20 C.F.R. 404.1520|s404.1520/g",
+        "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/4/iii",
         "5 U.S.C. 552|s552/b/6",
+        ...appendixTerms,
       ]),
     );
   }

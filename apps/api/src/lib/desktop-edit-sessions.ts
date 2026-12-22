@@ -4,6 +4,7 @@ import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-han
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -115,12 +116,12 @@ export const refreshDesktopEditSessionLiveness = async (
         else ${computeTokenExpiresAt("expire").toISOString()}::timestamptz end`,
     })
     .where(
-      and(
+      allOf([
         eq(desktopEditSessions.id, sessionId),
         eq(desktopEditSessions.createdBy, userId),
         eq(desktopEditSessions.sessionTokenHash, sessionTokenHash),
         ...liveDesktopEditSessionPredicates(new Date()),
-      ),
+      ]),
     )
     .returning({ id: desktopEditSessions.id });
 

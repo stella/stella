@@ -11,12 +11,14 @@ import type { ConfigPlugin, ExportedConfig } from "expo/config-plugins";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 
 // The interface languages come from `@stll/locales` itself, so iOS is told
 // exactly the languages the app ships.
@@ -114,7 +116,7 @@ export const SHARE_ROUTE = "share";
 
 /**
  * The stella keyboard's target, built from `keyboard-extension/`: dictation
- * into any app. A keyboard may not record, so the app records and
+ * into any app. For server transcription the app records and
  * transcribes (`modules/keyboard-dictation`), and the two talk through the
  * App Group with the bridge both compile.
  */
@@ -290,6 +292,7 @@ type ExtensionTarget = {
   version: string;
   /** The Swift files in the target's folder. */
   sources: readonly string[];
+  resources?: readonly string[];
   /** What differs per build, read by the target's Info.plist and entitlements. */
   settings: Readonly<Record<string, string>>;
 };
@@ -305,6 +308,7 @@ const addExtensionTarget = (
     buildNumber,
     bundleIdentifier,
     name,
+    resources = [],
     settings,
     sources,
     version,
@@ -321,7 +325,7 @@ const addExtensionTarget = (
   // The xcode package reuses a reference with the same file name, and Xcode
   // refuses one file in two groups, so every name here is the target's own.
   const group = project.addPbxGroup(
-    [...sources, infoPlist, `${name}.entitlements`],
+    [...sources, ...resources, infoPlist, `${name}.entitlements`],
     name,
     name,
   );
@@ -346,7 +350,12 @@ const addExtensionTarget = (
     "Sources",
     target.uuid,
   );
-  project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", target.uuid);
+  project.addBuildPhase(
+    [...resources],
+    "PBXResourcesBuildPhase",
+    "Resources",
+    target.uuid,
+  );
   project.addBuildPhase(
     [],
     "PBXFrameworksBuildPhase",
@@ -386,14 +395,25 @@ type KeyboardExtension = {
 };
 
 /** The keyboard's own sources, the bridge copied beside them and its generated messages. */
+const KEYBOARD_EMOJI_BUNDLE = "KeyboardEmoji.bundle";
 const KEYBOARD_STRINGS_FILE = "KeyboardStrings.swift";
-const KEYBOARD_SOURCES = [
+const TIMER_STORE = "modules/timer-actions/ios/TimerActionsStore.swift";
+const SHARED_KEYBOARD_SOURCES = [
+  KEYBOARD_BRIDGE,
+  TIMER_STORE,
+  "modules/keyboard-dictation/ios/DotScopeSimulation.swift",
+  "modules/keyboard-dictation/ios/KeyboardWaveformView.swift",
+];
+export const KEYBOARD_SOURCES = [
+  ...SHARED_KEYBOARD_SOURCES.map((file) => path.basename(file)),
   "KeyboardViewController.swift",
   "KeyboardKeys.swift",
+  "CzechTyping.swift",
+  "KeyboardEmojiPanel.swift",
   "KeyboardHaptics.swift",
-  "KeyboardWaveformView.swift",
+  "KeyboardFieldKind.swift",
+  "KeyboardTouch.swift",
   "KeyboardUndo.swift",
-  path.basename(KEYBOARD_BRIDGE),
   KEYBOARD_STRINGS_FILE,
 ];
 
@@ -417,6 +437,7 @@ const withKeyboardExtension: ConfigPlugin<KeyboardExtension> = (
         buildNumber: mod.ios?.buildNumber ?? "1",
         version: mod.version ?? APP_VERSION,
         sources: KEYBOARD_SOURCES,
+        resources: [KEYBOARD_EMOJI_BUNDLE],
         settings: {
           STELLA_APP_GROUP: appGroup,
           STELLA_APP_NAME: displayName,
@@ -445,10 +466,29 @@ export const copyKeyboardExtension = ({
   cpSync(path.join(projectRoot, KEYBOARD_EXTENSION_FOLDER), destination, {
     recursive: true,
   });
-  cpSync(
-    path.join(projectRoot, KEYBOARD_BRIDGE),
-    path.join(destination, path.basename(KEYBOARD_BRIDGE)),
+  // Ship independent locale files so the extension never decodes the entire index.
+  const archive = path.join(destination, "KeyboardEmojiKeywords.gz");
+  const bundle = path.join(destination, KEYBOARD_EMOJI_BUNDLE);
+  mkdirSync(bundle);
+  const files: unknown = JSON.parse(
+    gunzipSync(readFileSync(archive)).toString("utf-8"),
   );
+  if (files === null || typeof files !== "object") {
+    panic("Invalid keyboard emoji archive");
+  }
+  for (const [code, keywords] of Object.entries(files)) {
+    if (!/^(?:[a-z]{2}|LICENSE)$/u.test(code) || typeof keywords !== "string") {
+      panic("Invalid keyboard emoji locale");
+    }
+    writeFileSync(path.join(bundle, `${code}.txt`), keywords);
+  }
+  rmSync(archive);
+  for (const shared of SHARED_KEYBOARD_SOURCES) {
+    cpSync(
+      path.join(projectRoot, shared),
+      path.join(destination, path.basename(shared)),
+    );
+  }
   writeFileSync(
     path.join(destination, KEYBOARD_STRINGS_FILE),
     keyboardStringsSwift(readKeyboardStrings(projectRoot)),
@@ -471,10 +511,33 @@ export const readKeyboardStrings = (
         const messages =
           typeof catalog === "object" &&
           catalog !== null &&
-          "keyboard" in catalog
-            ? catalog.keyboard
+          "keyboard" in catalog &&
+          "matter" in catalog &&
+          typeof catalog.matter === "object" &&
+          catalog.matter !== null &&
+          "startTimer" in catalog.matter &&
+          "pauseTimer" in catalog.matter &&
+          "resumeTimer" in catalog.matter &&
+          "timers" in catalog &&
+          typeof catalog.timers === "object" &&
+          catalog.timers !== null &&
+          "title" in catalog.timers &&
+          "link" in catalog &&
+          typeof catalog.link === "object" &&
+          catalog.link !== null &&
+          "openFailed" in catalog.link &&
+          typeof catalog.keyboard === "object" &&
+          catalog.keyboard !== null
+            ? {
+                ...catalog.keyboard,
+                startTimer: catalog.matter.startTimer,
+                pauseTimer: catalog.matter.pauseTimer,
+                resumeTimer: catalog.matter.resumeTimer,
+                timers: catalog.timers.title,
+                openFailed: catalog.link.openFailed,
+              }
             : undefined;
-        if (typeof messages !== "object" || messages === null) {
+        if (messages === undefined) {
           return panic(`${name} has no keyboard messages`);
         }
         return [

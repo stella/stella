@@ -61,6 +61,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
+import { euEcjAdapter } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
   assemblePlKioDecision as uncheckedAssemblePlKioDecision,
   plKioAdapter,
@@ -1176,6 +1177,69 @@ test("a re-parse its parsing budget refuses keeps the stored text and records th
   );
 
   await sourceLease.release();
+});
+
+test("a bare stored copy that lost its keyword spacing and builds nothing is refused as such and never withdrawn", async () => {
+  const replayBareChain = async (chain: string) => {
+    const { id, sourceId } = await insertRowHoldingAPage({
+      label: "bare-keyword-spacing",
+    });
+    await db
+      .update(caseLawDecisions)
+      .set({ ecli: "ECLI:EU:C:2026:11", decisionDate: "2026-01-15" })
+      .where(eq(caseLawDecisions.id, id));
+    const run = await replayCaseLawSource({
+      fieldPreview: false,
+      adapter: euEcjAdapter,
+      scopedDb,
+      sourceId,
+      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+      // A keyword line inside the site's own shell and no converter
+      // output: a build keeps nothing of it.
+      readStoredRaw: async () =>
+        await Promise.resolve(
+          new TextEncoder().encode(
+            `<html><body><div class="ecl-site-header">Site</div><p class="C71Indicateur">${chain}</p></body></html>`,
+          ),
+        ),
+      sourceLease: null,
+      bound: { type: "at-most", limit: 10 },
+      pageSize: 10,
+      rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+    });
+    if (run.type !== "ran") {
+      throw new TypeError("Expected the EU Court source to replay");
+    }
+    return { report: run.report, id };
+  };
+
+  const flattened = await replayBareChain(
+    "(Henkilötietojen suoja — Tietosuojan taso)",
+  );
+  expect(
+    flattened.report.rejections[STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST],
+  ).toBe(1);
+  expect(
+    flattened.report.rejections[STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT],
+  ).toBe(0);
+  expect(flattened.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]).toBe(0);
+  expect((await storedDocumentOf(flattened.id))?.fulltext).toBe(
+    STORED_PAGE_TEXT,
+  );
+
+  // The same row with its no-break space kept builds nothing either, and is
+  // the one the policy withdraws: the refusal above is what keeps a row whose
+  // spacing was lost from being taken for a row with no document.
+  const kept = await replayBareChain(
+    `(Henkilötietojen suoja${String.fromCodePoint(0xa0)}— Tietosuojan taso)`,
+  );
+  expect(kept.report.rejections[STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT]).toBe(
+    1,
+  );
+  expect(
+    kept.report.rejections[STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST],
+  ).toBe(0);
+  expect(kept.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]).toBe(1);
 });
 
 test("the withdrawal takes the document and keeps the decision", async () => {

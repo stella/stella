@@ -12,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+
 const ROOT = path.resolve(import.meta.dir, "..");
 const SCRIPT = "scripts/require-hook-deps.sh";
 
@@ -42,7 +44,7 @@ const withCheckout = (
         stderr: "pipe",
       });
       return {
-        exitCode: result.exitCode,
+        exitCode: childExitStatus(result),
         stderr: result.stderr.toString(),
         bunCalled: existsSync(calls),
       };

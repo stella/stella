@@ -8,12 +8,19 @@ import {
   PdfStream,
   rgb,
 } from "@libpdf/core";
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
+
+import init from "@stll/pdf-engine/editor";
+import editorPath from "@stll/pdf-engine/editor.wasm" with { type: "file" };
 
 import type { PageCleanScan } from "./clean-scan-placement";
 import { isPageTransformRequest } from "./page-editor-protocol";
 import type { PagePlanEntry } from "./page-editor-protocol";
 import { transformPagePlan } from "./page-editor-transform";
+
+beforeAll(async () => {
+  await init({ module_or_path: await Bun.file(editorPath).arrayBuffer() });
+});
 
 const sourceBytes = async (): Promise<Uint8Array> => {
   const pdf = PDF.create();
@@ -66,7 +73,7 @@ describe("page transformation plans", () => {
   test("reorders, removes, duplicates, rotates, and splits without mutating sources", async () => {
     const bytes = await sourceBytes();
     const snapshot = bytes.slice();
-    const outputs = await transformPagePlan({
+    const outputs = transformPagePlan({
       sources: [{ id: "source", bytes: toArrayBuffer(bytes) }],
       pages: [
         { id: "one", sourceId: "source", sourcePageIndex: 0, rotation: 0 },
@@ -88,11 +95,15 @@ describe("page transformation plans", () => {
     expect(first.getPageCount()).toBe(3);
     expect(second.getPageCount()).toBe(1);
     expect(first.getPage(1)?.rotation).toBe(90);
+    const labels = (pdf: PDF) =>
+      pdf.getPages().map((page) => page.extractText().text.trim());
+    expect(labels(first)).toEqual(["three", "two", "two"]);
+    expect(labels(second)).toEqual(["one"]);
   });
 
   test("applies normalized crop to a copied page", async () => {
     const bytes = await sourceBytes();
-    const [output] = await transformPagePlan({
+    const [output] = transformPagePlan({
       sources: [{ id: "source", bytes: toArrayBuffer(bytes) }],
       pages: [
         {
@@ -117,7 +128,7 @@ describe("page transformation plans", () => {
   });
 
   test("crops relative to a CropBox the page inherits", async () => {
-    const [output] = await transformPagePlan({
+    const [output] = transformPagePlan({
       sources: [
         {
           id: "source",
@@ -153,7 +164,7 @@ describe("page transformation plans", () => {
     "maps a visual left-edge crop through a $rotation-degree rotation",
     async ({ height, rotation, width, x, y }) => {
       const bytes = await sourceBytes();
-      const [output] = await transformPagePlan({
+      const [output] = transformPagePlan({
         sources: [{ id: "source", bytes: toArrayBuffer(bytes) }],
         pages: [
           {
@@ -221,7 +232,7 @@ describe("cleaned scan pages", () => {
       outputs: [["cleaned"]],
     };
     expect(isPageTransformRequest(request)).toBe(true);
-    const [output] = await transformPagePlan(request);
+    const [output] = transformPagePlan(request);
     if (!output) {
       throw new Error("Expected one transformed output");
     }
@@ -279,6 +290,7 @@ describe("cleaned scan pages", () => {
       const box = page.getMediaBox();
 
       expect(page.rotation).toBe(rotation);
+      expect(page.extractText().text.trim()).toBe("");
       expect(box.x).toBe(0);
       expect(box.y).toBe(0);
       expect(box.width).toBeCloseTo(200);
@@ -324,7 +336,7 @@ describe("cleaned scan pages", () => {
   test("thousands of repeated cleaned pages retain placement and share one embedded image", async () => {
     const bytes = await sourceBytes();
     const pageCount = 16_384;
-    const [output] = await transformPagePlan({
+    const [output] = transformPagePlan({
       sources: [{ id: "source", bytes: toArrayBuffer(bytes) }],
       pages: [
         {

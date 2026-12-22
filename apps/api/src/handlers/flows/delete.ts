@@ -6,6 +6,7 @@ import { flowDefinitionParamsSchema } from "@/api/handlers/flows/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { syncFlowScheduleTrigger } from "@/api/lib/flows/sync-flow-schedule-trigger";
 
@@ -34,33 +35,29 @@ const deleteFlowDefinition = createSafeRootHandler(
 
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
-        const definition = await tx.query.flowDefinitions.findFirst({
-          where: {
-            id: { eq: params.flowId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true, name: true, trigger: true, enabled: true },
-        });
+        // Runs outlive their definition: `flow_runs.definition_id` is
+        // ON DELETE SET NULL and each run keeps a self-contained snapshot, so
+        // deleting the definition never destroys run history.
+        const definition = singleDeletedRow(
+          await tx
+            .delete(flowDefinitions)
+            .where(
+              and(
+                eq(flowDefinitions.id, params.flowId),
+                eq(flowDefinitions.organizationId, organizationId),
+              ),
+            )
+            .returning({ id: flowDefinitions.id, name: flowDefinitions.name }),
+          params.flowId,
+        );
         if (!definition) {
           return null;
         }
 
-        // Runs outlive their definition: `flow_runs.definition_id` is
-        // ON DELETE SET NULL and each run keeps a self-contained snapshot, so
-        // deleting the definition never destroys run history.
-        await tx
-          .delete(flowDefinitions)
-          .where(
-            and(
-              eq(flowDefinitions.id, params.flowId),
-              eq(flowDefinitions.organizationId, organizationId),
-            ),
-          );
-
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.FLOW_DEFINITION,
-          resourceId: params.flowId,
+          resourceId: definition.id,
           changes: { deleted: { old: { name: definition.name }, new: null } },
         });
 

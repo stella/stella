@@ -1,12 +1,12 @@
 {
   "id": "no-stale-form-reset",
   "rules": ["no-stale-form-reset/no-stale-form-reset"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-25T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
-    "--bun",
-    "oxlint",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
     "-c",
     "oxlint.config.ts",
     "--allow",

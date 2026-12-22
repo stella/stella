@@ -19,6 +19,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import createNumberSeries from "@/api/handlers/number-series/create";
+import previewNumberSeries from "@/api/handlers/number-series/preview";
 import updateNumberSeries from "@/api/handlers/number-series/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { allocateNumber } from "@/api/lib/billing/number-series";
@@ -127,6 +128,75 @@ describe("number series allocation", () => {
       new Date("2026-01-01T00:01:00.000Z"),
     );
     expect(nextPeriod.unwrap().number).toBe("INV-2026-001");
+  });
+
+  test("preview and issue agree on the final integer and leave an exhausted period unchanged", async () => {
+    const seriesId = await createSeries(ids.orgA, {
+      pattern: "LIMIT-{YYYY}-{SEQ}",
+    });
+    const issueDate = "2028-04-15";
+    const issuedAt = new Date(issueDate);
+    await testDb.insert(numberSeriesCounters).values({
+      organizationId: ids.orgA,
+      seriesId,
+      periodKey: "LIMIT-2028-",
+      lastValue: 2_147_483_646,
+    });
+    const preview = async () =>
+      await previewNumberSeries.handler(
+        asTestRaw<Parameters<typeof previewNumberSeries.handler>[0]>({
+          params: { numberSeriesId: seriesId },
+          query: { issueDate },
+          request: new Request(
+            `https://example.test/v1/number-series/${seriesId}/preview?issueDate=${issueDate}`,
+          ),
+          route:
+            "/v1/number-series/:numberSeriesId/preview" satisfies ApiRoutePath,
+          safeDb: createSafeDb(testDb, [], ids.orgA, ids.userA1),
+          session: { activeOrganizationId: ids.orgA },
+          memberRole: sessionMemberRole("owner"),
+          user: { id: ids.userA1 },
+          recordAuditEvent: async () => {},
+        }),
+      );
+    const number = "LIMIT-2028-2147483647";
+    expect(await preview()).toEqual({
+      seriesId,
+      number,
+      availability: "available",
+    });
+    const issued = await allocateInOrg(ids.orgA, seriesId, issuedAt);
+    expect(issued.unwrap().number).toBe(number);
+    expect(await preview()).toEqual({
+      code: 409,
+      response: { code: "conflict", message: "Number series exhausted" },
+    });
+    const refused = await allocateInOrg(ids.orgA, seriesId, issuedAt);
+    expect(refused).toMatchObject({
+      error: {
+        status: 409,
+        code: "conflict",
+        message: "Number series exhausted",
+      },
+    });
+    expect(
+      await testDb
+        .select({ lastValue: numberSeriesCounters.lastValue })
+        .from(numberSeriesCounters)
+        .where(eq(numberSeriesCounters.seriesId, seriesId)),
+    ).toEqual([{ lastValue: 2_147_483_647 }]);
+    expect(
+      await testDb
+        .select({ number: numberSeriesAllocations.number })
+        .from(numberSeriesAllocations)
+        .where(eq(numberSeriesAllocations.seriesId, seriesId)),
+    ).toEqual([{ number }]);
+    const next = await allocateInOrg(
+      ids.orgA,
+      seriesId,
+      new Date("2029-01-01"),
+    );
+    expect(next.unwrap().number).toBe("LIMIT-2029-001");
   });
 
   test("renders a custom prefix and the configured sequence padding", async () => {

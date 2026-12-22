@@ -1,3 +1,5 @@
+// parser-output-unchanged: The BOE request interval applies only to the new host.
+// parser-output-unchanged: Italian archive registration leaves existing sources and their publisher policies unchanged.
 // parser-output-unchanged: The HUDOC publisher gate leaves the existing publishers' pacing policies unchanged.
 // parser-output-unchanged: Polish VAT and KRS reserve new source-specific request slots. Existing case-law adapters keep their request budgets and parse the same payloads.
 // parser-output-unchanged: the Finanční správa and Ministry of the Interior gate entries are new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -192,7 +194,17 @@ export const PUBLISHER_GATES = {
     intervalMs: 1000,
     hosts: ["orzeczenia.uzp.gov.pl"],
   },
+  "boe-es": {
+    publisher: "Agencia Estatal Boletín Oficial del Estado",
+    intervalMs: 3000,
+    hosts: ["www.boe.es"],
+  },
   /** ipo.trybunal.gov.pl. */
+  "corte-costituzionale-it": {
+    publisher: "Corte costituzionale",
+    intervalMs: 5000,
+    hosts: ["dati.cortecostituzionale.it"],
+  },
   "trybunal-pl": {
     publisher: "Trybunał Konstytucyjny",
     intervalMs: 1500,

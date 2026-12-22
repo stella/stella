@@ -289,6 +289,7 @@
         "refundDue": "Tagastamisele",
         "summary": "Makstud {paid}, tasumata {outstanding}",
         "title": "Maksed",
+        "unconfirmed": "Makse võib olla juba registreeritud. Enne uuesti proovimist kontrollige selle arve makseid.",
         "void": "Tühista makse",
         "voided": "Tühistatud"
       },
@@ -656,7 +657,7 @@
       "value": "Välja väärtus"
     },
     "datePrecision": "Kuupäeva täpsus",
-    "deleteBlockedByMattersCount": "See kontakt on endiselt toimikutes kliendiks määratud. Määrake need toimikud ümber või kustutage need enne kontakti kustutamist.",
+    "deleteBlockedByMattersCount": "Kontakte, kes on toimikutes või arvetel kliendiks määratud, ei saa kustutada. Määrake esmalt need toimikud ümber või kustutage need ning kustutage need arved. Kui arvet ei saa kustutada, jääb alles ka selle klient.",
     "deleteBlockedCount": "Eemaldamata kontaktid: {count}",
     "deleteContact": "Kustuta kontakt",
     "deleteContactBlockedByMatters": "See kontakt on endiselt toimikutes kliendiks määratud. Määrake need toimikud ümber või kustutage need enne kontakti kustutamist.",

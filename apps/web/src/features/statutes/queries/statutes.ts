@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/limits";
 import { PUBLIC_STATUTE_SEARCH_PAGE_SIZE_MAX } from "@stll/api-contract/search";
 import type { StatuteListSort } from "@stll/api-contract/statute-list-sort";
+import { pushEach } from "@stll/collections";
 import { DOCUMENT_WINDOW_KIND } from "@stll/legal-ast/document-window";
 
 import { DEFAULT_PUBLIC_LAW_PAGE_SIZE } from "@/components/public-law-table/public-law-pagination.logic";
@@ -508,7 +509,7 @@ const readStatuteVersionsFrom = async ({
 }: ReadVersionsWalkOptions): Promise<StatuteVersionsPage["items"]> => {
   const data = await readStatuteVersionsPage({ cursor, documentId, signal });
 
-  collected.push(...data.items);
+  pushEach(collected, data.items);
 
   if (data.nextCursor === null) {
     return collected;

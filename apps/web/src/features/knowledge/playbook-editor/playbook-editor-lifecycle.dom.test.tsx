@@ -2,7 +2,6 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
 import fc from "fast-check";
 import { createStore } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
@@ -178,8 +177,8 @@ const mountEditor = async (
   client.setQueryData(documentTypesOptions(ORGANIZATION_ID).queryKey, {
     items: [],
   });
-  const store = createStore<InspectorTabsStore>()(
-    immer((set, get) => createInspectorTabsSlice(set, get)),
+  const store = createStore<InspectorTabsStore>()((set, get) =>
+    createInspectorTabsSlice(set, get),
   );
   store.getState().openView({
     id: tabId,

@@ -2,13 +2,15 @@ import { Suspense, use, useTransition } from "react";
 
 import { Result } from "better-result";
 import { Stack, useRouter } from "expo-router";
-import { RefreshControl, ScrollView } from "react-native";
+import { Platform, RefreshControl, ScrollView } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 
 import { useChanged, useRevisedLoad } from "@/components/changes";
 import { EmptyCard } from "@/components/empty-state-screen";
+import { useLinkedScreen } from "@/components/linked-screen-header";
 import { LoadFailedCard } from "@/components/load-failure";
 import { cardListContentStyle } from "@/components/screen-content";
 import { TimerCard } from "@/components/timer-card";
@@ -16,6 +18,7 @@ import { barGlyph } from "@/components/ui/bar-glyph";
 import { useNow } from "@/components/use-now";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import { PlusIcon } from "@/icons.gen";
 import { needsConsent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import { listMatters } from "@/state/matters";
@@ -38,20 +41,41 @@ const TimersScreen = () => {
   const { state } = useSession();
   const t = useTranslations("timers");
   const router = useRouter();
+  const colors = useAppColors();
+  const { options } = useLinkedScreen({
+    fallback: "/more",
+    presentation: "push",
+  });
+  const openNewTimer = () => router.push("/timers/new");
 
   return (
     <>
-      <Stack.Screen options={{ title: t("title") }} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          onPress={() => {
-            router.push("/timers/new");
-          }}
-        >
-          {barGlyph("plus")}
-          <Stack.Toolbar.Label>{t("startTimer")}</Stack.Toolbar.Label>
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      <Stack.Screen
+        options={{
+          ...options,
+          title: t("title"),
+          headerRight: () =>
+            Platform.OS === "ios" ? null : (
+              <Button
+                accessibilityLabel={t("startTimer")}
+                hitSlop={8}
+                onPress={openNewTimer}
+                size="icon-sm"
+                variant="ghost"
+              >
+                <PlusIcon color={colors.text} size={22} />
+              </Button>
+            ),
+        }}
+      />
+      {Platform.OS === "ios" ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button onPress={openNewTimer}>
+            {barGlyph("plus")}
+            <Stack.Toolbar.Label>{t("startTimer")}</Stack.Toolbar.Label>
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
       {state.status === "signed-in" ? (
         <TimersLoader source={state.source} />
       ) : null}

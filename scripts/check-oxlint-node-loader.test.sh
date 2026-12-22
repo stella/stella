@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Exercise the production plugin graph with Node, which requires explicit extensions.
+# Exercise the production plugin graph through Bun’s config reader.
 bash scripts/check-oxlint-node-loader.sh
 
 set +e

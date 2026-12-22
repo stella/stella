@@ -1,6 +1,6 @@
 import { APIError } from "better-auth/api";
 import { Result } from "better-result";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { roundToBillingIncrement } from "@stll/api-contract/billing";
@@ -20,13 +20,15 @@ import {
 } from "@/api/lib/billing-time";
 import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
 import {
-  lockTimerOwner,
   ownedTimers,
   pauseRunningTimers,
   timerSeconds,
 } from "@/api/lib/billing/time-timers";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
+import {
+  lockDepartingTimerOwner,
+  lockWorkspaceLifecycle,
+} from "@/api/lib/db/aggregate-lock";
 
 /**
  * Close the removed member's single active timer while the caller's
@@ -44,8 +46,7 @@ export const closeRemovedMemberActiveTimer = async ({
   lockWorkspaces?: (tx: Transaction) => Promise<void>;
 }) => {
   const owner = { organizationId, userId };
-  await lockTimerOwner(ownerTx, owner);
-  await ownerTx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${userId}))`);
+  await lockDepartingTimerOwner(ownerTx, owner);
 
   await lockWorkspaces?.(ownerTx);
 

@@ -3,6 +3,7 @@ import { randomUUIDv7 } from "bun";
 import { and, eq } from "drizzle-orm";
 
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
+import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 
 import { legalReaderAnnotations } from "@/api/db/schema";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
@@ -34,6 +35,7 @@ const REPLAY_COLUMNS = {
   id: legalReaderAnnotations.id,
   kind: legalReaderAnnotations.kind,
   quote: legalReaderAnnotations.quote,
+  pdfOffsetVersion: legalReaderAnnotations.pdfOffsetVersion,
   quotePrefix: legalReaderAnnotations.quotePrefix,
   quoteSuffix: legalReaderAnnotations.quoteSuffix,
   startOffset: legalReaderAnnotations.startOffset,
@@ -117,6 +119,7 @@ const placementColumns = (
         verificationRunId: null,
         verificationClaimId: null,
         entityId: placement.entityId,
+        pdfOffsetVersion: placement.pdfOffsetVersion,
         pageTextSha256:
           placement.pageTextSha256ByAnchorId.get(blockAnchorId) ??
           panic("A placed document span has no page digest"),
@@ -276,6 +279,12 @@ export const createReaderAnnotationHandler = async function* ({
               ),
             );
           if (
+            (placement.type === "matter-document" &&
+              existingRows.some(
+                (row) =>
+                  (row.pdfOffsetVersion ?? PDF_OFFSET_VERSION) !==
+                  placement.pdfOffsetVersion,
+              )) ||
             !storedAnnotationMatchesRequest({
               body,
               identity: replayIdentity,

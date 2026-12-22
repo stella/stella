@@ -9,6 +9,7 @@ export const LOCAL_ONLY_FEATURES = [
   {
     callerType: "ClipboardCaller",
     commandOwners: [
+      { module: "src/clipboard_pin_commands.rs", prefixes: ["clipboard_"] },
       { module: "src/clipboard_commands.rs", prefixes: ["clipboard_"] },
     ],
     id: "clipboard",
@@ -30,6 +31,7 @@ export const LOCAL_ONLY_FEATURES = [
       ],
       "src-tauri/capabilities/clipboard.json": [
         "src/clipboard/ClipboardApp.tsx",
+        "src/clipboard/ClipboardPinDialog.tsx",
         "src/clipboard/ClipboardGroupFields.tsx",
         "src/clipboard/ClipboardImagePreview.tsx",
         "src/clipboard/clips-copy-routing.ts",

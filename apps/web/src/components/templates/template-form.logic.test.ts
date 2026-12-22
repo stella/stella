@@ -4,7 +4,6 @@ import type { ResolvedField } from "./template-discover-types";
 import {
   buildInitialValues,
   groupFieldsByPrefix,
-  runLeadingSingleFlight,
   savedFillNotices,
   visibleItemFields,
 } from "./template-form.logic";
@@ -55,50 +54,6 @@ describe("notices for a fill saved into a matter", () => {
       { kind: "createdIncomplete" },
       { kind: "structureErrors", count: 1 },
     ]);
-  });
-});
-
-describe("runLeadingSingleFlight", () => {
-  test("coalesces every concurrent caller into one operation", async () => {
-    const state: { current: Promise<void> | null } = { current: null };
-    let calls = 0;
-    const operation = async () => {
-      calls += 1;
-    };
-
-    const concurrent = Array.from({ length: 100 }, async () => {
-      await runLeadingSingleFlight(state, operation);
-    });
-
-    expect(calls).toBe(1);
-    await Promise.all(concurrent);
-
-    await runLeadingSingleFlight(state, operation);
-    expect(calls).toBe(2);
-  });
-
-  test("releases the gate after rejection", async () => {
-    const state: { current: Promise<void> | null } = { current: null };
-    let shouldReject = true;
-    const operation = async () => {
-      if (shouldReject) {
-        throw new Error("expected operation failure");
-      }
-    };
-
-    const rejection = await Promise.allSettled([
-      runLeadingSingleFlight(state, operation),
-    ]).then(([settlement]): unknown =>
-      settlement.status === "fulfilled" ? null : settlement.reason,
-    );
-    expect(rejection).toBeInstanceOf(Error);
-    expect(rejection instanceof Error ? rejection.message : "").toBe(
-      "expected operation failure",
-    );
-    shouldReject = false;
-
-    await runLeadingSingleFlight(state, operation);
-    expect(state.current).toBeNull();
   });
 });
 
@@ -162,7 +117,9 @@ describe("per-item field visibility", () => {
     itemAliases: ["p"],
     itemFields: [
       { path: "vip", kind: "boolean", count: 1 },
-      { path: "name", kind: "string", count: 1 },
+      { path: "name", kind: "string", count: 1, aiAdapt: true },
+      { path: "summary", kind: "string", count: 1, aiPrompt: "Summarize" },
+      { path: "total", kind: "string", count: 1, formula: "fee * 2" },
       { path: "title", kind: "string", count: 1, visibleWhen: "p.vip" },
       { path: "salutation", kind: "string", count: 1, visibleWhen: "vip" },
       { path: "closing", kind: "string", count: 1, visibleWhen: "loop.last" },
@@ -177,6 +134,25 @@ describe("per-item field visibility", () => {
       values,
       conditions: [],
     }).map((sub) => sub.path);
+
+  test("a required row with an empty drafting prompt remains editable", () => {
+    const item = {
+      path: "role",
+      kind: "string",
+      count: 1,
+      required: true,
+      aiPrompt: "",
+    } as const;
+    expect(
+      visibleItemFields({
+        field: { ...persons, itemFields: [item] },
+        index: 0,
+        itemCount: 1,
+        values: {},
+        conditions: [],
+      }),
+    ).toEqual([item]);
+  });
 
   test("each item asks only for the fields its own branch renders", () => {
     const values = {

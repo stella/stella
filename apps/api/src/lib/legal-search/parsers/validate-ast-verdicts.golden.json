@@ -5828,6 +5828,402 @@
     }
   },
   {
+    "name": "parsers/eu-ecj/62014TJ0691.en.html.gz#current",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 887205,
+        "astLength": 892792,
+        "retainedPct": 100.6,
+        "blockCount": 1980,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1562,
+          "paragraph-holding": 7,
+          "paragraph-signature": 4,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 43,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3666,
+          "textCharacters": 1792753,
+          "ancestorChecks": 7218
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.en.html.gz#dropped-paragraph",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 887205,
+        "astLength": 892268,
+        "retainedPct": 100.6,
+        "blockCount": 1979,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1561,
+          "paragraph-holding": 7,
+          "paragraph-signature": 4,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 43,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3666,
+          "textCharacters": 1792753,
+          "ancestorChecks": 7218
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.en.html.gz#duplicated-paragraph",
+    "result": {
+      "ok": true,
+      "issues": [
+        {
+          "code": "DUPLICATE_BLOCKS",
+          "message": "1 consecutive duplicate blocks",
+          "severity": "warning"
+        }
+      ],
+      "stats": {
+        "originalLength": 887205,
+        "astLength": 893316,
+        "retainedPct": 100.7,
+        "blockCount": 1981,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1563,
+          "paragraph-holding": 7,
+          "paragraph-signature": 4,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 43,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 1,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3666,
+          "textCharacters": 1792753,
+          "ancestorChecks": 7218
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.en.html.gz#merged-words",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 887205,
+        "astLength": 892791,
+        "retainedPct": 100.6,
+        "blockCount": 1980,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1562,
+          "paragraph-holding": 7,
+          "paragraph-signature": 4,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 43,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3666,
+          "textCharacters": 1792753,
+          "ancestorChecks": 7218
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.en.html.gz#reordered-blocks",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 887205,
+        "astLength": 892792,
+        "retainedPct": 100.6,
+        "blockCount": 1980,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1562,
+          "paragraph-holding": 7,
+          "paragraph-signature": 4,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 43,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3666,
+          "textCharacters": 1792753,
+          "ancestorChecks": 7218
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.en.html.gz#removed-footnote",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 887205,
+        "astLength": 892756,
+        "retainedPct": 100.6,
+        "blockCount": 1979,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1561,
+          "paragraph-holding": 7,
+          "paragraph-signature": 4,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 43,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3666,
+          "textCharacters": 1792753,
+          "ancestorChecks": 7218
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.ro.html.gz#current",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 936847,
+        "astLength": 940325,
+        "retainedPct": 100.4,
+        "blockCount": 1981,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1562,
+          "paragraph-holding": 7,
+          "paragraph-signature": 5,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 4,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3667,
+          "textCharacters": 1889077,
+          "ancestorChecks": 7220
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.ro.html.gz#dropped-paragraph",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 936847,
+        "astLength": 940061,
+        "retainedPct": 100.3,
+        "blockCount": 1980,
+        "missingWords": ["discordanță", "domeniilor"],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1561,
+          "paragraph-holding": 7,
+          "paragraph-signature": 5,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 4,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3667,
+          "textCharacters": 1889077,
+          "ancestorChecks": 7220
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.ro.html.gz#duplicated-paragraph",
+    "result": {
+      "ok": true,
+      "issues": [
+        {
+          "code": "DUPLICATE_BLOCKS",
+          "message": "1 consecutive duplicate blocks",
+          "severity": "warning"
+        }
+      ],
+      "stats": {
+        "originalLength": 936847,
+        "astLength": 940589,
+        "retainedPct": 100.4,
+        "blockCount": 1982,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1563,
+          "paragraph-holding": 7,
+          "paragraph-signature": 5,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 4,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 1,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3667,
+          "textCharacters": 1889077,
+          "ancestorChecks": 7220
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.ro.html.gz#merged-words",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 936847,
+        "astLength": 940324,
+        "retainedPct": 100.4,
+        "blockCount": 1981,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1562,
+          "paragraph-holding": 7,
+          "paragraph-signature": 5,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 4,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3667,
+          "textCharacters": 1889077,
+          "ancestorChecks": 7220
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.ro.html.gz#reordered-blocks",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 936847,
+        "astLength": 940325,
+        "retainedPct": 100.4,
+        "blockCount": 1981,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1562,
+          "paragraph-holding": 7,
+          "paragraph-signature": 5,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 4,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3667,
+          "textCharacters": 1889077,
+          "ancestorChecks": 7220
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/eu-ecj/62014TJ0691.ro.html.gz#removed-footnote",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 936847,
+        "astLength": 940289,
+        "retainedPct": 100.4,
+        "blockCount": 1980,
+        "missingWords": ["franceza"],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "paragraph-intro": 21,
+          "heading": 194,
+          "paragraph": 1561,
+          "paragraph-holding": 7,
+          "paragraph-signature": 5,
+          "paragraph-publisher-note": 192
+        },
+        "tinyBlocks": 4,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 3667,
+          "textCharacters": 1889077,
+          "ancestorChecks": 7220
+        }
+      }
+    }
+  },
+  {
     "name": "parsers/eu-ecj/62017CJ0258.pl.html.gz#current",
     "result": {
       "ok": true,

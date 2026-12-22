@@ -16,7 +16,7 @@
     "test": "bun run test:unit",
     "test:e2e": "bun run build && bun --bun wxt build -b chrome --mode e2e && bun scripts/assert-manifest.ts e2e && bun --bun playwright test -c playwright.config.ts",
     "test:unit": "bun test --path-ignore-patterns 'e2e/**'",
-    "typecheck": "bun --bun wxt prepare && bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun --bun wxt prepare && bun check -i --no-pretty --all --project=tsconfig.json",
     "zip": "bun --bun wxt zip -b chrome && bun scripts/assert-manifest.ts"
   },
   "dependencies": {
@@ -27,7 +27,7 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@types/chrome": "0.3.10",

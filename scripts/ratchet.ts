@@ -34,13 +34,19 @@ import path from "node:path";
 import { analyse } from "scslre";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   isPublicReadPathModule,
   retainsPromise,
 } from "../.oxlint-plugins/retained-promise-sites.ts";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
+import { VALIDATION_ERROR_STATUSES } from "../apps/api/src/mcp/validation-statuses";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
+import {
+  listCommitBlobs,
+  readBlobs,
+} from "../packages/scripts/src/git-objects";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type CallExpression,
@@ -129,6 +135,8 @@ const TRANSPORT_OWNER_MODULES: ReadonlySet<string> = new Set([
   "apps/api/src/db/sql-client.ts",
   "apps/api/src/lib/email/sns-queue-drain.ts",
   "apps/api/src/lib/push/apns-client.ts",
+  // Builds the OpenAI-compatible SDK client, bound to safe outbound fetch.
+  "apps/api/src/lib/openai-compatible/transport.ts",
 ]);
 
 // Shared source globs + exclusions for the app-source metrics.
@@ -2789,7 +2797,16 @@ const GRADED_HANDLER_CODES: ReadonlySet<string> = new Set(
   Object.keys(GRADED_HANDLER_CODE_REASON),
 );
 
-const mayAnswerServerError = (expression: Node): boolean => {
+// Whether any literal of `literal` type in the expression (a ternary branch,
+// a lookup default) is one of `values`. The type is kept: a status matches
+// only number literals, so `raw === "500"` names no status.
+const holdsLiteral = (
+  expression: Node,
+  {
+    literal,
+    values,
+  }: { literal: "number" | "string"; values: ReadonlySet<string> },
+): boolean => {
   let found = false;
   walk(expression, (node) => {
     if (found) {
@@ -2797,8 +2814,8 @@ const mayAnswerServerError = (expression: Node): boolean => {
     }
     if (
       node.type === "Literal" &&
-      typeof node.value === "number" &&
-      SERVER_ERROR_STATUSES.has(String(node.value))
+      typeof node.value === literal &&
+      values.has(String(node.value))
     ) {
       found = true;
     }
@@ -2806,6 +2823,12 @@ const mayAnswerServerError = (expression: Node): boolean => {
   });
   return found;
 };
+
+const mayAnswerServerError = (expression: Node): boolean =>
+  holdsLiteral(expression, {
+    literal: "number",
+    values: SERVER_ERROR_STATUSES,
+  });
 
 const unwrapParentheses = (expression: Node): Node =>
   expression.type === "ParenthesizedExpression"
@@ -2851,6 +2874,77 @@ const countUnclassifiedHandlerFailures: FileCounter = (content, { file }) => {
       if (status !== undefined && mayAnswerServerError(status) && !graded) {
         count += 1;
       }
+    }
+  });
+  return count;
+};
+
+const VALIDATION_ERROR_CODES: ReadonlySet<string> = new Set([
+  "validation_error",
+]);
+const VALIDATION_STATUS_TEXTS: ReadonlySet<string> = new Set(
+  VALIDATION_ERROR_STATUSES.map(String),
+);
+
+/**
+ * One per `new HandlerError({ … })` that refuses as `validation_error` (its
+ * `code` literal, or no `code` and a 400/413/422 status) without `issues`, or
+ * with `issues: []`. The MCP envelope then names no field (`(root)`), so the
+ * call log cannot say what was refused.
+ *
+ * A syntactic subset, not the envelope: it misses a domain code that falls
+ * back to a validation status, refusals built by factory helpers or
+ * subclasses, spreads, and opaque codes or statuses; it counts any branch
+ * holding a validation literal (`ok ? 400 : 404`, or a status compared with
+ * 400) and leaves out issues that name only the root.
+ */
+const countIssuelessValidationRefusals: FileCounter = (content, { file }) => {
+  if (!content.includes(HANDLER_ERROR_CLASS)) {
+    return 0;
+  }
+  const { program } = parseSyntax({ fileName: file, text: content });
+  let count = 0;
+  walk(program, (node) => {
+    const spec =
+      node.type === "NewExpression" &&
+      isIdentifierNamed(node.callee, HANDLER_ERROR_CLASS)
+        ? node.arguments.at(0)
+        : undefined;
+    if (
+      spec?.type !== "ObjectExpression" ||
+      spec.properties.some((property) => property.type === "SpreadElement")
+    ) {
+      return;
+    }
+    // Shorthand counts as written: `{ issues }` names issues, and a
+    // shorthand `code` or `status` is opaque.
+    const names = (name: string) =>
+      spec.properties.some(
+        (property) =>
+          property.type !== "SpreadElement" &&
+          propertyNameText(property) === name,
+      );
+    const issues = specProperty(spec, "issues")?.value;
+    const namesNoIssue =
+      issues?.type === "ArrayExpression" && issues.elements.length === 0;
+    if (names("issues") && !namesNoIssue) {
+      return;
+    }
+    const code = specProperty(spec, "code")?.value;
+    const status = specProperty(spec, "status")?.value;
+    const refusesValidation = names("code")
+      ? code !== undefined &&
+        holdsLiteral(code, {
+          literal: "string",
+          values: VALIDATION_ERROR_CODES,
+        })
+      : status !== undefined &&
+        holdsLiteral(status, {
+          literal: "number",
+          values: VALIDATION_STATUS_TEXTS,
+        });
+    if (refusesValidation) {
+      count += 1;
     }
   });
   return count;
@@ -4357,6 +4451,17 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
     perFile: true,
   },
   {
+    scope: "file",
+    id: "issueless-validation-refusals",
+    description:
+      "`new HandlerError({ … })` refusals that answer `validation_error` (a `validation_error` code, or no code and a 400/413/422 status) with no `issues` or `issues: []`: the MCP envelope names no field, so the tool call log records only `(root)`. Name the refused input in `issues` (path in the surface's own terms, a closed reason) instead of adding one; gated per file. A syntactic census of direct constructions, not of the envelope: domain codes falling back to a validation status, factory helpers, subclasses, spreads and opaque codes or statuses are not counted; any branch holding a validation literal is",
+    include: ["apps/api/src/**/*.{ts,tsx}"],
+    exclude: isExcludedSource,
+    count: countIssuelessValidationRefusals,
+    perFile: true,
+    growth: "shrink-only",
+  },
+  {
     scope: "repo",
     id: "cross-app-lib-path-copies",
     description:
@@ -4806,7 +4911,6 @@ const readGit = (args: readonly string[]): string => {
 
 type ScanMergeBaseOptions = {
   ref: string;
-  metrics?: readonly RatchetMetric[];
   previous?: TreeScan;
 };
 
@@ -4833,33 +4937,68 @@ const withExportedTree = <T>(ref: string, measure: (root: string) => T): T => {
   }
 };
 
-const scanMergeBase = ({
-  ref,
-  metrics = RATCHET_METRICS,
-  previous,
-}: ScanMergeBaseOptions): Baseline =>
+// Repository metrics may read any file, so the full registry needs the whole
+// tree on disk.
+const scanMergeBase = ({ ref, previous }: ScanMergeBaseOptions): Baseline =>
   withExportedTree(
     ref,
     (root) =>
       scanTree({
         tree: openSourceTree(root, { role: "base" }),
-        metrics,
+        metrics: RATCHET_METRICS,
         previous,
       }).snapshot,
   );
 
+// A disk scan skips hidden entries; `Bun.Glob.match` does not.
+const HIDDEN_PATH = /(?:^|\/)\./u;
+
 // The affected lint planner shares the ratchet's exact debt measurement;
-// no committed allowlist can exempt a newly introduced violation.
+// no committed allowlist can exempt a newly introduced violation. Its metrics
+// count each file alone, so it reads just the files they select from Git's
+// object database instead of writing the base tree to disk.
 export const measureResultBoundaryDebt = (
   base: string,
 ): ReadonlySet<string> => {
-  const snapshot = scanMergeBase({
-    ref: base,
-    metrics: RESULT_BOUNDARY_METRICS,
-  });
-  return new Set(
-    Object.values(snapshot).flatMap(({ files }) => Object.keys(files)),
+  const listing = listCommitBlobs({ repository: REPO_ROOT, revision: base });
+  if (listing.type === "failed") {
+    return panic(`Cannot list the files of ${base}: ${listing.detail}`);
+  }
+  const visible = listing.blobs.filter(
+    ({ file, kind }) => kind === "file" && !HIDDEN_PATH.test(file),
   );
+  const selections = RESULT_BOUNDARY_METRICS.map((metric) => {
+    const globs = metric.include.map((glob) => new Bun.Glob(glob));
+    const blobs = visible.filter(
+      ({ file }) =>
+        globs.some((glob) => glob.match(file)) && !metric.exclude(file),
+    );
+    if (blobs.length === 0) {
+      panic(`ratchet metric ${metric.id} selects no file of ${base}`);
+    }
+    return { metric, blobs };
+  });
+
+  const wanted = new Map(
+    selections.flatMap(({ blobs }) => blobs.map((blob) => [blob.file, blob])),
+  );
+  const read = readBlobs([...wanted.values()], REPO_ROOT);
+  if (read.type === "failed") {
+    return panic(`Cannot read the files of ${base}: ${read.detail}`);
+  }
+
+  const debt = new Set<string>();
+  const decoder = new TextDecoder();
+  for (const { metric, blobs } of selections) {
+    for (const { file } of blobs) {
+      const bytes =
+        read.contents.get(file) ?? panic(`${file} of ${base} was not read`);
+      if (metric.count(decoder.decode(bytes)) > 0) {
+        debt.add(file);
+      }
+    }
+  }
+  return debt;
 };
 
 // --- Diffing ----------------------------------------------------------------
@@ -7389,10 +7528,10 @@ const projectionTieSelfTestFailures = (): string[] => {
 
 const runSelfTest = (): number => {
   const failures: string[] = [];
-  failures.push(...unsignalledSkipSelfTestFailures());
+  pushEach(failures, unsignalledSkipSelfTestFailures());
   const root = mkdtempSync(path.join(tmpdir(), "ratchet-selftest-"));
 
-  failures.push(...dependencyMetricSelfTestFailures(root));
+  pushEach(failures, dependencyMetricSelfTestFailures(root));
 
   const validConfiguration = inspectConfiguration([{ id: "one-metric" }], {
     "one-metric": {
@@ -7939,15 +8078,15 @@ const runSelfTest = (): number => {
     writeFileSync(path.join(root, "bun.lock"), "{ packages: {} }");
     const snapshot = scanAll(root);
 
-    failures.push(...schemaIntrospectionSelfTestFailures(snapshot));
+    pushEach(failures, schemaIntrospectionSelfTestFailures(snapshot));
 
-    failures.push(...asCastSelfTestFailures(snapshot));
-    failures.push(...rawNumericCoercionSelfTestFailures(snapshot));
-    failures.push(...lenientTextDecoderSelfTestFailures(snapshot));
-    failures.push(...failureSinkSelfTestFailures(snapshot));
-    failures.push(...ownerHandleAllowlistSelfTestFailures(snapshot));
+    pushEach(failures, asCastSelfTestFailures(snapshot));
+    pushEach(failures, rawNumericCoercionSelfTestFailures(snapshot));
+    pushEach(failures, lenientTextDecoderSelfTestFailures(snapshot));
+    pushEach(failures, failureSinkSelfTestFailures(snapshot));
+    pushEach(failures, ownerHandleAllowlistSelfTestFailures(snapshot));
 
-    failures.push(...ledgerSelfTestFailures(snapshot));
+    pushEach(failures, ledgerSelfTestFailures(snapshot));
 
     const nullishMetric = requireSnapshot(snapshot, "nullish-array-fallback");
     if (nullishMetric.count !== EXPECTED_NULLISH) {
@@ -7966,8 +8105,9 @@ const runSelfTest = (): number => {
       );
     }
 
-    failures.push(
-      ...unclassifiedRealtimeWriteCapabilitiesSelfTestFailures(snapshot),
+    pushEach(
+      failures,
+      unclassifiedRealtimeWriteCapabilitiesSelfTestFailures(snapshot),
     );
 
     const adHocSubjectGateMetric = requireSnapshot(
@@ -7996,7 +8136,7 @@ const runSelfTest = (): number => {
       );
     }
 
-    failures.push(...inlineClipboardSelfTestFailures(snapshot));
+    pushEach(failures, inlineClipboardSelfTestFailures(snapshot));
 
     const entityGlyphMetric = requireSnapshot(
       snapshot,
@@ -8054,7 +8194,7 @@ const runSelfTest = (): number => {
       failures.push("placeholder-party-names did not exclude a locale file");
     }
 
-    failures.push(...legacyPaintSelfTestFailures(snapshot));
+    pushEach(failures, legacyPaintSelfTestFailures(snapshot));
 
     const superLinearMetric = requireSnapshot(snapshot, "super-linear-regexes");
     if (superLinearMetric.count !== EXPECTED_SUPER_LINEAR_REGEXES) {
@@ -8237,9 +8377,9 @@ const runSelfTest = (): number => {
       );
     }
 
-    failures.push(...repoScopeSelfTestFailures(snapshot));
+    pushEach(failures, repoScopeSelfTestFailures(snapshot));
 
-    failures.push(...resultConventionSelfTestFailures(snapshot));
+    pushEach(failures, resultConventionSelfTestFailures(snapshot));
 
     // The subject-gate counter reads calls, not text: a mention in a comment
     // or a string, and a method of the same name on some object, are not the
@@ -8277,9 +8417,9 @@ const runSelfTest = (): number => {
       }
     }
 
-    failures.push(...diffScopeGapSelfTestFailures());
+    pushEach(failures, diffScopeGapSelfTestFailures());
 
-    failures.push(...projectionTieSelfTestFailures());
+    pushEach(failures, projectionTieSelfTestFailures());
 
     // Diff behavior: equal passes, a rise regresses, a fall is a drop.
     const equal = diffMetric(

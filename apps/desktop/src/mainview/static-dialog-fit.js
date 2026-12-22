@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { createCoalescedDrain } from "@stll/concurrency/coalesced-drain";
+
 // Measure natural content, including the reserved title-bar inset. A change in
 // wording or certificate/status details goes through the same fit operation.
 /**
@@ -11,13 +13,19 @@ export const fitStaticDialog = (resize) => {
     panic("Static dialog markup must contain an HTML content element");
   }
   const dialog = element;
-  let maxHeight = Math.min(960, screen.availHeight - 64);
-  let maxWidth = Math.min(720, screen.availWidth - 64);
+  const limits = {
+    maxHeight: Math.min(960, screen.availHeight - 64),
+    maxWidth: Math.min(720, screen.availWidth - 64),
+  };
   /** @type {number | null} */
   let frame = null;
   let previous = "";
-  const fit = async () => {
-    frame = null;
+  let disposed = false;
+  const fit = createCoalescedDrain(async () => {
+    if (disposed) {
+      return;
+    }
+    const { maxWidth, maxHeight } = limits;
     let width = Math.min(420, maxWidth);
     dialog.style.width = `${width}px`;
     while (dialog.scrollHeight > maxHeight && width < maxWidth) {
@@ -25,7 +33,7 @@ export const fitStaticDialog = (resize) => {
       dialog.style.width = `${width}px`;
     }
     const height = Math.ceil(dialog.getBoundingClientRect().height);
-    const geometry = `${width}:${height}`;
+    const geometry = `${width}:${height}:${maxWidth}:${maxHeight}`;
     if (geometry === previous) {
       return;
     }
@@ -35,15 +43,18 @@ export const fitStaticDialog = (resize) => {
       bounds &&
       (bounds.maxHeight !== maxHeight || bounds.maxWidth !== maxWidth)
     ) {
-      maxHeight = bounds.maxHeight;
-      maxWidth = bounds.maxWidth;
-      previous = "";
+      limits.maxHeight = bounds.maxHeight;
+      limits.maxWidth = bounds.maxWidth;
       schedule();
     }
-  };
+  });
   const schedule = () => {
+    if (disposed) {
+      return;
+    }
     frame ??= requestAnimationFrame(() => {
-      void fit();
+      frame = null;
+      fit();
     });
   };
   const observer = new ResizeObserver(schedule);
@@ -53,6 +64,7 @@ export const fitStaticDialog = (resize) => {
   window.addEventListener(
     "pagehide",
     () => {
+      disposed = true;
       observer.disconnect();
       if (frame !== null) {
         cancelAnimationFrame(frame);

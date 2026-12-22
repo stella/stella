@@ -47,6 +47,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   MEMBER_RUN_QUEUES,
@@ -425,7 +426,7 @@ const resolveStrings = (
       if (resolved === null) {
         return null;
       }
-      values.push(...resolved);
+      pushEach(values, resolved);
     }
     return values;
   }
@@ -1214,7 +1215,7 @@ const treeInput = () => {
     .filter(isProductionSource)
     .toSorted()) {
     const source = readRepoFile(file) ?? "";
-    workerOwnershipErrors.push(...rawWorkerImports(file, source));
+    pushEach(workerOwnershipErrors, rawWorkerImports(file, source));
     const queues = workerQueueNames(file, source, readRepoFile);
     if (queues !== undefined) {
       workerQueues.set(file, queues);
@@ -1509,7 +1510,7 @@ const selfTestSchedulerTasks = (): string[] => {
       );
     }
   }
-  failures.push(...selfTestTypedSchedulerTasks(readFile, expectedTasks));
+  pushEach(failures, selfTestTypedSchedulerTasks(readFile, expectedTasks));
   const task = (name: string, module = "m.ts") => ({ name, module });
   const automation = (module = "m.ts", reason = "r") =>
     ({ authority: "org-automation", module, reason }) as const;
@@ -1895,7 +1896,7 @@ const selfTest = (): number => {
       `swapped worker rows must fail as ${JSON.stringify(expectedSwap)}; got ${JSON.stringify(swapped.errors)}`,
     );
   }
-  failures.push(...selfTestWorkerConstructors());
+  pushEach(failures, selfTestWorkerConstructors());
   const unresolved = auditQueueAuthority({
     hostQueues: [],
     registry: {},
@@ -1941,7 +1942,7 @@ const selfTest = (): number => {
   if (JSON.stringify(keys) !== JSON.stringify(["a-b", "c"])) {
     failures.push(`host table keys must be read; got ${JSON.stringify(keys)}`);
   }
-  failures.push(...selfTestSchedulerTasks());
+  pushEach(failures, selfTestSchedulerTasks());
   for (const failure of failures) {
     console.error(`queue-authority --self-test: ${failure}`);
   }

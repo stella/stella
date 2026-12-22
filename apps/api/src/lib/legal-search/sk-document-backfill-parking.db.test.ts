@@ -14,7 +14,7 @@
 
 import { PDF } from "@libpdf/core";
 import { Panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -29,6 +29,7 @@ import {
   type DocumentStageObservation,
   type DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { PdfDocument } from "@stll/pdf-engine";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -270,12 +271,7 @@ test("parking takes a decision out of the walk at once and keeps it pending", as
 const PUBLISHER_URL =
   "https://obcan.justice.sk/content/public/item/3c4f2a8e-5b1d-4e7a-9c62-8f0d1e2b3a45";
 
-/** A PDF libpdf reads far enough to fail with a plain Error of its own. */
-const UNATTRIBUTED_PARSE_FAILURE_PDF = new TextEncoder().encode(
-  "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-);
-
-/** A PDF libpdf gives up on as unrecoverable. */
+/** A PDF Darkline gives up on as unrecoverable. */
 const UNREADABLE_PDF = new TextEncoder().encode("%PDF-1.7 not a pdf");
 
 /**
@@ -298,6 +294,7 @@ type FetchSeededOptions = {
   rawStorage?: SkDocumentRawStorage;
   answer: () => Promise<Response>;
   observe?: DocumentStageObserver;
+  signal?: AbortSignal;
 };
 
 /** One pass of the unit the walk runs, over a seeded decision. */
@@ -306,6 +303,7 @@ const fetchSeeded = async ({
   label,
   observe,
   rawStorage = memorySkDocumentRawStorage().storage,
+  signal = new AbortController().signal,
 }: FetchSeededOptions) =>
   await fetchDecisionDocument({
     checkRetention: () => undefined,
@@ -320,7 +318,7 @@ const fetchSeeded = async ({
         }),
       ),
     scopedDb,
-    signal: new AbortController().signal,
+    signal,
   });
 
 const insertFetchable = async (
@@ -426,10 +424,67 @@ describe("a failure that may affect every document", () => {
     }
   });
 
-  test("a publisher that is down or refusing this client throws and parks nothing", async () => {
+  test("a refused request comes back typed and parks nothing the first time", async () => {
     const parkedBefore = await countParkedDocuments(scopedDb, sourceId);
 
-    for (const status of [500, 502, 503, 504, 401, 403, 429]) {
+    for (const status of [401, 403]) {
+      const label = `refused-${status}`;
+      await insertFetchable(label);
+
+      const outcome = await fetchSeeded({
+        label,
+        answer: async () =>
+          await Promise.resolve(new Response(null, { status })),
+      });
+
+      expect({ status, outcome }).toEqual({
+        status,
+        outcome: {
+          status: "publisher-refused",
+          refusal: expect.any(AdapterFetchError),
+        },
+      });
+      // A refusal counts as all but the last attempt: the next one parks it.
+      expect({ status, state: await fetchState(label) }).toEqual({
+        status,
+        state: {
+          fulltext: null,
+          documentFetchAttempts: MAX_DOCUMENT_FETCH_ATTEMPTS - 1,
+        },
+      });
+    }
+    expect(await countParkedDocuments(scopedDb, sourceId)).toBe(parkedBefore);
+  });
+
+  test("a refusal that an abort raced counts no attempt past the claim", async () => {
+    const label = "refused-aborted";
+    await insertFetchable(label);
+    const walk = new AbortController();
+
+    const thrown = await rejectionOf(
+      fetchSeeded({
+        label,
+        answer: async () => {
+          walk.abort();
+          return await Promise.resolve(new Response(null, { status: 403 }));
+        },
+        signal: walk.signal,
+      }),
+    );
+
+    // The abort is the walk stopping, not an outcome of this document, and
+    // the fence refuses every write after it: only the claim counted.
+    expect(thrown).not.toHaveProperty("resolved");
+    expect(await fetchState(label)).toEqual({
+      fulltext: null,
+      documentFetchAttempts: 1,
+    });
+  });
+
+  test("a publisher that is down or slowing this client throws and parks nothing", async () => {
+    const parkedBefore = await countParkedDocuments(scopedDb, sourceId);
+
+    for (const status of [500, 502, 503, 504, 429]) {
       const label = `outage-${status}`;
       await insertFetchable(label);
 
@@ -455,22 +510,33 @@ describe("a failure that may affect every document", () => {
     expect(await countParkedDocuments(scopedDb, sourceId)).toBe(parkedBefore);
   });
 
-  test("a parse failure libpdf does not attribute to the bytes propagates and parks nothing", async () => {
+  test("a parse failure Darkline does not attribute to the bytes propagates and parks nothing", async () => {
     await insertFetchable("unattributed-parse");
 
-    const thrown = await rejectionOf(
-      fetchSeeded({
-        label: "unattributed-parse",
-        answer: async () =>
-          await Promise.resolve(new Response(UNATTRIBUTED_PARSE_FAILURE_PDF)),
-      }),
-    );
-
-    // The fixture must reach the parser and fail there, unrecognised;
-    // otherwise this proves nothing about the catch it guards.
-    expect(thrown).toBeInstanceOf(Error);
-    expect(thrown).not.toBeInstanceOf(AdapterFetchError);
-    expect(isUnreadablePdfError(thrown)).toBe(false);
+    const pdf = PDF.create();
+    pdf.addPage({ size: "letter" });
+    const bytes = Uint8Array.from(await pdf.save());
+    const failure = new Error("Court text reader unavailable");
+    const reader = spyOn(
+      PdfDocument.prototype,
+      "styledPage",
+    ).mockImplementation(() => {
+      throw failure;
+    });
+    try {
+      const thrown = await rejectionOf(
+        fetchSeeded({
+          label: "unattributed-parse",
+          answer: async () => await Promise.resolve(new Response(bytes)),
+        }),
+      );
+      expect(reader).toHaveBeenCalled();
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(AdapterFetchError);
+      expect(isUnreadablePdfError(thrown)).toBe(false);
+    } finally {
+      reader.mockRestore();
+    }
     expect(await fetchState("unattributed-parse")).toEqual({
       fulltext: null,
       documentFetchAttempts: 1,

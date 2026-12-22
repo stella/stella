@@ -28,7 +28,7 @@ export const MCP_INSTRUCTIONS_DEFAULT_MAX_CHARS = 1700;
 export const MCP_INSTRUCTIONS_ADVANCED_MAX_CHARS = 1800;
 export const MCP_INSTRUCTIONS_ANONYMIZED_MAX_CHARS = 1130;
 export const MCP_INSTRUCTIONS_DOCUMENTS_MAX_CHARS = 1080;
-// The law text names its sixteen tools, so it sits closest to its cap.
+// The law text names its tools, so it sits closest to its cap.
 export const MCP_INSTRUCTIONS_LAW_MAX_CHARS = 1430;
 
 /**
@@ -91,7 +91,7 @@ Destructive tools refuse to run unless you pass \`confirm: true\`, and you must 
  */
 const lawTools = (publicLawEnabled: boolean): string =>
   publicLawEnabled
-    ? "Corpus: search, then fetch `decision:<uuid>` or `statute:<eli>`. Decisions: search_case_law, resolve_case_law_decision, read_case_law_decision, read_case_law_citations, open_case_law_decision; case_law_coverage before declaring absence. Quotes: verify_quote (only exact is verified). Statutes: resolve_law_citation, search_legislation, read_statute, read_statute_provisions, read_provision_history. Guidance, not case law: search_guidance, read_guidance."
+    ? "Corpus: search, then fetch `decision:<uuid>` or `statute:<eli>`. Decisions: search_case_law, then preview_case_law_results once in Apps. resolve_case_law_decision, read_case_law_decision, read_case_law_citations. Check case_law_coverage before declaring absence. Quotes: verify_quote (only exact is verified). Statutes: resolve_law_citation, search_legislation, read_statute, read_statute_provisions, read_provision_history. Guidance, not case law: search_guidance, read_guidance."
     : "The public legal corpus is not enabled on this deployment, so this surface lists no tools.";
 
 const lawInstructions = (
@@ -100,7 +100,7 @@ const lawInstructions = (
 
 ${lawTools(publicLawEnabled)}
 
-Pagination: a paged tool takes a \`cursor\`, and most take a \`limit\`. A response's \`nextCursor\` (null on the last page) is the \`cursor\` for the next page; long text fields are windowed the same way. ${MCP_SECOND_STREAM_RULE}
+Pagination: pass \`nextCursor\` as \`cursor\` until null, including for long text. Most paged tools take a \`limit\`. ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 

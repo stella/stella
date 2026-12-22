@@ -336,7 +336,9 @@ const collectTableRows = (parent: Element): string[][] => {
     }
     const tag = tagNameOf(child);
     if (tag === "thead" || tag === "tbody" || tag === "tfoot") {
-      rows.push(...collectTableRows(child));
+      for (const row of collectTableRows(child)) {
+        rows.push(row);
+      }
       continue;
     }
     if (tag !== "tr") {
@@ -368,7 +370,10 @@ const renderTable = (el: Element): string => {
   if (rows.length === 0) {
     return "";
   }
-  const colCount = Math.max(...rows.map((r) => r.length));
+  let colCount = -Infinity;
+  for (const row of rows) {
+    colCount = Math.max(colCount, row.length);
+  }
   const padded = rows.map((row) => {
     const copy = Array.from(row);
     while (copy.length < colCount) {

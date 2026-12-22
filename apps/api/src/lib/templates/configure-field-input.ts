@@ -18,6 +18,7 @@
 
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import { foldItemCountConstraints } from "@stll/docx-engine/field-filters";
 import {
   CLEARED_FIELD_SOURCE,
@@ -300,10 +301,11 @@ const expandGroups = (
       continue;
     }
     const expanded = expandGroupEntry(entry, leaves);
-    issues.push(...expanded.issues);
+    pushEach(issues, expanded.issues);
     if (expanded.required) {
-      required.push(
-        ...leaves.map((leaf) => ({
+      pushEach(
+        required,
+        leaves.map((leaf) => ({
           field: { path: leaf, required: true },
           index: entry.index,
         })),
@@ -327,7 +329,7 @@ const expandGroups = (
         : entry,
     );
   }
-  applied.push(...created.values());
+  pushEach(applied, created.values());
   return { entries: applied, issues };
 };
 
@@ -455,8 +457,9 @@ const foldLookupFormatChildren = (
       return entry;
     }
     formats.set(parentPath, fold.formats);
-    issues.push(
-      ...fold.drops.map((drop) =>
+    pushEach(
+      issues,
+      fold.drops.map((drop) =>
         formatDropIssue({
           drop,
           index,

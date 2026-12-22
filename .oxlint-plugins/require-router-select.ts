@@ -9,13 +9,13 @@
 // Catches both standalone calls (useParams()) and route-
 // scoped calls (Route.useParams()).
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isIdentifier } from "./utils.ts";
 
 const HOOKS = new Set(["useParams", "useSearch", "useRouteContext"]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-router-select" },
   rules: {
     "require-router-select": {
@@ -101,4 +101,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

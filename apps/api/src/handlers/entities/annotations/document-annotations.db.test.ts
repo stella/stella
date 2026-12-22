@@ -456,6 +456,7 @@ describe.skipIf(!enabled)("marks on a matter document's PDF", () => {
           fieldId: tenant.first.fieldId,
           versionNumber: 1,
           pageNumber: 2,
+          pdfOffsetVersion: "libpdf-reading-utf16-v1",
           pageTextSha256: pdfPageTextSha256(
             tenant.first.pageTexts.get(2) ?? panic("No page 2"),
           ),
@@ -613,6 +614,28 @@ describe.skipIf(!enabled)("marks on a matter document's PDF", () => {
       );
       expect(removed).toEqual({ ok: true });
       expect(await storedMarks(db, tenant)).toHaveLength(0);
+    }));
+
+  test("stores the selected extractor and rejects replays across versions", async () =>
+    await withTenant(async ({ db, tenant }) => {
+      const requestId = createSafeId<"legalReaderAnnotation">();
+      const span = spanOn(tenant.first, 2);
+      const body = {
+        kind: "comment" as const,
+        body: COMMENT,
+        requestId,
+        spans: [{ ...span, pdfOffsetVersion: "darkline-utf16-v2" as const }],
+      };
+      const id = createdId(await create(db, tenant, { body }));
+      expect(listed(await list(db, tenant))).toMatchObject([
+        { id, pdfOffsetVersion: "darkline-utf16-v2", quote: QUOTE },
+      ]);
+      expect(createdId(await create(db, tenant, { body }))).toBe(id);
+      const changed = await create(db, tenant, {
+        body: { ...body, spans: [span] },
+      });
+      expect(changed).toMatchObject({ code: 409 });
+      expect(await storedMarks(db, tenant)).toHaveLength(1);
     }));
 
   test("resending a request id returns the mark it already made", async () =>

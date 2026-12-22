@@ -4,6 +4,9 @@ import { panic, TaggedError } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
+import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
 
 class WorkflowPrivilegePolicyError extends TaggedError(
@@ -269,7 +272,7 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
       ],
     },
     calls:
-      "stella/.github/.github/workflows/npm-independent-release.yml@6addb5b2b11b202554eee18beedcc84fadd09fee",
+      "stella/.github/.github/workflows/npm-independent-release.yml@a4f213c17b1859653b66b5cecb061c02bc8ea656",
     privileges: {
       write: ["contents", "id-token"],
       secrets: ["STELLA_RELEASE_APP_ID", "STELLA_RELEASE_APP_PRIVATE_KEY"],
@@ -313,13 +316,13 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
     },
   },
   ".github/workflows/ci.yml:database-migrations-check": {
-    reason: "ci-plan trusted is false for Dependabot pull requests",
+    reason: "the job uses the scope only to cancel a failed merge group",
     covers: PULL_REQUEST_DEPENDABOT,
     requires: CI_PLAN_TRUSTED,
     privileges: ACTIONS_WRITE,
   },
   ".github/workflows/ci.yml:database-migrations-apply-fresh": {
-    reason: "ci-plan trusted is false for Dependabot pull requests",
+    reason: "the job uses the scope only to cancel a failed merge group",
     covers: PULL_REQUEST_DEPENDABOT,
     requires: CI_PLAN_TRUSTED,
     privileges: ACTIONS_WRITE,
@@ -1057,7 +1060,7 @@ const READ_ONLY_ACTIONS = new Set([
 const actionNameOf = (uses: string): string =>
   uses.toLowerCase().split("@")[0] ?? "";
 const isCheckoutAction = (uses: string): boolean =>
-  actionNameOf(uses) === "actions/checkout";
+  isRepositoryCheckoutAction(uses.toLowerCase());
 
 // Commands that bring another revision into the workspace. The GitHub CLI
 // subcommands match without the `gh` prefix, so a wrapper script counts too.
@@ -1320,8 +1323,9 @@ const analyseJob = (
       (trigger) => !excludesEvent(rawStep["if"], trigger),
     );
     if (reachableTriggers.length > 0) {
-      findings.push(
-        ...finding(
+      pushEach(
+        findings,
+        finding(
           typeof rawStep["name"] === "string"
             ? rawStep["name"]
             : "unnamed step",
@@ -1334,7 +1338,7 @@ const analyseJob = (
   // check out and run whatever the event names.
   const reusableUses = stringField(rawJob["uses"]);
   if (reusableUses !== "") {
-    findings.push(...finding(reusableUses, reachingTriggers));
+    pushEach(findings, finding(reusableUses, reachingTriggers));
   }
   return {
     key: `${file}:${jobName}`,

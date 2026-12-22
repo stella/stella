@@ -1,6 +1,10 @@
 import { panic } from "better-result";
 
-import { DECISION_TYPE_KIND_OTHER } from "@stll/api-contract/case-law-decision-types";
+import {
+  DECISION_TYPE_KIND_OTHER,
+  type DecisionTypeKind,
+} from "@stll/api-contract/case-law-decision-types";
+import { maxOf, pushEach } from "@stll/collections";
 import type {
   JurisdictionProfile,
   WorkIdentifier,
@@ -18,11 +22,14 @@ import {
 
 import {
   decisionTypeFilter,
-  HUDOC_DECISION_TYPE_JURISDICTION,
-  HUDOC_STATED_DECISION_TYPE_KINDS,
+  JURISDICTION_DECISION_TYPE_KINDS,
   KINDED_DECISION_TYPES,
   statedDecisionTypesOf,
 } from "@/api/lib/case-law/decision-type-kind";
+import {
+  provisionKeyFilterTerms,
+  type ProvisionKeyFilterType,
+} from "@/api/lib/case-law/provision-keys";
 import { COURT_PARTITION_FIELD } from "@/api/lib/legal-search/corpus-index-group-contract";
 import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -463,10 +470,10 @@ const legalAlternativeLeaves = (
     case "expandable": {
       const leaves: string[] = [];
       for (const alternative of legalAlternatives(token.value)) {
-        leaves.push(
+        pushEach(leaves, [
           quoteCorpusValue(alternative),
           ...stemLeaves(alternative, stemming),
-        );
+        ]);
       }
       return leaves;
     }
@@ -603,10 +610,10 @@ const spendLeafBudget = (
     leaves += extras.length;
     granted[group] = [...granted[group], ...extras];
   };
-  const furtherLanguages = Math.max(
+  const furtherLanguages = maxOf([
     0,
     ...tokens.map(({ furtherStems }) => furtherStems.length),
-  );
+  ]);
 
   for (const pass of LEAF_BUDGET_PASSES) {
     for (const entry of budgeted) {
@@ -1031,7 +1038,7 @@ export const corpusFreeTextClause = (
     const extras = LEAF_EMIT_ORDER.flatMap((group) =>
       group === "stem" ? core.primary.concat(granted[group]) : granted[group],
     );
-    extras.push(...core.faithful);
+    pushEach(extras, core.faithful);
     // Additional compatibility fields spend only what the ordinary passes left.
     if (
       legacyStemming !== null &&
@@ -1049,7 +1056,7 @@ export const corpusFreeTextClause = (
         ),
       ].filter((leaf) => !extras.includes(leaf));
       if (used + faithful.length <= CORPUS_QUERY_LEAF_BUDGET) {
-        extras.push(...faithful);
+        pushEach(extras, faithful);
         used += faithful.length;
       }
     }
@@ -1091,15 +1098,22 @@ export const corpusDecisionTypeClause = (
       const base = other
         ? KINDED_DECISION_TYPES
         : statedDecisionTypesOf(filter.kind);
-      const hudoc = Object.entries(HUDOC_STATED_DECISION_TYPE_KINDS)
-        .filter(([, kind]) => other || kind === filter.kind)
-        .map(([stated]) => stated);
+      const matchesKind = (kind: DecisionTypeKind) =>
+        kind !== DECISION_TYPE_KIND_OTHER && (other || kind === filter.kind);
       let clause = spellings(base);
-      if (hudoc.length > 0) {
-        if (jurisdiction === HUDOC_DECISION_TYPE_JURISDICTION) {
-          clause = spellings([...base, ...hudoc]);
+      for (const [country, kinds] of Object.entries(
+        JURISDICTION_DECISION_TYPE_KINDS,
+      )) {
+        const scoped = Object.entries(kinds)
+          .filter(([, kind]) => matchesKind(kind))
+          .map(([stated]) => stated);
+        if (scoped.length === 0) {
+          continue;
+        }
+        if (jurisdiction === country) {
+          clause = spellings([...base, ...scoped]);
         } else if (jurisdiction === ALL_CORPUS_JURISDICTIONS) {
-          clause = `(${clause} OR (jurisdiction:${quoteCorpusValue(HUDOC_DECISION_TYPE_JURISDICTION)} AND ${spellings(hudoc)}))`;
+          clause = `(${clause} OR (jurisdiction:${quoteCorpusValue(country)} AND ${spellings(scoped)}))`;
         }
       }
       return other ? `(document_type:* AND NOT ${clause})` : clause;
@@ -1140,6 +1154,14 @@ export type CaseLawCorpusFilters = {
   documentType?: string | undefined;
   jurisdiction?: string | undefined;
   language?: string | undefined;
+  /**
+   * A provision the decisions must cite, as one whole key of the field the
+   * index maps them under (`provisionKeyFilterOf`), with the terms its type
+   * matches (`provisionKeyFilterTerms`). Every passage of a decision carries
+   * all its keys, so the terms filter whole decisions.
+   */
+  provision?:
+    { field: string; key: string; type: ProvisionKeyFilterType } | undefined;
   source?: string | undefined;
 };
 
@@ -1261,6 +1283,15 @@ export const caseLawCorpusFilterClauses = (
   if (filters.dateFrom || filters.dateTo) {
     clauses.push(
       `decision_date:[${filters.dateFrom ?? "*"} TO ${filters.dateTo ?? "*"}]`,
+    );
+  }
+  if (filters.provision !== undefined) {
+    const { field } = filters.provision;
+    const terms = provisionKeyFilterTerms(filters.provision).map(
+      (term) => `${field}:${quoteCorpusValue(term)}`,
+    );
+    clauses.push(
+      terms.length === 1 ? terms.join("") : `(${terms.join(" OR ")})`,
     );
   }
   if (filters.decisionIds !== undefined) {

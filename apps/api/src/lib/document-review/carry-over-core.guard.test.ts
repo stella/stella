@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
 import { guardEnforcesLine } from "../../../../../scripts/guard-rollouts.ts";
+import { sourceLineNumber } from "../../../../../scripts/source-line-number.ts";
 
 const API_SOURCE = path.resolve(import.meta.dir, "../..");
 const OWNER = "lib/document-review/carry-over-core.ts";
@@ -18,9 +19,6 @@ const PREVIOUS_RUN_GUARD = "previous-completed-run-owner";
 
 const EXCLUDED = /\.(?:test|spec|type-test)\.tsx?$|\/__fixtures__\//u;
 const SELF_EXCLUSION = /\bne\(\s*([A-Za-z_$][\w$]*)\.id\s*,/gu;
-
-const lineAt = (source: string, index: number): number =>
-  source.slice(0, index).split("\n").length;
 
 /** The tables a source both filters to completed runs and excludes one run
  *  of by id, with the lines of both predicates: the shape of a "previous
@@ -38,12 +36,12 @@ const previousCompletedRunSites = (
       "gu",
     );
     const completedLines = [...source.matchAll(completed)].map((found) =>
-      lineAt(source, found.index),
+      sourceLineNumber(source, found.index),
     );
     if (completedLines.length === 0) {
       return [];
     }
-    const line = lineAt(source, match.index);
+    const line = sourceLineNumber(source, match.index);
     return [{ table, line, lines: [line, ...completedLines] }];
   });
 

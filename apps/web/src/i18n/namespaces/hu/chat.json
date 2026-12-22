@@ -980,6 +980,19 @@
       "browseWeb": "Böngészés az interneten",
       "generic": "Részfeladat feldolgozása"
     },
+    "subagentTask": {
+      "continued": "Folytatás",
+      "effort": {
+        "deep": "Alapos",
+        "quick": "Gyors",
+        "standard": "Normál"
+      },
+      "question": "Kérdés az asszisztensnek",
+      "status": {
+        "budgetExhausted": "Befejezetlen",
+        "needsInput": "Kérdése van"
+      }
+    },
     "suggestTitle": "Cím javaslata",
     "suggestTitleUnavailableAnonymized": "Anonimizált beszélgetésekhez nem érhető el címjavaslat.",
     "suggestingTitle": "Cím javaslása…",
@@ -1111,6 +1124,7 @@
       "show_app": "Interaktív nézet megjelenítése",
       "show_in_document": "Megjelenítés a dokumentumban",
       "spawn_subagents": "Delegálás alügynököknek",
+      "run_document_review": "Dokumentumellenőrzés indítása",
       "suggestChangesApplied": "{applied, plural, one {# módosítás alkalmazva} other {# módosítás alkalmazva}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# módosítás alkalmazva} other {# módosítás alkalmazva}} ({skipped, plural, one {# kihagyva} other {# kihagyva}})",
       "suggestChangesAuthorNameDialogDescription": "Az automatikus dokumentummódosítások a nyomon követett változtatások szerzőjeként Önhöz lesznek rendelve. A folytatáshoz állítson be egy előnyben részesített nevet.",

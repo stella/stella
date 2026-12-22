@@ -18,14 +18,14 @@
  * reach `§ 316`: the match is on a whole key, never on a string prefix.
  *
  * A link to `42 U.S.C. 2000e-2` at `s2000e-2/a` cuts on `/`, so its keys never
- * name section `2000e`. A filter's anchor is the Czech profile's (`par_`,
- * `cl_`, `odst_`, `pism_`, `bod_`, joined by `-`).
+ * name section `2000e`. A filter's anchor is the one the search's resolver
+ * mints (`caseLawProvisionFilterOf`); a United States filter's key is minted
+ * beside its builder (`us-provision-filter.ts`).
  */
 
-import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
-import type { RequiredStatuteAnchorLevel } from "@stll/legal-ast/statute-anchor-scheme";
-import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
-import type { SectionUnit } from "@stll/legal-atlas/provision-citation-profile";
+import { panic } from "better-result";
+
+import { PROVISION_TERM_MAX_BYTES } from "@stll/api-contract/provision-key";
 
 import {
   provisionAnchorLineage,
@@ -34,9 +34,6 @@ import {
 
 /** Between the work identifier and the anchor prefix. */
 const PROVISION_KEY_SEPARATOR = "|";
-
-/** Between the levels of the anchor a filter asks for. */
-const FILTER_ANCHOR_SEPARATOR = CZ_PROFILE.anchor.segmentSeparator;
 
 /**
  * The most bytes the `provision_keys` array of one passage may take as the
@@ -55,7 +52,7 @@ export const PROVISION_KEYS_MAX_SERIALIZED_BYTES = 64 * 1024;
  * longer one is never written. Measured on the encoding, not on the text, so
  * an escaped character cannot take a key past what the budget assumes.
  */
-export const PROVISION_KEY_MAX_BYTES = 255;
+export const PROVISION_KEY_MAX_BYTES = PROVISION_TERM_MAX_BYTES;
 
 /**
  * Most keys one decision writes on each passage, derived so the worst case
@@ -95,6 +92,48 @@ export type ProvisionKeySet = {
   dropped: number;
 };
 
+/**
+ * The term a decision's link keys carry when a bound cut a key a filter could
+ * ask for: more links than `PROVISION_LINK_READ_MAX_ROWS`, or more keys than
+ * `PROVISION_KEYS_MAX_COUNT`. It holds no `PROVISION_KEY_SEPARATOR`, so no key
+ * can equal it.
+ */
+export const PROVISION_KEYS_CAPPED = "capped";
+
+/**
+ * Which keys a filter's term is matched against and what a match settles:
+ * a key a request names (`named`) is matched against keys read from the
+ * decision's text; a section's key (`section`, `narrowing`) against keys
+ * written from its recorded links, which the links check again.
+ */
+export type ProvisionKeyFilterType = "named" | "section" | "narrowing";
+
+/**
+ * The terms a key filter matches, any one of them admitting the decision. A
+ * filter over link keys also admits a capped key set, which may have lost the
+ * key: the links, which every candidate under a link filter is checked
+ * against, decide it. A named key is matched alone: nothing checks its
+ * candidates again, and its keys carry no marker.
+ */
+export const provisionKeyFilterTerms = ({
+  key,
+  type: filterType,
+}: {
+  key: string;
+  type: ProvisionKeyFilterType;
+}): readonly [string, ...string[]] => {
+  switch (filterType) {
+    case "named":
+      return [key];
+    case "section":
+    case "narrowing":
+      return [key, PROVISION_KEYS_CAPPED];
+    default:
+      filterType satisfies never;
+      return panic("Unknown provision key filter");
+  }
+};
+
 export const provisionKey = (
   workIdentifier: string,
   anchorPrefix: string,
@@ -103,6 +142,12 @@ export const provisionKey = (
 /** The bytes of a key as the projection sends it: JSON-encoded. */
 const encodedByteLength = (value: string): number =>
   Buffer.byteLength(JSON.stringify(value), "utf-8");
+
+/** Whole works have one exact term and no anchor lineage. */
+export const wholeWorkTerm = (workIdentifier: string) => {
+  const key = provisionKey(workIdentifier, "");
+  return encodedByteLength(key) <= PROVISION_KEY_MAX_BYTES ? key : null;
+};
 
 const compareText = (left: string, right: string): number => {
   if (left < right) {
@@ -204,43 +249,60 @@ export const provisionKeysOfLinks = (
   };
 };
 
-/** The provision a filter names, as the search side states it. */
-export type ProvisionKeyFilter = {
-  work: string;
-  unit: SectionUnit;
-  section: number;
-  sectionSuffix?: string | undefined;
-  subsection?: string | undefined;
-  letter?: string | undefined;
-  point?: string | undefined;
+/**
+ * The keys a decision's recorded links write to the index. `complete` when
+ * the bounds kept every key that fits one; otherwise `capped`: the shallowest
+ * keys that fit beside {@link PROVISION_KEYS_CAPPED}, which is written with
+ * them so a filter whose key was cut still reaches the decision's links. A key
+ * too long to write is counted in `dropped` and does not cap the set: a
+ * filter cuts its own key the same way, so it never asks for one.
+ */
+export type RecordedLinkKeys = ProvisionKeySet & {
+  completeness: "complete" | "capped";
 };
 
-/** Lowercase, no leading zeros: the form anchors store designators in. */
-const canonicalDesignator = (value: string): string =>
-  value.toLowerCase().replace(/^0+(?=\d)/u, "");
+export const provisionKeysOfRecordedLinks = ({
+  links,
+  linksCut,
+}: {
+  /** The links read, at most `PROVISION_LINK_READ_MAX_ROWS` of them. */
+  links: readonly ProvisionKeyLink[];
+  /** Whether the decision has more links than were read. */
+  linksCut: boolean;
+}): RecordedLinkKeys => {
+  const every = provisionKeysOfLinks(links, Number.POSITIVE_INFINITY);
+  if (!linksCut && every.keys.length <= PROVISION_KEYS_MAX_COUNT) {
+    return { ...every, completeness: "complete" };
+  }
+  const kept = provisionKeysOfLinks(links, PROVISION_KEYS_MAX_COUNT - 1);
+  return {
+    keys: [...kept.keys, PROVISION_KEYS_CAPPED].toSorted(compareText),
+    dropped: kept.dropped,
+    completeness: "capped",
+  };
+};
 
 /**
- * The one key a filter queries by: the work and the anchor of the deepest
- * level the filter names. A level the filter leaves out is left out of the
- * anchor, as an anchor leaves out a level its link did not cite, so a filter
- * on a letter without a subsection asks for the anchor such a link stores.
+ * The key a provision filter reads the index by: the outermost key of a link
+ * at the filter's anchor, its section's, cut by {@link provisionKeysOfLinks}
+ * itself so the reader cannot build a key the writer would not write.
  *
- * The section suffix is part of the section's designator (`316a`), and the
- * article unit renders with `cl_` where a section renders with `par_`.
+ * The section's and never a deeper one, because a decision whose keys were
+ * capped keeps the shallowest first: a deeper key can be the one it lost.
+ * `whole` says the section's key is the anchor's own, so it alone is the
+ * filter; under a deeper anchor it narrows to the section's citers and the
+ * links decide the rest. Null when not even the section fits a key.
  */
-export const provisionFilterKey = (filter: ProvisionKeyFilter): string => {
-  const segment = (level: RequiredStatuteAnchorLevel, value: string) =>
-    `${statuteAnchorKindPrefix(CZ_PROFILE.anchor, level)}${canonicalDesignator(value)}`;
-  const segments = [
-    segment(
-      filter.unit,
-      `${String(filter.section)}${filter.sectionSuffix ?? ""}`,
-    ),
-    ...(filter.subsection === undefined
-      ? []
-      : [segment("subsection", filter.subsection)]),
-    ...(filter.letter === undefined ? [] : [segment("letter", filter.letter)]),
-    ...(filter.point === undefined ? [] : [segment("point", filter.point)]),
-  ];
-  return provisionKey(filter.work, segments.join(FILTER_ANCHOR_SEPARATOR));
+export const provisionFilterIndexKey = (
+  target: ProvisionKeyLink,
+): { key: string; whole: boolean } | null => {
+  // The keys of one link are its anchor's prefixes, and a proper prefix
+  // sorts before what extends it, so the first key is the outermost.
+  const outermost = provisionKeysOfLinks([target]).keys.at(0);
+  return outermost === undefined
+    ? null
+    : {
+        key: outermost,
+        whole: outermost === provisionKey(target.workIdentifier, target.anchor),
+      };
 };

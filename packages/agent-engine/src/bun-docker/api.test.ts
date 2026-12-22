@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
@@ -8,6 +9,7 @@ import {
   DockerApiError,
   imageExists,
   pullImage,
+  removeContainer,
   UserDefinedDockerNetwork,
 } from "./api";
 
@@ -225,5 +227,103 @@ describe("Docker container isolation", () => {
       "message",
       expect.stringContaining("Docker pull progress line exceeded"),
     );
+  });
+});
+
+describe("Docker container removal", () => {
+  const conn = { socketPath: "/var/run/docker.sock" };
+
+  const mockDaemon = (
+    respond: (method: string, signal: RequestInit["signal"]) => Response,
+  ) => {
+    const calls: string[] = [];
+    globalThis.fetch = Object.assign(
+      mock(async (_url, init?: RequestInit) => {
+        const method = init?.method ?? "GET";
+        calls.push(method);
+        return respond(method, init?.signal);
+      }),
+      { preconnect: originalFetch.preconnect.bind(originalFetch) },
+    );
+    return calls;
+  };
+
+  const removalInProgress = () =>
+    new Response(
+      JSON.stringify({
+        message: "removal of container c1 is already in progress",
+      }),
+      { status: 409 },
+    );
+
+  test("waits for a concurrent removal instead of failing", async () => {
+    const deadline = new AbortController();
+    const timeout = spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(new AbortController().signal)
+      .mockReturnValue(deadline.signal);
+    let inspections = 0;
+    const calls = mockDaemon((method, signal) => {
+      if (method === "DELETE") {
+        return removalInProgress();
+      }
+      expect(signal).toBe(deadline.signal);
+      inspections++;
+      return inspections < 2
+        ? new Response(JSON.stringify({ State: { Running: false } }))
+        : new Response(null, { status: 404 });
+    });
+
+    await removeContainer(conn, "c1");
+
+    expect(calls).toEqual(["DELETE", "GET", "GET"]);
+    expect(timeout.mock.calls).toEqual([[30_000], [10_000]]);
+  });
+
+  test("stops polling when the shared deadline expires during inspection", async () => {
+    const deadline = new AbortController();
+    spyOn(AbortSignal, "timeout")
+      .mockReturnValueOnce(new AbortController().signal)
+      .mockReturnValue(deadline.signal);
+    const calls = mockDaemon((method) => {
+      if (method === "DELETE") {
+        return removalInProgress();
+      }
+      deadline.abort();
+      return Response.json({ State: { Running: false } });
+    });
+
+    expect(await rejectionOf(removeContainer(conn, "c1"))).toMatchObject({
+      name: "AbortError",
+    });
+    expect(calls).toEqual(["DELETE", "GET"]);
+  });
+
+  test("rejects oversized removal conflicts before inspecting the container", async () => {
+    const calls = mockDaemon(() =>
+      Response.json(
+        {
+          message: "removal of container c1 is already in progress",
+          detail: "x".repeat(64 * 1024),
+        },
+        { status: 409 },
+      ),
+    );
+    expect(await rejectionOf(removeContainer(conn, "c1"))).toBeInstanceOf(
+      BodyByteLimitError,
+    );
+    expect(calls).toEqual(["DELETE"]);
+  });
+
+  test("still rejects other removal conflicts", async () => {
+    mockDaemon(
+      () =>
+        new Response(JSON.stringify({ message: "conflict" }), {
+          status: 409,
+        }),
+    );
+
+    const error = await rejectionOf(removeContainer(conn, "c1"));
+
+    expect(error).toBeInstanceOf(DockerApiError);
   });
 });

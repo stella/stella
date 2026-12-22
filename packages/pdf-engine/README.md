@@ -1,0 +1,90 @@
+# PDF engine
+
+Use Darkline for new PDF work. Extend the shared bindings here when a caller
+needs another Darkline operation. Keep the native CLI and both Wasm modules
+on the same revision. The reader embeds fonts and character maps. Page
+assembly, previews, raster exports, model labels, metadata, invoices and
+text markup use the separate editor module.
+
+Run `bash packages/pdf-engine/build.sh` and
+`bash packages/pdf-engine/editor/build.sh` to rebuild. Each script lists its
+toolchain at the top. With `--check`, the scripts verify source and artifact
+checksums without downloading or compiling anything.
+
+The editor patch exposes Darkline's existing SetPages implementation as a
+function. Dispatching through the complete operation enum would link unrelated
+operations into the browser worker. On upgrades, compare the function with
+the upstream operation and test duplicate pages, inherited boxes, rotations,
+and cleaned scans. The Wasm patch also omits native form submission and the
+unused JPEG recompression and greyscale conversion operations.
+
+The OCR worker uses Darkline’s invisible text layer after checking for
+existing text, encryption and signatures. The patch exposes the upstream
+layer writer so the editor can call it directly. The raster export accepts
+masked pixels and composites them over white. Image previews use a
+separate entry point that preserves JPEG streams, EXIF transforms and alpha
+masks. Text and CSV previews share shaping and font subsetting with signature
+stamps. Darkline writes the preview pages and embeds their Unicode maps.
+The model input writer uses the upstream resource and content helpers to
+put labels on all four displayed corners.
+
+Live search returns Darkline text with a PDF user-space rectangle for each
+UTF-16 code unit. Detection, overlays and export masks read the same glyph
+coordinates. A page with a mismatched text and rectangle count stops the
+export before subsequent offsets can shift.
+
+The viewer and search share Darkline's attachment inspector for single-page
+portfolios. Keep document name-tree order,
+ignore annotation-only files and open each child without the outer password.
+New document marks use `darkline-utf16-v2` in the viewer, API validation and
+marked downloads. The browser and the isolated PDF worker both use searchPage
+on the pinned Wasm reader. Deploy API support before the web client. Historical
+marks use the stored offsets only when the page digest and quote match.
+On the original file a unique quote can move with the text. Ambiguous
+references remain unplaced. Verification ranges use the stored page text
+for the same check.
+
+Court readers use Darkline's styled page API. Each Unicode scalar has six
+numbers giving font, size and PDF box (x, y, width,
+height). The attachment check for court documents covers every file type
+and page count. It does not extract the attachment contents.
+
+Metadata scrubbing rewrites reachable objects after replacing Info and
+removing catalog XMP. Invoice exports use the same editor to embed the
+ISDOC attachment, output intent and XMP. Validate both layouts with and
+without attachments using veraPDF's PDF/A-3b profile.
+
+Unsigned marked downloads append Darkline text markup and verify the
+original byte prefix. The Wasm patch omits free-text box layout and font
+embedding for annotations. Highlight, underline, squiggle and strikeout
+appearances still use the upstream writer. Signed copies retain LibPDF's
+incremental writer and certification checks.
+
+## Browser viewing and redaction
+
+One Darkline worker owns the root and attached PDFs for each viewer.
+Darkline supplies page transforms, pixels, line geometry and pointer carets.
+The DOM text layer keeps ordinary browser selection and quotation actions.
+When resolving a saved quote, use the selection's position on the page to
+disambiguate repeated words across reading orders.
+
+Manual masks bind to a SHA-256 digest of the complete file. Anonymized
+exports check page content and nested forms before masking, render with
+annotations disabled, and rebuild from opaque masked pixels. Keep the
+graphics operator allowlist conservative. Verify rotated pages, mixed
+content refusals and exported pixels in the anonymized export browser tests.
+Dynamic XFA layouts cannot be rendered by this viewer. Keep all XFA forms
+out of page assembly, including hybrid forms. Darkline preserves AcroForm
+fields during assembly but drops the XFA data.
+
+## Isolated PDF reads
+
+The registry worker uses Darkline to compare visible form values against
+their existing printed appearances. It checks nested images and flags
+incomplete pages. The library worker checks damaged simple fonts against
+their explicit encoding on selected pages. Both operations use disposable
+in-memory copies. Never store these copies or serve them as downloads.
+
+Production LibPDF use is confined to signing, signature policy and signed
+incremental updates. Fixture generators may use LibPDF as an independent
+writer for tests.

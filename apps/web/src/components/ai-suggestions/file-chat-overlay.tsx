@@ -43,10 +43,6 @@ import type {
   FolioAgentToolInputByName,
   FolioToolCallResultFor,
 } from "@stll/folio-agents/tool-contract";
-import {
-  getFolioDocumentOperationIssues,
-  getFolioDocumentOperationReceipts,
-} from "@stll/folio-core";
 import type {
   FolioDocumentOperationBatch,
   FolioDocumentOperationResult,
@@ -97,6 +93,7 @@ import {
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
+import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
 import {
   serializeSuggestionWrite,
   settleReviewSessionWrites,
@@ -114,7 +111,7 @@ import {
   folioOperationComment,
   summarizeOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
-import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import {
   CHAT_SEND_KEPT,
   CHAT_SEND_SENT,
@@ -224,7 +221,7 @@ import {
 type ActiveFile = {
   docxEditSnapshot?:
     | {
-        blocks: ReturnType<typeof withBlockTextHashes>;
+        blocks: ReturnType<typeof withBlockContentHashes>;
         canApplyEdits?: boolean | undefined;
       }
     | undefined;
@@ -452,7 +449,7 @@ const queueReviewSuggestions = ({
   prepared,
   snapshot,
 }: QueueReviewSuggestionsOptions) => {
-  const snapshotBlocks = snapshot ? withBlockTextHashes(snapshot) : [];
+  const snapshotBlocks = snapshot ? withBlockContentHashes(snapshot) : [];
   const blocksById = new Map(snapshotBlocks.map((b) => [b.id, b]));
   const labelsById = new Map<string, string>();
   for (const b of snapshotBlocks) {
@@ -525,12 +522,6 @@ type PersistQueuedSuggestionsOptions = {
   entityId: string;
   chatThreadId: ChatThreadId | undefined;
   items: readonly ReviewSuggestion[];
-  /**
-   * Live editor ref. A failed persist-window replay (below) rolls the
-   * local accept/reject BACK to pending to match the still-pending server
-   * row; undoing an already-applied editor op needs this ref.
-   */
-  docxEditorRef: RefObject<DocxEditorRef | null>;
 };
 
 /**
@@ -538,9 +529,9 @@ type PersistQueuedSuggestionsOptions = {
  * server ids so a later accept / reject / revert writes the audit trail.
  *
  * Fire-and-forget and non-blocking: the in-memory review flow works
- * without this. On any failure it swallows (telemetry only) and leaves
- * the suggestions client-only with `persisted` false, so no resolve/
- * revert call ever fires for them — the graceful-degradation guarantee.
+ * without this. Only acknowledged server ids can be resolved or reverted.
+ * A lost acknowledgement triggers a bounded replay and a warning if
+ * the outcome remains unknown.
  * Client ids are echoed as `ref`; `reconcileServerIds` maps them back.
  */
 const persistQueuedSuggestions = async ({
@@ -549,7 +540,6 @@ const persistQueuedSuggestions = async ({
   entityId,
   chatThreadId,
   items,
-  docxEditorRef,
 }: PersistQueuedSuggestionsOptions): Promise<void> => {
   const result = await createDocxSuggestionsRequest({
     queryClient,
@@ -568,6 +558,12 @@ const persistQueuedSuggestions = async ({
         notifyUserError(
           result.error,
           getTranslator()("docxReview.pendingLimitReached"),
+        );
+        return;
+      case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
+        notifyUserProblem(
+          "reported",
+          getTranslator()("docxReview.persistFailed"),
         );
         return;
       case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
@@ -617,7 +613,6 @@ const persistQueuedSuggestions = async ({
   }
   const replayResults = await replayResolvedSuggestions({
     rows: replayTargets,
-    readEditor: () => docxEditorRef.current,
     resolve: async (row) =>
       await resolveDocxSuggestionRequest({
         queryClient,
@@ -1364,7 +1359,7 @@ const FileChatOverlayInner = ({
     return {
       ...activeFile,
       docxEditSnapshot: {
-        blocks: withBlockTextHashes(snapshot),
+        blocks: withBlockContentHashes(snapshot),
         canApplyEdits: Boolean(docxEditable),
       },
       supportsDocxEdits: true,
@@ -1384,7 +1379,7 @@ const FileChatOverlayInner = ({
     return {
       ...activeDraft,
       docxEditSnapshot: {
-        blocks: withBlockTextHashes(snapshot),
+        blocks: withBlockContentHashes(snapshot),
         canApplyEdits: Boolean(docxEditable),
       },
     };
@@ -1404,21 +1399,9 @@ const FileChatOverlayInner = ({
    * unlock prompt only fires when the user actually clicks Accept.
    */
   const queueSuggestChangesBatch = useLatestCallback(
-    (batch: FolioDocumentOperationBatch): FolioDocumentOperationResult => {
+    (batch: FolioDocumentOperationBatch) => {
       if (reviewEntityId === undefined) {
-        const skipped = batch.operations.map(({ id }) => ({
-          id,
-          reason: "documentNotEditable" as const,
-        }));
-        return {
-          version: batch.version,
-          status: "rejected",
-          applied: [],
-          skipped,
-          issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-          receipts: [],
-          undoHandle: null,
-        };
+        return null;
       }
 
       const prepared = prepareOperations(batch.operations);
@@ -1458,23 +1441,13 @@ const FileChatOverlayInner = ({
               entityId: activeFile.entityId,
               chatThreadId,
               items,
-              docxEditorRef,
             }),
           ),
           "file-chat-overlay.persist-queued-suggestions",
         );
       }
       const queued = queuedIds.map((id) => ({ id }));
-      return {
-        version: batch.version,
-        status: "queued",
-        applied: [],
-        queued,
-        skipped,
-        issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-        receipts: getFolioDocumentOperationReceipts(batch.operations, queued),
-        undoHandle: null,
-      };
+      return { queued, skipped };
     },
   );
   const getEditApplyMode =
@@ -1827,7 +1800,7 @@ const FileChatOverlayInner = ({
         ...editorBridge,
         snapshot: () =>
           lastSentDocxEditSnapshotRef.current ?? editorBridge.snapshot(),
-        applyDocumentOperations: (batch) => queueSuggestChangesBatch(batch),
+        applyDocumentOperations: reviewQueueBridge(queueSuggestChangesBatch),
       };
     },
   );
@@ -1897,8 +1870,8 @@ const FileChatOverlayInner = ({
           tool: part.name,
           toolCallId: part.id,
         });
-      } catch (reportError) {
-        getAnalytics().captureError(reportError, {
+      } catch (toolResultError) {
+        getAnalytics().captureError(toolResultError, {
           fingerprintKey:
             "FileChatOverlayInner.runFolioAgentCommentMutationTool:reportError",
           scope: {
@@ -2066,8 +2039,8 @@ const FileChatOverlayInner = ({
                   : String(toolCallError),
             },
           });
-        } catch (reportError) {
-          getAnalytics().captureError(reportError, {
+        } catch (toolResultError) {
+          getAnalytics().captureError(toolResultError, {
             fingerprintKey: "FileChatOverlayInner:reportError",
             scope: {
               type: "handler",

@@ -5,7 +5,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { Editor } from "@tiptap/core";
 import { Result } from "better-result";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { CHAT_SKILL_CONTEXT_NEED } from "@stll/api-contract";
@@ -13,7 +12,7 @@ import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { COMPOSER_CONTROL_BUTTON_SIZE } from "@stll/ui/composer";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedValue, useExternalSyncEffect } from "@stll/ui/effects";
 import {
   AtSignIcon,
   CpuIcon,
@@ -1047,7 +1046,10 @@ const useContextMentionSearch = ({
   const { getMentionItems, searchMentionItems } = useChatEditorManager();
   const registrationVersion = useChatEditorExtensionVersion();
   const { id: userId } = useAuthenticatedUser();
-  const [query] = useDebounce(search.trim(), CHAT_MENTION_SEARCH_DEBOUNCE_MS);
+  const query = useDebouncedValue(
+    search.trim(),
+    CHAT_MENTION_SEARCH_DEBOUNCE_MS,
+  );
   const enabled = open && query !== "";
   const mentionQuery = useResourceQuery({
     resourceReads: { type: "independent" },
@@ -1396,7 +1398,7 @@ const ComposerContextMatterSub = ({
   // Same 150ms settle window as the workspace mention source's entity search
   // (`use-workspace-chat-mention-registration.ts`), so typing here produces
   // the same request cadence instead of a query per keystroke.
-  const [debouncedSearch] = useDebounce(
+  const debouncedSearch = useDebouncedValue(
     search.trim(),
     CHAT_MENTION_SEARCH_DEBOUNCE_MS,
   );

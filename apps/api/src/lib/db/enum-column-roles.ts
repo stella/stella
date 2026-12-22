@@ -120,6 +120,9 @@ export const ENUM_COLUMN_ROLES = {
   case_law_corpus_tombstones: {
     reason: ATTRIBUTE,
   },
+  case_law_decision_aliases: {
+    pair_kind: ATTRIBUTE,
+  },
   case_law_decision_citation_stats: {
     direction: ATTRIBUTE,
     polarity: ATTRIBUTE,
@@ -242,6 +245,11 @@ export const ENUM_COLUMN_ROLES = {
   },
   chat_secrets: {
     decision: ATTRIBUTE,
+  },
+  chat_subagent_runs: {
+    document_scope: ATTRIBUTE,
+    effort: ATTRIBUTE,
+    read_attribution: ATTRIBUTE,
   },
   chat_threads: {
     chat_cloud_approvals: ATTRIBUTE,
@@ -686,6 +694,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   mcp_user_connections: {
     response_disposition: ATTRIBUTE,
+    write_policy: ATTRIBUTE,
   },
   mcp_web_handoff: {
     kind: ATTRIBUTE,

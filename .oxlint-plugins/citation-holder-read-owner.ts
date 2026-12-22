@@ -8,7 +8,7 @@
 // closed. Text in `sql.raw` is SQL too. A decision its publisher
 // removed keeps its row, key, ECLI, court and date, so a candidate read
 // without the owner would let it answer citations again.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -240,7 +240,7 @@ const readsRows = (node: AstNode, parent: AstNode): boolean => {
   return true;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -451,4 +451,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

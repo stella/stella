@@ -13,6 +13,7 @@ import { sql } from "drizzle-orm";
 
 import { hasSecureDatabaseTransport, resolveDatabaseUrl } from "@/api/db-url";
 import { createDatabase, createSqlClient } from "@/api/db/sql-client";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import {
   buildBetterAuthOAuthResources,
   normalizeBetterAuthOAuthBaseUrl,
@@ -33,12 +34,12 @@ import {
 } from "@/api/scripts/better-auth-migration-audit-command";
 import {
   BETTER_AUTH_AUDIT_MODES,
-  BetterAuthAuditError,
   renderBetterAuthAuditReport,
   runBetterAuthMigrationAudit,
 } from "@/api/scripts/better-auth-migration-audit.logic";
 import type {
   BetterAuthAuditBaseline,
+  BetterAuthAuditError,
   BetterAuthExpectedOAuthResource,
   BetterAuthTrustedIdentityMap,
 } from "@/api/scripts/better-auth-migration-audit.logic";
@@ -159,103 +160,105 @@ const executeBackfill = async ({
   const database = createDatabase({ client });
   const executed = await Result.tryPromise({
     try: async () =>
-      await database.transaction(async (transaction) => {
-        await transaction.execute(
-          sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`,
-        );
-        await transaction.execute(
-          sql`SELECT set_config('statement_timeout', ${TRANSACTION_TIMEOUT}, true)`,
-        );
-        await transaction.execute(
-          sql`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`,
-        );
-        const backfillTransaction: BetterAuthBackfillTransaction = {
-          execute: async (statement) => await transaction.execute(statement),
-        };
-        const locked =
-          await lockBetterAuth17BackfillTables(backfillTransaction);
-        if (Result.isError(locked)) {
-          throw locked.error;
-        }
+      await transactionResult(
+        async (body) => await database.transaction(body),
+        // The runner is a lambda, so the transaction type cannot flow from it.
+        async (transaction: BetterAuthBackfillTransaction) => {
+          await transaction.execute(
+            sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`,
+          );
+          await transaction.execute(
+            sql`SELECT set_config('statement_timeout', ${TRANSACTION_TIMEOUT}, true)`,
+          );
+          await transaction.execute(
+            sql`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`,
+          );
+          const backfillTransaction: BetterAuthBackfillTransaction = {
+            execute: async (statement) => await transaction.execute(statement),
+          };
+          const locked =
+            await lockBetterAuth17BackfillTables(backfillTransaction);
+          if (Result.isError(locked)) {
+            return Result.err(locked.error);
+          }
 
-        const preflight = await runAuditInTransaction({
-          baseline: null,
-          expectedOAuthResources,
-          mode: BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION,
-          transaction: backfillTransaction,
-          trustedIdentityMap,
-        });
-        if (Result.isError(preflight)) {
-          throw preflight.error;
-        }
-        if (
-          preflight.value.report.status !== "passed" ||
-          !sameBaseline(baseline, preflight.value.baseline)
-        ) {
-          throw new BetterAuthBackfillCommandError({
-            code: "preflight-mismatch",
-            message:
-              "Better Auth backfill preflight does not match its baseline",
+          const preflight = await runAuditInTransaction({
+            baseline: null,
+            expectedOAuthResources,
+            mode: BETTER_AUTH_AUDIT_MODES.PRE_MIGRATION,
+            transaction: backfillTransaction,
+            trustedIdentityMap,
           });
-        }
+          if (Result.isError(preflight)) {
+            return Result.err(preflight.error);
+          }
+          if (
+            preflight.value.report.status !== "passed" ||
+            !sameBaseline(baseline, preflight.value.baseline)
+          ) {
+            return Result.err(
+              new BetterAuthBackfillCommandError({
+                code: "preflight-mismatch",
+                message:
+                  "Better Auth backfill preflight does not match its baseline",
+              }),
+            );
+          }
 
-        const backfilled = await runBetterAuth17BackfillInTransaction({
-          batchSize,
-          expectedOAuthResources,
-          transaction: backfillTransaction,
-          trustedIdentityMap,
-        });
-        if (Result.isError(backfilled)) {
-          throw backfilled.error;
-        }
-
-        const postBackfill = await runAuditInTransaction({
-          baseline,
-          expectedOAuthResources,
-          mode: BETTER_AUTH_AUDIT_MODES.POST_BACKFILL,
-          transaction: backfillTransaction,
-          trustedIdentityMap: null,
-        });
-        if (Result.isError(postBackfill)) {
-          throw postBackfill.error;
-        }
-        if (postBackfill.value.report.status !== "passed") {
-          throw new BetterAuthBackfillCommandError({
-            code: "preflight-mismatch",
-            message: "Better Auth post-backfill audit failed",
+          const backfilled = await runBetterAuth17BackfillInTransaction({
+            batchSize,
+            expectedOAuthResources,
+            transaction: backfillTransaction,
+            trustedIdentityMap,
           });
-        }
-        return {
-          backfilled: backfilled.value,
-          postBackfillReport: postBackfill.value.report,
-          preflightReport: preflight.value.report,
-        };
-      }),
-    catch: (cause) => {
-      if (
-        cause instanceof BetterAuthAuditError ||
-        cause instanceof BetterAuthBackfillError ||
-        cause instanceof BetterAuthBackfillCommandError
-      ) {
-        return cause;
-      }
-      return new BetterAuthBackfillError({
+          if (Result.isError(backfilled)) {
+            return Result.err(backfilled.error);
+          }
+
+          const postBackfill = await runAuditInTransaction({
+            baseline,
+            expectedOAuthResources,
+            mode: BETTER_AUTH_AUDIT_MODES.POST_BACKFILL,
+            transaction: backfillTransaction,
+            trustedIdentityMap: null,
+          });
+          if (Result.isError(postBackfill)) {
+            return Result.err(postBackfill.error);
+          }
+          if (postBackfill.value.report.status !== "passed") {
+            return Result.err(
+              new BetterAuthBackfillCommandError({
+                code: "preflight-mismatch",
+                message: "Better Auth post-backfill audit failed",
+              }),
+            );
+          }
+          return Result.ok({
+            backfilled: backfilled.value,
+            postBackfillReport: postBackfill.value.report,
+            preflightReport: preflight.value.report,
+          });
+        },
+      ),
+    catch: (cause) =>
+      new BetterAuthBackfillError({
         cause,
         code: "database-query-failed",
         message: "Better Auth backfill transaction failed",
-      });
-    },
+      }),
   });
   if (Result.isError(executed)) {
-    return executed;
+    return Result.err(executed.error);
   }
+  const ran = executed.value;
+  if (Result.isError(ran)) {
+    return Result.err(ran.error);
+  }
+  process.stdout.write(renderBetterAuthAuditReport(ran.value.preflightReport));
   process.stdout.write(
-    renderBetterAuthAuditReport(executed.value.preflightReport),
+    renderBetterAuthAuditReport(ran.value.postBackfillReport),
   );
-  process.stdout.write(
-    renderBetterAuthAuditReport(executed.value.postBackfillReport),
-  );
-  return Result.ok(executed.value.backfilled);
+  return Result.ok(ran.value.backfilled);
 };
 
 type BetterAuthBackfillRunError =

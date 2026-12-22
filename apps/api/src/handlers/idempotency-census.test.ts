@@ -292,6 +292,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/organization-settings/document-designs": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/organization-settings/letterhead": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/organization-settings/deepl": {
     type: "non-replay",
     reason: "current-state",
@@ -867,8 +875,7 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "external-effect",
   },
   "POST /v1/flows": {
-    type: "non-replay",
-    reason: "lifecycle",
+    type: "replay",
   },
   "POST /v1/legislation/corpus/search": {
     type: "non-replay",
@@ -964,6 +971,18 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/dictation-vocabulary/check": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/document-designs": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/document-designs/letterheads": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/letterhead": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1320,6 +1339,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "read",
   },
+  "POST /v1/style-sets/preview-design": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/template-categories/:categoryId": {
     type: "non-replay",
     reason: "current-state",
@@ -1427,6 +1450,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/time-timers/admin/:id/stop": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/time-timers/quick": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1668,8 +1695,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Copies S3 objects and retains its native fork deduplication and cleanup lifecycle.",
   "src/handlers/chat/tool-grants/create.ts":
     "Retains native grant deduplication by subject and scope.",
-  "src/handlers/document-translations/runs/create.ts":
-    "Retains durable run admission and worker handoff outside the request transaction.",
   "src/handlers/entities/bilingual/create.ts":
     "Creates stored document bytes through the durable upload lifecycle.",
   "src/handlers/entities/blank-document/create.ts":
@@ -1680,8 +1705,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Retains native processing-run deduplication by source version.",
   "src/handlers/feedback/create.ts":
     "Submits to the detached feedback store outside the organization transaction.",
-  "src/handlers/flows/create.ts":
-    "Synchronizes the scheduled trigger after the database mutation.",
   "src/handlers/lists/items/comments/create.ts":
     "Fans out mention notifications after the comment transaction commits.",
   "src/handlers/lists/sample-case/create.ts":
@@ -1945,15 +1968,23 @@ test("every create route and capability declares JSON request replay or a reason
 test("the create census follows mounted handler identities and capability owners", () => {
   const create = { config: { idempotency: { type: "replay" } } };
   const update = { config: {} };
+  const decision = { config: { idempotency: { type: "replay" } } };
   expect(
     collectIdempotentCreateRoutes({
       routes: [
         { method: "POST", path: "/v1/items", definition: create },
         { method: "PUT", path: "/v1/items/new", definition: create },
+        { method: "PATCH", path: "/v1/items/:id", definition: update },
+        { method: "PATCH", path: "/v1/items/:id/decide", definition: decision },
         { method: "GET", path: "/v1/items", definition: create },
         { method: "POST", path: "/v1/items/update", definition: update },
       ],
       endpoints: [
+        {
+          file: "src/handlers/items/decide.ts",
+          definition: decision,
+          create: false,
+        },
         {
           file: "src/handlers/items/create.ts",
           definition: create,
@@ -1977,6 +2008,12 @@ test("the create census follows mounted handler identities and capability owners
       method: "PUT",
       path: "/v1/items/new",
       file: "src/handlers/items/create.ts",
+      replay: true,
+    },
+    {
+      method: "PATCH",
+      path: "/v1/items/:id/decide",
+      file: "src/handlers/items/decide.ts",
       replay: true,
     },
   ]);

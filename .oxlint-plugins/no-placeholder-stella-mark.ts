@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, jsxName, staticStringValue } from "./utils.ts";
 
@@ -72,7 +72,7 @@ const onlyStaticChildText = (children: readonly unknown[]) => {
   return text;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-placeholder-stella-mark" },
   rules: {
     "no-placeholder-stella-mark": {
@@ -100,4 +100,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -87,6 +87,7 @@
       "passed": "Anhand der Quellen geprüft",
       "revised": "Anhand der Quellen geprüft. Eine korrigierte Fassung folgt."
     },
+    "draftStorageFailed": "Entwürfe können auf diesem Gerät nicht wiederhergestellt werden.",
     "edit": {
       "action": "Bearbeiten",
       "cancel": "Abbrechen",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Dieser Schritt läuft in Ihrem Browser auf Ihrem Computer, über die stella-Erweiterung. Öffnen Sie diese Unterhaltung dort in stella, um ihn abzuschließen.",
     "elsewhereConnector": "Dieser Schritt verbindet eine App. Aus Sicherheitsgründen werden Apps in stella auf Ihrem Computer verbunden, nicht in der App.",
-    "elsewhereOther": "Dieser Schritt lässt sich in dieser App-Version nicht beantworten. Schließen Sie ihn in stella auf Ihrem Computer ab.",
+    "elsewhereReview": "Prüfen Sie die vorgeschlagenen Änderungen im Dokumenteditor. Kehren Sie dann hierher zurück und aktualisieren Sie den Chat.",
     "elsewhereSecret": "Dieser Schritt braucht einen Schlüssel. Aus Sicherheitsgründen werden Schlüssel in stella auf Ihrem Computer hinzugefügt, nicht in der App.",
+    "elsewhereUnreadable": "Die App konnte den nächsten Schritt nicht laden. Aktualisieren Sie den Chat oder öffnen Sie ihn im Web.",
     "emptyDescription": "Neue Konversationen und aktuelle Verläufe erscheinen hier.",
     "emptyTitle": "Noch keine Konversationen",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Neue Unterhaltung",
     "noMatchesDescription": "Kein Chattitel und keine Akte enthält „{search}“.",
     "noMatchesTitle": "Keine passenden Chats",
+    "openChatWeb": "Chat im Web öffnen",
     "pickDescription": "Wählen Sie einen Verlauf aus der Liste oder beginnen Sie mit + einen neuen.",
     "pickFailed": "Die Dateiauswahl konnte nicht geöffnet werden. Versuchen Sie es erneut.",
     "pickTitle": "Unterhaltung wählen",
@@ -302,6 +305,7 @@
       "sendNow": "Jetzt senden"
     },
     "reasoning": "Argumentation",
+    "refreshChat": "Chat aktualisieren",
     "removeAttachment": "{name} entfernen",
     "resend": "Erneut senden",
     "retry": "Erneut versuchen",
@@ -485,6 +489,7 @@
       "resolve_comment": "Kommentar erledigen",
       "review_folder_consistency": "Ordnerkonsistenz prüfen",
       "run-stella-query": "Akten-Daten lesen",
+      "run_document_review": "Dokumentprüfung starten",
       "run_playbook": "Playbook ausführen",
       "save_clause": "Klausel speichern",
       "save_contact": "Kontakt speichern",
@@ -556,27 +561,43 @@
     },
     "details": "Details",
     "edit": {
+      "cancel": "Aktuellen Modus beibehalten",
+      "closeUnconfirmed": "Es gibt keine Änderungen zu speichern. Das Ende der Bearbeitung konnte nicht bestätigt werden.",
       "done": "Fertig",
-      "finishFailed": "Ihre Änderungen sind gespeichert, wurden aber noch nicht zu einer neuen Version. Tippen Sie erneut auf Fertig oder verlassen Sie das Dokument: Die nächste Bearbeitung setzt dort an.",
+      "finishFailed": "Ihre Änderungen sind gespeichert. Ob eine neue Version erstellt wurde, ließ sich nicht bestätigen. Tippen Sie für einen weiteren Versuch auf „Fertig“ oder öffnen Sie das Dokument erneut, um nachzusehen.",
+      "leaseLost": "Die Bearbeitung wurde unterbrochen. Öffnen Sie das Dokument erneut, um fortzufahren. Beim Verlassen gehen nicht gespeicherte Änderungen verloren.",
       "leave": "Verlassen",
+      "mode": "Bearbeitungsmodus",
       "newerVersion": "Inzwischen wurde eine neuere Version dieses Dokuments gespeichert; die Bearbeitung wird mit ihr fortgesetzt. Was Sie gerade getippt haben, wurde nicht übernommen.",
       "notSaved": "Noch nicht gespeichert",
       "notStored": "Ihre letzten Änderungen konnten nicht gespeichert werden. Bleiben Sie, um es erneut zu versuchen, oder verlassen Sie das Dokument ohne sie.",
       "openFailed": "Dieses Dokument kann gerade nicht bearbeitet werden",
+      "read": "Nur lesen",
+      "releaseRequest": "Eine andere Person möchte dieses Dokument bearbeiten. Möchten Sie die Bearbeitung beenden, damit sie beginnen kann?",
       "resumed": "Sie haben eine unvollendete Bearbeitung dieses Dokuments; sie wird fortgesetzt. Was Sie gerade getippt haben, wurde nicht übernommen.",
       "saved": "Gespeichert",
       "saving": "Wird gespeichert…",
+      "start": "Direkt bearbeiten",
       "stay": "Bleiben",
-      "takenOver": "Jemand anderes bearbeitet dieses Dokument jetzt. Ihre Änderungen seit dem letzten Speichern wurden nicht übernommen."
+      "takenOver": "Jemand anderes bearbeitet dieses Dokument jetzt. Wenn Sie das Dokument verlassen, gehen Ihre ungespeicherten Änderungen verloren.",
+      "track": "Änderungen verfolgen"
     },
     "failedTitle": "Dieses Dokument konnte nicht geöffnet werden",
     "failure": {
-      "android": "In der Android-App lassen sich Dokumente noch nicht öffnen.",
+      "android": "Für diese Datei ist unter Android keine Vorschau verfügbar.",
       "dataBoxUnreadable": "Die Datei konnte weder als Databox-Nachricht noch als Zustellnachweis gelesen werden.",
       "failed": "Beim Öffnen ist ein Fehler aufgetreten. Versuchen Sie es gleich noch einmal.",
       "noFile": "Dieses Dokument hat noch keine Datei.",
       "offline": "Sie sind offline. Stellen Sie eine Internetverbindung her und versuchen Sie es erneut.",
-      "unsupported": "Aktualisieren Sie die App, um Dokumente zu öffnen."
+      "unsupported": "Aktualisieren Sie stella, um Dateien auf diesem Gerät zu öffnen."
+    },
+    "find": {
+      "close": "Suche schließen",
+      "failed": "Suche fehlgeschlagen",
+      "next": "Nächster Treffer",
+      "noMatches": "Keine Treffer",
+      "previous": "Vorheriger Treffer",
+      "title": "Im Dokument suchen"
     },
     "fit": "Breite",
     "openOriginal": "Original öffnen",
@@ -585,7 +606,7 @@
     "previewDescription": "Diese Datei wird in der Systemvorschau geöffnet.",
     "retry": "Erneut versuchen",
     "title": "Dokument",
-    "unrendered": "Dieses Dokument kann hier nicht angezeigt werden, die Systemvorschau kann es aber eventuell öffnen.",
+    "unrendered": "Das Dokument konnte nicht angezeigt werden. Versuchen Sie, es erneut zu öffnen.",
     "unscannedContent": {
       "encrypted": "Einige enthaltene Dateien sind passwortgeschützt und wurden daher nicht auf Bedrohungen geprüft.",
       "unsupportedCompression": "Einige enthaltene Dateien sind in einem Format komprimiert, das stella nicht lesen kann, und wurden daher nicht auf Bedrohungen geprüft."
@@ -710,10 +731,14 @@
     "moreSymbols": "Weitere Symbole",
     "newLine": "Zeilenumbruch",
     "nextKeyboard": "Nächste Tastatur",
-    "openToDictate": "Tippen, um zu diktieren. stella öffnet sich und startet das Mikrofon.",
+    "noEmoji": "Keine passenden Emojis",
+    "openToDictate": "In stella diktieren",
     "paste": "Diktat einfügen",
+    "pins": "Synchronisierte Pins",
+    "pinsExpired": "stella → Mehr → Synchronisierte Pins → 5 Minuten in der Tastatur verwenden",
     "ready": "Tippen zum Diktieren, halten zum Sprechen",
     "recording": "Hört zu… zum Beenden tippen",
+    "searchEmoji": "Emojis suchen",
     "shift": "Umschalttaste",
     "silent": "Es war nichts zu hören.",
     "space": "Leerzeichen",
@@ -721,6 +746,15 @@
     "starting": "Wird gestartet…",
     "stop": "Stoppen",
     "symbols": "Zahlen und Symbole",
+    "timerChoose": "Wählen Sie in stella einen Timer aus",
+    "timerDenied": "Zugriff auf Timer verweigert",
+    "timerFailed": "Timer-Aktion fehlgeschlagen",
+    "timerOffline": "Prüfen Sie Ihre Verbindung",
+    "timerPaused": "Timer pausiert",
+    "timerResumed": "Timer fortgesetzt",
+    "timerSetup": "Öffnen Sie stella, um Timer zu aktivieren",
+    "timerStarted": "Timer gestartet",
+    "timerUnknown": "Prüfen Sie vor dem nächsten Versuch die Timer",
     "transcribing": "Wird transkribiert…",
     "undo": "Widerrufen"
   },
@@ -728,27 +762,24 @@
     "androidSetupEnable": "Tippen Sie auf Tastatureinstellungen öffnen und aktivieren Sie stella.",
     "androidSetupMic": "Erlauben Sie den Mikrofonzugriff, damit die Tastatur direkt aufnehmen kann.",
     "androidSetupSwitch": "Tippen Sie auf Tastatur wechseln oder das Tastatursymbol in einer beliebigen App und wählen Sie stella.",
-    "fullAccessBody": "Eine Tastatur darf das Mikrofon nicht verwenden, deshalb nimmt die stella-App für sie auf und transkribiert, wie in einer Unterhaltung. Mit vollem Zugriff können sich Tastatur und App auf diesem iPhone Beginn und Ende eines Diktats sowie seinen Text übergeben. Die Tastatur speichert nichts von dem, was Sie tippen, und baut selbst keine Netzwerkverbindung auf.",
+    "fullAccessBody": "Mit vollem Zugriff kann die Tastatur Timer-Befehle an stella senden, von Ihnen freigegebene Pins verwenden und beim Diktieren mit der App kommunizieren. Bei aktiv gehaltenem Mikrofon oder beim Diktieren in der App wird der Ton zur Transkription an den Server gesendet. Ist das Mikrofon aus, wählen Sie „In stella diktieren“, um in der App zu beginnen. Die Tastatur speichert Ihre Eingaben nicht.",
     "fullAccessNotSeen": "Die Tastatur lief noch nicht mit vollem Zugriff.",
     "fullAccessOn": "Die Tastatur läuft mit vollem Zugriff.",
     "fullAccessTitle": "Warum voller Zugriff",
+    "handoffFailed": "Öffne die Tastatur und tippe erneut auf das Mikrofon.",
     "hapticsHint": "Tasten- und Diktiervibrationen. Aus deaktiviert jegliches haptisches Feedback.",
     "hapticsLight": "Leicht",
     "hapticsMedium": "Mittel",
     "hapticsOff": "Aus",
     "hapticsStrong": "Stark",
     "hapticsTitle": "Haptisches Feedback",
-    "layoutHint": "Die Buchstaben, die die stella-Tastatur tippt. Halten Sie einen Buchstaben für seine Akzente gedrückt: ě š č ř ž ý á í é ú ů ď ť ň und slowakisch ä ô ľ ĺ ŕ. Ohne vollen Zugriff tippen die Buchstaben weiter; nur das Diktieren braucht ihn, und die Tastatur nutzt dann das Layout der Sprache Ihres iPhone.",
+    "layoutHint": "Halten Sie einen Buchstaben gedrückt, um Akzente auszuwählen. Ohne vollen Zugriff können Sie mit dem Layout für die Sprache Ihres iPhones tippen.",
     "layoutQwerty": "Englisch (QWERTY)",
     "layoutQwertz": "Tschechisch (QWERTZ)",
     "layoutTitle": "Tastaturlayout",
     "micDenied": "stella darf das Mikrofon nicht verwenden. Erlauben Sie es in den Einstellungen.",
     "micFailed": "Das Mikrofon konnte nicht geöffnet werden. Versuchen Sie es erneut.",
     "micOff": "Das Mikrofon ist aus. Tippen Sie zum Diktieren auf das Mikrofon der Tastatur.",
-    "modeDictationBar": "Diktierleiste",
-    "modeFull": "Vollständige Tastatur",
-    "modeHint": "Wählen Sie eine vollständige Tastatur mit Diktat oben oder eine kompakte Diktierleiste.",
-    "modeTitle": "Tastaturmodus",
     "openKeyboardSettings": "Tastatureinstellungen öffnen",
     "openSettings": "Einstellungen öffnen",
     "recordingHere": "Aufnahme für die stella-Tastatur. Kehren Sie zur App zurück, in der Sie getippt haben, über den Zurück-Link oben links oder durch Wischen am unteren Rand, und beenden Sie das Diktat über die Tastatur.",
@@ -760,7 +791,7 @@
     "switchKeyboard": "Tastatur wechseln",
     "title": "stella-Tastatur",
     "warmActive": "Das Mikrofon bleibt bis {time} bereit.",
-    "warmHint": "Während dieser Zeit hält stella das Mikrofon nach einem Diktat im Hintergrund offen, sodass das nächste direkt über die Tastatur beginnt. iOS zeigt währenddessen die Mikrofonanzeige. Nichts wird aufgenommen oder gesendet, bis Sie auf das Mikrofon der Tastatur tippen. Ist die Option aus, öffnet die Tastatur für jedes Diktat stella.",
+    "warmHint": "Während dieser Zeit hält stella das Mikrofon nach einem Diktat im Hintergrund offen, sodass das nächste direkt über die Tastatur beginnt. iOS zeigt währenddessen die Mikrofonanzeige. Nichts wird aufgenommen oder gesendet, bis Sie auf das Mikrofon der Tastatur tippen. Ist das Mikrofon aus, wählen Sie „In stella diktieren“, um in der App zu beginnen.",
     "warmHours": "{hours, plural, one {# Stunde} other {# Stunden}}",
     "warmMinutes": "{minutes, plural, one {# Minute} other {# Minuten}}",
     "warmOff": "Aus",
@@ -817,6 +848,20 @@
     "documents": "Dokumente",
     "emptyDescription": "Dokumente und Aufgaben dieser Akte erscheinen hier.",
     "emptyTitle": "Noch nichts vorhanden",
+    "fileActions": {
+      "current": "Aktueller Speicherort",
+      "loadFailed": "Die Ordner konnten nicht geladen werden.",
+      "move": "Verschieben…",
+      "moveHere": "Hierher verschieben",
+      "name": "Dateiname",
+      "rename": "Umbenennen",
+      "root": "Oberste Ebene"
+    },
+    "filters": {
+      "all": "Alle",
+      "empty": "Keine passenden Einträge",
+      "reset": "Alle anzeigen"
+    },
     "kind": {
       "document": "Dokument",
       "folder": "Ordner",
@@ -946,6 +991,9 @@
   "more": {
     "timers": "Timer"
   },
+  "network": {
+    "offline": "Offline · Änderungen werden bei Verbindung synchronisiert"
+  },
   "palette": {
     "noResults": "Nichts passt zu „{query}“",
     "placeholder": "Akten und Chats suchen oder einen Befehl ausführen"
@@ -954,18 +1002,37 @@
     "hideList": "Liste ausblenden",
     "showList": "Liste einblenden"
   },
+  "pinSync": {
+    "disable": "Aus der Tastatur entfernen",
+    "enable": "5 Minuten in der Tastatur verwenden",
+    "enabled": "Diese Pins sind bis zu 5 Minuten in der stella-Tastatur verfügbar.",
+    "failed": "Ihre synchronisierten Pins konnten nicht geladen werden. Versuchen Sie, die Gruppen erneut über die Desktop-App zu teilen.",
+    "keyboardFailed": "Der Tastaturzugriff konnte nicht geändert werden.",
+    "unavailable": "Es wurden noch keine Gruppen synchronisiert."
+  },
   "quickDictation": {
     "activityReady": "Diktat bereit",
     "activityReadyDetail": "Tippe, um den Text in stella zu prüfen",
     "activityRecording": "Diktat läuft",
     "activityRecordingDetail": "Tippe auf Fertig, um den Text zu prüfen",
+    "cleanupFailed": "Der Text konnte nicht überarbeitet werden. Ihr Entwurf ist unverändert.",
     "copied": "Kopiert",
     "copy": "Kopieren",
+    "copyFailed": "Der Text konnte nicht kopiert werden.",
+    "discardFailed": "Die Aufnahme konnte nicht gelöscht werden. Versuche es erneut.",
     "documentName": "Diktat {when}",
+    "export": "Exportieren",
+    "exportMarkdown": "Markdown-Datei (.md)",
+    "exportText": "Textdatei (.txt)",
     "none": "Kein Diktat wartet. Starte eines mit der Aktionstaste, Siri oder im Kontrollzentrum.",
     "noneTitle": "Nichts zu prüfen",
+    "openFailed": "Die Aufnahme konnte nicht geöffnet werden. Versuche es erneut.",
+    "raw": "Unbearbeitet",
+    "record": "Diktat aufnehmen",
+    "saveDocx": "Word-Dokument (.docx)",
     "saveFailed": "Der Text konnte nicht zum Speichern vorbereitet werden. Versuche es erneut.",
     "sendToChat": "An den Chat senden",
+    "shareFailed": "Der Text konnte nicht geteilt werden.",
     "text": "Diktierter Text"
   },
   "role": {
@@ -1186,6 +1253,7 @@
     "loadMoreFailed": "Weitere Aufgaben konnten nicht geladen werden.",
     "loadOneFailed": "Diese Aufgabe konnte nicht geladen werden.",
     "markDone": "Als erledigt markieren",
+    "markedDone": "Aufgabe erledigt",
     "matterTitle": "Akte",
     "mattersFailed": "Ihre Akten konnten nicht geladen werden.",
     "membersFailed": "Die Mitglieder der Akte konnten nicht geladen werden.",
@@ -1205,6 +1273,7 @@
     "priorityTitle": "Priorität",
     "readOnly": "Diese Aufgabe stammt aus einem verbundenen Kalender und kann hier nicht geändert werden.",
     "reopen": "Wieder öffnen",
+    "reopened": "Aufgabe wieder geöffnet",
     "retry": "Erneut versuchen",
     "saveFailed": "Die Änderung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "show": {
@@ -1241,6 +1310,10 @@
     "startTimer": "Timer starten",
     "title": "Timer",
     "unavailable": "Die Zeiterfassung ist für Ihre Organisation nicht aktiviert."
+  },
+  "updates": {
+    "ready": "Ein Update ist bereit",
+    "restart": "Neu starten"
   },
   "writes": {
     "consentNeeded": "Damit die App Änderungen vornehmen kann, braucht stella Ihre Erlaubnis. Melden Sie sich erneut an, um sie zu erteilen.",

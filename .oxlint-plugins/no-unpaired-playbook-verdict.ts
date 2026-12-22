@@ -14,7 +14,7 @@
 // else, call `pairPlaybookVerdicts` to list properties, or
 // `isPlaybookVerdictProperty` / `isGradableProperty` to test one.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, isAstNode, isTestFile } from "./utils.ts";
 
@@ -54,7 +54,7 @@ const isToolTypeAccess = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unpaired-playbook-verdict" },
   rules: {
     "no-unpaired-playbook-verdict": {
@@ -109,4 +109,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

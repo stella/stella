@@ -60,8 +60,8 @@ const deleteSkillResource = createSafeRootHandler(
     session,
     user,
   }) {
-    const read = async () =>
-      await loadManagedSkill({
+    const skill = yield* Result.await(
+      loadManagedSkill({
         safeDb,
         skillId: params.skillId,
         expectedUpdatedAt: body.expectedUpdatedAt,
@@ -69,36 +69,9 @@ const deleteSkillResource = createSafeRootHandler(
         memberRole,
         userId: user.id,
         action: "edit",
-      });
-    const skill = yield* Result.await(read());
-    yield* requireEditableSkillOrigin(skill.origin);
-
-    const existingRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            id: agentSkillResources.id,
-            path: agentSkillResources.path,
-            sizeBytes: agentSkillResources.sizeBytes,
-          })
-          .from(agentSkillResources)
-          .where(
-            and(
-              eq(agentSkillResources.skillId, params.skillId),
-              eq(agentSkillResources.path, body.path),
-            ),
-          )
-          .limit(1),
-      ),
+      }),
     );
-    const existing = existingRows.at(0);
-    if (!existing) {
-      // A concurrent edit can change the path or file count after the first read.
-      yield* Result.await(read());
-      return Result.err(
-        new HandlerError({ status: 404, message: "Resource not found" }),
-      );
-    }
+    yield* requireEditableSkillOrigin(skill.origin);
 
     const updatedAt = yield* Result.await(
       abortableTx(
@@ -117,9 +90,30 @@ const deleteSkillResource = createSafeRootHandler(
               abortTransaction(conflict);
             }
 
-            await innerTx
+            const [deleted] = await innerTx
               .delete(agentSkillResources)
-              .where(eq(agentSkillResources.id, existing.id));
+              .where(
+                and(
+                  eq(
+                    agentSkillResources.organizationId,
+                    session.activeOrganizationId,
+                  ),
+                  eq(agentSkillResources.skillId, lockedSkill.skillId),
+                  eq(agentSkillResources.path, body.path),
+                ),
+              )
+              .returning({
+                path: agentSkillResources.path,
+                sizeBytes: agentSkillResources.sizeBytes,
+              });
+            if (!deleted) {
+              abortTransaction(
+                new HandlerError({
+                  status: 404,
+                  message: "Resource not found",
+                }),
+              );
+            }
             const nextBase = await refreshSkillContentHash(
               innerTx,
               lockedSkill,
@@ -132,14 +126,11 @@ const deleteSkillResource = createSafeRootHandler(
               resourceId: params.skillId,
               changes: {
                 resource: {
-                  old: {
-                    path: existing.path,
-                    sizeBytes: existing.sizeBytes,
-                  },
+                  old: deleted,
                   new: null,
                 },
               },
-              metadata: { slug: skill.slug, path: existing.path },
+              metadata: { slug: skill.slug, path: deleted.path },
             });
             return nextBase;
           }),

@@ -18,6 +18,7 @@ import { resolvePath } from "@stll/template-conditions";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { wireTemplateStories } from "@/api/tests/helpers/template-stories";
 
 import { locateFieldMarkers } from "./discover-template";
 import { fillTemplate, renderedTemplateMarkers } from "./patch-template";
@@ -144,6 +145,7 @@ for (const part of ["document", "header1", "footer1"]) {
           `<w:document xmlns:w="${W_NS}"><w:body/></w:document>`,
         );
         zip.set(`word/${part}.xml`, wrap(paragraph));
+        await wireTemplateStories(zip);
         const file = testDocxFile(await zip.generate({ compression: "store" }));
         const markers = await renderedTemplateMarkers(
           file,

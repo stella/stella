@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import type {
@@ -36,7 +37,7 @@ const walkFiles = async (directory: string): Promise<string[]> => {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const entryPath = path.resolve(directory, entry.name);
     if (entry.isDirectory()) {
-      paths.push(...(await walkFiles(entryPath)));
+      pushEach(paths, await walkFiles(entryPath));
     } else if (
       SOURCE_EXTENSION.test(entry.name) &&
       !TEST_MODULE.test(entryPath)

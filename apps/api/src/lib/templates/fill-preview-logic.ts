@@ -32,7 +32,7 @@ export type FillPreviewLogicProps = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   templateId: SafeId<"template">;
-  body: { values: Record<string, unknown> };
+  body: { values: Record<string, unknown>; applyLetterhead?: boolean };
 };
 
 /** What the preview renders: the filled text plus the same diagnostics a
@@ -63,7 +63,7 @@ export const fillPreviewLogic = async ({
   organizationId,
   userId,
   templateId,
-  body: { values: parsed },
+  body: { values: parsed, applyLetterhead },
 }: FillPreviewLogicProps): Promise<
   ResultType<
     FillPreviewResult,
@@ -92,6 +92,7 @@ export const fillPreviewLogic = async ({
   const result = await fillTemplateDocx({
     source,
     values: parsed,
+    applyLetterhead,
     scopedDb,
     organizationId,
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),

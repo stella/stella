@@ -12,6 +12,7 @@ import {
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { StoreUnavailableError } from "@stll/redis-config/store-policy";
+import { deferred } from "@stll/test-kit";
 
 import type { rootDb } from "@/api/db/root";
 import type { FieldContent } from "@/api/db/schema-validators";
@@ -367,7 +368,7 @@ describe("OCR near-duplicate signature", () => {
 describe("lease heartbeat", () => {
   test("aborts the attempt when a renewal no longer owns the run", () => {
     const heartbeatStart = queueSource.indexOf(
-      "const startDocumentProcessingLeaseHeartbeat",
+      "export const refreshDocumentProcessingClaim",
     );
     const heartbeatEnd = queueSource.indexOf(
       "\nexport const readCurrentDocumentSource",
@@ -1988,18 +1989,13 @@ describe("createReconciliationProgress", () => {
     });
 
     // A tick in flight does not replace the account of the last one.
-    let settle: (phases: "delivery"[]) => void = () => undefined;
-    const inFlight = progress.runTick(
-      async () =>
-        await new Promise<"delivery"[]>((resolve) => {
-          settle = resolve;
-        }),
-    );
+    const delivery = deferred<"delivery"[]>();
+    const inFlight = progress.runTick(async () => await delivery.promise);
     expect(progress.latestTickReport()).toEqual({
       status: "reported",
       unfinishedPhases: ["repair"],
     });
-    settle([]);
+    delivery.resolve([]);
     await inFlight;
     expect(progress.latestTickReport()).toEqual({
       status: "reported",
@@ -2007,12 +2003,14 @@ describe("createReconciliationProgress", () => {
     });
     expect(await progress.hasUnfinishedWork()).toBe(false);
 
-    await progress
-      .runTick(async () => {
-        throw new Error("reconcile unavailable");
-      })
-      // swallow-ok: injected reconcile failure is asserted through the failed tick report below
-      .catch(() => undefined);
+    const failure = new Error("reconcile unavailable");
+    expect(
+      await rejectionOf(
+        progress.runTick(async () => {
+          throw failure;
+        }),
+      ),
+    ).toBe(failure);
     expect(progress.latestTickReport()).toEqual({ status: "failed" });
   });
 

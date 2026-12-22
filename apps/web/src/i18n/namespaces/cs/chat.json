@@ -980,6 +980,19 @@
       "browseWeb": "Procházení webu",
       "generic": "Práce na dílčím úkolu"
     },
+    "subagentTask": {
+      "continued": "Pokračování",
+      "effort": {
+        "deep": "Důkladně",
+        "quick": "Rychle",
+        "standard": "Standardně"
+      },
+      "question": "Otázka pro asistenta",
+      "status": {
+        "budgetExhausted": "Nedokončeno",
+        "needsInput": "Má otázku"
+      }
+    },
     "suggestTitle": "Navrhnout název",
     "suggestTitleUnavailableAnonymized": "Návrhy názvu nejsou dostupné pro anonymizované konverzace.",
     "suggestingTitle": "Navrhuji název…",
@@ -1111,6 +1124,7 @@
       "show_app": "Zobrazení interaktivního přehledu",
       "show_in_document": "Zobrazení v dokumentu",
       "spawn_subagents": "Delegování na dílčí agenty",
+      "run_document_review": "Spustit kontrolu dokumentu",
       "suggestChangesApplied": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}} ({skipped, plural, one {přeskočena # úprava} few {přeskočeny # úpravy} other {přeskočeno # úprav} many {přeskočeno # úpravy}})",
       "suggestChangesAuthorNameDialogDescription": "Automatické úpravy dokumentu se připisují vám jako autorovi sledovaných změn. Chcete-li pokračovat, nastavte si preferované jméno.",

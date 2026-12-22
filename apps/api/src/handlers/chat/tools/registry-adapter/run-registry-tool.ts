@@ -6,7 +6,10 @@ import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-exec
 import type { TurnAppRead } from "@/api/handlers/chat/tools/show-app-tool";
 import { chatMcpAppForTool } from "@/api/lib/chat/mcp-app-catalog";
 import { projectForChat } from "@/api/lib/chat/projection-schema";
-import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import type {
+  ChatReadTarget,
+  ChatRefRegistry,
+} from "@/api/lib/chat/ref-registry";
 import { containsRawUuid } from "@/api/lib/chat/uuid-mask";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -37,7 +40,7 @@ import { SITE_NOTES_TOOL_HANDLERS } from "@/api/mcp/site-notes-tools";
 import { SOFT_LAW_TOOL_HANDLERS } from "@/api/mcp/soft-law-tools";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
-  getStaticMcpToolDefinition,
+  getChatRegistryToolDefinition,
   getStaticMcpToolOutputContract,
 } from "@/api/mcp/static-tool-definitions";
 import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
@@ -109,6 +112,7 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
   check_counterparty: MATTER_TOOL_HANDLERS.check_counterparty,
   lookup_court_proceeding: MATTER_TOOL_HANDLERS.lookup_court_proceeding,
   list_clauses: KNOWLEDGE_TOOL_HANDLERS.list_clauses,
+  read_document_review: KNOWLEDGE_TOOL_HANDLERS.read_document_review,
   list_playbooks: KNOWLEDGE_TOOL_HANDLERS.list_playbooks,
   list_reader_annotations:
     READER_ANNOTATION_TOOL_HANDLERS.list_reader_annotations,
@@ -136,6 +140,7 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
     CAPABILITY_TOOL_HANDLERS[MCP_CAPABILITY_EXECUTORS.read],
   // Non-projectable: MCP host reader navigation and widget data. Wired only
   // to keep this map exhaustive over every read tool.
+  preview_case_law_results: STELLA_TOOL_HANDLERS.preview_case_law_results,
   open_case_law_decision:
     DECISION_READER_TOOL_SET.handlers.open_case_law_decision,
   read_case_law_decision_blocks:
@@ -209,6 +214,12 @@ export type RunRegistryReadToolProps = {
    * read found for the person, never for the model.
    */
   onAnswered?: ((answer: RegistryReadAnswer) => void) | undefined;
+  /**
+   * Told, once the read's projection reaches the model, of every document
+   * and matter it named: the targets its input refs resolved to and those
+   * its output names by ref. A refused or failed read reports nothing.
+   */
+  onReadTargets?: ((targets: readonly ChatReadTarget[]) => void) | undefined;
 };
 
 /** One registry read's answer, as the server holds it before projection. */
@@ -374,7 +385,7 @@ export const executeRegistryRead = async ({
   scopeArgs,
 }: ExecuteRegistryReadProps): Promise<RegistryReadOutcome> => {
   const staticDefinition =
-    getStaticMcpToolDefinition(toolName) ??
+    getChatRegistryToolDefinition(toolName) ??
     panic(`Read tool ${toolName} is missing from the static registry`);
   if (
     !isMcpDescriptorFeatureEnabled({
@@ -501,6 +512,7 @@ export const runRegistryReadTool = async ({
   scopeArgs,
   recordAppRead,
   onAnswered,
+  onReadTargets,
 }: RunRegistryReadToolProps): Promise<Result<unknown, ChatToolError>> => {
   if (!isProjectableRegistryReadToolName(toolName)) {
     return Result.err(
@@ -544,6 +556,7 @@ export const runRegistryReadTool = async ({
   // classified — fails closed before it can reach the model), then strip,
   // ref hydration, and the fail-closed "no tenant UUID reaches the model"
   // invariant in the same walk. Failures carry only paths to telemetry.
+  const outputTargets: ChatReadTarget[] = [];
   const projected = projectForChat({
     dehydration: dehydrated.value,
     payload: finished.data,
@@ -551,10 +564,14 @@ export const runRegistryReadTool = async ({
     schema: entry.projection,
     source: "run-registry-tool",
     toolName,
+    onRefTarget: (target) => {
+      outputTargets.push(target);
+    },
   });
   if (Result.isError(projected)) {
     return projected;
   }
+  onReadTargets?.([...dehydrated.value.inputTargets, ...outputTargets]);
   const appId =
     recordAppRead === undefined
       ? undefined

@@ -58,7 +58,7 @@
 // after `DELETE FROM` or `TRUNCATE`. A table spelled in SQL text is a
 // `literal-pattern` row's job.
 
-import { type Context, eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -268,7 +268,9 @@ const configuredEntries = (context: {
   if (!Array.isArray(entries)) {
     return configured;
   }
-  tableDeleteEntries.push(...tableDeleteEntriesFrom(entries));
+  for (const item of tableDeleteEntriesFrom(entries)) {
+    tableDeleteEntries.push(item);
+  }
 
   for (const entry of entries) {
     if (typeof entry !== "object" || entry === null) {
@@ -891,7 +893,9 @@ const withCandidates = (
         continue;
       }
       const inherited = withCandidates(context, spread, seen);
-      candidates.push(...inherited.candidates);
+      for (const item of inherited.candidates) {
+        candidates.push(item);
+      }
       unknown ||= inherited.unknown;
       continue;
     }
@@ -1455,7 +1459,7 @@ const createBindingReporter =
     }
   };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "confine-owner" },
   rules: {
     "confine-owner": {
@@ -1683,4 +1687,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

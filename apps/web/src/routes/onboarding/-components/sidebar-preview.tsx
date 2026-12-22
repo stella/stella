@@ -8,13 +8,13 @@ import { MatterIcon } from "@stll/ui/matter-icon";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import { PROVIDER_LABELS } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderPreview,
   ProviderValidationStatus,
 } from "@/components/ai-config-role-models.logic";
 import { getProviderIcon } from "@/components/ai-provider-icons";
 import { StellaWordmark } from "@/components/stella-wordmark";
+import { useProviderLabel } from "@/components/use-provider-label";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { HOTKEYS } from "@/lib/hotkeys";
 
@@ -69,6 +69,7 @@ export const SidebarPreview = ({
 }: SidebarPreviewProps) => {
   const t = useTranslations();
   const tOrganization = useTranslations("organization");
+  const providerLabel = useProviderLabel();
   const formatHotkey = useFormatHotkey();
   const showChatActive = chatActive || aiProviders.length > 0;
   // Single shared pulse state so every dot blinks in lockstep,
@@ -136,7 +137,7 @@ export const SidebarPreview = ({
               >
                 <ProviderIcon className="text-foreground size-3.5 shrink-0" />
                 <span className="text-foreground text-xs font-medium">
-                  {PROVIDER_LABELS[provider]}
+                  {providerLabel(provider)}
                 </span>
                 <span className="ms-auto flex items-center gap-1.5">
                   <span

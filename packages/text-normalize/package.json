@@ -1,6 +1,6 @@
 {
   "name": "@stll/text-normalize",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Search match-key text normalization — Arabic orthographic variant folding (alef/hamza/teh-marbuta/yeh, tashkeel, tatweel, digits) with per-language fold tables",
   "keywords": [
     "arabic",
@@ -29,6 +29,14 @@
   "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "esnext"
+    ]
+  },
   "exports": {
     ".": "./src/index.ts",
     "./hungarian-letters": "./src/hungarian-letters.ts",
@@ -42,11 +50,11 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && bun ../../packages/scripts/src/tsc-native.ts -p tsconfig.build.json",
+    "build": "rm -rf dist && bun build src/index.ts src/hungarian-letters.ts src/postgres-search-fold.ts src/search-match-key.ts src/search-query-matcher.ts src/unaccent-rules.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/text-normalize",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/text-normalize",
     "prepack": "bun run build"

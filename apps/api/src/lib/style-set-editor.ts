@@ -1,10 +1,8 @@
 import { documentToDocx } from "@stll/docx-authoring/document";
 import {
-  headingLevelOf,
   paragraphNumberingReference,
   paragraphNumberingReferenceId,
 } from "@stll/docx-core/model";
-import type { OutlineLevel } from "@stll/docx-core/model";
 import {
   createEmptyDocument,
   createStellaStyleDocumentPreset,
@@ -13,6 +11,11 @@ import {
 } from "@stll/folio-core/server";
 import type { DocumentPreset, DocumentStyleSet } from "@stll/folio-core/server";
 
+import {
+  appendNumbering,
+  ensureRoleStyles,
+  type RoleStyles,
+} from "@/api/lib/docx-authoring/style-roles";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -30,18 +33,6 @@ const DEFAULT_MARGIN_PT = 72;
 const EDITOR_NUMBERING_NAME = "Stella editor legal numbering";
 const EDITOR_NUMBERING_STYLE_ID = "StellaStyleEditorNumbering";
 const EDITOR_NUMBERING_STYLE_NAME = "Stella Style editor numbering metadata";
-const ROLE_STYLE_IDS = {
-  title: ["Title"],
-  level1: ["ClauseHeading1", "Heading1"],
-  level2: ["ClauseParagraph1", "Heading2"],
-  level3: ["ClauseParagraph2", "Heading3"],
-} as const;
-const CREATED_ROLE_STYLE_IDS = {
-  title: "Title",
-  level1: "Heading1",
-  level2: "Heading2",
-  level3: "Heading3",
-} as const;
 const PAPER_SIZES_TWIPS = {
   a4: { width: 11_906, height: 16_838 },
   letter: { width: 12_240, height: 15_840 },
@@ -233,115 +224,6 @@ const projectStyleSetEditorSettings = (
     numbering: { enabled: numbering.enabled },
     page: projectPageSettings(preset.sectionProperties),
   };
-};
-
-type RoleStyles = {
-  body: StyleDefinition;
-  title: StyleDefinition;
-  level1: StyleDefinition;
-  level2: StyleDefinition;
-  level3: StyleDefinition;
-};
-
-const ensureRoleStyles = (styleSet: DocumentStyleSet): RoleStyles => {
-  const body = findBodyStyle(styleSet);
-  return {
-    body,
-    title: findOrCreateRoleStyle(styleSet, "title", body.styleId),
-    level1: findOrCreateRoleStyle(styleSet, "level1", body.styleId),
-    level2: findOrCreateRoleStyle(styleSet, "level2", body.styleId),
-    level3: findOrCreateRoleStyle(styleSet, "level3", body.styleId),
-  };
-};
-
-const findBodyStyle = (styleSet: DocumentStyleSet): StyleDefinition => {
-  const styles = styleSet.styles.styles;
-  const initial = styles.find(
-    (style) =>
-      style.type === "paragraph" &&
-      style.styleId === styleSet.initialParagraphStyleId,
-  );
-  if (initial) {
-    return initial;
-  }
-  const defaultParagraph = styles.find(
-    (style) => style.type === "paragraph" && style.default,
-  );
-  if (defaultParagraph) {
-    styleSet.initialParagraphStyleId = defaultParagraph.styleId;
-    return defaultParagraph;
-  }
-
-  const body = {
-    styleId: "BodyText",
-    type: "paragraph",
-    name: "Body Text",
-    default: true,
-    qFormat: true,
-  } satisfies StyleDefinition;
-  styles.push(body);
-  styleSet.initialParagraphStyleId = body.styleId;
-  return body;
-};
-
-type Role = keyof typeof ROLE_STYLE_IDS;
-
-const findOrCreateRoleStyle = (
-  styleSet: DocumentStyleSet,
-  role: Role,
-  bodyStyleId: string,
-): StyleDefinition => {
-  const styles = styleSet.styles.styles;
-  for (const styleId of ROLE_STYLE_IDS[role]) {
-    const style = styles.find(
-      (candidate) =>
-        candidate.type === "paragraph" && candidate.styleId === styleId,
-    );
-    if (style) {
-      return style;
-    }
-  }
-
-  const outlineLevels = {
-    title: null,
-    level1: { kind: "heading", level: 0 },
-    level2: { kind: "heading", level: 1 },
-    level3: { kind: "heading", level: 2 },
-  } as const satisfies Record<Role, OutlineLevel | null>;
-  const outlineLevel = outlineLevels[role];
-  if (outlineLevel !== null) {
-    const outlined = styles.find(
-      (style) =>
-        style.type === "paragraph" &&
-        headingLevelOf(style.pPr?.outlineLevel) === outlineLevel.level,
-    );
-    if (outlined) {
-      return outlined;
-    }
-  }
-
-  const styleId = CREATED_ROLE_STYLE_IDS[role];
-  const headingNumbers = {
-    level1: 1,
-    level2: 2,
-    level3: 3,
-  } as const;
-  const name = role === "title" ? "Title" : `Heading ${headingNumbers[role]}`;
-  const pPr: ParagraphFormatting =
-    outlineLevel === null
-      ? { keepNext: true }
-      : { keepNext: true, outlineLevel };
-  const style = {
-    styleId,
-    type: "paragraph",
-    name,
-    basedOn: bodyStyleId,
-    next: bodyStyleId,
-    qFormat: true,
-    pPr,
-  } satisfies StyleDefinition;
-  styles.push(style);
-  return style;
 };
 
 type ResolvedStyleFormatting = {
@@ -817,21 +699,12 @@ type EditorNumberingContent = {
 const createEditorNumberingDefinition = (
   numbering: NumberingDefinitions,
   { levels, multiLevelType }: EditorNumberingContent,
-): AbstractNumbering => {
-  const abstractNumId =
-    Math.max(-1, ...numbering.abstractNums.map((item) => item.abstractNumId)) +
-    1;
-  const numId = Math.max(0, ...numbering.nums.map((item) => item.numId)) + 1;
-  const abstract = {
-    abstractNumId,
-    ...(multiLevelType === undefined ? {} : { multiLevelType }),
-    name: EDITOR_NUMBERING_NAME,
+): AbstractNumbering =>
+  appendNumbering(numbering, {
     levels,
-  } satisfies AbstractNumbering;
-  numbering.abstractNums.push(abstract);
-  numbering.nums.push({ numId, abstractNumId });
-  return abstract;
-};
+    name: EDITOR_NUMBERING_NAME,
+    ...(multiLevelType === undefined ? {} : { multiLevelType }),
+  }).abstract;
 
 const ensureNumberingLevel = (
   abstract: AbstractNumbering,

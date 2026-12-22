@@ -1,3 +1,4 @@
+import CryptoKit
 import AVFoundation
 import Foundation
 
@@ -69,6 +70,8 @@ final class KeyboardDictationSession {
   private static let staleCommandMs: Int64 = 30_000
   /// An interrupted recording shorter than this held no words.
   private static let shortestKeptMs: Int64 = 300
+  /// A running audio engine does not guarantee that its input tap fires.
+  private static let firstAudioTimeout: DispatchTimeInterval = .seconds(4)
 
   private let queue = DispatchQueue(label: "app.stll.keyboard-dictation")
   private let writerLock = NSLock()
@@ -81,18 +84,23 @@ final class KeyboardDictationSession {
   private var observedGroup: String?
 
   private var active = false
+  private var sessionId = UUID()
   private var preferredMicrophone = "built-in"
   private var warmMs: Int64 = 0
   private var warmUntil: Int64 = 0
   private var rules: KeyboardChunkRules?
-  private var capture: (jobId: String, startedAt: Int64)?
+  private var claimedHandoff: KeyboardHandoff?
+  private var captureJobId: String?
+  private var failedStartJobId: String?
   private var transcribing: [String] = []
-  private var cancelled: Set<String> = []
   private var handledCommands: Set<String> = []
   private var pending: [KeyboardCapturePiece] = []
 
   /// Guarded by `writerLock`.
   private var writer: KeyboardCaptureWriter?
+  /// Set under the same lock as the first successful write. A timeout or
+  /// stop cannot discard that buffer while its notification is in flight.
+  private var firstAudioAt: Int64?
   /// Pieces the audio thread cut and `handOver` has yet to receive, in
   /// spoken order. Guarded by `writerLock`.
   private var cut: [KeyboardCapturePiece] = []
@@ -107,6 +115,11 @@ final class KeyboardDictationSession {
     queue.sync {
       if store?.group != group {
         store = KeyboardDictationStore(group: group)
+        if let store {
+          // A keyboard grant belongs to the current signed-in app session.
+          _ = store.clearPins()
+          observeCommands(group: group)
+        }
       }
       return store != nil
     }
@@ -124,6 +137,14 @@ final class KeyboardDictationSession {
         warmUntil = now + warmMs
         publish(notify: true)
       }
+      return true
+    }
+  }
+
+  func setLanguage(_ language: String) -> Bool {
+    queue.sync {
+      guard let store, KeyboardDictationBridge.languages.contains(language) else { return false }
+      store.write(language, KeyboardDictationBridge.languageKey)
       return true
     }
   }
@@ -146,18 +167,6 @@ final class KeyboardDictationSession {
         return false
       }
       store.write(haptics.rawValue, KeyboardDictationBridge.hapticsKey)
-      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
-      return true
-    }
-  }
-
-  /// Full typing keyboard or compact dictation bar.
-  func setMode(_ mode: KeyboardModeChoice) -> Bool {
-    queue.sync {
-      guard let store else {
-        return false
-      }
-      store.write(mode.rawValue, KeyboardDictationBridge.modeKey)
       KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
       return true
     }
@@ -190,18 +199,22 @@ final class KeyboardDictationSession {
         return
       }
       preferredMicrophone = microphone
-      if active && capture == nil {
-        stopEngine(deactivate: false)
-        try? startEngine()
+      if active && captureJobId == nil {
+        restart()
       }
     }
     return true
   }
 
-  func start(warmSeconds: Int, rules: KeyboardChunkRules) -> KeyboardSessionStart {
+  func start(warmSeconds: Int, handoffJobId: String?, rules: KeyboardChunkRules) -> KeyboardSessionStart {
     queue.sync {
-      guard let store else {
+      guard store != nil else {
         return .failed
+      }
+      if let handoffJobId {
+        guard claimedHandoff?.jobId == handoffJobId, !withdrawn(handoffJobId) else {
+          return .failed
+        }
       }
       guard Self.recordingAllowed() else {
         return .denied
@@ -216,9 +229,8 @@ final class KeyboardDictationSession {
           return .failed
         }
         active = true
-        // Commands sent before this session are not for it.
-        handledCommands = Set(store.commands.map(\.id))
-        observeCommands(group: store.group)
+        sessionId = UUID()
+        handledCommands.removeAll()
         startTimer()
       }
       let now = KeyboardDictationBridge.now()
@@ -234,13 +246,11 @@ final class KeyboardDictationSession {
   /// refused when it delivers, and pieces not yet taken are deleted unread.
   func end() {
     queue.sync {
+      claimedHandoff = nil
+      failedStartJobId = nil
       endSession()
-      for jobId in transcribing {
-        cancelled.insert(jobId)
-      }
       transcribing.removeAll()
       for piece in pending {
-        cancelled.insert(piece.jobId)
         Self.remove(piece.uri)
       }
       pending.removeAll()
@@ -254,19 +264,39 @@ final class KeyboardDictationSession {
   func claimHandoff(jobId: String, language: String) -> Bool {
     queue.sync {
       guard let store,
-        let handoff = store.read(KeyboardHandoff.self, KeyboardDictationBridge.handoffKey),
+        let handoff = store.pending(KeyboardHandoff.self, for: .microphone),
         handoff.jobId == jobId, handoff.language == language
       else {
         return false
       }
-      store.remove(KeyboardDictationBridge.handoffKey)
+      guard store.consume(.microphone) else { return false }
       let age = KeyboardDictationBridge.now() - handoff.sentAt
-      return age >= 0 && age <= KeyboardDictationBridge.handoffWindowMs
+      guard age >= 0 && age <= KeyboardDictationBridge.handoffWindowMs else { return false }
+      claimedHandoff = handoff
+      return true
     }
   }
 
+  // A cancel can arrive while the app is still asking for permission,
+  // before the warm-session command handler starts.
+  private func withdrawn(_ jobId: String, commands: [KeyboardCommand]? = nil) -> Bool {
+    (commands ?? store?.commands ?? []).contains { $0.jobId == jobId && $0.kind != .start }
+  }
+
   func startCapture(jobId: String, language: String, modelId: String? = nil) -> Bool {
-    queue.sync { beginCapture(jobId: jobId, language: language, modelId: modelId) }
+    queue.sync {
+      // Permission prompts can complete out of order. Only the latest claim
+      // can start, and the model must match the keyboard's original selection.
+      guard let claimedHandoff, claimedHandoff.jobId == jobId else { return false }
+      guard claimedHandoff.language == language, claimedHandoff.modelId == modelId,
+        !withdrawn(jobId), beginCapture(jobId: jobId, language: language, modelId: modelId)
+      else {
+        if warmMs == 0 && captureJobId == nil && transcribing.isEmpty { endSession() }
+        return false
+      }
+      self.claimedHandoff = nil
+      return true
+    }
   }
 
   func stopCapture(jobId: String) -> Bool {
@@ -281,25 +311,49 @@ final class KeyboardDictationSession {
   /// when the person cancelled it meanwhile; nothing is kept then.
   func deliver(jobId: String, outcome: KeyboardOutcome, text: String?) -> Bool {
     queue.sync {
+      // Cancellation and sign-out remove the job. A late reply cannot
+      // recreate a transcript in the next signed-in session.
+      guard transcribing.contains(jobId) else { return false }
       transcribing.removeAll { $0 == jobId }
-      if cancelled.remove(jobId) != nil {
-        publish(notify: true)
-        return false
-      }
-      guard let store else {
-        return false
-      }
-      let now = KeyboardDictationBridge.now()
-      let result = KeyboardResult(jobId: jobId, outcome: outcome, text: text, finishedAt: now)
-      let kept = keptResults(store: store, now: now) + [result]
-      store.write(
-        Array(kept.suffix(KeyboardDictationBridge.keptResults)), KeyboardDictationBridge.resultsKey)
+      guard saveResult(jobId: jobId, outcome: outcome, text: text) else { return false }
       if active {
+        let now = KeyboardDictationBridge.now()
         warmUntil = warmMs == 0 ? now : max(warmUntil, now + warmMs)
       }
       publish(notify: true)
       return true
     }
+  }
+
+  private func saveResult(jobId: String, outcome: KeyboardOutcome, text: String?) -> Bool {
+    guard let store else { return false }
+    let now = KeyboardDictationBridge.now()
+    let result = KeyboardResult(jobId: jobId, outcome: outcome, text: text, finishedAt: now)
+    let kept = keptResults(store: store, now: now) + [result]
+    store.write(
+      Array(kept.suffix(KeyboardDictationBridge.keptResults)), KeyboardDictationBridge.resultsKey)
+    return true
+  }
+
+  func setPins(_ json: String?) -> Bool {
+    queue.sync {
+      guard let store else { return false }
+      let updated = store.offerPins(json)
+      if updated, json != nil {
+        // Reads enforce expiry even if the app is suspended at the deadline.
+        // Rechecking the current lease leaves a newer grant intact.
+        queue.asyncAfter(deadline: .now() + KeyboardPinLease.duration) { [weak self] in
+          guard let self, self.store?.pins() == nil else { return }
+          DispatchQueue.main.async { [weak self] in self?.onStatus?() }
+        }
+      }
+      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
+      return updated
+    }
+  }
+
+  func pinsActive() -> Bool {
+    queue.sync { store?.pins() != nil }
   }
 
   func takeCaptures() -> [[String: Any]] {
@@ -312,22 +366,24 @@ final class KeyboardDictationSession {
 
   func status() -> [String: Any] {
     queue.sync {
+      let audio = audioState
       var value: [String: Any] = [
         "active": active,
-        "phase": phase.rawValue,
+        "phase": audio.phase.rawValue,
         "keepWarmSeconds": store?.read(Int.self, KeyboardDictationBridge.keepWarmKey) ?? 0,
         "haptics": store?.haptics.rawValue ?? KeyboardHapticsChoice.off.rawValue,
-        "mode": store?.mode.rawValue ?? KeyboardModeChoice.full.rawValue,
       ]
-      if let layout = store?.read(String.self, KeyboardDictationBridge.layoutKey) {
-        value["layout"] = layout
-      }
+      value["language"] = store?.read(String.self, KeyboardDictationBridge.languageKey)
+      value["layout"] = store?.read(String.self, KeyboardDictationBridge.layoutKey)
+        ?? KeyboardLayoutChoice.fallback.rawValue
       if let selectedModelId = store?.selectedCloudModelId {
         value["selectedModelId"] = selectedModelId
       }
       if active {
         value["warmUntil"] = warmUntil
       }
+      value["audioLevel"] = audio.level
+      value["failedStartJobId"] = failedStartJobId
       if let jobId = currentJob {
         value["jobId"] = jobId
       }
@@ -340,19 +396,23 @@ final class KeyboardDictationSession {
 
   // MARK: - On the queue
 
-  private var phase: KeyboardPhase {
-    if capture != nil {
-      return .recording
+  private var audioState: (phase: KeyboardPhase, startedAt: Int64?, level: Float?) {
+    guard captureJobId != nil else {
+      return (transcribing.isEmpty ? .ready : .transcribing, nil, nil)
     }
-    return transcribing.isEmpty ? .ready : .transcribing
+    return writerLock.withLock {
+      guard let firstAudioAt else { return (.starting, nil, nil) }
+      return (.recording, firstAudioAt, latestAudioLevel)
+    }
   }
 
   private var currentJob: String? {
-    capture?.jobId ?? transcribing.first
+    captureJobId ?? transcribing.first
   }
 
   private func beginCapture(jobId: String, language: String, modelId: String?) -> Bool {
-    guard active, capture == nil, let format, let rules,
+    guard active, captureJobId == nil, let format, let rules,
+      !transcribing.contains(jobId),
       UUID(uuidString: jobId) != nil,
       KeyboardDictationBridge.languages.contains(language)
     else {
@@ -376,22 +436,47 @@ final class KeyboardDictationSession {
     }
     writerLock.withLock {
       writer = created
+      firstAudioAt = nil
       latestAudioLevel = 0
       lastLevelPublishAt = 0
     }
-    capture = (jobId, KeyboardDictationBridge.now())
+    captureJobId = jobId
+    failedStartJobId = nil
+    queue.asyncAfter(deadline: .now() + Self.firstAudioTimeout) { [weak self, weak created] in
+      guard let self, let created, self.captureJobId == jobId else { return }
+      let timedOut = self.writerLock.withLock {
+        guard self.writer === created, self.firstAudioAt == nil else { return false }
+        created.discard()
+        self.writer = nil
+        return true
+      }
+      if timedOut { self.startFailed(jobId: jobId) }
+    }
     publish(notify: true)
     return true
   }
 
+  private func startFailed(jobId: String) {
+    guard captureJobId == jobId else { return }
+    captureJobId = nil
+    failedStartJobId = jobId
+    _ = saveResult(jobId: jobId, outcome: .failed, text: nil)
+    endSession()
+  }
+
   private func finishCapture(jobId: String) -> Bool {
-    guard capture?.jobId == jobId else {
+    guard captureJobId == jobId else {
       return false
     }
     // The pieces cut before the stop go first, so the last piece never
     // overtakes one still on its way. No last piece when the writer ended
     // by itself at the dictation's limit: it is then among the cut ones.
-    let pieces = writerLock.withLock { () -> [KeyboardCapturePiece] in
+    let pieces = writerLock.withLock { () -> [KeyboardCapturePiece]? in
+      guard firstAudioAt != nil else {
+        writer?.discard()
+        writer = nil
+        return nil
+      }
       var pieces = cut
       cut = []
       if let last = writer?.finish() {
@@ -400,23 +485,39 @@ final class KeyboardDictationSession {
       writer = nil
       return pieces
     }
+    guard let pieces else {
+      captureJobId = nil
+      _ = saveResult(jobId: jobId, outcome: .cancelled, text: nil)
+      closeIfOneShot()
+      return true
+    }
     if !pieces.isEmpty {
       handOver(pieces)
     }
     return true
   }
 
+  private func closeIfOneShot() {
+    if active && warmMs == 0 && captureJobId == nil && transcribing.isEmpty {
+      endSession()
+    } else {
+      publish(notify: true)
+    }
+  }
+
   private func dropCapture(jobId: String) -> Bool {
-    if capture?.jobId == jobId {
-      writerLock.withLock {
+    if captureJobId == jobId {
+      let discarded = writerLock.withLock {
         writer?.discard()
         writer = nil
+        let discarded = cut
+        cut = []
+        return discarded
       }
-      capture = nil
-      cancelled.insert(jobId)
+      for piece in discarded { Self.remove(piece.uri) }
+      captureJobId = nil
     } else if transcribing.contains(jobId) {
       transcribing.removeAll { $0 == jobId }
-      cancelled.insert(jobId)
     } else {
       return false
     }
@@ -425,19 +526,22 @@ final class KeyboardDictationSession {
       Self.remove(piece.uri)
     }
     pending.removeAll { $0.jobId == jobId }
-    publish(notify: true)
+    if active {
+      _ = saveResult(jobId: jobId, outcome: .cancelled, text: nil)
+      closeIfOneShot()
+    }
     return true
   }
 
   private func handOver(_ pieces: [KeyboardCapturePiece]) {
     for piece in pieces {
-      if cancelled.contains(piece.jobId) {
+      guard captureJobId == piece.jobId else {
         Self.remove(piece.uri)
         continue
       }
       pending.append(piece)
-      if piece.last, capture?.jobId == piece.jobId {
-        capture = nil
+      if piece.last {
+        captureJobId = nil
         transcribing.append(piece.jobId)
       }
     }
@@ -452,8 +556,7 @@ final class KeyboardDictationSession {
     active = false
     timer?.cancel()
     timer = nil
-    stopObservingCommands()
-    if let jobId = capture?.jobId {
+    if let jobId = captureJobId {
       _ = dropCapture(jobId: jobId)
     }
     stopEngine(deactivate: true)
@@ -471,12 +574,10 @@ final class KeyboardDictationSession {
     guard active else {
       return
     }
-    let now = KeyboardDictationBridge.now()
-    if phase == .ready, now >= warmUntil {
-      endSession()
-      return
-    }
-    publish(notify: false)
+    // A Darwin notification can arrive before App Group defaults propagate.
+    // Reconcile on the heartbeat too. Command IDs prevent duplicate captures.
+    handleCommands()
+    if active { publish(notify: false) }
   }
 
   private func handleCommands() {
@@ -484,14 +585,26 @@ final class KeyboardDictationSession {
       return
     }
     let now = KeyboardDictationBridge.now()
+    if audioState.phase == .ready, now >= warmUntil {
+      endSession()
+      return
+    }
     let commands = store.commands.sorted { $0.sentAt < $1.sentAt }
     for command in commands where !handledCommands.contains(command.id) {
       handledCommands.insert(command.id)
-      guard now - command.sentAt < Self.staleCommandMs else {
+      guard active, command.sentAt <= now, now - command.sentAt < Self.staleCommandMs else {
         continue
       }
       switch command.kind {
       case .start:
+        // A delayed App Group write can surface after a new session starts.
+        guard command.sessionId == sessionId else { continue }
+        // A quick release can reach defaults in the same batch as the press.
+        if withdrawn(command.jobId, commands: commands) {
+          _ = saveResult(jobId: command.jobId, outcome: .cancelled, text: nil)
+          publish(notify: true)
+          continue
+        }
         _ = beginCapture(
           jobId: command.jobId, language: command.language, modelId: command.modelId)
       case .stop:
@@ -509,15 +622,15 @@ final class KeyboardDictationSession {
       return
     }
     let now = KeyboardDictationBridge.now()
-    let level: Float? = phase == .recording ? writerLock.withLock { latestAudioLevel } : nil
+    let audio = audioState
     store.write(
       KeyboardSnapshot(
-        phase: phase,
+        sessionId: sessionId, phase: audio.phase,
         heartbeatAt: active ? now : 0,
         warmUntil: active ? warmUntil : 0,
         jobId: currentJob,
-        recordingStartedAt: capture?.startedAt,
-        audioLevel: level),
+        recordingStartedAt: audio.startedAt,
+        audioLevel: audio.level),
       KeyboardDictationBridge.snapshotKey)
     if notify {
       KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
@@ -552,7 +665,7 @@ final class KeyboardDictationSession {
     if preferredMicrophone == "system" {
       try session.setCategory(
         .playAndRecord, mode: .default,
-        options: [.mixWithOthers, .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
+        options: [.mixWithOthers, .allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
       try? session.setPreferredInput(nil)
     } else {
       // Mixed with what else plays, from the phone's own microphone, so music
@@ -600,16 +713,24 @@ final class KeyboardDictationSession {
 
   /// On the audio thread: writes the buffer while a dictation records.
   private func receive(_ buffer: AVAudioPCMBuffer) {
+    guard buffer.frameLength > 0 else { return }
     let now = KeyboardDictationBridge.now()
-    let result = writerLock.withLock { () -> (wasCut: Bool, publishLevel: Bool) in
+    let result = writerLock.withLock { () -> (wasCut: Bool, publishLevel: Bool, failed: String?) in
       guard let current = writer else {
-        return (false, false)
+        return (false, false, nil)
       }
       if let db = KeyboardCaptureWriter.level(of: buffer) {
         let clamped = min(max((db + 55) / 47, 0), 1)
         latestAudioLevel = latestAudioLevel * 0.45 + clamped * 0.55
       }
       let pieces = current.append(buffer)
+      if firstAudioAt == nil {
+        guard current.hasFrames else {
+          writer = nil
+          return (false, false, current.jobId)
+        }
+        firstAudioAt = now
+      }
       if pieces.contains(where: \.last) {
         writer = nil
       }
@@ -619,13 +740,15 @@ final class KeyboardDictationSession {
       if shouldPublishLevel {
         lastLevelPublishAt = now
       }
-      return (!pieces.isEmpty, shouldPublishLevel)
+      return (!pieces.isEmpty, shouldPublishLevel, nil)
     }
-    if result.wasCut {
+    if let jobId = result.failed {
+      queue.async { [weak self] in self?.startFailed(jobId: jobId) }
+    } else if result.wasCut {
       queue.async { [weak self] in self?.handOverCut() }
     } else if result.publishLevel {
       queue.async { [weak self] in
-        guard let self, self.active, self.phase == .recording else { return }
+        guard let self, self.active, self.audioState.phase == .recording else { return }
         self.publish(notify: true)
       }
     }
@@ -678,11 +801,13 @@ final class KeyboardDictationSession {
     }
     switch type {
     case .began:
-      if let capture {
-        if KeyboardDictationBridge.now() - capture.startedAt >= Self.shortestKeptMs {
-          _ = finishCapture(jobId: capture.jobId)
+      if let jobId = captureJobId {
+        if let began = writerLock.withLock({ firstAudioAt }),
+          KeyboardDictationBridge.now() - began >= Self.shortestKeptMs
+        {
+          _ = finishCapture(jobId: jobId)
         } else {
-          _ = dropCapture(jobId: capture.jobId)
+          _ = dropCapture(jobId: jobId)
         }
       }
     case .ended:
@@ -702,8 +827,9 @@ final class KeyboardDictationSession {
     guard active else {
       return
     }
-    if let capture {
-      _ = finishCapture(jobId: capture.jobId)
+    if let jobId = captureJobId {
+      _ = finishCapture(jobId: jobId)
+      guard active else { return }
     }
     stopEngine(deactivate: false)
     do {
@@ -726,7 +852,9 @@ final class KeyboardDictationSession {
           return
         }
         let session = Unmanaged<KeyboardDictationSession>.fromOpaque(observer).takeUnretainedValue()
-        session.queue.async { session.handleCommands() }
+        session.queue.async {
+          session.handleCommands()
+        }
       },
       KeyboardDictationBridge.commandNotification(group: group) as CFString,
       nil, .deliverImmediately)
@@ -762,7 +890,8 @@ enum KeyboardDictationError: Error {
 /// limit, and the next buffer starts the next piece, so no audio is lost
 /// between them. Used only under the session's `writerLock`.
 final class KeyboardCaptureWriter {
-  private let jobId: String
+  let jobId: String
+  var hasFrames: Bool { totalFrames > 0 }
   private let language: String
   private let modelId: String?
   private let folder: URL
@@ -824,6 +953,11 @@ final class KeyboardCaptureWriter {
     do {
       try file.write(from: buffer)
     } catch {
+      // No audio was committed. Do not enqueue a final piece for transcription.
+      guard hasFrames else {
+        discard()
+        return []
+      }
       return [finish()]
     }
     pieceFrames += Int64(buffer.frameLength)
@@ -914,5 +1048,30 @@ final class KeyboardCaptureWriter {
     }
     let rms = (sum / Float(count)).squareRoot()
     return rms > 0 ? 20 * log10(rms) : -160
+  }
+}
+
+
+// App process only. The keyboard receives neither the key nor the encrypted packet.
+enum PinSnapshot {
+  static func open(code: String, ciphertext: String, context: String) -> String? {
+    guard code.utf8.count == 64, code.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+      let bytes = Data(base64Encoded: ciphertext), (29...65_536).contains(bytes.count),
+      let box = try? AES.GCM.SealedBox(combined: bytes)
+    else { return nil }
+
+    var key = Data()
+    defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
+    var remaining = code[...]
+    while !remaining.isEmpty {
+      guard let byte = UInt8(remaining.prefix(2), radix: 16) else { return nil }
+      key.append(byte)
+      remaining = remaining.dropFirst(2)
+    }
+    guard var plaintext = try? AES.GCM.open(
+      box, using: SymmetricKey(data: key), authenticating: Data(context.utf8))
+    else { return nil }
+    defer { plaintext.resetBytes(in: plaintext.startIndex..<plaintext.endIndex) }
+    return String(data: plaintext, encoding: .utf8)
   }
 }

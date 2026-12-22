@@ -14,16 +14,19 @@ import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { unreachableBloblessClone } from "./blobless-clone.test-support";
 import { CAPABILITY_CATALOG_RELEASE_INPUTS } from "./capability-catalog-sources";
 import {
   checkChangesetPackages,
   decideChangesetGate,
   findCatalogInputs,
+  hasNoReleaseInput,
   isChangesetEntry,
   loadChangesetPolicy,
   parseChangesetPolicy,
   parseReleasePathspec,
   readChangesetDiff,
+  sharedBuildInputs,
   withoutReleasedPackages,
 } from "./changeset-guard";
 import { staticReuseCondition } from "./ci-static-checks";
@@ -150,9 +153,9 @@ const releasableWorkspaces = (): string[] => {
 const gatedWorkspaces = (): string[] =>
   [
     ...new Set(
-      policy.releasePaths.map((pathspec) =>
-        pathspec.split("/").slice(0, 2).join("/"),
-      ),
+      policy.releasePaths
+        .filter((file) => !file.startsWith("scripts/"))
+        .map((pathspec) => pathspec.split("/").slice(0, 2).join("/")),
     ),
   ].toSorted();
 
@@ -164,6 +167,7 @@ const GUARD_SOURCES = [
   "scripts/capability-catalog-sources.ts",
   "scripts/generated-files.ts",
   "packages/scripts/src/generated-files.ts",
+  "packages/scripts/src/git-objects.ts",
 ] as const;
 
 /** A repository holding the guard and its policy, ready for commits. */
@@ -297,6 +301,24 @@ describe("changeset gate decision", () => {
       ),
       { numRuns: 200 },
     );
+  });
+
+  test("anything the gate or an entry could act on rules out the early answer", () => {
+    for (const file of [
+      ...GATED_FILES,
+      "package.json",
+      ".changeset/change.md",
+    ]) {
+      expect(hasNoReleaseInput(["docs/note.md", file], policy), file).toBe(
+        false,
+      );
+    }
+    expect(
+      hasNoReleaseInput(
+        [".changeset/README.md", ...UNGATED_PREFIXES.map((p) => `${p}a.ts`)],
+        policy,
+      ),
+    ).toBe(true);
   });
 
   test("never asks for a changeset when nothing gated changed", () => {
@@ -700,6 +722,135 @@ describe("catalog versions a published package ships", () => {
   });
 });
 
+describe("the base the guard compares with", () => {
+  const guard = (root: string, args: readonly string[]) => {
+    const result = Bun.spawnSync(
+      ["bun", "scripts/changeset-guard.ts", ...args],
+      { cwd: root, stderr: "pipe" },
+    );
+    return { exitCode: result.exitCode, stderr: result.stderr.toString() };
+  };
+
+  test("a named base that cannot be compared fails and says what to fetch", () => {
+    const root = createGuardFixture("stella-changeset-base-");
+    try {
+      commitAll(root, "base");
+      const unrelated = git(root, [
+        "-c",
+        "commit.gpgsign=false",
+        "commit-tree",
+        "HEAD^{tree}",
+        "-m",
+        "unrelated",
+      ]).trim();
+      for (const base of ["", "1".repeat(40), unrelated]) {
+        const { exitCode, stderr } = guard(root, [
+          "--base",
+          base,
+          "--packages-only",
+        ]);
+        expect(exitCode, base).toBe(1);
+        expect(stderr).toContain(`Cannot compare with --base "${base}"`);
+        expect(stderr).toContain("git fetch origin");
+      }
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("a change to nothing released is settled by one git process", () => {
+    const root = createGuardFixture("stella-changeset-fast-");
+    try {
+      commitAll(root, "base");
+      git(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+      mkdirSync(path.join(root, "docs"));
+      writeFileSync(path.join(root, "docs/note.md"), "note\n");
+      commitAll(root, "docs");
+      const trace = path.join(root, "trace.json");
+      const result = Bun.spawnSync(["bun", "scripts/changeset-guard.ts"], {
+        cwd: root,
+        env: { ...process.env, GIT_TRACE2_EVENT: trace },
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toContain("no release-gated changes");
+      const started = readFileSync(trace, "utf-8")
+        .split("\n")
+        .filter((line) => line.includes('"event":"start"'));
+      expect(started).toHaveLength(1);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("a released file without an entry still fails against the default base", () => {
+    const root = createGuardFixture("stella-changeset-gated-");
+    try {
+      commitAll(root, "base");
+      git(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+      const gated = path.join(root, GATED_FILES[0] ?? "");
+      mkdirSync(path.dirname(gated), { recursive: true });
+      writeFileSync(gated, "changed\n");
+      commitAll(root, "gated");
+      const { exitCode, stderr } = guard(root, []);
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain("no new changeset");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("a clone without the default base skips, and says so", () => {
+    const root = createGuardFixture("stella-changeset-base-");
+    try {
+      commitAll(root, "base");
+      const { exitCode, stderr } = guard(root, []);
+      expect(exitCode).toBe(0);
+      expect(stderr).toContain("skipped, cannot compare with origin/main");
+      expect(stderr).toContain("git fetch origin main");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+});
+
+test("an unreadable version history is not a package that was never published", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "stella-changeset-history-"));
+  const origin = createGuardFixture("stella-changeset-origin-");
+  try {
+    const manifestFile = "packages/docx-utils/package.json";
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(origin, file)), { recursive: true });
+      writeFileSync(path.join(origin, file), text);
+    };
+    write("package.json", "{}\n");
+    write(manifestFile, '{"name":"@stll/docx-utils", "version": "0.1.0"}\n');
+    commitAll(origin, "publish");
+    write(
+      manifestFile,
+      '{"name":"@stll/docx-utils", "version": "0.1.0", "type": "module"}\n',
+    );
+    commitAll(origin, "base");
+    const base = git(origin, ["rev-parse", "HEAD"]).trim();
+    write("packages/docx-utils/src/index.ts", "export const value = 1;\n");
+    write(
+      ".changeset/change.md",
+      '---\n"@stll/docx-utils": patch\n---\n\nA change.\n',
+    );
+    commitAll(origin, "change");
+    expect(runPackageCheck(origin, base).exitCode).toBe(0);
+
+    const { clone } = unreachableBloblessClone(root, origin);
+    const unread = runPackageCheck(clone, base);
+    expect(unread.exitCode).not.toBe(0);
+    expect(unread.stderr.toString()).toContain(
+      `Could not read the history of ${manifestFile} at HEAD`,
+    );
+  } finally {
+    rmSync(origin, { force: true, recursive: true });
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
 describe("capability catalog sources", () => {
   const CLI = "@stll/cli";
   const REFERENCE = "@stll/cli@0.4.0";
@@ -936,6 +1087,24 @@ describe("changeset policy file", () => {
           !gated.some((workspace) => generated.startsWith(`${workspace}/`)),
       ),
     ).toEqual([]);
+  });
+
+  test("shared build changes count only for packages using that script", () => {
+    const manifests = new Map(
+      policy.packageFiles.map((file) => [
+        file,
+        readFileSync(path.join(REPO_ROOT, file), "utf-8"),
+      ]),
+    );
+    const shared = sharedBuildInputs(policy, manifests);
+    const builder = "scripts/build-ui-library.ts";
+    expect(policy.releasePaths).toContain(builder);
+    expect(
+      shared
+        .filter(({ sources }) => sources([builder]).length > 0)
+        .map(({ packageName }) => packageName)
+        .toSorted(),
+    ).toEqual(["@stll/chat", "@stll/ui", "@stll/workspace-ui"]);
   });
 
   test("gates every package changesets would release, and only those", () => {

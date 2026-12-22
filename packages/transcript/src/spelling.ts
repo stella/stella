@@ -15,6 +15,7 @@
  * word first, matched the same way (`rewriteMisheard`).
  */
 
+import { pushEach } from "@stll/collections";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 /** Custom words shorter than this, in letters, are left alone: too many ordinary words are that close to them. */
@@ -285,7 +286,7 @@ const misheardEntries = (words: readonly CustomWord[]): MisheardEntry[] => {
     if (known === undefined) {
       spellings.set(spelling, forms);
     } else {
-      known.push(...forms);
+      pushEach(known, forms);
     }
   }
   return [...spellings].flatMap(([spelling, forms]) => {

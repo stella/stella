@@ -1,6 +1,6 @@
 {
   "name": "@stll/calculations",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Typed, unit-safe reducers for workspace column calculations.",
   "keywords": [
     "calculations",
@@ -26,6 +26,14 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "esnext"
+    ]
+  },
   "exports": {
     ".": "./src/index.ts"
   },
@@ -34,11 +42,11 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src)",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/calculations",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/calculations",
     "prepack": "bun run build"
@@ -51,8 +59,6 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
-    "fast-check": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:"
+    "fast-check": "catalog:"
   }
 }

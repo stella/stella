@@ -128,6 +128,8 @@ export const seedLegislationMatterLinkScaling = async (
   return {
     db,
     workspaceId,
+    otherWorkspaceId,
+    links,
     userId,
     organizationId,
     linkId: links.at(0)?.id ?? panic("Scaling requires a linked provision"),

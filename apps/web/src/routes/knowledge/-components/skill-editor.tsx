@@ -1,8 +1,13 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import {
+  replaceEqualDeep,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -20,6 +25,7 @@ import {
   isKnownBinaryResourcePath,
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
+import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { DocumentMark } from "@stll/ui/document-mark";
 import { useLatestCallback } from "@stll/ui/effects";
@@ -97,12 +103,15 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isMarkdownFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  queryResultWithExpectedRefusal,
+  readQueryResult,
+} from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
-import type { NonEmptyPatch } from "@/lib/mutation-command";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
@@ -110,10 +119,17 @@ import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillFilesPending } from "./skill-detail.pending";
 import { exportSkillPackage, SkillExportMenu } from "./skill-export-menu";
 import {
+  outstandingSkillTextWrites,
   rebaseSkillMetadataDraft,
+  settleSkillTextWrite,
   skillMetadataDraft,
 } from "./skill-metadata-draft.logic";
-import type { SkillInvocation } from "./skill-metadata-draft.logic";
+import type {
+  SkillInvocation,
+  SkillMetadataSnapshot,
+  SkillTextWrite,
+  SkillTextWrites,
+} from "./skill-metadata-draft.logic";
 import { SkillMonitorPanel } from "./skill-monitor-panel";
 import {
   FILENAME_PATTERN,
@@ -168,22 +184,116 @@ type SkillEditorProps = {
   skillId: string;
 };
 
-const resolveSkillMetadataDraft = ({
-  draft,
-  next,
-  previous,
-}: {
-  draft: Parameters<typeof rebaseSkillMetadataDraft>[0]["draft"];
-  next: Parameters<typeof rebaseSkillMetadataDraft>[0]["next"];
-  previous:
-    Parameters<typeof rebaseSkillMetadataDraft>[0]["previous"] | undefined;
-}) =>
-  previous === undefined
-    ? skillMetadataDraft(next)
-    : rebaseSkillMetadataDraft({ draft, next, previous });
+type MetadataWrite =
+  SkillTextWrite | { enabled: boolean } | { invocation: SkillInvocation };
+
+const metadataPatch = (request: MetadataWrite) => {
+  if (!("field" in request)) {
+    return request;
+  }
+  switch (request.field) {
+    case "name":
+      return { name: request.value };
+    case "description":
+      return { description: request.value };
+    case "command":
+      return { command: request.value };
+    default:
+      request satisfies never;
+      return panic("Unknown skill metadata field");
+  }
+};
+
+const useSkillMetadataDraft = (snapshot: SkillMetadataSnapshot | undefined) => {
+  const [name, setName] = useState(snapshot?.name ?? "");
+  const [description, setDescription] = useState(snapshot?.description ?? "");
+  const [enabled, setEnabled] = useState(snapshot?.enabled ?? false);
+  const [invocation, setInvocation] = useState<SkillInvocation>(() =>
+    snapshot ? skillMetadataDraft(snapshot).invocation : "auto",
+  );
+  const [command, setCommand] = useState(() =>
+    snapshot ? skillMetadataDraft(snapshot).command : "",
+  );
+  const [commandError, setCommandError] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState<{
+    snapshot: SkillMetadataSnapshot | undefined;
+    writes: SkillTextWrites;
+  }>({ snapshot, writes: {} });
+  const { snapshot: lastDetailData, writes: textWrites } = baseline;
+  const setTextWrites = (
+    update: (writes: SkillTextWrites) => SkillTextWrites,
+  ) =>
+    setBaseline((current) => {
+      const writes = update(current.writes);
+      return writes === current.writes ? current : { ...current, writes };
+    });
+  // A new server snapshot (a save refetches one) is applied before children
+  // render: fields the user has not edited follow it, unsaved edits in the
+  // others survive. The command defaults to the slugified name, so it reads as
+  // /skill-name until the user edits or clears it; it persists on blur.
+  const nextDetailData = snapshot ?? lastDetailData;
+  if (nextDetailData !== undefined) {
+    const outstanding =
+      nextDetailData.id === lastDetailData?.id
+        ? outstandingSkillTextWrites(textWrites, nextDetailData)
+        : {};
+    // A read can overtake its PATCH response. Reconcile the submitted raw
+    // input against that snapshot when the acknowledgement releases it.
+    const nextBaseline =
+      nextDetailData === lastDetailData && outstanding === textWrites
+        ? baseline
+        : { snapshot: nextDetailData, writes: outstanding };
+    if (nextBaseline !== baseline) {
+      setBaseline(nextBaseline);
+      const rebased =
+        lastDetailData === undefined
+          ? skillMetadataDraft(nextDetailData)
+          : rebaseSkillMetadataDraft({
+              draft: { command, description, enabled, invocation, name },
+              next: nextDetailData,
+              previous: lastDetailData,
+              writes: textWrites,
+            });
+      setName(rebased.name);
+      setDescription(rebased.description);
+      setEnabled(rebased.enabled);
+      setInvocation(rebased.invocation);
+      setCommand(rebased.command);
+    }
+  }
+
+  const isCurrentCommand = useLatestCallback(
+    (request: SkillTextWrite) =>
+      textWrites.command?.write === request && command === request.raw,
+  );
+  return {
+    name,
+    setName,
+    description,
+    setDescription,
+    command,
+    setCommand,
+    enabled,
+    setEnabled,
+    invocation,
+    setInvocation,
+    commandError,
+    setCommandError,
+    textWrites,
+    setTextWrites,
+    isCurrentCommand,
+  };
+};
 
 const isVersionConflict = (error: unknown) =>
   APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
+
+const isCommandConflict = (request: MetadataWrite, error: unknown) =>
+  "field" in request &&
+  request.field === "command" &&
+  APIError.is(error) &&
+  error.status === 409 &&
+  !isVersionConflict(error);
 
 const useSkillDraft = (
   id: string,
@@ -216,9 +326,12 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   );
   const openChat = useInspectorTabsStore((s) => s.openChat);
 
-  const detail = useQuery(
-    skillDetailOptions(activeOrganizationId, userId, skillId),
+  const detailOptions = skillDetailOptions(
+    activeOrganizationId,
+    userId,
+    skillId,
   );
+  const detail = useQuery(detailOptions);
   // Everyone who can see a skill opens this page; only its managers get the
   // controls the server would accept from them.
   const access = useSkillEditAccess(skillId);
@@ -251,18 +364,23 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     monitor: tSkills("tabMonitor"),
     settings: tSkills("howItRuns"),
   };
-  const [name, setName] = useState(detail.data?.name ?? "");
-  const [description, setDescription] = useState(
-    detail.data?.description ?? "",
-  );
-  const [enabled, setEnabled] = useState(detail.data?.enabled ?? false);
-  const [invocation, setInvocation] = useState<SkillInvocation>(() =>
-    detail.data ? skillMetadataDraft(detail.data).invocation : "auto",
-  );
-  const [command, setCommand] = useState(() =>
-    detail.data ? skillMetadataDraft(detail.data).command : "",
-  );
-  const [commandError, setCommandError] = useState<string | null>(null);
+  const {
+    name,
+    setName,
+    description,
+    setDescription,
+    command,
+    setCommand,
+    enabled,
+    setEnabled,
+    invocation,
+    setInvocation,
+    commandError,
+    setCommandError,
+    textWrites,
+    setTextWrites,
+    isCurrentCommand,
+  } = useSkillMetadataDraft(detail.data);
   const [renamingResourceId, setRenamingResourceId] = useState<string | null>(
     null,
   );
@@ -288,28 +406,6 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
       return next;
     });
   };
-  const [lastDetailData, setLastDetailData] = useState(detail.data);
-  // A new server snapshot (a save refetches one) is applied before children
-  // render: fields the user has not edited follow it, unsaved edits in the
-  // others survive. The command defaults to the slugified name, so it reads as
-  // /skill-name until the user edits or clears it; it persists on blur.
-  const nextDetailData = detail.data ?? lastDetailData;
-  if (nextDetailData !== lastDetailData) {
-    setLastDetailData(nextDetailData);
-    if (nextDetailData !== undefined) {
-      const rebased = resolveSkillMetadataDraft({
-        draft: { command, description, enabled, invocation, name },
-        next: nextDetailData,
-        previous: lastDetailData,
-      });
-      setName(rebased.name);
-      setDescription(rebased.description);
-      setEnabled(rebased.enabled);
-      setInvocation(rebased.invocation);
-      setCommand(rebased.command);
-    }
-  }
-
   const resources: SkillResource[] = detail.data ? detail.data.resources : [];
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -448,12 +544,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     });
   };
   const adoptBody = (editorMarkdown: string) => {
-    const key = skillDetailOptions(
-      activeOrganizationId,
-      userId,
-      skillId,
-    ).queryKey;
-    queryClient.setQueryData(key, (current) =>
+    queryClient.setQueryData(detailOptions.queryKey, (current) =>
       current
         ? { ...current, body: toStoredMarkdown(editorMarkdown, current.body) }
         : current,
@@ -522,41 +613,114 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   // gallery with nothing else to click first.
   // Mutations
   const patchMetadata = useMutation({
-    mutationFn: async (
-      payload: NonEmptyPatch<{
-        name: string;
-        description: string;
-        version: string | null;
-        enabled: boolean;
-        invocation: SkillInvocation;
-        command: string | null;
-      }>,
-    ) =>
+    mutationFn: async (request: MetadataWrite) =>
       write(async (expectedUpdatedAt) => {
-        const response = await api
-          .skills({ skillId: safeSkillId })
-          .patch({ ...payload, expectedUpdatedAt });
-        return unwrapApiResponse(response);
+        const previous = detail.data;
+        const sent = await queryResultWithExpectedRefusal({
+          run: async () =>
+            unwrapApiResponse(
+              await api
+                .skills({ skillId: safeSkillId })
+                .patch({ ...metadataPatch(request), expectedUpdatedAt }),
+            ),
+          isExpectedRefusal: (error) => error instanceof Error,
+        });
+        if (sent.isOk()) {
+          return sent.value;
+        }
+        const error = sent.error;
+        if (!("field" in request)) {
+          return readQueryResult(sent);
+        }
+        const refused =
+          APIError.is(error) &&
+          error.transportKind === undefined &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          error.status !== 408;
+        if (isCommandConflict(request, error) && isCurrentCommand(request)) {
+          setCommandError(t("knowledge.skills.commandConflict"));
+        }
+        setTextWrites((current) =>
+          settleSkillTextWrite(current, request, {
+            type: "failed",
+            outcome: refused ? "refused" : "uncertain",
+          }),
+        );
+
+        // Hold the write queue until a read started after this failure.
+        // Cache updates and reads already in flight cannot settle the draft.
+        if (!queryClient.getQueryState(detailOptions.queryKey)) {
+          return readQueryResult(sent);
+        }
+        await queryClient.cancelQueries({
+          queryKey: detailOptions.queryKey,
+          exact: true,
+        });
+        const read = await Result.tryPromise(async () =>
+          queryClient.query({
+            ...detailOptions,
+            staleTime: 0,
+            retry: false,
+            networkMode: "always",
+          }),
+        );
+        if (read.isOk() && read.value.id === skillId) {
+          const fresh = read.value;
+          // Only adopt the exact submitted change to the original base.
+          // A matching field alone could hide another author's new body.
+          if (
+            !refused &&
+            previous?.updatedAt === expectedUpdatedAt &&
+            Temporal.Instant.compare(fresh.updatedAt, expectedUpdatedAt) > 0
+          ) {
+            const projected = {
+              ...previous,
+              ...metadataPatch(request),
+              updatedAt: fresh.updatedAt,
+              contentHash: fresh.contentHash,
+              slug: request.field === "name" ? fresh.slug : previous.slug,
+            };
+            if (replaceEqualDeep(fresh, projected) === fresh) {
+              return { id: fresh.id, updatedAt: fresh.updatedAt };
+            }
+          }
+          setTextWrites((current) =>
+            settleSkillTextWrite(current, request, {
+              type: "reconciled",
+              updatedAt: fresh.updatedAt,
+            }),
+          );
+        }
+        return readQueryResult(sent);
       }),
-    onSuccess: () => {
+    onSuccess: (saved, request) => {
+      if ("field" in request) {
+        setTextWrites((current) =>
+          settleSkillTextWrite(current, request, {
+            type: "saved",
+            updatedAt: saved.updatedAt,
+          }),
+        );
+      }
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
     },
-    onError: (error) => {
-      if (
-        APIError.is(error) &&
-        error.status === 409 &&
-        error.code !== API_VERSION_CONFLICT_ERROR_CODE
-      ) {
-        setCommandError(t("knowledge.skills.commandConflict"));
+    onError: (error, request) => {
+      if (isCommandConflict(request, error)) {
         return;
       }
       reportFailure(error);
+      if ("field" in request) {
+        return;
+      }
       // The power toggle and the invocation choice apply optimistically; snap
       // them back so the UI doesn't show a change the server rejected. Text
       // fields commit on blur and keep the user's draft for another attempt.
-      if (detail.data) {
+      if (detail.data && "enabled" in request) {
         setEnabled(detail.data.enabled);
+      }
+      if (detail.data && "invocation" in request) {
         setInvocation(detail.data.invocation);
       }
     },
@@ -735,23 +899,44 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   };
 
   // Metadata commit-on-blur helpers
-  const commitName = () => {
-    const trimmed = name.trim();
-    if (!detail.data || trimmed === detail.data.name || trimmed.length === 0) {
+  const commitText = (request: SkillTextWrite) => {
+    if (!detail.data) {
       return;
     }
-    patchMetadata.mutate({ name: trimmed });
-  };
-  const commitDescription = () => {
-    const trimmed = description.trim();
+    const current = textWrites[request.field];
     if (
-      !detail.data ||
-      trimmed === detail.data.description ||
-      trimmed.length === 0
+      current &&
+      (current.status.type === "pending" || current.status.type === "saved")
+    ) {
+      if (current.write.value === request.value) {
+        return;
+      }
+    } else if (
+      !(
+        current?.status.type === "failed" &&
+        current.status.outcome === "uncertain"
+      ) &&
+      detail.data[request.field] === request.value
     ) {
       return;
     }
-    patchMetadata.mutate({ description: trimmed });
+    setTextWrites((writes) => ({
+      ...writes,
+      [request.field]: { write: request, status: { type: "pending" } },
+    }));
+    patchMetadata.mutate(request);
+  };
+  const commitName = () => {
+    const value = name.trim();
+    if (value) {
+      commitText({ field: "name", raw: name, value });
+    }
+  };
+  const commitDescription = () => {
+    const value = description.trim();
+    if (value) {
+      commitText({ field: "description", raw: description, value });
+    }
   };
   const toggleEnabled = () => {
     const next = !enabled;
@@ -774,17 +959,12 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     }
     const trimmed = command.trim().toLowerCase().replaceAll(/\s/gu, "");
     const next = trimmed.length === 0 ? null : trimmed;
-    const previous = detail.data.command ?? null;
-    if (next === previous) {
-      setCommandError(null);
-      return;
-    }
     if (next !== null && !COMMAND_PATTERN_LOCAL.test(next)) {
       setCommandError(t("knowledge.skills.errors.commandInvalid"));
       return;
     }
     setCommandError(null);
-    patchMetadata.mutate({ command: next });
+    commitText({ field: "command", raw: command, value: next });
   };
 
   const handleUpload = async (
@@ -1034,7 +1214,10 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
           commandError={commandError}
           enabled={enabled}
           invocation={invocation}
-          onChangeCommand={setCommand}
+          onChangeCommand={(next) => {
+            setCommandError(null);
+            setCommand(next);
+          }}
           onChangeInvocation={changeInvocation}
           onCommitCommand={commitCommand}
           onToggleEnabled={toggleEnabled}

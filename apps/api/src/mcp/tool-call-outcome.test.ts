@@ -139,7 +139,7 @@ const expectOutcome = (expected: {
   }
   if (refusedReasons !== undefined) {
     expect(refusedReasons).toMatch(
-      /^(?:[a-z][a-zA-Z0-9_]*|\(root\)|\(undeclared\)):[a-z_]+(?:,(?:[a-z][a-zA-Z0-9_]*|\(root\)|\(undeclared\)):[a-z_]+)*$/u,
+      /^(?:[a-z][a-zA-Z0-9_]*(?:\.(?:[a-z][a-zA-Z0-9_]*|\(undeclared\)))*|\(root\)|\(undeclared\))\/[a-z_]+(?:,(?:[a-z][a-zA-Z0-9_]*(?:\.(?:[a-z][a-zA-Z0-9_]*|\(undeclared\)))*|\(root\)|\(undeclared\))\/[a-z_]+)*$/u,
     );
   }
   expect(calls.at(0)?.attributes?.["duration_ms"]).toBeGreaterThanOrEqual(0);

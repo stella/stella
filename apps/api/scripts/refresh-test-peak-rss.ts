@@ -3,6 +3,7 @@ import { Result, TaggedError } from "better-result";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { maxOf } from "@stll/collections";
 import { printError } from "@stll/errors";
 
 import { listApiTestPaths } from "./api-test-plan";
@@ -373,7 +374,7 @@ export const refreshTestPeakRss = ({
         ? previous.measuredAt
         : measuredAt,
     // The table baseline bounds every row's, kept rows included.
-    baselineMb: Math.max(baselineMb, ...rows.map(([, row]) => row.baselineMb)),
+    baselineMb: maxOf([baselineMb, ...rows.map(([, row]) => row.baselineMb)]),
     files: Object.fromEntries(rows),
   } as const satisfies TestRssTable;
   return {

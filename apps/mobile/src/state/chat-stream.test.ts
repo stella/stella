@@ -37,6 +37,7 @@ import {
 } from "@/connection/session";
 
 import { queuesInstead } from "./chat-queue";
+import { createTurnRecovery } from "./chat-recovery";
 import {
   answerEntry,
   applyChatEvent,
@@ -1089,13 +1090,14 @@ describe("sending a message", () => {
       new Response(
         new ReadableStream<Uint8Array>({
           start(stream) {
-            stream.enqueue(encoder.encode(sse(RUN_EVENTS.slice(0, 4))));
+            stream.enqueue(encoder.encode(sse(RUN_EVENTS)));
             init.signal.addEventListener("abort", () => {
               stream.error(init.signal.reason);
             });
           },
         }),
       );
+    const deltas: string[] = [];
     const sent = await sendChatMessage({
       anonymized: false,
       commandId: COMMAND_ID,
@@ -1104,6 +1106,7 @@ describe("sending a message", () => {
       messageId: MESSAGE_ID,
       onEvent: (event) => {
         if (event.type === "TEXT_MESSAGE_CONTENT") {
+          deltas.push(event.delta);
           controller.abort();
         }
       },
@@ -1114,6 +1117,7 @@ describe("sending a message", () => {
       text: "Hello",
       threadId: THREAD_ID,
     });
+    expect(deltas).toEqual(["Checking the "]);
     expect(sent.isOk() ? sent.value : sent.error).toEqual({
       lastEventId: "4",
     });
@@ -1230,6 +1234,147 @@ describe("a send whose response is lost", () => {
       threadId: THREAD_ID,
     });
     expect(calls[0]?.headers[CHAT_COMMAND_ID_HEADER]).toBeUndefined();
+  });
+});
+
+describe("recovering the current turn", () => {
+  const recovery = () => {
+    const controller = new AbortController();
+    const waiting = Promise.withResolvers<number>();
+    const pending = new Set<() => void>();
+    const reader = createTurnRecovery(controller.signal, (run, delay) => {
+      pending.add(run);
+      waiting.resolve(delay);
+      return () => {
+        pending.delete(run);
+      };
+    });
+    const events: ChatEvent[] = [];
+    const options = {
+      source: sourceFor(),
+      threadId: THREAD_ID,
+      turnId: TURN_ID,
+      matterId: undefined,
+      lastEventId: "4",
+      onEvent: (event: ChatEvent) => {
+        events.push(event);
+      },
+      active: () => true,
+      streaming: () => reduce(events).status === "streaming",
+    };
+    return {
+      controller,
+      events,
+      options,
+      pending,
+      reader,
+      waiting: waiting.promise,
+    };
+  };
+
+  test("a network wake interrupts backoff once and resumes after the last delivered event", async () => {
+    const { events, options, pending, reader, waiting } = recovery();
+    let probes = 0;
+    const join = streamingFetch(
+      () => new Response(streamOf([sse(RUN_EVENTS.slice(4), 5)])),
+    );
+    const resumed = reader.resume({
+      ...options,
+      fetch: async () => {
+        probes += 1;
+        return probes === 1
+          ? new Response("", { status: 503 })
+          : Response.json({ type: "running" });
+      },
+      streamingFetch: join.fetch,
+    });
+    expect(await waiting).toBe(1000);
+    reader.appStateChanged("inactive");
+    reader.appStateChanged("active");
+    expect(pending.size).toBe(1);
+    reader.online();
+    reader.online();
+    expect((await resumed).isOk()).toBe(true);
+    expect(pending.size).toBe(0);
+    expect(probes).toBe(2);
+    expect(
+      join.calls.map(({ method, headers }) => [
+        method,
+        headers["Last-Event-ID"],
+      ]),
+    ).toEqual([["GET", "4"]]);
+    expect(
+      events
+        .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
+        .map((event) => event.delta),
+    ).toEqual(["register", "Two found."]);
+  });
+
+  test("empty joins back off and foreground recovery reconciles with the stored transcript", async () => {
+    const { options, reader, waiting, pending } = recovery();
+    let probes = 0;
+    const join = streamingFetch(() => new Response(streamOf([])));
+    const resumed = reader.resume({
+      ...options,
+      fetch: async () => {
+        probes += 1;
+        return Response.json({ type: probes === 1 ? "running" : "transcript" });
+      },
+      streamingFetch: join.fetch,
+    });
+    expect(await waiting).toBe(1000);
+    reader.appStateChanged("background");
+    reader.appStateChanged("inactive");
+    reader.appStateChanged("active");
+    expect((await resumed).isOk()).toBe(true);
+    expect(probes).toBe(2);
+    expect(join.calls).toHaveLength(1);
+    expect(pending.size).toBe(0);
+  });
+
+  test("a retired turn releases its wait and ignores a later foreground signal", async () => {
+    const { controller, options, pending, reader, waiting } = recovery();
+    let probes = 0;
+    const resumed = reader.resume({
+      ...options,
+      fetch: async () => {
+        probes += 1;
+        return Response.json({ type: "preparing" });
+      },
+      streamingFetch: async () => new Response(""),
+    });
+    await waiting;
+    controller.abort();
+    reader.appStateChanged("active");
+    await resumed;
+    expect(pending.size).toBe(0);
+    expect(probes).toBe(1);
+  });
+
+  test("a background turn waits for foreground and ends on refusal without joining", async () => {
+    const { options, reader, pending } = recovery();
+    let active = false;
+    const calls: string[] = [];
+    const resumed = reader.resume({
+      ...options,
+      active: () => active,
+      fetch: async (url) => {
+        calls.push(url);
+        return new Response("", { status: 403 });
+      },
+      streamingFetch: async (url) => {
+        calls.push(url);
+        return new Response("");
+      },
+    });
+    expect(calls).toEqual([]);
+    active = true;
+    reader.appStateChanged("active");
+    expect((await resumed).isErr()).toBe(true);
+    expect(calls).toEqual([
+      `https://stella.example.com/v1/chat/threads/${THREAD_ID}/turns/${TURN_ID}/resume`,
+    ]);
+    expect(pending.size).toBe(0);
   });
 });
 

@@ -36,13 +36,15 @@
 // and run it there; a squashed commit's message stands in for the title and
 // body: `bun scripts/fix-tests-on-base.ts --base <commit>^`.
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { repoRelativePath } from "@stll/portable-path";
+
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 
 const CHECK = "fix-tests-on-base";
 
@@ -144,7 +146,7 @@ const apiRunner: TestRunner = {
       },
     );
     return {
-      exitCode: result.success ? 0 : Math.max(result.exitCode, 1),
+      exitCode: result.success ? 0 : Math.max(childExitStatus(result), 1),
       junitXml: readIfPresent(junitPath),
       output: `${result.stdout.toString()}${result.stderr.toString()}`,
     };
@@ -249,37 +251,8 @@ export type JunitReport = {
   readonly declarationLines: readonly number[];
 };
 
-const decodeXml = (text: string): string =>
-  text.replaceAll(
-    /&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/giu,
-    (_, entity: string) => {
-      switch (entity) {
-        case "amp":
-          return "&";
-        case "lt":
-          return "<";
-        case "gt":
-          return ">";
-        case "quot":
-          return '"';
-        case "apos":
-          return "'";
-        default:
-          return String.fromCodePoint(
-            entity.startsWith("#x")
-              ? Number.parseInt(entity.slice(2), 16)
-              : Number(entity.slice(1)),
-          );
-      }
-    },
-  );
-
-const readAttributes = (tag: string): ReadonlyMap<string, string> =>
-  new Map(
-    [...tag.matchAll(/\s([\w-]+)="([^"]*)"/gu)].map(
-      ([, name = "", value = ""]) => [name, decodeXml(value)],
-    ),
-  );
+const elements = (node: Bun.XML.Node) =>
+  node.children.filter((child) => typeof child === "object" && "name" in child);
 
 /** Bun's JUnit report, reduced to what the verdict needs. */
 export const parseJunit = (
@@ -287,29 +260,59 @@ export const parseJunit = (
   onFailure?: (file: string | undefined) => void,
 ): JunitReport => {
   const cases: TestCase[] = [];
-  for (const match of xml.matchAll(
-    /<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/gu,
-  )) {
-    const attributes = readAttributes(match[1] ?? "");
-    const inner = match[2] ?? "";
-    const describe = attributes.get("classname") ?? "";
-    const name = attributes.get("name") ?? "";
-    let status: TestCaseStatus = "pass";
-    if (/<(?:failure|error)\b/u.test(inner)) {
-      status = "fail";
-      onFailure?.(attributes.get("file"));
-    } else if (/<skipped\b/u.test(inner)) {
-      status = "skip";
-    }
-    cases.push({
-      name: describe === "" ? name : `${describe} > ${name}`,
-      line: Number(attributes.get("line") ?? "0"),
-      status,
-    });
+  const declarationLines: number[] = [];
+  if (xml.trim() === "") {
+    return { cases, declarationLines };
   }
-  const declarationLines = [
-    ...xml.matchAll(/<(?:testcase|testsuite)\b[^>]*?\sline="(\d+)"/gu),
-  ].map(([, line]) => Number(line));
+  const parsed = Result.try(() => Bun.XML.parse(xml, { compact: false }));
+  if (parsed.isErr()) {
+    return panic(
+      `JUnit report is incomplete or malformed: ${parsed.error.message}`,
+    );
+  }
+  const root = parsed.value;
+  if (root.name !== "testsuites") {
+    return panic("Expected a JUnit testsuites document");
+  }
+  const visit = (node: Bun.XML.Node) => {
+    const { attributes } = node;
+    const line = attributes["line"];
+    if (
+      node.name !== "testsuites" &&
+      line !== undefined &&
+      /^\d+$/u.test(line)
+    ) {
+      declarationLines.push(Number(line));
+    }
+    const children = elements(node);
+    if (node.name === "testcase") {
+      const describe = attributes["classname"] ?? "";
+      const name = attributes["name"] ?? "";
+      let status: TestCaseStatus = "pass";
+      if (
+        children.some(
+          (child) => child.name === "failure" || child.name === "error",
+        )
+      ) {
+        status = "fail";
+        onFailure?.(attributes["file"]);
+      } else if (children.some((child) => child.name === "skipped")) {
+        status = "skip";
+      }
+      cases.push({
+        name: describe === "" ? name : `${describe} > ${name}`,
+        line: Number(line ?? "0"),
+        status,
+      });
+      return;
+    }
+    for (const child of children) {
+      if (child.name === "testsuite" || child.name === "testcase") {
+        visit(child);
+      }
+    }
+  };
+  visit(root);
   return { cases, declarationLines };
 };
 

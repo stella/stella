@@ -7,12 +7,7 @@
 // alone: Oxlint plugins do not have enough type information to prove those are
 // Dates without also flagging unrelated APIs with names such as `setDate`.
 
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Scope,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Scope, Variable } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -121,7 +116,7 @@ const propertyPathToIdentifier = (
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -487,4 +482,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -3,12 +3,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import { DEFAULT_INVOICE_LAYOUT, INVOICE_LAYOUTS } from "@stll/api-contract";
 import type { VatTreatment } from "@stll/invoicing";
-import { cents, formatMoneyCents } from "@stll/money";
-
 import {
   invoicePaymentState,
   paidAmountOf,
-} from "@/api/lib/billing/invoice-payment-amounts";
+} from "@stll/invoicing/payment-amounts";
+import { cents, formatMoneyCents } from "@stll/money";
 
 import { buildInvoicePaymentPayload } from "./render-helpers";
 import type { RenderInvoicePdfOptions } from "./render-helpers";

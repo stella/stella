@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import type { ChatCorpus, ChatSourceScope } from "@stll/api-contract";
 
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
@@ -176,6 +177,24 @@ export const corpusScopeDroppedTools = (
 const isCorpusReadToolName = (name: string): name is CorpusReadToolName =>
   Object.hasOwn(CORPUS_READ_TOOLS, name);
 
+/** Guidance reads: public soft law no source chip can name. */
+const GUIDANCE_READ_TOOL_NAMES = {
+  search_guidance: true,
+  read_guidance: true,
+} as const satisfies Record<
+  Extract<RegistryReadToolName, "search_guidance" | "read_guidance">,
+  true
+>;
+
+/**
+ * Whether `name` reads only public law (a corpus, a public source or
+ * guidance), never a tenant's own data.
+ */
+export const isPublicLawReadName = (name: string): boolean =>
+  Object.hasOwn(GUIDANCE_READ_TOOL_NAMES, name) ||
+  isPublicSourceName(name) ||
+  isCorpusReadToolName(name);
+
 const scopedCountries = (
   scopes: readonly ChatSourceScope[],
   corpus: ChatCorpus,
@@ -213,14 +232,19 @@ const foreignCountryError = ({
   corpus: ChatCorpus;
   allowed: readonly string[];
   hint: string;
-}): ChatToolError =>
-  toRegistryChatToolError({
+}): ChatToolError => {
+  const message = `The user limited ${CORPUS_LABELS[corpus]} to ${allowed.join(", ")} for this turn.`;
+  return toRegistryChatToolError({
     type: "structured",
     code: "validation_error",
-    message: `The user limited ${CORPUS_LABELS[corpus]} to ${allowed.join(", ")} for this turn.`,
+    message,
     hint,
     retryable: false,
+    issues: [
+      { path: "", message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+    ],
   });
+};
 
 const SEARCH_TOOL = {
   case_law: "search_case_law",
@@ -306,7 +330,7 @@ export const scopeCorpusRead = async ({
     return Result.ok(args);
   }
   // No chip can name guidance, so a scoped turn reads none of it.
-  if (toolName === "search_guidance" || toolName === "read_guidance") {
+  if (Object.hasOwn(GUIDANCE_READ_TOOL_NAMES, toolName)) {
     return Result.err(outOfScopeError(scopes));
   }
   if (isPublicSourceName(toolName)) {

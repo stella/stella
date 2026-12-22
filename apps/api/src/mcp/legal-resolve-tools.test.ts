@@ -131,7 +131,10 @@ const responses = {
         section: "1729",
         readerUrl:
           "https://app.stella.law/legislation/00000000-0000-4000-8000-0000000d0042",
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
         inForce: { from: "2014-01-01", to: null },
+        documentStatus: "current",
         wordingCheck: "dated_wording",
         versionStatus: "current",
         blocks: [],
@@ -214,6 +217,20 @@ const responses = {
           readerUrl: identity.readerUrl,
         },
       ],
+    },
+    {
+      status: "ambiguous",
+      candidates: [],
+      provisionCandidates: [
+        {
+          consolidationId: "00000000-0000-4000-8000-0000000d0043",
+          eli: "/us/usc/t28/s1932",
+          title: "Judicial Panel on Multidistrict Litigation",
+          section: "§ 1932",
+          readerUrl: "https://example.test/legislation/s1932",
+        },
+      ],
+      candidateSet: "truncated",
     },
   ],
   incomplete_identifier: [
@@ -377,6 +394,24 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
       });
     },
   );
+
+  test("a complete CFR appendix citation reaches the resolver without a section", async () => {
+    const citation = "Appendix A to Chapter V, Title 31";
+    const calls: unknown[] = [];
+    await mcpToolHandler(
+      LEGAL_RESOLVE_TOOL_SET,
+      "resolve_law_citation",
+    )({
+      args: { country: "USA", source: { type: "citation", citation } },
+      context: contextWith({
+        resolveLawCitation: async ({ input }) => {
+          calls.push(input);
+          return { status: "country_unavailable" };
+        },
+      }),
+    });
+    expect(calls).toEqual([{ citation, section: undefined, asOf: undefined }]);
+  });
 
   test("structured and citation inputs dispatch to the same statute service", async () => {
     const calls: unknown[] = [];

@@ -16,18 +16,17 @@
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test --isolate",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/markdown-editor",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/markdown-editor"
   },
   "dependencies": {
     "@neftaly/editcontext-polyfill": "^0.1.1",
     "@stll/ui": "workspace:*",
-    "@vscode/markdown-editor": "0.0.2-199",
+    "@vscode/markdown-editor": "0.0.2-203",
     "@vscode/observables": "0.1.1-0",
     "better-result": "catalog:",
-    "katex": "^0.19.1",
-    "use-debounce": "^10.1.1"
+    "katex": "^0.19.1"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",

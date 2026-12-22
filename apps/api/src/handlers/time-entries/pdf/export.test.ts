@@ -1,10 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ScopedDb } from "@/api/db/safe-db";
+import { toResponse } from "@/api/http/respond";
 import { toSafeId } from "@/api/lib/branded-types";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import {
+  createTestHandlerContext,
+  NO_AUDIT,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
-import { exportPdfHandler } from "./export";
+import exportPdf, { exportPdfHandler } from "./export";
 
 const timeEntryRow = (overrides: Record<string, unknown> = {}) => ({
   id: toSafeId<"timeEntry">("te_1"),
@@ -32,6 +40,35 @@ const scopedDbReturning = (rows: unknown[]): ScopedDb => {
       : [{ id: "user_1", name: "Alice" }];
   });
 };
+
+test("timesheet downloads serve the declared PDF media type and bytes", async () => {
+  const organizationId = mintAuthProviderId<"organization">();
+  const userId = mintAuthProviderId<"user">();
+  const context = createTestHandlerContext<
+    Parameters<typeof exportPdf.handler>[0]
+  >({
+    query: {},
+    scopedDb: scopedDbReturning([timeEntryRow()]),
+    session: { activeOrganizationId: organizationId },
+    user: { id: userId },
+    featureAccessSnapshot: enrolledTimeBillingSnapshot({
+      organizationId,
+      userId,
+    }),
+    safeDb: NO_DB,
+    audit: NO_AUDIT,
+  });
+  const response = toResponse(
+    await exportPdf.handler(context),
+    context.set,
+    exportPdf.config.responseMediaType,
+  );
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe(
+    exportPdf.config.transport.response.mediaTypes[0],
+  );
+  expect((await response.text()).startsWith("%PDF-")).toBe(true);
+});
 
 describe("exportPdfHandler totals", () => {
   test("Total Hours reconciles with billed minutes, not raw duration", async () => {

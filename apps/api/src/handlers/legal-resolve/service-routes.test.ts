@@ -34,6 +34,11 @@ const principal = {
   dailyBudget: 2,
 } as const;
 
+const RESOLVE_PATHS = [
+  "/case/CZ/decisions/resolve?identifier=synthetic-query",
+  "/law/SK/citations/resolve?citation=synthetic-query",
+];
+
 test("service resolve calls authenticate once and audit outcomes without query text", async () => {
   const audits: Parameters<typeof recordLegalResolveAudit>[0][] = [];
   let authentications = 0;
@@ -61,13 +66,11 @@ test("service resolve calls authenticate once and audit outcomes without query t
         headers: { authorization: "Bearer synthetic" },
       }),
     );
-  expect(
-    (await call("/case/CZ/decisions/resolve?identifier=synthetic-query"))
-      .status,
-  ).toBe(200);
-  expect(
-    (await call("/law/SK/citations/resolve?citation=synthetic-query")).status,
-  ).toBe(200);
+  for (const path of RESOLVE_PATHS) {
+    const response = await call(path);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "country_unavailable" });
+  }
   expect(
     (await call("/law/SK/citations/resolve?citation=synthetic-query")).status,
   ).toBe(429);
@@ -81,6 +84,29 @@ test("service resolve calls authenticate once and audit outcomes without query t
   ]);
   expect(JSON.stringify(audits)).not.toContain("synthetic-query");
   expect(JSON.stringify(audits)).not.toContain("Bearer");
+});
+
+test("resolve routes reject fields outside the selected status", async () => {
+  const answer = { status: "country_unavailable", candidates: [] } as const;
+  await using app = serveLegalResolve({
+    authenticate: async () =>
+      Result.ok({ ...principal, scopes: [...principal.scopes] }),
+    publicLawEnabled: () => true,
+    recordAudit: async () => undefined,
+    rateLimitContext: new InMemoryRateLimitContext(),
+    resolveDecision: async () => answer,
+    resolveLaw: async () => answer,
+  });
+
+  for (const path of RESOLVE_PATHS) {
+    const response = await app.fetch(
+      new Request(`http://localhost${path}`, {
+        headers: { authorization: "Bearer synthetic" },
+      }),
+    );
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("candidates");
+  }
 });
 
 test("route budgets come from each authorized service client", async () => {

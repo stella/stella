@@ -31,8 +31,9 @@ export const rawSha256Files = (root: string): string[] => {
   const result = Bun.spawnSync(
     [
       process.execPath,
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
       config,
       "-f",
@@ -47,7 +48,7 @@ export const rawSha256Files = (root: string): string[] => {
   rmSync(temporary, { recursive: true, force: true });
   if (result.exitCode !== 0 && result.exitCode !== 1) {
     panic(
-      `SHA-256 census failed (${result.exitCode}): ${result.stderr.toString()}`,
+      `SHA-256 census failed (${result.exitCode ?? result.signalCode ?? "unknown"}): ${result.stderr.toString()}`,
     );
   }
   const output = v.parse(outputSchema, JSON.parse(result.stdout.toString()));

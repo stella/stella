@@ -1,0 +1,31 @@
+--- a/upstream/vendor/hayro-font/src/standard_font.rs
++++ b/upstream/vendor/hayro-font/src/standard_font.rs
+@@ -339,0 +340,24 @@
++        // Old /Differences names may have a Unicode mapping but no outline in
++        // the standard Type 1 program. Use a Unicode font only if it adds
++        // coverage without losing any previously mapped character codes.
++        if !matches!(base_font, StandardFont::Symbol | StandardFont::ZapfDingBats)
++            && kind.encodings.iter().any(|(&code, name)| {
++                kind.map_code(code) == GlyphId::NOTDEF && glyph_names::get(name).is_some()
++            })
++        {
++            static UNICODE: std::sync::OnceLock<Option<FontProgram>> = std::sync::OnceLock::new();
++            if let Some(font) = UNICODE.get_or_init(|| {
++                FontProgram::new(std::sync::Arc::new(include_bytes!("../assets/DejaVuSans.ttf")), 0)
++            }) {
++                let original = std::mem::replace(&mut kind.program, font.clone());
++                let mapped = Box::new(std::array::from_fn(|code| kind.lookup_glyph(code as u8)));
++                let covers = |code: &u8| mapped[*code as usize] != GlyphId::NOTDEF;
++                if (0..=255u8).all(|c| kind.map_code(c) == GlyphId::NOTDEF || covers(&c))
++                    && kind.encodings.keys().any(|c| kind.map_code(*c) == GlyphId::NOTDEF && covers(c))
++                {
++                    kind.code_to_glyph = mapped;
++                } else {
++                    kind.program = original;
++                }
++            }
++        }
+@@ -415 +439,2 @@
+-                .and_then(|c| self.base_font.get_width(c)),
++                .and_then(|c| self.base_font.get_width(c))
++                .or_else(|| self.program.advance_width(self.map_code(code))),

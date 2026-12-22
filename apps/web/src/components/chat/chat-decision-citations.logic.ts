@@ -10,6 +10,7 @@ import {
 import type { CaseLawDecisionRouteParams } from "@stll/api-contract/case-law-decision-route";
 import { referenceFromHref } from "@stll/api-contract/chat-reference-href";
 import { resolveLegalCitationLinks } from "@stll/api-contract/legal-citation-links";
+import { pushEach } from "@stll/collections";
 
 import { isOpaquePersistedChatToolCallPart } from "@/components/chat/chat-ui-tools";
 import type { ExternalSourceReference } from "@/components/chat/external-source-store";
@@ -38,7 +39,7 @@ export const chatAnswerCitationHrefs = (markdown: string) => {
       references.push(node.identifier);
     }
     if ("children" in node) {
-      nodes.push(...node.children.toReversed());
+      pushEach(nodes, node.children.toReversed());
     }
   }
   for (const identifier of references) {

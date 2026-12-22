@@ -23,6 +23,11 @@ export default {
           "Records intent when an issued file grant redirects to object storage.",
       },
       {
+        path: "apps/api/src/handlers/organization-settings/letterhead/content/get.ts",
+        reason:
+          "Records delivery of the normalized DOCX embedded in a JSON response for browser document creation.",
+      },
+      {
         path: "apps/api/src/lib/api-handlers.ts",
         reason:
           "Records intent for file bodies and disposition headers at the response boundary.",

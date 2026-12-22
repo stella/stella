@@ -20,6 +20,8 @@ import type {
   FolioAISignatureParty,
 } from "@stll/folio-react";
 
+import type { ReviewChangeUndoEditor } from "./review-change-apply.logic";
+
 type DocumentOperationUndoHandle = NonNullable<
   ReturnType<DocxEditorRef["applyDocumentOperations"]>["undoHandle"]
 >;
@@ -38,6 +40,7 @@ export type ReviewSuggestionStatus =
  * truth for "what will actually happen" is `pendingOperation`.
  */
 export type ReviewSuggestionPreview =
+  | { type: "unverified"; before: string; after: string }
   | {
       type: "replaceInBlock";
       contextBefore: string;
@@ -162,6 +165,8 @@ export type ReviewSuggestion = {
   revisionIds: readonly number[] | null;
   /** Transactional handle for reversing the committed operation batch. */
   undoHandle: DocumentOperationUndoHandle | null;
+  /** In-memory undo belongs to the applying view, which may differ from the proposing view. */
+  readAppliedEditor?: (() => ReviewChangeUndoEditor | null) | undefined;
   /**
    * The editor-shaped operation, kept on the suggestion for the
    * lifetime of the session. The accept path feeds this to
@@ -171,6 +176,9 @@ export type ReviewSuggestion = {
    * original op spec.
    */
   pendingOperation: FolioAIEditOperation | null;
+  /** A multi-clause finding has one decision. Never offer its first edit alone. */
+  reviewBatch?: readonly FolioAIEditOperation[];
+  reviewPreviews?: readonly ReviewSuggestionPreview[];
   /**
    * The snapshot the AI saw when it generated this op. Stored per
    * batch (suggestions from the same tool call share the

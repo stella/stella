@@ -24,7 +24,11 @@ export const UNIDENTIFIED_LEGAL_HOLD_VIEWER = {
 type LegalHoldRecordFields = {
   id: SafeId<"legalHold">;
   scope: "matter" | "entity";
-  workspaceId: SafeId<"workspace">;
+  /**
+   * Null for a hold on a document the transaction's member cannot read: the
+   * hold still refuses, and nothing names the matter it is in.
+   */
+  workspaceId: SafeId<"workspace"> | null;
   entityId: SafeId<"entity"> | null;
   placedAt: Date;
   placedBy: string;
@@ -39,7 +43,7 @@ type LegalHoldRecordFields = {
 export class LegalHoldRecord {
   readonly id: SafeId<"legalHold">;
   readonly scope: "matter" | "entity";
-  readonly workspaceId: SafeId<"workspace">;
+  readonly workspaceId: SafeId<"workspace"> | null;
   readonly entityId: SafeId<"entity"> | null;
   readonly placedAt: Date;
   readonly #placedBy: string;

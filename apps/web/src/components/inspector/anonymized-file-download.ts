@@ -1,4 +1,3 @@
-import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -8,35 +7,34 @@ import { detectFileAnonymizationTerms } from "@/lib/anonymize/file-anonymization
 import { extractPdfAnonymizationText } from "@/lib/anonymize/pdf-anonymization-geometry";
 import { ClientOperationError } from "@/lib/errors/client";
 import { rasterizeAnonymizedPdf } from "@/lib/pdf/anonymized-export";
-import { AnonymizedExportNoTextError } from "@/lib/pdf/anonymized-export-errors";
+import {
+  AnonymizedExportNoTextError,
+  type BlockedExportPages,
+} from "@/lib/pdf/anonymized-export-errors";
 import { buildAnonymizedExportMasks } from "@/lib/pdf/anonymized-export.logic";
 import type { ManualRedactionExport } from "@/lib/pdf/manual-redaction.logic";
 import { downloadFile } from "@/lib/utils";
 
 type DownloadAnonymizedFileOptions = {
   workspaceId: string;
+  confirmedBlackout?: BlockedExportPages | undefined;
   fieldId: string;
   entityId: string | null;
-  queryClient: QueryClient;
   /** Areas drawn over the reader's pages, blacked out with the detected terms. */
   manualRedaction: ManualRedactionExport | null;
 };
 
 export const downloadAnonymizedFile = async ({
   workspaceId,
+  confirmedBlackout,
   fieldId,
   entityId,
-  queryClient,
   manualRedaction,
 }: DownloadAnonymizedFileOptions) =>
   await Result.tryPromise({
     try: async () => {
-      const [buffer, { PDF }] = await Promise.all([
-        fetchPrintPdf({ workspaceId, fieldId }),
-        import("@libpdf/core"),
-      ]);
-      const source = await PDF.load(new Uint8Array(buffer));
-      const extraction = extractPdfAnonymizationText(source.getPages());
+      const buffer = await fetchPrintPdf({ workspaceId, fieldId });
+      const extraction = await extractPdfAnonymizationText(buffer);
       if (!extraction.text.trim()) {
         return Result.err(
           new AnonymizedExportNoTextError({
@@ -45,10 +43,11 @@ export const downloadAnonymizedFile = async ({
         );
       }
       const detectedTerms = await detectFileAnonymizationTerms({
+        purpose: "export",
+        fieldId,
         text: extraction.text,
         workspaceId,
         entityId,
-        queryClient,
       });
       const terms = detectedTerms.map(({ text }) => text);
       const masks = buildAnonymizedExportMasks({ extraction, terms });
@@ -58,6 +57,7 @@ export const downloadAnonymizedFile = async ({
       const exported = await rasterizeAnonymizedPdf({
         buffer,
         masks: masks.value,
+        confirmedBlackout,
         manualRedaction,
       });
       if (exported.isErr()) {
@@ -65,7 +65,9 @@ export const downloadAnonymizedFile = async ({
       }
       downloadFile(
         new Blob([Uint8Array.from(exported.value)], { type: PDF_MIME_TYPE }),
-        "anonymized.pdf",
+        confirmedBlackout
+          ? "anonymized-pages-blacked-out.pdf"
+          : "anonymized.pdf",
       );
       return Result.ok();
     },

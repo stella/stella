@@ -47,11 +47,12 @@ import {
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
   corpusCountryQuotas,
+  type CorpusCountryTiers,
   type CorpusSubCursors,
   practisedCorpusCountries,
-  rankCorpusCountries,
   searchCaseLawCountries,
   subCursorArgument,
+  tierCorpusCountries,
 } from "@/api/lib/legal-search/case-law-multi-country";
 import { runWithCorpusAdmissionWaitSink } from "@/api/lib/legal-search/corpus-index-admission";
 import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
@@ -128,29 +129,34 @@ export const EMPTY_CORPUS_CURSORS: CompatCorpusCursors = {
 };
 
 export type CompatCorpusCountries = {
+  caseLaw: CorpusCountryTiers<PublicCaseLawCountry>;
+  legislation: CorpusCountryTiers<PublicLegislationCountry>;
+};
+
+/**
+ * The admitted countries a search did not ask. Its later pages never ask them
+ * either; `search_case_law` and `search_legislation` read them by country.
+ */
+export type CompatCorpusNotSearched = {
   caseLaw: readonly PublicCaseLawCountry[];
   legislation: readonly PublicLegislationCountry[];
 };
 
 /**
  * The corpus countries a query is asked of, and the caller's reading
- * languages (`caseLawReadingLanguages`): every admitted country, ranked by
- * the organization's practice jurisdictions (the only jurisdiction signal this
- * pair has).
+ * languages (`caseLawReadingLanguages`), tiered by the organization's practice
+ * jurisdictions (the only jurisdiction signal this pair has).
  *
- * Practice jurisdictions order the countries and never remove one. This pair
- * takes a query and a cursor and nothing else, so a country it left out could
- * not be asked for from here: an organization practising only where the
- * corpus holds nothing would get no corpus hits and no way to change that,
- * and one practising in a single country would never see the rest, with
- * nothing in the answer saying so. Ranking keeps the signal without that dead
- * end: the countries asked are exactly the admitted ones for every
- * organization, and the practised ones lead. Their lead is the result order
- * (hits are merged in country order) and the page-cap remainder
- * (`corpusCountryQuotas` gives the extra hits to the first countries), so a
- * practised country is also never given a smaller share than an unpractised
- * one. The per-country quota floor stays one hit, which the cap assertion
- * below guarantees for every admitted country.
+ * Every country a search asks queues for the same few engine slots, so asking
+ * all of them makes each call wait on searches its caller rarely reads. An
+ * organization that recorded practice jurisdictions is asked those and the EU
+ * first, and the rest only when the first tier answers thin; one that
+ * recorded none is asked every admitted country at once. A country left out is
+ * never a silent dead end: the answer lists it (`CompatCorpusNotSearched`),
+ * and `search_case_law` and `search_legislation` read it by country. Within a
+ * tier the practised countries lead, in result order and in the page-cap
+ * remainder (`corpusCountryQuotas`); the per-country quota floor stays one
+ * hit, which the cap assertion below guarantees for every admitted country.
  */
 export const resolveCompatCorpusScope = async (
   context: McpRequestResources,
@@ -163,8 +169,8 @@ export const resolveCompatCorpusScope = async (
 
   return {
     countries: {
-      caseLaw: rankCorpusCountries(PUBLIC_CASE_LAW_COUNTRIES, practised),
-      legislation: rankCorpusCountries(PUBLIC_LEGISLATION_COUNTRIES, practised),
+      caseLaw: tierCorpusCountries(PUBLIC_CASE_LAW_COUNTRIES, practised),
+      legislation: tierCorpusCountries(PUBLIC_LEGISLATION_COUNTRIES, practised),
     },
     // The same settings read orders the language versions hits stand as.
     readingLanguages: caseLawReadingLanguages({
@@ -245,12 +251,14 @@ type CompatCorpusSearchContext = Pick<
 >;
 
 const searchDecisions = async ({
+  cap,
   context,
   countries,
   cursors,
   query,
   readingLanguages,
 }: {
+  cap: number;
   context: CompatCorpusSearchContext;
   countries: readonly PublicCaseLawCountry[];
   cursors: CorpusSubCursors;
@@ -261,9 +269,11 @@ const searchDecisions = async ({
   const handler =
     context.testDependencies?.searchDecisionsHandler ??
     defaultSearchDecisionsHandler;
-  // Each country is a phrasing record of the call, by its position here, so
-  // the call's record names the slowest one.
-  const positions: readonly (string | undefined)[] = countries;
+  // Each country is a phrasing record of the call, by its position in the
+  // admitted list, so the call's record names the slowest one. The admitted
+  // order, not this round's: a page that widens asks a second round in the
+  // same call, and its countries must not reuse the first round's numbers.
+  const positions: readonly (string | undefined)[] = PUBLIC_CASE_LAW_COUNTRIES;
   const search: typeof handler = async (options) =>
     await timeCaseLawSearchPhrasing({
       index: positions.indexOf(options.body.country),
@@ -278,7 +288,7 @@ const searchDecisions = async ({
     projection: LEGAL_SEARCH_PROJECTION.citation,
     countries,
     cursors,
-    cap: LIMITS.mcpCompatDecisionPageSizeDefault,
+    cap,
     signal: getPublicReadSignal(),
     observer: actionRequestObserver(
       context.organizationId,
@@ -338,11 +348,13 @@ const searchDecisions = async ({
 };
 
 const searchStatutes = async ({
+  cap,
   context,
   countries,
   cursors,
   query,
 }: {
+  cap: number;
   context: CompatCorpusSearchContext;
   countries: readonly PublicLegislationCountry[];
   cursors: CorpusSubCursors;
@@ -361,10 +373,10 @@ const searchStatutes = async ({
 
   const outcomes = await mapWithConcurrency({
     items: [
-      ...corpusCountryQuotas(
-        LIMITS.mcpCompatStatutePageSizeDefault,
-        countries,
-      ).map(({ country, limit }) => ({ jurisdiction: country, limit })),
+      ...corpusCountryQuotas(cap, countries).map(({ country, limit }) => ({
+        jurisdiction: country,
+        limit,
+      })),
     ],
     limit: countries.length,
     operation: async ({
@@ -479,9 +491,69 @@ export type CompatCorpusSearchOutcome =
       type: "page";
       results: readonly McpCompatSearchResult[];
       cursors: CompatCorpusCursors;
+      notSearched: CompatCorpusNotSearched;
       paginationOutcome: CaseLawSearchPaginationOutcome;
     }
   | { type: "failed"; result: InternalToolErrorResult };
+
+/** The later-tier countries no page of this search has asked yet. */
+const unaskedCountries = <TCountry extends string>(
+  tiers: CorpusCountryTiers<TCountry>,
+  cursors: CorpusSubCursors,
+): readonly TCountry[] =>
+  tiers.rest.filter((country) => !Object.hasOwn(cursors, country));
+
+/**
+ * One corpus's page over its tiers. The countries asked are the first tier and
+ * every later one an earlier page already asked (it holds a sub-cursor). The
+ * rest are asked on this page only when those answer thin: when the hits they
+ * left room for still give every unasked country its one-hit quota floor. A
+ * first tier that has ended answers nothing, so its rest is then asked rather
+ * than left behind a finished cursor.
+ */
+const searchCorpusTiers = async <TCountry extends string>({
+  cap,
+  cursors,
+  run,
+  tiers,
+}: {
+  cap: number;
+  cursors: CorpusSubCursors;
+  run: (options: {
+    cap: number;
+    countries: readonly TCountry[];
+  }) => Promise<CorpusPageOutcome>;
+  tiers: CorpusCountryTiers<TCountry>;
+}): Promise<CorpusPageOutcome> => {
+  const asked = [
+    ...tiers.first,
+    ...tiers.rest.filter((country) => Object.hasOwn(cursors, country)),
+  ];
+  const unasked = unaskedCountries(tiers, cursors);
+  const first = await run({ cap, countries: asked });
+  if (first.type === "failed") {
+    return first;
+  }
+  const room = cap - first.page.results.length;
+  if (unasked.length === 0 || room < unasked.length) {
+    return first;
+  }
+  const rest = await run({ cap: room, countries: unasked });
+  if (rest.type === "failed") {
+    return rest;
+  }
+  return {
+    type: "page",
+    page: {
+      results: [...first.page.results, ...rest.page.results],
+      cursors: { ...first.page.cursors, ...rest.page.cursors },
+      paginationOutcome: mergedScanOutcome([
+        first.page.paginationOutcome,
+        rest.page.paginationOutcome,
+      ]),
+    },
+  };
+};
 
 /**
  * One page of the corpus for a compat `search`: decisions first, then
@@ -508,22 +580,34 @@ const searchCompatCorpus = async ({
     timeMcpToolCallPhase(
       MCP_TOOL_CALL_PHASE.decisions,
       async () =>
-        await searchDecisions({
-          context,
-          countries: countries.caseLaw,
+        await searchCorpusTiers({
+          cap: LIMITS.mcpCompatDecisionPageSizeDefault,
           cursors: cursors.decisions,
-          query,
-          readingLanguages,
+          tiers: countries.caseLaw,
+          run: async (scope) =>
+            await searchDecisions({
+              ...scope,
+              context,
+              cursors: cursors.decisions,
+              query,
+              readingLanguages,
+            }),
         }),
     ),
     timeMcpToolCallPhase(
       MCP_TOOL_CALL_PHASE.statutes,
       async () =>
-        await searchStatutes({
-          context,
-          countries: countries.legislation,
+        await searchCorpusTiers({
+          cap: LIMITS.mcpCompatStatutePageSizeDefault,
           cursors: cursors.statutes,
-          query,
+          tiers: countries.legislation,
+          run: async (scope) =>
+            await searchStatutes({
+              ...scope,
+              context,
+              cursors: cursors.statutes,
+              query,
+            }),
         }),
     ),
   ]);
@@ -544,6 +628,13 @@ const searchCompatCorpus = async ({
     cursors: {
       decisions: decisions.page.cursors,
       statutes: statutes.page.cursors,
+    },
+    notSearched: {
+      caseLaw: unaskedCountries(countries.caseLaw, decisions.page.cursors),
+      legislation: unaskedCountries(
+        countries.legislation,
+        statutes.page.cursors,
+      ),
     },
   };
 };
@@ -640,8 +731,20 @@ export const readCompatCorpus = async (
   return result.status === "error" ? { type: "failed", result } : result.data;
 };
 
-/** Whether any corpus source can still answer a further page. */
-export const hasMoreCorpusPages = (cursors: CompatCorpusCursors): boolean =>
+/**
+ * Whether any corpus source can still answer a further page: a country with a
+ * page left, or one not asked yet, which the next page asks once the countries
+ * before it have ended.
+ */
+export const hasMoreCorpusPages = ({
+  cursors,
+  notSearched,
+}: {
+  cursors: CompatCorpusCursors;
+  notSearched: CompatCorpusNotSearched;
+}): boolean =>
+  notSearched.caseLaw.length > 0 ||
+  notSearched.legislation.length > 0 ||
   [
     ...Object.values(cursors.decisions),
     ...Object.values(cursors.statutes),
@@ -851,7 +954,11 @@ export const readCompatStatute = async ({
 
   return {
     type: "read",
-    subject: { kind: "statute", wordingCheck: document.wordingCheck },
+    subject: {
+      kind: "statute",
+      documentStatus: document.status,
+      wordingCheck: document.wordingCheck,
+    },
     text: answer.text,
     title: document.title,
     url,

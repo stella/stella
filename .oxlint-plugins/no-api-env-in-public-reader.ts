@@ -19,8 +19,7 @@
 // end-to-end guard is apps/api/src/env-public-corpus.test.ts, which loads the
 // reader in a strict runtime without a content key.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context, Ranged } from "@oxlint/plugins";
+import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
@@ -73,14 +72,10 @@ const closureRelativePath = (filename: string): string | null => {
   return segment === null ? null : filename.slice(segment.index + 1);
 };
 
-/** The boundary module `filename` is, repository-relative, or null. */
-const publicReaderModule = (filename: string): string | null => {
-  if (filename.endsWith(FIXTURE)) {
-    return FIXTURE;
-  }
-  const relative = closureRelativePath(filename);
-  if (relative === null) {
-    return null;
+// Resolve the graph only after an import names a forbidden module.
+const isPublicReader = (relative: string) => {
+  if (relative === FIXTURE) {
+    return true;
   }
   boundary ??= valueImportClosure({
     root: ROOT,
@@ -90,7 +85,7 @@ const publicReaderModule = (filename: string): string | null => {
       [...FORBIDDEN_MODULES].map((forbidden) => `${forbidden}.ts`),
     ),
   });
-  return boundary.has(relative) ? relative : null;
+  return boundary.has(relative);
 };
 
 type ImportSite = Ranged & {
@@ -102,7 +97,7 @@ type ImportSite = Ranged & {
 const isTypeOnly = (node: ImportSite): boolean =>
   node.importKind === "type" || node.exportKind === "type";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -114,15 +109,16 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context: Context) {
-        let readerModule: string | null = null;
+        let importer: string | null = null;
         const check = (node: ImportSite, source: unknown) => {
-          if (readerModule === null || isTypeOnly(node)) {
+          if (importer === null || isTypeOnly(node)) {
             return;
           }
           const specifier = staticStringValue(source);
           if (
             specifier === null ||
-            !FORBIDDEN_MODULES.has(canonicalModuleId(specifier, readerModule))
+            !FORBIDDEN_MODULES.has(canonicalModuleId(specifier, importer)) ||
+            !isPublicReader(importer)
           ) {
             return;
           }
@@ -144,8 +140,11 @@ export default eslintCompatPlugin({
         };
         return {
           before() {
-            readerModule = publicReaderModule(filenameForContext(context));
-            return readerModule !== null;
+            const filename = filenameForContext(context);
+            importer = filename.endsWith(FIXTURE)
+              ? FIXTURE
+              : closureRelativePath(filename);
+            return importer !== null;
           },
           ImportDeclaration(node) {
             check(node, node.source);
@@ -165,4 +164,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

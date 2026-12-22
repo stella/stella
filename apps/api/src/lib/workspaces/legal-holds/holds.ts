@@ -1,31 +1,33 @@
 import { panic, Result } from "better-result";
-import { and, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 
 import { organization } from "@/api/db/auth-schema";
 import {
   aiMemories,
-  chatMessages,
+  chatSubagentRuns,
+  chatThreadCompactions,
   chatThreads,
   desktopEditSessions,
   documentProcessingRuns,
+  docxSuggestions,
   entities,
   entityVersions,
   fields,
-  fileChatThreads,
   folioCollabRooms,
   legalHolds,
   pdfSigningSessions,
   pendingUploads,
   userFiles,
-  workspaceContacts,
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  lockChatThreadWithLegalHoldFence,
   lockLegalHoldOrganizations,
   lockOrganizationRowWithLegalHoldFence,
   readLockedLegalHolds,
@@ -36,6 +38,7 @@ import type { HoldSummary } from "./errors";
 
 export type HoldTarget =
   | { type: "matter"; workspaceId: SafeId<"workspace"> }
+  | { type: "matterDeletion"; workspaceId: SafeId<"workspace"> }
   | { type: "entity"; entityId: SafeId<"entity"> }
   | { type: "entities"; entityIds: readonly SafeId<"entity">[] }
   | { type: "entityVersion"; entityVersionId: SafeId<"entityVersion"> }
@@ -48,6 +51,7 @@ export type HoldTarget =
   | { type: "files"; objectKeys: readonly string[] }
   | { type: "contactIds"; ids: readonly SafeId<"contact">[] }
   | { type: "thread"; threadId: SafeId<"chatThread"> }
+  | { type: "memory"; memoryId: SafeId<"aiMemory"> }
   | { type: "account"; userId: SafeId<"user"> }
   | { type: "organization" };
 
@@ -128,6 +132,22 @@ export const lockLegalHoldOrganization = async ({
 };
 
 /**
+ * Share the fences of every organization a sweep deletes records of. The
+ * sweep takes them before its first row lock and deletes in a later
+ * statement, which then sees every hold placed before its fence; a placement
+ * after it waits for the sweep to commit.
+ */
+export const shareLegalHoldFences = async ({
+  tx,
+  organizationIds,
+}: {
+  tx: Transaction;
+  organizationIds: readonly SafeId<"organization">[];
+}) => {
+  await fenceOrganizations({ tx, organizationIds, mode: "share" });
+};
+
+/**
  * Placement and release change the hold set under the exclusive fence, so a
  * target this transaction proved clear before must be checked again.
  */
@@ -159,6 +179,31 @@ export const lockOrganizationForWholeOrganizationWork = async ({
     holdStateOf(tx).fences.set(organizationId, "update");
   }
   return exists;
+};
+
+/**
+ * Open a rewrite of a chat's history: share the organization's fence and lock
+ * the thread, in one statement. A later statement reads `chatThreadHeld` of
+ * the thread, which then sees every hold placed before the fence.
+ */
+export const lockChatThreadForHistoryRewrite = async ({
+  tx,
+  organizationId,
+  threadId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+}): Promise<void> => {
+  const { fences } = holdStateOf(tx);
+  const locked = await lockChatThreadWithLegalHoldFence({
+    tx,
+    organizationId,
+    threadId,
+  });
+  if (locked && !fences.has(organizationId)) {
+    fences.set(organizationId, "share");
+  }
 };
 
 /**
@@ -200,21 +245,260 @@ export const settleOrganizationHoldRead = async ({
   });
 };
 
-const heldWorkspace = sql`coalesce(${legalHolds.workspaceId}, (SELECT e.workspace_id FROM ${entities} e WHERE e.id = ${legalHolds.entityId}))`;
+/**
+ * Whether the hold row in scope is on one of the matters, itself or through a
+ * held document in it. A member may not read that document (its matter is
+ * closed to them, or a feature hides it), so no statement here looks its
+ * matter up: the database function does, and answers the same on every
+ * connection.
+ */
+const holdIsOnMatter = (workspaceIds: SQL) =>
+  sql`public.stella_hold_is_on_matter(${legalHolds.id}, ${workspaceIds})`;
 
-const threadMatterPredicate = sql`c.id IN (
-  SELECT id FROM ${chatThreads} WHERE workspace_id = ${heldWorkspace} OR data_workspace_ids @> ARRAY[${heldWorkspace}]::uuid[]
-  UNION SELECT thread_id FROM ${chatMessages} WHERE workspace_id = ${heldWorkspace}
-  UNION SELECT chat_thread_id FROM ${fileChatThreads} WHERE workspace_id = ${heldWorkspace}
+/** {@link holdIsOnMatter} for a record's own matter and those it draws on. */
+const holdIsOnRecordMatter = (record: {
+  workspaceId: PgColumn;
+  sources: PgColumn;
+}) =>
+  holdIsOnMatter(sql`array_append(${record.sources}, ${record.workspaceId})`);
+
+/**
+ * Whether the hold row in scope reaches the `chat_subagent_runs` row in
+ * scope by itself: the hold is in the run's organization and the run ran in
+ * the held matter or read it. A run whose reads were not recorded may have
+ * read any matter of its organization, so every hold there reaches it.
+ */
+const subagentRunTouchesHeldMatter = sql`${chatSubagentRuns.organizationId} = ${legalHolds.organizationId} AND (
+  ${chatSubagentRuns.readAttribution} = 'unattributable'
+  OR ${holdIsOnRecordMatter({ workspaceId: chatSubagentRuns.workspaceId, sources: chatSubagentRuns.readWorkspaceIds })}
 )`;
 
+/**
+ * Whether the hold row in scope retains one of the chats `threadIds` selects,
+ * with the messages, file links, subagent runs and compactions in them.
+ * Deleting a chat cascades all of these, a colleague's run in a shared chat
+ * included, while row policies hide from a member what is not theirs: the
+ * database function reads them without those policies, and answers the same
+ * on every connection. It is the only statement of the rule.
+ */
+const retainsChatThreads = (threadIds: SQL) =>
+  sql`public.stella_hold_retains_chat_threads(${legalHolds.id}, ${threadIds})`;
+
+/**
+ * Those of the contacts the hold row in scope retains, as an array: the
+ * clients and linked contacts of the held matter, which the deleting member
+ * may not read. The database function is the only statement of the rule.
+ */
+const retainedContacts = (contactIds: readonly SafeId<"contact">[]) =>
+  sql`public.stella_hold_retained_contacts(${legalHolds.id}, ARRAY[${sql.join(
+    contactIds.map((id) => sql`${id}`),
+    sql`, `,
+  )}]::uuid[])`;
+
+/** A run the hold row in scope retains: it reaches the run or its thread. */
+const subagentRunMatterPredicate = sql`(${subagentRunTouchesHeldMatter}) OR ${retainsChatThreads(sql`ARRAY[${chatSubagentRuns.threadId}]`)}`;
+
+/** {@link subagentRunMatterPredicate} for a hold of the run's organization. */
+const subagentRunRetained = sql`${legalHolds.organizationId} = ${chatSubagentRuns.organizationId} AND (${subagentRunMatterPredicate})`;
+
+/** Whether the hold row in scope retains the `chat_threads` row in scope. */
+const chatThreadRetained = sql`${legalHolds.organizationId} = ${chatThreads.organizationId} AND ${retainsChatThreads(sql`ARRAY[${chatThreads.id}]`)}`;
+
+/**
+ * Whether the hold row in scope retains the `chat_thread_compactions` row in
+ * scope: it retains the compaction's thread, which is held with every
+ * compaction in it that the hold reaches. The thread names the organization;
+ * row policies show a compaction only with its thread.
+ */
+const chatThreadCompactionRetained = sql`${legalHolds.organizationId} = (SELECT ct.organization_id FROM ${chatThreads} ct WHERE ct.id = ${chatThreadCompactions.threadId}) AND ${retainsChatThreads(sql`ARRAY[${chatThreadCompactions.threadId}]`)}`;
+
+/**
+ * Whether the hold row in scope retains the `ai_memories` row in scope: the
+ * memory belongs to the held matter or draws on it.
+ */
+const aiMemoryRetained = sql`${legalHolds.organizationId} = ${aiMemories.organizationId} AND ${holdIsOnRecordMatter({ workspaceId: aiMemories.workspaceId, sources: aiMemories.sourceDataWorkspaceIds })}`;
+
+/**
+ * Whether the hold row in scope retains the `docx_suggestions` row in scope:
+ * its document is in the held matter, or the suggestion draws on it. Its own
+ * matter names the organization; row policies show a suggestion only with it.
+ */
+const docxSuggestionRetained = sql`${legalHolds.organizationId} = (SELECT w.organization_id FROM ${workspaces} w WHERE w.id = ${docxSuggestions.workspaceId}) AND ${holdIsOnRecordMatter({ workspaceId: docxSuggestions.workspaceId, sources: docxSuggestions.sourceDataWorkspaceIds })}`;
+
+/**
+ * Whether the hold row in scope retains the `pdf_signing_sessions` row in
+ * scope: its document is in the held matter. The row says who was asked to
+ * sign which version, when, and with which certificate.
+ */
+const pdfSigningSessionRetained = sql`${legalHolds.organizationId} = (SELECT w.organization_id FROM ${workspaces} w WHERE w.id = ${pdfSigningSessions.workspaceId}) AND ${holdIsOnMatter(sql`ARRAY[${pdfSigningSessions.workspaceId}]::uuid[]`)}`;
+
+/** An active hold retains the row in scope, by the given `...Retained` rule. */
+const retainedByActiveHold = (retained: SQL): SQL<boolean> =>
+  sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND ${retained})`;
+
+/**
+ * Whether an active legal hold retains the `chat_subagent_runs` row in
+ * scope, as a column of a statement over that table. Every path that deletes
+ * runs by age, by member or by a matter they read keeps these. It reads the
+ * holds in the statement that deletes, through the active-hold index.
+ */
+export const chatSubagentRunHeld = retainedByActiveHold(subagentRunRetained);
+
+/**
+ * Whether an active legal hold retains the `chat_threads` row in scope, as
+ * a column of a statement over that table.
+ */
+export const chatThreadHeld = retainedByActiveHold(chatThreadRetained);
+
+/**
+ * Whether an active legal hold retains the `ai_memories` row in scope, as a
+ * column of a statement over that table.
+ */
+export const aiMemoryHeld = retainedByActiveHold(aiMemoryRetained);
+
+/**
+ * Whether an active legal hold retains the `pdf_signing_sessions` row in
+ * scope, as a column of a statement over that table. A member's departure and
+ * an account deletion both cancel the open sessions and expire their tokens,
+ * then delete every session but these.
+ */
+export const pdfSigningSessionHeld = retainedByActiveHold(
+  pdfSigningSessionRetained,
+);
+
+/**
+ * One kind of record that names every matter its content draws on, so it can
+ * hold data of a matter other than the one being deleted.
+ */
+export type MatterDerivedRecord = {
+  table: PgTable;
+  /** The matters the record's content draws on. */
+  sources: PgColumn;
+  ofOrganization: (organizationId: SafeId<"organization">) => SQL;
+  /** Whether the hold row in scope retains the record in scope. */
+  retained: SQL;
+  /**
+   * How a matter's deletion takes the record through foreign keys, whatever
+   * the record draws on. `with-matter`: from the matter's row or its
+   * documents, so the record's own rule must refuse the deletion.
+   * `with-chat`: only with its chat, and a chat is held with it.
+   */
+  cascade:
+    | { type: "with-matter"; inMatter: (id: SafeId<"workspace">) => SQL }
+    | { type: "with-chat" };
+};
+
+/**
+ * Every kind of record a matter's deletion removes because it draws on the
+ * matter, with the hold rule that keeps it. The deletion, the sweep that
+ * finishes it after a release, and the refusal below all read this map, so a
+ * kind cannot be deleted without its rule.
+ */
+export const MATTER_DERIVED_RECORDS = {
+  aiMemories: {
+    table: aiMemories,
+    sources: aiMemories.sourceDataWorkspaceIds,
+    ofOrganization: (id) => sql`${aiMemories.organizationId} = ${id}`,
+    retained: aiMemoryRetained,
+    cascade: {
+      type: "with-matter",
+      inMatter: (id) => sql`${aiMemories.workspaceId} = ${id}`,
+    },
+  },
+  chatSubagentRuns: {
+    table: chatSubagentRuns,
+    sources: chatSubagentRuns.readWorkspaceIds,
+    ofOrganization: (id) => sql`${chatSubagentRuns.organizationId} = ${id}`,
+    retained: subagentRunRetained,
+    cascade: {
+      type: "with-matter",
+      inMatter: (id) => sql`${chatSubagentRuns.workspaceId} = ${id}`,
+    },
+  },
+  chatThreadCompactions: {
+    table: chatThreadCompactions,
+    sources: chatThreadCompactions.memoryExtractionDataWorkspaceIds,
+    ofOrganization: (id) =>
+      sql`${chatThreadCompactions.threadId} IN (SELECT ct.id FROM ${chatThreads} ct WHERE ct.organization_id = ${id})`,
+    retained: chatThreadCompactionRetained,
+    cascade: { type: "with-chat" },
+  },
+  docxSuggestions: {
+    table: docxSuggestions,
+    sources: docxSuggestions.sourceDataWorkspaceIds,
+    ofOrganization: (id) =>
+      sql`${docxSuggestions.workspaceId} IN (SELECT w.id FROM ${workspaces} w WHERE w.organization_id = ${id})`,
+    retained: docxSuggestionRetained,
+    cascade: {
+      type: "with-matter",
+      inMatter: (id) => sql`${docxSuggestions.workspaceId} = ${id}`,
+    },
+  },
+} as const satisfies Record<string, MatterDerivedRecord>;
+
+export type MatterDerivedRecordKind = keyof typeof MATTER_DERIVED_RECORDS;
+
+/** The kind's records of the organization that draw on the matter. */
+export const matterDerivedRecordDrawsOn = (
+  record: MatterDerivedRecord,
+  {
+    organizationId,
+    workspaceId,
+  }: {
+    organizationId: SafeId<"organization">;
+    workspaceId: SafeId<"workspace">;
+  },
+): SQL =>
+  sql`(${record.ofOrganization(organizationId)} AND ${record.sources} @> ARRAY[${workspaceId}]::uuid[])`;
+
+/** Whether an active legal hold retains the kind's record in scope. */
+export const matterDerivedRecordHeld = (
+  record: MatterDerivedRecord,
+): SQL<boolean> => retainedByActiveHold(record.retained);
+
+/**
+ * The chats a matter's deletion takes with it: those of the matter and those
+ * that read it. The teardown deletes exactly these, and the matter-deletion
+ * hold check refuses while a hold retains one of them.
+ */
+export const matterOwnedChatThread = (workspaceId: SafeId<"workspace">) =>
+  sql`(${chatThreads.workspaceId} = ${workspaceId} OR ${chatThreads.dataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[])`;
+
+/** Every record of the matter that its foreign keys take and a hold retains. */
+const retainedRecordsInMatter = (workspaceId: SafeId<"workspace">): SQL[] =>
+  Object.values(MATTER_DERIVED_RECORDS).flatMap(
+    ({ cascade, retained, table }) =>
+      cascade.type === "with-matter"
+        ? [
+            sql`SELECT 1 FROM ${table} WHERE ${cascade.inMatter(workspaceId)} AND ${retained}`,
+          ]
+        : [],
+  );
+
+/**
+ * Whether the hold row in scope retains something a matter's deletion would
+ * take with it: the matter, one of its chats (with the subagent runs,
+ * compactions and attachments in it), or a record the matter's foreign keys
+ * cascade while it draws on another matter.
+ */
+// sql-perf-allow: bounded by the active holds of the matter's organization (legal_holds_active_org_idx); the matter's chats and records are read through their workspace indexes.
+const matterDeletionPredicate = (workspaceId: SafeId<"workspace">) =>
+  sql`(${holdIsOnMatter(sql`ARRAY[${workspaceId}]::uuid[]`)} OR EXISTS (${sql.join(
+    [
+      sql`SELECT 1 WHERE ${retainsChatThreads(sql`ARRAY(SELECT ${chatThreads.id} FROM ${chatThreads} WHERE ${matterOwnedChatThread(workspaceId)})`)}`,
+      ...retainedRecordsInMatter(workspaceId),
+    ],
+    sql` UNION ALL `,
+  )}))`;
+
 const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
-  SELECT 1 FROM ${chatThreads} c WHERE c.user_id = ${userId} AND ${threadMatterPredicate}
-  UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.seed_claimed_by = ${userId} AND r.workspace_id = ${heldWorkspace}
-  UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.created_by = ${userId} AND d.workspace_id = ${heldWorkspace}
-  UNION ALL SELECT 1 FROM ${pdfSigningSessions} p WHERE p.created_by = ${userId} AND p.workspace_id = ${heldWorkspace}
-  UNION ALL SELECT 1 FROM ${pendingUploads} p WHERE p.user_id = ${userId} AND p.workspace_id = ${heldWorkspace}
-  UNION ALL SELECT 1 FROM ${aiMemories} m WHERE (m.user_id = ${userId} OR m.created_by = ${userId}) AND (m.workspace_id = ${heldWorkspace} OR m.source_data_workspace_ids @> ARRAY[${heldWorkspace}]::uuid[])
+  SELECT 1 WHERE ${retainsChatThreads(sql`ARRAY(SELECT ${chatThreads.id} FROM ${chatThreads} WHERE ${chatThreads.userId} = ${userId})`)}
+  UNION ALL SELECT 1 FROM ${chatSubagentRuns} WHERE ${chatSubagentRuns.userId} = ${userId} AND (${subagentRunMatterPredicate})
+  UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.seed_claimed_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[r.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.created_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[d.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${pdfSigningSessions} WHERE ${pdfSigningSessions.createdBy} = ${userId} AND ${pdfSigningSessionRetained}
+  UNION ALL SELECT 1 FROM ${pendingUploads} p WHERE p.user_id = ${userId} AND ${holdIsOnMatter(sql`ARRAY[p.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${aiMemories} WHERE (${aiMemories.userId} = ${userId} OR ${aiMemories.createdBy} = ${userId}) AND ${aiMemoryRetained}
 )`;
 
 const fieldFilePredicate = (fileId: SQL) => sql`EXISTS (
@@ -223,38 +507,46 @@ const fieldFilePredicate = (fileId: SQL) => sql`EXISTS (
     AND (${legalHolds.workspaceId} = f.workspace_id OR ${legalHolds.entityId} = v.entity_id)
 )`;
 
+/**
+ * Whether the hold row in scope retains one of the documents, or a suggestion
+ * on one that draws on the held matter; the document's foreign key would
+ * cascade it. A member may delete a document whose suggestion draws on a
+ * matter closed to them, so row policies hide that suggestion from this
+ * statement while the cascade still takes it: the database function reads it.
+ */
+const entitiesPredicate = (entityIds: readonly SafeId<"entity">[]) => {
+  const ids = sql.join(
+    entityIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  // sql-perf-allow: bounded by the active holds of the documents' organization (legal_holds_active_org_idx); both operands read the named documents by key.
+  return sql`(EXISTS (SELECT 1 FROM ${entities} e WHERE e.id IN (${ids}) AND (${legalHolds.entityId} = e.id OR ${legalHolds.workspaceId} = e.workspace_id)) OR public.stella_hold_retains_document_suggestion(${legalHolds.id}, ARRAY[${ids}]::uuid[]))`;
+};
+
 export const holdTargetPredicate = (target: HoldTarget): SQL => {
   switch (target.type) {
     case "organization":
       return sql`true`;
     case "matter":
-      return sql`${heldWorkspace} = ${target.workspaceId}`;
+      return holdIsOnMatter(sql`ARRAY[${target.workspaceId}]::uuid[]`);
+    case "matterDeletion":
+      return matterDeletionPredicate(target.workspaceId);
     case "entity":
-      return sql`EXISTS (SELECT 1 FROM ${entities} e WHERE e.id = ${target.entityId} AND (${legalHolds.entityId} = e.id OR ${legalHolds.workspaceId} = e.workspace_id))`;
+      return entitiesPredicate([target.entityId]);
     case "entities":
       return target.entityIds.length === 0
         ? sql`false`
-        : sql`EXISTS (SELECT 1 FROM ${entities} e WHERE e.id IN (${sql.join(
-            target.entityIds.map((id) => sql`${id}`),
-            sql`, `,
-          )}) AND (${legalHolds.entityId} = e.id OR ${legalHolds.workspaceId} = e.workspace_id))`;
+        : entitiesPredicate(target.entityIds);
     case "entityVersion":
       return sql`EXISTS (SELECT 1 FROM ${entityVersions} v WHERE v.id = ${target.entityVersionId} AND (${legalHolds.entityId} = v.entity_id OR ${legalHolds.workspaceId} = v.workspace_id))`;
     case "contactIds":
       return target.ids.length === 0
         ? sql`false`
-        : sql`EXISTS (
-      SELECT 1 FROM ${workspaces} w WHERE w.id = ${heldWorkspace} AND w.client_id IN (${sql.join(
-        target.ids.map((id) => sql`${id}`),
-        sql`, `,
-      )})
-      UNION ALL SELECT 1 FROM ${workspaceContacts} wc WHERE wc.workspace_id = ${heldWorkspace} AND wc.contact_id IN (${sql.join(
-        target.ids.map((id) => sql`${id}`),
-        sql`, `,
-      )})
-    )`;
+        : sql`cardinality(${retainedContacts(target.ids)}) > 0`;
     case "thread":
-      return sql`EXISTS (SELECT 1 FROM ${chatThreads} c WHERE c.id = ${target.threadId} AND ${threadMatterPredicate})`;
+      return retainsChatThreads(sql`ARRAY[${target.threadId}]::uuid[]`);
+    case "memory":
+      return sql`EXISTS (SELECT 1 FROM ${aiMemories} WHERE ${aiMemories.id} = ${target.memoryId} AND ${aiMemoryRetained})`;
     case "account":
       return accountMatterPredicate(target.userId);
     case "files":
@@ -271,7 +563,7 @@ export const holdTargetPredicate = (target: HoldTarget): SQL => {
         UNION ALL SELECT 1 FROM ${documentProcessingRuns} dp WHERE dp.id::text = split_part(split_part(requested_key, '/', 4), '.', 1) AND dp.entity_id = ${legalHolds.entityId}
         UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.entity_id = ${legalHolds.entityId} AND (r.yjs_snapshot_file_id::text = split_part(split_part(requested_key, '/', 3), '.', 1) OR r.docx_checkpoint_file_id::text = split_part(split_part(requested_key, '/', 3), '.', 1))
         UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.entity_id = ${legalHolds.entityId} AND d.checkpoint_file_id::text = split_part(split_part(requested_key, '/', 3), '.', 1)
-        UNION ALL SELECT 1 FROM ${userFiles} uf JOIN ${chatThreads} c ON c.id = uf.thread_id WHERE (uf.s3_key = requested_key OR uf.thumbnail_file_id = split_part(split_part(requested_key, '/', 2), '.', 1)) AND ${threadMatterPredicate}
+        UNION ALL SELECT 1 FROM ${userFiles} uf WHERE (uf.s3_key = requested_key OR uf.thumbnail_file_id = split_part(split_part(requested_key, '/', 2), '.', 1)) AND ${retainsChatThreads(sql`ARRAY[uf.thread_id]`)}
       )
     )`;
     case "file":
@@ -279,7 +571,7 @@ export const holdTargetPredicate = (target: HoldTarget): SQL => {
       SELECT 1 WHERE ${target.objectKey ? holdTargetPredicate({ type: "files", objectKeys: [target.objectKey] }) : sql`false`}
       UNION ALL SELECT 1 WHERE ${target.workspaceId ? sql`${legalHolds.workspaceId} = ${target.workspaceId}` : sql`false`}
       UNION ALL SELECT 1 WHERE ${fieldFilePredicate(sql`${target.fileId}`)}
-      UNION ALL SELECT 1 FROM ${userFiles} uf JOIN ${chatThreads} c ON c.id = uf.thread_id WHERE (uf.id::text = ${target.fileId} OR uf.thumbnail_file_id = ${target.fileId}) AND ${threadMatterPredicate}
+      UNION ALL SELECT 1 FROM ${userFiles} uf WHERE (uf.id::text = ${target.fileId} OR uf.thumbnail_file_id = ${target.fileId}) AND ${retainsChatThreads(sql`ARRAY[uf.thread_id]`)}
     )`;
     default:
       target satisfies never;
@@ -363,34 +655,63 @@ const holdsBlockingAcross = async ({
   const workspaceByEntityId = new Map(
     entityRows.map((entity) => [entity.id, entity.workspaceId]),
   );
-  const holds = rows.map((row) => {
-    const workspaceId =
-      row.workspaceId ??
-      (row.entityId === null
-        ? undefined
-        : workspaceByEntityId.get(row.entityId));
-    if (!workspaceId) {
-      return panic("Legal hold target has no matter");
-    }
-    return new LegalHoldRecord({
-      id: row.id,
-      scope: row.scopeType,
-      workspaceId,
-      entityId: row.entityId,
-      placedAt: row.placedAt,
-      placedBy: row.placedBy,
-      reason: row.reason,
-    });
-  });
+  const holds = rows.map(
+    (row) =>
+      new LegalHoldRecord({
+        id: row.id,
+        scope: row.scopeType,
+        workspaceId:
+          row.workspaceId ??
+          (row.entityId === null
+            ? panic("Legal hold has no target")
+            : (workspaceByEntityId.get(row.entityId) ?? null)),
+        entityId: row.entityId,
+        placedAt: row.placedAt,
+        placedBy: row.placedBy,
+        reason: row.reason,
+      }),
+  );
   return { type: "held", holds };
 };
 
-export const holdsBlocking = async ({
+/**
+ * Those of the contacts an active hold retains, for a deletion that keeps
+ * them and takes the rest. It names the contacts only: the member may not
+ * read the hold's matter, so nothing here tells them which one it is.
+ */
+export const heldContactIds = async ({
   tx,
   organizationId,
-  target,
-}: HoldOptions) =>
-  await holdsBlockingAcross({ tx, organizationIds: [organizationId], target });
+  contactIds,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  contactIds: readonly SafeId<"contact">[];
+}): Promise<ReadonlySet<string>> => {
+  if (
+    contactIds.length === 0 ||
+    holdStateOf(tx).clearOrganizations.has(organizationId)
+  ) {
+    return new Set();
+  }
+  await fenceOrganizations({
+    tx,
+    organizationIds: [organizationId],
+    mode: "update",
+  });
+  const rows = await tx
+    .select({
+      id: sql<string>`unnest(${retainedContacts(contactIds)})`,
+    })
+    .from(legalHolds)
+    .where(
+      and(
+        eq(legalHolds.organizationId, organizationId),
+        isNull(legalHolds.releasedAt),
+      ),
+    );
+  return new Set(rows.map(({ id }) => id));
+};
 
 export const requireNoHold = async ({
   tx,
@@ -431,6 +752,7 @@ export const heldMatterIdsForAccount = async ({
 }) => {
   // Account erasure is system-scoped: former memberships must not hide retained evidence.
   const accountOrganizations = sql`SELECT organization_id FROM ${chatThreads} WHERE user_id = ${userId}
+    UNION SELECT organization_id FROM ${chatSubagentRuns} WHERE user_id = ${userId}
     UNION SELECT organization_id FROM ${aiMemories} WHERE user_id = ${userId} OR created_by = ${userId}
     UNION SELECT organization_id FROM ${pendingUploads} WHERE user_id = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} r ON r.workspace_id = w.id WHERE r.seed_claimed_by = ${userId}

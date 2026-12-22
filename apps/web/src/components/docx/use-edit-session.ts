@@ -5,14 +5,14 @@
  * open (acquire lock + presigned URL) → checkpoint (auto-save) → finalize.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { fetchWithTimeout } from "@stll/fetch";
-import { useMountEffect } from "@stll/ui/effects";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
@@ -28,6 +28,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
 import {
+  resolveCheckpointFailure,
   resolveEditSessionFailure,
   resolveTakenOverSession,
 } from "./use-edit-session.logic";
@@ -165,24 +166,26 @@ export const useEditSession = ({
         await finishDetachedSession({ sessionId, sessionToken });
       }
     };
-    sessionRef.current = { fileName, sessionId, sessionToken };
     if (!isMounted()) {
-      sessionRef.current = null;
       await releaseEmptySession();
       return false;
     }
 
-    const fileResponse = await fetchWithTimeout(downloadUrl, {
-      timeoutMs: 30_000,
-    }).catch((error: unknown) => {
-      getAnalytics().captureError(error, {
+    const download = await Result.tryPromise(async () => {
+      const fileResponse = await fetchWithTimeout(downloadUrl, {
+        timeoutMs: 30_000,
+      });
+      return fileResponse.ok && isMounted()
+        ? await fileResponse.arrayBuffer()
+        : null;
+    });
+    if (Result.isError(download)) {
+      getAnalytics().captureError(download.error, {
         fingerprintKey: "useEditSession.open:failure",
         scope: { type: "handler", handlerId: "useEditSession.open:failure" },
       });
-      return null;
-    });
-    if (!fileResponse?.ok) {
-      sessionRef.current = null;
+    }
+    if (Result.isError(download) || !download.value || !isMounted()) {
       await releaseEmptySession();
       if (!isMounted()) {
         return false;
@@ -195,19 +198,11 @@ export const useEditSession = ({
       return false;
     }
 
-    if (!isMounted()) {
-      sessionRef.current = null;
-      await releaseEmptySession();
-      return false;
-    }
+    const downloadedBuffer = download.value;
 
-    const downloadedBuffer = await fileResponse.arrayBuffer();
-    if (!isMounted()) {
-      sessionRef.current = null;
-      await releaseEmptySession();
-      return false;
-    }
-
+    // Checkpoint and pagehide both consume this ref. Neither may act on
+    // preview bytes while the authoritative draft is still downloading.
+    sessionRef.current = { fileName, sessionId, sessionToken };
     latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
     setIsDirty(false);
     setState({
@@ -299,15 +294,8 @@ export const useEditSession = ({
     const response = sent.value;
 
     if (response.error) {
-      const error = toAPIError(response.error);
-      if (
-        error.status === 409 ||
-        error.status === 404 ||
-        error.code === "desktop_edit_session_token_expired"
-      ) {
-        return keepLocalDraft(file);
-      }
-      return { type: "refused", error };
+      const failure = resolveCheckpointFailure(toAPIError(response.error));
+      return failure.type === "recover" ? keepLocalDraft(file) : failure;
     }
 
     if (response.data.rotatedSessionToken) {
@@ -386,10 +374,10 @@ export const useEditSession = ({
     };
   });
 
-  const markDirty = useCallback(() => {
+  const markDirty = useLatestCallback(() => {
     unsaved.current = true;
     setIsDirty(true);
-  }, []);
+  });
 
   const finishWithConflictDecision = async (
     session: SessionCredentials & { fileName: string },

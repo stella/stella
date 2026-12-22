@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_ISIR",
   "key": "cz-isir",
-  "parserVersion": 6,
+  "parserVersion": 8,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "the source has never been enabled; there are no stored rows to narrow"
+    "reason": "Darkline 1.4 changes positioned text and glyph metrics on some PDF pages. Stored decisions do not index which pages use the affected fonts."
   }
 }

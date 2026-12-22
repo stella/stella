@@ -73,6 +73,7 @@ const PROVISION_HISTORY_FIXTURE = v.parse(READ_PROVISION_HISTORY_PROJECTION, {
         "stella://resource/legislation_document/id=history-version-found",
       versionValidFrom: "2020-01-01",
       versionValidTo: "2020-12-31",
+      documentStatus: "historical",
       expressionKind: "consolidation",
       windowDisposition: "effective",
       windowDispositionBasis: null,
@@ -89,6 +90,7 @@ const PROVISION_HISTORY_FIXTURE = v.parse(READ_PROVISION_HISTORY_PROJECTION, {
         "stella://resource/legislation_document/id=history-version-withheld",
       versionValidFrom: null,
       versionValidTo: "2019-12-31",
+      documentStatus: "historical",
       expressionKind: "consolidation",
       windowDisposition: "effective",
       windowDispositionBasis: null,
@@ -121,6 +123,7 @@ const STATUTE_PROVISIONS_FIXTURE = v.parse(READ_STATUTE_PROVISIONS_PROJECTION, {
       text: "The full provision wording.",
       governingText: [],
       truncated: false,
+      documentStatus: "historical",
       ...READ_WORDING,
       // The sample answers a read as of a day inside the stated window.
       wordingCheck: wordingCheck(READ_WORDING, "2020-06-01"),
@@ -190,6 +193,33 @@ describe("MCP app registry and contracts", () => {
       }),
     ).toEqual([]);
   });
+  test("case-law searches stay data-only until one final presentation call", () => {
+    const tools = new Map(
+      DEFAULT_MCP_TOOL_DEFINITIONS.map((tool) => [tool.name, tool]),
+    );
+    const search = tools.get("search_case_law");
+    const preview = tools.get("preview_case_law_results");
+    expect(tools.get("open_case_law_decision")).toMatchObject({
+      _meta: { ui: { visibility: ["app"] } },
+    });
+    expect(CASE_LAW_RESULTS_APP.callableTools).toContain(
+      "open_case_law_decision",
+    );
+    expect(search).toBeDefined();
+    expect(search).not.toHaveProperty("_meta.ui.resourceUri");
+    expect(preview).toMatchObject({
+      access: "read",
+      scope: "stella:search",
+      _meta: {
+        ui: { resourceUri: CASE_LAW_RESULTS_APP.uri, visibility: ["model"] },
+      },
+    });
+    expect(CASE_LAW_RESULTS_APP.callableTools).toContain("search_case_law");
+    expect(CASE_LAW_RESULTS_APP.callableTools).not.toContain(
+      "preview_case_law_results",
+    );
+  });
+
   test("citation graph links its read tool and declares both read contracts", () => {
     expect(CITATION_GRAPH_APP.linkedTools).toEqual(["read_case_law_citations"]);
     expect(CITATION_GRAPH_APP.callableTools).toEqual([
@@ -779,7 +809,7 @@ describe("MCP app registry and contracts", () => {
       }
     `);
     expect(CASE_LAW_RESULTS_APP.linkedTools).toEqual([
-      "search_case_law",
+      "preview_case_law_results",
       "resolve_case_law_decision",
     ]);
   });

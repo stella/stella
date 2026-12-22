@@ -13,10 +13,14 @@ import { readEntityDetail } from "@/state/entity-detail";
 import {
   appendEntityPage,
   applyEntityPage,
+  changeMatterFile,
   EMPTY_ENTITIES_LOAD,
   ENTITY_PAGE_SIZE,
   entitySections,
+  folderTrail,
+  listFileDestinations,
   listMatterEntities,
+  MATTER_FILTERS,
   type MatterEntity,
 } from "./matter-entities";
 
@@ -98,6 +102,7 @@ describe("listing a matter's entities", () => {
       }),
     );
     const result = await listMatterEntities({
+      filter: "all",
       fetch,
       source: sourceFor(fetch),
       workspaceId: "matter 1",
@@ -160,6 +165,7 @@ describe("listing a matter's entities", () => {
       }),
     );
     const result = await listMatterEntities({
+      filter: "all",
       fetch,
       source: sourceFor(fetch),
       workspaceId: "m",
@@ -181,11 +187,81 @@ describe("listing a matter's entities", () => {
     });
   });
 
+  test.each(MATTER_FILTERS)(
+    "applies the %s filter before paging",
+    async (filter) => {
+      const rows = [
+        row("f", "folder"),
+        { ...row("d", "document"), parentId: "f" },
+        row("t", "task"),
+        row("m", "message"),
+        row("l", "link"),
+      ];
+      const { fetch } = server(({ body }) => {
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("excludedKinds" in body) ||
+          !Array.isArray(body.excludedKinds)
+        ) {
+          return new Response(null, { status: 400 });
+        }
+        const { excludedKinds } = body;
+        const matches = rows.filter(
+          ({ kind }) => !excludedKinds.includes(kind),
+        );
+        const offset = "cursor" in body ? Number(body.cursor) : 0;
+        return Response.json({
+          items: matches.slice(offset, offset + 1),
+          nextCursor: matches.length > offset + 1 ? String(offset + 1) : null,
+        });
+      });
+      const source = sourceFor(fetch);
+      let load = EMPTY_ENTITIES_LOAD;
+      for (const _row of rows) {
+        const result = await listMatterEntities({
+          fetch,
+          source,
+          filter,
+          workspaceId: "m",
+          cursor: load.nextCursor,
+          fileFieldId: null,
+        });
+        expect(result.isOk()).toBe(true);
+        load = applyEntityPage(load, result, 0);
+        if (load.nextCursor === null) {
+          break;
+        }
+      }
+      expect(load.nextCursor).toBeNull();
+      const visible = entitySections(load.entities, new Set(["f"])).flatMap(
+        ({ data }) => data.map(({ entity, depth }) => [entity.entityId, depth]),
+      );
+      expect(visible).toEqual(
+        {
+          all: [
+            ["f", 0],
+            ["d", 1],
+            ["t", 0],
+          ],
+          documents: [
+            ["f", 0],
+            ["d", 1],
+          ],
+          folders: [["f", 0]],
+          tasks: [["t", 0]],
+        }[filter],
+      );
+      expect(load.entities).toHaveLength(visible.length);
+    },
+  );
+
   test("the first page carries no cursor", async () => {
     const { fetch, calls } = server(() =>
       Response.json({ items: [], limit: 50, nextCursor: null }),
     );
     await listMatterEntities({
+      filter: "all",
       fetch,
       source: sourceFor(fetch),
       workspaceId: "m",
@@ -199,6 +275,7 @@ describe("listing a matter's entities", () => {
   test("a rejected token is replaced once, then the server's answer stands", async () => {
     const refused = server(() => new Response(null, { status: 401 }));
     const result = await listMatterEntities({
+      filter: "all",
       fetch: refused.fetch,
       source: sourceFor(refused.fetch),
       workspaceId: "m",
@@ -213,6 +290,7 @@ describe("listing a matter's entities", () => {
   test("a page in a shape this build cannot read is an error", async () => {
     const { fetch } = server(() => Response.json({ items: [{ id: 7 }] }));
     const result = await listMatterEntities({
+      filter: "all",
       fetch,
       source: sourceFor(fetch),
       workspaceId: "m",
@@ -379,5 +457,106 @@ describe("sections", () => {
       "fb",
       "fc",
     ]);
+  });
+});
+
+describe("matter file actions", () => {
+  test("rename and move persist through independent list reads, including a return to the root", async () => {
+    let file: MatterEntity = {
+      ...row("doc", "document"),
+      readOnly: false,
+      parentId: null,
+    };
+    const backend = server(({ url, body }) => {
+      if (url.endsWith("/query")) {
+        return Response.json({ items: [file], nextCursor: null });
+      }
+      if (
+        !body ||
+        typeof body !== "object" ||
+        !("entityId" in body) ||
+        body.entityId !== file.entityId
+      ) {
+        return new Response(null, { status: 400 });
+      }
+      if (
+        url.endsWith("/rename") &&
+        "name" in body &&
+        typeof body.name === "string"
+      ) {
+        file = { ...file, name: body.name };
+        return Response.json({ entityId: file.entityId, name: file.name });
+      }
+      if (
+        url.endsWith("/move") &&
+        "parentId" in body &&
+        (body.parentId === null || typeof body.parentId === "string")
+      ) {
+        file = { ...file, parentId: body.parentId };
+        return Response.json({});
+      }
+      return new Response(null, { status: 400 });
+    });
+    const fetch: Fetch = async (input, init) => {
+      if (!input.endsWith("/query")) {
+        expect(init?.method).toBe("PATCH");
+      }
+      return await backend.fetch(input, init);
+    };
+    const request = { fetch, source: sourceFor(fetch), workspaceId: "matter" };
+    for (const change of [
+      { type: "rename", name: "Návrh.docx" },
+      { type: "move", parentId: "folder" },
+      { type: "move", parentId: null },
+    ] as const) {
+      expect(
+        (
+          await changeMatterFile({ ...request, entityId: "doc", change })
+        ).isOk(),
+      ).toBe(true);
+      const read = await listMatterEntities({
+        filter: "all",
+        ...request,
+        cursor: null,
+        fileFieldId: null,
+      });
+      expect(read.isOk() && read.value.items.at(0)).toMatchObject({
+        name: "Návrh.docx",
+        parentId: change.type === "move" ? change.parentId : null,
+        readOnly: false,
+      });
+    }
+  });
+  test("folder pages retain parent paths and distinguish an unreadable page from an empty one", async () => {
+    const child = { id: "child", name: "Copies", parentId: "parent" };
+    const parent = { id: "parent", name: "Contracts", parentId: null };
+    const { fetch } = server(({ url }) =>
+      url.endsWith("/matter%201/folders?cursor=a%2Fb")
+        ? Response.json({ items: [child, parent], nextCursor: null })
+        : new Response(null, { status: 403 }),
+    );
+    const request = {
+      fetch,
+      source: sourceFor(fetch),
+      workspaceId: "matter 1",
+    };
+    const read = await listFileDestinations({ ...request, cursor: "a/b" });
+    expect(read.isOk() && read.value.items).toEqual([child, parent]);
+    expect(folderTrail(child, new Map(), "Untitled")).toBe("…");
+    expect(folderTrail(child, new Map([[parent.id, parent]]), "Untitled")).toBe(
+      "Contracts",
+    );
+    expect(
+      (await listFileDestinations({ ...request, cursor: null })).isErr(),
+    ).toBe(true);
+    expect(
+      (
+        await changeMatterFile({
+          ...request,
+          entityId: "doc",
+          change: { type: "move", parentId: null },
+        })
+      ).isErr(),
+    ).toBe(true);
   });
 });

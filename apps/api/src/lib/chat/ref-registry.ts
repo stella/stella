@@ -281,6 +281,11 @@ const REF_MINT_PURPOSE = {
 
 type RefMintPurpose = (typeof REF_MINT_PURPOSE)[keyof typeof REF_MINT_PURPOSE];
 
+/** A tenant item a tool call named or showed the model: a document or a matter. */
+export type ChatReadTarget =
+  | { kind: "entity"; target: EntityTarget }
+  | { kind: "matter"; workspaceId: SafeId<"workspace"> };
+
 const getOrCreateRef = <TTarget>({
   key,
   purpose = REF_MINT_PURPOSE.observe,
@@ -396,7 +401,7 @@ const resolveRefs = <TTarget>({
       return Result.err(
         new ChatToolError({
           kind: "invalid-input",
-          message: `Unknown ${kind} ref "${ref}". Use refs returned by stella tools.`,
+          message: `Unknown ${kind} ref "${ref}". Use a ${state.prefix}_N ref returned by stella tools.`,
         }),
       );
     }
@@ -583,6 +588,39 @@ export const rebindChatRefTokens = ({
     const binding = from.bindingOf(ref);
     return binding === null ? CHAT_UNAVAILABLE_REF_TEXT : to.refFor(binding);
   });
+
+/**
+ * `value` with `rebindChatRefTokens` applied to every string it holds, for
+ * structured content (a stored transcript's message parts) written under
+ * another registry. Only plain records and arrays are walked.
+ */
+export const rebindChatRefTokensInValue = ({
+  from,
+  to,
+  value,
+}: {
+  from: ChatRefRegistry;
+  to: ChatRefRegistry;
+  value: unknown;
+}): unknown => {
+  if (typeof value === "string") {
+    return rebindChatRefTokens({ from, text: value, to });
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) =>
+      rebindChatRefTokensInValue({ from, to, value: item }),
+    );
+  }
+  if (!isPlainRecord(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [
+      key,
+      rebindChatRefTokensInValue({ from, to, value: child }),
+    ]),
+  );
+};
 
 /** `text` with every chat ref token neutral, for text whose thread's refs
  *  are not read. */

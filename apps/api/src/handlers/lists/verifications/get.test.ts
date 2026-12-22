@@ -12,7 +12,7 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 
 // A granted caller exercises the offered tool set, rather than passing because
 // feature admission has hidden a future verification reader.
@@ -49,7 +49,7 @@ test("chat offers no verification point reader or generic capability invocation"
   expect(WRITE_TOOL_REF_FIELD_MAP.write_capability.chatProjectable).toBe(false);
   expect(tools).not.toContain("write_capability");
   for (const name of tools) {
-    const definition = getStaticMcpToolDefinition(name);
+    const definition = getChatRegistryToolDefinition(name);
     expect(definition).toBeDefined();
     expect(definition?.featureId).not.toBe(LIST_VERIFICATION_FEATURE_ID);
     expect(name).not.toMatch(/verification|verifications/u);

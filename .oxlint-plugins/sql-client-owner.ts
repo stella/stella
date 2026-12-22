@@ -9,7 +9,7 @@
 // an `instanceof` check and type positions; every use of drizzle's bun-sql
 // `drizzle` (calls, `drizzle.mock`, aliases, re-exports) is reported.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   canonicalModuleId,
@@ -71,7 +71,7 @@ const isPermittedUse = (node: AstNode, kind: Restricted): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "sql-client-owner" },
   rules: {
     "sql-client-owner": {
@@ -169,4 +169,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

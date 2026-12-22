@@ -9,7 +9,8 @@ const previousActEnvironment: unknown = Reflect.get(
   "IS_REACT_ACT_ENVIRONMENT",
 );
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, render, renderHook } =
+  await import("@testing-library/react");
 const { useHasMounted, useIsMounted, useKeyedState, useLatestCallback } =
   await import("./effects");
 
@@ -44,7 +45,51 @@ describe("useKeyedState", () => {
     expect(seen).not.toContain("edited a");
   });
 
-  test("keeps one setter identity and skips renders for an unchanged value", () => {
+  test("only setters from the uninterrupted current visit can update keyed state", () => {
+    const { result, rerender } = renderHook(
+      (key: number) => useKeyedState(key, 0),
+      { initialProps: 1 },
+    );
+    // Attempt every earlier writer at every step, including after returning
+    // to the same key. Object.is distinguishes signed zero and equates NaN.
+    const writers = [result.current[1]];
+    let expected = 0;
+    let previous = 1;
+    let start = 0;
+    for (const key of [1, 2, 1, 1, 0, -0, 0, Number.NaN, Number.NaN, 1]) {
+      if (!Object.is(key, previous)) {
+        start = writers.length;
+        expected = 0;
+      }
+      previous = key;
+      rerender(key);
+      expect(result.current[0]).toBe(expected);
+      writers.push(result.current[1]);
+      for (const [index, write] of writers.entries()) {
+        const current = index >= start;
+        const next = expected + 1;
+        act(() => write(next));
+        if (current) {
+          expected += 1;
+        }
+        expect(result.current[0]).toBe(expected);
+        let invoked = false;
+        act(() =>
+          write((value) => {
+            invoked = true;
+            return value + 1;
+          }),
+        );
+        expect(invoked).toBe(current);
+        if (current) {
+          expected += 1;
+        }
+        expect(result.current[0]).toBe(expected);
+      }
+    }
+  });
+
+  test("keeps one setter per visit and skips renders for an unchanged value", () => {
     const setters = new Set<unknown>();
     let renders = 0;
     let setCount: ((update: (count: number) => number) => void) | null = null;
@@ -67,9 +112,10 @@ describe("useKeyedState", () => {
     // React may render once more before it bails out; it never commits a change.
     expect(renders - before).toBeLessThanOrEqual(1);
     expect(container.querySelector("output")?.dataset["count"]).toBe("1");
+    expect(setters.size).toBe(1);
     rerender(<Counter id={2} />);
     expect(container.querySelector("output")?.dataset["count"]).toBe("0");
-    expect(setters.size).toBe(1);
+    expect(setters.size).toBe(2);
   });
 });
 

@@ -6,6 +6,7 @@ import {
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
+import { pushEach } from "@stll/collections";
 import {
   type ListedAnchorScheme,
   type StatuteAnchorLevel,
@@ -98,7 +99,7 @@ export type ProvisionCitationAdmission = {
   /** The ISO day this jurisdiction's state was decided and written here. */
   statedOn: string;
 } & (
-  | { state: "no-profile"; reason: string }
+  | { state: "no-profile"; reason: string; gap?: "gap:unverified" }
   | { state: "parses"; reason: string }
   | { state: "admitted" }
 );
@@ -122,6 +123,12 @@ export const PROVISION_CITATION_ADMISSION = {
     reason: "BRA: no provision citation profile has been written.",
     statedOn: "2026-12-01",
   },
+  ESP: {
+    state: "no-profile",
+    gap: "gap:unverified",
+    reason: "ESP: Spanish article and work identities await verification.",
+    statedOn: "2026-12-19",
+  },
   COE: {
     state: "no-profile",
     reason: "COE: no provision citation profile has been written.",
@@ -144,6 +151,12 @@ export const PROVISION_CITATION_ADMISSION = {
     reason:
       "HUN: the profile is being written; it enters as parses with its own change.",
     statedOn: "2026-12-01",
+  },
+  ITA: {
+    state: "no-profile",
+    reason:
+      "ITA: constitutional and statutory provision keys remain unverified.",
+    statedOn: "2026-12-19",
   },
   POL: {
     state: "no-profile",
@@ -944,14 +957,14 @@ export const provisionProfileProblems = (
   if (profile.sectionTerms.length === 0) {
     problems.push("sectionTerms: none");
   }
-  problems.push(
+  pushEach(problems, [
     ...termProblems("sectionTerms", profile.sectionTerms, ({ unit }) => unit),
     ...termProblems(
       "subdivisionTerms",
       profile.subdivisionTerms,
       ({ level }) => level,
     ),
-  );
+  ]);
   const { kinds } = profile.anchor;
   for (const term of profile.subdivisionTerms) {
     if (term.level === "paragraph" && kinds.paragraph === undefined) {
@@ -970,11 +983,11 @@ export const provisionProfileProblems = (
       problems.push(`subdivisionTerms: "${term.text}" follows no unit`);
     }
   }
-  problems.push(
+  pushEach(problems, [
     ...designatorProblems(profile),
     ...wrapperProblems(profile),
     ...citationTermProblems(profile),
-  );
+  ]);
   const levelKinds = ANCHORED_SUBDIVISION_LEVELS.flatMap((level) => {
     const kind = kinds[level];
     return kind === undefined ? [] : [kind];

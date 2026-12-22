@@ -36,13 +36,45 @@ test("rebuilds rotated pages from masked pixels and removes source data", async 
   }
 });
 
-test("rejects mixed image and vector content before export", async ({
+test("reports every image or vector page and refuses the entire export", async ({
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   expect(
     await page.evaluate(async () => await window.runUnsupportedExportCheck()),
-  ).toEqual([true, true]);
+  ).toEqual([2, 3, 5]);
+});
+
+test("a confirmed copy replaces only the listed pages without rendering them", async ({
+  page,
+}) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const result = await page.evaluate(
+    async () => await window.runBlackoutCheck(),
+  );
+  expect(result.changed).toBe(true);
+  expect(result.allRefused).toBe(true);
+  expect(result.paints).toEqual([1, 4]);
+  expect(result.text).toBe("");
+  expect(
+    result.pages.map(({ width, height, allBlack }) => [
+      width,
+      height,
+      allBlack,
+    ]),
+  ).toEqual([
+    [800, 320, false],
+    [800, 320, true],
+    [320, 800, true],
+    [800, 320, false],
+    [320, 800, true],
+  ]);
+  for (const retained of result.pages.filter(({ allBlack }) => !allBlack)) {
+    expect(retained.publicInk).toBeGreaterThan(0.01);
+    expect(retained.mask).toBeGreaterThan(0.99);
+  }
+  expect(result.pages.at(0)?.manual).toBe(0);
+  expect(result.pages.at(3)?.manual).toBeGreaterThan(0.99);
 });
 
 test("rejects oversized pages and cumulative document rasters", async ({
@@ -100,5 +132,51 @@ test("blacks out text under an area drawn with the mouse", async ({ page }) => {
   );
   expect(result.otherPageSizeError).toBe(
     "The marked areas were drawn on a different version of the file",
+  );
+});
+
+for (const rotation of [0, 90, 180, 270] as const) {
+  test(`selects text over a rendered page at ${rotation} degrees`, async ({
+    page,
+  }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const { left, top, right, bottom } = await page.evaluate(
+      async (angle) => await window.showViewerText(angle),
+      rotation,
+    );
+    const vertical = rotation === 90 || rotation === 270;
+    await page.mouse.move(
+      vertical ? (left + right) / 2 : left + 1,
+      vertical ? top + 1 : (top + bottom) / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      vertical ? (left + right) / 2 : right - 1,
+      vertical ? bottom - 1 : (top + bottom) / 2,
+      { steps: 5 },
+    );
+    await page.mouse.up();
+    await expect
+      .poll(
+        async () =>
+          await page.evaluate(() => getSelection()?.toString().trim()),
+      )
+      .toBe("Delivery");
+  });
+}
+
+test("opens only the portfolio PDF in the viewer worker", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  expect(await page.evaluate(async () => await window.openPortfolio())).toEqual(
+    ["child.PDF", "Inside portfolio"],
+  );
+});
+
+test("the Darkline mark reader resolves the second occurrence on the same page", async ({
+  page,
+}) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  expect(await page.evaluate(async () => await window.readRepeatedMark())).toBe(
+    115,
   );
 });

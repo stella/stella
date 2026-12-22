@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <seccomp.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -80,6 +81,11 @@ int main(int argc, char **argv) {
         seccomp_load(filter))
         return startup_error();
     seccomp_release(filter);
+    // Exec in place so the supervisor watches the renderer's own PID.
+    if (!strcmp(argv[1], "/usr/local/bin/darkline")) {
+        execv("/usr/local/bin/darkline", argv + 1);
+        return 126;
+    }
     argv[0] = "/usr/local/bin/bun";
     execv(argv[0], argv);
     return 126;

@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -158,7 +158,7 @@ const guardedBefore = (context: RuleContext, mutation: AstNode) => {
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-running-entry-guard" },
   rules: {
     "require-running-entry-guard": {
@@ -225,4 +225,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

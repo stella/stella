@@ -12,6 +12,8 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type ParsedSource,
@@ -665,7 +667,12 @@ const fromExports = (
     return exact(lookup.get(subpath));
   }
   const expanding = [...lookup.keys()]
-    .filter((key) => key.endsWith("/") || key.split("*").length === 2)
+    .filter((key) => {
+      const star = key.indexOf("*");
+      return (
+        key.endsWith("/") || (star !== -1 && star === key.lastIndexOf("*"))
+      );
+    })
     .toSorted(patternKeyOrder);
   // The first matching key decides.
   for (const key of expanding) {
@@ -886,7 +893,7 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
       if (
         marker !== -1 &&
         name.startsWith("@stll/") &&
-        name.split("/").length === 2
+        name.lastIndexOf("/") === "@stll".length
       ) {
         workspaces.set(
           name,
@@ -967,7 +974,7 @@ const sourceClosureChecker = (root: string, tree: SourceTree) => {
       const imports = runtimeImports(file, text(root, origin));
       for (const specifier of imports) {
         const clean = specifier.replace(
-          /\?(?:raw|url|worker|sharedworker)(?:&(?:raw|url|worker|sharedworker))*$/u,
+          /\?(?:raw|url|inline|worker|sharedworker)(?:&(?:raw|url|inline|worker|sharedworker))*$/u,
           "",
         );
         if (clean.startsWith(".")) {
@@ -1080,7 +1087,7 @@ export const installToolingCopies = ({
       continue;
     }
     const source = text(root, origin);
-    problems.push(...unresolvedRuntimeImports(file, source));
+    pushEach(problems, unresolvedRuntimeImports(file, source));
     for (const specifier of runtimeImports(file, source)) {
       if (
         !specifier.startsWith(".") &&
@@ -1215,7 +1222,7 @@ export const dockerPruneScopes = (source: string): string[][] =>
 type SourceCommandEntry = {
   file: string;
   args: readonly string[];
-  mode: "run" | "build" | "preload";
+  mode: "run" | "build" | "preload" | "asset";
 };
 
 type ShellSourceCommand = {
@@ -1244,6 +1251,7 @@ type SourceCommandOptions = {
   expand: (command: string, cwd: string) => SourceCommandEntry[];
 };
 type BunFlagPolicy =
+  | "asset"
   | "value"
   | "switch"
   | "optional-value"
@@ -1252,7 +1260,7 @@ type BunFlagPolicy =
   | "workspace"
   | "unsupported";
 
-// Bun 1.4.3 CLI help owns this census; tests reject new undocumented decisions.
+// The pinned Bun CLI help owns this census; tests reject new undocumented decisions.
 const runtimeBunFlags = {
   "--silent": "switch",
   "--elide-lines": "value",
@@ -1271,6 +1279,9 @@ const runtimeBunFlags = {
   "--hot": "switch",
   "--no-clear-screen": "switch",
   "--check": "unsupported",
+  "--runExternalCode": "unsupported",
+  "--aot": "unsupported",
+  "--aot-allow-code-from-disk": "unsupported",
   "--smol": "switch",
   "--interactive": "switch",
   "-r": "preload",
@@ -1371,6 +1382,7 @@ export const BUN_FLAGS = {
   build: {
     ...runtimeBunFlags,
     "--production": "switch",
+    "--development": "switch",
     "--compile": "switch",
     "--compile-exec-argv": "value",
     "--bytecode-order": "unsupported",
@@ -1384,7 +1396,22 @@ export const BUN_FLAGS = {
     "--compile-autoload-package-json": "switch",
     "--no-compile-autoload-package-json": "switch",
     "--compile-executable-path": "unsupported",
-    "--asset": "unsupported",
+    "--asset": "asset",
+    "--aot": "switch",
+    "--explain": "optional-value",
+    "--aot-huge-heap": "switch",
+    "--no-compile-function-source": "switch",
+    "--no-compile-runtime": "switch",
+    "--compile-in-place": "unsupported",
+    "--trim": "switch",
+    "--trim-locales": "value",
+    "--obfuscate": "switch",
+    "--compile-inspector": "switch",
+    "--aot-allow-code-from-disk": "switch",
+    "--aot-harden": "value",
+    "--disallow-code-generation-from-strings": "optional-value",
+    "--aot-order": "unsupported",
+    "--aot-record-order": "switch",
     "--bytecode": "switch",
     "--bytecode-depth": "value",
     "--no-optimize-bytecode": "switch",
@@ -1396,6 +1423,12 @@ export const BUN_FLAGS = {
     "--metafile": "value",
     "--metafile-md": "value",
     "--sourcemap": "optional-value",
+    "--input-sourcemaps": "unsupported",
+    "--tsconfig-raw": "unsupported",
+    "--abs-paths": "value",
+    "--line-limit": "value",
+    "--legal-comments": "value",
+    "--allow-overwrite": "unsupported",
     "--banner": "value",
     "--footer": "value",
     "--format": "value",
@@ -1416,14 +1449,21 @@ export const BUN_FLAGS = {
     "--react-fast-refresh": "switch",
     "--react-compiler": "switch",
     "--no-bundle": "switch",
+    "--dts": "unsupported",
+    "--library": "unsupported",
+    "--tree-shaking": "value",
+    "--drop-labels": "value",
     "--emit-dce-annotations": "switch",
+    "--deprecated-namespace-object-setters": "switch",
     "--no-deprecated-namespace-object-setters": "switch",
     "--minify": "switch",
     "--minify-syntax": "switch",
     "--minify-whitespace": "switch",
     "--minify-identifiers": "switch",
+    "--minify-restructure": "switch",
     "--keep-names": "switch",
     "--css-chunking": "switch",
+    "--css-target": "value",
     "--conditions": "unsupported",
     "--app": "switch",
     "--server-components": "switch",
@@ -1555,17 +1595,17 @@ const sourceCommandEntries = (
         }
         commandCwd = workspaceCwd(context, value);
         packageScript = true;
-      } else if (policy === "preload") {
-        if (!modulePattern.test(value)) {
+      } else if (policy === "preload" || policy === "asset") {
+        if (policy === "preload" && !modulePattern.test(value)) {
           panic(`Unresolved Bun preload: ${value}`);
         }
-        const preload = {
+        const input = {
           file: absolute(commandCwd, value),
           args: [],
-          mode: "preload",
+          mode: policy,
         } satisfies SourceCommandEntry;
-        entries.push(preload);
-        context.consume?.(preload, context.production ?? "conditional");
+        entries.push(input);
+        consumeSourceEntry(context, input);
       }
       continue;
     }
@@ -1585,7 +1625,7 @@ const sourceCommandEntries = (
         expand: options.expand,
       });
       if (expanded !== undefined) {
-        entries.push(...expanded);
+        pushEach(entries, expanded);
         return entries;
       }
     }
@@ -1874,7 +1914,7 @@ const walkCommand = (
       if (words.at(0) !== "-c" || script === undefined || words.length !== 2) {
         panic(`Unsupported source wrapper: ${program}`);
       }
-      entries.push(...walkCommand(runContext, script, cwd));
+      pushEach(entries, walkCommand(runContext, script, cwd));
       continue;
     }
     runContext.command?.({
@@ -1905,7 +1945,7 @@ const walkCommand = (
           )
           .map((file) => ({ file, args: [], mode: "build" as const })),
       ];
-      entries.push(...viteEntries);
+      pushEach(entries, viteEntries);
       for (const entry of viteEntries) {
         consumeSourceEntry(runContext, entry);
       }
@@ -1935,8 +1975,9 @@ const walkCommand = (
     if (["install", "i", "add"].includes(words[0] ?? "")) {
       continue;
     }
-    entries.push(
-      ...sourceCommandEntries(runContext, {
+    pushEach(
+      entries,
+      sourceCommandEntries(runContext, {
         command,
         words,
         cwd,
@@ -2011,8 +2052,9 @@ const generatorEntries = (
     ) {
       continue;
     }
-    result.push(
-      ...walkCommand(
+    pushEach(
+      result,
+      walkCommand(
         { root, tree: inventory, active: new Set() },
         words.join(" "),
         cwd,
@@ -2352,8 +2394,9 @@ const hydrateStageSources = ({
       );
     });
     if (missingInputs.length > 0) {
-      problems.push(
-        ...missingInputs.map(
+      pushEach(
+        problems,
+        missingInputs.map(
           ([file]) => `Generator input is unavailable: ${generator.id}/${file}`,
         ),
       );
@@ -2497,6 +2540,17 @@ export const checkDockerSource = (
             if (runStage.hazards.size > 0) {
               panic([...runStage.hazards].join("\n"));
             }
+            // Embedded bytes must exist in the build stage. Even a .ts asset
+            // is data here, so its imports do not enter the module graph.
+            if (entry.mode === "asset") {
+              if (
+                !runStage.files.has(entry.file) &&
+                !hasDirectory(runStage.files, entry.file)
+              ) {
+                problems.push(`Missing Bun build asset: ${entry.file}`);
+              }
+              return;
+            }
             if (entry.file.includes("/dist/")) {
               return;
             }
@@ -2519,12 +2573,13 @@ export const checkDockerSource = (
                     },
                     entries: [entry.file],
                   });
-            problems.push(...closure);
+            pushEach(problems, closure);
             if (closure.length > 0) {
               return;
             }
-            problems.push(
-              ...hydrateStageSources({
+            pushEach(
+              problems,
+              hydrateStageSources({
                 root,
                 stage: runStage,
                 context,
@@ -2642,8 +2697,9 @@ export const checkRepositoryDockerSources = async (
           }
         }
       }
-      problems.push(
-        ...checkDockerSource(root, source, context, pruned).map(
+      pushEach(
+        problems,
+        checkDockerSource(root, source, context, pruned).map(
           (problem) => `${file}: ${problem}`,
         ),
       );

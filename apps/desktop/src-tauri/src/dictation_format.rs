@@ -90,7 +90,12 @@ pub const REMOTE_CLIENTS: &[RemoteClient] = &[
   },
   RemoteClient {
     // Omnissa (formerly VMware) Horizon, VMware Fusion and Workstation.
-    exact: &["vmware-view.exe", "vmware.exe", "vmplayer.exe"],
+    exact: &[
+      "horizon-client.exe",
+      "vmware-view.exe",
+      "vmware.exe",
+      "vmplayer.exe",
+    ],
     prefixes: &["com.omnissa.", "com.vmware."],
   },
   RemoteClient {
@@ -555,6 +560,7 @@ mod tests {
       "wfica32.exe",
       "com.vmware.horizon",
       "com.omnissa.horizon.client.mac",
+      "horizon-client.exe",
       "vmware-view.exe",
       "com.vmware.fusion",
       "vmware.exe",

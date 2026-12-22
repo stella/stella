@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] This version invalidates only the separate collection cache. The sk-courts decision parser does not read it.
 // parser-output-unchanged: the used bindings and local stream version retain their owners.
 export {
   SK_COLLECTION_SERIES,
@@ -13,4 +14,4 @@ export {
  * Parser version stamped on cached Slovak judicial collection records.
  * Bump when collection parsing output changes.
  */
-export const SK_COLLECTION_PARSER_VERSION = 5;
+export const SK_COLLECTION_PARSER_VERSION = 6;

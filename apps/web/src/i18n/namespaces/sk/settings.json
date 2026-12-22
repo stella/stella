@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Po uložení zmien nahradí uložený kľúč.",
       "noModelResults": "Žiadne zodpovedajúce ponúkané modely",
       "noProviders": "Zatiaľ nie sú pridané žiadne kľúče poskytovateľov.",
+      "openAICompatible": {
+        "addModel": "Pridať model",
+        "checkFailed": "Server kontrolou neprešiel. Skontrolujte jeho základnú URL, kľúč a modely.",
+        "contextWindowFor": "Kontextové okno modelu {model} v tokenoch",
+        "contextWindowInvalid": "Zadajte kontextové okno modelu {model}, od {min} do {max} tokenov.",
+        "endpointHint": "Koreňová adresa API servera končiaca na /v1. Server v privátnej sieti je dostupný iba na vlastnej inštalácii, ktorej prevádzkovateľ jeho adresu povolí.",
+        "keyOptional": "API kľúč je nepovinný. Pri serveri, ktorý kľúč nevyžaduje, nechajte pole prázdne.",
+        "keyRemovedOnSave": "Uložením s prázdnym poľom kľúča sa uložený kľúč odstráni.",
+        "modelDuplicate": "{model} už v zozname je.",
+        "modelIdPlaceholder": "ID modelu",
+        "modelInvalid": "ID modelu začína písmenom alebo číslicou a obsahuje iba písmená, číslice a znaky . _ : / @ + -, najviac 256 znakov.",
+        "modelLimit": "Zoznam je plný. Ak chcete pridať ďalší model, niektorý odstráňte.",
+        "models": "Modely na tomto serveri",
+        "modelsHint": "Zadajte ID každého modelu presne tak, ako ho server uvádza.",
+        "needsValidation": "Adresa tohto servera už nie je povolená. Zadajte povolenú základnú URL a uložte ju, aby sa overila. Dovtedy požiadavky AI na tento server zlyhajú.",
+        "noModels": "Zatiaľ nie sú uvedené žiadne modely.",
+        "provider": "Server kompatibilný s OpenAI",
+        "replyStart": {
+          "answer": "Začína odpoveďou",
+          "reasoning": "Začína uvažovaním"
+        },
+        "replyStartFor": "Kde model {model} začína odpoveď",
+        "replyStartHint": "Niektoré modely s uvažovaním otvárajú blok uvažovania už v samotnom prompte, takže ich odpovede začínajú uvažovaním.",
+        "toolCalling": {
+          "supported": "Volá nástroje",
+          "unsupported": "Nevolá nástroje"
+        },
+        "toolCallingFor": "Volanie nástrojov modelom {model}"
+      },
       "openaiInsufficientQuota": "Skontrolujte rozpočet projektu OpenAI a fakturáciu API. Doplňte kredit alebo zvýšte príslušný limit a skúste to znova.",
       "openaiProjectOrganizationMismatch": "Použite API kľúč z požadovaného projektu a organizácie OpenAI. Skontrolujte ich nastavenia prístupu a skúste to znova.",
       "openrouterNoCredits": "Doplňte kredit vo fakturácii OpenRouter a skúste to znova.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Iba súkromné prihlasovacie údaje",
       "searchPlaceholder": "Hľadať pripojenia",
       "title": "Pripojenia",
-      "turnedOff": "Vypnuté"
+      "turnedOff": "Vypnuté",
+      "writePolicyAllowWrites": "Povoliť zápis",
+      "writePolicyAskBeforeWriting": "Spýtať sa pred zápisom",
+      "writePolicyLabel": "Oprávnenie na zápis pre {name}",
+      "writePolicyReadOnly": "Iba na čítanie",
+      "writePolicyUpdateError": "Nepodarilo sa aktualizovať oprávnenie na zápis"
     },
     "organization": {
       "activeMembers": "Aktívni členovia",
@@ -987,7 +1021,6 @@
           "certificateLoaded": "Načítaný",
           "clientIdLabel": "ID klienta",
           "clientSecretLabel": "Tajný kľúč klienta",
-          "importPhotos": "Pri prvom prihlásení načítať profilové fotky (User.Read)",
           "connectionCheck": "Poskytovateľ identity musí mať presne tieto hodnoty. Obsahujú ID tohto pripojenia, ktoré si nastavenie prevzaté z odkazu iného správcu ponecháva.",
           "connectionIdLabel": "ID pripojenia",
           "discoveryEndpointLabel": "Koncový bod discovery (voliteľné)",
@@ -1002,6 +1035,7 @@
           "idpCertLabel": "Podpisový certifikát X.509 (PEM)",
           "idpEntityIdLabel": "Entity ID poskytovateľa identity",
           "idpSignInUrlLabel": "Prihlasovacia URL adresa poskytovateľa identity",
+          "importPhotos": "Pri prvom prihlásení načítať profilové fotky (User.Read)",
           "issuerLabel": "URL adresa vydavateľa (Issuer)",
           "keepPrevious": "Ponechať predchádzajúce údaje",
           "load": "Načítať",

@@ -1,4 +1,3 @@
-// parser-output-unchanged: names derive from stored titles and kinds; no parse reads them
 import { panic } from "better-result";
 import {
   and,
@@ -37,6 +36,9 @@ import {
 import { normalizeUnicode } from "@stll/text-normalize";
 import { todayFor } from "@stll/time";
 
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: names derive from stored titles and kinds; no parse reads them
+import { allOf, anyOf } from "@/api/db/predicates";
 import {
   LEGISLATION_WORK_NAME_KEY_MAX_CHARS,
   legislationDocuments,
@@ -582,14 +584,14 @@ export const ownNameVersionsQuery = (
     .select({ documentId: legislationWorkNames.documentId })
     .from(legislationWorkNames)
     .where(
-      and(
+      allOf([
         ...nameLookupWhere(lookup),
         isNull(legislationWorkNames.citedKey),
         or(
           isNull(legislationWorkNames.derivation),
           ne(legislationWorkNames.derivation, "derived_title_citation"),
         ),
-      ),
+      ]),
     )
     .groupBy(legislationWorkNames.documentId)
     .limit(NAMED_VERSION_LIMIT);
@@ -606,7 +608,10 @@ export const citedKeysQuery = (
     })
     .from(legislationWorkNames)
     .where(
-      and(...nameLookupWhere(lookup), isNotNull(legislationWorkNames.citedKey)),
+      allOf([
+        ...nameLookupWhere(lookup),
+        isNotNull(legislationWorkNames.citedKey),
+      ]),
     )
     .groupBy(legislationWorkNames.country, legislationWorkNames.citedKey)
     .limit(CITED_KEY_LIMIT);
@@ -783,8 +788,8 @@ export const readNamedLegislationWorks = async (
       .where(
         and(
           redistributableLegislationVersionFor("search"),
-          or(
-            ...references.map((reference) => {
+          anyOf(
+            references.map((reference) => {
               const actCondition = actNumberCondition({
                 number: `${reference.number}/${reference.year}`,
                 collection: reference.collection ?? undefined,
@@ -848,8 +853,8 @@ export const readNamedLegislationWorks = async (
           .where(
             and(
               eq(legislationWorkNames.derivation, "derived_title_citation"),
-              or(
-                ...citations.map((citation) =>
+              anyOf(
+                citations.map((citation) =>
                   and(
                     eq(legislationWorkNames.matchKey, citation.citedKey),
                     eq(legislationWorkNames.country, citation.country),

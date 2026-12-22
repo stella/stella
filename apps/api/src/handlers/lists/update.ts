@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -8,6 +8,7 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockLegalListForUpdate } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { pickDefined } from "@/api/lib/pick-defined";
@@ -59,18 +60,12 @@ const updateList = createSafeHandler(
 
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const existing = await tx.query.legalLists.findFirst({
-          where: {
-            id: { eq: body.id },
-            workspaceId: { eq: workspaceId },
-          },
-          columns: {
-            id: true,
-            name: true,
-            description: true,
-            status: true,
-          },
-        });
+        const target =
+          and(
+            eq(legalLists.id, body.id),
+            eq(legalLists.workspaceId, workspaceId),
+          ) ?? panic("A list update must identify its target");
+        const existing = await lockLegalListForUpdate(tx, target);
         if (!existing) {
           return null;
         }
@@ -90,27 +85,26 @@ const updateList = createSafeHandler(
           Object.fromEntries(changeEntries);
 
         if (changeEntries.size === 0) {
-          return existing;
+          return { id: existing.id };
         }
 
-        await tx
+        const [updated] = await tx
           .update(legalLists)
           .set({ ...updates, updatedAt: new Date() })
-          .where(
-            and(
-              eq(legalLists.id, body.id),
-              eq(legalLists.workspaceId, workspaceId),
-            ),
-          );
+          .where(target)
+          .returning({ id: legalLists.id });
+        if (!updated) {
+          return panic("A locked list disappeared during update");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.LEGAL_LIST,
-          resourceId: body.id,
+          resourceId: updated.id,
           changes,
         });
 
-        return { ...existing, ...updates };
+        return updated;
       }),
     );
 

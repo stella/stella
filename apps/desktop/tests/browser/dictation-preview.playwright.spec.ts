@@ -246,7 +246,29 @@ test("nothing shows before the first text or for a hidden dictation", async ({
     anchor: "top",
   });
   await expect(page.locator("main.dictation-preview-window")).toBeAttached();
+  // An empty shell can mount before the panel subscribes and reads its snapshot.
+  await expect
+    .poll(async () => {
+      const calls = await tauriInvocations(page);
+      return {
+        listening: calls.some(
+          ({ command, args }) =>
+            command === "plugin:event|listen" &&
+            args["event"] === CHANGED_EVENT,
+        ),
+        read: calls.some(
+          ({ command }) => command === "dictation_preview_get_snapshot",
+        ),
+      };
+    })
+    .toEqual({ listening: true, read: true });
   await expect(card(page)).toHaveCount(0);
+
+  const text = "The parties agree.";
+  await answer(page, { stage: "listening", text, anchor: "top" });
+  await expect(card(page)).toBeVisible();
+  await expect(card(page)).toContainText(text);
+
   await answer(page, { stage: "hidden", text: "stale", anchor: "top" });
   await expect(card(page)).toHaveCount(0);
 });

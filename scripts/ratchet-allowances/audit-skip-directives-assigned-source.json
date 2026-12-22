@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "The background dispatcher prepares one temporary encrypted input per lease. Cleanup removes it with the lease. Publication continues through the normal document path."
-}

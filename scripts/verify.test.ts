@@ -14,15 +14,18 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
   CHECK_BUDGETS_PATH,
   CHECK_POOL_JOBS,
   checkPoolRegistryPath,
 } from "./ci-check-pool-registry";
+import { GENERATORS } from "./generated-files";
 import {
   LOCAL_RUNNER_TEMP_ENTRIES,
   parseVerifyArgs,
   runAutofixSteps,
+  runOnLiveTree,
   runVerifySteps,
   runVerifyStepsConcurrent,
 } from "./verify";
@@ -36,11 +39,24 @@ import { VerifyError } from "./verify-error";
 import {
   readHarnessRunnerTempEntries,
   readVerifyWorkflow,
+  UNMARKED_VERIFY_STEPS,
   type VerifyWorkflowStep,
 } from "./verify-workflow";
 
 const root = path.resolve(import.meta.dirname, "..");
 const HOST_EXECUTABLES = ["load-admit", "remote-check", "serial-install"];
+/** The unmarked CI steps every verify workflow holds, doing nothing but setup. */
+const unmarkedFixtureJobs = [
+  ...Map.groupBy(UNMARKED_VERIFY_STEPS, ({ job }) => job),
+]
+  .map(([job, entries]) => {
+    const steps = entries.map(({ name, ciOnly = [] }) => ({
+      name,
+      run: [...ciOnly, "true"].join("\n"),
+    }));
+    return `  ${job}: ${JSON.stringify({ steps })}\n`;
+  })
+  .join("");
 
 test("host executable census is guarded by the isolated entry paths", () => {
   const source = readFileSync(
@@ -295,6 +311,8 @@ test("verify executes every marked CI step and nothing else", () => {
     "typecheck-baseline.ts --check-delta",
     "ratchet.ts --check",
     "design-lint-baseline.ts --check",
+    "generated-files-guard.ts --guard-b",
+    "check-migrations.sh",
   ]) {
     expect(
       steps.some(({ run }) => run.includes(command)),
@@ -302,6 +320,152 @@ test("verify executes every marked CI step and nothing else", () => {
     ).toBe(true);
   }
 });
+
+test("verify runs the owning CI step of every generated family", () => {
+  const steps = readVerifyWorkflow({ root, mode: "verify" });
+  const local = new Set(steps.map(({ name }) => name));
+  // The manifest guard runs the families that state a check of their own.
+  expect(local.has("Generated files manifest guard")).toBe(true);
+  const owners = GENERATORS.flatMap(({ check, checkedBy }) =>
+    check === null && checkedBy !== undefined ? [checkedBy] : [],
+  );
+  expect(owners.filter((owner) => !local.has(owner))).toEqual([]);
+  // A regenerate step runs only for the families it owns, so it needs one.
+  for (const { name, phase } of steps) {
+    if (phase === "regenerate") {
+      expect(owners, name).toContain(name);
+    }
+  }
+});
+
+test("a regenerated output passes when current, fails when stale, and is put back", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "verify-live-tree-"));
+  const git = (args: string[]) => {
+    const result = Bun.spawnSync(["git", ...args], {
+      cwd: repo,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return result.stdout.toString();
+  };
+  const output = path.join(repo, "output.gen.txt");
+  const source = path.join(repo, "source.txt");
+  // Copies the source to the output and compares, as the CI steps do.
+  const check = () =>
+    runOnLiveTree({
+      root: repo,
+      index: path.join(repo, ".git/live-tree-index"),
+      isOutput: (file) => file.endsWith(".gen.txt"),
+      run: (env) => {
+        const result = Bun.spawnSync(
+          [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            "cp source.txt output.gen.txt\ncp source.txt added.gen.txt\ncp source.txt log.txt\ngit diff --exit-code -- output.gen.txt",
+          ],
+          {
+            cwd: repo,
+            env: { ...process.env, ...env },
+            stdout: "ignore",
+            stderr: "ignore",
+          },
+        );
+        return childExitStatus(result);
+      },
+    });
+  try {
+    git(["init", "-q"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    git(["config", "commit.gpgsign", "false"]);
+    writeFileSync(source, "one\n");
+    writeFileSync(output, "one\n");
+    git(["add", "."]);
+    git(["commit", "-qm", "fixture"]);
+    // An output the step added (missing from the working tree) fails the check
+    // and is removed; a file that is no output stays.
+    expect(check()).toBe(1);
+    const added = path.join(repo, "added.gen.txt");
+    expect(existsSync(added)).toBe(false);
+    expect(existsSync(path.join(repo, "log.txt"))).toBe(true);
+    // One that was already there, not committed, is kept as it was.
+    writeFileSync(added, "mine\n");
+    expect(check()).toBe(0);
+    expect(readFileSync(added, "utf-8")).toBe("mine\n");
+
+    // A deleted tracked output recreated by the step also fails and stays gone.
+    rmSync(output);
+    expect(check()).toBe(1);
+    expect(existsSync(output)).toBe(false);
+    writeFileSync(output, "one\n");
+
+    // Stale, and not committed: the check fails and leaves both files alone.
+    writeFileSync(source, "two\n");
+    expect(check()).toBe(1);
+    expect(readFileSync(output, "utf-8")).toBe("one\n");
+    expect(readFileSync(source, "utf-8")).toBe("two\n");
+
+    // Regenerated, and still not committed: current.
+    writeFileSync(output, "two\n");
+    expect(check()).toBe(0);
+    expect(readFileSync(output, "utf-8")).toBe("two\n");
+    // The repository's own index never moved.
+    expect(git(["diff", "--cached", "--name-only"])).toBe("");
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("runVerifyStepsConcurrent runs regenerate steps alone before the checks, and a shared check once", async () => {
+  const step = (
+    job: string,
+    name: string,
+    phase: VerifyWorkflowStep["phase"],
+  ): VerifyWorkflowStep => ({
+    job,
+    name,
+    run: name,
+    cwd: ".",
+    env: {},
+    phase,
+  });
+  let active = 0;
+  const order: string[] = [];
+  const status = await runVerifyStepsConcurrent(
+    [
+      step("sources", "prepare", "prepare"),
+      step("generated", "rebuild-a", "regenerate"),
+      step("web", "rebuild-b", "regenerate"),
+      step("first", "shared", "check"),
+      step("second", "shared", "check"),
+      step("first", "other", "check"),
+    ],
+    async (current) => {
+      active += 1;
+      if (current.phase === "regenerate") {
+        expect(active).toBe(1);
+      }
+      order.push(current.name);
+      await Promise.resolve();
+      active -= 1;
+      return current.name === "rebuild-a" ? 1 : 0;
+    },
+    4,
+  );
+  // A stale output fails the run, and the rest still reports.
+  expect(status).toBe(1);
+  expect(order).toEqual([
+    "prepare",
+    "rebuild-a",
+    "rebuild-b",
+    "shared",
+    "other",
+  ]);
+});
+
 test("fix mode executes exact autofix workflow blocks", () => {
   const steps = readVerifyWorkflow({ root, mode: "autofix" });
   const executed: VerifyWorkflowStep[] = [];
@@ -312,7 +476,7 @@ test("fix mode executes exact autofix workflow blocks", () => {
     }),
   ).toBe(0);
   expect(executed).toEqual(steps);
-  const lint = steps.find(({ run }) => run.includes("oxlint"));
+  const lint = steps.find(({ run }) => run.includes("bun lint --no-script"));
   expect(lint).toBeDefined();
   if (lint === undefined) {
     throw new VerifyError("Marked autofix must include the lint fixer");
@@ -623,6 +787,7 @@ const copyVerifySources = (fixture: string) => {
     "scripts/verify-fast.ts",
     "scripts/workflow-steps.ts",
     "scripts/ci-check-pool-registry.ts",
+    "packages/scripts/src/child-exit-status.ts",
     "packages/scripts/src/git-tracked-paths.ts",
   ]) {
     const destination = path.join(fixture, file);
@@ -797,13 +962,11 @@ printf '%s' "\${CI_GENERATED_SOURCES_MANIFEST-unset}" > "$MANIFEST_RECEIPT"
 test("host configuration owns gate separators and validates installer argv", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "verify-host-config-"));
   try {
-    for (const file of ["verify-admission.ts", "verify-error.ts"]) {
-      copyFileSync(path.join(root, "scripts", file), path.join(fixture, file));
-    }
+    copyVerifySources(fixture);
     writeFileSync(
       path.join(fixture, "host-config-fixture.ts"),
       `
-import { admitLocal, hostConfig } from "./verify-admission.ts";
+import { admitLocal, hostConfig } from "./scripts/verify-admission.ts";
 const config = hostConfig();
 console.log(JSON.stringify(config));
 if (process.argv[2] === "admit") {
@@ -951,9 +1114,10 @@ if [[ "$1" == install ]]; then
 fi
 case "$1" in
   */verify.ts|*fixture-typegen.ts|*autofix-protected-paths.ts) exec '${process.execPath}' "$@" ;;
+  *generated-files-guard.ts) if [[ "$2" == --owned-by || "$2" == --affected ]]; then exec '${process.execPath}' "$@"; fi ;;
   run) if [[ "$2" == typegen ]]; then exec '${process.execPath}' "$@"; fi ;;
   *check-tauri-package-alignment.ts) printf false ;;
-  scripts/*|apps/*|packages/*|test|fmt|--bun|--no-install) ;;
+  scripts/*|apps/*|packages/*|test|fmt|lint|--bun|--filter|--no-install) ;;
   # Offline checks load the network preload ahead of their entry.
   --preload) [[ "$2" == ./scripts/offline-network-preload.ts ]] || { echo "Unexpected fixture preload: $2" >&2; exit 127; } ;;
   *) echo "Unexpected fixture Bun command: $1" >&2; exit 127 ;;
@@ -967,6 +1131,8 @@ exit 0
             "verify.sh",
             "autofix-local.sh",
             "prepare-typecheck-base.sh",
+            "check-migrations.sh",
+            "package-api-base.sh",
             "gh-retry.sh",
             "retry.sh",
           ]) {
@@ -1003,7 +1169,7 @@ exit 0
                 fixture,
                 `.github/workflows/${mode === "verify" ? "ci" : "autofix"}.yml`,
               ),
-              `jobs:\n  fixture:\n    steps:\n      - name: Execute\n        env: { ${mode === "verify" ? "STELLA_VERIFY: check" : 'STELLA_LOCAL_AUTOFIX: "true"'} }\n        run: |\n${mode === "verify" || entry === "autofix" ? "          bash scripts/prepare-typecheck-base.sh\n" : ""}          printf '${mode} executed' > ${mode}-receipt\n`,
+              `jobs:\n  fixture:\n    steps:\n      - name: Execute\n        env: { ${mode === "verify" ? "STELLA_VERIFY: check" : 'STELLA_LOCAL_AUTOFIX: "true"'} }\n        run: |\n${mode === "verify" || entry === "autofix" ? "          bash scripts/prepare-typecheck-base.sh\n" : ""}          printf '${mode} executed' > ${mode}-receipt\n${mode === "verify" ? unmarkedFixtureJobs : ""}`,
             );
           }
           for (const file of [
@@ -1051,6 +1217,20 @@ exit 0
           writeFileSync(
             path.join(fixture, "scripts/typecheck-baseline.ts"),
             "",
+          );
+          // Selection has its own tests and needs installed packages: here one
+          // family is affected, so exactly its owning step runs.
+          writeFileSync(
+            path.join(fixture, "scripts/generated-files-guard.ts"),
+            `if (process.argv.at(2) === "--owned-by") {
+  const step = process.argv.at(3) ?? "";
+  process.stdout.write(
+    JSON.stringify(step === "Visual sandbox document tests" ? [["bun"]] : []) + "\\n",
+  );
+} else if (process.argv.at(2) === "--affected") {
+  process.stdout.write("[]\\n");
+}
+`,
           );
           const git = (args: string[]) => {
             const result = Bun.spawnSync(["git", ...args], {
@@ -1167,6 +1347,23 @@ exit 0
             expect(
               readFileSync(path.join(fixture, `${entry}-receipt`), "utf-8"),
             ).toBe(`${entry} executed`);
+          }
+          if (gate === "absent" && entry === "verify") {
+            const skipped = result.stdout
+              .toString()
+              .split("\n")
+              .filter((line) => line.startsWith("verify: [unaffected] "));
+            expect(skipped).toEqual(
+              readVerifyWorkflow({ root, mode: "verify" })
+                .filter(
+                  ({ name, phase }) =>
+                    phase === "regenerate" &&
+                    name !== "Visual sandbox document tests",
+                )
+                .map(
+                  ({ job, name }) => `verify: [unaffected] ${job} / ${name}`,
+                ),
+            );
           }
           if (gate === "available") {
             expect(

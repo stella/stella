@@ -62,7 +62,7 @@ export const prepareTemplateFromDocument = async ({
   // of the pipeline covers through templateContentPartPaths. A literal the model read
   // from a letterhead or footer (extractDocxDocument concatenates headers, body, and
   // footers into the prompt) is then rewritten where it actually lives.
-  const partNames = templateContentPartPaths(zip.paths());
+  const partNames = await templateContentPartPaths(zip);
 
   // Merge results across parts: a field is added once per path, and a
   // suggestion is reported unapplied only when no part matched it. Running

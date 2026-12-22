@@ -181,11 +181,13 @@ const cursorRefusal = (
   property: string,
   value: unknown,
 ): string => {
-  const issues = v
-    .safeParse(schema, { [property]: value })
-    .issues?.filter((issue) => v.getDotPath(issue) === property);
-  const [issue] = issues === undefined ? [] : mapValibotIssues(issues);
-  return issue?.reason ?? cursorReading(schema, property, value);
+  const [refused] =
+    v
+      .safeParse(schema, { [property]: value })
+      .issues?.filter((issue) => v.getDotPath(issue) === property) ?? [];
+  return refused === undefined
+    ? cursorReading(schema, property, value)
+    : mapValibotIssues([refused])[0].reason;
 };
 
 describe("MCP cursor inputs refuse a made-up cursor", () => {

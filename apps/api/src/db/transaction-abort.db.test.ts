@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
@@ -6,13 +6,17 @@ import { organization } from "@/api/db/auth-schema";
 import {
   abortableTx,
   abortTransaction,
+  resultTx,
   transactionAbortError,
+  withScopedResultTx,
 } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { TransactionRunner } from "@/api/lib/db/fenced-transaction";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -94,7 +98,8 @@ const insertWorkspace = async (
     id: toSafeId<"workspace">(Bun.randomUUIDv7()),
     organizationId,
     name: "Abort matter",
-    reference: Bun.randomUUIDv7().slice(0, 8),
+    // The tail: a UUIDv7 starts with its millisecond.
+    reference: Bun.randomUUIDv7().slice(-8),
   });
 };
 
@@ -168,6 +173,90 @@ test("a database failure is not mistaken for an abort", async () => {
   }
   expect(HandlerError.is(outcome.error)).toBe(false);
   expect(await workspaceCount(organizationId)).toBe(0);
+});
+
+class WorkspaceFixtureRefusal extends TaggedError("WorkspaceFixtureRefusal")<{
+  message: string;
+}> {}
+
+test("resultTx rolls back a typed refusal of any error type and returns it as itself", async () => {
+  const organizationId = await seedOrganization();
+  const refusal = new WorkspaceFixtureRefusal({ message: "No slug left" });
+
+  const outcome = await resultTx(testSafeDb, async (tx) => {
+    await insertWorkspace(tx, organizationId);
+    return Result.err(refusal);
+  });
+
+  expect(outcome.isErr() && outcome.error).toBe(refusal);
+  expect(await workspaceCount(organizationId)).toBe(0);
+
+  const committed = await resultTx(testSafeDb, async (tx) => {
+    await insertWorkspace(tx, organizationId);
+    return Result.ok("written");
+  });
+
+  expect(committed).toEqual(Result.ok("written"));
+  expect(await workspaceCount(organizationId)).toBe(1);
+});
+
+const testRunner: TransactionRunner<Transaction> = async (body) =>
+  await testDb.transaction(async (tx: TestDatabaseTransaction) => {
+    await tx.execute(sql.raw("RESET ROLE"));
+    return await body(testTransaction(tx));
+  });
+
+// The refusal travels in a box matched by reference, so no value is lost to
+// an equality check: NaN is not equal to itself, and undefined or a falsy
+// value would read as "no refusal".
+const REFUSAL_VALUES = [
+  Number.NaN,
+  undefined,
+  null,
+  0,
+  "",
+  false,
+  new HandlerError({ status: 409, message: "Slug taken" }),
+];
+
+test("any refusal value rolls back and comes back as itself", async () => {
+  for (const value of REFUSAL_VALUES) {
+    const organizationId = await seedOrganization();
+
+    const throughResultTx = await resultTx(testSafeDb, async (tx) => {
+      await insertWorkspace(tx, organizationId);
+      return Result.err(value);
+    });
+    const throughRunner = await transactionResult(testRunner, async (tx) => {
+      await insertWorkspace(tx, organizationId);
+      return Result.err(value);
+    });
+
+    for (const outcome of [throughResultTx, throughRunner]) {
+      expect(outcome.isErr()).toBe(true);
+      expect(outcome.isErr() && outcome.error).toBe(value);
+    }
+    expect(await workspaceCount(organizationId)).toBe(0);
+  }
+});
+
+test("withScopedResultTx on the caller's transaction hands the refusal back without aborting it", async () => {
+  const organizationId = await seedOrganization();
+  const refusal = new HandlerError({ status: 409, message: "Turn running" });
+
+  const outer = await abortableTx(testSafeDb, async (tx) => {
+    const joined = await withScopedResultTx({ tx }, async (joinedTx) => {
+      await insertWorkspace(joinedTx, organizationId);
+      return Result.err(refusal);
+    });
+    // Still usable: the refusal threw nothing through it.
+    await insertWorkspace(tx, organizationId);
+    return { joined };
+  });
+
+  expect(outer.isOk() && outer.value.joined).toEqual(Result.err(refusal));
+  // The caller's transaction decided: it committed both writes.
+  expect(await workspaceCount(organizationId)).toBe(2);
 });
 
 test("transactionAbortError hands back a non-abort error unchanged", () => {

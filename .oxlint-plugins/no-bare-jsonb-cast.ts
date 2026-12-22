@@ -43,7 +43,7 @@
 //   db.unsafe(`... SET doc = ($1)::jsonb ...`, [JSON.stringify(value)])
 //   db.unsafe(`... SET doc = CAST($1 AS jsonb) ...`, [JSON.stringify(value)])
 
-import { eslintCompatPlugin, type Node } from "@oxlint/plugins";
+import type { Node, Plugin } from "@oxlint/plugins";
 
 import { isAstNode } from "./utils.ts";
 
@@ -122,7 +122,7 @@ const bareCastSurrounds = (prevRaw: string, nextRaw: string): boolean => {
   }
   const wrapped = PAREN_WRAPPED_CAST.exec(next);
   if (wrapped) {
-    const closers = (wrapped.at(1) ?? "").split(")").length - 1;
+    const closers = (wrapped.at(1) ?? "").replaceAll(/\s/gu, "").length;
     return bindIsParenWrapped(prevRaw, closers);
   }
   return (
@@ -215,7 +215,7 @@ const dottedNameOf = (node: unknown): string | undefined => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-bare-jsonb-cast" },
   rules: {
     "no-bare-jsonb-cast": {
@@ -317,4 +317,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

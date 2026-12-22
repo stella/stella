@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { allOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawCitations,
@@ -210,7 +211,7 @@ export const previewFormRepairs = async ({
           caseLawPolarityRules,
           eq(caseLawPolarityRules.id, caseLawCitations.polarityRuleId),
         )
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(asc(caseLawCitations.id))
         .limit(pageSize),
   );
@@ -346,14 +347,14 @@ export const applyFormRepairs = async ({
           eq(caseLawPolarityRules.id, caseLawCitations.polarityRuleId),
         )
         .where(
-          and(
+          allOf([
             ...eligibleConditions(),
             eq(caseLawDecisions.language, plan.language),
             inArray(
               caseLawCitations.id,
               plan.rows.map((row) => brandPersistedCaseLawCitationId(row.id)),
             ),
-          ),
+          ]),
         ),
       expected.size,
     );

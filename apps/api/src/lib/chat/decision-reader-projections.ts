@@ -12,6 +12,7 @@ import {
   READER_PROVISION_ANCHOR_MIN_CHARS,
 } from "@stll/api-contract/limits";
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
+import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { blockSchema } from "@stll/legal-ast/document-ast";
 
@@ -51,22 +52,28 @@ const readerWindowSchema = v.strictObject({
   number: v.nullable(v.number()),
   text: v.string(),
 });
+// Only the opening owns the credit. Repeating it on every page exceeds the
+// host schema budget and duplicates the reader's retained opening metadata.
+const openingMetadataSchema = v.strictObject({
+  ...readerMetadataSchema.entries,
+  sourceAttribution: v.exactOptional(sourceAttributionSchema),
+});
 export const openDecisionOutput = v.variant("status", [
   v.strictObject({
     status: v.literal("available"),
-    metadata: readerMetadataSchema,
+    metadata: openingMetadataSchema,
     outline: v.array(readerOutlineSchema),
     window: v.array(readerWindowSchema),
     truncated: v.boolean(),
   }),
   v.strictObject({
     status: v.literal("withheld"),
-    metadata: readerMetadataSchema,
+    metadata: openingMetadataSchema,
     withheldReason: withheldReasonSchema,
   }),
   v.strictObject({
     status: v.literal("unavailable"),
-    metadata: readerMetadataSchema,
+    metadata: openingMetadataSchema,
   }),
 ]);
 const citationAnchorSchema = v.strictObject({

@@ -14,6 +14,8 @@ import { feedbackPublicRoute } from "@/api/handlers/feedback/routes";
 import { FeedbackStoreError } from "@/api/handlers/feedback/submit";
 import type { submitFeedbackReport } from "@/api/handlers/feedback/submit";
 import { createHttpApp } from "@/api/http/app";
+import { createResponseSet } from "@/api/http/context";
+import { toResponse } from "@/api/http/respond";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
@@ -37,10 +39,13 @@ const receiveForTest = async ({
   deps,
   ...input
 }: Parameters<typeof receivePublicFeedback>[0]) =>
-  await receivePublicFeedback({
-    ...input,
-    deps: { submit: submitMock, ...deps },
-  });
+  toResponse(
+    await receivePublicFeedback({
+      ...input,
+      deps: { submit: submitMock, ...deps },
+    }),
+    createResponseSet(),
+  );
 
 // In-memory-only guards: force the Redis path to throw so every call falls back
 // to the deterministic in-process counters.
@@ -272,6 +277,7 @@ describe("public feedback intake", () => {
     );
 
     expect(unknownKey.status).toBe(422);
+    expect(unknownKey.headers.get("content-type")).toBe("application/json");
     expect(await readErrorCode(unknownKey)).toBe("validation_error");
   });
 

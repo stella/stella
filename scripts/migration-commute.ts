@@ -24,6 +24,7 @@ import {
   parseMigrationStatements,
   UNIQUE_CONTRACT_MIGRATION_CUTOFF,
 } from "./migration-statements";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 type Statement = ReturnType<typeof parseMigrationStatements>[number];
 
@@ -1451,7 +1452,7 @@ export const migrationReach = (sql: string): MigrationReach => {
   let partLine = 0;
   for (const part of sql.split(BREAKPOINT)) {
     const offset = partLine;
-    partLine += part.split("\n").length - 1;
+    partLine += sourceLineNumber(part, part.length) - 1;
     for (const statement of parseMigrationStatements(part)) {
       const line = statement.line + offset;
       if (statement.enclosingLine !== undefined) {

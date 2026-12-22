@@ -377,18 +377,23 @@ const DEEPER = [
   },
 ] as const;
 
-type Printed = { text: string; path: string };
+type Printed = { text: string; path: string; depth: number };
 
 /** Every path the grammar prints from a section down, as text and as its located form. */
 const printedPaths = (): Printed[] => {
   const paths: Printed[] = [];
   for (const section of ["5", "316"]) {
-    const base = { text: `Ptk. ${section}. §`, path: `Ptk. ${section}` };
+    const base = {
+      depth: 0,
+      text: `Ptk. ${section}. §`,
+      path: `Ptk. ${section}`,
+    };
     paths.push(base);
     let deeper = base;
     for (const { term, value, wrappers } of DEEPER) {
       const [[open, close]] = wrappers;
       deeper = {
+        depth: deeper.depth + 1,
         text: `${deeper.text} ${open}${value}${close} ${term}`,
         path: `${deeper.path} ${value}`,
       };
@@ -404,8 +409,7 @@ const printedPaths = (): Printed[] => {
  * and a range.
  */
 const deeperForms = (printed: Printed) => {
-  const depth = printed.path.split(" ").length - 2;
-  const level = DEEPER[depth];
+  const level = DEEPER[printed.depth];
   if (level === undefined) {
     return [];
   }

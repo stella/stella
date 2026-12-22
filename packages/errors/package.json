@@ -19,11 +19,12 @@
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/errors",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/errors"
   },
   "dependencies": {
+    "@stll/collections": "workspace:*",
     "better-result": "catalog:"
   },
   "devDependencies": {

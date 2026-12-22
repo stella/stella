@@ -12,26 +12,28 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
 import { readGzipJson } from "@/api/lib/gzip-json";
-import type { DecisionSection } from "@stll/legal-ast/document-types";
+import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 
-type FixtureDecision = {
-  case_number: string;
-  language: string;
-  decision_type: string | null;
-  fulltext: string | null;
-  sections: DecisionSection[] | null;
-  document_ast: unknown;
-  metadata: Record<string, unknown> | null;
-};
-
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- committed generated fixture; assertions below validate its behavioral contract
-const fixture = (await readGzipJson(
-  new URL("eu-ecj.json.gz", import.meta.url),
-)) as { decisions: FixtureDecision[] };
+const fixture = v.parse(
+  v.object({
+    decisions: v.array(
+      v.object({
+        case_number: v.string(),
+        language: v.string(),
+        fulltext: v.nullable(v.string()),
+        sections: persistedDecisionSectionsSchema,
+        document_ast: v.unknown(),
+        metadata: v.nullable(v.record(v.string(), v.unknown())),
+      }),
+    ),
+  }),
+  await readGzipJson(new URL("eu-ecj.json.gz", import.meta.url)),
+);
 
 describe("eu-ecj seed fixture", () => {
   test("is not empty", () => {

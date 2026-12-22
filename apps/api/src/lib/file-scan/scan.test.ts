@@ -13,7 +13,7 @@ import { scanFile } from "./scan";
 const encoder = new TextEncoder();
 
 /** Creates a valid PDF. If `payload` is given, it's injected as raw
- *  bytes so YARA rules can match on it. */
+ *  bytes so file signatures can match on it. */
 const makePdf = async (payload?: string): Promise<Uint8Array> => {
   const pdf = PDF.create();
   pdf.addPage();
@@ -87,7 +87,7 @@ const makeOle2 = (): Uint8Array => {
 const makeSvg = (extra = ""): Uint8Array =>
   encoder.encode(`<svg xmlns="http://www.w3.org/2000/svg">${extra}</svg>`);
 
-// -- PDF threat tests (YARA) --
+// -- PDF threat tests (file signatures) --
 
 describe("pdf threats", () => {
   test("PDF with /JavaScript → reject", async () => {
@@ -293,7 +293,7 @@ describe("pdf threats", () => {
   });
 });
 
-// -- Embedded executable tests (YARA) --
+// -- Embedded executable tests (file signatures) --
 
 describe("embedded executables", () => {
   test("PE at offset > 64 → warn", async () => {
@@ -421,7 +421,7 @@ describe("office macros", () => {
   });
 });
 
-// -- SVG active content tests (YARA) --
+// -- SVG active content tests (file signatures) --
 
 describe("svg active content", () => {
   test("SVG with <script> → warn", async () => {
@@ -510,7 +510,7 @@ describe("svg active content", () => {
   });
 });
 
-// -- OOXML threat tests (YARA) --
+// -- OOXML threat tests (file signatures) --
 
 describe("ooxml threats", () => {
   const XXE_CONTENT_TYPES =

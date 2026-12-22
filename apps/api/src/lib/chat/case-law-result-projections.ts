@@ -23,6 +23,7 @@ import { AGENT_CASE_LAW_SEARCH_WARNING_CODES } from "../case-law/search-warnings
 import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "../search/pagination-outcome-projection";
 import { CASE_LAW_COURT_PROJECTION } from "./case-law-court-projection";
 import {
+  contentText,
   passthroughId,
   projectionBranch,
   publicUrl,
@@ -143,6 +144,14 @@ const caseLawSearchIdentityFields = {
   }),
 } as const;
 
+const decisionHeadnoteProjection = v.nullable(
+  v.strictObject({
+    type: v.literal(TEXT_FIELD_TYPE.PRESENT),
+    text: v.string(),
+    truncated: v.boolean(),
+  }),
+);
+
 /** One decision on a search page, whether its text may be shown or is withheld. */
 const caseLawSearchResultProjection = v.union([
   projectionBranch(
@@ -158,13 +167,7 @@ const caseLawSearchResultProjection = v.union([
         }),
       ),
       // Publisher prose uses the expanded reading budget (up to 4000 characters).
-      headnote: v.nullable(
-        v.strictObject({
-          type: v.literal(TEXT_FIELD_TYPE.PRESENT),
-          text: v.string(),
-          truncated: v.boolean(),
-        }),
-      ),
+      headnote: decisionHeadnoteProjection,
     }),
   ),
   projectionBranch(
@@ -260,3 +263,26 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
     }),
   ),
 ]);
+
+/** Ordered public decisions selected for a single research answer. */
+export const CASE_LAW_PANEL_PROJECTION = v.strictObject({
+  groups: v.array(
+    v.strictObject({
+      label: contentText(),
+      decisionIds: v.array(passthroughId()),
+    }),
+  ),
+  results: v.array(
+    v.strictObject({
+      decisionId: passthroughId(),
+      ...CASE_LAW_COURT_PROJECTION.entries,
+      caseNumber: v.string(),
+      ecli: v.nullable(v.string()),
+      decisionDate: v.nullable(v.string()),
+      url: v.nullable(publicUrl()),
+      source_url: v.nullable(publicUrl()),
+      headnote: decisionHeadnoteProjection,
+    }),
+  ),
+  unavailableCount: v.number(),
+});

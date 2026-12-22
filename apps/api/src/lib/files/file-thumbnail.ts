@@ -4,6 +4,10 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import {
+  hasNativePdfWorker,
+  renderDarklinePage,
+} from "@/api/lib/files/darkline";
+import {
   generateImageThumbnail,
   isThumbnailableMimeType,
   THUMBNAIL_MAX_EDGE,
@@ -79,18 +83,27 @@ const renderFirstPage = async (
           }),
         );
       }
-      return await spawnBinaryWorker({
-        workerPath: pdfWorkerPath(),
-        args: [PDF_WORKER_OPERATION.thumbnail],
+      const options = {
         stdin: new Blob([new Uint8Array(bytes)]),
         timeoutMs: LIMITS.pdfThumbnailTimeoutMs,
         signal,
-        maxOutputBytes: FIRST_PAGE_PNG_MAX_BYTES,
         maxRssBytes: Math.min(
           LIMITS.pdfThumbnailWorkerRssMaxBytes,
           budget.workerRssMaxBytes,
         ),
-      });
+      };
+      return hasNativePdfWorker()
+        ? await renderDarklinePage({
+            ...options,
+            page: 1,
+            edge: THUMBNAIL_MAX_EDGE,
+          })
+        : await spawnBinaryWorker({
+            ...options,
+            workerPath: pdfWorkerPath(),
+            args: [PDF_WORKER_OPERATION.thumbnail],
+            maxOutputBytes: FIRST_PAGE_PNG_MAX_BYTES,
+          });
     },
   });
   return Result.isError(admitted) ? Result.err(admitted.error) : admitted.value;
@@ -99,7 +112,7 @@ const renderFirstPage = async (
 /**
  * The WebP thumbnail and blur placeholder of an unencrypted file, or null
  * for a type that has none. A PDF's first page is rendered in the PDF worker
- * (PDFium never parses upload bytes in this process) and then goes through
+ * (the renderer runs outside this process) and then goes through
  * the same image pipeline as an uploaded image.
  */
 export const generateFileThumbnail = async ({

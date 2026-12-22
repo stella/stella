@@ -150,9 +150,11 @@ export const startAnonymizationDetection = ({
       settleTimer = null;
     }
   };
-  const markRan = () => {
-    status = "ready";
-    publishDetectionStatus(fieldId);
+  const setStatus = (next: AnonymizationDetectionStatus) => {
+    if (status !== next) {
+      status = next;
+      publishDetectionStatus(fieldId);
+    }
   };
   const readText = (): string => {
     const { doc } = view.state;
@@ -175,9 +177,11 @@ export const startAnonymizationDetection = ({
       }),
     };
   };
-  const run = () => {
+  // The download gate and scheduled scans must resolve the same current
+  // input. Undo can revisit either a delivered result or a failed scan.
+  const confirmCurrent = (): boolean => {
     if (cancelled) {
-      return;
+      return false;
     }
     // This run reads the latest document, so a pending settle run is
     // redundant. While a request is in flight, its completion re-reads the
@@ -187,11 +191,12 @@ export const startAnonymizationDetection = ({
     // decision helper repeats this guard for its own correctness, but the
     // read has to stay behind it.
     if (requestStatus === "running") {
-      return;
+      return false;
     }
     const { text, excludedCanonicals, cacheKey } = readDetectionInput();
     if (cacheKey === failedKey) {
-      return;
+      setStatus("error");
+      return false;
     }
     const decision = decideAnonymizationDetectionRun({
       text,
@@ -199,29 +204,21 @@ export const startAnonymizationDetection = ({
       lastDeliveredKey,
       requestStatus,
     });
-    if (decision.action === "skip") {
-      return;
-    }
-    if (decision.action === "markRan") {
-      // Empty doc: nothing to detect. Release the
-      // "in flight" lock so the facet exits the
-      // "Detecting…" placeholder instead of stalling
-      // on the mount-time mark.
-      markRan();
-      return;
-    }
-    if (decision.action === "alreadyDelivered") {
-      // Already delivered for this exact text +
-      // exclusions; no-op without flipping the
-      // started state (we're not running anything).
-      return;
+    switch (decision.action) {
+      case "skip":
+        return false;
+      case "markRan":
+      case "alreadyDelivered":
+        setStatus("ready");
+        return true;
+      case "run":
+        break;
+      default:
+        decision satisfies never;
+        return panic("Unhandled anonymization detection decision");
     }
     requestStatus = "running";
-    // (Re-)mark started: handles reruns triggered by
-    // edits or allowlist changes after the first run
-    // already called `markAnonymizationPipelineRan`.
-    status = "running";
-    publishDetectionStatus(fieldId);
+    setStatus("running");
     detect({
       text,
       workspaceId,
@@ -244,7 +241,7 @@ export const startAnonymizationDetection = ({
         lastDeliveredKey = cacheKey;
         failedKey = null;
         onDetected(dedupeDetectedAnonymizationTerms(result.pairs));
-        markRan();
+        setStatus("ready");
         return;
       })
       .catch((error: unknown) => {
@@ -276,24 +273,16 @@ export const startAnonymizationDetection = ({
             handlerId: "startAnonymizationDetection.run:failure-2",
           },
         });
-        status = "error";
-        publishDetectionStatus(fieldId);
+        setStatus("error");
       });
+    return false;
+  };
+  const run = () => {
+    confirmCurrent();
   };
   const scheduleRun = () => {
     clearSettleTimer();
     settleTimer = setTimeout(run, DETECTION_SETTLE_MS);
-  };
-  const confirmCurrent = (): boolean => {
-    const { text, cacheKey } = readDetectionInput();
-    if (requestStatus === "idle" && text.length === 0) {
-      return true;
-    }
-    if (requestStatus === "idle" && cacheKey === lastDeliveredKey) {
-      return true;
-    }
-    run();
-    return false;
   };
   useInspectorAnonymizationStore
     .getState()

@@ -11,6 +11,7 @@ import {
   READER_ANSWER_DEADLINE_MS,
   READER_ANSWER_ERROR_CODES,
 } from "@stll/api-contract/reader-answers";
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import { legalReaderAnswerMessages, legalReaderAnswers } from "@/api/db/schema";
@@ -428,7 +429,7 @@ export const streamReaderAnswer = ({
                                 if (expired()) {
                                   return;
                                 }
-                                allowed.push(...citations);
+                                pushEach(allowed, citations);
                               },
                             }),
                           );

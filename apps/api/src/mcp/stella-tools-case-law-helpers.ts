@@ -30,6 +30,11 @@ import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
 import {
+  readCaseLawServingTarget,
+  servedProvisionIndexFilter,
+} from "@/api/handlers/case-law/decisions/search";
+import type { CaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
+import {
   SEARCH_INPUT_ROLE,
   searchCallCountry,
   type SearchCallProfile,
@@ -37,6 +42,11 @@ import {
   type SearchInputRoles,
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
+import {
+  type CaseLawProvisionKeyFilter,
+  keyDecidesMembership,
+  provisionFilterUnavailableBody,
+} from "@/api/handlers/case-law/decisions/search-provision-key";
 import {
   SEARCH_CALL_OUTCOME,
   type SearchCallOutcome,
@@ -60,9 +70,14 @@ import {
   provisionCitedWidelyWarning,
   provisionScopeUnreadWarning,
 } from "@/api/lib/case-law/search-warnings";
+import {
+  readUsProvisionFilter,
+  type UsProvisionRefusalReason,
+} from "@/api/lib/case-law/us-provision-filter";
 import { projectCaseLawCourt } from "@/api/lib/chat/case-law-court-projection";
 import { projectDecisionReference } from "@/api/lib/chat/case-law-result-projections";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
+import { caseLawJurisdictionProvisionKeySource } from "@/api/lib/legal-search/case-law-index-groups";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
 import { runBeforeRequestDeadline } from "@/api/lib/load/request-latency-budget";
@@ -93,7 +108,10 @@ import {
   SEARCH_CASE_LAW_TOOL,
   searchCaseLawArgsSchema,
 } from "@/api/mcp/case-law-search-input";
-import { statusCodeToErrorCode } from "@/api/mcp/error-codes";
+import {
+  projectMcpRefusal,
+  statusCodeToErrorCode,
+} from "@/api/mcp/error-codes";
 import {
   defaultListCaseLawProvisionDecisions,
   isSearchCaseLawSuccess,
@@ -388,10 +406,16 @@ type CaseLawSearchAnswer =
 const caseLawSearchFailedResult = (
   answer: unknown,
 ): InternalToolErrorResult => {
+  const unfiltered = provisionFilterUnavailableBody(answer);
+  if (unfiltered !== null) {
+    return provisionRefusal(unfiltered.message, unfiltered.hint).result;
+  }
   const status = handlerStatusOf(answer);
-  const code = statusCodeToErrorCode(status?.code ?? 500);
-  return status?.message && code !== "internal_error"
-    ? structuredErrorResult({ code, message: status.message })
+  const code = status?.code ?? 500;
+  return status?.message && statusCodeToErrorCode(code) !== "internal_error"
+    ? structuredErrorResult(
+        projectMcpRefusal({ status: code, message: status.message }),
+      )
     : internalFailureResult(answer, "mcp.searchRefusal");
 };
 
@@ -434,7 +458,7 @@ const UNSPELLED_PROVISION =
 const provisionRefusal = (
   message: string,
   hint: string,
-): SearchProvisionRead => ({
+): Extract<SearchProvisionRead, { type: "refused" }> => ({
   type: "refused",
   result: structuredErrorResult({
     code: "validation_error",
@@ -456,6 +480,66 @@ const provisionRefusal = (
  */
 const EU_PROVISION_FILTER_HINT =
   "Omit provision and name the EU provisions in queries.";
+
+const US_PROVISION_EXAMPLE = '"42 U.S.C. § 2000e-2(a)(1)"';
+
+/** What a refused United States provision is, and what to write instead. */
+const US_PROVISION_REFUSALS = {
+  no_section: {
+    message: "The provision names no section of the United States Code",
+    hint: `Write its title, code and section, for example ${US_PROVISION_EXAMPLE}, or name it in queries.`,
+  },
+  regulation: {
+    message: "The provision is a regulation, which no filter covers",
+    hint: "Omit provision and name the regulation in queries.",
+  },
+  range: {
+    message: "The provision names a range",
+    hint: `Pass one section or paragraph without "et seq." or a dash to another, for example ${US_PROVISION_EXAMPLE}; name the others in queries.`,
+  },
+  several_provisions: {
+    message: "The provision names several provisions",
+    hint: `Pass one provision per search, for example ${US_PROVISION_EXAMPLE}; search the others separately, or name them in queries.`,
+  },
+  unread_text: {
+    message: "The provision contains text beside the citation",
+    hint: `Write the section and its paragraphs alone, without spaces between them, a year or other words, for example ${US_PROVISION_EXAMPLE}; put the rest in queries.`,
+  },
+  printed_twice: {
+    message:
+      "The United States Code prints two sections under this number, so it names neither alone",
+    hint: "Omit provision and name the section and its subject in queries.",
+  },
+  too_deep: {
+    message: "The provision names more levels than a filter holds",
+    hint: "Leave out its innermost paragraphs: a section includes all of them.",
+  },
+} as const satisfies Record<
+  UsProvisionRefusalReason,
+  { message: string; hint: string }
+>;
+
+/**
+ * The provision as the key the index answers it by. The index ranks the
+ * decisions for a question, so a call without one is told to add it.
+ */
+const readUsSearchProvision = (
+  text: string,
+  queries: readonly string[] | undefined,
+): SearchProvisionArgRead => {
+  const read = readUsProvisionFilter(text);
+  if (read.type === "refused") {
+    const { message, hint } = US_PROVISION_REFUSALS[read.reason];
+    return provisionRefusal(message, hint);
+  }
+  if (queries === undefined) {
+    return provisionRefusal(
+      "A United States provision narrows a search and lists nothing alone",
+      "Add queries with the question.",
+    );
+  }
+  return { type: "read", body: { provisionKey: read.key }, warnings: [] };
+};
 
 /**
  * Reads the provision a caller names against the country's citation profile,
@@ -676,10 +760,16 @@ const manyRequiredTermsWarnings = ({
     return [];
   }
   const tokens = tokenizeCorpusFreeText(page.queryUsed);
-  const wordCount = tokens.reduce(
-    (count, { value }) => count + value.split(" ").length,
-    0,
-  );
+  let wordCount = tokens.length;
+  for (const { value } of tokens) {
+    for (
+      let space = value.indexOf(" ");
+      space !== -1;
+      space = value.indexOf(" ", space + 1)
+    ) {
+      wordCount += 1;
+    }
+  }
   return wordCount < MANY_REQUIRED_TERMS_THRESHOLD
     ? []
     : [
@@ -932,6 +1022,8 @@ export type SearchProvisionArgRead =
       body: {
         provision?: CaseLawProvisionFilter;
         provisionScope?: CaseLawProvisionScope;
+        /** The same filter, where the index holds the country's citations. */
+        provisionKey?: string;
       };
       warnings: AgentCaseLawSearchWarning[];
     };
@@ -947,16 +1039,22 @@ export const caseLawReaderFor = (context: AuthorizedMcpRequestContext) =>
  */
 export const readSearchProvision = async ({
   args,
+  callScope,
   context,
   country,
 }: {
   args: v.InferOutput<typeof searchCaseLawArgs>;
+  /** The call's shared reads, which its phrasings' searches use too. */
+  callScope: CaseLawSearchCallScope;
   context: AuthorizedMcpRequestContext;
   country: string;
 }): Promise<SearchProvisionArgRead> => {
   const text = args.provision;
   if (text === undefined) {
     return { type: "read", body: {}, warnings: [] };
+  }
+  if (caseLawJurisdictionProvisionKeySource(country) === "us_code_reader") {
+    return readUsSearchProvision(text, args.queries);
   }
   const resolved = resolveSearchProvision(text, country);
   if (resolved.type === "refused") {
@@ -1002,20 +1100,96 @@ export const readSearchProvision = async ({
         scope,
       ));
   const provisionScope = await readScope({ jurisdiction: country, provision });
+  if (provisionScope.type === "decisions") {
+    return { type: "read", body: { provision, provisionScope }, warnings: [] };
+  }
   return {
     type: "read",
     body: { provision, provisionScope },
-    warnings: provisionScopeWarnings(provisionScope, text),
+    warnings: provisionScopeWarnings(
+      provisionScope,
+      text,
+      await readProvisionCandidateCheck({
+        callScope,
+        context,
+        scope: { jurisdiction: country, provision },
+      }),
+    ),
   };
 };
 
+type ReadProvisionIndexFilterOptions = {
+  callScope: CaseLawSearchCallScope;
+  context: AuthorizedMcpRequestContext;
+  scope: { jurisdiction: string; provision: CaseLawProvisionFilter };
+};
+
+/**
+ * Which decisions the phrasings' searches check against the provision's
+ * links: every decision matching the query under the database search, whose
+ * statement filters by the links; under the index, the candidates its scan
+ * reaches, unless the serving index filters by the provision's key (`filter`,
+ * null where it filters by none).
+ */
+type ProvisionCandidateCheck =
+  | { type: "database" }
+  | { type: "index"; filter: CaseLawProvisionKeyFilter | null };
+
+/**
+ * How the phrasings' searches will check the provision. The database search
+ * reads no serving target, so asking for one there would add a statement.
+ */
+const readProvisionCandidateCheck = async ({
+  callScope,
+  context,
+  scope,
+}: ReadProvisionIndexFilterOptions): Promise<ProvisionCandidateCheck> => {
+  const provider =
+    context.testDependencies?.legalSearchProvider ??
+    envBase.LEGAL_SEARCH_PROVIDER;
+  if (provider !== "corpus-index") {
+    return { type: "database" };
+  }
+  const readTarget =
+    context.testDependencies?.readCaseLawServingTarget ??
+    (async (country: string) =>
+      await readCaseLawServingTarget(caseLawReaderFor(context), country));
+  // The phrasings' own searches read this target through the call scope, so
+  // asking it here adds no read. A read that throws keeps the warning: every
+  // phrasing awaits the same shared read and answers its failure in its own
+  // typed outcome.
+  const target = await Result.tryPromise(
+    async () =>
+      await callScope.servingTarget(
+        scope.jurisdiction,
+        async () => await readTarget(scope.jurisdiction),
+      ),
+  );
+  return {
+    type: "index",
+    filter: Result.isError(target)
+      ? null
+      : servedProvisionIndexFilter(target.value, scope),
+  };
+};
+
+/**
+ * What a search cited too widely for a set tells the caller: nothing under
+ * the database search, which checks every match against the links, or where
+ * the serving index filters by the provision itself, so the ranking runs over
+ * its citing decisions only; otherwise that only the best-ranked candidates
+ * the index scans are checked against the links, so a citing match ranked
+ * past them may be missing.
+ */
 const provisionScopeWarnings = (
-  scope: CaseLawProvisionScope,
+  scope: Exclude<CaseLawProvisionScope, { type: "decisions" }>,
   provision: string,
+  check: ProvisionCandidateCheck,
 ): AgentCaseLawSearchWarning[] => {
+  if (check.type === "database" || keyDecidesMembership(check.filter)) {
+    return [];
+  }
   switch (scope.type) {
-    case "decisions":
-      return [];
     case "broad":
       return [provisionCitedWidelyWarning({ provision })];
     case "unread":
@@ -1035,7 +1209,7 @@ type ListSearchCaseLawProvisionOptions = {
 };
 
 /**
- * A provision with no queries: the complete list of decisions citing it, one
+ * A provision with no queries: decisions with a recorded link to it, one
  * page at a time, in the same result shape a search returns. The cursor is
  * the list's own, passed through unchanged.
  */
@@ -1185,7 +1359,7 @@ const caseLawSearchRejectionForBoundary = (
  * nothing", which is a different answer. `none_finished` is every phrasing
  * run this call having run out of time, however each one expired.
  */
-const readCaseLawQueryPages = (
+export const readCaseLawQueryPages = (
   outcomes: readonly CaseLawSearchCallOutcome[],
   cursor: string | undefined,
 ):
@@ -1256,24 +1430,6 @@ const readCaseLawQueryPages = (
   return expired === null
     ? { type: "pages", pages }
     : { type: "none_finished", result: expired };
-};
-/**
- * Each phrasing's page or the call's failure. A rejected search the call
- * hands to the tool boundary is read again: that rejects with its original
- * failure, exactly as an unmerged search would.
- */
-export const settleCaseLawQueryPages = async (
-  outcomes: readonly CaseLawSearchCallOutcome[],
-  cursor: string | undefined,
-): Promise<
-  Exclude<ReturnType<typeof readCaseLawQueryPages>, { type: "rejected" }>
-> => {
-  const read = readCaseLawQueryPages(outcomes, cursor);
-  if (read.type !== "rejected") {
-    return read;
-  }
-  await read.run;
-  return panic("A rejected case-law search answered when read again");
 };
 
 /**

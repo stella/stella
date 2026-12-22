@@ -1,5 +1,0 @@
-{
-  "metric": "duplicate-token-blocks",
-  "delta": 8,
-  "reason": "The settled TTL cache's model test uses the same harness as the TTL flight cache's. The flight cache keeps two users outside public reads under the no-retained-promise rollout; moving them to the settled cache deletes the flight cache and its model test with this duplication."
-}

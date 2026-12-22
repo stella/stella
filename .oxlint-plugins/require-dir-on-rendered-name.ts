@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Require BidiText/UserText when rendering a user-provided identifier as an
 // element's text, so it isn't bidi-reordered under an RTL UI.
@@ -69,7 +69,7 @@ const isNameExpr = (expr) =>
   expr.property.type === "Identifier" &&
   NAME_PROPS.has(expr.property.name);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-dir-on-rendered-name" },
   rules: {
     "require-dir-on-rendered-name": {
@@ -138,4 +138,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

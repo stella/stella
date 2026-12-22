@@ -158,8 +158,9 @@ if (import.meta.main) {
       const lint = Bun.spawnSync(
         [
           process.execPath,
-          "--bun",
-          path.join(ROOT, "node_modules/.bin/oxlint"),
+          "lint",
+          "--no-script",
+          "--flavor=oxlint",
           "-c",
           config,
           "--threads=1",

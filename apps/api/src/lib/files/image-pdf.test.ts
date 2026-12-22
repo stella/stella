@@ -1,13 +1,14 @@
 import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
+import { deflateSync } from "node:zlib";
 
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { readImageHeader } from "@/api/lib/files/image-header";
 import {
   type ImagePage,
   imagePagesToPdf,
   imageToPdf,
 } from "@/api/lib/files/image-pdf";
-import { openPdfiumDocument } from "@/api/lib/files/pdfium";
 import { splitJpeg, splitPng } from "@/api/tests/helpers/image-fixtures";
 
 type Rendered = {
@@ -18,7 +19,7 @@ type Rendered = {
 
 /** Render the only page and sample colours at fractional positions (top-left origin). */
 const renderOnlyPage = async (pdfBytes: Uint8Array): Promise<Rendered> => {
-  const document = (await openPdfiumDocument(pdfBytes)).unwrap();
+  const document = (await openDarklineDocument(pdfBytes)).unwrap();
   expect(document.pageCount).toBe(1);
   const { pointWidth, pointHeight } = document.pageSize(0).unwrap();
   const render = document
@@ -51,22 +52,29 @@ const isBlue = ([r, g, b]: readonly [number, number, number]) =>
   b > 200 && r < 60 && g < 60;
 
 describe("image to PDF without a browser", () => {
-  test("a PNG becomes one page sized to the image, pixels intact", async () => {
-    const png = splitPng(64, 32);
-    const header = readImageHeader(png, "image/png");
-    expect(header).toMatchObject({ width: 64, height: 32, orientation: 1 });
-    if (header === null) {
-      return;
-    }
+  test.each(["rgb", "rgba", "palette"] as const)(
+    "a %s PNG keeps its pixels and page size",
+    async (color) => {
+      const png = splitPng(64, 32, color);
+      const header = readImageHeader(png, "image/png");
+      expect(header).toMatchObject({ width: 64, height: 32, orientation: 1 });
+      if (header === null) {
+        return;
+      }
 
-    const pdf = await imageToPdf({ bytes: png, header, mimeType: "image/png" });
+      const pdf = await imageToPdf({
+        bytes: png,
+        header,
+        mimeType: "image/png",
+      });
 
-    const rendered = await renderOnlyPage(pdf);
-    expect(rendered.pageWidth).toBeCloseTo(48, 3);
-    expect(rendered.pageHeight).toBeCloseTo(24, 3);
-    expect(isRed(rendered.colorAt(0.25, 0.5))).toBe(true);
-    expect(isBlue(rendered.colorAt(0.75, 0.5))).toBe(true);
-  });
+      const rendered = await renderOnlyPage(pdf);
+      expect(rendered.pageWidth).toBeCloseTo(48, 3);
+      expect(rendered.pageHeight).toBeCloseTo(24, 3);
+      expect(isRed(rendered.colorAt(0.25, 0.5))).toBe(true);
+      expect(isBlue(rendered.colorAt(0.75, 0.5))).toBe(true);
+    },
+  );
 
   test("a JPEG is stored as-is (DCT) in a one-page PDF sized to the image", async () => {
     const jpeg = await splitJpeg(64, 32, 1);
@@ -82,6 +90,7 @@ describe("image to PDF without a browser", () => {
       mimeType: "image/jpeg",
     });
 
+    expect(Buffer.from(pdf).includes(jpeg)).toBe(true);
     const loaded = await PDF.load(pdf);
     expect(loaded.getPages()).toHaveLength(1);
     expect(new TextDecoder("latin1").decode(pdf)).toContain("/DCTDecode");
@@ -152,6 +161,34 @@ describe("image pages under a byte budget", () => {
       type: "too-large",
     });
     expect(pulled.count).toBe(1);
+  });
+
+  test("stores grey and alpha separately and counts both against the budget", async () => {
+    const rgba = new Uint8Array(32 * 16 * 4);
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i + 3] = i % (32 * 4) < 16 * 4 ? 255 : 0;
+    }
+    const page = {
+      kind: "rgba",
+      orientation: 1,
+      width: 32,
+      height: 16,
+      rgba,
+    } as const;
+    const result = await imagePagesToPdf([page]);
+    expect(result.type).toBe("pdf");
+    if (result.type === "pdf") {
+      const pdf = new TextDecoder("latin1").decode(result.bytes);
+      expect(pdf).toContain("/DeviceGray");
+      expect(pdf).toContain("/SMask");
+      const rendered = await renderOnlyPage(result.bytes);
+      expect(rendered.colorAt(0.25, 0.5)).toEqual([0, 0, 0]);
+      expect(rendered.colorAt(0.75, 0.5)).toEqual([255, 255, 255]);
+    }
+    const greyBytes = deflateSync(new Uint8Array(32 * 16)).length;
+    expect(await imagePagesToPdf([page], { maxBytes: greyBytes })).toEqual({
+      type: "too-large",
+    });
   });
 
   test("keeps every page that fits", async () => {

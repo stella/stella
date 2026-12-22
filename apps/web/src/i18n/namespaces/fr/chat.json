@@ -980,6 +980,19 @@
       "browseWeb": "Navigation sur le web",
       "generic": "Traitement d'une sous-tâche"
     },
+    "subagentTask": {
+      "continued": "Reprise",
+      "effort": {
+        "deep": "Approfondi",
+        "quick": "Rapide",
+        "standard": "Normal"
+      },
+      "question": "Question pour l’assistant",
+      "status": {
+        "budgetExhausted": "Inachevé",
+        "needsInput": "A une question"
+      }
+    },
     "suggestTitle": "Suggérer un titre",
     "suggestTitleUnavailableAnonymized": "Les suggestions de titre ne sont pas disponibles pour les conversations anonymisées.",
     "suggestingTitle": "Suggestion d'un titre…",
@@ -1111,6 +1124,7 @@
       "show_app": "Affichage de la vue interactive",
       "show_in_document": "Affichage dans le document",
       "spawn_subagents": "Délégation à des sous-agents",
+      "run_document_review": "Lancer la révision du document",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
       "suggestChangesAuthorNameDialogDescription": "Les modifications automatiques du document vous sont attribuées en tant qu’auteur des modifications suivies. Définissez un nom préféré pour continuer.",

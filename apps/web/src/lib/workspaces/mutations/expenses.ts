@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+
 import type { ExpenseCategory } from "@stll/api-contract";
 
 import { getCoreTranslator } from "@/i18n/translator";
@@ -6,9 +8,13 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
 import { toSafeId } from "@/lib/safe-id";
-import { useResourceMutation } from "@/lib/workspace-realtime";
+import {
+  resourceMutation,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
 
 type CreateExpenseVars = {
   workspaceId: string;
@@ -27,10 +33,13 @@ type CreateExpenseVars = {
 export const useCreateExpense = () => {
   const analytics = useAnalytics();
 
-  return useIdempotentMutation({
+  const queryClient = useQueryClient();
+  const create = resourceMutation({
+    mutation: "createExpense",
+    queryClient,
     mutationFn: async (
       { workspaceId, ...body }: CreateExpenseVars,
-      request,
+      request: IdempotentRequest,
     ) => {
       const response = await api
         .expenses({ workspaceId: toSafeId<"workspace">(workspaceId) })
@@ -44,6 +53,10 @@ export const useCreateExpense = () => {
 
       return unwrapApiResponse(response);
     },
+  });
+  return useIdempotentMutation({
+    mutationFn: async (variables: CreateExpenseVars, request) =>
+      await create(variables, request),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useCreateExpense:failure",

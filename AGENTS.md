@@ -240,6 +240,18 @@ rules.
 
 ## Implementation Quality
 
+For a core workflow, name the user-visible outcome and the owner of its
+lifecycle before changing it. Apply the **Core workflows** section of
+`conventions-testing` during design and review, including when a change
+touches only one entry point. A successful request or optimistic UI update
+alone cannot establish persistence. Run `bun scripts/workflow-inventory.ts
+--report --details` to locate existing journeys and gaps. Name the independent
+readback, refusal and recovery, and the broken behavior that made the test
+fail. Distinguish an observed pass from a registered test or a smoke check.
+New public writes, newly destructive writes and edits to destructive handlers
+require executable workflow coverage. Preserve enrolled Postgres scenarios.
+[check: bun scripts/workflow-evidence.ts]
+
 Every new guard or lint ships with an autofix or codemod registered in the PR
 Autofix job, or enforces only lines changed against the merge base for its first
 week. Register the dated scope in `scripts/guard-rollouts/<id>.json` so the existing
@@ -278,14 +290,15 @@ code. Commands use scoped workspace filters, for example
 
 `bun run typecheck` uses Bun’s native checker through the workspace
 tasks. Direct project checks use
-`bun check --no-pretty --all --project=<tsconfig path>`; add `--build` for
+`bun check -i --no-pretty --all --project=<tsconfig path>`; add `--build` for
 solution configs with project references. Manual checks dispatch offers
 `typecheck-probe` to verify seeded-error rejection; it runs only on explicit
 dispatch. Every PR retains Bun checks.
 Editors keep the TypeScript language service because Bun provides no LSP.
 Compiler-API tools use `tsrs`, and `apps/landing` keeps `typescript`
-(`catalog:ts6`) because `astro check` needs it. Package declarations come
-from Oxc (`dts: { generator: "oxc" }`) or tsrs.
+(`catalog:ts6`) because `astro check` needs it. For ESM libraries with explicit entry points, use
+`bun build --packages=external --dts` and check published exports. Use
+`Bun.build()` for custom layouts and worker assets.
 
 To see a change working, `bun run agent:up` starts this checkout's own
 seeded, signed-in stack; `agent:cli` and `agent:drive` exercise it and
@@ -310,7 +323,11 @@ Before `git push`, run `bun run verify --fast` (or `bun run verify:fast`) for a
 `<20s` diff-aware local preflight: it runs `--type-aware --type-check` lint on
 changed TypeScript files plus the path-scoped guards touched by your diff
 (`dedupe`, `parser-versions`, `generated-files`, `ratchet`, and `test-peak-rss`
-memory batches) to catch common CI failures in seconds locally.
+memory batches) to catch common CI failures in seconds locally. A change to an
+MCP tool, a handler or an `api-contract` schema also runs
+`check:mcp-surface-compat`, which reads the last release and takes longer. It checks no
+generated file against a fresh run: its last line names the affected ones, which
+`bun run verify` checks together with the migrations.
 
 `bun run verify` runs the full local package checks from `ci-checks` in
 `.github/workflows/ci.yml`; use it before pushing broader code changes instead

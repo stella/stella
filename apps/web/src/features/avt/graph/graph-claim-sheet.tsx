@@ -169,7 +169,7 @@ const ClaimSheetBody = ({
         claim={claim}
         contested={contestedFactIds(run.evidence.facts)}
         factsById={claimFactsById(run, claim)}
-        onReviewEvent={(event) => recordEvent(claim.id, event)}
+        onReviewEvent={recordEvent(claim.id)}
         recheckRun={recheck.forClaim(claim.id)}
         run={run}
         workspaceId={workspaceId}

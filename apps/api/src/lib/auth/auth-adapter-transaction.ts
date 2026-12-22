@@ -76,8 +76,15 @@ export const assertAuthenticationLogin = async () => {
   }
 };
 
-export const createAuthenticationAdapter = (defaultDatabase: RootDatabase) =>
-  drizzleAdapter(
-    withPublishedAdapterTransactions(authenticationDb ?? defaultDatabase),
-    AUTH_DATABASE_ADAPTER_OPTIONS,
-  );
+export const createAuthenticationAdapter = (defaultDatabase: RootDatabase) => {
+  const database = authenticationDb ?? defaultDatabase;
+  return {
+    adapter: drizzleAdapter(
+      withPublishedAdapterTransactions(database),
+      AUTH_DATABASE_ADAPTER_OPTIONS,
+    ),
+    // SSO creates the account and opens its session within one transaction.
+    reader: (): Pick<Transaction, "select"> =>
+      adapterTransaction.getStore() ?? database,
+  };
+};

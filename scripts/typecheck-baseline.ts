@@ -160,7 +160,7 @@ const runProject = (project: string, repoRoot: string): RunResult => {
     return {
       ok: false,
       error:
-        `tsc failed for ${project} (exit ${proc.exitCode}). The baseline guard\n` +
+        `tsc failed for ${project} (exit ${proc.exitCode ?? proc.signalCode ?? "unknown"}). The baseline guard\n` +
         "only measures a GREEN typecheck; fix the type errors first (`bun run\n" +
         `typecheck\`), then re-run this guard.\n\n${stdout}${proc.stderr.toString()}`,
     };

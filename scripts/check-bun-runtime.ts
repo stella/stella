@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 /**
  * Every JavaScript process the repository starts runs on Bun, the runtime
  * the service images run (`CMD ["bun", …]` in apps/web/Dockerfile and
@@ -61,12 +63,10 @@ export const NODE_RUNTIME_EXCEPTIONS: Readonly<Record<string, string>> = {
     "npm's own pack and registry view: the published package as npm and its consumers see it.",
   "scripts/check-npm-publish-lag.ts: spawn: npm":
     "npm's own pack and registry view: the published package as npm and its consumers see it.",
-  "scripts/check-oxlint-node-loader.sh: script: oxlint":
-    "Proves the oxlint configs load through oxlint's Node launcher, the one editor integrations start.",
   "scripts/check-published-exports.ts: spawn: node":
     "Loads each published package on Node, the runtime of its npm consumers.",
   "scripts/ci-static-checks.ts: spawn: node":
-    "Records the runner's Node version in the static-check toolchain key: the RuleTester and loader checks still run on it.",
+    "Records the runner's Node version in the static-check toolchain key: the loader checks still run on it.",
   "scripts/cli-runtime-pack.test.ts: spawn: node":
     "The packed CLI is checked on Node, the runtime of its npm consumers.",
   "scripts/cli-runtime-pack.test.ts: spawn: npm":
@@ -75,8 +75,6 @@ export const NODE_RUNTIME_EXCEPTIONS: Readonly<Record<string, string>> = {
     "Fixture text for the hook dependency scanner; never run.",
   "scripts/install-packed-cli.test.ts: spawn: node":
     "The packed CLI is checked on Node, the runtime of its npm consumers.",
-  "scripts/lint-oxlint-fixtures.sh: script: node":
-    "oxlint's RuleTester refuses Bun (\"`RuleTester` is not supported on ... other runtimes\"): it needs Node's raw AST transfer.",
 };
 
 const SCRIPT = "script";
@@ -314,7 +312,13 @@ export const launches = (command: string, context: LaunchContext): Launch[] => {
               ? undefined
               : literalDirectory(directory, words.at(1));
         } else {
-          found.push(...commandLaunches(words, { ...context, directory }));
+          pushEach(
+            found,
+            commandLaunches(words, {
+              ...context,
+              directory,
+            }),
+          );
         }
         break;
       }
@@ -334,8 +338,18 @@ export type Finding = {
   where: string;
 } & Launch;
 
-const lineAt = (source: string, index: number): number =>
-  source.slice(0, index).split("\n").length;
+// Git diff hunks count LF, including in files with other JS line separators.
+const lineAt = (source: string, index: number): number => {
+  let line = 1;
+  for (
+    let offset = source.indexOf("\n");
+    offset !== -1 && offset < index;
+    offset = source.indexOf("\n", offset + 1)
+  ) {
+    line += 1;
+  }
+  return line;
+};
 
 const scriptLine = (source: string, name: string): number => {
   const scripts = source.indexOf('"scripts"');

@@ -3,13 +3,13 @@
  * This syntax guard rejects the three browser APIs that previously let specs
  * reintroduce timing, viewport, and direct Playwright-box nondeterminism.
  */
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, getPropertyName, isAstNode } from "./utils.ts";
 
 const BANNED = new Set(["boundingBox", "setViewportSize", "waitForTimeout"]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-stable-geometry" },
   rules: {
     "require-stable-geometry": {
@@ -45,4 +45,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

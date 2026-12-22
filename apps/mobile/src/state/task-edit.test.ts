@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { Temporal } from "temporal-polyfill/full";
 
@@ -10,12 +10,19 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
-import { settleTaskEdit, taskDraft, taskNameChange } from "./task-edit";
+import { pickedDay, pickerDate } from "./picked-day";
+import {
+  settleTaskEdit,
+  taskDraft,
+  taskDueControl,
+  taskNameChange,
+} from "./task-edit";
 import {
   deleteTask,
   dueChoiceOf,
   readTask,
   taskChangeBody,
+  taskDueCalendar,
   taskLinks,
   updateTask,
 } from "./tasks";
@@ -130,6 +137,132 @@ describe("edits in the task sheet", () => {
     dueDate: null,
   });
   const taskId = "task-1";
+
+  const iosDue = (dueDate: () => string | null) => {
+    let picking = false;
+    const selections: (string | null)[] = [];
+    const row = (disabled = false) => {
+      const field = taskDueControl({
+        platform: "ios",
+        today: Temporal.PlainDate.from("2028-03-25"),
+        disabled,
+        dueDate: dueDate(),
+        picking,
+        setPicking: (open) => {
+          picking = open;
+        },
+        onChange: (day) => {
+          selections.push(day);
+        },
+      });
+      return field.type === "inline"
+        ? field
+        : panic("Due must open the calendar directly on iOS");
+    };
+    return { row, selections };
+  };
+
+  test("the first iOS Due tap opens the calendar, another tap dismisses it without writing", () => {
+    const { row, selections } = iosDue(() => null);
+    row(true).onPress();
+    expect(row().calendar).toBeNull();
+    row().onPress();
+    expect(row().calendar?.day).toBe("2028-03-25");
+    expect(row().shortcuts.map(({ key }) => key)).not.toContain("none");
+    row().onPress();
+    expect(row().calendar).toBeNull();
+    expect(selections).toEqual([]);
+  });
+
+  test("iOS Due selections and clearing survive reopening the task", async () => {
+    const { request } = server({});
+    const clock = { timeZone: "Europe/Prague", plainTime: "12:00" };
+    const stored = { id: taskId, dueDate: initial.saved.dueDate };
+    const writes: unknown[] = [];
+    const fetch: Fetch = async (input, init) => {
+      if (init?.method === "PATCH") {
+        expect(input).toBe(`${SESSION.serverUrl}/v1/tasks/matter%2F1`);
+        if (typeof init.body !== "string") {
+          return Response.json({}, { status: 400 });
+        }
+        const body: unknown = JSON.parse(init.body);
+        writes.push(body);
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("taskId" in body) ||
+          body.taskId !== taskId ||
+          !("dueDate" in body) ||
+          (body.dueDate !== null && typeof body.dueDate !== "string")
+        ) {
+          return Response.json({}, { status: 400 });
+        }
+        stored.dueDate = body.dueDate;
+        return Response.json({});
+      }
+      expect(input).toBe(`${SESSION.serverUrl}/v1/tasks/matter%2F1/${taskId}`);
+      return Response.json(stored);
+    };
+    const target = { ...request, taskId, fetch };
+    let draft = initial;
+    const { row, selections } = iosDue(() => draft.saved.dueDate);
+    for (const day of ["2028-03-25", "2028-03-26", "2028-04-04", null]) {
+      row().onPress();
+      const open = row();
+      const calendar = open.calendar ?? panic("Expected an open calendar");
+      expect(calendar.day).toBe(stored.dueDate ?? "2028-03-25");
+      if (day === null || day === "2028-03-25") {
+        const key = day === null ? "none" : "today";
+        open.shortcuts.find((choice) => choice.key === key)?.choose();
+      } else {
+        calendar.onChange(pickedDay(pickerDate(day, clock), clock));
+      }
+      expect(row().calendar).toBeNull();
+      expect(selections).toEqual([day]);
+      const value = selections.pop();
+      if (value === undefined) {
+        panic("The picker did not emit a date");
+      }
+      const change = { type: "dueDate", value } as const;
+      const saved = await updateTask({ ...target, change });
+      expect(saved.isOk()).toBe(true);
+      draft = settleTaskEdit(draft, { saved, submitted: draft.name, change });
+      expect(draft.saved.dueDate).toBe(day);
+      const reopened = await readTask(target);
+      if (reopened.isErr()) {
+        throw reopened.error;
+      }
+      expect(reopened.value.dueDate).toBe(day);
+    }
+    expect(writes).toEqual([
+      { taskId, dueDate: "2028-03-25" },
+      { taskId, dueDate: "2028-03-26" },
+      { taskId, dueDate: "2028-04-04" },
+      { taskId, dueDate: null },
+    ]);
+  });
+
+  test("a rejected calendar edit leaves the original overdue date selectable", async () => {
+    const draft = taskDraft({ ...initial.saved, dueDate: "2026-10-01" });
+    const { request } = server({ message: "Read-only" }, 409);
+    const change = { type: "dueDate", value: null } as const;
+    const saved = await updateTask({ ...request, taskId, change });
+    expect(saved.isErr()).toBe(true);
+    const result = settleTaskEdit(draft, {
+      change,
+      submitted: draft.name,
+      saved,
+    });
+    expect(
+      taskDueCalendar(
+        result.saved.dueDate,
+        Temporal.PlainDate.from("2026-10-28"),
+      ),
+    ).toEqual({
+      day: "2026-10-01",
+      earliest: "2026-10-01",
+    });
+  });
 
   test("a session expiry preserves the attempted name in the current draft", () => {
     const submitted = { text: "Revised", issue: null };

@@ -12,7 +12,11 @@ import {
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_MESSAGE,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
-import { LEGISLATION_LIST_VALIDITIES } from "@stll/api-contract/legislation-status";
+import {
+  LEGISLATION_DOCUMENT_STATUSES,
+  LEGISLATION_LIST_VALIDITIES,
+} from "@stll/api-contract/legislation-status";
+import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 
 import {
   PAGINATION_CURSOR_MAX_CHARS,
@@ -50,7 +54,7 @@ const identitySchema = v.object(identityFields);
 const shelfItemSchema = v.object({
   ...identityFields,
   documentType: nullableBoundedString(textBytes.documentType),
-  status: boundedString(textBytes.status),
+  status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   versionValidFrom: nullableBoundedString(DATE_BYTES),
 });
 
@@ -60,7 +64,7 @@ const listItemSchema = v.object({
   versionValidTo: nullableBoundedString(DATE_BYTES),
   sourceUrl: nullableBoundedString(textBytes.sourceUrl),
   documentUrl: nullableBoundedString(textBytes.sourceUrl),
-  citationCaseCount: v.union([v.number(), v.null()]),
+  citedBy: statuteCitedBySchema,
   firstVersionValidFrom: nullableBoundedString(DATE_BYTES),
   amendmentCount: v.number(),
   lastAmendedOn: nullableBoundedString(DATE_BYTES),
@@ -103,6 +107,7 @@ export const legislationFacetsSuccessResponseSchema = v.object({
 const resolvedStatuteSchema = v.object({
   wordingCheck: wordingCheckSchema,
   ...identityFields,
+  status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   versionValidFrom: nullableBoundedString(DATE_BYTES),
   versionValidTo: nullableBoundedString(DATE_BYTES),
   expressionKind: v.picklist(LEGISLATION_EXPRESSION_KINDS),
@@ -188,7 +193,7 @@ const projectStatuteShelfItem = <
 ) => ({
   ...projectStatuteCatalogIdentity(item),
   documentType: nullableText(item.documentType, textBytes.documentType),
-  status: truncateTextBytes(item.status, textBytes.status),
+  status: item.status,
   versionValidFrom: nullableText(item.versionValidFrom, DATE_BYTES),
 });
 

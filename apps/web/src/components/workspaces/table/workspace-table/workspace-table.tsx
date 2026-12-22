@@ -518,14 +518,12 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
       // to gigabytes and OOM-killing the dev server. Owning the scroll is what
       // `outerScrollRef` answers; a table that merely draws no end filler
       // still scrolls itself.
-      ...(inlineFlow
-        ? []
-        : [
-            autoScrollForElements({
-              element,
-              getAllowedAxis: () => "horizontal",
-            }),
-          ]),
+      inlineFlow
+        ? () => undefined
+        : autoScrollForElements({
+            element,
+            getAllowedAxis: () => "horizontal",
+          }),
       monitorForElements({
         canMonitor: ({ source }) =>
           source.data["type"] === TABLE_COLUMN_DRAG_TYPE,

@@ -52,8 +52,9 @@ const lintFixtures = async (sources: Readonly<Record<string, string>>) => {
     const spawned = Bun.spawn(
       [
         process.execPath,
-        "--bun",
-        path.join(REPOSITORY_ROOT, "node_modules/.bin/oxlint"),
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
         "-c",
         configPath,
         "--threads=1",

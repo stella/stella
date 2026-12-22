@@ -66,6 +66,18 @@ export const sortColumnFlagTargetsForLocking = (
     compareCodeUnit(a.entityVersionId, b.entityVersionId),
   );
 
+type BulkLockMatchOptions = {
+  lock: CellMetadata["lockProvenance"];
+  userId: string;
+  onlyAddedAt: string;
+};
+
+// Bulk marks can share a millisecond with another reviewer or a manual edit.
+const matchesBulkLock = ({ lock, userId, onlyAddedAt }: BulkLockMatchOptions) =>
+  lock?.reason === "explicit" &&
+  lock.lockedBy === userId &&
+  lock.lockedAt === onlyAddedAt;
+
 export const buildColumnFlagMutation = ({
   workspaceId,
   propertyId,
@@ -159,11 +171,10 @@ export const buildColumnFlagMutation = ({
       continue;
     }
 
-    // Undo precision: only revert the flag this operation added, leaving flags a
-    // human set in an earlier operation untouched.
+    const mark = existing.flagProvenance?.[flag];
     if (
       onlyAddedAt !== undefined &&
-      existing.flagProvenance?.[flag]?.addedAt !== onlyAddedAt
+      (mark?.addedAt !== onlyAddedAt || mark.addedBy !== userId)
     ) {
       continue;
     }
@@ -178,11 +189,10 @@ export const buildColumnFlagMutation = ({
         existingProvenance[manualFlag] ?? { addedBy: userId, addedAt },
       ]),
     );
-    // Drop the auto-lock that this same operation added (matching timestamp);
-    // keep a lock the user or an earlier operation set independently.
     const lockAddedByThisOp =
+      flag === VERIFIED_FLAG_ID &&
       onlyAddedAt !== undefined &&
-      existing.lockProvenance?.lockedAt === onlyAddedAt;
+      matchesBulkLock({ lock: existing.lockProvenance, userId, onlyAddedAt });
     const keepLock = existing.locked === true && !lockAddedByThisOp;
     const metadata: CellMetadata = {
       version: CELL_METADATA_VERSION,
@@ -253,7 +263,7 @@ export const buildColumnLockMutation = ({
     if (
       !set &&
       onlyAddedAt !== undefined &&
-      existing?.lockProvenance?.lockedAt !== onlyAddedAt
+      !matchesBulkLock({ lock: existing?.lockProvenance, userId, onlyAddedAt })
     ) {
       continue;
     }

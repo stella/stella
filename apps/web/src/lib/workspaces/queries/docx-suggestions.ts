@@ -5,6 +5,7 @@ import {
   DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
   DOCX_SUGGESTIONS_PENDING_MAX,
 } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
@@ -89,7 +90,7 @@ export const docxSuggestionsOptions = ({
               }),
             ),
           visit: (page) => {
-            result.items.push(...page.items);
+            pushEach(result.items, page.items);
             result.nextCursor = page.nextCursor;
           },
           shouldContinue: () => result.items.length < max,

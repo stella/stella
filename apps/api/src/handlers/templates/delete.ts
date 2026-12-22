@@ -10,6 +10,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const deleteTemplateParamsSchema = v.object({
@@ -44,7 +45,7 @@ export const deleteTemplateHandler = async function* ({
           id: { eq: templateId },
           organizationId: { eq: organizationId },
         },
-        columns: { id: true, name: true, s3Key: true },
+        columns: { id: true },
         with: {
           versions: { columns: { s3Key: true } },
         },
@@ -53,40 +54,46 @@ export const deleteTemplateHandler = async function* ({
         return { status: "not-found" as const };
       }
 
-      // Collect all S3 keys (current + historical versions) before the
-      // cascade delete removes the version rows.
-      const s3Keys = new Set<string>();
-      s3Keys.add(existing.s3Key);
-      for (const version of existing.versions) {
-        s3Keys.add(version.s3Key);
+      const deleted = singleDeletedRow(
+        await tx
+          .delete(templates)
+          .where(
+            and(
+              eq(templates.id, templateId),
+              eq(templates.organizationId, organizationId),
+            ),
+          )
+          .returning({
+            id: templates.id,
+            name: templates.name,
+            s3Key: templates.s3Key,
+          }),
+        existing.id,
+      );
+      if (!deleted) {
+        return { status: "not-found" as const };
       }
 
-      // Storage cannot join the database transaction. Record the exact keys
-      // before deleting their source rows; the recurring cleanup task retries
-      // this durable request until erasure succeeds.
+      // The version rows cascade. Commit their captured keys and the actual
+      // current key with the deletion so an outbox failure rolls it all back.
+      const keys = new Set([
+        deleted.s3Key,
+        ...existing.versions.map(({ s3Key }) => s3Key),
+      ]);
       await tx.insert(templateDeletionCleanupRequests).values({
         id: createSafeId<"templateDeletionCleanupRequest">(),
         organizationId,
-        s3Keys: [...s3Keys],
+        s3Keys: [...keys],
       });
-
-      await tx
-        .delete(templates)
-        .where(
-          and(
-            eq(templates.id, templateId),
-            eq(templates.organizationId, organizationId),
-          ),
-        );
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
-        resourceId: templateId,
+        resourceId: deleted.id,
         workspaceId: null,
         changes: {
           deleted: {
-            old: { name: existing.name, s3Key: existing.s3Key },
+            old: { name: deleted.name, s3Key: deleted.s3Key },
             new: null,
           },
         },

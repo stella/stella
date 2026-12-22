@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // The database gives a chat turn its position (`chat_turns.ordinal`) and
 // keeps the thread's counter (`chat_threads.last_turn_ordinal`), in the
 // insert trigger `assign_chat_turn_ordinal`, under the thread's lock. The
@@ -95,7 +95,7 @@ const namesColumn = (property: unknown, column: string): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-chat-turn-ordinal-write" },
   rules: {
     "no-chat-turn-ordinal-write": {
@@ -152,4 +152,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

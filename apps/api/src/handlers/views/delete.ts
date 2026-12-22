@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -14,6 +14,8 @@ import {
   isAvtLayoutVisible,
 } from "@/api/lib/auth/feature-access/view-eligibility";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { lockWorkspaceViewsForRemoval } from "@/api/lib/db/aggregate-lock";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceDeleted } from "@/api/lib/resource-realtime";
 import { isRequiredViewLayout } from "@/api/lib/views";
@@ -51,16 +53,7 @@ const deleteView = createSafeHandler(
   }) {
     yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        const allViews = await tx
-          .select({
-            id: workspaceViews.id,
-            name: workspaceViews.name,
-            layoutType: workspaceViews.layout,
-          })
-          .from(workspaceViews)
-          .where(eq(workspaceViews.workspaceId, workspaceId))
-          .for("update");
-
+        const allViews = await lockWorkspaceViewsForRemoval(tx, workspaceId);
         const target = allViews.find((v) => v.id === viewId);
         if (!target) {
           return Result.err(
@@ -108,22 +101,29 @@ const deleteView = createSafeHandler(
           }
         }
 
-        await tx
-          .delete(workspaceViews)
-          .where(
-            and(
-              eq(workspaceViews.id, target.id),
-              eq(workspaceViews.workspaceId, workspaceId),
-            ),
-          );
+        const deleted = singleDeletedRow(
+          await tx
+            .delete(workspaceViews)
+            .where(
+              and(
+                eq(workspaceViews.id, target.id),
+                eq(workspaceViews.workspaceId, workspaceId),
+              ),
+            )
+            .returning({ id: workspaceViews.id, name: workspaceViews.name }),
+          target.id,
+        );
+        if (!deleted) {
+          return panic("Locked workspace view disappeared during removal");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.VIEW,
-          resourceId: viewId,
+          resourceId: deleted.id,
           changes: {
             deleted: {
-              old: { name: target.name, layoutType: targetLayoutType },
+              old: { name: deleted.name, layoutType: targetLayoutType },
               new: null,
             },
           },

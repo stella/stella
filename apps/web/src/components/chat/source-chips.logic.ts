@@ -16,6 +16,7 @@ import type {
 import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
 import { parseStatutePath } from "@stll/api-contract/statute-route";
 import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
+import { pushEach } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Temporal } from "@stll/time";
 
@@ -569,7 +570,7 @@ export const collectAnswerExternalSources = (
       ? readChatStepLedger(toolOutput)
       : null;
     if (ledger !== null) {
-      externalSources.push(...ledgerExternalSources(ledger));
+      pushEach(externalSources, ledgerExternalSources(ledger));
       continue;
     }
     const mcpToolInfo = getMcpToolInfo(part);

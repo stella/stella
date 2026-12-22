@@ -37,6 +37,7 @@ export const createReadUserFileVisual = (readObject = readStoredFile) =>
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "upload_mechanics" },
       params: v.object({ fileId: resourceIdSchema("userFile") }),
+      response: { 200: generatedVisualPageSchema },
     },
     async function* ({
       params: { fileId },
@@ -45,6 +46,7 @@ export const createReadUserFileVisual = (readObject = readStoredFile) =>
       user,
       recordAuditEvent,
       request,
+      set,
     }) {
       const file = yield* Result.await(
         safeDb(async (tx) => {
@@ -160,19 +162,15 @@ export const createReadUserFileVisual = (readObject = readStoredFile) =>
         );
       }
       const { title, html, data, links, literalLinks } = prepared.value;
+      set.headers[CACHE_CONTROL_HEADER] = PRIVATE_CACHE_CONTROL;
       return Result.ok(
-        Response.json(
-          projectionPayload(generatedVisualPageSchema, {
-            title,
-            html,
-            data,
-            links,
-            literalLinks,
-          }),
-          {
-            headers: { [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL },
-          },
-        ),
+        projectionPayload(generatedVisualPageSchema, {
+          title,
+          html,
+          data,
+          links,
+          literalLinks,
+        }),
       );
     },
   );

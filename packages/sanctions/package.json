@@ -16,17 +16,18 @@
     "test": "bun test --path-ignore-patterns '**/*.property.test.ts'",
     "evaluate": "bun scripts/evaluate.ts",
     "prove:real-editions": "bun scripts/prove-real-editions.ts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/sanctions",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/sanctions",
     "test:property": "./scripts/test-property.sh --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts') --"
   },
   "dependencies": {
+    "@stll/collections": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/fuzzy-search": "catalog:",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",
-    "@stll/time": "0.5.1",
+    "@stll/time": "0.5.2",
     "better-result": "catalog:",
     "saxes": "catalog:"
   },

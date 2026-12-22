@@ -303,8 +303,8 @@ describe("hard-wrap display plan", () => {
         expect(text.replaceAll(/[ \n]/gu, "")).toBe(
           source.replaceAll(/[ \n]/gu, ""),
         );
-        expect(text.split("\n").length).toBe(
-          plan.joins.filter((join) => join === LINE_JOIN.BREAK).length + 1,
+        expect(text.replaceAll(/[^\n]/gu, "")).toHaveLength(
+          plan.joins.filter((join) => join === LINE_JOIN.BREAK).length,
         );
       }),
       { numRuns: 300 },

@@ -32,7 +32,7 @@
 //     `Object.assign`/`Array.from` still require the literal global
 //     identifier since they are matched by fully-qualified name.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -131,7 +131,7 @@ const snapshotReturnsFreshReference = (fn) => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-stable-snapshot" },
   rules: {
     "require-stable-snapshot": {
@@ -206,4 +206,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -562,7 +562,7 @@ const isRawError = (options: RawErrorOptions, node: AstNode): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-error-output" },
   rules: {
     "no-raw-error-output": {
@@ -651,4 +651,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { detached } from "@/lib/detached";
 import { EOC_CLASS_NAME } from "@/lib/pdf/consts";
 import type { RenderedPage } from "@/lib/pdf/pdf-context";
 import {
@@ -7,10 +8,11 @@ import {
   PDFViewerError,
 } from "@/lib/pdf/pdf-errors";
 import { isPdfRenderCancellation } from "@/lib/pdf/pdf-renderer.logic";
-import type { PdfCancellationClasses } from "@/lib/pdf/pdf-renderer.logic";
-import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
-import type { PageViewport, PDFPageProxy } from "@/lib/pdf/pdfjs-loader";
-import { getCanvasSize, getCanvasTransform } from "@/lib/pdf/utils";
+import { getCanvasSize } from "@/lib/pdf/utils";
+import { loadViewer } from "@/lib/pdf/viewer-loader";
+import type { PageViewport, PDFPageProxy } from "@/lib/pdf/viewer-loader";
+
+import { mountText } from "./viewer-text";
 
 const createCanvasElement = (viewport: PageViewport): HTMLCanvasElement => {
   const canvas = document.createElement("canvas");
@@ -73,19 +75,13 @@ export const renderPage = async (
   proxy: PDFPageProxy,
   viewport: PageViewport,
   signal: AbortSignal,
-): Promise<Result<RenderedPage, PDFViewerError>> => {
-  let cancellationClasses: PdfCancellationClasses | null = null;
-
-  return await Result.tryPromise({
+): Promise<Result<RenderedPage, PDFViewerError>> =>
+  await Result.tryPromise({
     try: async (): Promise<Result<RenderedPage, PDFViewerError>> => {
-      const pdfjs = await loadPdfjs();
-      if (pdfjs.isErr()) {
-        return Result.err(browserUnsupportedViewerError(pdfjs.error));
+      const viewer = await loadViewer();
+      if (viewer.isErr()) {
+        return Result.err(browserUnsupportedViewerError(viewer.error));
       }
-      const { AbortException, RenderingCancelledException, TextLayer } =
-        pdfjs.value;
-      cancellationClasses = { AbortException, RenderingCancelledException };
-
       signal.throwIfAborted();
 
       if (proxy.destroyed) {
@@ -108,24 +104,22 @@ export const renderPage = async (
       const renderTask = proxy.render({
         canvas,
         viewport,
-        transform: getCanvasTransform(),
       });
-      const textLayer = new TextLayer({
-        container: textLayerDiv,
-        viewport,
-        textContentSource: proxy.streamTextContent(),
-      });
-
-      const onAbort = () => {
-        renderTask.cancel();
-        textLayer.cancel();
-        canvas.remove();
-        textLayerDiv.remove();
-      };
-      signal.addEventListener("abort", onAbort);
-
+      const onAbort = () => renderTask.cancel();
+      signal.addEventListener("abort", onAbort, { once: true });
       try {
-        await Promise.all([renderTask.promise, textLayer.render()]);
+        const [, lines] = await Promise.all([
+          renderTask.promise,
+          proxy.lines(),
+        ]);
+        signal.throwIfAborted();
+        mountText({
+          layer: textLayerDiv,
+          lines,
+          page: proxy,
+          viewport,
+          detached,
+        });
       } finally {
         signal.removeEventListener("abort", onAbort);
       }
@@ -137,7 +131,7 @@ export const renderPage = async (
       });
     },
     catch: (err) =>
-      isPdfRenderCancellation(err, cancellationClasses)
+      isPdfRenderCancellation(err, null)
         ? new PDFViewerError({
             code: "CANCELLED",
             message: "Rendering cancelled",
@@ -150,4 +144,3 @@ export const renderPage = async (
             cause: err,
           }),
   }).then(Result.flatten);
-};

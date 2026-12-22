@@ -12,7 +12,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import * as authSchema from "@/api/db/auth-schema";
 import { entityFeatureGateMetadata } from "@/api/db/entity-feature-gate-metadata";
 import * as schema from "@/api/db/schema";
-import { workspaces } from "@/api/db/schema";
+import { chatThreads, workspaces } from "@/api/db/schema";
 import {
   WORKSPACE_DELETION_BLOCKING_TABLES,
   WORKSPACE_DELETION_MANUAL_TABLES,
@@ -22,6 +22,7 @@ import {
   WORKSPACE_STORAGE_REFERENCE_DISPOSITION,
   workspaceDerivedReferenceDisposition,
 } from "@/api/lib/organization-storage-teardown";
+import { MATTER_DERIVED_RECORDS } from "@/api/lib/workspaces/legal-holds/holds";
 
 const isPgTable = (value: unknown): value is PgTable => is(value, PgTable);
 const allSchemaExports: Record<string, unknown> = { ...authSchema, ...schema };
@@ -200,6 +201,39 @@ describe("workspace deletion coverage", () => {
     expect(derivedWorkspaceColumns.toSorted()).toEqual(
       Object.keys(workspaceDerivedReferenceDisposition(allTables)).toSorted(),
     );
+  });
+
+  test("each derived record kind states how the matter's foreign keys take it", () => {
+    const edges = foreignKeyEdges().filter(
+      ({ onDelete }) => onDelete === "cascade",
+    );
+    const takenFrom = (roots: PgTable[], except: ReadonlySet<PgTable>) => {
+      const taken = new Set(roots);
+      // A set visits the members added while it is walked.
+      for (const parent of taken) {
+        for (const edge of edges) {
+          if (edge.parent === parent && !except.has(edge.child)) {
+            taken.add(edge.child);
+          }
+        }
+      }
+      return taken;
+    };
+    // A chat is held with its records, so only a path around it needs the
+    // record's own refusal.
+    const withMatter = takenFrom([workspaces], new Set([chatThreads]));
+    const withChat = takenFrom([chatThreads], new Set());
+    for (const { cascade, table } of Object.values(MATTER_DERIVED_RECORDS)) {
+      const name = getTableConfig(table).name;
+      expect([name, withMatter.has(table)]).toEqual([
+        name,
+        cascade.type === "with-matter",
+      ]);
+      expect([name, withMatter.has(table) || withChat.has(table)]).toEqual([
+        name,
+        true,
+      ]);
+    }
   });
 
   test("workspace feature-gate scopes are removed by the cascade or block deletion", () => {
