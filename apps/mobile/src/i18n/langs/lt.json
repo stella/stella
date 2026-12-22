@@ -182,6 +182,7 @@
       "commandExited": "{command} (išėjimo kodas {code})",
       "desktopSettingsSteps": "Savo kompiuteryje programoje stella desktop atidarykite skiltį Nustatymai › Bendra › DI prenumeratos.",
       "errorLimitResetsAt": "Programavimo agentas jūsų kompiuteryje pasiekė naudojimo limitą. Bandyti dar kartą galėsite po {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Atšaukti",
       "limitReminderNotify": "Pranešti, kai atsinaujins",
       "limitReminderScheduled": "Pranešime jums po {time}.",

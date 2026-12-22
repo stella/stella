@@ -182,6 +182,7 @@
       "commandExited": "{command} (رمز الخروج {code})",
       "desktopSettingsSteps": "في stella desktop على حاسوبك، افتح الإعدادات › عام › اشتراكات الذكاء الاصطناعي.",
       "errorLimitResetsAt": "بلغ وكيل البرمجة على حاسوبك حدّ الاستخدام. يمكنك المحاولة مرة أخرى بعد {time}.",
+      "fileMoved": "{from} ← {to}",
       "limitReminderCancel": "إلغاء",
       "limitReminderNotify": "أبلغني عند إعادة ضبطه",
       "limitReminderScheduled": "سنبلغك بعد {time}.",

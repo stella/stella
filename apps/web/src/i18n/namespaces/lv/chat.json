@@ -1103,6 +1103,7 @@
       "resolve_comment": "Komentāra atrisināšana",
       "review_folder_consistency": "Mapes konsekvences pārbaude",
       "run-stella-query": "Lietas datu lasīšana",
+      "run_document_review": "Sākt dokumenta pārbaudi",
       "run_playbook": "Palaist pārbaudes ceļvedi",
       "save_clause": "Saglabāt klauzulu",
       "save_contact": "Saglabāt kontaktu",
@@ -1124,7 +1125,6 @@
       "show_app": "Rāda interaktīvu skatu",
       "show_in_document": "Rādīšana dokumentā",
       "spawn_subagents": "Deleģēšana apakšaģentiem",
-      "run_document_review": "Sākt dokumenta pārbaudi",
       "suggestChangesApplied": "{applied, plural, zero {Nav lietots neviens labojums} one {Lietots # labojums} other {Lietoti # labojumi}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, zero {Nav lietots neviens labojums} one {Lietots # labojums} other {Lietoti # labojumi}} ({skipped, plural, zero {neviens nav izlaists} one {izlaists #} other {izlaisti #}})",
       "suggestChangesAuthorNameDialogDescription": "Automātiskie dokumenta labojumi tiek attiecināti uz jums kā izsekoto izmaiņu autoru. Lai turpinātu, iestatiet vēlamo vārdu.",
@@ -1155,6 +1155,7 @@
       "exactCall": "Precīzs izsaukums",
       "failed": "Šis solis neizdevās.",
       "field": "Lauks",
+      "fileMoved": "{from} → {to}",
       "input": "Ievade",
       "interrupted": "Pārtraukts pirms pabeigšanas",
       "localOutput": {

@@ -182,6 +182,7 @@
       "commandExited": "{command} (código de saída {code})",
       "desktopSettingsSteps": "No stella desktop do seu computador, abra Configurações › Geral › Assinaturas de IA.",
       "errorLimitResetsAt": "O agente de programação do seu computador atingiu o limite de uso. Você poderá tentar novamente a partir de {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Cancelar",
       "limitReminderNotify": "Avise-me quando for renovado",
       "limitReminderScheduled": "Avisaremos você a partir de {time}.",

@@ -3,11 +3,13 @@ import { panic } from "better-result";
 import {
   CHAT_LOCAL_RUN_NEEDS_MEMBER,
   CHAT_LOCAL_RUN_TOOL_NAMES,
+  type ChatLocalRunFileChange,
   type ChatLocalRunToolCall,
   type ChatLocalRunToolDetail,
   isChatLocalRunToolName,
   parseChatLocalRunToolCall,
 } from "./chat-local-run-tool";
+import { directedLine, isolatedText } from "./display-name";
 
 /**
  * How every client shows the steps a coding agent took on the member's
@@ -23,6 +25,8 @@ export type LocalRunToolSubtitle =
   | { type: "text"; text: string }
   | { type: "search"; pattern: string; path: string }
   | { type: "command"; command: string; exitCode: number }
+  /** A change that moved a file: every file it touched, in its order. */
+  | { type: "files"; changes: readonly ChatLocalRunFileChange[] }
   /**
    * A browser step the member was asked to allow: what it does, to which
    * element (`target`, its name or else its role) on which page.
@@ -50,6 +54,13 @@ export type LocalRunToolView = {
 
 const text = (value: string): LocalRunToolSubtitle | null =>
   value === "" ? null : { type: "text", text: value };
+
+const fileChangeSubtitle = (
+  changes: readonly ChatLocalRunFileChange[],
+): LocalRunToolSubtitle | null =>
+  changes.some(({ kind }) => kind === "move")
+    ? { type: "files", changes }
+    : text(changes.map(({ path }) => path).join(", "));
 
 type LocalBrowserCall = Extract<
   ChatLocalRunToolCall,
@@ -171,7 +182,7 @@ export const localRunToolView = ({
     case CHAT_LOCAL_RUN_TOOL_NAMES.fileChange:
       return {
         titleKind: null,
-        subtitle: text(call.input.changes.map(({ path }) => path).join(", ")),
+        subtitle: fileChangeSubtitle(call.input.changes),
       };
     case CHAT_LOCAL_RUN_TOOL_NAMES.webSearch:
       return { titleKind: null, subtitle: text(call.input.query) };
@@ -301,18 +312,22 @@ type BrowserStepValues = { target: string; url: string };
 
 /**
  * A subtitle as the row shows it. The sentences that place a value in a
- * phrase are translated at the call site and passed in.
+ * phrase are translated at the call site and passed in, with the direction
+ * of the language they are in: a list of files reads in it, each path
+ * isolated.
  */
 export const localRunToolSubtitleText = (
   subtitle: LocalRunToolSubtitle | null,
   phrases: {
     patternInPath: (values: { pattern: string; path: string }) => string;
     commandExited: (values: { command: string; code: string }) => string;
+    fileMoved: (values: { from: string; to: string }) => string;
     browserClick: (values: BrowserStepValues) => string;
     browserType: (values: BrowserStepValues) => string;
     browserPressKey: (values: BrowserStepValues & { key: string }) => string;
     browserSelect: (values: BrowserStepValues & { option: string }) => string;
   },
+  direction: "ltr" | "rtl",
 ): string | null => {
   if (subtitle === null) {
     return null;
@@ -330,6 +345,20 @@ export const localRunToolSubtitleText = (
         command: subtitle.command,
         code: String(subtitle.exitCode),
       });
+    case "files":
+      return directedLine(
+        subtitle.changes
+          .map((change) =>
+            change.kind === "move"
+              ? phrases.fileMoved({
+                  from: isolatedText(change.path),
+                  to: isolatedText(change.movedTo),
+                })
+              : isolatedText(change.path),
+          )
+          .join(", "),
+        direction,
+      );
     case "browser_click":
       return phrases.browserClick({
         target: subtitle.target,
