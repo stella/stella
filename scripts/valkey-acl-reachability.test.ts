@@ -1060,6 +1060,7 @@ test.each([
   ["await import(/* the module asked for */ process.argv[2]);", ["loader.ts"]],
   ["await import /* spaced */ (process.argv[2]);", ["loader.ts"]],
   ['await import("./apart.ts" + process.argv[2]);', ["loader.ts"]],
+  [String.raw`await import("./apart.ts\")" + process.argv[2]);`, ["loader.ts"]],
   ['await import("./apart.ts");', []],
   ["await import(`./apart.ts`);", []],
   ["// import(process.argv[2])", []],

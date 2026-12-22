@@ -47,7 +47,7 @@ const EVERY_EXPORT = "*";
  * an import scan leaves out. Comments and strings match it too.
  */
 const MAYBE_COMPUTED_IMPORT =
-  /\bimport\s*(?:\/[*/]|\.(?!\s*meta\b)|\((?!\s*(?:"[^"\n]*"|'[^'\n]*')\s*[,)]))/u;
+  /\bimport\s*(?:\/[*/]|\.(?!\s*meta\b)|\((?!\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*[,)]))/u;
 const PLAIN_STRING = /^(["'])[^\\]*\1$/u;
 
 const FUNCTION_NODES: ReadonlySet<string> = new Set([
