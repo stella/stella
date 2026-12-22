@@ -9,9 +9,9 @@
 //! one and stayed quiet, as if the key were pressed again.
 
 use std::{
-  io::{self, BufReader},
+  io,
   path::{Path, PathBuf},
-  process::{Child, ChildStdin, ChildStdout, Command as Process, Stdio},
+  process::{Command as Process, Stdio},
   sync::{
     Arc, Mutex, MutexGuard,
     atomic::{AtomicBool, Ordering},
@@ -57,7 +57,7 @@ use crate::{
   },
   dictation_trace::{self, Cleanup, Line, Outcome, Trace},
   dictation_voice_commands::{self, Instructed},
-  dictation_worker::{self, LocalWorkers, Response, SharedChild, kill_child},
+  dictation_worker::{self, LocalProcess, LocalWorkers, Response, Seat},
   dictation_worker_slot::{KeepsWorker, WorkerSlot},
   permissions::PermissionStatus,
 };
@@ -100,12 +100,11 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(target_os = "windows")]
 const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
 
-/// Starts the dictation thread; its speech worker runs in `workers`.
-pub fn spawn(app: AppHandle, workers: Arc<LocalWorkers>) -> Option<Sender<Command>> {
+pub fn spawn(app: AppHandle) -> Option<Sender<Command>> {
   let (sender, receiver) = mpsc::channel();
   match thread::Builder::new()
     .name("dictation".to_string())
-    .spawn(move || run(&app, &receiver, workers))
+    .spawn(move || run(&app, &receiver))
   {
     Ok(_) => Some(sender),
     Err(error) => {
@@ -341,10 +340,10 @@ struct LocalSpeech {
   workers: Arc<LocalWorkers>,
 }
 
-fn run(app: &AppHandle, commands: &Receiver<Command>, workers: Arc<LocalWorkers>) {
+fn run(app: &AppHandle, commands: &Receiver<Command>) {
   let mut worker = LocalSpeech {
     slot: WorkerSlot::Absent,
-    workers,
+    workers: Arc::new(LocalWorkers::new(Seat::Dictation)),
   };
   let mut active: Option<Active> = None;
   loop {
@@ -395,8 +394,8 @@ fn run(app: &AppHandle, commands: &Receiver<Command>, workers: Arc<LocalWorkers>
   if let Some(active) = active {
     cancel(app, active, &mut worker);
   }
-  // A load still running for a cancelled dictation ends too, so dictation
-  // turned on again never has a second model beside it.
+  // A load still running for a cancelled dictation ends too: dictation
+  // turned on again waits for it.
   worker.workers.kill();
 }
 
@@ -1356,7 +1355,7 @@ fn transcribe(
 ) -> Option<String> {
   loop {
     if worker.is_none() {
-      *worker = match Worker::start(dictation_gpu::backend(), workers) {
+      *worker = match Worker::start(workers) {
         Ok(started) => Some(started),
         Err(error) => {
           tracing::warn!(%error, "dictation worker failed to start");
@@ -1450,9 +1449,7 @@ enum Answered {
 }
 
 struct Worker {
-  child: SharedChild,
-  stdin: ChildStdin,
-  stdout: BufReader<ChildStdout>,
+  process: LocalProcess,
   backend: GpuBackend,
   answered: Answered,
   backend_logged: bool,
@@ -1460,45 +1457,37 @@ struct Worker {
 }
 
 impl Worker {
-  fn start(backend: GpuBackend, workers: &LocalWorkers) -> io::Result<Self> {
-    let mut process = Process::new(std::env::current_exe()?);
-    process
-      .arg(dictation_worker::WORKER_ARG)
-      .stdin(Stdio::piped())
-      .stdout(Stdio::piped())
-      .stderr(Stdio::null());
-    // A console window must not flash up for a background process.
-    #[cfg(target_os = "windows")]
-    std::os::windows::process::CommandExt::creation_flags(
-      &mut process,
-      CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS,
-    );
-    #[cfg(target_os = "windows")]
-    dictation_gpu::configure_worker(&mut process, backend);
-    Self::adopt(process.spawn()?, backend, workers)
+  /// Starts a worker once the one before is gone. The backend is read only
+  /// then, as that one may have failed on the graphics card.
+  fn start(workers: &LocalWorkers) -> io::Result<Self> {
+    let (process, backend) = workers.start(|| {
+      let backend = dictation_gpu::backend();
+      let mut process = Process::new(std::env::current_exe()?);
+      process
+        .arg(dictation_worker::WORKER_ARG)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+      // A console window must not flash up for a background process.
+      #[cfg(target_os = "windows")]
+      std::os::windows::process::CommandExt::creation_flags(
+        &mut process,
+        CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS,
+      );
+      #[cfg(target_os = "windows")]
+      dictation_gpu::configure_worker(&mut process, backend);
+      Ok((process.spawn()?, backend))
+    })?;
+    Ok(Self::on(process, backend))
   }
 
-  /// Takes on a started process, unless `workers` stopped meanwhile.
-  fn adopt(
-    mut child: Child,
-    backend: GpuBackend,
-    workers: &LocalWorkers,
-  ) -> io::Result<Self> {
-    let stdin = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
-    let stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
-    let worker = Self {
-      child: Arc::new(Mutex::new(child)),
-      stdin,
-      stdout: BufReader::new(stdout),
+  fn on(process: LocalProcess, backend: GpuBackend) -> Self {
+    Self {
+      process,
       backend,
       answered: Answered::Nothing,
       backend_logged: false,
       last_used: Instant::now(),
-    };
-    if workers.register(&worker.child) {
-      Ok(worker)
-    } else {
-      Err(io::ErrorKind::Interrupted.into())
     }
   }
 
@@ -1508,8 +1497,7 @@ impl Worker {
     samples: &[f32],
     run: dictation_worker::Run<'_>,
   ) -> io::Result<Response> {
-    dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
-    let reply = dictation_worker::read_response(&mut self.stdout)?;
+    let reply = self.process.ask(model, samples, run)?;
     self.answered = Answered::Once;
     self.last_used = Instant::now();
     // Once per worker: which compute backend the model resolved to.
@@ -1524,20 +1512,6 @@ impl Worker {
       );
     }
     Ok(reply.response)
-  }
-}
-
-impl Drop for Worker {
-  fn drop(&mut self) {
-    kill_child(&self.child);
-    let reaped = self
-      .child
-      .lock()
-      .unwrap_or_else(|error| error.into_inner())
-      .wait();
-    if let Err(error) = reaped {
-      tracing::debug!(%error, "dictation worker could not be reaped");
-    }
   }
 }
 
@@ -3114,27 +3088,26 @@ mod tests {
     assert!(needs_prewarm(Some(PREWARM_IDLE)));
   }
 
-  /// A worker process that takes requests and answers none.
-  #[cfg(unix)]
-  fn silent_worker(workers: &LocalWorkers) -> io::Result<Worker> {
-    let child = Process::new("sleep") // kit-allow: a real worker process, killed and reaped; no timing is waited on
-      .arg("30")
-      .stdin(Stdio::piped())
-      .stdout(Stdio::piped())
-      .spawn()?;
-    Worker::adopt(child, GpuBackend::Cpu, workers)
-  }
-
   #[cfg(unix)]
   #[test]
-  fn quitting_during_a_load_ends_its_process_and_starts_no_other() {
-    let workers = Arc::new(LocalWorkers::default());
-    let worker = silent_worker(&workers).unwrap();
-    let child = Arc::clone(&worker.child);
+  fn quitting_during_a_load_kills_its_process_and_starts_no_other() {
+    use dictation_worker::{
+      SpeechProcesses,
+      tests::{SilentWorker, wait_until_asked},
+    };
+
+    let processes = Arc::<SpeechProcesses>::default();
+    let workers =
+      Arc::new(LocalWorkers::among(Arc::clone(&processes), Seat::Dictation));
+    let silent = SilentWorker::start(&workers).unwrap();
+    let exit = silent.exit();
+    let SilentWorker {
+      process, mut asked, ..
+    } = silent;
     let loading = thread::spawn({
       let workers = Arc::clone(&workers);
       move || {
-        let mut worker = Some(worker);
+        let mut worker = Some(Worker::on(process, GpuBackend::Cpu));
         let text = transcribe(
           &mut worker,
           &workers,
@@ -3148,10 +3121,10 @@ mod tests {
         (text, worker.is_none())
       }
     });
-    workers.kill();
+    wait_until_asked(&mut asked);
+    processes.quit();
     assert_eq!(loading.join().unwrap(), (None, true));
-    // Reaped: an exit status is there without waiting.
-    assert!(child.lock().unwrap().try_wait().unwrap().is_some());
-    assert!(silent_worker(&workers).is_err());
+    assert!(exit.was_killed(), "the process ended by itself");
+    assert!(Worker::start(&workers).is_err());
   }
 }

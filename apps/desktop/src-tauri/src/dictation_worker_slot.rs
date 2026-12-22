@@ -3,8 +3,8 @@
 //! A cancelled dictation may still hold the worker, loading the model or
 //! answering a request. The dictation thread never waits for that: the next
 //! dictation takes the slot as it is, records, and its own transcription
-//! thread waits for the worker. Only a worker that did not come back is
-//! replaced, so two models are never in memory together.
+//! thread waits for the worker. That two are never in memory together is
+//! `dictation_worker`'s to keep: a new one starts once the last is reaped.
 
 use std::{
   mem,

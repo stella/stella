@@ -712,7 +712,7 @@ pub fn run() {
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.
         dictation_media::restore();
-        dictation::end_worker_for_exit(app);
+        dictation_worker::quit();
         activity::flush_on_exit(app);
         desktop_crash::clean_exit(app);
         #[cfg(target_os = "macos")]

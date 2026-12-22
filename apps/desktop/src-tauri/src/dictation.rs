@@ -23,7 +23,7 @@
 
 use std::{
   path::PathBuf,
-  sync::{Arc, Mutex, mpsc::Sender},
+  sync::{Mutex, mpsc::Sender},
 };
 
 use serde::{Deserialize, Serialize};
@@ -57,7 +57,6 @@ use crate::{
   dictation_retype::{self, LastDictation, Request},
   dictation_voice_commands::{Phrases, PhrasesSnapshot, VoiceCommand},
   dictation_words,
-  dictation_worker::LocalWorkers,
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
   http_client::{DesktopHttpClient, HttpClientOptions},
 };
@@ -441,8 +440,6 @@ struct Inner {
   /// Counts listeners started, so a stopped one cannot report its state.
   listener_generation: u64,
   commands: Option<Sender<Command>>,
-  /// The running engine's speech worker.
-  workers: Arc<LocalWorkers>,
 }
 
 impl Inner {
@@ -628,7 +625,6 @@ impl DictationState {
       history_listener: None,
       listener_generation: 0,
       commands: None,
-      workers: Arc::default(),
     }))
   }
 
@@ -1755,12 +1751,8 @@ fn start(app: &AppHandle) {
   #[cfg(dictation)]
   {
     crate::dictation_input::request_access();
-    let workers = Arc::<LocalWorkers>::default();
-    let sender = crate::dictation_engine::spawn(app.clone(), Arc::clone(&workers));
-    change(app, |inner| {
-      inner.commands = sender;
-      inner.workers = workers;
-    });
+    let sender = crate::dictation_engine::spawn(app.clone());
+    change(app, |inner| inner.commands = sender);
   }
   listen(app);
   listen_for_retype(app);
@@ -1788,14 +1780,6 @@ fn stop(app: &AppHandle) {
   });
   if let Some(history_listener) = history_listener {
     app.unlisten(history_listener);
-  }
-}
-
-/// stella quits: the speech worker ends now, even in the middle of loading
-/// its model.
-pub fn end_worker_for_exit(app: &AppHandle) {
-  if let Some(state) = app.try_state::<DictationState>() {
-    state.update(|inner| Arc::clone(&inner.workers)).kill();
   }
 }
 
@@ -2921,7 +2905,6 @@ mod tests {
       history_listener: None,
       listener_generation: 0,
       commands: None,
-      workers: Arc::default(),
     }))
   }
 

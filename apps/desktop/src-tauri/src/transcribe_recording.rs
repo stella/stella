@@ -36,10 +36,11 @@ use tauri::{AppHandle, Emitter, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 
 #[cfg(dictation)]
-use crate::dictation_worker::{SharedChild, kill_child};
+use crate::dictation_worker::LocalProcess;
 use crate::{
-  dictation, dictation_cloud, dictation_cloud::RecordingModel,
-  dictation_worker::LocalWorkers,
+  dictation, dictation_cloud,
+  dictation_cloud::RecordingModel,
+  dictation_worker::{LocalWorkers, Seat},
 };
 
 pub(crate) const TRANSCRIBE_WINDOW_LABEL: &str = "transcribe";
@@ -833,7 +834,7 @@ pub async fn transcribe_start(
   let state = app.state::<TranscribeState>();
   let job = state.next_job.fetch_add(1, Ordering::SeqCst) + 1;
   let stop = Arc::new(AtomicBool::new(false));
-  let workers = Arc::new(LocalWorkers::default());
+  let workers = Arc::new(LocalWorkers::new(Seat::Recording));
   let plan = Plan {
     job,
     destination: request.destination,
@@ -931,7 +932,7 @@ pub async fn transcribe_start_live(
     let stop = Arc::new(AtomicBool::new(false));
     let recording_stop = Arc::new(AtomicBool::new(false));
     let recording_paused = Arc::new(AtomicBool::new(false));
-    let workers = Arc::new(LocalWorkers::default());
+    let workers = Arc::new(LocalWorkers::new(Seat::Recording));
     let plan = Plan {
       job,
       destination: request.destination,
@@ -1957,9 +1958,7 @@ fn decode(
 /// whole recording, as dictation runs it.
 #[cfg(dictation)]
 struct LocalWorker {
-  child: SharedChild,
-  stdin: std::process::ChildStdin,
-  stdout: std::io::BufReader<std::process::ChildStdout>,
+  process: LocalProcess,
 }
 
 #[cfg(not(dictation))]
@@ -1969,33 +1968,24 @@ struct LocalWorker;
 impl LocalWorker {
   fn start(workers: &LocalWorkers) -> std::io::Result<Self> {
     use std::process::{Command, Stdio};
-    let mut process = Command::new(std::env::current_exe()?);
-    process
-      .arg(crate::dictation_worker::WORKER_ARG)
-      .stdin(Stdio::piped())
-      .stdout(Stdio::piped())
-      .stderr(Stdio::null());
-    // A console window must not flash up for a background process.
-    #[cfg(target_os = "windows")]
-    std::os::windows::process::CommandExt::creation_flags(&mut process, 0x0800_0000);
-    #[cfg(target_os = "windows")]
-    crate::dictation_gpu::configure_worker(
-      &mut process,
-      crate::dictation_gpu::backend(),
-    );
-    let mut child = process.spawn()?;
-    let stdin = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
-    let stdout = child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
-    let worker = Self {
-      child: Arc::new(Mutex::new(child)),
-      stdin,
-      stdout: std::io::BufReader::new(stdout),
-    };
-    if workers.register(&worker.child) {
-      Ok(worker)
-    } else {
-      Err(std::io::ErrorKind::Interrupted.into())
-    }
+    let (process, ()) = workers.start(|| {
+      let mut process = Command::new(std::env::current_exe()?);
+      process
+        .arg(crate::dictation_worker::WORKER_ARG)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+      // A console window must not flash up for a background process.
+      #[cfg(target_os = "windows")]
+      std::os::windows::process::CommandExt::creation_flags(&mut process, 0x0800_0000);
+      #[cfg(target_os = "windows")]
+      crate::dictation_gpu::configure_worker(
+        &mut process,
+        crate::dictation_gpu::backend(),
+      );
+      Ok((process.spawn()?, ()))
+    })?;
+    Ok(Self { process })
   }
 
   fn transcribe(
@@ -2004,27 +1994,11 @@ impl LocalWorker {
     samples: &[f32],
     run: crate::dictation_worker::Run<'_>,
   ) -> std::io::Result<Option<String>> {
-    crate::dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
-    let reply = crate::dictation_worker::read_response(&mut self.stdout)?;
+    let reply = self.process.ask(model, samples, run)?;
     Ok(match reply.response {
       crate::dictation_worker::Response::Text(text) => Some(text),
       crate::dictation_worker::Response::Failed => None,
     })
-  }
-}
-
-#[cfg(dictation)]
-impl Drop for LocalWorker {
-  fn drop(&mut self) {
-    kill_child(&self.child);
-    let reaped = self
-      .child
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .wait();
-    if let Err(error) = reaped {
-      tracing::debug!(%error, "recording worker could not be reaped");
-    }
   }
 }
 
@@ -2385,7 +2359,7 @@ mod tests {
       id,
       stop: Arc::new(AtomicBool::new(false)),
       recording_stop: None,
-      workers: Arc::new(LocalWorkers::default()),
+      workers: Arc::new(LocalWorkers::new(Seat::Recording)),
       task: tauri::async_runtime::spawn(async {}),
     }
   }
