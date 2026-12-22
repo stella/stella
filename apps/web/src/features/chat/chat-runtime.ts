@@ -2646,6 +2646,11 @@ export const createChatRuntime = ({
         if (subscriberCount === 0 && !client.getIsLoading()) {
           client.detach();
           // No view is left to complete them with the other cards' answers.
+          // Their cards ask again when a view returns to this runtime.
+          const [firstHeld] = heldAnswers;
+          if (firstHeld !== undefined) {
+            showMessages(firstHeld.messagesBefore);
+          }
           settleHeldAnswers([...heldAnswers], "closed");
         }
       };

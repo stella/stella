@@ -453,14 +453,31 @@ test.each(TWO_CARDS_PAGES)(
 test.each(TWO_CARDS_PAGES)(
   "a page that closes with one card open says the other's words are unsent (restored: $restored)",
   async ({ restored }) => {
-    const { answer, posted, unsubscribe } = await openTwoCards(
-      restored,
-      finishedRun,
-    );
+    const { answer, cardStates, posted, runtime, unsubscribe } =
+      await openTwoCards(restored, finishedRun);
     const first = answer(FIRST_CALL_ID, "Buyer words");
     await settle();
     unsubscribe();
     expect(await first.delivery).toBe("closed");
     expect(posted).toEqual([]);
+    // Back on the page both cards ask again, and only new words are sent.
+    expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+    const leave = runtime.subscribe(() => undefined);
+    try {
+      await settle();
+      const again = answer(FIRST_CALL_ID, "Tenant words");
+      await settle();
+      expect(posted).toEqual([]);
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([again.delivery, second.delivery])).toEqual([
+        "sent",
+        "sent",
+      ]);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toContain("Tenant words");
+      expect(posted[0]).not.toContain("Buyer words");
+    } finally {
+      leave();
+    }
   },
 );

@@ -322,6 +322,11 @@ describe("an answer that waits for the turn's other card", () => {
 
   test("gives its words back when the thread is left before it went", async () => {
     const { delivery, kept, view } = await heldCard();
+    // Reopened, where the card offers it, the answer is still unsent.
+    const reopen = edit();
+    if (reopen !== null) {
+      fireEvent.click(reopen);
+    }
     view.unmount();
     await act(async () => delivery.resolve("closed"));
     expect(kept).toEqual([`${side.question}\nThe guarantor`]);
