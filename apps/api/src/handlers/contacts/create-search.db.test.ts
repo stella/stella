@@ -12,12 +12,13 @@ import {
   STELLA_API_VERSION_PREFIX,
 } from "@stll/api-contract";
 import { contactExport } from "@stll/api-contract/contact-export";
-import {
-  type BrowserOperations,
-  browserResponseContract,
-} from "@stll/api-contract/operations";
+import { readContact } from "@stll/api-contract/read-contact";
 
 import { contactSearchDocuments } from "@/api/db/schema";
+import {
+  browserResponseContract,
+  type PilotRoutes,
+} from "@/api/handlers/browser-operations.test-support";
 import { contactsRoute } from "@/api/handlers/contacts/routes";
 import { createHttpApp } from "@/api/http/app";
 import { mount } from "@/api/http/route";
@@ -98,14 +99,11 @@ test("a contact created under a replay key is searchable without the drain and e
 
   expect(await searchDocumentTitle(id)).toBe("Edda Vintner");
 
-  const { contacts } = createApiClient<BrowserOperations<never>>(
-    server.url.origin,
-    {
-      responseContract: browserResponseContract,
-      headers: { cookie: browser.cookieHeader() },
-      fetch: { signal: AbortSignal.timeout(10_000) },
-    },
-  ).v1;
+  const { contacts } = createApiClient<PilotRoutes>(server.url.origin, {
+    responseContract: browserResponseContract,
+    headers: { cookie: browser.cookieHeader() },
+    fetch: { signal: AbortSignal.timeout(10_000) },
+  }).v1;
   const found = await contacts({ contactId: id }).get();
   expect(found.status).toBe(200);
   expect(found.headers.get("content-type")).toContain("application/json");
@@ -113,6 +111,19 @@ test("a contact created under a replay key is searchable without the drain and e
   expect(found.data?.displayName).toBe("Edda Vintner");
   expect(found.data?.createdAt).toBeString();
   expect(found.response.bodyUsed).toBe(true);
+  ok(found.data);
+  const contract = browserResponseContract({
+    method: readContact.method,
+    routeTemplate: readContact.path,
+    query: new URLSearchParams(),
+    status: 200,
+  });
+  ok(contract.type === "allowed");
+  for (const createdAt of [null, new Date(found.data.createdAt), "yesterday"]) {
+    expect(
+      contract.validate({ ...found.data, createdAt }, "application/json"),
+    ).toBe(false);
+  }
 
   const invalid = await server.fetch(
     new Request(`http://localhost${contactExport.path}?format=xml`, {
