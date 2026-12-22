@@ -1411,12 +1411,6 @@
     "reason": "builder-for in apps/api/src/lib/account-deletion-steps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/lib/account-deletion-steps.ts",
-    "fingerprint": "f4fa6ce5fad661dc50d4059f200d956aab2a7390fa8968c86555e2e391672d3b",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/account-deletion-steps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/agent-auth.ts",
     "fingerprint": "7605b22742ed84322f79d99a82507e12ce673b932f1ad76864865a57f6665e02",
     "count": 1,

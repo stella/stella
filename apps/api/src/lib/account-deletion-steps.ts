@@ -82,7 +82,6 @@ import {
   mcpWebHandoff,
   outboundActions,
   pdfSigningSessions,
-  PENDING_UPLOAD_RECOVERABLE_STATUSES,
   pendingUploads,
   pushDevices,
   rateEntries,
@@ -137,7 +136,6 @@ import {
   preserveBufferObjectCleanupIntents,
 } from "@/api/lib/buffer-intent-reconciliation";
 import {
-  lockAccountDeletionPendingUploads,
   lockLibraryUsageItemsUsedBy,
   withAggregateLock,
   withAggregateParentBatch,
@@ -1134,6 +1132,37 @@ export const resetFolioCollabUserState = async ({
   }
 };
 
+/** The rows a delete returns. A select does not fit: it has no `returning`. */
+type DeletedRows<TRow extends Record<string, unknown>> = PromiseLike<TRow[]> & {
+  readonly _: { readonly returning: TRow };
+};
+
+type QueueDeletedObjectsOptions<TRow extends Record<string, unknown>> = {
+  deleted: DeletedRows<TRow>;
+  /** Every object a deleted row names; null for one with no key. */
+  keysOf: (row: TRow) => readonly (string | null)[];
+  s3KeysToDelete: string[];
+};
+
+/**
+ * Queue the stored objects of the rows a delete removes, from what that
+ * delete itself returns: a row written between a separate read and the delete
+ * would go without its objects. Every step here that frees objects queues
+ * them through this.
+ */
+const queueDeletedObjects = async <TRow extends Record<string, unknown>>({
+  deleted,
+  keysOf,
+  s3KeysToDelete,
+}: QueueDeletedObjectsOptions<TRow>): Promise<TRow[]> => {
+  const rows = await deleted;
+  pushEach(
+    s3KeysToDelete,
+    rows.flatMap(keysOf).filter((key) => key !== null),
+  );
+  return rows;
+};
+
 export type DeleteDesktopEditSessionsParams = {
   tx: Transaction;
   currentUserId: string;
@@ -1155,42 +1184,6 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
   s3KeysToDelete,
   retainedWorkspaceIds,
 }: DeleteDesktopEditSessionsParams): Promise<void> => {
-  const desktopCheckpointRows = await tx
-    .select({
-      checkpointFileId: desktopEditSessions.checkpointFileId,
-      fileType: desktopEditSessions.fileType,
-      organizationId: workspaces.organizationId,
-      workspaceId: desktopEditSessions.workspaceId,
-    })
-    .from(desktopEditSessions)
-    .innerJoin(workspaces, eq(workspaces.id, desktopEditSessions.workspaceId))
-    .where(
-      and(
-        eq(desktopEditSessions.createdBy, currentUserId),
-        outsideRetainedMatters(
-          desktopEditSessions.workspaceId,
-          retainedWorkspaceIds,
-        ),
-        // An expired session's row no longer names its checkpoint, but the
-        // object is kept for the retention period.
-        or(
-          isNotNull(desktopEditSessions.checkpointUpdatedAt),
-          sql`${desktopEditSessions.closedAt} > now() - (${UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS} * interval '1 millisecond')`,
-        ),
-      ),
-    );
-  pushEach(
-    s3KeysToDelete,
-    desktopCheckpointRows.map((row) =>
-      createFileKey({
-        fileId: row.checkpointFileId,
-        mimeType: desktopEditMimeTypeForFileType(row.fileType),
-        organizationId: brandPersistedOrganizationId(row.organizationId),
-        workspaceId: brandPersistedWorkspaceId(row.workspaceId),
-      }),
-    ),
-  );
-
   await tx
     .delete(desktopEditHandoffs)
     .where(
@@ -1202,17 +1195,46 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
         ),
       ),
     );
-  await tx
-    .delete(desktopEditSessions)
-    .where(
-      and(
-        eq(desktopEditSessions.createdBy, currentUserId),
-        outsideRetainedMatters(
-          desktopEditSessions.workspaceId,
-          retainedWorkspaceIds,
+  await queueDeletedObjects({
+    s3KeysToDelete,
+    deleted: tx
+      .delete(desktopEditSessions)
+      .where(
+        and(
+          eq(desktopEditSessions.createdBy, currentUserId),
+          outsideRetainedMatters(
+            desktopEditSessions.workspaceId,
+            retainedWorkspaceIds,
+          ),
         ),
-      ),
-    );
+      )
+      .returning({
+        checkpointFileId: desktopEditSessions.checkpointFileId,
+        fileType: desktopEditSessions.fileType,
+        // An expired session's row no longer names its checkpoint, but the
+        // object is kept for the retention period.
+        hasCheckpoint: sql<boolean>`COALESCE(${or(
+          isNotNull(desktopEditSessions.checkpointUpdatedAt),
+          sql`${desktopEditSessions.closedAt} > now() - (${UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS} * interval '1 millisecond')`,
+        )}, false)`,
+        organizationId:
+          sql`(SELECT ${workspaces.organizationId} FROM ${workspaces} WHERE ${eq(workspaces.id, desktopEditSessions.workspaceId)})`.mapWith(
+            workspaces.organizationId,
+          ),
+        workspaceId: desktopEditSessions.workspaceId,
+      }),
+    keysOf: (row) =>
+      row.hasCheckpoint
+        ? [
+            createFileKey({
+              fileId: row.checkpointFileId,
+              mimeType: desktopEditMimeTypeForFileType(row.fileType),
+              organizationId: brandPersistedOrganizationId(row.organizationId),
+              workspaceId: brandPersistedWorkspaceId(row.workspaceId),
+            }),
+          ]
+        : [],
+  });
 };
 
 const DELETE_PDF_SIGNING_SESSIONS_TABLES = [
@@ -1265,52 +1287,40 @@ export const deletePendingUploads = async ({
   s3KeysToDelete,
   retainedWorkspaceIds,
 }: DeletePendingUploadsParams): Promise<void> => {
-  const stagedUploadRows = await lockAccountDeletionPendingUploads({
-    tx,
-    currentUserId,
-    retainedWorkspaceIds,
-  });
-  pushEach(
+  // A live writer's later finalize finds no row and routes through its own
+  // exact-key cleanup.
+  const uploads = await queueDeletedObjects({
     s3KeysToDelete,
-    stagedUploadRows.flatMap(pendingUploadS3KeysForDeletion),
-  );
-
-  const recoverableRows = stagedUploadRows.filter(
-    ({ status }) => status === "scanning" || status === "failed",
-  );
-  if (recoverableRows.length > 0) {
-    const ids = recoverableRows.map(({ id }) => id);
-    // Invalidate every live writer before transferring recovery ownership.
-    // A later finalize CAS must fail and route through the writer's exact-key
-    // cleanup, which removes the independent tombstone only after PUT settles.
-    await tx
-      .update(pendingUploads)
-      .set({
-        claimedAt: new Date(0),
-        claimedByRequestId: null,
-        rejectReason: "Account deletion cancelled the upload",
-        status: "failed",
-      })
+    deleted: tx
+      .delete(pendingUploads)
       .where(
         and(
-          inArray(pendingUploads.id, ids),
-          inArray(pendingUploads.status, PENDING_UPLOAD_RECOVERABLE_STATUSES),
+          eq(pendingUploads.userId, currentUserId),
+          outsideRetainedMatters(
+            pendingUploads.workspaceId,
+            retainedWorkspaceIds,
+          ),
         ),
-      );
-    await preserveBufferObjectCleanupIntents(tx, recoverableRows);
-  }
-
-  await tx
-    .delete(pendingUploads)
-    .where(
-      and(
-        eq(pendingUploads.userId, currentUserId),
-        outsideRetainedMatters(
-          pendingUploads.workspaceId,
-          retainedWorkspaceIds,
-        ),
-      ),
-    );
+      )
+      .returning({
+        declaredMime: pendingUploads.declaredMime,
+        id: pendingUploads.id,
+        organizationId: pendingUploads.organizationId,
+        purpose: pendingUploads.purpose,
+        purposeData: pendingUploads.purposeData,
+        status: pendingUploads.status,
+        workspaceId: pendingUploads.workspaceId,
+      }),
+    // A finalized upload's object belongs to the document it became.
+    keysOf: (row) =>
+      row.status === "finalized" ? [] : pendingUploadS3KeysForDeletion(row),
+  });
+  await preserveBufferObjectCleanupIntents(
+    tx,
+    uploads.filter(
+      ({ status }) => status === "scanning" || status === "failed",
+    ),
+  );
 };
 
 export type DeleteFileComparisonUploadsParams = {
@@ -1333,27 +1343,22 @@ export const deleteFileComparisonUploads = async ({
   currentUserId,
   s3KeysToDelete,
 }: DeleteFileComparisonUploadsParams): Promise<void> => {
-  const stagedRows = await tx
-    .select({
-      id: fileComparisonUploads.id,
-      organizationId: fileComparisonUploads.organizationId,
-    })
-    .from(fileComparisonUploads)
-    .where(eq(fileComparisonUploads.userId, currentUserId))
-    .for("update");
-  pushEach(
+  await queueDeletedObjects({
     s3KeysToDelete,
-    stagedRows.map((row) =>
+    deleted: tx
+      .delete(fileComparisonUploads)
+      .where(eq(fileComparisonUploads.userId, currentUserId))
+      .returning({
+        id: fileComparisonUploads.id,
+        organizationId: fileComparisonUploads.organizationId,
+      }),
+    keysOf: (row) => [
       fileComparisonObjectKey({
         organizationId: row.organizationId,
         uploadId: row.id,
       }),
-    ),
-  );
-
-  await tx
-    .delete(fileComparisonUploads)
-    .where(eq(fileComparisonUploads.userId, currentUserId));
+    ],
+  });
 };
 
 export type DeleteUserFilesParams = {
@@ -1415,58 +1420,52 @@ export const deleteUserFiles = async ({
   // over one reclamation window; their keys join the durable cleanup request.
   // Claims cannot outlive their absolute lease, so reclamation waits until
   // every possible publication has stopped, storage cancellation included.
-  const exportObjects = await tx
-    .delete(accountExports)
-    .where(eq(accountExports.userId, currentUserId))
-    .returning({
-      keys: accountExports.attemptObjectKeys,
-      notBefore:
-        sql`clock_timestamp() + (${ACCOUNT_EXPORT_LIMITS.leaseMs + ACCOUNT_EXPORT_LIMITS.publicationCancellationMarginMs} * INTERVAL '1 millisecond')`.mapWith(
-          accountExports.createdAt,
-        ),
-    });
-  for (const { keys } of exportObjects) {
-    pushEach(s3KeysToDelete, keys);
-  }
-  // One statement picks the files and reports their keys: others upload into
-  // the member's threads meanwhile, and no row may go without its objects.
-  const files = await tx
-    .delete(userFiles)
-    .where(
-      inArray(
-        userFiles.id,
-        accountUserFileIds({ tx, currentUserId, retainedWorkspaceIds }),
-      ),
-    )
-    .returning({
-      s3Key: userFiles.s3Key,
-      thumbnailFileId: userFiles.thumbnailFileId,
-      organizationId:
-        sql`(SELECT ${chatThreads.organizationId} FROM ${chatThreads} WHERE ${eq(chatThreads.id, userFiles.threadId)})`.mapWith(
-          chatThreads.organizationId,
-        ),
-      userId: userFiles.userId,
-    });
-  pushEach(
+  const exportObjects = await queueDeletedObjects({
     s3KeysToDelete,
-    files
-      .flatMap((file) =>
-        file.thumbnailFileId
-          ? [
-              file.s3Key,
-              createUserFileThumbnailKey({
-                sourceKey: file.s3Key,
-                thumbnailFileId: file.thumbnailFileId,
-                organizationId: brandPersistedOrganizationId(
-                  file.organizationId,
-                ),
-                uploaderUserId: brandPersistedUserId(file.userId),
-              }),
-            ]
-          : [file.s3Key],
+    deleted: tx
+      .delete(accountExports)
+      .where(eq(accountExports.userId, currentUserId))
+      .returning({
+        keys: accountExports.attemptObjectKeys,
+        notBefore:
+          sql`clock_timestamp() + (${ACCOUNT_EXPORT_LIMITS.leaseMs + ACCOUNT_EXPORT_LIMITS.publicationCancellationMarginMs} * INTERVAL '1 millisecond')`.mapWith(
+            accountExports.createdAt,
+          ),
+      }),
+    keysOf: ({ keys }) => keys,
+  });
+  await queueDeletedObjects({
+    s3KeysToDelete,
+    deleted: tx
+      .delete(userFiles)
+      .where(
+        inArray(
+          userFiles.id,
+          accountUserFileIds({ tx, currentUserId, retainedWorkspaceIds }),
+        ),
       )
-      .filter((key) => key !== null),
-  );
+      .returning({
+        s3Key: userFiles.s3Key,
+        thumbnailFileId: userFiles.thumbnailFileId,
+        organizationId:
+          sql`(SELECT ${chatThreads.organizationId} FROM ${chatThreads} WHERE ${eq(chatThreads.id, userFiles.threadId)})`.mapWith(
+            chatThreads.organizationId,
+          ),
+        userId: userFiles.userId,
+      }),
+    keysOf: (file) =>
+      file.thumbnailFileId
+        ? [
+            file.s3Key,
+            createUserFileThumbnailKey({
+              sourceKey: file.s3Key,
+              thumbnailFileId: file.thumbnailFileId,
+              organizationId: brandPersistedOrganizationId(file.organizationId),
+              uploaderUserId: brandPersistedUserId(file.userId),
+            }),
+          ]
+        : [file.s3Key],
+  });
   return exportObjects.at(0)?.notBefore ?? null;
 };
 

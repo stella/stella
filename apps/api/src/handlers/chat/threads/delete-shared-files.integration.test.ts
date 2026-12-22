@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { eq, getTableName } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
 
@@ -23,6 +23,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { landBeforeDelete } from "@/api/tests/helpers/late-row";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
@@ -178,25 +179,12 @@ describe("a shared thread that holds a co-worker's file", () => {
         currentUserId: ids.userAdmin,
         retainedWorkspaceIds: [],
       };
-      const deleteFrom = erased.tx.delete.bind(erased.tx);
-      // The upload lands after every read this step makes ahead of the
-      // delete, as one that commits there does at READ COMMITTED.
-      const deletes = spyOn(erased.tx, "delete").mockImplementation((table) => {
-        const query = deleteFrom(table);
-        if (getTableName(table) === getTableName(userFiles)) {
-          const run = query.execute.bind(query);
-          query.execute = async (...args) => {
-            await tx.insert(userFiles).values(late);
-            return await run(...args);
-          };
-        }
-        return query;
+      await landBeforeDelete({
+        land: async () => await tx.insert(userFiles).values(late),
+        run: async () => await deleteUserFiles({ ...erased, s3KeysToDelete }),
+        table: userFiles,
+        tx: erased.tx,
       });
-      try {
-        await deleteUserFiles({ ...erased, s3KeysToDelete });
-      } finally {
-        deletes.mockRestore();
-      }
       await deleteChatThreadsAndFileLinks(erased);
     });
     expect(await leftOf(threadId)).toEqual(NOTHING_LEFT);
