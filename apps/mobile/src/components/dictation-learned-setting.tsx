@@ -4,10 +4,7 @@ import { randomUUID } from "expo-crypto";
 import { View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
-import {
-  directedLine,
-  isolatedText,
-} from "@stll/api-contract/directional-text";
+import { directedLine, isolatedText } from "@stll/api-contract/display-name";
 import { getUiLocaleDirection } from "@stll/locales";
 import type {
   LearnedFix,

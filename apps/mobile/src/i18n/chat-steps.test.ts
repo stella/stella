@@ -293,8 +293,7 @@ describe("a failed answer", () => {
   });
 
   test("places the two values of a learned fix as it places a moved file's paths", () => {
-    // The browser spec `moved-file-order.geometry.spec.ts` measures the order
-    // that phrase renders in; the same phrase renders in the same order.
+    // Both are isolated and directed alike, so one phrase is one order.
     for (const locale of UI_LOCALES) {
       const { chat, settings } = CATALOGS[locale];
       expect(settings.dictationLearnedFix).toBe(chat.localRun.fileMoved);

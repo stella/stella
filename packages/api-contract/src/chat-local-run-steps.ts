@@ -9,7 +9,7 @@ import {
   isChatLocalRunToolName,
   parseChatLocalRunToolCall,
 } from "./chat-local-run-tool";
-import { directedLine, isolatedText } from "./directional-text";
+import { directedLine, isolatedText } from "./display-name";
 
 /**
  * How every client shows the steps a coding agent took on the member's

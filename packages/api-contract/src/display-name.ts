@@ -16,8 +16,21 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
 const DIRECTIONAL_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/gu;
 
 /** Removes explicit directional formatting from text a person typed. */
-export const stripDirectionalControls = (text: string): string =>
+const stripDirectionalControls = (text: string): string =>
   text.replaceAll(DIRECTIONAL_CONTROLS, "");
+
+/**
+ * `value` as one unit that neither reorders its line nor is reordered, for a
+ * line rendered as one string (`BidiText` does it for elements). A neutral
+ * mark between two values, such as an arrow, takes the values' direction
+ * unless each is isolated and the line states its own (`directedLine`).
+ */
+export const isolatedText = (value: string): string =>
+  `\u2068${stripDirectionalControls(value)}\u2069`;
+
+/** `line` read in `direction`, whatever text surrounds it. */
+export const directedLine = (line: string, direction: "ltr" | "rtl"): string =>
+  `${direction === "rtl" ? "\u2067" : "\u2066"}${line}\u2069`;
 
 type StripDirectionalControlsAction = v.BaseTransformation<
   string,

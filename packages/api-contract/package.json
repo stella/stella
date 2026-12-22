@@ -34,7 +34,6 @@
     "./resource-id": "./src/resource-id.ts",
     "./contact-date": "./src/contact-date.ts",
     "./contact-write": "./src/contact-write.ts",
-    "./directional-text": "./src/directional-text.ts",
     "./display-name": "./src/display-name.ts",
     "./conversion-refusal": "./src/conversion-refusal.ts",
     "./mcp": "./src/mcp.ts",
