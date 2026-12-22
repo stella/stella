@@ -289,10 +289,7 @@ import {
   type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
-import {
-  type ChatCompactionBudget,
-  compactionBudgetForRun,
-} from "@/api/lib/chat/compaction-budget";
+import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
 import {
   type ContextNoticeStamp,
   createContextNoticeStamp,
@@ -2875,10 +2872,11 @@ const runChatAttempt = async function* (
       caching,
       compactionAnalytics,
       compactionFeature,
-      // The sandbox's Codex harness runs its own OpenAI model.
-      compactionModel: sandboxRun
-        ? { modelId: sandboxRun.harnessModel, provider: "openai" }
-        : model,
+      // The sandbox's Codex harness runs its own OpenAI model, while the
+      // turn's model still writes the summaries.
+      compactionModels: sandboxRun
+        ? [model, { modelId: sandboxRun.harnessModel, provider: "openai" }]
+        : [model],
       onHistoryTrimmed,
       model,
       modelId,
@@ -3066,8 +3064,8 @@ type ChatRuntimeMiddlewareProps = {
   caching: CachingDecision;
   compactionAnalytics: TanStackAIAnalyticsCallbacks;
   compactionFeature: ChatCompactionFeature;
-  /** The model whose window the run's history has to fit. */
-  compactionModel: Pick<ResolvedTanStackTextModel, "modelId" | "provider">;
+  /** The models whose windows the run's history has to fit. */
+  compactionModels: Parameters<typeof compactionBudgetForRun>[0]["models"];
   onHistoryTrimmed: (notice: ChatContextNotice) => void;
   model: ResolvedTanStackTextModel;
   modelId: string | undefined;
@@ -3103,7 +3101,7 @@ const createChatRuntimeMiddleware = ({
   caching,
   compactionAnalytics,
   compactionFeature,
-  compactionModel,
+  compactionModels,
   onHistoryTrimmed,
   model,
   modelId,
@@ -3118,7 +3116,6 @@ const createChatRuntimeMiddleware = ({
   threadId,
 }: ChatRuntimeMiddlewareProps): ChatMiddleware => {
   let lastLoopRecoveryKey: string | null = null;
-  let compactionBudget: ChatCompactionBudget | null = null;
   const terminalHooks = createTanStackTerminalHooks((event) => {
     switch (event.type) {
       case "completed":
@@ -3185,13 +3182,13 @@ const createChatRuntimeMiddleware = ({
       const projectedMessages = browseWebResultsForModel(
         retainToolResultsForModel(config.messages),
       );
-      compactionBudget ??= compactionBudgetForRun({
-        model: compactionModel,
-        orgAIConfig,
-        promptTokens: estimatePromptTokens(config),
-      });
       const compactedMessages = await compactModelMessagesForModel({
-        ...compactionBudget,
+        // Per step: a discovered tool joins the prompt mid-run.
+        ...compactionBudgetForRun({
+          models: compactionModels,
+          orgAIConfig,
+          promptTokens: estimatePromptTokens(config),
+        }),
         abortSignal,
         aiAnalytics: compactionAnalytics,
         messages: projectedMessages,

@@ -1467,7 +1467,7 @@ describe("per-model compaction budget", () => {
     const promptTokens = 80_000;
     for (const [modelId, window] of Object.entries(CONTEXT_WINDOW_TOKENS)) {
       const { triggerTokens } = compactionBudgetForRun({
-        model: { modelId, provider: "openai" },
+        models: [{ modelId, provider: "openai" }],
         orgAIConfig: null,
         promptTokens,
       });
@@ -1476,6 +1476,17 @@ describe("per-model compaction budget", () => {
         expect(promptTokens + triggerTokens * 2).toBeLessThanOrEqual(window);
       }
     }
+  });
+
+  test("a run's history fits the smallest window that reads it", () => {
+    const large = { modelId: "gpt-6-luna", provider: "openai" } as const;
+    const small = { modelId: "unknown-model", provider: "openai" } as const;
+    const budget = (
+      models: Parameters<typeof compactionBudgetForRun>[0]["models"],
+    ) => compactionBudgetForRun({ models, orgAIConfig: null, promptTokens: 0 });
+    expect(budget([large]).triggerTokens).toBe(200_000);
+    expect(budget([large, small])).toEqual(budget([small]));
+    expect(budget([small, large])).toEqual(budget([small]));
   });
 
   test("scales the preserved tail proportionally to the trigger", () => {

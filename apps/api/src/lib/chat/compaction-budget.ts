@@ -1,3 +1,4 @@
+import { getContextWindowTokens } from "@stll/ai-catalog";
 /**
  * Per-thread compaction budget: resolves the chat model the next send would
  * use, maps it through the catalog's documented context window, and derives
@@ -9,7 +10,7 @@
  * checkpointing), the read path (to size the context meter), and the compactor,
  * so a thread's meter denominator matches the trigger its next send applies.
  */
-import { getContextWindowTokens } from "@stll/ai-catalog";
+import { minOf } from "@stll/collections";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -56,24 +57,33 @@ const budgetForWindow = (
   };
 };
 
-/**
- * The budget of a run whose serving model and prompt are known. The trigger
- * weighs messages alone, so the history shares what the system prompt and
- * tools leave of the window.
- */
-export const compactionBudgetForRun = ({
-  model: { modelId, provider },
-  orgAIConfig,
-  promptTokens,
-}: {
-  model: { modelId: string; provider: TanStackTextProvider };
+type RunCompactionBudgetOptions = {
+  /** Every model that reads the history: the one serving the run, and the one
+   *  that summarizes it. The smallest window sets the budget. */
+  models: readonly [RunModel, ...RunModel[]];
   orgAIConfig: OrgAIConfig | null;
   /** The estimated size of the system prompt and tools. */
   promptTokens: number;
-}): ChatCompactionBudget =>
+};
+
+type RunModel = { modelId: string; provider: TanStackTextProvider };
+
+/**
+ * The budget of a run whose models and prompt are known. The trigger weighs
+ * messages alone, so the history shares what the system prompt and tools
+ * leave of the window.
+ */
+export const compactionBudgetForRun = ({
+  models,
+  orgAIConfig,
+  promptTokens,
+}: RunCompactionBudgetOptions): ChatCompactionBudget =>
   budgetForWindow(
-    modelContextWindowTokens({ provider, modelId, orgConfig: orgAIConfig }) -
-      promptTokens,
+    minOf(
+      models.map(({ modelId, provider }) =>
+        modelContextWindowTokens({ provider, modelId, orgConfig: orgAIConfig }),
+      ),
+    ) - promptTokens,
   );
 
 /**

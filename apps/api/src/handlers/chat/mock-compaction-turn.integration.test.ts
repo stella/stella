@@ -272,7 +272,7 @@ test.each(["completed", "stalled"] as const)(
                 threadId,
               }),
             ),
-          { label: "mock chat response", timeoutMs: 50_000 },
+          { label: "mock chat response", timeoutMs: 40_000 },
         );
         expect(response).toBeInstanceOf(Response);
         if (!(response instanceof Response)) {
@@ -307,7 +307,7 @@ test.each(["completed", "stalled"] as const)(
       await harness.close();
     }
   },
-  75_000,
+  65_000,
 );
 
 test("a turn's steps keep the history that its model's own budget keeps", async () => {

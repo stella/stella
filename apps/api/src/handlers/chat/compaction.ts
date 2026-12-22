@@ -48,9 +48,10 @@ import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 // Compaction serves an interactive turn; a stalled summary falls back to the
 // bounded recent history and its visible context notice.
 //
-// A send summarizes before its response starts, so its deadline stays inside
-// the 60 s an idle proxy connection may last.
-const SEND_COMPACTION_DEADLINE_MS = 45_000;
+// A send summarizes before its response starts. Together with the external
+// tool discovery that follows, it stays inside the 60 s an idle proxy
+// connection may last.
+const SEND_COMPACTION_DEADLINE_MS = 35_000;
 // A step summarizes inside an open stream, which the heartbeat keeps alive.
 const STEP_COMPACTION_DEADLINE_MS = 60_000;
 
