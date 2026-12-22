@@ -3675,6 +3675,7 @@
   "errors.apiCodes.encryptedContent": "Encrypted document content cannot be extracted. Remove the password from the file and try again.",
   "errors.apiCodes.filePropertyTypeImmutable": "File property types cannot be changed. Keep the existing type; create a custom property for other values.",
   "errors.apiCodes.fileSecurityRejected": "The file was rejected by a security check. Remove the flagged content and upload a cleaned copy.",
+  "errors.apiCodes.flowReviewStepChanged": "This review step is no longer open. Check the workflow's current step before you decide.",
   "errors.apiCodes.forbidden": "You do not have permission to do this.",
   "errors.apiCodes.hostedCheckoutOpen": "A checkout for this organization is already open. Complete it, or start a new one after it expires.",
   "errors.apiCodes.hostedSubscriptionLive": "This organization already has a subscription. Change it under Manage hosted usage.",

@@ -170,6 +170,7 @@ export const flowReviewGateFixture = async (
             workspaceId,
             organizationId,
             runId,
+            stepIndex: 0,
             userId,
             recordAuditEvent,
             decision: action,

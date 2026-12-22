@@ -584,6 +584,7 @@
       "encryptedContent": "Non è possibile estrarre il contenuto di un documento cifrato. Rimuovi la password dal file e riprova.",
       "filePropertyTypeImmutable": "Il tipo di una proprietà dei file non può essere modificato. Mantieni il tipo esistente; crea una proprietà personalizzata per altri valori.",
       "fileSecurityRejected": "Il file è stato rifiutato da un controllo di sicurezza. Rimuovi il contenuto segnalato e carica una copia ripulita.",
+      "flowReviewStepChanged": "Questa fase di revisione non è più aperta. Controlla la fase attuale del flusso di lavoro prima di decidere.",
       "forbidden": "Non hai i permessi per eseguire questa operazione.",
       "hostedCheckoutOpen": "Per questa organizzazione è già aperto un checkout. Completalo oppure avviane uno nuovo dopo la scadenza.",
       "hostedSubscriptionLive": "Questa organizzazione ha già un abbonamento. Modificalo in «Gestisci l’utilizzo ospitato».",

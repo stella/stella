@@ -1,4 +1,4 @@
-import { Panic, Result, UnhandledException } from "better-result";
+import { Panic, panic, Result, UnhandledException } from "better-result";
 /**
  * Integration test for the Workflows run pipeline: an `ai` step, a
  * `review-gate` step, and a `create-document` step chained through the
@@ -258,14 +258,26 @@ const notifyRunCompleted: typeof notifyFlowRunActorOfCompletion = async (
     asTestRaw<Parameters<typeof fileFlowRunCompletionNotice>[1]>(testDb),
   );
 
+/** Decide the step the run is on, as a reviewer with a current page does. */
 const resolveFlowReviewGate = async (
-  options: Parameters<typeof resolveFlowReviewGateWithDependencies>[0],
-) =>
-  await resolveFlowReviewGateWithDependencies(options, {
-    broadcastUpdate,
-    enqueueStep: enqueueFlowStepMock,
-    notifyRunCompleted,
+  options: Omit<
+    Parameters<typeof resolveFlowReviewGateWithDependencies>[0],
+    "stepIndex"
+  >,
+) => {
+  const run = await testDb.query.flowRuns.findFirst({
+    where: { id: { eq: options.runId } },
+    columns: { currentStepIndex: true },
   });
+  return await resolveFlowReviewGateWithDependencies(
+    { ...options, stepIndex: run?.currentStepIndex ?? panic("Run missing") },
+    {
+      broadcastUpdate,
+      enqueueStep: enqueueFlowStepMock,
+      notifyRunCompleted,
+    },
+  );
+};
 
 // ── Fixture data ─────────────────────────────────────────
 
@@ -1032,7 +1044,8 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     if (Result.isError(stale)) {
       expect(stale.error).toMatchObject({
         status: 409,
-        message: "This run has no open review gate.",
+        code: "flow_review_step_changed",
+        message: "This review step is no longer open.",
       });
     }
     expect(await readState()).toEqual(before);
@@ -1969,6 +1982,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           workspaceId,
           organizationId,
           runId,
+          stepIndex: 1,
           userId,
           decision: "approved",
           note: null,
