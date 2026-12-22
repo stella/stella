@@ -333,7 +333,10 @@ const READERS: Readonly<Record<string, string>> = {
     "Offers files of published skills.",
   "handlers/organization-settings/billing-drafts/update.ts":
     "Accepts files of published skills and those already chosen.",
+  "handlers/skill-builds/citation-check.ts":
+    "Says how far its citations were checked.",
   "handlers/skills/commands/list.ts": "Serves switched-on skills.",
+  "handlers/skills/get.ts": "Names who last edited it.",
   "handlers/skills/list.ts": "Says whether it is published.",
   "handlers/skills/managed-skill.ts": "Checks who may edit it.",
   "lib/account-export/pages.ts": "A member's own data.",
@@ -349,6 +352,8 @@ const READERS: Readonly<Record<string, string>> = {
   "lib/billing/billing-guidelines.ts": "Drafts from published skills.",
   "lib/db/aggregate-lock.ts": "Locks it.",
   "lib/signals/read.ts": "Checks who may see a signal about it.",
+  "lib/skill-builds/own-file-names.ts":
+    "Scans what its author has just saved for names.",
   "lib/skills/install.ts": "Finds a free name.",
 };
 const SKILL_READ =
