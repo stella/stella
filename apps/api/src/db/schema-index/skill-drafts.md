@@ -4,39 +4,39 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## agent_skill_drafts · `agentSkillDrafts` · skill-drafts.ts:42 · rls
+## agent_skill_drafts · `agentSkillDrafts` · skill-drafts.ts:43 · rls
 
 The unpublished changes to a published skill, one shared draft per skill.
 
 ```text
-agent_skill_drafts.skill_id          safeUuid            pk,fk,not null    skill-drafts.ts:45
-agent_skill_drafts.organization_id   safeOrganizationId  fk,not null       skill-drafts.ts:48
-agent_skill_drafts.fields            jsonb               default,not null  skill-drafts.ts:52  The changed columns by name; an absent one is as published.
-agent_skill_drafts.body              text                null              skill-drafts.ts:54  The changed instructions; null when they are as published.
-agent_skill_drafts.base_body_sha256  varchar             null              skill-drafts.ts:57  Digest of the published instructions the changed ones started from.
-agent_skill_drafts.content_hash      varchar             null              skill-drafts.ts:60  The hash the skill would store if the draft were published now; null while nothing is unpublished, so a chat stops trusting a discarded one.
-agent_skill_drafts.text_updated_by   text                fk,null           skill-drafts.ts:62  Who last changed the instructions or the columns; files carry their own.
-agent_skill_drafts.copy_writes       integer             default,not null  skill-drafts.ts:66  Writes to the draft so far, its publications and discards included.
-agent_skill_drafts.created_at        timestamptz         default,not null  skill-drafts.ts:67
-agent_skill_drafts.updated_at        timestamptz         default,not null  skill-drafts.ts:68
+agent_skill_drafts.skill_id          safeUuid            pk,fk,not null    skill-drafts.ts:46
+agent_skill_drafts.organization_id   safeOrganizationId  fk,not null       skill-drafts.ts:49
+agent_skill_drafts.fields            jsonb               default,not null  skill-drafts.ts:53  The changed columns by name; an absent one is as published.
+agent_skill_drafts.body              text                null              skill-drafts.ts:55  The changed instructions; null when they are as published.
+agent_skill_drafts.base_body_sha256  varchar             null              skill-drafts.ts:58  Digest of the published instructions the changed ones started from.
+agent_skill_drafts.content_hash      varchar             null              skill-drafts.ts:61  The hash the skill would store if the draft were published now; null while nothing is unpublished, so a chat stops trusting a discarded one.
+agent_skill_drafts.text_updated_by   text                fk,null           skill-drafts.ts:63  Who last changed the instructions or the columns; files carry their own.
+agent_skill_drafts.copy_writes       integer             default,not null  skill-drafts.ts:67  Writes to the draft so far, its publications and discards included.
+agent_skill_drafts.created_at        timestamptz         default,not null  skill-drafts.ts:68
+agent_skill_drafts.updated_at        timestamptz         default,not null  skill-drafts.ts:69
 ```
 
-## agent_skill_draft_files · `agentSkillDraftFiles` · skill-drafts.ts:85 · rls
+## agent_skill_draft_files · `agentSkillDraftFiles` · skill-drafts.ts:87 · rls
 
 One changed file of a draft.
 
 ```text
-agent_skill_draft_files.id                   pUuid               pk,not null       skill-drafts.ts:89   An added file keeps this id when it is published.
-agent_skill_draft_files.organization_id      safeOrganizationId  fk,not null       skill-drafts.ts:90
-agent_skill_draft_files.skill_id             safeUuid            fk,not null       skill-drafts.ts:93
-agent_skill_draft_files.resource_id          safeUuid            fk,null           skill-drafts.ts:94
-agent_skill_draft_files.path                 varchar             null              skill-drafts.ts:95
-agent_skill_draft_files.content              text                null              skill-drafts.ts:96
-agent_skill_draft_files.size_bytes           integer             null              skill-drafts.ts:97
-agent_skill_draft_files.original_s3_key      text                null              skill-drafts.ts:99   The uploaded bytes of a new file, as on `agent_skill_resources`.
-agent_skill_draft_files.original_sha256      varchar             null              skill-drafts.ts:100
-agent_skill_draft_files.original_size_bytes  integer             null              skill-drafts.ts:101
-agent_skill_draft_files.original_media_type  text                null              skill-drafts.ts:102
-agent_skill_draft_files.updated_by           text                fk,null           skill-drafts.ts:103
-agent_skill_draft_files.created_at           timestamptz         default,not null  skill-drafts.ts:106
+agent_skill_draft_files.id                   pUuid               pk,not null       skill-drafts.ts:91   An added file keeps this id when it is published.
+agent_skill_draft_files.organization_id      safeOrganizationId  fk,not null       skill-drafts.ts:92
+agent_skill_draft_files.skill_id             safeUuid            fk,not null       skill-drafts.ts:95
+agent_skill_draft_files.resource_id          safeUuid            fk,null           skill-drafts.ts:96
+agent_skill_draft_files.path                 varchar             null              skill-drafts.ts:97
+agent_skill_draft_files.content              text                null              skill-drafts.ts:98
+agent_skill_draft_files.size_bytes           integer             null              skill-drafts.ts:99
+agent_skill_draft_files.original_s3_key      text                null              skill-drafts.ts:101  The uploaded bytes of a new file, as on `agent_skill_resources`.
+agent_skill_draft_files.original_sha256      varchar             null              skill-drafts.ts:102
+agent_skill_draft_files.original_size_bytes  integer             null              skill-drafts.ts:103
+agent_skill_draft_files.original_media_type  text                null              skill-drafts.ts:104
+agent_skill_draft_files.updated_by           text                fk,null           skill-drafts.ts:105
+agent_skill_draft_files.created_at           timestamptz         default,not null  skill-drafts.ts:108
 ```
