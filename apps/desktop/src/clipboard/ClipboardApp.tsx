@@ -1916,7 +1916,7 @@ const ClipboardApp = () => {
       clipboardHeldCursor({
         cursor,
         items: filteredItems,
-        searching: filterQuery !== "",
+        searching: filterQuery.trim() !== "",
       }),
     );
   });

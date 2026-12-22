@@ -2857,6 +2857,8 @@ impl ClipboardManager {
       }
       return Err(error);
     }
+    // The cached capture may be this picture, still without its words.
+    self.latest_capture_update = None;
     Ok(!changed.is_empty())
   }
 
