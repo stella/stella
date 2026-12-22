@@ -1,4 +1,4 @@
-// parser-output-unchanged: Appending identifiers individually preserves their order before normalization.
+// parser-output-unchanged: [case-law-citations] Appending identifiers individually preserves their order before normalization.
 // parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
 // parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
 // parser-output-unchanged: [case-law-citations] only publisher record references are exempt from self-citation; no existing decision carries one.
