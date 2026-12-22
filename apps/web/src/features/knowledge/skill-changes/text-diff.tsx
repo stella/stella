@@ -1,6 +1,6 @@
 import { ReviewDiffText } from "@stll/ui/review-diff-text";
 
-import { compareLines } from "./compare-file.logic";
+import { compareLines } from "@/components/skill-changes/compare-file.logic";
 
 type TextDiffProps = { baseline: string; text: string };
 

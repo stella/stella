@@ -26,6 +26,9 @@ type MovedFilesOptions = {
 
 type FileChanges = SkillChanges["files"];
 
+// A skill without a draft has nothing unpublished.
+const NO_CHANGES: FileChanges = [];
+
 /** Where a file is published, as its draft entry or its absence tells. */
 const publishedPathOf = (
   path: string,
@@ -53,11 +56,10 @@ const movedChanges = (
   { draft }: Pick<MovedCopy, "draft">,
   { editorId, movedAt, write: { moves, rewritten } }: MovedFilesOptions,
 ): SkillChanges | null => {
-  const deleted = (draft?.files ?? []).filter(
-    ({ change }) => change === "deleted",
-  );
+  const before = draft === null ? NO_CHANGES : draft.files;
+  const deleted = before.filter(({ change }) => change === "deleted");
   const kept = new Map(
-    (draft?.files ?? [])
+    before
       .filter(({ change }) => change !== "deleted")
       .map((file) => [file.path, file]),
   );
@@ -69,7 +71,7 @@ const movedChanges = (
   );
   for (const path of new Set([...moves.values(), ...written])) {
     const from = formerPaths.get(path) ?? path;
-    const entry = (draft?.files ?? []).find(
+    const entry = before.find(
       (file) => file.path === from && file.change !== "deleted",
     );
     const publishedPath = publishedPathOf(from, entry);

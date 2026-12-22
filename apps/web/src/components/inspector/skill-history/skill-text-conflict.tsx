@@ -244,20 +244,22 @@ export const SkillTextConflict = ({
     return null;
   }
   const [at, text] = conflict;
+  // The notice waits for this and says when nothing could be read.
+  const loadLatest = async () => {
+    // The own text goes only once the stored one is here.
+    if ((await readAgain()) === null) {
+      return false;
+    }
+    owner.discardOnly(new Map([[at, text]]));
+    return true;
+  };
   return (
     <TextConflictNotice
       changedBy={skill && lastColleague(skill, { path: at, userId })?.name}
       className={className}
       key={at}
       name={at.split("/").at(-1) ?? at}
-      onLoad={async () => {
-        // The own text goes only once the stored one is here.
-        if ((await readAgain()) === null) {
-          return false;
-        }
-        owner.discardOnly(new Map([[at, text]]));
-        return true;
-      }}
+      onLoad={loadLatest}
       typed={
         // The frontmatter is not part of what the editor shows.
         at === SKILL_FILE_NAME ? toEditorMarkdown(text.content) : text.content

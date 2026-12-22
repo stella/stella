@@ -14,7 +14,6 @@ import {
 import { skillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { SkillChangesReview } from "@/components/skill-changes/skill-changes-review";
-import { TextDiff } from "@/components/skill-changes/text-diff";
 import {
   SKILL_FIELD_LABEL,
   skillFieldChanges,
@@ -45,6 +44,7 @@ import {
   type SkillReview,
   type SkillReviewChanges,
 } from "./skill-review.logic";
+import { TextDiff } from "./text-diff";
 import { useReviewColumns, useViewedFiles } from "./viewed-files";
 
 type SkillDraftReviewProps = {

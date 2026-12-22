@@ -50,6 +50,9 @@ export const SkillPageConflict = ({
   const column = cn(
     filled ? "max-w-5xl max-lg:px-4" : SKILL_EDITOR_WIDTH_CLASS,
   );
+  // The notice waits for the answer and says when nothing could be read.
+  const loadHeldBack = async () =>
+    heldBack !== null && (await onLoadField(heldBack));
   return (
     <>
       <SkillTextConflict {...file} className={column} />
@@ -74,7 +77,7 @@ export const SkillPageConflict = ({
           changedBy={file.skill && lastColleague(file.skill, { userId })?.name}
           className={column}
           name={t(SKILL_TEXT_FIELD_LABELS[heldBack])}
-          onLoad={async () => await onLoadField(heldBack)}
+          onLoad={loadHeldBack}
           typed={typed[heldBack]}
         />
       )}

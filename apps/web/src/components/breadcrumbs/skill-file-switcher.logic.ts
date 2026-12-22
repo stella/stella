@@ -54,7 +54,7 @@ export const skillSwitcherFiles = ({
 }: SkillSwitcherFilesInput): SwitcherFile[] => {
   const changed = new Map<string, SkillChanges["files"][number]>();
   const deleted: SwitcherFile[] = [];
-  for (const file of changes?.files ?? []) {
+  for (const file of changes === null ? [] : changes.files) {
     if (file.change === "deleted") {
       deleted.push(switcherFile(file.path, file.change));
     } else {

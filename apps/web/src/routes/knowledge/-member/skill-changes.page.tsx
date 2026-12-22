@@ -94,19 +94,20 @@ const MemberSkillChanges = ({ skillId }: { skillId: string }) => {
       </>
     );
   }
+  // The review waits for this, as part of the publication it reports on.
+  const leave = async () =>
+    origin === "billing"
+      ? await navigate({ to: "/settings/organization/billing" })
+      : await navigate({
+          params: { skillId },
+          to: "/knowledge/tools/skills/$skillId",
+        });
   return (
     <>
       <QueryViewFeedback view={view} />
       <SkillDraftReview
         changes={review.changes}
-        onPublished={async () => {
-          await (origin === "billing"
-            ? navigate({ to: "/settings/organization/billing" })
-            : navigate({
-                params: { skillId },
-                to: "/knowledge/tools/skills/$skillId",
-              }));
-        }}
+        onPublished={leave}
         onPublishing={setPublishing}
         origin={origin}
         review={review}

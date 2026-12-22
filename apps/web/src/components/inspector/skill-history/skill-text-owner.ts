@@ -20,8 +20,6 @@ export type SkillFileText = { content: string; path: string };
 /** The files a write gave another path: the old one, and the new one. */
 type SkillFileMoves = ReadonlyMap<string, string>;
 
-const NO_MOVES: SkillFileMoves = new Map();
-
 /** A write of this window: the copy it was based on, and the one it made. */
 export type SkillCopyWrite = {
   copyVersion: string;
@@ -59,8 +57,6 @@ type UnsavedSkillText = {
 
 /** What the server does not hold yet, by the path the file has now. */
 export type UnsavedSkillTexts = ReadonlyMap<string, UnsavedSkillText>;
-
-const NOTHING_UNSAVED: UnsavedSkillTexts = new Map();
 
 type SkillTextOwnerOptions = {
   /** Tells which refusals mean that somebody else changed the skill. */
@@ -196,7 +192,7 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
       written({
         copyVersion: result.copyVersion,
         expectedCopyVersion,
-        moves: NO_MOVES,
+        moves: new Map(),
         replaced,
         rewritten: [],
       });
@@ -256,7 +252,7 @@ const createFailedSaves = () => {
 
 /** The unsaved texts by path, and everyone who follows them. */
 const createUnsavedTexts = (onUnsaved: (anyUnsaved: boolean) => void) => {
-  let unsaved = NOTHING_UNSAVED;
+  let unsaved: UnsavedSkillTexts = new Map();
   const listeners = new Set<() => void>();
 
   const change = (edit: (next: Map<string, UnsavedSkillText>) => void) => {
@@ -555,7 +551,7 @@ export const createSkillTextOwner = ({
     const saved = {
       copyVersion: sent.value.copyVersion,
       expectedCopyVersion,
-      moves: NO_MOVES,
+      moves: new Map(),
       replaced: NO_FILES,
       rewritten: [],
     };
@@ -634,7 +630,7 @@ export const createSkillTextOwner = ({
         file: before?.file ?? Symbol(at),
         origin: before?.origin ?? origin,
         read: before === undefined ? read : before.read,
-        unanswered: before?.unanswered ?? [],
+        unanswered: before === undefined ? [] : before.unanswered,
         writer,
       };
       texts.change((next) => next.set(at, text));
