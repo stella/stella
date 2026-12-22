@@ -1468,9 +1468,17 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
     if (run !== listed) {
       Object.assign(step, { run });
     }
-    // One script checks the connect weight directory, which replaced the file
-    // the diff listed, for changed and untracked files.
-    const weightCheck = "bun scripts/check-connect-weight-files.ts\n";
+    // A dispatched proof uses the checked-out revision's weight layout.
+    const weightCheck = [
+      "# Dispatched release proofs can check out the single-file layout before #11672.",
+      'if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ! -e scripts/check-connect-weight-files.ts ]]; then',
+      "  git cat-file -e HEAD:apps/api/mcp-connect-tool-weights.json",
+      "  git diff --exit-code HEAD -- apps/api/mcp-connect-tool-weights.json",
+      "else",
+      "  bun scripts/check-connect-weight-files.ts",
+      "fi",
+      "",
+    ].join("\n");
     const runtimeCheck = "bun scripts/check-cli-runtime-generation.ts\n";
     let migrated = run.replace(
       `  apps/api/mcp-connect-tool-weights.json${continuation}\n`,
@@ -1479,7 +1487,7 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
     if (!migrated.includes(weightCheck)) {
       expect(migrated).toContain(runtimeCheck);
       migrated = migrated.replace(
-        runtimeCheck,
+        /^(?:bun scripts\/check-connect-weight-files\.ts\n)?bun scripts\/check-cli-runtime-generation\.ts\n/mu,
         () => `${weightCheck}${runtimeCheck}`,
       );
     }

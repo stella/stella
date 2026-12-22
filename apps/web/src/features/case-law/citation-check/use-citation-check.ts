@@ -46,10 +46,25 @@ type CitationCheckRequest = Parameters<typeof api.case.citations.check.post>[0];
 
 // A read posted as a body: an in-app affordance with no automation
 // capability behind it.
-const requestCitationCheck = async (body: CitationCheckRequest) =>
+const requestCitationCheck = async (
+  body: CitationCheckRequest,
+  signal?: AbortSignal,
+) =>
   await invokeAppOnlyWrite("case-law.citations.check", async () =>
-    unwrapApiResponse(await api.case.citations.check.post(body)),
+    unwrapApiResponse(
+      await api.case.citations.check.post(
+        body,
+        signal === undefined ? undefined : { fetch: { signal } },
+      ),
+    ),
   );
+
+/**
+ * Who asked. An automatic check is a background read of what the writer is
+ * typing, so a failure leaves the card as it was; a check the writer asked
+ * for owes them an answer, including that it did not complete.
+ */
+type CitationCheckOrigin = "manual" | "automatic";
 
 /** The endpoint's answer, so the card cannot drift from what the API sends. */
 type CitationCheckAnswer = Awaited<ReturnType<typeof requestCitationCheck>>;
@@ -67,6 +82,7 @@ export type CitationCheckResult = {
   runId: number;
   key: string;
   blockId: string | null;
+  origin: CitationCheckOrigin;
 } & (
   | ({ status: "failed"; citation: string } & CitationCheckRequest)
   | { status: "refused"; citation: string; refusal: CitationCheckRefusal }
@@ -98,13 +114,6 @@ export type CitationCheckState = {
   /** The newest check still running. */
   pending: CitationCheckRun | null;
 };
-
-/**
- * Who asked. An automatic check is a background read of what the writer is
- * typing, so a failure leaves the card as it was; a check the writer asked
- * for owes them an answer, including that it did not complete.
- */
-type CitationCheckOrigin = "manual" | "automatic";
 
 export type CitationCheckController = {
   state: CitationCheckState;
@@ -144,6 +153,8 @@ export type CitationCheckController = {
     paragraphText: string;
     blockId: string | null;
   }) => Promise<void>;
+  /** Ends the automatic checks still running; the answers given stay. */
+  stopAutomatic: () => void;
   dismiss: () => void;
 };
 
@@ -161,6 +172,7 @@ type ResultOfArgs = {
   citation: string;
   claim: string;
   key: string;
+  origin: CitationCheckOrigin;
   runId: number;
 };
 
@@ -171,6 +183,7 @@ const resultOf = ({
   citation,
   claim,
   key,
+  origin,
   runId,
 }: ResultOfArgs): CitationCheckResult => {
   switch (answer.status) {
@@ -179,6 +192,7 @@ const resultOf = ({
         runId,
         key,
         blockId,
+        origin,
         status: "not_found",
         citation,
         claim,
@@ -192,6 +206,7 @@ const resultOf = ({
         runId,
         key,
         blockId,
+        origin,
         status: "ambiguous",
         citation,
         claim,
@@ -205,6 +220,7 @@ const resultOf = ({
         runId,
         key,
         blockId,
+        origin,
         status: "unavailable",
         citation,
         reason: answer.reason,
@@ -214,6 +230,7 @@ const resultOf = ({
         runId,
         key,
         blockId,
+        origin,
         status: "checked",
         citation,
         decision: answer.decision,
@@ -238,6 +255,8 @@ export type CitationCheckSession = {
   runs: StoreApi<CitationCheckRuns<CitationCheckResult>>;
   /** The keys already asked about; nothing is drawn from them. */
   checked: Set<string>;
+  /** The automatic checks still running, to be ended together. */
+  automatic: Set<AbortController>;
   nextRunId: () => number;
   /** The last id handed out; 0 before the first run. */
   lastRunId: () => number;
@@ -248,6 +267,7 @@ export const createCitationCheckSession = (): CitationCheckSession => {
   return {
     runs: createStore(() => NO_RUNS),
     checked: new Set(),
+    automatic: new Set(),
     nextRunId: () => {
       lastRunId += 1;
       return lastRunId;
@@ -276,6 +296,7 @@ export const useCitationCheckSession = (
     claim,
     key,
     origin,
+    signal,
   }: {
     blockId: string | null;
     /** The citation as the answer names it. */
@@ -285,6 +306,7 @@ export const useCitationCheckSession = (
     claim: string;
     key: string;
     origin: CitationCheckOrigin;
+    signal?: AbortSignal;
   }) => {
     const runId = session.nextRunId();
     session.checked.add(key);
@@ -304,8 +326,14 @@ export const useCitationCheckSession = (
     // would be worse than the decision's own language, which is what the
     // endpoint falls back to.
     const checked = await Result.tryPromise(
-      async () => await requestCitationCheck({ cited, claim }),
+      async () => await requestCitationCheck({ cited, claim }, signal),
     );
+    if (signal?.aborted === true) {
+      // It was never answered, so the sentence may be asked about again.
+      session.checked.delete(key);
+      dispatch({ type: "stopped", runId });
+      return;
+    }
     if (Result.isError(checked)) {
       const failure = citationCheckFailureOf(checked.error.cause);
       // A refusal is the server's answer, not a request that went wrong.
@@ -332,6 +360,7 @@ export const useCitationCheckSession = (
             runId,
             key,
             blockId,
+            origin,
             status: "failed",
             citation,
             cited,
@@ -344,6 +373,7 @@ export const useCitationCheckSession = (
             runId,
             key,
             blockId,
+            origin,
             status: "refused",
             citation,
             refusal: failure.refusal,
@@ -355,7 +385,15 @@ export const useCitationCheckSession = (
       }
     }
     settle(
-      resultOf({ answer: checked.value, blockId, citation, claim, key, runId }),
+      resultOf({
+        answer: checked.value,
+        blockId,
+        citation,
+        claim,
+        key,
+        origin,
+        runId,
+      }),
     );
   };
 
@@ -370,6 +408,7 @@ export const useCitationCheckSession = (
             runId: session.nextRunId(),
             key,
             blockId,
+            origin: "manual",
             status: "refused",
             citation,
             refusal: { reason: "selection_too_long" },
@@ -422,6 +461,8 @@ export const useCitationCheckSession = (
       if (decision.type === "skip") {
         return;
       }
+      const controller = new AbortController();
+      session.automatic.add(controller);
       await run({
         blockId,
         citation: decision.citation,
@@ -429,7 +470,14 @@ export const useCitationCheckSession = (
         claim: decision.claim,
         key: decision.key,
         origin: "automatic",
+        signal: controller.signal,
       });
+      session.automatic.delete(controller);
+    },
+    stopAutomatic: () => {
+      for (const controller of session.automatic) {
+        controller.abort();
+      }
     },
     dismiss: () => {
       dispatch({ type: "dismissed", through: session.lastRunId() });

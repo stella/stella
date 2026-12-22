@@ -45,9 +45,10 @@ export type PublicDecisionLanguageAlternate = {
   slug: string | null;
 };
 
-type PublicDecisionLanguageAlternateRow = PublicDecisionLanguageAlternate & {
-  languageGroupKey: string | null;
-};
+export type PublicDecisionLanguageAlternateRow =
+  PublicDecisionLanguageAlternate & {
+    languageGroupKey: string | null;
+  };
 
 /**
  * The versions of a page of decisions, by language group. A decision with one
@@ -103,6 +104,18 @@ const pageVersionFields = {
   language: publishedCaseLawDecisions.language,
 };
 
+export const pageVersionColumns = () => ({
+  id: sql<string>`version.id`,
+  caseNumber: sql<string>`version.case_number`,
+  caseNumberType: sql<DecisionPrimaryReferenceType>`version.case_number_type`,
+  slug: sql<string | null>`version.slug`,
+  country: sql<string>`version.country`,
+  court: sql<string>`version.court`,
+  decisionDate: sql<string | null>`version.decision_date::text`,
+  language: sql<string>`version.language`,
+  languageGroupKey: sql<string>`work_key.key`,
+});
+
 export const readPublicDecisionLanguageAlternatesQuery =
   definePublicLawSharedQuery(
     PUBLIC_LAW_SHARED_QUERY.caseLawLanguageAlternates,
@@ -112,17 +125,7 @@ export const readPublicDecisionLanguageAlternatesQuery =
       countries: readonly string[] | null = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
     ): Promise<PublicDecisionLanguageAlternateRow[]> =>
       await tx
-        .select({
-          id: sql<string>`version.id`,
-          caseNumber: sql<string>`version.case_number`,
-          caseNumberType: sql<DecisionPrimaryReferenceType>`version.case_number_type`,
-          slug: sql<string | null>`version.slug`,
-          country: sql<string>`version.country`,
-          court: sql<string>`version.court`,
-          decisionDate: sql<string | null>`version.decision_date::text`,
-          language: sql<string>`version.language`,
-          languageGroupKey: sql<string>`work_key.key`,
-        })
+        .select(pageVersionColumns())
         .from(
           sql`unnest(ARRAY[${sql.join(
             languageGroupKeys.map((key) => sql`${key}`),
@@ -404,18 +407,47 @@ export const readPublicDecisionLanguageAlternatesByGroup = async (
   options: ReadPublicDecisionLanguageAlternatesOptions,
 ): Promise<PublicDecisionLanguageAlternatesByGroup> => {
   const groups = await readDecisionWorkGroups(options);
-  return groupPublicDecisionLanguageAlternates(
-    [...new Set(options.languageGroupKeys)]
-      .flatMap(
-        (key) => groups.get(key) ?? panic("Missing requested decision group"),
-      )
+  return publicDecisionPageAlternates(
+    [...new Set(options.languageGroupKeys)].flatMap(
+      (key) => groups.get(key) ?? panic("Missing requested decision group"),
+    ),
+  );
+};
+
+export const publicDecisionPageAlternates = (
+  rows: readonly PublicDecisionLanguageAlternateRow[],
+) =>
+  groupPublicDecisionLanguageAlternates(
+    rows
       .filter((row) =>
         PUBLIC_CASE_LAW_PAGE_COUNTRIES.some(
           (country) => country === row.country,
         ),
+      )
+      .map(
+        ({
+          id,
+          caseNumber,
+          caseNumberType,
+          country,
+          court,
+          slug,
+          decisionDate,
+          language,
+          languageGroupKey,
+        }) => ({
+          id,
+          caseNumber,
+          caseNumberType,
+          country,
+          court,
+          slug,
+          decisionDate,
+          language,
+          languageGroupKey,
+        }),
       ),
   );
-};
 
 /**
  * Alternates for rows read inside an open transaction: the group keys of a

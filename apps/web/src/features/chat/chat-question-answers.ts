@@ -18,7 +18,10 @@ export type ChatQuestionAnswer = {
   readonly reply: "answers" | "dismissal";
 };
 
-/** The answers of a thread's questions, by the id of the wait each answers. */
+/**
+ * The answers of a thread's questions, by the id of the wait each answers: a
+ * question's call, or the approval a step waits for.
+ */
 export type ChatQuestionAnswers = ReadonlyMap<string, ChatQuestionAnswer>;
 
 export const NO_QUESTION_ANSWERS: ReadonlyMap<string, ChatQuestionAnswer> =
@@ -81,6 +84,28 @@ export const createQuestionAnswers = ({
       if (kept.length < answers.size) {
         answers = new Map(kept);
         show(answers);
+      }
+    },
+    /**
+     * Holds the question while `work` its answer rests on runs, such as
+     * storing a grant: its card takes no other answer meanwhile. An answer
+     * still has to be sent after.
+     */
+    hold: async (
+      questionId: string,
+      work: () => Promise<void>,
+    ): Promise<void> => {
+      if (onTheirWay.has(questionId)) {
+        await work();
+        return;
+      }
+      put(questionId, { reply: "answers", status: "sending" });
+      try {
+        await work();
+      } finally {
+        if (!onTheirWay.has(questionId)) {
+          reopen(questionId);
+        }
       }
     },
     /** Whether an attempt for the question has not settled yet. */

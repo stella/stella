@@ -34,7 +34,7 @@ type ThreadResponse =
 
 const NEW_THREAD: ThreadResponse = {
   access: { type: "owner" as const, sharing: "private" as const },
-  authorship: { type: "private" as const },
+  authorship: { type: "owner" as const },
   activeSkill: null,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",

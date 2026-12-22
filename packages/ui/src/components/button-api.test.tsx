@@ -247,6 +247,21 @@ describe("Button focusRing", () => {
     expect(outside).not.toContain("focus-visible:outline-2");
   });
 
+  test("draws no ring when its container shows the focus", () => {
+    const classes = classesOf(
+      renderToStaticMarkup(
+        <Button focusRing="container" variant="plain">
+          Thumb
+        </Button>,
+      ),
+    );
+
+    expect(classes).toContain("outline-none");
+    expect(classes).toContain("focus-visible:ring-0");
+    expect(classes).not.toContain("focus-visible:ring-2");
+    expect(classes).not.toContain("focus-visible:outline-2");
+  });
+
   test("a selected plain button is marked pressed and draws its ring", () => {
     const markup = renderToStaticMarkup(
       <Button selected variant="plain">

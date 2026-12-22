@@ -78,7 +78,7 @@ const exchanges = recordings.flatMap(({ scenario, steps }) =>
 /** How a page of the reader's own chat, shared with no one, says so. */
 const OWN_CHAT_PAGE = {
   access: { type: "owner", sharing: "private" },
-  authorship: { type: "private" },
+  authorship: { type: "owner" },
 };
 
 const SESSION: StoredSession = {

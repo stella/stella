@@ -309,7 +309,7 @@ describe("a turn waiting for an approval", () => {
     // page that the chat is the reader's own.
     const page = {
       access: { type: "owner", sharing: "private" },
-      authorship: { type: "private" },
+      authorship: { type: "owner" },
       ...storedPage(exchange(deny, 0)),
     };
     const fetch: Fetch = async () => Response.json(page);

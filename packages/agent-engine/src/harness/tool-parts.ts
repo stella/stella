@@ -287,19 +287,44 @@ export const shownToolResult = (
   });
 };
 
+/** `value` with every string that is a path in the run's folder relative to it. */
+const withRunRelativeValues = (
+  value: unknown,
+  workspaceDir: string,
+): unknown => {
+  if (typeof value === "string") {
+    return runRelativePath(value, workspaceDir);
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => withRunRelativeValues(entry, workspaceDir));
+  }
+  return typeof value === "object" && value !== null
+    ? Object.fromEntries(
+        Object.entries(value).map(([key, entry]) => [
+          key,
+          withRunRelativeValues(entry, workspaceDir),
+        ]),
+      )
+    : value;
+};
+
 /**
  * The input a call is reported with. A harness-native step keeps only the
  * contract's bounded fields, with its file names relative to the run's
  * folder `workspaceDir`; it runs after the skill filter, so a skill's path is
  * already `<skill:name>` and is never cut in half. Any other call (an MCP
- * tool, a question) is reported as the adapter built it.
+ * tool) keeps its arguments, a path in the run's folder relative to it; a
+ * question is reported as asked, since its options are the answers.
  */
 export const shownToolInput = (
   call: HarnessToolCall,
   workspaceDir: string,
 ): unknown => {
-  if (!isChatLocalRunToolName(call.name)) {
+  if (call.name === HARNESS_TOOL_NAMES.question) {
     return call.input;
+  }
+  if (!isChatLocalRunToolName(call.name)) {
+    return withRunRelativeValues(call.input, workspaceDir);
   }
   const shown = parseChatLocalRunToolCall(call.name, call.input);
   return shown === null ? {} : withRunRelativePaths(shown, workspaceDir).input;

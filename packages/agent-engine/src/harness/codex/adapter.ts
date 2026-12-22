@@ -516,6 +516,7 @@ const turnSession = (
   appServer: CodexProcess,
 ) => {
   const session = new CodexTurnSession({
+    workspaceDir: input.workspaceDir,
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: input.mcp.serverName,
@@ -939,6 +940,7 @@ const startCompletion = async (
     reportError: options.onBackgroundError,
   });
   const session = new CodexTurnSession({
+    workspaceDir: input.workspaceDir,
     gracePeriodMs: options.gracePeriodMs,
     detached: createDetached(options.onBackgroundError),
     stellaServer: NO_TOOL_SERVER,
