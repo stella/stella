@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -35,6 +35,7 @@ import {
 import { Popover, PopoverClose } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
+import { openEntityInInspector } from "@/components/chat/entity-open";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
@@ -56,6 +57,8 @@ import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/acces
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { toSafeId } from "@/lib/safe-id";
 import { useUnreadFaviconDot } from "@/lib/unread-favicon-dot";
+import { navigateToWorkspaceReveal } from "@/lib/workspaces/reveal-navigation";
+import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 
 /**
  * Unread awareness for the signed-in person: mentions, task assignments,
@@ -436,6 +439,8 @@ const NotificationLink = ({
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
   const openTask = useInspectorTabsStore((state) => state.openTask);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const router = useRouter();
   if (target.entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return (
       <PopoverClose
@@ -455,9 +460,44 @@ const NotificationLink = ({
     );
   }
   const { entityId, entityType, workspaceId } = target;
+  // The tree reveals the document first, so the inspector opens over its
+  // matter, as a document found in search does.
+  const openDocument = async () => {
+    const outcome = await navigateToWorkspaceReveal({
+      entityId,
+      fallbackFolderId: null,
+      navigate,
+      queryClient,
+      router,
+      targetWorkspaceId: workspaceId,
+    });
+    if (outcome === "superseded") {
+      return;
+    }
+    await openEntityInInspector({
+      documentOnScreen: getCurrentWorkspaceDocument(router.state.matches),
+      entityId,
+      // The pointer carries no name; the tab takes the one the entity read
+      // returns.
+      label: "",
+      workspaceId,
+    });
+  };
   switch (entityType) {
-    // Today's only producer is a mention on a list item, and the item's own
-    // id addresses no route: Lists is the surface the comment lives on.
+    case NOTIFICATION_ENTITY_TYPE.DOCUMENT:
+      return (
+        <PopoverClose
+          className="block w-full"
+          onClick={() => {
+            onRead();
+            detached(openDocument(), "notifications.open-document");
+          }}
+        >
+          <span className={className}>{children}</span>
+        </PopoverClose>
+      );
+    // A mention on a list item, whose own id addresses no route: Lists is the
+    // surface the comment lives on.
     case NOTIFICATION_ENTITY_TYPE.ENTITY:
       if (!legalListsEnabled) {
         return <span className={className}>{children}</span>;

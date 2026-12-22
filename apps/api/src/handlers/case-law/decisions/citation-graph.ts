@@ -257,7 +257,10 @@ const withLanguageAlternates = async (
   return ({ languageGroupKey, courtId, ...decision }) => ({
     ...decision,
     courtAbbreviation: decisionCourtAbbreviation({ ...decision, courtId }),
-    languageAlternates: alternates.alternatesFor(languageGroupKey),
+    languageAlternates: alternates.alternatesFor({
+      id: decision.id,
+      languageGroupKey,
+    }),
   });
 };
 

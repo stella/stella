@@ -101,6 +101,7 @@ export type AppOnlyWriteId =
   | "organization-settings.local-runs.update"
   | "organization-settings.verification-decision-model.update"
   | "organizations.audit-export.create"
+  | "organizations.leave"
   | "search.aggregations.list"
   | "search.case-law-section.list"
   | "search.hits.list"
@@ -115,6 +116,7 @@ export type AppOnlyWriteId =
   | "skills.from-chat.read"
   | "skills.save-draft.create"
   | "uploads.entity-create.preflight"
+  | "usage.hosted.management.create"
   | "workspaces.infosoud.agenda.import"
   | "memories.bulk"
   | "workspaces.infosoud.lookup";

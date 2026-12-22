@@ -153,6 +153,7 @@ const Thread = ({
             <ChatApprovalContext value={testChatApprovalContextValue}>
               <ChatEditorProvider>
                 <ChatThreadMessages
+                  threadAnonymization={{ status: "unknown" }}
                   activitySession={{
                     reportedUnknownActivityTypes: new Set<string>(),
                   }}

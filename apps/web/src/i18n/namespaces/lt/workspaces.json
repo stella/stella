@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# tuščias aplankas pašalinimui} few {# tušti aplankai pašalinimui} other {# tuščių aplankų pašalinimui} many {# tuščių aplankų pašalinimui}}",
       "expandFolder": "Išskleisti aplanką",
       "failed": "Sutvarkyti nepavyko",
+      "foldersKept": "Aplankai, kurie nebėra tušti, palikti: {folders}",
       "generateAi": "Generuoti DI pasiūlymus",
       "generating": "Generuojami DI pasiūlymai…",
       "instructionsEmpty": "Nėra individualių nurodymų",

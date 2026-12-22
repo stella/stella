@@ -16,14 +16,20 @@ const ORGANIZATION_SETTINGS_CALLER = {
   userId: "user",
 };
 
+const changeSchema = v.strictObject({
+  add: v.array(v.picklist(["CZ", "SK", "DE"])),
+  remove: v.array(v.picklist(["CZ", "SK", "DE"])),
+  primary: v.optional(v.picklist(["CZ", "SK", "DE"])),
+});
+
 type PendingWrite = {
-  body: unknown;
+  body: v.InferOutput<typeof changeSchema>;
   response: ReturnType<typeof Promise.withResolvers<Response>>;
 };
 
 const originalFetch = globalThis.fetch;
 const writes: PendingWrite[] = [];
-const server: { practiceJurisdictions: unknown } = {
+const server: { practiceJurisdictions: PracticeJurisdiction[] } = {
   practiceJurisdictions: [],
 };
 let settingsReads = 0;
@@ -61,11 +67,10 @@ globalThis.fetch = Object.assign(
       path.endsWith("/organization-settings/practice-jurisdictions")
     ) {
       const response = Promise.withResolvers<Response>();
-      const body = v.parse(
-        v.object({ practiceJurisdictions: v.unknown() }),
-        await request.json(),
-      );
-      writes.push({ body: body.practiceJurisdictions, response });
+      writes.push({
+        body: v.parse(changeSchema, await request.json()),
+        response,
+      });
       return await response.promise;
     }
     throw new Error(`Unexpected request: ${request.method} ${request.url}`);
@@ -177,9 +182,30 @@ const nextWrite = async (index: number) => {
   return write;
 };
 
+// What the route does with a change: countries it does not name stay.
+const applyChange = ({ add, remove, primary }: PendingWrite["body"]) => {
+  const stored = server.practiceJurisdictions;
+  const codes = new Set([
+    ...stored
+      .map(({ countryCode }) => countryCode)
+      .filter((code) => !remove.some((removed) => removed === code)),
+    ...add,
+    ...(primary === undefined ? [] : [primary]),
+  ]);
+  const storedPrimary = stored.find(({ isPrimary }) => isPrimary)?.countryCode;
+  const kept =
+    storedPrimary !== undefined && codes.has(storedPrimary)
+      ? storedPrimary
+      : [...codes].at(0);
+  server.practiceJurisdictions = [...codes].map((countryCode) => ({
+    countryCode,
+    isPrimary: countryCode === (primary ?? kept),
+  }));
+};
+
 const commit = async (write: PendingWrite) =>
   await testing.act(async () => {
-    server.practiceJurisdictions = write.body;
+    applyChange(write.body);
     write.response.resolve(Response.json({ success: true }));
   });
 
@@ -224,13 +250,13 @@ const SCHEDULES: readonly (readonly [SettleOrder, FirstOutcome])[] = [
 ];
 
 test.each(SCHEDULES)(
-  "a selection made while the previous write is pending is persisted last (%s, first write %s)",
+  "a selection made while the previous write is pending is sent after it (%s, first write %s)",
   async (order, firstOutcome) => {
     const { client, view, countryButton } = await mountCard();
 
     testing.fireEvent.click(countryButton(/^Czechia/u));
     const first = await nextWrite(0);
-    expect(first.body).toEqual([CZ]);
+    expect(first.body).toEqual({ add: ["CZ"], remove: [] });
 
     testing.fireEvent.click(countryButton(/^Slovakia/u));
     await drain();
@@ -246,17 +272,59 @@ test.each(SCHEDULES)(
     );
     await drain();
 
-    expect(writes.map((write) => write.body)).toEqual([[CZ], [CZ, SK]]);
-    expect(server.practiceJurisdictions).toEqual([CZ, SK]);
+    // A refused country was reported and stays out: the next change names
+    // only its own country.
+    const expected: PracticeJurisdiction[] =
+      firstOutcome === "commits" ? [CZ, SK] : [{ ...SK, isPrimary: true }];
+    expect(writes.map((write) => write.body)).toEqual([
+      { add: ["CZ"], remove: [] },
+      { add: ["SK"], remove: [] },
+    ]);
+    expect(server.practiceJurisdictions).toEqual(expected);
     expect(
       client.getQueryData(
         organizationSettingsOptions(ORGANIZATION_SETTINGS_CALLER).queryKey,
       )?.practiceJurisdictions,
-    ).toEqual([CZ, SK]);
-    expect(displayedSelection(view)).toEqual(EXPECTED_DISPLAY);
+    ).toEqual(expected);
+    for (const [name, countryCode] of [
+      [/^Czechia/u, "CZ"],
+      [/^Slovakia/u, "SK"],
+    ] as const) {
+      expect(countryButton(name).getAttribute("aria-pressed")).toBe(
+        String(expected.some((stored) => stored.countryCode === countryCode)),
+      );
+    }
     client.clear();
   },
 );
+
+test("a change from an older list keeps the countries a colleague added", async () => {
+  server.practiceJurisdictions = [CZ];
+  const { client, view, countryButton } = await mountCard();
+  server.practiceJurisdictions = [CZ, { countryCode: "DE", isPrimary: false }];
+
+  testing.fireEvent.click(countryButton(/^Slovakia/u));
+  const added = await nextWrite(0);
+  expect(added.body).toEqual({ add: ["SK"], remove: [] });
+  await commit(added);
+  await testing.waitFor(() =>
+    expect(countryButton(/^Germany/u).getAttribute("aria-pressed")).toBe(
+      "true",
+    ),
+  );
+
+  testing.fireEvent.click(view.getByLabelText("Make Slovakia primary"));
+  const starred = await nextWrite(1);
+  expect(starred.body).toEqual({ add: [], remove: [], primary: "SK" });
+  await commit(starred);
+  expect(server.practiceJurisdictions).toEqual([
+    { countryCode: "CZ", isPrimary: false },
+    { countryCode: "DE", isPrimary: false },
+    { countryCode: "SK", isPrimary: true },
+  ]);
+  await drain();
+  client.clear();
+});
 
 test("the card keeps the newest selection while the older write's refetch lands", async () => {
   const { client, view, countryButton } = await mountCard();

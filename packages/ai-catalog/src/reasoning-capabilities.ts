@@ -305,6 +305,22 @@ export const MODEL_REASONING_CAPABILITIES = {
     anthropicThinking: "none",
     replayCompatibility: [],
   },
+  "anthropic/claude-opus-5.6": {
+    support: "supported",
+    emittedFormats: ["none"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "none",
+    replayCompatibility: [],
+  },
+  "anthropic/claude-sonnet-5.6": {
+    support: "supported",
+    emittedFormats: ["none"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "none",
+    replayCompatibility: [],
+  },
   "anthropic/claude-sonnet-5.5": {
     support: "supported",
     emittedFormats: ["none"],
@@ -587,6 +603,20 @@ export const MODEL_REASONING_CAPABILITIES = {
       },
     ],
   },
+  "claude-sonnet-5-6": {
+    support: "supported",
+    emittedFormats: ["anthropic-thinking-signature"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "adaptive",
+    replayCompatibility: [
+      {
+        provider: "anthropic",
+        model: "claude-sonnet-5-6",
+        format: "anthropic-thinking-signature",
+      },
+    ],
+  },
   "claude-sonnet-5-5": {
     support: "supported",
     emittedFormats: ["anthropic-thinking-signature"],
@@ -653,6 +683,20 @@ export const MODEL_REASONING_CAPABILITIES = {
       {
         provider: "anthropic",
         model: "claude-fable-5",
+        format: "anthropic-thinking-signature",
+      },
+    ],
+  },
+  "claude-opus-5-6": {
+    support: "supported",
+    emittedFormats: ["anthropic-thinking-signature"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "adaptive",
+    replayCompatibility: [
+      {
+        provider: "anthropic",
+        model: "claude-opus-5-6",
         format: "anthropic-thinking-signature",
       },
     ],

@@ -10,13 +10,13 @@ import { resolveEditedUserMessageId } from "@/api/handlers/chat/chat-schema";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import { canAcceptChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnRefusal } from "@/api/handlers/chat/chat-turn-persistence";
+import type { SafeId } from "@/api/lib/branded-types";
+import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import {
   chatThreadWriterColumns,
   chatThreadWriterOf,
   readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
-import type { SafeId } from "@/api/lib/branded-types";
-import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+} from "@/api/lib/chat/thread-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 type AuthorizeChatUserMessageEditArgs = {

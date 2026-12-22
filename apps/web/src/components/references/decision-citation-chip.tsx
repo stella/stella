@@ -28,6 +28,8 @@ type DecisionCitationChipShared = {
   passage?: ReactNode;
   /** A complete, lazily mounted preview for surfaces with richer metadata. */
   preview?: ReactNode;
+  /** What the surface can check about the citation, last on its card. */
+  check?: ReactNode;
   /** Opens the decision beside the text; omitted where nothing can dock. */
   onOpenInSidePanel?: (() => void) | undefined;
 };
@@ -252,7 +254,8 @@ const DecisionCitationTriggerContent = ({
  * then those characters exactly.
  */
 export const DecisionCitationChip = (props: DecisionCitationChipProps) => {
-  const { decision, passage, preview, onOpenInSidePanel, sourceText } = props;
+  const { check, decision, passage, preview, onOpenInSidePanel, sourceText } =
+    props;
   const label = props.label;
   const citingText = props.citingText;
   const triggerClassName = props.triggerClassName;
@@ -310,7 +313,8 @@ export const DecisionCitationChip = (props: DecisionCitationChipProps) => {
   const body =
     preview === undefined &&
     paragraph === null &&
-    passage === undefined ? undefined : (
+    passage === undefined &&
+    check === undefined ? undefined : (
       <>
         {preview}
         {preview === undefined && paragraph !== null && (
@@ -326,6 +330,7 @@ export const DecisionCitationChip = (props: DecisionCitationChipProps) => {
             {passage}
           </div>
         )}
+        {check}
       </>
     );
 

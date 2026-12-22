@@ -335,6 +335,7 @@
         "notDelivered": "Nedoručeno na {addresses}",
         "notOpened": "Zatím neotevřeno",
         "opened": "Otevřeno {date}",
+        "outcomeUnknown": "Není jasné, zda byla faktura odeslána. Než ji pošlete znovu, ověřte to u příjemců nebo v přehledu odeslání.",
         "recipients": "Příjemci",
         "recipientsHint": "Každou adresu na samostatný řádek nebo oddělené čárkou, nejvýše {max, number}.",
         "recipientsInvalid": "Zkontrolujte e-mailové adresy.",

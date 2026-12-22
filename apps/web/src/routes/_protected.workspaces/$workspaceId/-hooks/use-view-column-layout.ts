@@ -25,7 +25,7 @@ export const useViewColumnLayout = ({
       updateView.mutate({
         viewId: view.id,
         layout: {
-          ...view.layout,
+          type: view.layout.type,
           ...(hidden === undefined ? {} : { hiddenProperties: [...hidden] }),
           ...(order === undefined ? {} : { columnOrder: [...order] }),
           ...(pinned === undefined ? {} : { columnPinning: [...pinned] }),

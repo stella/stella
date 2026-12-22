@@ -335,6 +335,7 @@
         "notDelivered": "Nepristatyta: {addresses}",
         "notOpened": "Dar neatidaryta",
         "opened": "Atidaryta {date}",
+        "outcomeUnknown": "Neaišku, ar ši sąskaita buvo išsiųsta el. paštu. Prieš siųsdami dar kartą, pasiteiraukite gavėjų arba patikrinkite siuntimo istoriją.",
         "recipients": "Gavėjai",
         "recipientsHint": "Po vieną adresą eilutėje arba atskirti kableliais, ne daugiau kaip {max, number}.",
         "recipientsInvalid": "Patikrinkite el. pašto adresus.",

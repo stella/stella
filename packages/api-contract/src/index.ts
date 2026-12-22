@@ -557,6 +557,7 @@ export {
   resourceUpdatedChange,
   resourceUpdatedRealtimeEvent,
   resourcesChangedRealtimeEvent,
+  timersChangedRealtimeEvent,
   USER_EVENT_READ,
   USER_EVENT_READS,
 } from "./realtime-events";

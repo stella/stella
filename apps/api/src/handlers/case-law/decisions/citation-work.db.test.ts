@@ -12,13 +12,17 @@
  */
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import {
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
+  publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import {
@@ -28,7 +32,7 @@ import {
   summarizeDecisionCitationsHandler,
 } from "@/api/handlers/case-law/decisions/citation-graph";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -45,7 +49,12 @@ import {
   DECISION_WORK_MANIFESTATIONS_MAX,
   decisionWorkQuery,
   readDecisionWork,
+  workGroupKeySql,
 } from "@/api/lib/case-law/decision-work";
+import {
+  listPublicDecisionLanguageAlternates,
+  readPublicDecisionLanguageAlternatesByGroup,
+} from "@/api/lib/case-law/language-alternates";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { queryCountLogger } from "@/api/lib/db-query-counter";
@@ -69,6 +78,10 @@ const citationId = (value: number): SafeId<"caseLawCitation"> =>
 
 const sourceId = toSafeId<"caseLawSource">(
   "30000000-0000-7000-8000-000000000001",
+);
+/** A source whose decisions are published but never redistributed. */
+const withheldSourceId = toSafeId<"caseLawSource">(
+  "30000000-0000-7000-8000-000000000002",
 );
 
 /** The judgment read in three languages. */
@@ -178,9 +191,20 @@ beforeAll(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
     caseLawDb = readDb as unknown as CaseLawPublicReadDb;
 
-    await db
-      .insert(caseLawSources)
-      .values(caseLawSourceRow({ id: sourceId, name: "fixture" }));
+    await db.insert(caseLawSources).values([
+      caseLawSourceRow({ id: sourceId, name: "fixture" }),
+      caseLawSourceRow({
+        id: withheldSourceId,
+        adapterKey: "withheld-fixture",
+        name: "withheld fixture",
+        descriptor: {
+          allowsDerivedAi: false,
+          allowsRedistribution: false,
+          attribution: null,
+          license: "restricted",
+        },
+      }),
+    ]);
     await db.insert(caseLawDecisions).values([
       decisionRow({
         id: WORK.cs,
@@ -606,9 +630,16 @@ test("empty language versions do not add citation ranges or change the reader pa
   for (const size of [3, 30]) {
     const base = size * 100;
     const id = decisionId(base);
+    const target = decisionId(base + size);
     // db-await-in-loop: one isolated fixture per group size.
-    await db.insert(caseLawDecisions).values(
-      languages.slice(0, size).map((language, index) =>
+    await db.insert(caseLawDecisions).values([
+      decisionRow({
+        id: target,
+        caseNumber: `target-${size}`,
+        language: "en",
+        languageGroupKey: null,
+      }),
+      ...languages.slice(0, size).map((language, index) =>
         decisionRow({
           id: decisionId(base + index),
           caseNumber: `sparse-${size}`,
@@ -616,7 +647,7 @@ test("empty language versions do not add citation ranges or change the reader pa
           languageGroupKey: `ECLI:XX:TEST:2099:SPARSE${size}`,
         }),
       ),
-    );
+    ]);
     const citing = decisionId(base + size - 1);
     // db-await-in-loop: only the last version carries references, across two pages.
     await db.insert(caseLawCitations).values(
@@ -626,7 +657,7 @@ test("empty language versions do not add citation ranges or change the reader pa
           edge({
             id: base + index,
             citing,
-            cited: index === 0 ? CITED.en : null,
+            cited: index === 0 ? target : null,
             text: `${UNRESOLVED_TEXT} ${index}`,
           }),
       ),
@@ -760,5 +791,239 @@ describe("decisions that are their work's only version", () => {
     expect(counts.get(DOCKET.first)?.count).toBe(1);
     expect(counts.get(DOCKET.second)?.count).toBe(2);
     expect(counts.get(DOCKET.english)?.count).toBe(0);
+  });
+});
+
+describe("the language versions a page offers", () => {
+  test("are each decision's own work, for every decision of the fixture", async () => {
+    const rows = await db
+      .select({
+        id: caseLawDecisions.id,
+        languageGroupKey: caseLawDecisions.languageGroupKey,
+      })
+      .from(caseLawDecisions);
+    const alternates = await readPublicDecisionLanguageAlternatesByGroup({
+      caseLawDb,
+      languageGroupKeys: [
+        ...new Set(
+          rows.flatMap(({ languageGroupKey }) =>
+            languageGroupKey === null ? [] : [languageGroupKey],
+          ),
+        ),
+      ],
+    });
+    // The docket's two Czech decisions and its English row are three works,
+    // so none offers another as its version.
+    expect(rows.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(Object.values(DOCKET)),
+    );
+    // A judgment held in two languages offers both.
+    expect(
+      alternates
+        .alternatesFor({
+          id: TWO_VERSION_CITER.cs,
+          languageGroupKey: TWO_VERSION_CITER_GROUP,
+        })
+        .map((alternate) => alternate.id),
+    ).toEqual([TWO_VERSION_CITER.cs, TWO_VERSION_CITER.de]);
+    for (const { id, languageGroupKey } of rows) {
+      const work = await withSubject(
+        id,
+        async (subject) => await readDecisionWork(subject.tx, id),
+      );
+      const offered = alternates
+        .alternatesFor({ id, languageGroupKey })
+        .map((alternate) => alternate.id);
+      expect([id, offered.toSorted()]).toEqual([
+        id,
+        work.manifestationIds.length < 2
+          ? []
+          : [...work.manifestationIds].toSorted(),
+      ]);
+    }
+  });
+});
+
+/**
+ * One group of public decisions in the given languages, beside `withheld`
+ * rows a source publishes but never redistributes, read three ways: the work
+ * the citation reads anchor on, the versions a page of hits offers, and the
+ * versions the decision page lists. Each must be the group's work by the
+ * rule `decision-work.ts` states, worked out here independently: at most the
+ * ceiling of published rows, withheld ones included, each public language
+ * nonempty and unique once lower-cased, and at least two such versions to choose
+ * from.
+ */
+const expectOneWorkRule = async (
+  languages: readonly string[],
+  withheld = 0,
+) => {
+  const languageGroupKey = `work-rule-${createSafeId<"caseLawDecision">()}`;
+  const rows = languages.map((language, index) => {
+    const id = createSafeId<"caseLawDecision">();
+    return {
+      ...decisionRow({
+        id,
+        caseNumber: `work-rule-${String(index)}`,
+        language,
+        languageGroupKey,
+      }),
+      slug: `work-rule-${id}`,
+    };
+  });
+  const ids = rows.map(({ id }) => id ?? panic("A fixture row has an id"));
+  const withheldRows = Array.from({ length: withheld }, (_, index) => {
+    const id = createSafeId<"caseLawDecision">();
+    return {
+      ...decisionRow({
+        id,
+        caseNumber: `work-rule-withheld-${String(index)}`,
+        language: "cs",
+        languageGroupKey,
+      }),
+      slug: `work-rule-${id}`,
+      sourceId: withheldSourceId,
+    };
+  });
+  const withheldIds = withheldRows.map(
+    ({ id }) => id ?? panic("A fixture row has an id"),
+  );
+  await db.insert(caseLawDecisions).values([...rows, ...withheldRows]);
+  try {
+    const spelled = languages.map((language) => language.toLowerCase());
+    const versions =
+      languages.length + withheld > DECISION_WORK_MANIFESTATIONS_MAX
+        ? []
+        : ids.filter(
+            (_, index) =>
+              spelled[index]?.trim() !== "" &&
+              spelled.filter((language) => language === spelled[index])
+                .length === 1,
+          );
+    const expectedFor = (id: string) =>
+      versions.length >= 2 && versions.includes(toSafeId(id))
+        ? versions.toSorted()
+        : [];
+    const page = await readPublicDecisionLanguageAlternatesByGroup({
+      caseLawDb,
+      languageGroupKeys: [languageGroupKey],
+    });
+    for (const id of ids) {
+      const [work, detail, searchFold] = await withSubject(
+        id,
+        async (subject) =>
+          [
+            await readDecisionWork(subject.tx, id),
+            await listPublicDecisionLanguageAlternates({
+              tx: subject.tx,
+              decisionId: id,
+              languageGroupKey,
+              countries: subject.countries,
+            }),
+            await subject.tx
+              .select({
+                key: workGroupKeySql({
+                  id: publishedCaseLawDecisions.id,
+                  languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+                  language: publishedCaseLawDecisions.language,
+                }),
+              })
+              .from(publishedCaseLawDecisions)
+              .where(eq(publishedCaseLawDecisions.id, id))
+              .limit(1),
+          ] as const,
+      );
+      const sorted = (offered: readonly { id: string }[]) =>
+        offered.map((version) => version.id).toSorted();
+      expect({
+        id,
+        work:
+          work.manifestationIds.length < 2
+            ? []
+            : [...work.manifestationIds].toSorted(),
+        page: sorted(page.alternatesFor({ id, languageGroupKey })),
+        detail: sorted(detail),
+        // Search folds a row into the work it is a version of, else not at all.
+        searchFold: searchFold.map(({ key }) => key),
+      }).toEqual({
+        id,
+        work: expectedFor(id),
+        page: expectedFor(id),
+        detail: expectedFor(id),
+        searchFold: [versions.includes(id) ? languageGroupKey : null],
+      });
+    }
+  } finally {
+    await db
+      .delete(caseLawDecisions)
+      .where(inArray(caseLawDecisions.id, [...ids, ...withheldIds]));
+  }
+};
+
+describe("one rule says which rows of a group are one work", () => {
+  test("a decision without a language stands apart from the versions of its group", async () => {
+    await expectOneWorkRule(["", "cs", "de"]);
+  });
+
+  test("a group past the ceiling offers no versions, though only two of its languages occur once", async () => {
+    await expectOneWorkRule([
+      ...Array.from(
+        { length: DECISION_WORK_MANIFESTATIONS_MAX - 1 },
+        () => "cs",
+      ),
+      "en",
+      "de",
+    ]);
+  });
+
+  test("a group whose withheld rows pass the ceiling offers no versions, though its public languages occur once", async () => {
+    await expectOneWorkRule(["cs", "en"], DECISION_WORK_MANIFESTATIONS_MAX - 1);
+  });
+
+  test("a group's withheld rows in a public row's language leave it a version", async () => {
+    await expectOneWorkRule(["cs", "en"], 2);
+  });
+
+  test("the citation reads, a page's versions and a decision's versions agree on every group", async () => {
+    await assertProperty(
+      "the citation reads, a page's versions and a decision's versions agree on every group",
+      fc.asyncProperty(
+        // One language repeated up to past the ceiling, in two spellings of
+        // one language, beside others that may occur once or twice.
+        // The size is drawn on its own, small or around the ceiling: an
+        // array's default size would never reach it.
+        fc
+          .oneof(
+            fc.nat({ max: 4 }),
+            fc.integer({
+              min: DECISION_WORK_MANIFESTATIONS_MAX - 3,
+              max: DECISION_WORK_MANIFESTATIONS_MAX + 2,
+            }),
+          )
+          .chain((size) =>
+            fc.array(fc.constantFrom("cs", "CS"), {
+              minLength: size,
+              maxLength: size,
+            }),
+          ),
+        fc.subarray(["sk", "en", "EN", "de"]),
+        // Withheld rows, none, a few or enough to cross the ceiling.
+        fc.oneof(
+          fc.nat({ max: 3 }),
+          fc.integer({
+            min: DECISION_WORK_MANIFESTATIONS_MAX - 6,
+            max: DECISION_WORK_MANIFESTATIONS_MAX,
+          }),
+        ),
+        async (repeated, others, withheld) => {
+          const languages = [...repeated, ...others];
+          if (languages.length === 0) {
+            return;
+          }
+          await expectOneWorkRule(languages, withheld);
+        },
+      ),
+      { numRuns: 25 },
+    );
   });
 });

@@ -50,6 +50,7 @@ import type {
 import type { CHAT_THREAD_SCOPE_MISMATCH_CODE } from "./chat-thread-scope";
 import type { ChatThreadShareRefusalCode } from "./chat-thread-shares";
 import type { ChatTurnFailureCode } from "./chat-turn-errors";
+import type { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "./citation-check-codes";
 import type { CONFLICT_CHECK_REFUSAL_CODE } from "./conflict-checks-codes";
 import type { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "./correspondence-codes";
 import type { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "./data-box-codes";
@@ -80,6 +81,7 @@ import type {
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
+  OrganizationLeaveRefusalCode,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "./error";
@@ -234,6 +236,7 @@ export type DomainApiRefusalCode =
   | typeof CHAT_LOCAL_RUN_STEP_CONTENT_INVALID_CODE
   | typeof CHAT_MESSAGE_EMPTY_ERROR_CODE
   | typeof CHAT_THREAD_NOT_FOUND_ERROR_CODE
+  | typeof CITATION_CHECK_CHAT_ANONYMIZED_CODE
   | typeof CHAT_THREAD_SCOPE_MISMATCH_CODE
   | typeof CHAT_TURN_NOT_OWNED_ERROR_CODE
   | typeof CLAUSE_LIMIT_ERROR_CODE
@@ -267,6 +270,7 @@ export type DomainApiRefusalCode =
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE
   | typeof MEMBER_REMOVAL_BUSY_CODE
+  | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
   | typeof PREVIEW_UNAVAILABLE_ERROR_CODE
   | typeof PROFESSIONAL_USE_REQUIRED_CODE
@@ -326,6 +330,8 @@ export type StructuralApiRefusalCode =
   | "ai_config_stored_unreadable"
   | "ai_member_assignment_required"
   | "already_reviewed"
+  | "anonymization_term_conflict"
+  | "anonymization_term_limit_reached"
   | "attachment_required"
   | "audio_too_large"
   | "audio_too_long"
@@ -394,6 +400,7 @@ export type StructuralApiRefusalCode =
   | "entity_transfer_source_limit"
   | "entity_transfer_source_referenced"
   | "entry_adjustment_forbidden"
+  | "fact_detail_required"
   | "fact_extraction_enqueue_failed"
   | "file_comparison_input_released"
   | "file_corrupted"
@@ -404,6 +411,7 @@ export type StructuralApiRefusalCode =
   | "filing_too_large"
   | "flat_fee_expenses"
   | "flat_fee_invoice_locked"
+  | "folder_not_empty"
   | "folder_not_found"
   | "folio_collab_base_version_changed"
   | "folio_collab_checkpoint_changed"
@@ -457,6 +465,7 @@ export type StructuralApiRefusalCode =
   | "invoice_removal_reason_required"
   | "invoice_seller_unavailable"
   | "invoice_send_limit"
+  | "invoice_send_outcome_unknown"
   | "invoice_send_state_changed"
   | "invoice_total_changed"
   | "last_provider_while_required"
@@ -539,6 +548,8 @@ export type StructuralApiRefusalCode =
   | "pending_not_found"
   | "permission_denied"
   | "playbook_scope_unresolved"
+  | "practice_jurisdiction_limit_reached"
+  | "practice_jurisdiction_unknown"
   | "previous_version_not_found"
   | "professional_use_statement_outdated"
   | "properties_limit_reached"
@@ -605,6 +616,8 @@ export type StructuralApiRefusalCode =
   | "template_lookup_format_not_found"
   | "template_not_found"
   | "time_entry_invoiced"
+  | "time_entry_not_found"
+  | "time_timer_not_found"
   | "time_entry_limit"
   | "time_entry_narrative_input_required"
   | "time_entry_rate_required"

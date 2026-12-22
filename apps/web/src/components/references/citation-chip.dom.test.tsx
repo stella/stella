@@ -261,7 +261,12 @@ test("chat decision citations are decision chips drawn by the owner", async () =
     parts: [{ type: "text", content: `[${cited.caseNumber}](${href})` }],
   } satisfies ChatUIMessage;
   const { container } = mount(
-    <ChatAnswerDecisionProvider message={message} isAwaitingUser={false}>
+    <ChatAnswerDecisionProvider
+      threadAnonymization={{ status: "unknown" }}
+      turnStatus="finished"
+      message={message}
+      isAwaitingUser={false}
+    >
       <p>
         <ChatDecisionCitation
           decisionId={cited.id}

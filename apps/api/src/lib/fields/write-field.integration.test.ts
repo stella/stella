@@ -62,8 +62,9 @@ const entityVersionId = createSafeId<"entityVersion">();
 const restPropertyId = createSafeId<"property">();
 const chatPropertyId = createSafeId<"property">();
 const intPropertyId = createSafeId<"property">();
+const tagsPropertyId = createSafeId<"property">();
 const textPropertyIds = [restPropertyId, chatPropertyId];
-const propertyIds = [...textPropertyIds, intPropertyId];
+const propertyIds = [...textPropertyIds, intPropertyId, tagsPropertyId];
 
 /** Who acts: a session that may edit documents, and narrower ones that may not. */
 const editor = sessionMemberRole("owner");
@@ -115,6 +116,23 @@ beforeAll(async () => {
       workspaceId,
       name: "Claims",
       content: { version: 1 as const, type: "int" as const },
+      tool: { version: 1 as const, type: "manual-input" as const },
+      status: "fresh" as const,
+    },
+    {
+      id: tagsPropertyId,
+      workspaceId,
+      name: "Tags",
+      content: {
+        version: 1 as const,
+        type: "multi-select" as const,
+        fallback: null,
+        options: [
+          { value: "Draft", color: "gray" as const },
+          { value: "Review", color: "amber" as const },
+          { value: "Urgent", color: "red" as const },
+        ],
+      },
       tool: { version: 1 as const, type: "manual-input" as const },
       status: "fresh" as const,
     },
@@ -489,6 +507,31 @@ describe("writing a field value", () => {
       { action: "create", changes: { content: { old: null, new: zero } } },
       { action: "delete", changes: { content: { old: zero, new: null } } },
     ]);
+  });
+
+  test("a multi-select change keeps options written since it was read", async () => {
+    const tags = (...value: string[]) =>
+      ({ version: 1, type: "multi-select", value }) as const;
+    const change = (added: string[], removed: string[]) =>
+      ({ version: 1, type: "multi-select-change", added, removed }) as const;
+
+    // Both people start from Draft; the colleague's Urgent lands first.
+    await writeContentOverRest(tagsPropertyId, tags("Draft"));
+    await writeContentOverRest(tagsPropertyId, change(["Urgent"], []));
+    await writeContentOverRest(tagsPropertyId, change(["Review"], ["Draft"]));
+    const both = await cellState(tagsPropertyId);
+    expect(both.field).toEqual({ content: tags("Urgent", "Review") });
+    expect(both.audits.map((row) => row.changes)).toContainEqual({
+      content: { old: tags("Draft", "Urgent"), new: tags("Urgent", "Review") },
+    });
+
+    await writeContentOverRest(tagsPropertyId, change([], ["Review"]));
+    await writeContentOverRest(tagsPropertyId, change([], ["Urgent"]));
+    expect((await cellState(tagsPropertyId)).field).toBeUndefined();
+
+    expect(
+      await writeContentOverRest(restPropertyId, change(["Draft"], [])),
+    ).toMatchObject({ code: 400 });
   });
 
   test("keeps the run's value and citations when a person replaces it, across later edits", async () => {

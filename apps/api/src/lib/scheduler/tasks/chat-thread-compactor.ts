@@ -49,6 +49,7 @@ import {
   buildSettleChatCompactionQueueQuery,
   CHAT_COMPACTION_QUEUE_LEASE_MS,
   CHAT_COMPACTION_SETTLEMENT,
+  CHAT_COMPACTION_THREAD_BATCH_SIZE,
   parseChatCompactionQueueRows,
 } from "@/api/lib/scheduler/tasks/chat-thread-compactor-queue";
 import type {
@@ -63,7 +64,13 @@ import type {
 
 export const CHAT_THREAD_COMPACTOR_TASK = "chat.compactThreads" as const;
 
-const COMPACTION_TIMEOUT_MS = 60_000;
+/**
+ * One thread's budget. A claim runs its threads in sequence, so a full batch
+ * at this budget still ends inside the claim's lease.
+ */
+const COMPACTION_TIMEOUT_MS = Math.floor(
+  (CHAT_COMPACTION_QUEUE_LEASE_MS * 0.9) / CHAT_COMPACTION_THREAD_BATCH_SIZE,
+);
 
 /**
  * Why a claimed thread is not compacted for its owner.

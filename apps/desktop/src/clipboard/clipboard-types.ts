@@ -65,6 +65,8 @@ export type ClipboardItem =
       groupedAt: string | null;
       height: number;
       id: string;
+      /** The words in the picture, for search; absent until it was read. */
+      imageText?: string;
       name: string | null;
       sourceApp: ClipboardSourceApp | null;
       type: "image";
@@ -218,7 +220,9 @@ export const isClipboardItem = (value: unknown): value is ClipboardItem => {
       if (
         typeof byteSize !== "number" ||
         typeof height !== "number" ||
-        typeof width !== "number"
+        typeof width !== "number" ||
+        (value["imageText"] !== undefined &&
+          typeof value["imageText"] !== "string")
       ) {
         return false;
       }

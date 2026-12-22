@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { UsageLimitExceededReason } from "@/components/usage/usage-limit-modal";
+import type { UsageLimitExceededReason } from "@/components/usage/usage-limit-text";
 import { APIError } from "@/lib/errors/api";
 
 /**

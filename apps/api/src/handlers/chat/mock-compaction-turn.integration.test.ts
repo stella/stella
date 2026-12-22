@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
@@ -76,7 +77,7 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-test("accepted matter scope is resolved once and filters historical skills before compaction", async () => {
+test("accepted matter scope is resolved once and filters historical skills before the model reads them", async () => {
   const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
   const skillId = toSafeId<"agentSkill">(Bun.randomUUIDv7());
   threadIds.push(threadId);
@@ -125,7 +126,7 @@ test("accepted matter scope is resolved once and filters historical skills befor
   const countedScoped = driverScopedDb(
     createScopedDb(counted, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
   );
-  let compactions = 0;
+  const histories: string[] = [];
   const harness = createApprovalHarness({
     ids,
     organizationAIConfig,
@@ -136,16 +137,17 @@ test("accepted matter scope is resolved once and filters historical skills befor
     testDb,
     model: installScriptedProvider({
       testState,
-      textAdapterFactory: createMockTextAdapter,
+      textAdapterFactory: (modelId) => {
+        const adapter = createMockTextAdapter(modelId);
+        return {
+          ...adapter,
+          async *chatStream(options) {
+            histories.push(JSON.stringify(options.messages));
+            yield* adapter.chatStream(options);
+          },
+        };
+      },
     }),
-    compactMessages: async ({ messages }) => {
-      compactions += 1;
-      const serialized = JSON.stringify(messages);
-      expect(serialized).not.toContain(SKILL_SUMMARY_SECRET);
-      expect(serialized).toContain("skill-unavailable");
-      expect(serialized).toContain("ORDINARY OUTCOME");
-      return { messages, notice: null };
-    },
   });
   try {
     const response = await harness.sendUnchecked(
@@ -166,7 +168,11 @@ test("accepted matter scope is resolved once and filters historical skills befor
     expect(response.ok).toBe(true);
     await response.text();
     expect(await harness.awaitSettledTurns(threadId)).toEqual([]);
-    expect(compactions).toBe(1);
+    const history =
+      histories.find((messages) => messages.includes("ORDINARY OUTCOME")) ??
+      panic("The turn's model reads the stored history");
+    expect(history).toContain("Skill unavailable in this conversation scope.");
+    expect(histories.join("\n")).not.toContain(SKILL_SUMMARY_SECRET);
     expect(
       queries.filter((query) =>
         /^select (?:"workspaces"\.)?"client_id", (?:"workspaces"\.)?"id" from "workspaces"/u.test(
@@ -185,13 +191,11 @@ test("accepted matter scope is resolved once and filters historical skills befor
   }
 });
 
-// timeout: the stalled provider case exercises the production compaction deadline before the second turn can settle.
-test.each(["completed", "stalled"] as const)(
-  "a second mock turn settles after %s compaction",
+test.each(["completed", "failed"] as const)(
+  "a second mock turn compacts inside its stream and settles after a %s summary",
   async (summary) => {
     let summaries = 0;
     let modelStepSummaries = 0;
-    const stalledSummary = Promise.withResolvers<undefined>();
     const harness = createApprovalHarness({
       ids,
       organizationAIConfig,
@@ -211,6 +215,9 @@ test.each(["completed", "stalled"] as const)(
                 )
               ) {
                 modelStepSummaries += 1;
+                if (summary === "failed") {
+                  throw new TypeError("The summary did not arrive");
+                }
               }
               if (
                 JSON.stringify(options.messages).includes(
@@ -218,10 +225,6 @@ test.each(["completed", "stalled"] as const)(
                 )
               ) {
                 summaries += 1;
-                if (summary === "stalled") {
-                  // Ignore cancellation as an uncooperative provider can.
-                  await stalledSummary.promise;
-                }
               }
               yield* adapter.chatStream(options);
             },
@@ -286,8 +289,9 @@ test.each(["completed", "stalled"] as const)(
         expect(body).toContain("RUN_FINISHED");
         expect(await harness.awaitSettledTurns(threadId)).toEqual([]);
       }
-      expect(summaries).toBe(1);
-      expect(modelStepSummaries).toBe(summary === "stalled" ? 1 : 0);
+      // The response is open before the summary starts.
+      expect(summaries).toBe(0);
+      expect(modelStepSummaries).toBeGreaterThan(0);
       const turns = await testDb
         .select({ status: chatTurns.status })
         .from(chatTurns)
@@ -298,7 +302,7 @@ test.each(["completed", "stalled"] as const)(
       );
       expect(assistants).toHaveLength(2);
       const notice = assistants.at(-1)?.metadata?.contextNotice;
-      if (summary === "stalled") {
+      if (summary === "failed") {
         expect(notice).toEqual({ type: "history-trimmed" });
       } else {
         expect(notice).toBeUndefined();
@@ -307,5 +311,146 @@ test.each(["completed", "stalled"] as const)(
       await harness.close();
     }
   },
-  60_000,
 );
+
+test("a turn's steps keep the history that its model's own budget keeps", async () => {
+  const modelId = "gpt-6-luna";
+  const largeWindowConfig = {
+    ...organizationAIConfig,
+    overrideModels: {
+      ...organizationAIConfig.overrideModels,
+      chat: { provider: "openai", modelId },
+    },
+  } satisfies OrgAIConfig;
+  const budget = resolveChatCompactionBudget({
+    orgAIConfig: largeWindowConfig,
+    organizationId: ids.orgA,
+    modelTier: MANAGED_MODEL_TIER.standard,
+  });
+  const message = (turn: number) => ({
+    id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+    role: "user" as const,
+    parts: [
+      {
+        type: "text" as const,
+        content: `Journey turn ${String(turn)}. ${"Clause ".repeat(25_000)}`,
+      },
+    ],
+  });
+  const posted = [message(1), message(2)];
+  // Over the smallest budget, under this model's.
+  expect(planChatCompaction({ messages: posted }).type).toBe("compact");
+  expect(planChatCompaction({ messages: posted, ...budget }).type).toBe("none");
+
+  let summaries = 0;
+  const harness = createApprovalHarness({
+    ids,
+    organizationAIConfig: largeWindowConfig,
+    safeDb,
+    scopedDb,
+    testDb,
+    model: installScriptedProvider({
+      testState,
+      textAdapterFactory: (id) => {
+        const adapter = createMockTextAdapter(id);
+        return {
+          ...adapter,
+          async *chatStream(options) {
+            if (
+              JSON.stringify(options.messages).includes("Compact the earlier")
+            ) {
+              summaries += 1;
+            }
+            yield* adapter.chatStream(options);
+          },
+        };
+      },
+    }),
+  });
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  threadIds.push(threadId);
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    title: "Large window turns",
+    userId: ids.userA1,
+    workspaceId: null,
+  });
+  try {
+    for (const turn of posted) {
+      const response = await harness.sendUnchecked(
+        harness.sendContext({
+          message: turn,
+          runId: `run-${Bun.randomUUIDv7()}`,
+          threadId,
+        }),
+      );
+      expect(response).toBeInstanceOf(Response);
+      if (!(response instanceof Response)) {
+        return;
+      }
+      expect(await response.text()).toContain("RUN_FINISHED");
+      expect(await harness.awaitSettledTurns(threadId)).toEqual([]);
+    }
+    expect(summaries).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a consult compacts its history before its participants read it", async () => {
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  threadIds.push(threadId);
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    title: "Consult",
+    userId: ids.userA1,
+    workspaceId: null,
+  });
+  let compactions = 0;
+  const harness = createApprovalHarness({
+    ids,
+    organizationAIConfig,
+    safeDb,
+    scopedDb,
+    testDb,
+    model: installScriptedProvider({
+      testState,
+      textAdapterFactory: createMockTextAdapter,
+    }),
+    compactMessages: async ({ messages }) => {
+      compactions += 1;
+      return await Promise.resolve({ messages, notice: null });
+    },
+  });
+  const worker = {
+    kind: "cloud",
+    provider: "openai",
+    modelId: "gpt-6-luna",
+  } as const;
+  try {
+    for (const consult of [undefined, { workers: [worker, worker] }]) {
+      const response = await harness.sendUnchecked(
+        harness.sendContext({
+          ...(consult === undefined ? {} : { consult }),
+          message: {
+            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+            role: "user",
+            parts: [{ type: "text", content: "Compare the two clauses" }],
+          },
+          runId: `run-${Bun.randomUUIDv7()}`,
+          threadId,
+        }),
+      );
+      expect(response).toBeInstanceOf(Response);
+      if (response instanceof Response) {
+        await response.text();
+      }
+      expect(await harness.awaitSettledTurns(threadId)).toEqual([]);
+      expect(compactions).toBe(consult === undefined ? 0 : 1);
+    }
+  } finally {
+    await harness.close();
+  }
+});

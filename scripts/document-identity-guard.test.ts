@@ -171,6 +171,69 @@ describe("document identity ownership guard", () => {
     expect(result.violations).toEqual([]);
   });
 
+  describe("a citation chip's card", () => {
+    const filename = "apps/web/src/features/statutes/rows.tsx";
+    const chip =
+      "apps/web/src/components/references/inline-decision-citation.tsx";
+    const badge = "<DocumentIdentityBadge identity={hit.identity} />";
+    const violations = (body: string, imported = "InlineDecisionCitation") => {
+      const sources = fixture(
+        filename,
+        `${IMPORT}import { ${imported} } from "@/components/references/inline-decision-citation";
+        export const StatuteResults = ({ hits }: { hits: StatuteSearchHit[] }) => { ${body} };`,
+      );
+      sources.set(
+        chip,
+        "export const InlineDecisionCitation = ({ check }) => <span>{check}</span>;",
+      );
+      return checkDocumentIdentitySources(sources).violations;
+    };
+    const row = (content: string) =>
+      `return <ul>{hits.map(hit => <li>${content}{hit.title}</li>)}</ul>`;
+    const inner = (content: string) =>
+      `<ul>{hits.map(hit => <li>${content}{hit.title}</li>)}</ul>`;
+
+    test("a badge on it does not cover the row, under any import name", () => {
+      expect(
+        violations(row(`<InlineDecisionCitation check={${badge}} />`)),
+      ).toEqual([`${filename}#StatuteResults`]);
+      expect(
+        violations(
+          row(`<Citation check={${badge}} />`),
+          "InlineDecisionCitation as Citation",
+        ),
+      ).toEqual([`${filename}#StatuteResults`]);
+      expect(
+        violations(row(`<InlineDecisionCitation check={null} />${badge}`)),
+      ).toEqual([]);
+      // Another component's prop of that name is no card.
+      expect(violations(row(`<StatuteLine check={${badge}} />`))).toEqual([]);
+    });
+
+    test("a list on it needs badges of its own", () => {
+      const card = `${filename}#StatuteResults/card1`;
+      const covered = violations(
+        row(`${badge}<InlineDecisionCitation check={${inner("")}} />`),
+      );
+      expect(covered).toHaveLength(1);
+      expect(covered.at(0)).toBe(card);
+      expect(
+        violations(
+          row(`${badge}<InlineDecisionCitation check={${inner(badge)}} />`),
+        ),
+      ).toEqual([]);
+      // Nor does the list's badge cover the row around the chip.
+      expect(
+        violations(row(`<InlineDecisionCitation check={${inner(badge)}} />`)),
+      ).toEqual([`${filename}#StatuteResults`]);
+      const named = violations(
+        `const list = ${inner("")}; ${row(`${badge}<InlineDecisionCitation check={list} />`)}`,
+      );
+      expect(named).toHaveLength(1);
+      expect(named.at(0)).toBe(card);
+    });
+  });
+
   test("follows a rendered adapter, rather than accepting an imported but unused badge", () => {
     const sources = fixture(
       "apps/web/src/features/statutes/rows.tsx",

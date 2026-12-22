@@ -3,13 +3,17 @@ import type { AnyTextAdapter, ModelMessage, StreamChunk } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
 import { readFailureBrand } from "@stll/errors";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
-import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
+import {
+  compactionBudgetForRun,
+  resolveChatCompactionBudget,
+} from "@/api/lib/chat/compaction-budget";
 import {
   COMPACTION_SYSTEM_PROMPT,
   parseChatCompactionSummary,
@@ -40,6 +44,7 @@ import {
   computeThreadContextUsage,
   isModelCompactionSummaryMessage,
   MODEL_COMPACTION_CHECKPOINT_NOTE,
+  omitSummarizedAttachments,
   planChatCompaction,
   planModelCompaction,
   renderChatMessagesForCompaction,
@@ -384,6 +389,40 @@ describe("chat history compaction", () => {
       "content: omitted; attachments are not inlined during compaction",
     );
     expect(transcript).not.toContain("stella-user-file://file_1");
+  });
+
+  test("a file's payload changes neither what a step keeps nor its transcript", () => {
+    const history = (payload: string): ModelMessage[] => [
+      {
+        role: "user",
+        content: [
+          { type: "text", content: "Review the contract" },
+          {
+            type: "document",
+            source: {
+              type: "data",
+              value: payload,
+              mimeType: "application/pdf",
+            },
+            metadata: { filename: "contract.pdf" },
+          },
+        ],
+      },
+      { role: "assistant", content: "Clause 4 caps liability." },
+      { role: "user", content: "And clause 5?" },
+    ];
+    const small = history("JVBE");
+    // Four megabytes of base64, far over the default trigger as text.
+    const large = history("JVBE".repeat(1_000_000));
+
+    expect(planModelCompaction({ messages: large })).toEqual(
+      planModelCompaction({ messages: small }),
+    );
+    expect(planModelCompaction({ messages: large }).type).toBe("none");
+    const transcript = renderModelMessagesForCompaction(large);
+    expect(transcript).toBe(renderModelMessagesForCompaction(small));
+    expect(transcript).toContain("contract.pdf");
+    expect(transcript).not.toContain("JVBE");
   });
 
   test("omits anonymization restoration metadata from the transcript", () => {
@@ -1228,6 +1267,68 @@ Continue drafting the termination analysis.
     expect(transcript).toContain("open");
   });
 
+  test("a long text hides neither its own end nor the calls after it", () => {
+    const transcript = renderModelMessagesForCompaction([
+      { role: "user", content: `${"x".repeat(7000)} END OF REQUEST` },
+      {
+        role: "assistant",
+        content: "y".repeat(20_000),
+        toolCalls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "use-browser", arguments: "{}" },
+          },
+        ],
+      },
+    ]);
+
+    expect(transcript).toContain("END OF REQUEST");
+    expect(transcript).toContain("use-browser");
+  });
+
+  test("only files a compaction would summarize away are reduced to their name", () => {
+    const withFile = (id: string, filename: string): ChatMessage => ({
+      id,
+      role: "user",
+      parts: [
+        { type: "text", content: `About ${filename}` },
+        createChatAttachmentPart({
+          filename,
+          mimeType: "image/png",
+          url: `stella-user-file://${id}`,
+        }),
+      ],
+    });
+    const messages = [
+      withFile("msg_1", "old.png"),
+      textMessage({ id: "msg_2", role: "assistant", text: "Seen" }),
+      withFile("msg_3", "new.png"),
+    ];
+
+    const reduced = omitSummarizedAttachments({
+      messages,
+      // Room for the newest message and its file, not for the answer before it.
+      preserveTokens: 8020,
+      triggerTokens: 10_000,
+    });
+    expect(reduced.map(({ id }) => id)).toEqual(messages.map(({ id }) => id));
+    expect(reduced.at(0)?.parts.map(({ type }) => type)).toEqual([
+      "text",
+      "text",
+    ]);
+    expect(JSON.stringify(reduced.at(0))).toContain("old.png");
+    expect(JSON.stringify(reduced.at(0))).not.toContain("stella-user-file://");
+    expect(reduced.at(2)).toEqual(withFile("msg_3", "new.png"));
+    expect(
+      omitSummarizedAttachments({
+        messages,
+        preserveTokens: 8020,
+        triggerTokens: 50_000,
+      }),
+    ).toBe(messages);
+  });
+
   test("skips model-message compaction below the token trigger", () => {
     const plan = planModelCompaction({
       messages: [{ role: "user", content: "small" }],
@@ -1241,10 +1342,12 @@ Continue drafting the termination analysis.
     const transcript = renderModelMessagesForCompaction([
       {
         role: "assistant",
-        content: [
+        content: "search",
+        toolCalls: [
           {
-            type: "text",
-            content: "search",
+            id: "call_1",
+            type: "function",
+            function: { name: "search", arguments: "{}" },
             metadata: { value: 1n },
           },
         ],
@@ -1457,6 +1560,32 @@ describe("per-model compaction budget", () => {
     expect(resolveCompactionTriggerTokens(undefined)).toBe(
       DEFAULT_TRIGGER_TOKENS,
     );
+  });
+
+  test("a run's history and prompt share the window of every catalog model", () => {
+    const promptTokens = 80_000;
+    for (const [modelId, window] of Object.entries(CONTEXT_WINDOW_TOKENS)) {
+      const { triggerTokens } = compactionBudgetForRun({
+        models: [{ modelId, provider: "openai" }],
+        orgAIConfig: null,
+        promptTokens,
+      });
+      expect(triggerTokens).toBeLessThanOrEqual(200_000);
+      if (triggerTokens > DEFAULT_TRIGGER_TOKENS) {
+        expect(promptTokens + triggerTokens * 2).toBeLessThanOrEqual(window);
+      }
+    }
+  });
+
+  test("a run's history fits the smallest window that reads it", () => {
+    const large = { modelId: "gpt-6-luna", provider: "openai" } as const;
+    const small = { modelId: "unknown-model", provider: "openai" } as const;
+    const budget = (
+      models: Parameters<typeof compactionBudgetForRun>[0]["models"],
+    ) => compactionBudgetForRun({ models, orgAIConfig: null, promptTokens: 0 });
+    expect(budget([large]).triggerTokens).toBe(200_000);
+    expect(budget([large, small])).toEqual(budget([small]));
+    expect(budget([small, large])).toEqual(budget([small]));
   });
 
   test("scales the preserved tail proportionally to the trigger", () => {

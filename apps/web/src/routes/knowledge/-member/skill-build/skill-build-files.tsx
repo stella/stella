@@ -24,6 +24,7 @@ import {
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { fileTreeFolderIds } from "@/routes/knowledge/-components/skill-tree-paths.logic";
 import {
   countFiles,
   movedPath,
@@ -70,11 +71,7 @@ export const SkillBuildFiles = ({
   } | null>(null);
 
   const isExpanded = (path: string) => path.includes("/") === toggled.has(path);
-  const expandedIds = new Set(
-    allFolders(nodes)
-      .map(({ id }) => id)
-      .filter(isExpanded),
-  );
+  const expandedIds = new Set(fileTreeFolderIds(nodes).filter(isExpanded));
 
   const toggle = (path: string) => {
     setToggled((current) => {
@@ -160,6 +157,7 @@ export const SkillBuildFiles = ({
         />
         <FileTree
           expandedIds={expandedIds}
+          interaction={{ type: "open" }}
           nodes={nodes}
           onSelect={(node) => {
             if (use.type === "saved") {
@@ -217,16 +215,6 @@ export const SkillBuildFiles = ({
     </>
   );
 };
-
-const allFolders = (nodes: readonly FileTreeNode[]): FileTreeNode[] =>
-  nodes.flatMap((node) => {
-    if (node.kind === "file") {
-      return [];
-    }
-    return node.children === undefined
-      ? [node]
-      : [node, ...allFolders(node.children)];
-  });
 
 /** A skill's entry file: always first, and never moved or renamed. */
 export const SkillEntryRow = ({

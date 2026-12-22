@@ -78,12 +78,6 @@
     "memos": 0,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/components/pdf/versions-sidebar.tsx::VersionsSidebar": {
-    "memos": 0,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/components/render-storm-canary.tsx::RenderStormProfiler": {
     "memos": 0,
     "reasons": [
@@ -181,12 +175,6 @@
     "memos": 2,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-$viewId.document.page.tsx::VersionDropZone": {
-    "memos": 0,
-    "reasons": [
-      "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day.tsx::PersonalTimesheetDay": {
     "memos": 1,
     "reasons": [
@@ -194,7 +182,7 @@
     ]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx::FilesystemView": {
-    "memos": 19,
+    "memos": 18,
     "reasons": ["Use of incompatible library"]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx::KanbanColumn": {

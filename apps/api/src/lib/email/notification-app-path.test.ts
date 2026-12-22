@@ -1,0 +1,100 @@
+import { describe, expect, test } from "bun:test";
+
+import { NOTIFICATION_ENTITY_TYPE } from "@stll/api-contract/notifications";
+
+import { notificationAppPath } from "@/api/lib/email/notification-app-path";
+
+const ORIGIN = "https://app.example.test";
+const WORKSPACE_ID = "019a0000-0000-7000-8000-000000000701";
+const ENTITY_ID = "019a0000-0000-7000-8000-000000000702";
+const FIELD_ID = "019a0000-0000-7000-8000-000000000703";
+// Every character that would end or split a path segment or a query value.
+const RESERVED = "a/b?c&d=e#f %+";
+
+describe("the path a mention opens", () => {
+  test("a document mention opens the document's page on its file", () => {
+    expect(
+      notificationAppPath({
+        documentFieldId: FIELD_ID,
+        entityId: ENTITY_ID,
+        entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+        workspaceId: WORKSPACE_ID,
+      }),
+    ).toBe(
+      `/workspaces/${WORKSPACE_ID}/all/document?entity=${ENTITY_ID}&field=${FIELD_ID}`,
+    );
+  });
+
+  test("a document mention without a file opens nothing", () => {
+    expect(
+      notificationAppPath({
+        documentFieldId: null,
+        entityId: ENTITY_ID,
+        entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+        workspaceId: WORKSPACE_ID,
+      }),
+    ).toBeNull();
+  });
+
+  test("a list item mention still opens Lists", () => {
+    expect(
+      notificationAppPath({
+        documentFieldId: null,
+        entityId: ENTITY_ID,
+        entityType: NOTIFICATION_ENTITY_TYPE.ENTITY,
+        workspaceId: WORKSPACE_ID,
+      }),
+    ).toBe(`/workspaces/${WORKSPACE_ID}/lists`);
+  });
+
+  test("reserved characters stay inside the document link's own parts", () => {
+    const path = notificationAppPath({
+      documentFieldId: RESERVED,
+      entityId: RESERVED,
+      entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+      workspaceId: RESERVED,
+    });
+    const url = new URL(path ?? "", ORIGIN);
+
+    expect(
+      url.pathname.split("/").map((part) => decodeURIComponent(part)),
+    ).toEqual(["", "workspaces", RESERVED, "all", "document"]);
+    expect([...url.searchParams]).toEqual([
+      ["entity", RESERVED],
+      ["field", RESERVED],
+    ]);
+    expect(url.hash).toBe("");
+  });
+
+  test("reserved characters stay inside the Lists link's matter segment", () => {
+    const path = notificationAppPath({
+      documentFieldId: null,
+      entityId: RESERVED,
+      entityType: NOTIFICATION_ENTITY_TYPE.ENTITY,
+      workspaceId: RESERVED,
+    });
+    const url = new URL(path ?? "", ORIGIN);
+
+    expect(
+      url.pathname.split("/").map((part) => decodeURIComponent(part)),
+    ).toEqual(["", "workspaces", RESERVED, "lists"]);
+    expect(url.search).toBe("");
+    expect(url.hash).toBe("");
+  });
+
+  test("a mention whose matter is gone opens nothing", () => {
+    for (const entityType of [
+      NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+      NOTIFICATION_ENTITY_TYPE.ENTITY,
+    ]) {
+      expect(
+        notificationAppPath({
+          documentFieldId: FIELD_ID,
+          entityId: ENTITY_ID,
+          entityType,
+          workspaceId: null,
+        }),
+      ).toBeNull();
+    }
+  });
+});

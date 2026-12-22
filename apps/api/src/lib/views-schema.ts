@@ -378,6 +378,124 @@ export const tViewLayoutSchema = v.union([
   }),
 ]);
 
+const tPropertyIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(128));
+
+const tPropertyIdsSchema = v.pipe(
+  v.array(v.pipe(v.string(), v.maxLength(128))),
+  v.maxLength(500),
+);
+
+const tBaseLayoutPatchSchema = {
+  version: v.exactOptional(v.literal(1)),
+  filters: v.exactOptional(tBaseLayoutSchema.filters),
+  sorts: v.exactOptional(tBaseLayoutSchema.sorts),
+  hiddenProperties: v.exactOptional(tBaseLayoutSchema.hiddenProperties),
+  calculations: v.exactOptional(tBaseLayoutSchema.calculations.wrapped),
+};
+
+/**
+ * The parts of a layout one update sets. A part left out keeps its stored
+ * value, so updates of different parts by two people both stay; `null` clears
+ * a part a layout can be without.
+ */
+const tViewLayoutPatchSchema = v.union([
+  v.strictObject({ type: v.literal("overview"), ...tBaseLayoutPatchSchema }),
+  v.strictObject({
+    type: v.literal("table"),
+    ...tBaseLayoutPatchSchema,
+    columnOrder: v.exactOptional(tPropertyIdsSchema),
+    columnPinning: v.exactOptional(tPropertyIdsSchema),
+    groupByPropertyId: v.exactOptional(v.nullable(tPropertyIdSchema)),
+    answerLanguage: v.exactOptional(v.nullable(answerLanguageSchema)),
+  }),
+  v.strictObject({ type: v.literal("filesystem"), ...tBaseLayoutPatchSchema }),
+  v.strictObject({
+    type: v.literal("kanban"),
+    ...tBaseLayoutPatchSchema,
+    groupByPropertyId: v.exactOptional(v.nullable(tPropertyIdSchema)),
+    subgroupByPropertyId: v.exactOptional(v.nullable(tPropertyIdSchema)),
+  }),
+  v.strictObject({
+    type: v.literal("calendar"),
+    ...tBaseLayoutPatchSchema,
+    datePropertyId: v.exactOptional(tPropertyIdSchema),
+    endDatePropertyId: v.exactOptional(v.nullable(tPropertyIdSchema)),
+    additionalDatePropertyIds: v.exactOptional(
+      v.nullable(v.pipe(v.array(tPropertyIdSchema), v.maxLength(100))),
+    ),
+    mode: v.exactOptional(v.picklist(["month", "week", "year"])),
+  }),
+  v.strictObject({
+    type: v.literal("timeline"),
+    ...tBaseLayoutPatchSchema,
+    startDatePropertyId: v.exactOptional(tPropertyIdSchema),
+    endDatePropertyId: v.exactOptional(tPropertyIdSchema),
+    zoom: v.exactOptional(v.picklist(["day", "week", "month", "quarter"])),
+    groupByPropertyId: v.exactOptional(v.nullable(tPropertyIdSchema)),
+    showTable: v.exactOptional(v.boolean()),
+  }),
+  v.strictObject({
+    type: v.literal("avt"),
+    ...tBaseLayoutPatchSchema,
+    listId: v.exactOptional(v.nullable(resourceIdSchema("legalList"))),
+  }),
+  v.strictObject({
+    type: v.literal("correspondence"),
+    ...tBaseLayoutPatchSchema,
+  }),
+]);
+
+type ViewLayoutPatch = v.InferOutput<typeof tViewLayoutPatchSchema>;
+
+type PartsByType<Layout extends { type: string }> = {
+  [Type in Layout["type"]]: keyof Extract<Layout, { type: Type }>;
+};
+
+// Every part of every layout can be patched.
+true satisfies PartsByType<ViewLayout> extends PartsByType<ViewLayoutPatch>
+  ? true
+  : never;
+
+type OptionalPart<Layout> = Layout extends unknown
+  ? {
+      [Part in keyof Layout]-?: undefined extends Layout[Part] ? Part : never;
+    }[keyof Layout]
+  : never;
+
+/** The parts a layout can be without, which a patch clears with `null`. */
+const CLEARABLE_LAYOUT_PARTS = [
+  "groupByPropertyId",
+  "subgroupByPropertyId",
+  "answerLanguage",
+  "endDatePropertyId",
+  "additionalDatePropertyIds",
+] as const satisfies readonly OptionalPart<ViewLayout>[];
+
+true satisfies Exclude<
+  OptionalPart<ViewLayout>,
+  (typeof CLEARABLE_LAYOUT_PARTS)[number]
+> extends never
+  ? true
+  : never;
+
+const CLEARABLE_LAYOUT_PART_NAMES: ReadonlySet<string> = new Set(
+  CLEARABLE_LAYOUT_PARTS,
+);
+
+/** The stored layout with a patch for the same layout type applied. */
+export const applyViewLayoutPatch = (
+  stored: ViewLayout,
+  patch: ViewLayoutPatch,
+): ViewLayout =>
+  parseViewLayout(
+    Object.fromEntries(
+      Object.entries({ ...stored, ...patch }).filter(
+        ([part, value]) =>
+          value !== null || !CLEARABLE_LAYOUT_PART_NAMES.has(part),
+      ),
+    ),
+  );
+
 const tViewTemplatePropertyToolSchema = v.union([
   v.object({
     version: v.literal(1),
@@ -429,7 +547,7 @@ export const tCreateViewInputSchema = v.strictObject({
 
 export const tUpdateViewBodySchema = v.strictObject({
   name: v.optional(workspaceViewNameSchema),
-  layout: v.optional(tViewLayoutSchema),
+  layout: v.optional(tViewLayoutPatchSchema),
   templateProperties: v.optional(
     v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),
   ),
