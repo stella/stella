@@ -2190,7 +2190,7 @@
     ],
     "BidiText.as": ["bdi", "div", "p", "span"],
     "BidiText.direction": ["auto", "ltr", "rtl"],
-    "Button.focusRing": ["inside", "outside"],
+    "Button.focusRing": ["container", "inside", "outside"],
     "Button.layout": ["wrap"],
     "Button.shape": ["box", "round"],
     "Button.size": [
