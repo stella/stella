@@ -43,6 +43,25 @@ export const localRunRequestOfCall = (
   localRunRequestsByCall(metadata)?.get(toolCallId) ?? null;
 
 /**
+ * A call as the run asked about it, with every path it touches: what its
+ * approval card shows, asking and once answered. The step itself keeps the
+ * call as it opened, which may have changed since.
+ */
+export const askedLocalRunCall = <Part extends object>(
+  part: Part,
+  request: ChatLocalRunRequest | null,
+) =>
+  request?.ask.kind !== "approval"
+    ? { part, paths: [] }
+    : {
+        part:
+          request.ask.toolName === null
+            ? part
+            : { ...part, name: request.ask.toolName, input: request.ask.input },
+        paths: request.ask.paths,
+      };
+
+/**
  * The approvals the run of the latest answer still waits on, by request id:
  * what a message sent over them declines.
  */
@@ -75,7 +94,7 @@ export const awaitedLocalRunApproval = (
     return null;
   }
   const asked = {
-    ...part,
+    ...askedLocalRunCall(part, request).part,
     state: "approval-requested",
     approval: { id: request.requestId, needsApproval: true },
   };

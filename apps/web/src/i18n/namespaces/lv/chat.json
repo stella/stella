@@ -508,6 +508,8 @@
       "sendKeepFiles": "Nosūtīt, saglabāt failus"
     },
     "localRun": {
+      "approvalMorePaths": "{count, plural, zero {un vēl # failu} one {un vēl # fails} other {un vēl # faili}}",
+      "approvalPaths": "Faili un mapes",
       "backgroundTasks": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
       "desktopSettingsSteps": "Savā datorā lietotnē stella desktop atveriet sadaļu Iestatījumi › Vispārīgi › AI abonementi.",
       "errorActionsUnchecked": "Programmēšanas aģents jūsu datorā nevarēja pārbaudīt dažas savas darbības, tāpēc tās netika izpildītas. Izvēlieties citu iespēju izvēlnē Atļaujas, lai aģents jums par tām pajautātu, un nosūtiet vēlreiz.",
@@ -540,6 +542,7 @@
       "limitResumeScheduled": "Automātiski turpināsies pēc {time}.",
       "notices": {
         "agentNotice": "Programmēšanas aģents jūsu datorā ziņoja par problēmu un turpināja darbu. Ja atbilde šķiet nepareiza, pārbaudiet aģentu šajā datorā vai nosūtiet ziņojumu vēlreiz.",
+        "approvalNotShown": "Programmēšanas aģents jūsu datorā lūdza atļaut darbību, kuras visus skartos failus nevarēja parādīt, tāpēc tā tika noraidīta. Uzdodiet darbu mazākos soļos.",
         "browserUnavailable": "Šim ziņojumam neizdevās palaist pārlūku, tāpēc aģents strādāja bez tā.",
         "configWarning": "Programmēšanas aģents jūsu datorā brīdināja par saviem iestatījumiem un turpināja darbu. Ja kaut kas šķiet nepareizi, pārbaudiet tā iestatījumus šajā datorā.",
         "recovered": "Modelis atkal atbildēja, kad programmēšanas aģents jūsu datorā mēģināja vēlreiz.",

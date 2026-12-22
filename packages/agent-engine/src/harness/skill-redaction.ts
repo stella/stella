@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { homedir } from "node:os";
 
 import type { HarnessSkillFolder, HarnessTurn } from "./adapter";
+import { followedPath } from "./approval-paths";
 import type {
   HarnessEvent,
   HarnessToolCall,
@@ -81,15 +82,18 @@ const rulesFor = ({ folders, plugin }: SkillPathScope): Rule[] => {
   )
     .toSorted((one, other) => other.literal.length - one.literal.length)
     .flatMap(({ literal, replacement }) =>
-      spellings(literal).map((spelling) => ({
-        // Not a longer name that merely starts the same; a full stop that
-        // ends a sentence is not part of a name.
-        pattern: new RegExp(
-          `${escapeForPattern(spelling)}(?![\\w-]|\\.[\\w.-])`,
-          WINDOWS_DRIVE.test(spelling) ? "giu" : "gu",
-        ),
-        replacement,
-      })),
+      // An approval names a folder by where its links lead.
+      [...new Set([literal, followedPath(literal) ?? literal])]
+        .flatMap(spellings)
+        .map((spelling) => ({
+          // Not a longer name that merely starts the same; a full stop that
+          // ends a sentence is not part of a name.
+          pattern: new RegExp(
+            `${escapeForPattern(spelling)}(?![\\w-]|\\.[\\w.-])`,
+            WINDOWS_DRIVE.test(spelling) ? "giu" : "gu",
+          ),
+          replacement,
+        })),
     );
 };
 
@@ -222,6 +226,10 @@ const createRedactor = (scope: SkillPathScope) => {
           request: {
             ...event.request,
             toolCall: toolCall(event.request.toolCall),
+            paths: event.request.paths.map((entry) => ({
+              ...entry,
+              path: text(entry.path),
+            })),
             reason:
               event.request.reason === null ? null : text(event.request.reason),
           },

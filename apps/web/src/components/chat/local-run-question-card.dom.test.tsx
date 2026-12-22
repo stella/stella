@@ -537,6 +537,7 @@ const approvalRequest = (
   ask: {
     kind: "approval",
     message: "Run the formatter over the draft",
+    paths: [],
     reason: null,
     toolName: "command_execution",
     input: { command: "format draft.txt" },

@@ -44,6 +44,7 @@ import {
   type DesktopRunnerInputEvent,
 } from "@stll/api-contract/desktop-runner";
 
+import { approvalPathNames } from "./approval-paths";
 import {
   approvalMessage,
   type HarnessApprovalRequest,
@@ -242,6 +243,8 @@ const chatNotice = (notice: HarnessNotice): ChatLocalRunNotice => {
       return { kind: "config_warning" };
     case "agent_notice":
       return { kind: "agent_notice" };
+    case "approval_not_shown":
+      return { kind: "approval_not_shown" };
     case "capability_unavailable":
       return {
         kind: "capability_unavailable",
@@ -663,6 +666,10 @@ class ChunkMapper {
                 reason: chatLocalRunApprovalReason(request.reason),
                 toolName: request.toolCall.name,
                 input: this.shownInput(request.toolCall),
+                paths: approvalPathNames(
+                  request.paths,
+                  this.context.workspaceDir,
+                ),
                 approvalKind: request.kind,
                 decisions: request.options.map(({ decision }) => decision),
               },

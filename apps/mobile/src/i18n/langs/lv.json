@@ -175,6 +175,8 @@
     "loadMoreFailed": "Ielādēt vairāk",
     "loadOlderFailed": "Ielādēt agrākās ziņas",
     "localRun": {
+      "approvalMorePaths": "{count, plural, zero {un vēl # failu} one {un vēl # fails} other {un vēl # faili}}",
+      "approvalPaths": "Faili un mapes",
       "browserClick": "Noklikšķināt uz „{target}” lapā {url}",
       "browserPressKey": "Nospiest taustiņu {key} elementā „{target}” lapā {url}",
       "browserSelect": "Atlasīt „{option}” elementā „{target}” lapā {url}",
@@ -190,6 +192,7 @@
       "limitResumeScheduled": "Automātiski turpināsies pēc {time}.",
       "notices": {
         "agentNotice": "Programmēšanas aģents jūsu datorā ziņoja par problēmu un turpināja darbu. Ja atbilde šķiet nepareiza, pārbaudiet aģentu šajā datorā vai nosūtiet ziņojumu vēlreiz.",
+        "approvalNotShown": "Programmēšanas aģents jūsu datorā lūdza atļaut darbību, kuras visus skartos failus nevarēja parādīt, tāpēc tā tika noraidīta. Uzdodiet darbu mazākos soļos.",
         "browserUnavailable": "Šim ziņojumam neizdevās palaist pārlūku, tāpēc aģents strādāja bez tā.",
         "configWarning": "Programmēšanas aģents jūsu datorā brīdināja par saviem iestatījumiem un turpināja darbu. Ja kaut kas šķiet nepareizi, pārbaudiet tā iestatījumus šajā datorā.",
         "recovered": "Modelis atkal atbildēja, kad programmēšanas aģents jūsu datorā mēģināja vēlreiz.",

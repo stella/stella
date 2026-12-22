@@ -103,6 +103,8 @@ const useNoticeText = () => {
         return t("chat.localRun.notices.configWarning");
       case "agent_notice":
         return t("chat.localRun.notices.agentNotice");
+      case "approval_not_shown":
+        return t("chat.localRun.notices.approvalNotShown");
       case "capability_unavailable":
         return t(CAPABILITY_UNAVAILABLE_KEYS[notice.capability]);
       case "sign_in_ending":

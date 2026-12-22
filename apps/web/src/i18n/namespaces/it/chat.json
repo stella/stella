@@ -508,6 +508,8 @@
       "sendKeepFiles": "Invia e mantieni i file"
     },
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {e # altro file} many {e altri # file} other {e altri # file}}",
+      "approvalPaths": "File e cartelle",
       "backgroundTasks": "{count, plural, one {# attività in background in esecuzione} many {# attività in background in esecuzione} other {# attività in background in esecuzione}}",
       "desktopSettingsSteps": "In stella desktop sul tuo computer, apri Impostazioni › Generale › Abbonamenti AI.",
       "errorActionsUnchecked": "L’agente di programmazione sul tuo computer non è riuscito a verificare alcune delle sue azioni, che quindi non sono state eseguite. Scegli un’altra opzione in Permessi in modo che ti chieda conferma, poi invia di nuovo.",
@@ -540,6 +542,7 @@
       "limitResumeScheduled": "Continua automaticamente alle {time}.",
       "notices": {
         "agentNotice": "L’agente di programmazione sul tuo computer ha segnalato un problema ed è andato avanti. Se la risposta non sembra corretta, controlla l’agente su quel computer o invia di nuovo il messaggio.",
+        "approvalNotShown": "L’agente di programmazione sul tuo computer ha chiesto di eseguire un’azione, ma non era possibile mostrare tutti i file interessati, quindi è stata rifiutata. Chiedi il lavoro in passaggi più piccoli.",
         "browserUnavailable": "Non è stato possibile avviare il browser per questo messaggio, quindi l’agente ha lavorato senza.",
         "configWarning": "L’agente di programmazione sul tuo computer ha segnalato un problema con le proprie impostazioni ed è andato avanti. Se qualcosa non torna, controlla le sue impostazioni su quel computer.",
         "recovered": "Il modello ha risposto di nuovo dopo il nuovo tentativo dell’agente di programmazione sul tuo computer.",

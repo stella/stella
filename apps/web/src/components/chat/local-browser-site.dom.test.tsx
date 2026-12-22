@@ -134,7 +134,12 @@ const renderLocalCard = (
               },
             }}
           >
-            <ToolApprovalCard isAwaitingUser isTurnActive={false} part={part} />
+            <ToolApprovalCard
+              isAwaitingUser
+              isTurnActive={false}
+              part={part}
+              paths={[]}
+            />
           </ChatApprovalContext>
         </IntlProvider>
       </AuthenticatedUserProvider>

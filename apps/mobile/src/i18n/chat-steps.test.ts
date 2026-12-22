@@ -145,6 +145,7 @@ const WEB_LOCAL_RUN_KEYS = {
   sessionNotResumed: ["chat", "localRun", "sessionNotResumed"],
   notices: {
     agentNotice: ["chat", "localRun", "notices", "agentNotice"],
+    approvalNotShown: ["chat", "localRun", "notices", "approvalNotShown"],
     browserUnavailable: ["chat", "localRun", "notices", "browserUnavailable"],
     configWarning: ["chat", "localRun", "notices", "configWarning"],
     recovered: ["chat", "localRun", "notices", "recovered"],
@@ -164,6 +165,8 @@ const WEB_LOCAL_RUN_KEYS = {
   },
   desktopSettingsSteps: ["chat", "localRun", "desktopSettingsSteps"],
   errorLimitResetsAt: ["chat", "localRun", "errorLimitResetsAt"],
+  approvalMorePaths: ["chat", "localRun", "approvalMorePaths"],
+  approvalPaths: ["chat", "localRun", "approvalPaths"],
   limitReminderNotify: ["chat", "localRun", "limitReminderNotify"],
   limitReminderScheduled: ["chat", "localRun", "limitReminderScheduled"],
   limitResumeContinue: ["chat", "localRun", "limitResumeContinue"],

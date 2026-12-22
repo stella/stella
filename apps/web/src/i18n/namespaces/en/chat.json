@@ -508,6 +508,8 @@
       "sendKeepFiles": "Send, keep files"
     },
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {and # more file} other {and # more files}}",
+      "approvalPaths": "Files and folders",
       "backgroundTasks": "{count, plural, one {# background task running} other {# background tasks running}}",
       "desktopSettingsSteps": "In stella desktop on your computer, open Settings › General › AI subscriptions.",
       "errorActionsUnchecked": "The coding agent on your computer could not check some of its actions, so they did not run. Choose another option under Permissions so it asks you about them, then send this again.",
@@ -540,6 +542,7 @@
       "limitResumeScheduled": "Continues automatically at {time}.",
       "notices": {
         "agentNotice": "The coding agent on your computer reported a problem and carried on. If the answer looks off, check the agent on that computer or send your message again.",
+        "approvalNotShown": "The coding agent on your computer asked to do something, but not every file it touches could be shown to you, so it was declined. Ask for the work in smaller steps.",
         "browserUnavailable": "The browser could not be started for this message, so the agent worked without it.",
         "configWarning": "The coding agent on your computer warned about its own settings and carried on. If something looks off, check its settings on that computer.",
         "recovered": "The model responded again after the coding agent on your computer retried.",

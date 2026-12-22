@@ -1,4 +1,6 @@
 import { panic, Result } from "better-result";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import * as v from "valibot";
 
 import {
@@ -14,6 +16,13 @@ import type {
   HarnessTurn,
 } from "../adapter";
 import {
+  canShowAll,
+  followedPath,
+  type TouchedPath,
+  touchedPaths,
+  touchedPattern,
+} from "../approval-paths";
+import {
   type HarnessApprovalOption,
   harnessBoundary,
   harnessContextUsage,
@@ -28,6 +37,7 @@ import {
 import { SubagentConversation } from "../step-output";
 import {
   HARNESS_TOOL_NAMES,
+  nativeToolCall,
   stepOfSubagent,
   unsupportedItem,
 } from "../tool-parts";
@@ -64,6 +74,8 @@ import {
   CODEX_SERVER_REQUESTS,
   CODEX_SPAWN_AGENT_TOOL,
   type CodexAgentOutcome,
+  type CodexFileSystemPermissions,
+  CodexFileSystemPermissionsSchema,
   type CodexItem,
   CodexItemSchema,
   type CodexItemType,
@@ -277,7 +289,85 @@ export type CodexCapacityRetry = {
   sleep: (delayMs: number) => Promise<void>;
 };
 
+/** The call an approval lets run and everything it touches. */
+type AskedCall = { toolCall: HarnessToolCall; paths: TouchedPath[] };
+
+/** An approval request as read; `asked` is `null` when it cannot be named. */
+type ReadApproval = {
+  asked: AskedCall | null;
+  reason: string | null;
+  itemId: string;
+};
+
+const commandCall = (id: string, command: string): HarnessToolCall =>
+  nativeToolCall(id, {
+    name: HARNESS_TOOL_NAMES.commandExecution,
+    input: { command },
+  });
+
+type CodexSpecialPlace = Extract<
+  NonNullable<CodexFileSystemPermissions["entries"]>[number]["path"],
+  { type: "special" }
+>["value"];
+
+const specialPlace = (place: CodexSpecialPlace, cwd: string): string => {
+  switch (place.kind) {
+    case "root":
+      return path.parse(cwd).root;
+    case "tmpdir":
+      return tmpdir();
+    case "slash_tmp":
+      return "/tmp";
+    case "project_roots":
+      return path.join(cwd, place.subpath ?? "");
+    default:
+      place satisfies never;
+      return panic("Unknown special folder");
+  }
+};
+
+/**
+ * Everywhere a permission request opens; `null` when a part of it is of a
+ * kind stella cannot name.
+ */
+const permissionPaths = (
+  fileSystem: unknown,
+  cwd: string,
+): TouchedPath[] | null => {
+  if (fileSystem === null || fileSystem === undefined) {
+    return [];
+  }
+  const parsed = v.safeParse(CodexFileSystemPermissionsSchema, fileSystem);
+  if (!parsed.success) {
+    return null;
+  }
+  const { read, write, entries } = parsed.output;
+  const asked = (entries ?? []).map((entry) => entry.path);
+  const files = asked.flatMap((place) => {
+    switch (place.type) {
+      case "path":
+        return [place.path];
+      case "glob_pattern":
+        return [];
+      case "special":
+        return [specialPlace(place.value, cwd)];
+      default:
+        place satisfies never;
+        return panic("Unknown permission path");
+    }
+  });
+  const patterns = asked.flatMap((place): TouchedPath[] =>
+    place.type === "glob_pattern" ? [touchedPattern(place.pattern, cwd)] : [],
+  );
+  return [
+    ...touchedPaths([...(read ?? []), ...(write ?? []), ...files], cwd),
+    ...patterns,
+  ];
+};
+
 type CodexTurnSessionOptions = {
+  /** The run's folder, which Codex works in. */
+  workspaceDir: string;
   gracePeriodMs: number;
   detached: Detached;
   /** The server name the turn registered the stella MCP binding under. */
@@ -337,6 +427,11 @@ export class CodexTurnSession {
   private readonly pending = new Map<string, PendingInteraction>();
   private readonly resolved = new Set<string>();
   private readonly answeredByMessage = new Set<string>();
+  /** The turn's file changes by item, each with the files it last listed. */
+  private readonly fileChanges = new Map<
+    string,
+    Extract<CodexItem, { type: "fileChange" }>
+  >();
   private unsupportedItems = 0;
   /** Plan updates reported so far in this turn. */
   private planUpdates = 0;
@@ -351,12 +446,14 @@ export class CodexTurnSession {
   private readonly openMessages = new Set<string>();
 
   private readonly lifecycle: HarnessTurnLifecycle<AppServerClient>;
+  private readonly workspaceDir: string;
   private readonly stellaServer: string;
   private readonly browserServers: ReadonlySet<string>;
   private readonly capacityRetry: CodexCapacityRetry;
   private readonly detached: Detached;
 
   constructor({
+    workspaceDir,
     gracePeriodMs,
     detached,
     stellaServer,
@@ -370,6 +467,7 @@ export class CodexTurnSession {
       name: "codex-turn",
       background,
     });
+    this.workspaceDir = workspaceDir;
     this.stellaServer = stellaServer;
     this.browserServers = browserServers;
     this.capacityRetry = capacityRetry;
@@ -548,6 +646,15 @@ export class CodexTurnSession {
       case "item/completed":
         this.itemNotification(method, params);
         return;
+      case "item/fileChange/patchUpdated": {
+        const parsed = this.parse(CODEX_NOTIFICATIONS[method], params, method);
+        const item =
+          parsed === null ? undefined : this.fileChanges.get(parsed.itemId);
+        if (parsed !== null && item !== undefined) {
+          this.fileChanges.set(item.id, { ...item, changes: parsed.changes });
+        }
+        return;
+      }
       case "item/agentMessage/delta": {
         const parsed = this.parse(CODEX_NOTIFICATIONS[method], params, method);
         if (parsed !== null && parsed.turnId === this.turnId) {
@@ -873,6 +980,7 @@ export class CodexTurnSession {
       if (isToolItem(item)) {
         const toolCall = toolCallForItem(item, this.stellaServer);
         this.toolCalls.set(toolCall.id, toolCall);
+        this.holdFileChange(item);
         this.emit({ type: "tool.started", toolCall });
       }
       return;
@@ -1010,6 +1118,7 @@ export class CodexTurnSession {
       parentCallId,
     );
     this.toolCalls.set(toolCall.id, toolCall);
+    this.holdFileChange(item);
     this.emit(
       method === "item/started"
         ? { type: "tool.started", toolCall }
@@ -1019,6 +1128,12 @@ export class CodexTurnSession {
             result: toolResultForItem(item),
           },
     );
+  }
+
+  private holdFileChange(item: CodexItem) {
+    if (item.type === "fileChange") {
+      this.fileChanges.set(item.id, item);
+    }
   }
 
   /**
@@ -1299,39 +1414,125 @@ export class CodexTurnSession {
       | "item/fileChange/requestApproval",
     params: unknown,
   ) {
+    // Each kind is read by its own shape: an absent field drops out of what
+    // was read, so the fields cannot say which kind it is.
+    const read =
+      method === "item/fileChange/requestApproval"
+        ? this.fileChangeApproval(method, params)
+        : this.commandApproval(method, params);
+    if (read === null) {
+      return;
+    }
+    const { asked, reason, itemId } = read;
+    const requestId = requestIdFor(id);
+    if (asked === null || !canShowAll(asked.paths, this.workspaceDir)) {
+      this.client?.respond(id, { decision: "decline" });
+      this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
+      return;
+    }
+    this.pending.set(requestId, { type: "approval", jsonRpcId: id });
+    this.emit({
+      type: "approval.requested",
+      request: {
+        requestId,
+        kind:
+          method === "item/fileChange/requestApproval"
+            ? "file_change"
+            : "command",
+        toolCall: stepOfSubagent(
+          asked.toolCall,
+          this.toolCalls.get(itemId)?.parentCallId ?? null,
+        ),
+        paths: asked.paths,
+        reason,
+        options: CODEX_APPROVAL_OPTIONS,
+      },
+    });
+  }
+
+  /** The command an approval runs, which may be one part of its step's. */
+  private commandApproval(
+    method: "item/commandExecution/requestApproval",
+    params: unknown,
+  ): ReadApproval | null {
+    const asked = this.parse(
+      CODEX_SERVER_REQUESTS[method].params,
+      params,
+      method,
+    );
+    if (asked === null) {
+      return null;
+    }
+    const held = this.toolCalls.get(asked.itemId);
+    const cwd = asked.cwd ?? this.workspaceDir;
+    const network = asked.networkApprovalContext;
+    const command =
+      network === null || network === undefined
+        ? asked.command
+        : `network-access ${network.protocol}://${network.host}`;
+    const call: AskedCall = {
+      toolCall:
+        command === null || command === undefined
+          ? (held ?? commandCall(asked.itemId, ""))
+          : commandCall(asked.itemId, command),
+      paths: touchedPaths(
+        [
+          // The run's own folder goes without saying.
+          ...(followedPath(cwd) === followedPath(this.workspaceDir)
+            ? []
+            : [cwd]),
+          ...(asked.commandActions ?? []).flatMap(
+            (action) => action.path ?? [],
+          ),
+        ],
+        cwd,
+      ),
+    };
+    return {
+      asked: call,
+      reason: asked.reason ?? null,
+      itemId: asked.itemId,
+    };
+  }
+
+  /**
+   * The files a change writes as Codex last listed them, and the folder it
+   * asks to open; no call for a change whose files it never named.
+   */
+  private fileChangeApproval(
+    method: "item/fileChange/requestApproval",
+    params: unknown,
+  ): ReadApproval | null {
     const parsed = this.parse(
       CODEX_SERVER_REQUESTS[method].params,
       params,
       method,
     );
     if (parsed === null) {
-      return;
+      return null;
     }
-    const requestId = requestIdFor(id);
-    const isFileChange = method === "item/fileChange/requestApproval";
-    const command = "command" in parsed ? (parsed.command ?? "") : "";
-    const fallback: HarnessToolCall = isFileChange
-      ? {
-          id: parsed.itemId,
-          name: HARNESS_TOOL_NAMES.fileChange,
-          input: { changes: [] },
-        }
-      : {
-          id: parsed.itemId,
-          name: HARNESS_TOOL_NAMES.commandExecution,
-          input: { command },
-        };
-    this.pending.set(requestId, { type: "approval", jsonRpcId: id });
-    this.emit({
-      type: "approval.requested",
-      request: {
-        requestId,
-        kind: isFileChange ? "file_change" : "command",
-        toolCall: this.toolCalls.get(parsed.itemId) ?? fallback,
-        reason: parsed.reason ?? null,
-        options: CODEX_APPROVAL_OPTIONS,
-      },
-    });
+    const { grantRoot, itemId } = parsed;
+    const reason = parsed.reason ?? null;
+    const item = this.fileChanges.get(itemId);
+    if (item === undefined || item.changes.length === 0) {
+      return { asked: null, reason, itemId };
+    }
+    const paths = touchedPaths(
+      [
+        ...(typeof grantRoot === "string" ? [grantRoot] : []),
+        ...item.changes.flatMap(({ path: file, kind }) =>
+          kind.type === "update" && typeof kind.move_path === "string"
+            ? [file, kind.move_path]
+            : [file],
+        ),
+      ],
+      this.workspaceDir,
+    );
+    return {
+      asked: { toolCall: toolCallForItem(item, this.stellaServer), paths },
+      reason,
+      itemId,
+    };
   }
 
   private permissions(id: CodexRequestId, params: unknown) {
@@ -1350,6 +1551,15 @@ export class CodexTurnSession {
         ([, value]) => value !== null && value !== undefined,
       ),
     );
+    const paths = permissionPaths(
+      parsed.permissions.fileSystem,
+      parsed.cwd ?? this.workspaceDir,
+    );
+    if (paths === null || !canShowAll(paths, this.workspaceDir)) {
+      this.client?.respond(id, { permissions: {}, scope: "turn" });
+      this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
+      return;
+    }
     const requestId = requestIdFor(id);
     const toolCall = {
       id: `${parsed.itemId}:permissions`,
@@ -1368,6 +1578,7 @@ export class CodexTurnSession {
         requestId,
         kind: "tool",
         toolCall,
+        paths,
         reason: parsed.reason ?? null,
         options: PERMISSION_OPTIONS,
       },

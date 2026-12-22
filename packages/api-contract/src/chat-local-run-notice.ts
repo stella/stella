@@ -24,6 +24,8 @@ import { apiDateTimeSchema } from "./api-date";
  * - `capability_unavailable`: something the turn was offered could not be
  *   started for it (the browser's server, the member's skills), so the agent
  *   works without it.
+ * - `approval_not_shown`: an action touched more files than an approval can
+ *   show, or files the harness did not name, so it was declined unasked.
  * - `sign_in_ending`: the harness's sign-in on the computer ends soon, at
  *   some instant from `from` to `until`; the member signs in again before
  *   then.
@@ -36,6 +38,7 @@ export const CHAT_LOCAL_RUN_NOTICE_KINDS = [
   "config_warning",
   "agent_notice",
   "capability_unavailable",
+  "approval_not_shown",
   "sign_in_ending",
 ] as const;
 export type ChatLocalRunNoticeKind =
@@ -71,6 +74,7 @@ export const chatLocalRunNoticeSchema = v.variant("kind", [
   }),
   v.strictObject({ kind: v.literal("config_warning") }),
   v.strictObject({ kind: v.literal("agent_notice") }),
+  v.strictObject({ kind: v.literal("approval_not_shown") }),
   v.strictObject({
     kind: v.literal("capability_unavailable"),
     capability: v.picklist(CHAT_LOCAL_RUN_NOTICE_CAPABILITIES),
@@ -100,6 +104,7 @@ export const chatLocalRunNoticeKey = (notice: ChatLocalRunNotice): string => {
     case "retrying":
     case "config_warning":
     case "agent_notice":
+    case "approval_not_shown":
     case "sign_in_ending":
       return notice.kind;
     case "capability_unavailable":

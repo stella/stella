@@ -175,6 +175,8 @@
     "loadMoreFailed": "Mehr laden",
     "loadOlderFailed": "Ältere Nachrichten laden",
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {und # weitere Datei} other {und # weitere Dateien}}",
+      "approvalPaths": "Dateien und Ordner",
       "browserClick": "„{target}“ auf {url} anklicken",
       "browserPressKey": "Taste {key} in „{target}“ auf {url} drücken",
       "browserSelect": "„{option}“ in „{target}“ auf {url} auswählen",
@@ -190,6 +192,7 @@
       "limitResumeScheduled": "Wird ab {time} automatisch fortgesetzt.",
       "notices": {
         "agentNotice": "Der Coding-Agent auf Ihrem Computer hat ein Problem gemeldet und weitergearbeitet. Wenn Ihnen die Antwort seltsam vorkommt, prüfen Sie den Agenten auf diesem Computer oder senden Sie Ihre Nachricht erneut.",
+        "approvalNotShown": "Der Coding-Agent auf Ihrem Computer wollte eine Aktion ausführen, bei der nicht alle betroffenen Dateien angezeigt werden konnten. Sie wurde daher abgelehnt. Geben Sie die Arbeit in kleineren Schritten auf.",
         "browserUnavailable": "Der Browser konnte für diese Nachricht nicht gestartet werden. Der Agent hat daher ohne ihn gearbeitet.",
         "configWarning": "Der Coding-Agent auf Ihrem Computer hat vor seinen eigenen Einstellungen gewarnt und weitergearbeitet. Wenn Ihnen etwas seltsam vorkommt, prüfen Sie seine Einstellungen auf diesem Computer.",
         "recovered": "Das Modell hat wieder geantwortet, nachdem der Coding-Agent auf Ihrem Computer es erneut versucht hat.",

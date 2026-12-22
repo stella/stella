@@ -508,6 +508,8 @@
       "sendKeepFiles": "Siųsti, palikti failus"
     },
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {ir dar # failas} few {ir dar # failai} many {ir dar # failo} other {ir dar # failų}}",
+      "approvalPaths": "Failai ir aplankai",
       "backgroundTasks": "{count, plural, one {Fone vykdoma # užduotis} few {Fone vykdomos # užduotys} many {Fone vykdoma # užduoties} other {Fone vykdoma # užduočių}}",
       "desktopSettingsSteps": "Savo kompiuteryje programoje stella desktop atidarykite skiltį Nustatymai › Bendra › DI prenumeratos.",
       "errorActionsUnchecked": "Programavimo agentas jūsų kompiuteryje negalėjo patikrinti kai kurių savo veiksmų, todėl jie nebuvo atlikti. Pasirinkite kitą parinktį meniu Leidimai, kad agentas jūsų apie juos paklaustų, ir išsiųskite dar kartą.",
@@ -540,6 +542,7 @@
       "limitResumeScheduled": "Automatiškai tęsis po {time}.",
       "notices": {
         "agentNotice": "Programavimo agentas jūsų kompiuteryje pranešė apie problemą ir tęsė darbą. Jei atsakymas atrodo ne taip, patikrinkite agentą tame kompiuteryje arba išsiųskite žinutę dar kartą.",
+        "approvalNotShown": "Programavimo agentas jūsų kompiuteryje prašė leisti veiksmą, kurio visų paliečiamų failų nebuvo galima parodyti, todėl jis buvo atmestas. Paprašykite darbo mažesniais žingsniais.",
         "browserUnavailable": "Šiai žinutei nepavyko paleisti naršyklės, todėl agentas dirbo be jos.",
         "configWarning": "Programavimo agentas jūsų kompiuteryje įspėjo apie savo nustatymus ir tęsė darbą. Jei kas nors atrodo ne taip, patikrinkite jo nustatymus tame kompiuteryje.",
         "recovered": "Modelis vėl atsakė, kai programavimo agentas jūsų kompiuteryje pabandė dar kartą.",

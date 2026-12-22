@@ -245,6 +245,7 @@ describe("a turn on the member's computer", () => {
           requestId: REQUEST_ID,
           kind: "command",
           toolCall,
+          paths: [],
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -326,6 +327,7 @@ describe("a turn on the member's computer", () => {
             name: "command_execution",
             input: { command: "bun test" },
           },
+          paths: [],
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -389,6 +391,7 @@ describe("a turn on the member's computer", () => {
           requestId: REQUEST_ID,
           kind: "tool",
           toolCall: step,
+          paths: [],
           reason: "Click the button on the page",
           options: [
             { id: "approve", decision: "approve" },

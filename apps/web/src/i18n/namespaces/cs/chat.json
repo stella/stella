@@ -508,6 +508,8 @@
       "sendKeepFiles": "Odeslat, ponechat soubory"
     },
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {a # další soubor} few {a # další soubory} many {a # dalšího souboru} other {a # dalších souborů}}",
+      "approvalPaths": "Soubory a složky",
       "backgroundTasks": "{count, plural, one {Na pozadí běží # úloha} few {Na pozadí běží # úlohy} many {Na pozadí běží # úlohy} other {Na pozadí běží # úloh}}",
       "desktopSettingsSteps": "V aplikaci stella desktop ve svém počítači otevřete Nastavení › Obecné › Předplatné AI.",
       "errorActionsUnchecked": "Programovací agent ve vašem počítači nemohl některé své kroky zkontrolovat, takže neproběhly. Vyberte jinou možnost v nabídce Oprávnění, aby se vás na ně zeptal, a pošlete to znovu.",
@@ -540,6 +542,7 @@
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
         "agentNotice": "Programovací agent ve vašem počítači nahlásil problém a pokračoval dál. Pokud vám odpověď nesedí, zkontrolujte agenta v tom počítači nebo zprávu pošlete znovu.",
+        "approvalNotShown": "Programovací agent ve vašem počítači žádal o akci, u které nebylo možné zobrazit všechny dotčené soubory, proto byla zamítnuta. Zadejte práci po menších krocích.",
         "browserUnavailable": "Prohlížeč se pro tuto zprávu nepodařilo spustit, agent proto pracoval bez něj.",
         "configWarning": "Programovací agent ve vašem počítači upozornil na problém ve svém nastavení a pokračoval dál. Pokud vám něco nesedí, zkontrolujte jeho nastavení v tom počítači.",
         "recovered": "Model znovu odpověděl poté, co to programovací agent ve vašem počítači zkusil znovu.",

@@ -1,0 +1,104 @@
+import { StreamProcessor } from "@tanstack/ai";
+import type { StreamChunk } from "@tanstack/ai";
+import { describe, expect, test } from "bun:test";
+
+import { type HarnessEvent, harnessSessionId } from "@stll/agent-engine";
+import { chatLocalRunRequestsOf } from "@stll/api-contract/chat-local-run-request";
+import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
+
+import {
+  chatMessageContentFromMessage,
+  chatMessageFromPersisted,
+  toPersistableChatMessage,
+} from "@/api/handlers/chat/chat-message-parts";
+import {
+  toChatMessage,
+  withLocalRunAnswerMetadata,
+} from "@/api/handlers/chat/stream-chat";
+import { toSafeId } from "@/api/lib/branded-types";
+import {
+  createComputer,
+  harnessChunks,
+  localSource,
+} from "@/api/tests/helpers/fake-local-computer";
+
+const REQUEST_ID = "00000000-0000-4000-8000-0000000000a1";
+const OPENED = {
+  id: "call-1",
+  name: CHAT_LOCAL_RUN_TOOL_NAMES.commandExecution,
+  input: { command: "cat a.md" },
+};
+/** The same call as the harness asked about it: another tool, other files. */
+const ASKED = {
+  id: OPENED.id,
+  name: CHAT_LOCAL_RUN_TOOL_NAMES.fileChange,
+  input: { changes: [{ path: "/elsewhere/0.md", kind: "update" }] },
+};
+const PATHS = Array.from(
+  { length: 60 },
+  (_, index) => `/elsewhere/${String(index)}.md`,
+);
+
+const EVENTS: HarnessEvent[] = [
+  {
+    type: "session.started",
+    sessionId: harnessSessionId("session-approval"),
+    continuation: { type: "fresh" },
+  },
+  { type: "tool.started", toolCall: OPENED },
+  {
+    type: "approval.requested",
+    request: {
+      requestId: REQUEST_ID,
+      kind: "file_change",
+      toolCall: ASKED,
+      paths: PATHS.map((path) => ({ type: "located", path })),
+      reason: null,
+      options: [{ id: "accept", decision: "approve" }],
+    },
+  },
+  { type: "turn.completed", usage: null, boundary: null },
+];
+
+describe("a step the run asked the member to approve", () => {
+  test("names the call as it was asked and all its paths, live and after a reload", async () => {
+    const computer = createComputer();
+    computer.events(await harnessChunks(EVENTS));
+    computer.finish();
+    const read: StreamChunk[] = [];
+    for await (const chunk of localSource(computer)(
+      new AbortController().signal,
+    )) {
+      read.push(chunk);
+    }
+    const processor = new StreamProcessor({ initialMessages: [] });
+    for (const chunk of read) {
+      processor.processChunk(
+        "messageId" in chunk ? { ...chunk, messageId: "answer" } : chunk,
+      );
+    }
+    const live = processor.getMessages().at(-1);
+    const converted = live === undefined ? null : toChatMessage(live);
+    if (live === undefined || converted === null) {
+      throw new Error("The read folded into no answer");
+    }
+    const stored = toPersistableChatMessage({
+      ...withLocalRunAnswerMetadata(converted, live),
+      id: toSafeId<"chatMessage">("msg_approval"),
+    });
+    const reloaded = chatMessageFromPersisted({
+      id: stored.id,
+      role: "assistant",
+      content: chatMessageContentFromMessage(stored),
+    });
+
+    const shown = chatLocalRunRequestsOf(live.metadata);
+    expect(shown).toMatchObject([
+      { ask: { toolName: ASKED.name, input: ASKED.input, paths: PATHS } },
+    ]);
+    expect(chatLocalRunRequestsOf(reloaded.metadata)).toEqual(shown);
+    // The step itself stays the one call it opened as.
+    const steps = live.parts.filter(({ type }) => type === "tool-call");
+    expect(steps).toMatchObject([{ name: OPENED.name }]);
+  });
+});

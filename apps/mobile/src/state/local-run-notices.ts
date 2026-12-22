@@ -22,6 +22,7 @@ export type LocalRunNoticeLine = {
         | "localRun.notices.recovered"
         | "localRun.notices.configWarning"
         | "localRun.notices.agentNotice"
+        | "localRun.notices.approvalNotShown"
         | "localRun.notices.browserUnavailable"
         | "localRun.notices.skillsUnavailable";
     }
@@ -73,6 +74,8 @@ export const localRunNoticeLine = (
       return { id, message: "localRun.notices.configWarning" };
     case "agent_notice":
       return { id, message: "localRun.notices.agentNotice" };
+    case "approval_not_shown":
+      return { id, message: "localRun.notices.approvalNotShown" };
     case "capability_unavailable":
       return { id, message: CAPABILITY_MESSAGES[notice.capability] };
     case "sign_in_ending":

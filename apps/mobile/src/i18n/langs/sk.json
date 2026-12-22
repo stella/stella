@@ -175,6 +175,8 @@
     "loadMoreFailed": "Načítať ďalšie",
     "loadOlderFailed": "Načítať staršie správy",
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {a # ďalší súbor} few {a # ďalšie súbory} many {a # ďalšieho súboru} other {a # ďalších súborov}}",
+      "approvalPaths": "Súbory a priečinky",
       "browserClick": "Kliknúť na „{target}“ na stránke {url}",
       "browserPressKey": "Stlačiť kláves {key} v „{target}“ na stránke {url}",
       "browserSelect": "Vybrať „{option}“ v „{target}“ na stránke {url}",
@@ -190,6 +192,7 @@
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
         "agentNotice": "Programovací agent vo vašom počítači nahlásil problém a pokračoval ďalej. Ak vám odpoveď nesedí, skontrolujte agenta v tom počítači alebo správu pošlite znova.",
+        "approvalNotShown": "Programovací agent vo vašom počítači žiadal o akciu, pri ktorej nebolo možné zobraziť všetky dotknuté súbory, preto bola zamietnutá. Zadajte prácu po menších krokoch.",
         "browserUnavailable": "Prehliadač sa pre túto správu nepodarilo spustiť, agent preto pracoval bez neho.",
         "configWarning": "Programovací agent vo vašom počítači upozornil na problém vo svojich nastaveniach a pokračoval ďalej. Ak vám niečo nesedí, skontrolujte jeho nastavenia v tom počítači.",
         "recovered": "Model znova odpovedal po tom, ako to programovací agent vo vašom počítači skúsil znova.",

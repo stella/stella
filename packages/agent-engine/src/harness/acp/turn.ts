@@ -1,6 +1,4 @@
 import { panic, Result } from "better-result";
-import { realpathSync } from "node:fs";
-import path from "node:path";
 import * as v from "valibot";
 
 import { chatLocalRunToolResultContent } from "@stll/api-contract/chat-local-run-tool";
@@ -15,6 +13,12 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
+import {
+  canShowAll,
+  followedPath,
+  type TouchedPath,
+  touchedPaths,
+} from "../approval-paths";
 import {
   type HarnessApprovalOption,
   type HarnessApprovalRequest,
@@ -73,6 +77,7 @@ import {
   subagentStepResult,
   toolCallChanged,
   toolCallPaths,
+  withPathsIn,
 } from "./tool-calls";
 
 /** The name a plan step is shown under; ACP gives plans no tool of their own. */
@@ -106,45 +111,6 @@ const OPTION_PREFERENCE: Readonly<Record<string, number>> = {
 const preferenceOf = (kind: string) =>
   Object.hasOwn(OPTION_PREFERENCE, kind) ? (OPTION_PREFERENCE[kind] ?? 0) : 0;
 
-/**
- * `file` with every link resolved: the real path of its nearest existing
- * ancestor, then the rest as written, so a file not made yet resolves too.
- */
-const existingRealPath = (file: string): string | null => {
-  const real = Result.try(() => realpathSync.native(file));
-  return Result.isOk(real) ? real.value : null;
-};
-
-const realPathOf = (file: string): string | null => {
-  if (!path.isAbsolute(file)) {
-    return null;
-  }
-  // Each part is taken in the order the file system walks it: a link is
-  // followed before a `..` after it climbs out of where the link leads.
-  const parts = file.split(/[\\/]+/u).filter((part) => part !== "");
-  let current =
-    existingRealPath(path.parse(file).root) ?? path.parse(file).root;
-  let missing = false;
-  for (const part of parts) {
-    if (part === ".") {
-      continue;
-    }
-    if (part === "..") {
-      // Past a part that does not exist, where `..` leads is unknown.
-      if (missing) {
-        return null;
-      }
-      current = path.dirname(current);
-      continue;
-    }
-    const next = path.join(current, part);
-    const real: string | null = missing ? null : existingRealPath(next);
-    missing = real === null;
-    current = real ?? next;
-  }
-  return current;
-};
-
 /** What stella does with a permission request before the member sees it. */
 export type PermissionDisposition = "allow" | "deny" | "ask";
 
@@ -158,37 +124,31 @@ const WRITE_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
  * from the web do not ask in auto; anything else (a command, a step outside
  * the folder, an MCP tool the agent asks about) goes to the member.
  *
- * A relative path is read against `cwd`, the folder the asking session
- * works in (the run's folder for the turn's own session); with no folder
- * known, it is a path stella cannot follow.
+ * A path whose folder is unknown is one stella cannot follow.
  */
 export const permissionDisposition = ({
   call,
+  touched,
   policy,
   workspaceDir,
-  cwd,
   unreadablePaths,
   mcpNames,
 }: {
   call: AcpToolCallState;
+  /** Where the paths the call names lead (`touchedPaths`). */
+  touched: readonly TouchedPath[];
   policy: HarnessRunPolicy;
   workspaceDir: string;
-  cwd: string | null;
   unreadablePaths: readonly string[];
   mcpNames: AcpMcpNames;
 }): PermissionDisposition => {
   // Where each path really is, through any link on the way, so a link in
   // the folder to somewhere else is judged by where it leads.
-  const workspace = realPathOf(workspaceDir) ?? workspaceDir;
-  const unreadable = unreadablePaths.map((root) => realPathOf(root) ?? root);
-  const resolved = toolCallPaths(call).map((file) => {
-    if (path.isAbsolute(file)) {
-      return realPathOf(file);
-    }
-    // Joined as written: resolving `..` by name first could skip a link.
-    return cwd === null ? null : realPathOf(`${cwd}${path.sep}${file}`);
-  });
-  const files = resolved.filter((file) => file !== null);
+  const workspace = followedPath(workspaceDir) ?? workspaceDir;
+  const unreadable = unreadablePaths.map((root) => followedPath(root) ?? root);
+  const files = touched.flatMap((entry) =>
+    entry.type === "located" ? [entry.path] : [],
+  );
   if (
     files.some((file) =>
       unreadable.some(
@@ -199,7 +159,7 @@ export const permissionDisposition = ({
     return "deny";
   }
   // A path stella cannot follow is never allowed without asking.
-  if (resolved.includes(null)) {
+  if (touched.some(({ type }) => type === "unplaced")) {
     return "ask";
   }
   // An MCP tool's own kind is the agent's guess; the member decides. A
@@ -1508,15 +1468,28 @@ export class AcpTurnSession {
     }
   }
 
+  /** The call as its latest update has it, as chat names it. */
+  private named(call: TrackedCall): HarnessToolCall {
+    return stepOfSubagent(
+      harnessToolCall(this.placed(call), this.options.mcpNames),
+      call.parentCallId,
+    );
+  }
+
+  /** `call.state` with its paths read against its own session's folder. */
+  private placed(call: TrackedCall): AcpToolCallState {
+    const cwd = this.cwdOf(call.session);
+    return cwd === null || cwd === this.options.workspaceDir
+      ? call.state
+      : withPathsIn(call.state, cwd, this.options.mcpNames);
+  }
+
   private open(call: TrackedCall): HarnessToolCall {
     if (call.shown !== null) {
       return call.shown;
     }
     this.flushText();
-    const shown = stepOfSubagent(
-      harnessToolCall(call.state, this.options.mcpNames),
-      call.parentCallId,
-    );
+    const shown = this.named(call);
     call.shown = shown;
     this.emit({ type: "tool.started", toolCall: shown });
     return shown;
@@ -1544,7 +1517,7 @@ export class AcpTurnSession {
     this.emit({
       type: "tool.completed",
       toolCall: shown,
-      result: harnessToolResult(call.state, shown, ending),
+      result: harnessToolResult(this.placed(call), shown, ending),
     });
   }
 
@@ -1655,16 +1628,27 @@ export class AcpTurnSession {
       answer({ outcome: "cancelled" });
       return;
     }
-    const disposition = this.options.denyAllPermissions
+    // A relative path is read against the folder the asking session works in
+    // (the run's folder for the turn's own session).
+    const touched = touchedPaths(
+      toolCallPaths(state),
+      this.cwdOf(request.sessionId),
+    );
+    const decided = this.options.denyAllPermissions
       ? "deny"
       : permissionDisposition({
           call: state,
+          touched,
           policy: this.options.policy,
           workspaceDir: this.options.workspaceDir,
-          cwd: this.cwdOf(request.sessionId),
           unreadablePaths: this.options.unreadablePaths,
           mcpNames: this.options.mcpNames,
         });
+    const showable = canShowAll(touched, this.options.workspaceDir);
+    if (decided === "ask" && !showable) {
+      this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
+    }
+    const disposition = decided === "ask" && !showable ? "deny" : decided;
     if (disposition !== "ask") {
       const optionId =
         disposition === "allow"
@@ -1694,7 +1678,8 @@ export class AcpTurnSession {
       answer({ outcome: "cancelled" });
       return;
     }
-    const shown = this.open(call);
+    this.open(call);
+    const asked = this.named(call);
     const requestId = `acp-permission-${String(this.nextPermission)}`;
     this.nextPermission += 1;
     this.clearBackgroundSettle();
@@ -1703,8 +1688,9 @@ export class AcpTurnSession {
       type: "approval.requested",
       request: {
         requestId,
-        kind: approvalKindOf(state, shown),
-        toolCall: shown,
+        kind: approvalKindOf(state, asked),
+        toolCall: asked,
+        paths: touched,
         reason: null,
         options,
       },

@@ -153,6 +153,25 @@ const McpContentBlock = v.object({
   text: v.optional(v.string()),
 });
 
+/** One file of a file change, and what happens to it. */
+const FileChangeSchema = v.object({
+  path: v.string(),
+  kind: v.variant("type", [
+    v.object({ type: v.picklist(["add", "delete"]) }),
+    v.object({
+      type: v.literal("update"),
+      /** Where the file is now, when the update also moved it. */
+      move_path: v.nullish(v.string()),
+    }),
+  ]),
+  /**
+   * The file's text for an add or a delete, a unified diff for an
+   * update, which a move ends with a note of where the file went. It
+   * is the step's content (`HarnessStepOutput`).
+   */
+  diff: v.nullish(v.string()),
+});
+
 export const CodexItemSchema = v.variant("type", [
   v.object({
     type: v.literal("agentMessage"),
@@ -185,25 +204,7 @@ export const CodexItemSchema = v.variant("type", [
   v.object({
     type: v.literal("fileChange"),
     id: v.string(),
-    changes: v.array(
-      v.object({
-        path: v.string(),
-        kind: v.variant("type", [
-          v.object({ type: v.picklist(["add", "delete"]) }),
-          v.object({
-            type: v.literal("update"),
-            /** Where the file is now, when the update also moved it. */
-            move_path: v.nullish(v.string()),
-          }),
-        ]),
-        /**
-         * The file's text for an add or a delete, a unified diff for an
-         * update, which a move ends with a note of where the file went. It
-         * is the step's content (`HarnessStepOutput`).
-         */
-        diff: v.nullish(v.string()),
-      }),
-    ),
+    changes: v.array(FileChangeSchema),
     status: v.picklist(["inProgress", "completed", "failed", "declined"]),
   }),
   v.object({
@@ -344,6 +345,11 @@ export const CODEX_NOTIFICATIONS = {
   "turn/completed": v.object({ threadId: v.string(), turn: TurnSchema }),
   "item/started": ItemEnvelopeSchema,
   "item/completed": ItemEnvelopeSchema,
+  /** A file change's files as they now are, which may differ from its start. */
+  "item/fileChange/patchUpdated": v.object({
+    itemId: v.string(),
+    changes: v.array(FileChangeSchema),
+  }),
   "item/agentMessage/delta": v.object({
     threadId: v.string(),
     turnId: v.string(),
@@ -424,6 +430,38 @@ const ApprovalTarget = {
 };
 
 /**
+ * What a permission request asks for in the file system. Read strictly: a
+ * request with a part stella cannot name is declined, not shown without it.
+ */
+export const CodexFileSystemPermissionsSchema = v.object({
+  read: v.nullish(v.array(v.string())),
+  write: v.nullish(v.array(v.string())),
+  entries: v.nullish(
+    v.array(
+      v.object({
+        path: v.variant("type", [
+          v.object({ type: v.literal("path"), path: v.string() }),
+          v.object({ type: v.literal("glob_pattern"), pattern: v.string() }),
+          v.object({
+            type: v.literal("special"),
+            value: v.variant("kind", [
+              v.object({ kind: v.picklist(["root", "tmpdir", "slash_tmp"]) }),
+              v.object({
+                kind: v.literal("project_roots"),
+                subpath: v.nullish(v.string()),
+              }),
+            ]),
+          }),
+        ]),
+      }),
+    ),
+  ),
+});
+export type CodexFileSystemPermissions = v.InferOutput<
+  typeof CodexFileSystemPermissionsSchema
+>;
+
+/**
  * Every request the server can send, and how Stella answers it. `approval`
  * and `question` reach the user; `decline` and `refuse` are answered at once
  * because Stella never enables what would make them meaningful.
@@ -431,16 +469,33 @@ const ApprovalTarget = {
 export const CODEX_SERVER_REQUESTS = {
   "item/commandExecution/requestApproval": {
     handling: "approval",
-    params: v.object({ ...ApprovalTarget, command: v.nullish(v.string()) }),
+    params: v.object({
+      ...ApprovalTarget,
+      command: v.nullish(v.string()),
+      cwd: v.nullish(v.string()),
+      /** What the command is read as doing, with the files it names. */
+      commandActions: v.nullish(
+        v.array(v.object({ path: v.nullish(v.string()) })),
+      ),
+      /** The host a running command asks to reach, in place of a command. */
+      networkApprovalContext: v.nullish(
+        v.object({ host: v.string(), protocol: v.string() }),
+      ),
+    }),
   },
   "item/fileChange/requestApproval": {
     handling: "approval",
-    params: v.object(ApprovalTarget),
+    params: v.object({
+      ...ApprovalTarget,
+      /** A folder the approval opens for writing. */
+      grantRoot: v.nullish(v.string()),
+    }),
   },
   "item/permissions/requestApproval": {
     handling: "approval",
     params: v.object({
       ...ApprovalTarget,
+      cwd: v.nullish(v.string()),
       permissions: v.object({
         network: v.nullish(v.unknown()),
         fileSystem: v.nullish(v.unknown()),

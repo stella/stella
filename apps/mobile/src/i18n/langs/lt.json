@@ -175,6 +175,8 @@
     "loadMoreFailed": "Įkelti daugiau",
     "loadOlderFailed": "Įkelti ankstesnes žinutes",
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {ir dar # failas} few {ir dar # failai} many {ir dar # failo} other {ir dar # failų}}",
+      "approvalPaths": "Failai ir aplankai",
       "browserClick": "Spustelėti „{target}“ puslapyje {url}",
       "browserPressKey": "Paspausti klavišą {key} elemente „{target}“ puslapyje {url}",
       "browserSelect": "Pasirinkti „{option}“ elemente „{target}“ puslapyje {url}",
@@ -190,6 +192,7 @@
       "limitResumeScheduled": "Automatiškai tęsis po {time}.",
       "notices": {
         "agentNotice": "Programavimo agentas jūsų kompiuteryje pranešė apie problemą ir tęsė darbą. Jei atsakymas atrodo ne taip, patikrinkite agentą tame kompiuteryje arba išsiųskite žinutę dar kartą.",
+        "approvalNotShown": "Programavimo agentas jūsų kompiuteryje prašė leisti veiksmą, kurio visų paliečiamų failų nebuvo galima parodyti, todėl jis buvo atmestas. Paprašykite darbo mažesniais žingsniais.",
         "browserUnavailable": "Šiai žinutei nepavyko paleisti naršyklės, todėl agentas dirbo be jos.",
         "configWarning": "Programavimo agentas jūsų kompiuteryje įspėjo apie savo nustatymus ir tęsė darbą. Jei kas nors atrodo ne taip, patikrinkite jo nustatymus tame kompiuteryje.",
         "recovered": "Modelis vėl atsakė, kai programavimo agentas jūsų kompiuteryje pabandė dar kartą.",

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { touchedPaths } from "../approval-paths";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import {
   type AcpToolCallState,
@@ -11,6 +12,7 @@ import {
   mcpToolOfTitle,
   mergeToolCall,
   toolCallChanged,
+  toolCallPaths,
 } from "./tool-calls";
 import { permissionDisposition } from "./turn";
 
@@ -162,9 +164,9 @@ describe("permission answers", () => {
   ) =>
     permissionDisposition({
       call: candidate,
+      touched: touchedPaths(toolCallPaths(candidate), workspaceDir),
       policy: { ...policy, approvals },
       workspaceDir,
-      cwd: workspaceDir,
       unreadablePaths: ["/runs", "/secrets"],
       mcpNames: NAMES,
     });
@@ -242,9 +244,9 @@ describe("permission answers", () => {
     const unplaced = (candidate: AcpToolCallState) =>
       permissionDisposition({
         call: candidate,
+        touched: touchedPaths(toolCallPaths(candidate), null),
         policy,
         workspaceDir,
-        cwd: null,
         unreadablePaths: ["/secrets"],
         mcpNames: NAMES,
       });
@@ -260,12 +262,13 @@ describe("permission answers", () => {
       mkdirSync(chat);
       mkdirSync(other);
       symlinkSync(other, path.join(chat, "elsewhere"));
+      const linked = call("read", [path.join(chat, "elsewhere", "secret.txt")]);
       expect(
         permissionDisposition({
-          call: call("read", [path.join(chat, "elsewhere", "secret.txt")]),
+          call: linked,
+          touched: touchedPaths(toolCallPaths(linked), chat),
           policy,
           workspaceDir: chat,
-          cwd: chat,
           unreadablePaths: [root],
           mcpNames: NAMES,
         }),

@@ -20,6 +20,7 @@ import {
   harnessBoundarySchema,
 } from "@stll/api-contract/desktop-runner";
 
+import type { TouchedPath } from "./approval-paths";
 import type { HarnessStepOutput } from "./step-output";
 
 type DesktopRunnerApprovalDecision =
@@ -173,8 +174,14 @@ export type HarnessApprovalOption = {
 export type HarnessApprovalRequest = {
   requestId: string;
   kind: DesktopRunnerApprovalKind;
-  /** The tool call awaiting approval; it is opened first if not yet started. */
+  /**
+   * The call awaiting approval as the harness asked it, which is what an
+   * approval lets run; it is opened first if not yet started. A step already
+   * open keeps the call it opened with.
+   */
   toolCall: HarnessToolCall;
+  /** Everything the call touches: the values the adapter decided on. */
+  paths: readonly TouchedPath[];
   reason: string | null;
   options: readonly HarnessApprovalOption[];
 };
@@ -303,6 +310,8 @@ export type HarnessFailure =
  * - `retrying`: a model request failed and the harness retries it on its
  *   own; the attempt and its bound where the harness counts them.
  * - `config_warning`: the harness warned about its own configuration.
+ * - `approval_not_shown`: an action was declined because an approval could
+ *   not name everything it touches.
  * - `agent_notice`: the agent the harness runs reported a problem of its
  *   own (a warning or an error), told by its severity alone.
  * - `capability_unavailable`: a capability the turn was offered could not
@@ -314,6 +323,7 @@ export type HarnessNotice =
   | { kind: "retrying"; attempt: number | null; maxAttempts: number | null }
   | { kind: "config_warning" }
   | { kind: "agent_notice" }
+  | { kind: "approval_not_shown" }
   | {
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;

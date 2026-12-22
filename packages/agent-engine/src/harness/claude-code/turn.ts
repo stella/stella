@@ -17,6 +17,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
+import { canShowAll, inputPaths, touchedPaths } from "../approval-paths";
 import {
   type HarnessApprovalOption,
   type HarnessBoundary,
@@ -135,9 +136,40 @@ const MAX_PLAN_CHARS = CHAT_LOCAL_RUN_TOOL_LIMITS.proposedPlan;
 const PLAN_MISSING_MESSAGE =
   "No plan was given for the user to review: propose the plan's text.";
 const PLAN_TOO_LONG_MESSAGE = `The plan is too long for the user to review: keep it under ${MAX_PLAN_CHARS} characters and propose it again.`;
+const TOO_MANY_PATHS_MESSAGE =
+  "This names more files than the user can be shown at once: split it into smaller steps.";
 /** Rules granted for the session stay in memory, never in a settings file. */
 const SESSION_DESTINATION = "session";
 const MAX_REASON_CHARS = 2000;
+
+/** The folders a suggested permission would add to those the run may use. */
+const suggestedFolders = (
+  suggestion: Readonly<Record<string, unknown>>,
+): string[] => {
+  const folders = suggestion["directories"];
+  return Array.isArray(folders)
+    ? folders.filter((folder) => typeof folder === "string")
+    : [];
+};
+
+/** Everything an answer to `asked` lets the CLI touch. */
+const permissionPaths = (
+  {
+    input,
+    blocked_path: blocked,
+  }: v.InferOutput<typeof CanUseToolRequestSchema>,
+  suggestions: readonly Readonly<Record<string, unknown>>[],
+  workspaceDir: string,
+) =>
+  touchedPaths(
+    [
+      ...inputPaths(input),
+      ...(typeof blocked === "string" ? [blocked] : []),
+      // Approving for the session opens these folders to the run.
+      ...suggestions.flatMap(suggestedFolders),
+    ],
+    workspaceDir,
+  );
 const ESCAPE = "\u001B";
 
 const requestIdFor = (controlId: string) => `claude-request-${controlId}`;
@@ -444,6 +476,8 @@ const interactionResult = (
 };
 
 type ClaudeCodeTurnSessionOptions = {
+  /** The run's folder, which the CLI works in. */
+  workspaceDir: string;
   gracePeriodMs: number;
   detached: Detached;
   /** The server name the turn registered the stella MCP binding under. */
@@ -590,6 +624,7 @@ export class ClaudeCodeTurnSession {
   private signInEndingTold = false;
 
   private readonly lifecycle: HarnessTurnLifecycle<ClaudeCliClient>;
+  private readonly workspaceDir: string;
   private readonly stellaServer: string;
   private readonly sandboxNetworkHosts: ReadonlySet<string>;
   private readonly network: ClaudeTurnNetwork;
@@ -599,6 +634,7 @@ export class ClaudeCodeTurnSession {
   private readonly detached: Detached;
 
   constructor({
+    workspaceDir,
     gracePeriodMs,
     detached,
     stellaServer,
@@ -615,6 +651,7 @@ export class ClaudeCodeTurnSession {
       name: "claude-turn",
       background,
     });
+    this.workspaceDir = workspaceDir;
     this.stellaServer = stellaServer;
     this.sandboxNetworkHosts = sandboxNetworkHosts;
     this.network = network;
@@ -1581,21 +1618,21 @@ export class ClaudeCodeTurnSession {
     // A proposed plan's call is built from this input, which carries the
     // plan the member approves.
     const parentCallId = held?.parentCallId ?? null;
-    const toolCall =
-      held === undefined || proposesPlan
-        ? toolCallForUse(
-            { id: parsed.tool_use_id, ...use },
-            this.stellaServer,
-            parentCallId,
-          )
-        : held.toolCall;
+    // Built from the input the answer sends back, which may differ from the
+    // one the call opened with.
+    const asked = toolCallForUse(
+      { id: parsed.tool_use_id, ...use },
+      this.stellaServer,
+      parentCallId,
+    );
+    // The step stays as it opened; its result is of what was asked.
     this.toolUses.set(parsed.tool_use_id, {
-      use: held?.use ?? use,
-      toolCall,
+      use,
+      toolCall: held === undefined || proposesPlan ? asked : held.toolCall,
       parentCallId,
     });
     if (parsed.tool_name === ASK_USER_QUESTION_TOOL) {
-      this.question(controlId, toolCall, parsed.input);
+      this.question(controlId, asked, parsed.input);
       return;
     }
     const plan = parsed.input["plan"];
@@ -1627,6 +1664,15 @@ export class ClaudeCodeTurnSession {
         : (parsed.permission_suggestions ?? []).filter(
             ({ type }) => type !== SET_MODE_SUGGESTION,
           );
+    const touched = permissionPaths(parsed, suggestions, this.workspaceDir);
+    if (!canShowAll(touched, this.workspaceDir)) {
+      this.client?.respond(controlId, {
+        behavior: "deny",
+        message: TOO_MANY_PATHS_MESSAGE,
+      });
+      this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
+      return;
+    }
     this.pending.set(requestId, {
       type: "approval",
       controlId,
@@ -1643,7 +1689,8 @@ export class ClaudeCodeTurnSession {
       request: {
         requestId,
         kind: approvalKindForTool(parsed.tool_name),
-        toolCall,
+        toolCall: asked,
+        paths: touched,
         reason: reason === null ? null : plainReason(reason),
         options:
           suggestions.length > 0 ? CLAUDE_APPROVAL_OPTIONS : ONE_OFF_OPTIONS,

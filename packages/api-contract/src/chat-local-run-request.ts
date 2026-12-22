@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { chatLocalRunApprovalPathsSchema } from "./chat-local-run-approval-paths";
 import {
   chatLocalRunQuestionReplySchema,
   chatLocalRunQuestionsSchema,
@@ -63,10 +64,15 @@ const approvalAskSchema = v.object({
   message: shownTextSchema,
   /** The harness's own reason, when it gave one. */
   reason: v.nullable(shownTextSchema),
-  /** The step's tool, when the run opened its call. */
+  /** The call's tool as it was when the run asked, if its step was opened. */
   toolName: v.nullable(v.pipe(v.string(), v.maxLength(256))),
-  /** What chat keeps of the step's input. */
+  /** What chat keeps of the call's input, as it was when the run asked. */
   input: v.unknown(),
+  /**
+   * Every file and folder the action touches. An answer stored before
+   * approvals named them has none.
+   */
+  paths: v.optional(chatLocalRunApprovalPathsSchema, []),
   approvalKind: v.nullable(v.pipe(v.string(), v.maxLength(64))),
   /** The answers the harness accepts. */
   decisions: v.array(v.picklist(DESKTOP_RUNNER_APPROVAL_DECISIONS)),

@@ -20,7 +20,9 @@ import {
   type BrowserStepDecision,
 } from "@stll/api-contract/browser-step-gate";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import { localRunApprovalPathsView } from "@stll/api-contract/chat-local-run-approval-paths";
 import {
+  localRunApprovalSubtitle,
   localRunProposedPlan,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
@@ -39,6 +41,7 @@ import {
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
@@ -414,6 +417,8 @@ type ToolApprovalCardProps = {
   /** Whether the turn this card belongs to is still running. */
   isTurnActive: boolean;
   part: ApprovalToolPart;
+  /** Every file and folder the action touches; none for a tool of stella's. */
+  paths: readonly string[];
 };
 
 // Connector reads only decorate the card with an icon; the approval stays
@@ -843,6 +848,7 @@ export const ToolApprovalCard = ({
   isAwaitingUser,
   isTurnActive,
   part,
+  paths,
 }: ToolApprovalCardProps) => {
   const {
     activeOrganizationId,
@@ -1048,8 +1054,10 @@ export const ToolApprovalCard = ({
         externalInput={showsExternalInput ? externalInput : undefined}
         isAwaitingDecision={isAwaitingDecision}
         part={part}
+        paths={paths}
         providerName={externalMcpProviderName ?? label}
       />
+      <ApprovalPaths paths={paths} />
       {failureLabelKey !== undefined && (
         <div className="px-3">
           <ToolCallRawError rawErrorDetails={rawErrorDetails} />
@@ -1144,6 +1152,7 @@ const ToolApprovalSummary = ({
   externalInput,
   isAwaitingDecision,
   part,
+  paths,
   providerName,
 }: {
   activeFileName: string | undefined;
@@ -1151,6 +1160,7 @@ const ToolApprovalSummary = ({
   externalInput: unknown;
   isAwaitingDecision: boolean;
   part: ApprovalToolPart;
+  paths: readonly string[];
   providerName: string;
 }) => {
   if (part.state === "input-streaming") {
@@ -1205,7 +1215,10 @@ const ToolApprovalSummary = ({
       {isRegistryWriteSummaryToolName(name) && input !== undefined && (
         <RegistryWriteSummary input={input} toolName={name} />
       )}
-      <LocalRunToolSummary input={input} name={name} />
+      {name === LOCAL_RUN_PERMISSIONS_TOOL && (
+        <LocalRunPermissionsSummary input={input} />
+      )}
+      <LocalRunToolSummary input={input} name={name} paths={paths} />
     </>
   );
 };
@@ -1219,19 +1232,85 @@ const ToolApprovalSummary = ({
 const LocalRunToolSummary = ({
   input,
   name,
+  paths,
 }: {
   input: unknown;
   name: string;
+  paths: readonly string[];
 }) => {
   const localRunSubtitleText = useLocalRunSubtitleText();
-  const view = localRunToolView({ name, input, output: undefined });
-  const subtitle = view === null ? null : localRunSubtitleText(view.subtitle);
+  const subtitle = localRunSubtitleText(
+    localRunApprovalSubtitle({ name, input, paths }),
+  );
   if (subtitle === null || subtitle === "") {
     return null;
   }
   return (
     <div className="border-border/50 border-t px-3 py-2">
       <p className="text-xs wrap-break-word">{subtitle}</p>
+    </div>
+  );
+};
+
+/** The step a coding agent asks for more access in. */
+const LOCAL_RUN_PERMISSIONS_TOOL =
+  "request_permissions" satisfies ApprovalToolName;
+
+/** The access a coding agent asks for beyond the paths listed, uncut. */
+const LocalRunPermissionsSummary = ({ input }: { input: unknown }) => {
+  const t = useTranslations();
+  return (
+    <div className="border-border/50 border-t px-3 py-2 text-xs">
+      <DetailsGrid variant="list">
+        {getCompleteConnectorInputRows({
+          emptyLabel: t("common.empty"),
+          input,
+          requestLabel: t("chat.toolCall.input"),
+        }).map((row) => (
+          <DetailsItem key={row.key} label={row.label}>
+            {row.value}
+          </DetailsItem>
+        ))}
+      </DetailsGrid>
+    </div>
+  );
+};
+
+/**
+ * Every file and folder an approval touches, whatever tool asks: the first
+ * ones, then how many follow, which opens the rest. A long path wraps.
+ */
+const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
+  const t = useTranslations();
+  const [extent, setExtent] = useState<"first" | "all">("first");
+  const { shown, more } = localRunApprovalPathsView(paths, extent);
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <div className="border-border/50 border-t px-3 py-2 text-xs">
+      <ul aria-label={t("chat.localRun.approvalPaths")} className="space-y-1">
+        {shown.map((path) => (
+          <li className="wrap-anywhere" key={path}>
+            <BidiText as="span" direction="ltr">
+              {path}
+            </BidiText>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && (
+        <Button
+          className="mt-1"
+          onClick={() => {
+            setExtent("all");
+          }}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {t("chat.localRun.approvalMorePaths", { count: more })}
+        </Button>
+      )}
     </div>
   );
 };

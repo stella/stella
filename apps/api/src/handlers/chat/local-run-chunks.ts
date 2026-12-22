@@ -728,7 +728,11 @@ const approvalInterrupt = (
   calls: LocalRunToolCalls,
   callId: CallId,
 ): ChatInterrupt => {
-  const name = calls.get(toolCallId)?.name ?? null;
+  // The step keeps the name it opened with; an approval names the call as it
+  // was when the harness asked, which its input belongs to.
+  const opened = calls.get(toolCallId)?.name ?? null;
+  const asked = metadata["toolName"];
+  const name = opened !== null && typeof asked === "string" ? asked : opened;
   const input = approvalInput(name, metadata["input"]);
   const reason = chatLocalRunApprovalReason(metadata["reason"]);
   const approvalKind = metadata["approvalKind"];
@@ -743,6 +747,7 @@ const approvalInterrupt = (
       reason,
       ...(name === null ? {} : { toolName: name }),
       input,
+      paths: metadata["paths"],
       ...(APPROVAL_KINDS.has(approvalKind) ? { approvalKind } : {}),
       decisions: Array.isArray(decisions)
         ? decisions.filter((decision) => APPROVAL_DECISIONS.has(decision))
@@ -1034,6 +1039,7 @@ const createRunRequests = (rewrite: RewriteContext) => {
             reason: metadata["reason"] ?? null,
             toolName: metadata["toolName"] ?? null,
             input: metadata["input"],
+            paths: metadata["paths"],
             approvalKind: metadata["approvalKind"] ?? null,
             decisions: metadata["decisions"],
           }
@@ -1044,7 +1050,15 @@ const createRunRequests = (rewrite: RewriteContext) => {
       status: "pending",
       ask,
     });
-    return parsed.success ? parsed.output : null;
+    if (!parsed.success) {
+      // The run waits on an answer nobody can give until it is stopped.
+      logger.warn("chat.local_run.request_unreadable", {
+        runId: rewrite.runnerRunId,
+        requestId: interrupt.id,
+      });
+      return null;
+    }
+    return parsed.output;
   };
   const tracker = {
     /** Open what a pause's interrupts ask; chunks only when one is new. */

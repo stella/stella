@@ -311,6 +311,28 @@ export const localRunProposedPlan = ({
 type BrowserStepValues = { target: string; url: string };
 
 /**
+ * What an approval says of its call beside the paths it lists. A change's
+ * file names are already in that list, uncut; the direction of a move is not.
+ */
+export const localRunApprovalSubtitle = ({
+  name,
+  input,
+  paths,
+}: {
+  name: string;
+  input: unknown;
+  paths: readonly string[];
+}): LocalRunToolSubtitle | null => {
+  const subtitle =
+    localRunToolView({ name, input, output: undefined })?.subtitle ?? null;
+  return name === CHAT_LOCAL_RUN_TOOL_NAMES.fileChange &&
+    subtitle?.type === "text" &&
+    paths.length > 0
+    ? null
+    : subtitle;
+};
+
+/**
  * A subtitle as the row shows it. The sentences that place a value in a
  * phrase are translated at the call site and passed in, with the direction
  * of the language they are in: a list of files reads in it, each path

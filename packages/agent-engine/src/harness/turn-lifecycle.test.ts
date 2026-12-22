@@ -196,6 +196,7 @@ describe("a turn whose model request goes unanswered", () => {
         requestId: "approval-1",
         kind: "command",
         toolCall,
+        paths: [],
         reason: null,
         options: [],
       },

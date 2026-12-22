@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { localRunApprovalPathsView } from "@stll/api-contract/chat-local-run-approval-paths";
 import {
   type ChatLocalRunRequest,
   type ChatLocalRunRequestAnswer,
@@ -10,10 +11,17 @@ import {
   type LocalRunRequestUnanswered,
   unansweredLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
+import {
+  localRunApprovalSubtitle,
+  localRunProposedPlan,
+  localRunToolView,
+} from "@stll/api-contract/chat-local-run-steps";
+import { getCompleteConnectorInputRows } from "@stll/api-contract/chat-tool-input-rows";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { QuestionCard } from "@/components/chat-input-card";
+import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
 
 /**
  * Why steps the run asked about went on without the person's answer, said
@@ -30,6 +38,77 @@ export const LocalRunRequestNotices = ({
       {t(`localRun.request.${reason}`)}
     </Text>
   ));
+};
+
+type ApprovalAsk = Extract<ChatLocalRunRequest["ask"], { kind: "approval" }>;
+
+/**
+ * What the approval is about, beneath its message: the step a coding agent
+ * takes itself, or every argument of another tool's call, uncut. A message
+ * that already says it is not repeated.
+ */
+const LocalRunApprovalAbout = ({
+  ask: { input, message, paths, toolName },
+}: {
+  ask: ApprovalAsk;
+}) => {
+  const t = useTranslations("chat");
+  const subtitleText = useLocalRunSubtitleText();
+  if (toolName === null) {
+    return null;
+  }
+  if (localRunToolView({ name: toolName, input, output: undefined }) === null) {
+    return getCompleteConnectorInputRows({
+      emptyLabel: t("inputEmpty"),
+      input,
+      requestLabel: t("inputRequest"),
+    }).map((row) => (
+      <View className="gap-0.5" key={row.key}>
+        <Text variant="caption">{row.label}</Text>
+        <Text selectable>{row.value}</Text>
+      </View>
+    ));
+  }
+  const about =
+    localRunProposedPlan({ name: toolName, input }) ??
+    subtitleText(localRunApprovalSubtitle({ name: toolName, input, paths }));
+  return about === null || about === "" || about === message ? null : (
+    <Text selectable>{about}</Text>
+  );
+};
+
+/**
+ * Every file and folder an approval touches, whatever tool asks: the first
+ * ones, then how many follow, which opens the rest. A long path wraps.
+ */
+const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
+  const t = useTranslations("chat");
+  const [extent, setExtent] = useState<"first" | "all">("first");
+  const { shown, more } = localRunApprovalPathsView(paths, extent);
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <View className="gap-1">
+      <Text variant="caption">{t("localRun.approvalPaths")}</Text>
+      {shown.map((path) => (
+        <Text key={path} selectable style={{ writingDirection: "ltr" }}>
+          {path}
+        </Text>
+      ))}
+      {more > 0 ? (
+        <Button
+          onPress={() => {
+            setExtent("all");
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          {t("localRun.approvalMorePaths", { count: more })}
+        </Button>
+      ) : null}
+    </View>
+  );
 };
 
 /**
@@ -108,6 +187,8 @@ export const LocalRunRequestCard = ({
   return (
     <View className="gap-3" key={request.requestId}>
       <Text variant="label">{ask.message}</Text>
+      <LocalRunApprovalAbout ask={ask} />
+      <ApprovalPaths paths={ask.paths} />
       <View className="flex-row flex-wrap gap-2">
         {ask.decisions.includes("approve") ? (
           <Button

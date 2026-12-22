@@ -19,6 +19,7 @@ const { default: czech } = await import("@/i18n/langs/cs.json");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
+const { awaitedLocalRunApproval } = await import("./local-run-request.logic");
 
 afterEach(() => {
   cleanup();
@@ -73,6 +74,7 @@ const renderPendingCard = (
             isAwaitingUser
             isTurnActive={false}
             part={pendingWebSearch}
+            paths={[]}
           />
         </ChatApprovalContext>
       </IntlProvider>
@@ -216,6 +218,7 @@ test("a coding agent's web search asks with its query on the card", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive
+            paths={[]}
             part={{
               approval: { id: "harness-search-approval", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -245,6 +248,7 @@ test("a denied approval restored as an SDK error shows only its denial status", 
           <ToolApprovalCard
             isAwaitingUser={false}
             isTurnActive={false}
+            paths={[]}
             part={{
               approval: {
                 approved: false,
@@ -287,6 +291,7 @@ test("an approved call its turn ended before it started shows as stopped, as its
           <ToolApprovalCard
             isAwaitingUser={false}
             isTurnActive={false}
+            paths={[]}
             part={{
               approval: {
                 approved: true,
@@ -328,6 +333,7 @@ const renderDocxEditApproval = (
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive={false}
+            paths={[]}
             part={{
               approval: { id: "pending-docx-edit", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -395,6 +401,7 @@ test("a document edit approval says what changes, never a block id", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive={false}
+            paths={[]}
             part={{
               approval: { id: "pending-docx-edit", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -431,6 +438,7 @@ test("a coding agent's step names what it acts on before it is allowed", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive
+            paths={[]}
             part={{
               approval: { id: "native-approval", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -448,4 +456,78 @@ test("a coding agent's step names what it acts on before it is allowed", () => {
 
   expect(view.getByText("../shared/client-notes.md")).toBeDefined();
   queryClient.clear();
+});
+
+test("every kind of tool's card lists all the files its action touches, the first of them at once", async () => {
+  const long = `/elsewhere/${"deep/".repeat(60)}a.md`;
+  const paths = [
+    long,
+    "docs/a.md",
+    "archive/a.md",
+    ...Array.from({ length: 57 }, (_, index) => `files/${String(index)}.md`),
+  ];
+  for (const { input, name } of [
+    { name: "harness_native_tool", input: {} },
+    {
+      name: "file_change",
+      input: { changes: [{ path: "docs/a.md", kind: "update" }] },
+    },
+    { name: "mcp__files__change", input: { paths: ["docs/a.md"] } },
+    { name: "web_search", input: { query: "court fees" } },
+    { name: "request_permissions", input: { network: { enabled: true } } },
+  ] as const) {
+    const asked = awaitedLocalRunApproval(
+      { ...pendingWebSearch, id: "paths-call" },
+      {
+        requestId: "00000000-0000-7000-8000-0000000000a1",
+        toolCallId: "paths-call",
+        status: "pending",
+        ask: {
+          kind: "approval",
+          message: "Changes files",
+          reason: null,
+          toolName: name,
+          input,
+          paths,
+          approvalKind: null,
+          decisions: ["approve", "deny"],
+        },
+      },
+      true,
+    );
+    if (asked === null) {
+      throw new Error(`${name} asks nothing`);
+    }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { enabled: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <ChatApprovalContext value={testChatApprovalContextValue}>
+            <ToolApprovalCard
+              isAwaitingUser
+              isTurnActive
+              part={asked}
+              paths={paths}
+            />
+          </ChatApprovalContext>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    const listed = () =>
+      view
+        .getByRole("list", { name: "Files and folders" })
+        .textContent.split(".md")
+        .slice(0, -1)
+        .map((path) => `${path}.md`);
+    expect(listed()).toEqual(paths.slice(0, 10));
+    await act(async () => {
+      view.getByRole("button", { name: "and 50 more files" }).click();
+      await Promise.resolve();
+    });
+    expect(listed()).toEqual(paths);
+    cleanup();
+    queryClient.clear();
+  }
 });

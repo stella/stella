@@ -175,6 +175,8 @@
     "loadMoreFailed": "Carica altri",
     "loadOlderFailed": "Carica i messaggi precedenti",
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {e # altro file} many {e altri # file} other {e altri # file}}",
+      "approvalPaths": "File e cartelle",
       "browserClick": "Clic su «{target}» in {url}",
       "browserPressKey": "Pressione di {key} in «{target}» su {url}",
       "browserSelect": "Selezione di «{option}» in «{target}» su {url}",
@@ -190,6 +192,7 @@
       "limitResumeScheduled": "Continua automaticamente alle {time}.",
       "notices": {
         "agentNotice": "L’agente di programmazione sul tuo computer ha segnalato un problema ed è andato avanti. Se la risposta non sembra corretta, controlla l’agente su quel computer o invia di nuovo il messaggio.",
+        "approvalNotShown": "L’agente di programmazione sul tuo computer ha chiesto di eseguire un’azione, ma non era possibile mostrare tutti i file interessati, quindi è stata rifiutata. Chiedi il lavoro in passaggi più piccoli.",
         "browserUnavailable": "Non è stato possibile avviare il browser per questo messaggio, quindi l’agente ha lavorato senza.",
         "configWarning": "L’agente di programmazione sul tuo computer ha segnalato un problema con le proprie impostazioni ed è andato avanti. Se qualcosa non torna, controlla le sue impostazioni su quel computer.",
         "recovered": "Il modello ha risposto di nuovo dopo il nuovo tentativo dell’agente di programmazione sul tuo computer.",

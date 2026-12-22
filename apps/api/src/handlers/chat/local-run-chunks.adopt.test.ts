@@ -200,6 +200,7 @@ describe("a local turn another task adopted", () => {
           requestId: REQUEST_ID,
           kind: "command",
           toolCall,
+          paths: [],
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },

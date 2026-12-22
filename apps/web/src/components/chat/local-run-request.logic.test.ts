@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/chat-local-run-request";
 
 import {
+  askedLocalRunCall,
   awaitedLocalRunApproval,
   localRunRequestOfCall,
 } from "@/components/chat/local-run-request.logic";
@@ -21,6 +22,7 @@ const REQUEST_ID = "00000000-0000-7000-8000-0000000000a1";
 const approvalAsk = {
   kind: "approval",
   message: "Run the formatter over the draft",
+  paths: [],
   reason: null,
   toolName: "command_execution",
   input: { command: "format draft.txt" },
@@ -151,6 +153,28 @@ describe("a step the run waits on the member's approval for", () => {
     });
     // The fixture differs from what the card would draw without it.
     expect(commandCall).not.toHaveProperty("approval");
+  });
+
+  test("is the call as the request names it, asking and once answered, not as the step opened", () => {
+    const input = { changes: [{ path: "/elsewhere/a.md", kind: "update" }] };
+    const request = pending({
+      ...approvalAsk,
+      toolName: "file_change",
+      input,
+      paths: ["/elsewhere/a.md"],
+    });
+    expect(awaitedLocalRunApproval(commandCall, request, true)).toMatchObject({
+      id: CALL_ID,
+      name: "file_change",
+      input,
+    });
+    const answered = askedLocalRunCall(commandCall, {
+      ...request,
+      status: "resolved",
+    });
+    expect(answered.part).toHaveProperty("name", "file_change");
+    expect(answered.part).toHaveProperty("input", input);
+    expect(answered.paths).toEqual(["/elsewhere/a.md"]);
   });
 
   test("is not asked in a turn that no longer runs", () => {

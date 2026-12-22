@@ -175,6 +175,8 @@
     "loadMoreFailed": "Charger plus",
     "loadOlderFailed": "Charger les messages précédents",
     "localRun": {
+      "approvalMorePaths": "{count, plural, one {et # autre fichier} many {et # autres fichiers} other {et # autres fichiers}}",
+      "approvalPaths": "Fichiers et dossiers",
       "browserClick": "Cliquer sur « {target} » sur {url}",
       "browserPressKey": "Appuyer sur la touche {key} dans « {target} » sur {url}",
       "browserSelect": "Sélectionner « {option} » dans « {target} » sur {url}",
@@ -190,6 +192,7 @@
       "limitResumeScheduled": "Reprendra automatiquement à partir du {time}.",
       "notices": {
         "agentNotice": "L’agent de code de votre ordinateur a signalé un problème et a poursuivi. Si la réponse vous semble anormale, vérifiez l’agent sur cet ordinateur ou renvoyez votre message.",
+        "approvalNotShown": "L’agent de code de votre ordinateur a demandé une action dont tous les fichiers concernés ne pouvaient pas être affichés : elle a donc été refusée. Demandez le travail par étapes plus petites.",
         "browserUnavailable": "Le navigateur n’a pas pu être lancé pour ce message : l’agent a donc travaillé sans lui.",
         "configWarning": "L’agent de code de votre ordinateur a signalé un problème dans ses propres réglages et a poursuivi. Si quelque chose vous semble anormal, vérifiez ses réglages sur cet ordinateur.",
         "recovered": "Le modèle a de nouveau répondu après une nouvelle tentative de l’agent de code de votre ordinateur.",
