@@ -202,7 +202,9 @@ const ResultRow = ({
                 : tTests("yourView", { view: t(DECISION_KEY[decision]) })}
             </MenuTrigger>
             <MenuPopup>
-              {SKILL_BLIND_TEST_DECISIONS.map((option) => (
+              {SKILL_BLIND_TEST_DECISIONS.filter(
+                (option) => option !== withSkill.verdict,
+              ).map((option) => (
                 <MenuItem
                   key={option}
                   onClick={() =>
