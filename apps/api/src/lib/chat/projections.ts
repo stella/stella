@@ -109,7 +109,7 @@ import {
   SANCTIONS_SOURCE_IDS,
   SANCTIONS_UNAVAILABLE_REASONS,
 } from "@/api/lib/lists/sanctions/screening-vocabulary";
-import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
+import { SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
 import {
   REFORMAT_NOTE_ITEM_KINDS,
   REFORMAT_NUMBERING_MODES,
@@ -2391,7 +2391,9 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
     v.strictObject({
       // Opaque corpus-search cursor, base64url-encoded.
       nextCursor: v.nullable(passthroughId()),
-      paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_SCHEMA),
+      paginationOutcome: v.optional(
+        SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA,
+      ),
       results: v.array(
         v.strictObject({
           // The reader is primary when served; otherwise use the publisher.

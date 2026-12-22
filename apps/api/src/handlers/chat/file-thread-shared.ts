@@ -227,6 +227,7 @@ export const loadResolvedThreadMessagePage = async ({
       templateAuthoring: false,
       webResearch: webSearchAvailable && webSearchEnabled,
       folioAgentDocTools: false,
+      library: false,
       subagents: areSubagentToolsRegistered({ delegationDepth: 0 }),
     },
   });

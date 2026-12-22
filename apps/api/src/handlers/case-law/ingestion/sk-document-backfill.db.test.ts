@@ -1006,6 +1006,7 @@ if (!databaseUrl || !runPostgresTests) {
             .set({
               ...metadata,
               documentUrl: currentUrl,
+              metadata: { judge: "TEST", identifikacneCislo: "1234567890" },
               sourceHash: "source-v2",
             })
             .where(eq(caseLawDecisions.id, buffered.id));
@@ -1063,7 +1064,11 @@ if (!databaseUrl || !runPostgresTests) {
           });
           // The stored document is measured against the bytes it came from.
           expect(checked).toHaveLength(1);
-          expect(checked[0]?.decision.caseNumber).toBe(metadata.caseNumber);
+          expect(checked[0]?.decision).toMatchObject({
+            caseNumber: metadata.caseNumber,
+            judge: "TEST",
+            identifikacneCislo: "1234567890",
+          });
           expect(checked[0]?.pdfBytes).toEqual(new Uint8Array(bytes));
           expect(checked[0]?.blocks).toEqual(
             outcome.document.documentAst.blocks,

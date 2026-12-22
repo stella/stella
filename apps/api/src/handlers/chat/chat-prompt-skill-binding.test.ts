@@ -91,6 +91,7 @@ const build = async (activeSkillContext: ActiveChatSkillContext) =>
       templateAuthoring: false,
       webResearch: false,
       folioAgentDocTools: false,
+      library: false,
       subagents: false,
     },
     userContext: undefined,

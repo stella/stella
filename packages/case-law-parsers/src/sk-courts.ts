@@ -1,3 +1,4 @@
+// parser-output-unchanged: report the existing table boundary to retention without changing which lines build blocks.
 // parser-output-unchanged: segments and inlines are appended through pushEach instead of spread into push; same elements, same order.
 /**
  * Slovak Courts PDF parser.
@@ -101,6 +102,7 @@ type ParseSkDecisionInput = {
   court: string;
   decisionDate: string | undefined;
   decisionType: string | undefined;
+  onOmittedMetadataRows?: (rows: readonly string[]) => void;
   /** Override for source.system in the AST. */
   sourceSystem?: string;
 };
@@ -134,7 +136,11 @@ export const parseSkDecisionPdf = async (
 ): Promise<ParseSkDecisionOutput> => {
   const lines = await extractLines(input.pdfBytes);
   const blocks = courtParagraphNumbers(
-    buildSkDecisionPdfBlocks({ lines, metadata: input }),
+    buildSkDecisionPdfBlocks({
+      lines,
+      metadata: input,
+      onOmittedMetadataRows: input.onOmittedMetadataRows,
+    }),
     { parser: "sk-courts", caseNumber: input.caseNumber },
   );
 
@@ -618,12 +624,14 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
 type BuildSkDecisionPdfBlocksOptions = {
   lines: readonly PdfLine[];
   metadata: Pick<ParseSkDecisionInput, "court" | "caseNumber" | "ecli">;
+  onOmittedMetadataRows?: ParseSkDecisionInput["onOmittedMetadataRows"];
 };
 
 /** Match a whole extracted line against metadata before merging can append body text. */
 export const buildSkDecisionPdfBlocks = ({
   lines,
   metadata,
+  onOmittedMetadataRows,
 }: BuildSkDecisionPdfBlocksOptions): Block[] => {
   const repeatedHeaders = new Set([
     `Súd: ${metadata.court}`,
@@ -656,6 +664,7 @@ export const buildSkDecisionPdfBlocks = ({
     )
   ) {
     firstBodyLine = table.length;
+    onOmittedMetadataRows?.(table.map((line) => line.text.trim()));
   }
   while (
     firstBodyLine < lines.length &&

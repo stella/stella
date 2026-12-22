@@ -8,7 +8,11 @@
  */
 
 import { statuteGazetteAbbreviation } from "./statute-gazette";
-import { parseStatuteEliIdentity } from "./statute-identity";
+import {
+  parseStatuteEliIdentity,
+  polishActCitation,
+  readPolishActAddress,
+} from "./statute-identity";
 
 /** The same prefix the API strips for name matching (`legislationTitleName`). */
 const TITLE_NUMBER_PREFIX_RE = /^\d+\/\d{4} [^,]*, /u;
@@ -29,8 +33,15 @@ export const statuteEliParts = (
   eli: string | null | undefined,
 ): StatuteEliParts => parseStatuteEliIdentity(eli);
 
-/** `89/2012 Sb.`, or null for an ELI that carries no act number. */
+/**
+ * `89/2012 Sb.`, `Dz. U. z 1964 r. poz. 93`, or null for an ELI that carries
+ * no act number.
+ */
 export const statuteActNumber = (eli: string): string | null => {
+  const polish = readPolishActAddress(eli);
+  if (polish !== null) {
+    return polishActCitation(polish);
+  }
   const { collection, year, number: ordinal } = statuteEliParts(eli);
   if (collection === null || year === null || ordinal === null) {
     return null;

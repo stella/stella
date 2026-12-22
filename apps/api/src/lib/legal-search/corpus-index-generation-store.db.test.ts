@@ -1,6 +1,6 @@
-import { Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -13,6 +13,7 @@ import {
   type CorpusIndexGenerationTarget,
   CorpusServingGenerationAbsentError,
   lockCorpusIndexGenerationActivationTx,
+  pendingLegislationOrphanErases,
   readServingCorpusIndexGenerationTx,
   registerCorpusIndexGenerationTx,
   setServingCorpusIndexGenerationTx,
@@ -21,6 +22,7 @@ import {
   corpusIndexManifestDigest,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { planLines } from "@/api/tests/helpers/explain-plan";
 import {
   testTransaction,
   transactionScopedDb,
@@ -65,6 +67,14 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
 });
+
+const clearGenerations = async () => {
+  await db
+    .delete(corpusIndexGenerations)
+    .where(inArray(corpusIndexGenerations.family, [...CORPUS_FAMILIES]));
+};
+
+beforeEach(clearGenerations);
 
 afterAll(async () => {
   await client.close();
@@ -135,17 +145,6 @@ test("generation registration fails closed on a drifted binding", async () => {
   expect(rejection).toMatchObject({
     message: "Corpus generation contract mismatch: legislation/legislation_v2",
   });
-
-  // The drifted row is the whole subject of this test; leaving it registered
-  // would fail every later registration of the same generation.
-  await db
-    .delete(corpusIndexGenerations)
-    .where(
-      and(
-        eq(corpusIndexGenerations.family, LEGISLATION_TARGET.family),
-        eq(corpusIndexGenerations.generation, LEGISLATION_TARGET.generation),
-      ),
-    );
 });
 
 test("a family nothing has been promoted in reads as absent, not as a defect", async () => {
@@ -177,9 +176,12 @@ test("two serving generations of one family break the activation invariant", asy
         .update(corpusIndexGenerations)
         .set({ status: "serving" })
         .where(eq(corpusIndexGenerations.family, "case_law"));
-      return await readServingCorpusIndexGenerationTx(
+      const unexpected = await readServingCorpusIndexGenerationTx(
         testTransaction(tx),
         "case_law",
+      );
+      return panic(
+        `Duplicate serving generations returned ${unexpected.status}`,
       );
     }),
   ]).then(([settlement]): unknown =>
@@ -255,3 +257,82 @@ test("serving generation reads and flips are family-independent", async () => {
     }),
   );
 });
+
+// timeout: materialize both sides of the anti-join and analyze their indexes.
+test("activation waits for removed legislation copies and permits ongoing case-law erasure", async () => {
+  try {
+    await register(LEGISLATION_TARGET);
+    await register(CASE_LAW_TARGET);
+    await db.execute(sql`
+      WITH source AS (
+        INSERT INTO legislation_sources(id,adapter_key,name)
+        VALUES (gen_random_uuid(),'fixture','Fixture') RETURNING id
+      )
+      INSERT INTO legislation_documents(id,source_id,eli,title,country,language)
+      SELECT md5(i::text)::uuid,source.id,'fixture/'||i,'Fixture','USA','en'
+      FROM source CROSS JOIN generate_series(1,4096) i
+    `);
+    await db.execute(sql`
+      INSERT INTO corpus_index_projection_states
+        (family,generation,entity_id,desired_action,desired_epoch,applied_action,applied_epoch,applied_at)
+      SELECT 'legislation',${LEGISLATION_TARGET.generation},md5(i::text)::uuid,'erase',2,
+        'erase',CASE WHEN i<=1 THEN 1 ELSE 2 END,now()
+      FROM generate_series(-53,4096) i
+    `);
+    await db.execute(sql`
+      INSERT INTO corpus_index_projection_states(family,generation,entity_id,desired_action,desired_epoch)
+      VALUES ('case_law',${CASE_LAW_TARGET.generation},gen_random_uuid(),'erase',1)
+    `);
+    await db.execute(sql`VACUUM ANALYZE legislation_documents`);
+    await db.execute(sql`VACUUM ANALYZE corpus_index_projection_states`);
+    const plan = await db.transaction(async (tx) =>
+      planLines(
+        await tx.execute(
+          sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${pendingLegislationOrphanErases(testTransaction(tx), LEGISLATION_TARGET.generation).getSQL()}`,
+        ),
+      ).join("\n"),
+    );
+    expect(plan).toContain("legislation_documents_pkey");
+    expect(plan).toContain("corpus_index_projection_states_erase_pending_idx");
+    expect(plan).not.toContain("Seq Scan");
+    expect(await rejectionOf(setServing(LEGISLATION_TARGET))).toMatchObject({
+      pending: 54,
+      message: expect.stringContaining("retry the switch"),
+    });
+    expect(await setServing(CASE_LAW_TARGET)).toMatchObject(CASE_LAW_TARGET);
+    await db.execute(sql`
+      UPDATE corpus_index_projection_states SET applied_epoch=desired_epoch
+      WHERE family='legislation' AND applied_epoch<>desired_epoch
+        AND entity_id<>md5('1')::uuid
+    `);
+    expect(await setServing(LEGISLATION_TARGET)).toMatchObject(
+      LEGISLATION_TARGET,
+    );
+    await db.execute(sql`
+      INSERT INTO corpus_index_projection_states(family,generation,entity_id,desired_action,desired_epoch)
+      VALUES ('legislation',${LEGISLATION_TARGET.generation},gen_random_uuid(),'erase',1)
+    `);
+    expect(await setServing(LEGISLATION_TARGET)).toMatchObject(
+      LEGISLATION_TARGET,
+    );
+  } finally {
+    // Projection states restrict generation deletion. The source owns its
+    // documents by cascade, so only these two generations need explicit cleanup.
+    await db.execute(sql`
+      DELETE FROM corpus_index_projection_states
+      WHERE (family, generation) IN (
+        (${LEGISLATION_TARGET.family}, ${LEGISLATION_TARGET.generation}),
+        (${CASE_LAW_TARGET.family}, ${CASE_LAW_TARGET.generation})
+      )
+    `);
+    await db.execute(
+      sql`DELETE FROM legislation_sources WHERE adapter_key='fixture'`,
+    );
+    // The document trigger appends on both insert and cascade delete.
+    await db.execute(sql`
+      DELETE FROM legislation_work_changes
+      WHERE country='USA' AND eli LIKE 'fixture/%'
+    `);
+    await clearGenerations();
+  }
+}, 60_000);

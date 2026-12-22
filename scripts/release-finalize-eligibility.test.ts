@@ -31,9 +31,16 @@ type EligibilityOptions = {
   /** A `status` event payload instead of a completed proof run. */
   status?: (sha: string) => Partial<GateStatus>;
   tags?: (sha: string) => string[];
+  /** Candidate tags on a later commit of the same release. */
+  laterTags?: string[];
 };
 
-const decide = ({ run, status, tags }: EligibilityOptions = {}) => {
+const decide = ({
+  run,
+  status,
+  tags,
+  laterTags = [],
+}: EligibilityOptions = {}) => {
   const root = mkdtempSync(path.join(tmpdir(), "release-finalize-eligible-"));
   const git = (...args: string[]) => {
     const result = Bun.spawnSync(["git", ...args], { cwd: root });
@@ -52,6 +59,12 @@ const decide = ({ run, status, tags }: EligibilityOptions = {}) => {
     const sha = git("rev-parse", "HEAD");
     for (const tag of tags?.(sha) ?? ["v1.2.3-rc.1", "v1.2.3-rc.2"]) {
       git("tag", "-a", tag, "-m", tag, sha);
+    }
+    if (laterTags.length > 0) {
+      git("commit", "-q", "--allow-empty", "-m", "chore: refresh release");
+      for (const tag of laterTags) {
+        git("tag", "-a", tag, "-m", tag, "HEAD");
+      }
     }
     const event = path.join(root, "event.json");
     const payload =
@@ -106,6 +119,18 @@ test("a staging run title naming the candidate tag is eligible", () => {
   expect(output).toBe(`sha=${sha}\n`);
 });
 
+test("a later tag that names no canonical candidate leaves the candidate eligible", () => {
+  const { sha, output } = decide({
+    laterTags: ["v1.2.3-rc.notes", "v1.2.3-rc.10x"],
+  });
+  expect(output).toBe(`sha=${sha}\n`);
+});
+
+test("a later candidate of another release leaves the candidate eligible", () => {
+  const { sha, output } = decide({ laterTags: ["v1.2.4-rc.1"] });
+  expect(output).toBe(`sha=${sha}\n`);
+});
+
 test("a person's release/prod-gate success on a tagged candidate is eligible", () => {
   const { sha, output } = decide({ status: () => ({}) });
   expect(output).toBe(`sha=${sha}\n`);
@@ -151,6 +176,8 @@ const refusals: [string, EligibilityOptions][] = [
     },
   ],
   ["already-final", { tags: () => ["v1.2.3-rc.2", "v1.2.3"] }],
+  ["superseded-candidate", { laterTags: ["v1.2.3-rc.3"] }],
+  ["superseded-candidate", { status: () => ({}), laterTags: ["v1.2.3-rc.10"] }],
 ];
 
 for (const [reason, options] of refusals) {

@@ -2,7 +2,13 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { SEARCH_PAGE_END } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+} from "@stll/api-contract/search";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 import { assertProperty } from "@stll/property-testing";
@@ -41,6 +47,7 @@ import {
   readTermCoverage,
   readTermDecisionCounts,
   relaxedFetchLimit,
+  relaxedPhaseOutcome,
   relaxedTopUpOutcome,
   shouldRelaxCaseLawSearch,
   wordsHeldAt,
@@ -280,6 +287,37 @@ describe("relaxedTopUpOutcome", () => {
     });
   });
 });
+
+test("a partial phase whose own scan stopped keeps that stop", () => {
+  expect(
+    relaxedPhaseOutcome(
+      { provider: "index", candidates: 1, shown: 1, nextCursor: null },
+      SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    ),
+  ).toEqual({
+    state: "finished",
+    outcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  });
+});
+
+test.each([
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+])(
+  "a partial scan with visible hits and extra candidates keeps the hits on the finished page ($reason)",
+  (scan) => {
+    expect(
+      relaxedPhaseOutcome(
+        { provider: "index", candidates: 2, shown: 1, nextCursor: null },
+        scan,
+      ),
+    ).toEqual({
+      state: "finished",
+      outcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+    });
+  },
+);
 
 test("the relaxed scan reads more than the slots to fill, within the page cap", () => {
   expect(relaxedFetchLimit(2)).toBe(6);
