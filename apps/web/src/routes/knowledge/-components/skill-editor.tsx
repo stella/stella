@@ -568,8 +568,20 @@ const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
   };
   const currentCopy = () =>
     data?.copyVersion ?? panic("Skill write before initial read");
+  // The page says it beside the field; once it is closed, a toast has to.
+  const tellNotSaved = (field: SkillTextField, reason?: string) => {
+    const name = t(SKILL_TEXT_FIELD_LABELS[field]);
+    if (!text.owner.failedSaves.show({ kind: "detail", name, reason: null })) {
+      notifyUserProblem(
+        "expected",
+        t("knowledge.agentSkills.fileSwitcher.notSaved", { name }),
+        { description: reason },
+      );
+    }
+  };
   return {
     currentCopy,
+    tellNotSaved,
     instructions: useSkillFileText({
       path: SKILL_FILE_NAME,
       stored: data && { content: data.body, copyVersion: data.copyVersion },
@@ -603,6 +615,7 @@ const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
         return;
       }
       setRefused(field);
+      tellNotSaved(field);
       detached(readNewest(), "skill-editor.refetch");
     },
     // Every write follows the ones made before it from this window.
@@ -824,6 +837,7 @@ export function SkillEditor({
     refused,
     reportFailure,
     settleRefused,
+    tellNotSaved,
     write,
   } = useSkillPageText(detail, text);
   // The instructions keep the frontmatter their metadata fields own.
@@ -1011,6 +1025,7 @@ export function SkillEditor({
     },
     onError: (error, request) => {
       if (isCommandConflict(request, error)) {
+        tellNotSaved("command", t("knowledge.skills.commandConflict"));
         return;
       }
       reportFailure(error, "field" in request ? request.field : undefined);

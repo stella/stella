@@ -243,6 +243,8 @@ type MountOptions = {
   ownerUserId?: string;
   /** HTTP status the PATCH answers with. */
   patchStatus?: number;
+  /** What a refused PATCH with status 409 is about. */
+  patchConflict?: "command" | "version";
   holdDescription?: Promise<undefined>;
   holdDetailRead?: Promise<undefined>;
   descriptionResponse?: "lost";
@@ -340,6 +342,7 @@ const mount = ({
   withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
+  patchConflict = "version",
   holdDescription,
   holdDetailRead,
   descriptionResponse,
@@ -581,7 +584,7 @@ const mount = ({
               return Response.json(
                 {
                   message: "Refused",
-                  ...(answer.patchStatus === 409
+                  ...(answer.patchStatus === 409 && patchConflict === "version"
                     ? { code: "version_conflict" }
                     : {}),
                 },
@@ -2886,6 +2889,48 @@ test("a description that fails after its page closed is told in a toast, beside 
   }
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
 });
+
+test.each([
+  { conflict: "version", field: messages.common.description, said: undefined },
+  {
+    conflict: "command",
+    field: messages.knowledge.skills.commandLabel,
+    said: messages.knowledge.skills.commandConflict,
+  },
+] as const)(
+  "a $conflict conflict that arrives after the page closed names the field in a toast",
+  async ({ conflict, field, said }) => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+    spies.push(toast);
+    const hold = Promise.withResolvers<undefined>();
+    const { closePage, patches } = mountWithEditor({
+      holdDescription: hold.promise,
+      panelBeside: true,
+      patchConflict: conflict,
+      patchStatus: 409,
+      withFile: true,
+    });
+    try {
+      if (conflict === "command") {
+        await openSettings();
+      }
+      const input = await screen.findByRole("textbox", { name: field });
+      fireEvent.change(input, { target: { value: "typed-text" } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(patches).toHaveLength(1));
+      closePage();
+      expect(toast).not.toHaveBeenCalled();
+    } finally {
+      hold.resolve(undefined);
+    }
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(toast.mock.calls.at(0)?.at(0)).toMatchObject({
+      description: said,
+      title: notSaved(field),
+      type: "error",
+    });
+  },
+);
 
 test("a skill is published with the description typed just before, or not at all", async () => {
   spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
