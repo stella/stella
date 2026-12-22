@@ -33,8 +33,8 @@ export const printedWordingDates = ({
 > =>
   new Map(
     wordingOnDay?.status === "undetermined"
-      ? wordingOnDay.printed.flatMap(({ firstBlockId, type, date }) =>
-          firstBlockId === null ? [] : [[firstBlockId, { type, date }]],
+      ? wordingOnDay.printed.flatMap(({ blockId, type, date }) =>
+          blockId === null ? [] : [[blockId, { type, date }]],
         )
       : [],
   );

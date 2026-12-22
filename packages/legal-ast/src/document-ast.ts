@@ -884,7 +884,7 @@ const headingEntries = {
   level: v.picklist([1, 2, 3, 4, 5, 6]),
   role: v.optional(v.picklist(HEADING_ROLES)),
   wording: v.optional(
-    v.object({
+    v.strictObject({
       type: v.picklist(["until", "from"]),
       date: v.nullable(v.pipe(v.string(), v.isoDate())),
     }),

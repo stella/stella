@@ -30,7 +30,7 @@ export const provisionWordingOnDaySchema = v.variant("status", [
           type: v.nullable(wordingTypeSchema),
           date: v.nullable(daySchema),
           /** Where in the blocks this wording begins; null when it has no text. */
-          firstBlockId: v.nullable(anchorSchema),
+          blockId: v.nullable(anchorSchema),
         }),
       ),
       v.maxLength(PREVIEW_PRINTED_WORDINGS_MAX),

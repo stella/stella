@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { isPublicLawMiss, unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export type ProvisionPreviewKey = {
   /** The provision heading's anchor: what the wording is filed under. */
@@ -133,12 +134,16 @@ const readProvisionInVersion = async (
   }
 };
 
+/** Public law, which no write of this client changes. */
 export const provisionPreviewOptions = (key: ProvisionPreviewKey) =>
-  queryOptions({
-    queryKey: provisionPreviewKeys.byAnchor(key),
-    queryFn: async ({ signal }) => await readProvisionPreview(key, signal),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: provisionPreviewKeys.byAnchor(key),
+      queryFn: async ({ signal }) => await readProvisionPreview(key, signal),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    { type: "independent" },
+  );
 
 /**
  * A provision's wording in one consolidation, or null when that

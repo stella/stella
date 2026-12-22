@@ -163,7 +163,7 @@ const wordingOnDay = (
             anchorId,
             type: wording?.type ?? null,
             date: wording?.date ?? null,
-            firstBlockId: firstBlockIds[index] ?? null,
+            blockId: firstBlockIds[index] ?? null,
           })),
       };
     default:

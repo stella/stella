@@ -106,7 +106,8 @@ export const provisionAnchorSchema = v.strictObject({
     ),
     // Absent from a page of a server that does not send it, which a card can
     // meet while a deployment replaces its servers; it is read for today.
-    as_of: v.optional(v.string()),
+    // The calendar check stays with the input, for the same reason as above.
+    as_of: v.optional(v.pipe(v.string(), v.isoDate(), v.maxLength(10))),
   }),
 });
 const blockFragmentSchema = v.strictObject({
