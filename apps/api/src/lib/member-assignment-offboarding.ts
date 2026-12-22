@@ -83,10 +83,7 @@ import {
   recordAuditGroups,
 } from "@/api/lib/audit-log";
 import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
-import {
-  deselectSessionOrganization,
-  removeOrganizationMemberWithAuthArtifacts,
-} from "@/api/lib/auth-artifacts";
+import { removeOrganizationMemberWithAuthArtifacts } from "@/api/lib/auth-artifacts";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
@@ -2102,11 +2099,18 @@ export const removeOrganizationMemberInTransaction = async (
   if (actor.type === "leaving-member") {
     // The revocation below deletes every session active in this organization.
     // The one the member leaves from stays signed in, without an organization.
-    await deselectSessionOrganization(tx, {
-      organizationId,
-      sessionId: actor.sessionId,
-      userId,
-    });
+    // Another tab may have switched it meanwhile: the update matches only the
+    // organization being left, so a new selection is kept.
+    await tx
+      .update(session)
+      .set({ activeOrganizationId: null })
+      .where(
+        and(
+          eq(session.id, actor.sessionId),
+          eq(session.userId, userId),
+          eq(session.activeOrganizationId, organizationId),
+        ),
+      );
   }
   await removeOrganizationMemberWithAuthArtifacts(tx, {
     memberId,

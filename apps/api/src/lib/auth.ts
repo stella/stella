@@ -248,6 +248,10 @@ import {
   TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
 } from "@/api/lib/auth/organization-grant-guard";
 import { requireOrganizationLogo } from "@/api/lib/auth/organization-logo-hooks";
+import {
+  completeMembershipEnd,
+  refuseLastOwnerChange,
+} from "@/api/lib/auth/organization-member-removal";
 import { withBatchedOrganizationMemberships } from "@/api/lib/auth/organization-membership-adapter";
 import {
   recordAiClientRefusal,
@@ -487,10 +491,6 @@ import {
 import { observedStatus } from "@/api/lib/observability/server-error-answer";
 import { createOrganizationLifecycleHooks } from "@/api/lib/organization-lifecycle-hooks";
 import type { NewMembership } from "@/api/lib/organization-lifecycle-hooks";
-import {
-  completeMembershipEnd,
-  refuseLastOwnerChange,
-} from "@/api/lib/organization-member-removal";
 import {
   completeOrganizationDeletion,
   OrganizationStorageTeardownBoundError,
@@ -2003,6 +2003,17 @@ export const createAuth = (
     }
   };
 
+  /** The organization plugin's hooks refuse by throwing. */
+  const requireRemainingOwner = async (
+    organizationId: SafeId<"organization">,
+    role: string,
+  ) => {
+    const ownerChange = await refuseLastOwnerChange(organizationId, role);
+    if (Result.isError(ownerChange)) {
+      throw ownerChange.error;
+    }
+  };
+
   const rawAuthAdapter = createAuthenticationAdapter(rootDb);
   /**
    * The account and grant a provider token is issued under. Tokens without a
@@ -2477,13 +2488,10 @@ export const createAuth = (
           newRole,
         );
         if (newRole !== "owner") {
-          const ownerChange = await refuseLastOwnerChange(
+          await requireRemainingOwner(
             brandPersistedOrganizationId(org.id),
             updatedMember.role,
           );
-          if (Result.isError(ownerChange)) {
-            throw ownerChange.error;
-          }
         }
       },
       async afterUpdateMemberRole({
@@ -2539,13 +2547,7 @@ export const createAuth = (
         // ids for the tenant predicates the helper applies.
         const organizationId = brandPersistedOrganizationId(org.id);
         const userId = brandPersistedUserId(removedMember.userId);
-        const ownerChange = await refuseLastOwnerChange(
-          organizationId,
-          removedMember.role,
-        );
-        if (Result.isError(ownerChange)) {
-          throw ownerChange.error;
-        }
+        await requireRemainingOwner(organizationId, removedMember.role);
         const endpoint = tryGetCurrentAuthEndpointContext();
         const headers =
           endpoint?.headers instanceof Headers

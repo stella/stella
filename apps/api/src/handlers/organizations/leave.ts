@@ -8,12 +8,12 @@ import { appendSetCookieHeaders } from "@/api/http/context";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { getAuth } from "@/api/lib/auth";
+import { leaveOrganization } from "@/api/lib/auth/organization-member-removal";
 import { authProviderIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { requireRequestExceptionScope } from "@/api/lib/observability/request-context";
-import { leaveOrganization } from "@/api/lib/organization-member-removal";
 
 const LEFT_SESSION_REFRESH_FAILED = failureSink({
   event: "organization_leave.session_refresh_failed",

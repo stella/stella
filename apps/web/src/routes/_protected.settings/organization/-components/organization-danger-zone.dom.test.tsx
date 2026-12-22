@@ -198,7 +198,10 @@ test.each([
 type LeaveAnswer = "lost" | "no longer a member";
 
 /** Leaving answers unhelpfully; the readback serves the membership list. */
-const answerLeave = (answer: LeaveAnswer, memberships: string[] | "fails") => {
+const answerLeave = (
+  answer: LeaveAnswer,
+  memberships: readonly string[] | "fails",
+) => {
   const requests: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
