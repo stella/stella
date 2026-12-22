@@ -24,6 +24,7 @@ import type {
 import type { CitationStyleId } from "./citation-style";
 import { italic, joined } from "./citation-text";
 import type { CitationPart } from "./citation-text";
+import { abbreviatedCaseName, abbreviatedParty } from "./indigo-case-name";
 import {
   courtBesideReporter,
   INDIGOBOOK_MONTHS,
@@ -156,6 +157,9 @@ const nationalDecision = ({
     : [capitalized(national)];
 };
 
+/** "C-403/03 and C-1/04": a decision in several cases. */
+const SEVERAL_NUMBERS_RE = / (?:and|to) |, /u;
+
 const isEuCourt = (source: DecisionSource): boolean =>
   source.country.toUpperCase() === "EU";
 
@@ -199,6 +203,81 @@ const czechEuDecision = (
   ];
 };
 
+const isEcthr = (source: DecisionSource): boolean =>
+  source.country.toUpperCase() === "COE";
+
+const APPLICATION_NUMBERS_RE = /^\d+\/\d{2}(?:(?:, | and )\d+\/\d{2})*$/u;
+
+/**
+ * The application number, as the court prints it. A record without one is
+ * stored under the publisher's own item number, which is no application.
+ */
+const applicationNumber = ({ gaps, source }: DecisionCitation): string | null =>
+  gaps.need(
+    APPLICATION_NUMBERS_RE.test(source.caseNumber) ? source.caseNumber : null,
+    "case-number",
+  );
+
+/** What the court handed down; its two official languages name it. */
+const ECTHR_KINDS = new Map([
+  ["judgment", "judgment"],
+  ["arrêt", "judgment"],
+  ["decision", "decision"],
+  ["décision", "decision"],
+] as const);
+
+const ecthrKind = ({
+  gaps,
+  source,
+}: DecisionCitation): "decision" | "judgment" | null => {
+  const stated = source.decisionType?.toLowerCase();
+  for (const [name, kind] of ECTHR_KINDS) {
+    if (name === stated) {
+      return kind;
+    }
+  }
+  return gaps.need(null, "decision-type");
+};
+
+const CZECH_ECTHR_KINDS = {
+  decision: "Rozhodnutí",
+  judgment: "Rozsudek",
+} as const;
+
+/**
+ * "Rozsudek Evropského soudu pro lidská práva ze dne 22. 6. 2004, Broniowski
+ * v. Poland, č. stížnosti 31443/96".
+ */
+const czechEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
+  const { gaps, note, source } = citation;
+  const name = gaps.need(source.name, "case-name");
+  const number = applicationNumber(citation);
+  const named = name === null ? [] : [italic(name)];
+  const application =
+    number === null
+      ? null
+      : `č. ${SEVERAL_NUMBERS_RE.test(number) ? "stížností" : "stížnosti"} ${number}`;
+  if (note.type !== "first" && name !== null) {
+    return [...named, application === null ? null : `, ${application}`];
+  }
+  const kind = ecthrKind(citation);
+  const date = gaps.need(source.decisionDate, "date");
+  return [
+    joined(
+      [
+        kind === null
+          ? "Evropský soud"
+          : `${CZECH_ECTHR_KINDS[kind]} Evropského soudu`,
+        "pro lidská práva",
+        date === null ? null : `ze dne ${czechDate(date)}`,
+      ],
+      " ",
+    ),
+    ...named.flatMap((part) => [", ", part]),
+    application === null ? null : `, ${application}`,
+  ];
+};
+
 const isNumberedByFile = ({ country }: DecisionSource): boolean =>
   ["CZE", "SVK"].includes(country.toUpperCase());
 
@@ -224,6 +303,9 @@ const czechDecision = (citation: DecisionCitation): CitationPart[] => {
   const repetition = repetitionOf(note, pinpoint);
   if (repetition !== "none") {
     return [repetition === "same-place" ? "Tamtéž" : `Tamtéž${place}`];
+  }
+  if (isEcthr(source)) {
+    return [...czechEcthrDecision(citation), place];
   }
   const cited =
     note.type === "first" || !isNumberedByFile(source)
@@ -301,7 +383,6 @@ const oscolaCourt = (court: string): string | null =>
     : (OSCOLA_COURTS.get(court.replace("’", "'")) ?? null);
 
 const ECLI_PREFIX_RE = /^ECLI:/u;
-const SEVERAL_NUMBERS_RE = / (?:and|to) |, /u;
 const NEUTRAL_CITATION_RE = /^\[\d{4}\] [A-Z]/u;
 
 const oscolaUkDecision = (citation: DecisionCitation): CitationPart[] => {
@@ -365,16 +446,15 @@ const oscolaEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, source } = citation;
   const formation = gaps.need(source.formation, "formation");
   const date = gaps.need(source.decisionDate, "date");
-  const applications = SEVERAL_NUMBERS_RE.test(source.caseNumber)
-    ? "App Nos"
-    : "App No";
+  const number = applicationNumber(citation);
+  const applications =
+    number !== null && SEVERAL_NUMBERS_RE.test(number) ? "App Nos" : "App No";
+  const kind = ecthrKind(citation);
   return [
     ...oscolaCaseName(citation),
-    source.decisionType === null
-      ? null
-      : `(${capitalized(source.decisionType)})`,
+    kind === null ? null : `(${capitalized(kind)})`,
     formation === null ? null : FORMATIONS[formation],
-    ` ECtHR ${applications} ${source.caseNumber}`,
+    number === null ? " ECtHR" : ` ECtHR ${applications} ${number}`,
     date === null ? null : ` (${englishDate(date)})`,
     placed(citation, " "),
   ];
@@ -443,10 +523,40 @@ const EU_COURTS = new Set([
   "Civil Service Tribunal",
 ]);
 
+/**
+ * The Strasbourg court in the pattern of 5.9.3, which names no form of its
+ * own for that court.
+ */
+const euEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
+  const { gaps, note, source } = citation;
+  const kind = capitalized(ecthrKind(citation) ?? "case");
+  const name = gaps.need(source.name, "case-name");
+  const named =
+    name === null ? [] : italicParties(name.replaceAll(" v. ", " v "));
+  const number = applicationNumber(citation);
+  const applications =
+    number === null
+      ? null
+      : `, ${SEVERAL_NUMBERS_RE.test(number) ? "applications Nos" : "application No"} ${number}`;
+  if (note.type !== "first" && name !== null) {
+    return [`${kind} in `, ...named, applications];
+  }
+  const date = gaps.need(source.decisionDate, "date");
+  return [
+    `${kind} of the European Court of Human Rights`,
+    date === null ? null : ` of ${englishDate(date)}`,
+    ...(name === null ? [] : [", ", ...named]),
+    applications,
+  ];
+};
+
 /** EU Interinstitutional Style Guide 5.9.3, footnotes outside the ECR. */
 const euDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, note, source } = citation;
   const place = placed(citation, ", ");
+  if (isEcthr(source)) {
+    return [...euEcthrDecision(citation), place];
+  }
   if (!isEuCourt(source)) {
     return [...nationalDecision(citation), place];
   }
@@ -488,7 +598,9 @@ const usLaterDecision = (citation: DecisionCitation): CitationPart[] => {
   const { pinpoint, source, style } = citation;
   const name =
     source.shortName ??
-    (source.name === null ? null : shortCaseName(source.name));
+    (source.name === null
+      ? null
+      : abbreviatedParty(shortCaseName(source.name)));
   const named = name === null ? [] : [italic(name), ", "];
   if (source.caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
     return [...named, usDocket(citation)];
@@ -515,6 +627,39 @@ const usCourtAndYear = (citation: DecisionCitation): string => {
   );
 };
 
+/**
+ * The Strasbourg court as R12.4 cites a docket: number, place, then the court
+ * and the full day. The guide names no form of its own for that court.
+ */
+const usEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
+  const { gaps, note, source } = citation;
+  const name =
+    note.type === "first" ? source.name : (source.shortName ?? source.name);
+  const named = gaps.need(name, "case-name");
+  const cited =
+    note.type === "first" || named === null ? named : shortCaseName(named);
+  const number = applicationNumber(citation);
+  const applications =
+    number !== null && SEVERAL_NUMBERS_RE.test(number)
+      ? "App. Nos."
+      : "App. No.";
+  const stated = [
+    cited === null ? null : italic(cited),
+    cited === null || number === null ? null : ", ",
+    number === null ? null : `${applications} ${number}`,
+    placed(citation, ", "),
+  ];
+  if (note.type !== "first") {
+    return stated;
+  }
+  const date = gaps.need(source.decisionDate, "date");
+  const court = joined(
+    ["Eur. Ct. H.R.", date === null ? null : americanDate(date)],
+    " ",
+  );
+  return [...stated, ` (${court})`];
+};
+
 const usDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, note, pinpoint, source, style } = citation;
   const repetition = repetitionOf(note, pinpoint);
@@ -526,6 +671,9 @@ const usDecision = (citation: DecisionCitation): CitationPart[] => {
     const at = pinpoint.type === "paragraph" ? " " : " at ";
     return [italic("Id."), `${at}${placeIn(style, pinpoint)}`];
   }
+  if (isEcthr(source)) {
+    return usEcthrDecision(citation);
+  }
   const isUs = source.country.toUpperCase() === "USA";
   if (!isUs) {
     return [...nationalDecision(citation), placed(citation, ", ")];
@@ -534,7 +682,7 @@ const usDecision = (citation: DecisionCitation): CitationPart[] => {
     return usLaterDecision(citation);
   }
   const name = gaps.need(source.name, "case-name");
-  const named = name === null ? [] : [italic(name), ", "];
+  const named = name === null ? [] : [italic(abbreviatedCaseName(name)), ", "];
   if (!isCitableDecisionIdentifier(source.caseNumberType)) {
     return [...named, ...nationalDecision(citation), placed(citation, ", ")];
   }

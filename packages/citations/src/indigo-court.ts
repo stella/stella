@@ -60,7 +60,7 @@ const CIRCUITS = {
 } as const;
 
 /** The Indigo Book, 2nd edition, table T12.1. */
-const STATES = {
+export const STATES = {
   Alabama: "Ala.",
   Alaska: "Alaska",
   Arizona: "Ariz.",

@@ -20,6 +20,7 @@ export type CitationGap =
   | "code-year"
   | "court-abbreviation"
   | "date"
+  | "decision-type"
   | "ecli"
   | "first-page"
   | "formation"

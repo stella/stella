@@ -367,7 +367,7 @@ describe("The Indigo Book, 2nd edition", () => {
         }),
       ),
     ).toBe(
-      "<i>Mattel, Inc. v. MCA Records, Inc.</i>, 296 F.3d 894 (9th Cir. 2002)",
+      "<i>Mattel, Inc. v. MCA Recs., Inc.</i>, 296 F.3d 894 (9th Cir. 2002)",
     );
   });
 
@@ -524,4 +524,79 @@ describe("a page of a PDF file is never named as a printed page", () => {
       expected,
     );
   });
+});
+
+describe("the European Court of Human Rights", () => {
+  const judgment = {
+    ...SILENT,
+    caseNumber: "31443/96",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    country: "COE",
+    court: "European Court of Human Rights",
+    decisionDate: Temporal.PlainDate.from("2004-06-22"),
+    decisionType: "judgment",
+    formation: "grand-chamber",
+    name: "Broniowski v. Poland",
+  } as const satisfies DecisionSource;
+
+  test.each([
+    [
+      "cz",
+      "Rozsudek Evropského soudu pro lidská práva ze dne 22. 6. 2004, <i>Broniowski v. Poland</i>, č. stížnosti 31443/96, bod 150",
+      "<i>Broniowski v. Poland</i>, č. stížnosti 31443/96, bod 150",
+    ],
+    [
+      "eu",
+      "Judgment of the European Court of Human Rights of 22 June 2004, <i>Broniowski</i> v <i>Poland</i>, application No 31443/96, paragraph 150",
+      "Judgment in <i>Broniowski</i> v <i>Poland</i>, application No 31443/96, paragraph 150",
+    ],
+    [
+      "us-indigo",
+      "<i>Broniowski v. Poland</i>, App. No. 31443/96, ¶ 150 (Eur. Ct. H.R. June 22, 2004)",
+      "<i>Broniowski</i>, App. No. 31443/96, ¶ 150",
+    ],
+  ] as const)(
+    "%s gives the full date and the application number",
+    (style, first, later) => {
+      const cited = decision(judgment, paragraph("150"));
+      expect(note(style, cited)).toBe(first);
+      expect(note(style, cited, LATER)).toBe(later);
+    },
+  );
+
+  test("its French kinds and several applications", () => {
+    expect(
+      note(
+        "cz",
+        decision({
+          ...judgment,
+          caseNumber: "31443/96, 1/97",
+          decisionType: "décision",
+        }),
+      ),
+    ).toBe(
+      "Rozhodnutí Evropského soudu pro lidská práva ze dne 22. 6. 2004, <i>Broniowski v. Poland</i>, č. stížností 31443/96, 1/97",
+    );
+  });
+
+  test("an item number is never given as an application number", () => {
+    for (const style of ["cz", "eu", "oscola", "us-indigo"] as const) {
+      const result = formatCitation({
+        ...decision({ ...judgment, caseNumber: "001-61828" }),
+        style,
+        form: { type: "footnote", note: FIRST },
+      });
+      expect(result).toMatchObject({
+        type: "incomplete",
+        missing: ["case-number"],
+      });
+      expect(JSON.stringify(result)).not.toContain("001-61828");
+    }
+  });
+});
+
+test("a Czech act without a day says nothing of its later amendments", () => {
+  expect(note("cz", statute(CZECH_ACT, "§ 2913 odst. 1"))).toBe(
+    "§ 2913 odst. 1 zákona č. 89/2012 Sb., občanský zákoník",
+  );
 });
