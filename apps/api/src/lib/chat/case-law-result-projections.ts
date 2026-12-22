@@ -113,6 +113,8 @@ const caseLawSearchIdentityFields = {
   url: v.nullable(publicUrl()),
   source_url: v.optional(publicUrl()),
   ...DECISION_REFERENCE.entries,
+  // The released numeric field uses 0 for an unknown count. The agent
+  // receives citation_counts_unread for the affected countries.
   citationCount: v.number(),
   // `ln(1 + weighted citations)`, the score the ranking blends in.
   citationAuthority: v.number(),

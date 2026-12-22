@@ -33,6 +33,7 @@ import {
   CITATION_RESOLUTION_STATUS,
   citationReopenableByKeySql,
 } from "@/api/lib/case-law/citation-resolution-status";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { timestampPrecedesCasToken } from "@/api/lib/db/timestamp-cas";
@@ -155,7 +156,9 @@ type KeyReopenQuery =
 // could lose every remaining undated holder, so seek each suffix separately.
 // A left join keeps uncited positions in the walk, including tombstones.
 // Only the target of an existing edge needs a contest page, and the sole
-// changed holder needs none: its own write decided its edges.
+// changed holder needs none: its own write decided its edges. The walk keeps
+// the position of the row holding the key; the edges of a retired copy's key
+// are its canonical decision's.
 export const keyReopenQuery = (options: KeyReopenQuery): SQL => {
   switch (options.type) {
     case "holders": {
@@ -167,8 +170,8 @@ export const keyReopenQuery = (options: KeyReopenQuery): SQL => {
       FROM ${caseLawDecisions} linked
       LEFT JOIN LATERAL (
         SELECT cited_decision_id FROM ${caseLawCitations}
-         WHERE cited_decision_id = linked.id LIMIT 1
-      ) edge ON linked.id = edge.cited_decision_id
+         WHERE cited_decision_id = ${canonicalDecisionIdSql(sql.raw("linked.id"))} LIMIT 1
+      ) edge ON true
      WHERE ${caseNumberMatchKeySql(sql.raw("linked.citation_key"))} = ${scan.matchKey}
        AND ${after}
      ORDER BY country, decision_date, id LIMIT ${sql.raw(String(HOLDER_SEEK_SIZE))}
@@ -205,7 +208,7 @@ export const keyReopenQuery = (options: KeyReopenQuery): SQL => {
             }
           : {
               axis: sql`cited_decision_id`,
-              value: sql`${targetId}::uuid`,
+              value: canonicalDecisionIdSql(sql`${targetId}::uuid`),
               among: sql``,
             };
       const citingNotBefore = (bound: string | null) =>

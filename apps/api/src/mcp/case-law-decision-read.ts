@@ -19,7 +19,10 @@ import { createSha256 } from "@stll/sha256/bun";
 
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
-import { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
+import {
+  CITATION_TREATMENTS,
+  occurringTreatments,
+} from "@/api/lib/case-law/citation-vocabulary";
 import type { CitationTreatment } from "@/api/lib/case-law/citation-vocabulary";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
@@ -238,16 +241,6 @@ type AppUrlOf = (decision: RankedRelatedDecision) => string | null;
 const totalOf = (counts: Readonly<Record<CitationTreatment, number>>) =>
   CITATION_TREATMENTS.reduce((sum, treatment) => sum + counts[treatment], 0);
 
-/** Only the treatments that occur, in the vocabulary's order. */
-const occurringTreatments = (
-  counts: Readonly<Record<CitationTreatment, number>>,
-): Partial<Record<CitationTreatment, number>> =>
-  Object.fromEntries(
-    CITATION_TREATMENTS.flatMap((treatment) =>
-      counts[treatment] > 0 ? [[treatment, counts[treatment]] as const] : [],
-    ),
-  );
-
 /**
  * Most authoritative first, then the most recent, then by id so equal rows
  * keep one order. The query ranks the same way; ranking again here keeps the
@@ -268,6 +261,29 @@ export const rankCitingDecisions = (
     )
     .slice(0, TOP_CITING_DECISIONS);
 };
+
+const doctrineBasis = (
+  { doctrineSummary }: DecisionCitationDigest,
+  direction: "incoming" | "outgoing",
+): "read" | "not_read" | "unavailable" => {
+  if (doctrineSummary.status === "unavailable") {
+    return "unavailable";
+  }
+  const { distinguishes, limits, not_stated } =
+    doctrineSummary.counts[direction];
+  return distinguishes + limits + not_stated > 0 ? "read" : "not_read";
+};
+
+export const citationBasisOutput = (digest: DecisionCitationDigest) => ({
+  citedBy: {
+    tracking: digest.summary.incomingTracking,
+    doctrine: doctrineBasis(digest, "incoming"),
+  },
+  cites: {
+    tracking: digest.summary.outgoingTracking,
+    doctrine: doctrineBasis(digest, "outgoing"),
+  },
+});
 
 export const citationSummaryOutput = (
   digest: DecisionCitationDigest,

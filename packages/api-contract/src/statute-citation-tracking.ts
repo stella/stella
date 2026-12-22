@@ -3,14 +3,9 @@ import * as v from "valibot";
 
 import { CASE_LAW_JURISDICTIONS } from "./case-law-jurisdictions";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "./case-law-launch-readiness";
+import { citationTracking, trackedCitationCount } from "./citation-tracking";
+import type { CitationTracking } from "./citation-tracking";
 import { PROVISION_LINK_CAPABILITIES } from "./provision-link-capability";
-
-/** Parser support admits recorded links. A live read cannot certify their absence. */
-export const PROVISION_LINK_TRACKINGS = [
-  "partly_tracked",
-  "not_tracked",
-] as const;
-export type ProvisionLinkTracking = (typeof PROVISION_LINK_TRACKINGS)[number];
 
 /** The countries whose decisions are read for the provisions they cite. */
 export const PROVISION_LINK_COUNTRIES = CASE_LAW_JURISDICTIONS.filter(
@@ -19,12 +14,10 @@ export const PROVISION_LINK_COUNTRIES = CASE_LAW_JURISDICTIONS.filter(
 
 export const provisionLinkTracking = (
   citingCountries: readonly string[],
-): ProvisionLinkTracking =>
-  citingCountries.some((country) =>
+): CitationTracking =>
+  citationTracking(citingCountries, (country) =>
     PROVISION_LINK_COUNTRIES.some((linked) => linked === country),
-  )
-    ? "partly_tracked"
-    : "not_tracked";
+  );
 
 /**
  * How far the decisions that may cite an act of `jurisdiction` are read: the
@@ -33,7 +26,7 @@ export const provisionLinkTracking = (
  */
 export const statuteCitationTracking = (
   jurisdiction: string,
-): ProvisionLinkTracking =>
+): CitationTracking =>
   provisionLinkTracking(
     jurisdiction === "EU" ? PUBLIC_CASE_LAW_COUNTRIES : [jurisdiction],
   );
@@ -60,7 +53,7 @@ export type StatuteCitedBy = v.InferOutput<typeof statuteCitedBySchema>;
 export const shownStatuteCitationCount = (
   citedBy: StatuteCitedBy,
 ): number | null =>
-  citedBy.status === "counted" && citedBy.count > 0 ? citedBy.count : null;
+  citedBy.status === "counted" ? trackedCitationCount(citedBy.count) : null;
 
 /** `count` is null while the counts are still being built. */
 export const statuteCitedBy = (

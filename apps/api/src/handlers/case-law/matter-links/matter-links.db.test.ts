@@ -341,7 +341,7 @@ describe("pinning a decision into a matter", () => {
             country: "CZE",
             language: "cs",
             decisionType: "rozsudek",
-            citationCount: 0,
+            citationCount: null,
             // Trimmed by the same reader the search hit uses.
             headnote: {
               type: "present",

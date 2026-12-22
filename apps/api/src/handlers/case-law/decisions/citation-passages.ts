@@ -2,12 +2,14 @@ import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type {
   CitationEvidenceIncompleteReason,
   CitationTextIncompleteReason,
   DecisionTextWithheldReason,
 } from "@stll/api-contract/case-law-text-field";
 import { CITATION_EVIDENCE_INCOMPLETE_REASON } from "@stll/api-contract/case-law-text-field";
+import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 /**
  * The citation graph with the text that drew each edge.
@@ -152,6 +154,10 @@ export type CitationWithPassage = Omit<
   };
 
 type DecisionCitationsPage = {
+  /** How far the citations in this direction are read; see its owner. */
+  tracking: CitationTracking;
+  /** Jurisdictions whose citations here link only by ECLI; see its owner. */
+  linkedOnlyByEcli: readonly CaseLawJurisdiction[];
   doctrineAvailability: "available" | "unavailable";
   items: CitationWithPassage[];
   nextCursor: string | null;
@@ -1207,6 +1213,8 @@ export const completeDecisionCitations = async ({
           ? items
           : items.filter(({ passage }) => passage !== null),
       nextCursor: gated.page.nextCursor,
+      tracking: gated.page.tracking,
+      linkedOnlyByEcli: gated.page.linkedOnlyByEcli,
       doctrineAvailability: gated.page.doctrineAvailability,
       ...(passageFilter === undefined
         ? {}

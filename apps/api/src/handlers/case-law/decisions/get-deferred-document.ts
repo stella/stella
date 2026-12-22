@@ -164,7 +164,8 @@ const DECISION_READ_FIELD_KINDS = {
   documentUnavailable: DECISION_READ_FIELD_KIND.STATE,
   hasDocument: DECISION_READ_FIELD_KIND.STATE,
   bodyUnavailableReason: DECISION_READ_FIELD_KIND.STATE,
-  source: DECISION_READ_FIELD_KIND.STATE,
+  source: DECISION_READ_FIELD_KIND.METADATA,
+  aiUse: DECISION_READ_FIELD_KIND.STATE,
 } as const satisfies Record<keyof ReadableDecision, DecisionReadFieldKind>;
 
 type DecisionReadFieldsOf<Kind extends DecisionReadFieldKind> = {
@@ -217,6 +218,7 @@ const decisionReadMetadata = (
   judges: read.judges,
   languageAlternates: read.languageAlternates,
   caseFile: read.caseFile,
+  source: read.source,
 });
 
 /** Every text field as its absence; nothing here is read from a decision. */
@@ -334,12 +336,7 @@ const withheldDecisionRead = ({
             decisionTextHold({ textIncompleteReason, textWithheldReason }),
           ),
         )),
-    source: {
-      id: read.source.id,
-      name: read.source.name,
-      adapterKey: read.source.adapterKey,
-      allowsDerivedAi,
-    },
+    aiUse: { text: allowsDerivedAi, publisherFields: allowsDerivedAi },
   };
   return {
     ...decisionReadMetadata(read),

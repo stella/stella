@@ -10,6 +10,7 @@ import {
   CITATION_TEXT_INCOMPLETE_REASONS,
   DECISION_TEXT_WITHHELD_REASON,
 } from "@stll/api-contract/case-law-text-field";
+import { CITATION_TRACKINGS } from "@stll/api-contract/citation-tracking";
 import { CASE_LAW_SOURCE_ROWS_BOUND } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 
@@ -129,7 +130,7 @@ export const listDecisionsResponseSchema = page(
     decisionTypeKind: v.union([v.picklist(DECISION_TYPE_KINDS), v.null()]),
     sourceUrl: nullableBoundedString(8192),
     headnote,
-    citationCount: v.number(),
+    citationCount: v.nullable(v.number()),
     createdAt: boundedString(128),
   } satisfies Record<
     keyof Success<typeof listDecisionsHandler>["items"][number],
@@ -149,7 +150,7 @@ export const latestDecisionsResponseSchema = v.object({
             v.object({
               ...decision,
               headnote,
-              citationCount: v.number(),
+              citationCount: v.nullable(v.number()),
             } satisfies Record<keyof LatestDecision, v.GenericSchema>),
           ),
           v.maxLength(LIMITS.caseLawLatestPerCourt),
@@ -333,9 +334,15 @@ const leadingCitation = v.object({
 } satisfies Record<keyof LeadingCitationRow, v.GenericSchema>);
 export const citationsResponseSchema = v.object({
   ...page(citation, LIMITS.caseLawSearchPageSizeMax).entries,
+  tracking: v.picklist(CITATION_TRACKINGS),
+  linkedOnlyByEcli: v.pipe(
+    v.array(v.picklist(CASE_LAW_JURISDICTIONS)),
+    v.maxLength(CASE_LAW_JURISDICTIONS.length),
+  ),
   doctrineAvailability: v.picklist(["available", "unavailable"]),
 });
 export const leadingCitationsResponseSchema = v.object({
+  tracking: v.picklist(CITATION_TRACKINGS),
   items: v.pipe(
     v.array(leadingCitation),
     v.maxLength(CITATION_TREATMENTS.length * LEADING_CITATIONS_PER_TREATMENT),
@@ -344,14 +351,11 @@ export const leadingCitationsResponseSchema = v.object({
   keyof Success<typeof listLeadingCitationsHandler>,
   v.GenericSchema
 >);
-const treatmentCounts = {
-  negative: v.number(),
-  neutral: v.number(),
-  positive: v.number(),
-  supportive: v.number(),
-  mixed: v.number(),
-  unclassified: v.number(),
-};
+// Omission means no treatment was recorded in the read window.
+const treatmentCounts = v.entriesFromList(
+  CITATION_TREATMENTS,
+  v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+);
 export const citationSummaryResponseSchema = v.object({
   incoming: v.object(treatmentCounts),
   outgoing: v.object(treatmentCounts),
@@ -362,6 +366,8 @@ export const citationSummaryResponseSchema = v.object({
       capped: v.object({ incoming: v.boolean(), outgoing: v.boolean() }),
     }),
   ]),
+  incomingTracking: v.picklist(CITATION_TRACKINGS),
+  outgoingTracking: v.picklist(CITATION_TRACKINGS),
   incomingByYear: v.pipe(
     v.array(v.object({ ...treatmentCounts, year: v.number() })),
     v.maxLength(CITATION_TIMELINE_MAX_YEARS),

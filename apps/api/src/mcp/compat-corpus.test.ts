@@ -414,7 +414,7 @@ beforeEach(() => {
     citationsNextCursor: null,
     documentAst: null,
     fulltext: "Rozsudek Nejvyššího soudu ze dne 1. 1. 2020.",
-    source: { allowsDerivedAi: true },
+    aiUse: { text: true, publisherFields: true },
     textIncompleteReason: null,
     textWithheldReason: null,
   });
@@ -1757,7 +1757,8 @@ describe("compat fetch reaching the public corpus", () => {
           documentUnavailable: false,
           documentUrl: "https://example.test/decision.pdf",
           fulltext: null,
-          source: { allowsDerivedAi, adapterKey },
+          source: { adapterKey },
+          aiUse: { text: allowsDerivedAi, publisherFields: allowsDerivedAi },
           textIncompleteReason: null,
           textWithheldReason: null,
         });
@@ -1798,15 +1799,14 @@ describe("compat fetch reaching the public corpus", () => {
     "a decision the completion check held back for %s answers that reason, not the body state",
     async (reason) => {
       await withCorpus(async () => {
-        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
         readGatedDecisionMock.mockResolvedValue({
           ...decisionHit,
           id: DECISION_ID,
           citationsFrom: [],
           citationsTo: [],
           citationsNextCursor: null,
-          ...held,
-          source: { allowsDerivedAi, adapterKey: "cz-ns" },
+          ...heldDecisionReadState(reason),
+          source: { adapterKey: "cz-ns" },
         });
 
         const payload = await run({
@@ -1939,7 +1939,7 @@ describe("compat fetch reaching the public corpus", () => {
         citationsNextCursor: null,
         documentAst: null,
         fulltext: "Rozsudek",
-        source: { allowsDerivedAi: false },
+        aiUse: { text: false, publisherFields: false },
         textIncompleteReason: null,
         textWithheldReason: "source_licence",
       });
@@ -2055,7 +2055,7 @@ describe("the law audience reaches no matter data", () => {
         citationsTo: [],
         citationsNextCursor: null,
         fulltext: texts.join("\n\n"),
-        source: { allowsDerivedAi: true },
+        aiUse: { text: true, publisherFields: true },
         textIncompleteReason: null,
         textWithheldReason: null,
         documentAst: {

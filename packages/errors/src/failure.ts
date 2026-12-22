@@ -98,6 +98,10 @@ export const FAILURE_REASON_GRADE = {
   generation_cancelled: "anticipated",
   work_cancelled: "anticipated",
   publisher_resource_limit: "anticipated",
+  // parser-output-unchanged: grades a listing member the adapter cannot ingest; no parser reads it.
+  // The publisher answered and listed a row that cannot be ingested as
+  // stated: nothing failed to arrive, so it is not an outage.
+  publisher_record_unusable: "anticipated",
   chat_loop_detected: "anticipated",
   chat_empty_completion: "anticipated",
   // parser-output-unchanged: visual preview reasons grade observed failures only; no parser reads them.

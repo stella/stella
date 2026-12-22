@@ -1,3 +1,4 @@
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Response classification preserves the accepted proxy envelope and its raw text.
 // parser-output-unchanged: [pl-sn] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -53,6 +54,10 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { parsePlSnDecisionPdf } from "@stll/case-law-parsers/pl-sn";
@@ -1480,7 +1485,7 @@ const plSnFetchPage = async (
     });
   }
   const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   let aborted = false;
 
   for (const row of window.rows) {
@@ -1517,7 +1522,10 @@ const plSnFetchPage = async (
         }),
     });
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       decisions.push(captured.decision);
       continue;
     }
@@ -1550,14 +1558,7 @@ const plSnFetchPage = async (
     // re-stored under the same hash, and skipping them would be permanent.
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: window.url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: encodePlSnCursor(window),
@@ -1570,14 +1571,7 @@ const plSnFetchPage = async (
   if (window.full) {
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: window.url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: encodePlSnCursor({
@@ -1590,14 +1584,7 @@ const plSnFetchPage = async (
   const next = monthAfter(window.month);
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: window.url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor:

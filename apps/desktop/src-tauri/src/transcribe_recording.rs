@@ -35,7 +35,13 @@ use stella_desktop_recording::{
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{dictation, dictation_cloud, dictation_cloud::RecordingModel};
+#[cfg(dictation)]
+use crate::dictation_worker::LocalProcess;
+use crate::{
+  dictation, dictation_cloud,
+  dictation_cloud::RecordingModel,
+  dictation_worker::{LocalWorkers, Seat},
+};
 
 pub(crate) const TRANSCRIBE_WINDOW_LABEL: &str = "transcribe";
 
@@ -828,7 +834,7 @@ pub async fn transcribe_start(
   let state = app.state::<TranscribeState>();
   let job = state.next_job.fetch_add(1, Ordering::SeqCst) + 1;
   let stop = Arc::new(AtomicBool::new(false));
-  let workers = Arc::new(LocalWorkers::default());
+  let workers = Arc::new(LocalWorkers::new(Seat::Recording));
   let plan = Plan {
     job,
     destination: request.destination,
@@ -926,7 +932,7 @@ pub async fn transcribe_start_live(
     let stop = Arc::new(AtomicBool::new(false));
     let recording_stop = Arc::new(AtomicBool::new(false));
     let recording_paused = Arc::new(AtomicBool::new(false));
-    let workers = Arc::new(LocalWorkers::default());
+    let workers = Arc::new(LocalWorkers::new(Seat::Recording));
     let plan = Plan {
       job,
       destination: request.destination,
@@ -1948,58 +1954,11 @@ fn decode(
   });
 }
 
-type SharedChild = Arc<Mutex<std::process::Child>>;
-
-/// A job's speech-model child, reachable from Stop and the window's close
-/// while a piece holds its pipes: killing it ends the piece's wait for the
-/// reply, and once the job is stopped no new child is kept.
-#[derive(Default)]
-struct LocalWorkers {
-  stopped: AtomicBool,
-  child: Mutex<Option<SharedChild>>,
-}
-
-impl LocalWorkers {
-  fn kill(&self) {
-    self.stopped.store(true, Ordering::SeqCst);
-    let child = self
-      .child
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .take();
-    if let Some(child) = child {
-      kill_child(&child);
-    }
-  }
-
-  /// Keeps `child` where a stop finds it; `false`, with the child killed,
-  /// once the job was stopped.
-  #[cfg_attr(not(any(dictation, test)), allow(dead_code))]
-  fn register(&self, child: &SharedChild) -> bool {
-    *self.child.lock().unwrap_or_else(PoisonError::into_inner) =
-      Some(Arc::clone(child));
-    if self.stopped.load(Ordering::SeqCst) {
-      kill_child(child);
-      return false;
-    }
-    true
-  }
-}
-
-fn kill_child(child: &SharedChild) {
-  let killed = child.lock().unwrap_or_else(PoisonError::into_inner).kill();
-  if let Err(error) = killed {
-    tracing::debug!(%error, "recording worker already gone");
-  }
-}
-
 /// The speech model on this computer, in a child process kept warm for the
 /// whole recording, as dictation runs it.
 #[cfg(dictation)]
 struct LocalWorker {
-  child: SharedChild,
-  stdin: std::process::ChildStdin,
-  stdout: std::io::BufReader<std::process::ChildStdout>,
+  process: LocalProcess,
 }
 
 #[cfg(not(dictation))]
@@ -2009,33 +1968,24 @@ struct LocalWorker;
 impl LocalWorker {
   fn start(workers: &LocalWorkers) -> std::io::Result<Self> {
     use std::process::{Command, Stdio};
-    let mut process = Command::new(std::env::current_exe()?);
-    process
-      .arg(crate::dictation_worker::WORKER_ARG)
-      .stdin(Stdio::piped())
-      .stdout(Stdio::piped())
-      .stderr(Stdio::null());
-    // A console window must not flash up for a background process.
-    #[cfg(target_os = "windows")]
-    std::os::windows::process::CommandExt::creation_flags(&mut process, 0x0800_0000);
-    #[cfg(target_os = "windows")]
-    crate::dictation_gpu::configure_worker(
-      &mut process,
-      crate::dictation_gpu::backend(),
-    );
-    let mut child = process.spawn()?;
-    let stdin = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
-    let stdout = child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
-    let worker = Self {
-      child: Arc::new(Mutex::new(child)),
-      stdin,
-      stdout: std::io::BufReader::new(stdout),
-    };
-    if workers.register(&worker.child) {
-      Ok(worker)
-    } else {
-      Err(std::io::ErrorKind::Interrupted.into())
-    }
+    let (process, ()) = workers.start(|| {
+      let mut process = Command::new(std::env::current_exe()?);
+      process
+        .arg(crate::dictation_worker::WORKER_ARG)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+      // A console window must not flash up for a background process.
+      #[cfg(target_os = "windows")]
+      std::os::windows::process::CommandExt::creation_flags(&mut process, 0x0800_0000);
+      #[cfg(target_os = "windows")]
+      crate::dictation_gpu::configure_worker(
+        &mut process,
+        crate::dictation_gpu::backend(),
+      );
+      Ok((process.spawn()?, ()))
+    })?;
+    Ok(Self { process })
   }
 
   fn transcribe(
@@ -2044,27 +1994,11 @@ impl LocalWorker {
     samples: &[f32],
     run: crate::dictation_worker::Run<'_>,
   ) -> std::io::Result<Option<String>> {
-    crate::dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
-    let reply = crate::dictation_worker::read_response(&mut self.stdout)?;
+    let reply = self.process.ask(model, samples, run)?;
     Ok(match reply.response {
       crate::dictation_worker::Response::Text(text) => Some(text),
       crate::dictation_worker::Response::Failed => None,
     })
-  }
-}
-
-#[cfg(dictation)]
-impl Drop for LocalWorker {
-  fn drop(&mut self) {
-    kill_child(&self.child);
-    let reaped = self
-      .child
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .wait();
-    if let Err(error) = reaped {
-      tracing::debug!(%error, "recording worker could not be reaped");
-    }
   }
 }
 
@@ -2425,7 +2359,7 @@ mod tests {
       id,
       stop: Arc::new(AtomicBool::new(false)),
       recording_stop: None,
-      workers: Arc::new(LocalWorkers::default()),
+      workers: Arc::new(LocalWorkers::new(Seat::Recording)),
       task: tauri::async_runtime::spawn(async {}),
     }
   }
@@ -2494,35 +2428,6 @@ mod tests {
     );
     assert!(!whole_minute_passed(59_999, 60_000 - 1));
     assert!(whole_minute_passed(59_999, 60_000));
-  }
-
-  /// A real child process that stays busy until it is killed.
-  #[cfg(unix)]
-  fn busy_worker() -> SharedChild {
-    Arc::new(Mutex::new(
-      std::process::Command::new("sleep") // kit-allow: a real worker process, killed and reaped; no timing is waited on
-        .arg("30")
-        .spawn()
-        .unwrap(),
-    ))
-  }
-
-  #[cfg(unix)]
-  #[test]
-  fn stopping_kills_a_worker_that_is_still_busy() {
-    let workers = LocalWorkers::default();
-    let child = busy_worker();
-    assert!(workers.register(&child));
-    workers.kill();
-    let status = child.lock().unwrap().wait().unwrap();
-    assert!(!status.success());
-
-    let late = busy_worker();
-    assert!(
-      !workers.register(&late),
-      "a stopped job keeps no new worker"
-    );
-    assert!(!late.lock().unwrap().wait().unwrap().success());
   }
 
   #[test]

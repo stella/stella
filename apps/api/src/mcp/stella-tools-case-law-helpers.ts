@@ -64,6 +64,7 @@ import {
 } from "@/api/lib/case-law/provision-filter";
 import {
   type AgentCaseLawSearchWarning,
+  citationCountsUnreadWarning,
   manyRequiredTermsWarning,
   partialMatchesUnreadWarning,
   partialMatchesWarning,
@@ -816,6 +817,27 @@ const partialMatchWarnings = ({
     : [partialMatchesWarning({ partial, countsStrictSet, order })];
 };
 
+/** Says which countries' hits have an unknown `citationCount`, served as 0. */
+const citationCountWarnings = ({
+  merged,
+  queryIndex,
+}: Pick<
+  PartialMatchWarningOptions,
+  "merged" | "queryIndex"
+>): AgentCaseLawSearchWarning[] => {
+  const countries = new Set(
+    merged
+      .filter(
+        ({ hit, matchedQueries }) =>
+          hit.citationCount === null && matchedQueries.includes(queryIndex),
+      )
+      .map(({ hit }) => hit.country),
+  );
+  return countries.size === 0
+    ? []
+    : [citationCountsUnreadWarning({ countries: [...countries].toSorted() })];
+};
+
 const caseLawSearchResult = ({
   hit: matchedHit,
   match,
@@ -846,7 +868,7 @@ const caseLawSearchResult = ({
     }),
     ...projectDecisionReference(hit),
     citationAuthority: hit.citationAuthority,
-    citationCount: hit.citationCount,
+    citationCount: hit.citationCount ?? 0,
     country: hit.country,
     ...projectCaseLawCourt(hit),
     decisionDate: hit.decisionDate,
@@ -1297,7 +1319,11 @@ const listCaseLawProvisionPage = async ({
           query: provisionText,
           queryUsed: page.queryUsed,
           paginationOutcome: toolSearchOutcome(page.paginationOutcome),
-          warnings: [...filterWarnings, ...page.warnings],
+          warnings: [
+            ...filterWarnings,
+            ...page.warnings,
+            ...citationCountWarnings({ merged, queryIndex: 0 }),
+          ],
         },
       ],
       [],
@@ -1566,6 +1592,7 @@ export const answeredPhrasingWarnings = ({
     : []),
   ...manyRequiredTermsWarnings({ part, page, slots }),
   ...partialMatchWarnings({ merged, order, queryIndex, countsStrictSet }),
+  ...citationCountWarnings({ merged, queryIndex }),
 ];
 
 export type SearchCaseLawArgs = v.InferOutput<typeof searchCaseLawArgs>;

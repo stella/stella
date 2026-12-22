@@ -25,9 +25,9 @@
     "reason": "polls a condition another process (the stand-in holder) makes true; it signals by files and its socket only"
   },
   {
-    "file": "apps/desktop/src-tauri/src/transcribe_recording.rs",
-    "line": "std::process::Command::new(\"sleep\") // kit-allow: a real worker process, killed and reaped; no timing is waited on",
-    "reason": "Stop must kill a worker child process that is still busy; the process boundary is the subject of the test, and the test waits on the child's exit, never on time"
+    "file": "apps/desktop/src-tauri/src/dictation_worker.rs",
+    "line": "std::process::Command::new(\"sh\") // kit-allow: a real worker process, killed and reaped; no timing is waited on",
+    "reason": "Stopping and quitting must kill a worker child process that is still busy; the process boundary is the subject of the tests, and they wait on the child's request and exit, never on time"
   },
   {
     "file": "apps/desktop/src-tauri/src/dictation_learned.rs",

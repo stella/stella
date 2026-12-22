@@ -569,7 +569,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. \`full: true\` up to 200000 chars. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -679,7 +679,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`cited_by\`: citers, \`cites\`: citations. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by \`doctrine\` AND \`polarity\`. 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. \`passage.evidenceQuote\`: verbatim when available. \`passage.text\` max 1200 chars. \`passage.truncated\` flags cuts. \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -705,7 +705,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "cited_by"
           ],
           "type": "string",
-          "description": "cites: decisions this decision cites; cited_by: its citers. Citing is not agreeing: both sides carry negative treatments."
+          "description": "Recorded citations: cites points to cited decisions, cited_by to citing decisions. Either may include negative treatment."
         },
         "doctrine": {
           "enum": [
@@ -746,7 +746,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
+          "description": "Recorded citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
           "default": 20,
           "x-stella-agent-input": {
             "kind": "number",
@@ -8853,7 +8853,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "preview_cited_provision": "0a402bb80d5ead21",
   "preview_template_conditions": "e73e244091a1f955",
   "read_capability": "800f20c524469791",
-  "read_case_law_citations": "a410dcfd92f8bfc0",
+  "read_case_law_citations": "32d3919aabfd88be",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "4ef06989f3ad72ad",
@@ -9469,7 +9469,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. \`full: true\` up to 200000 chars. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -9579,7 +9579,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`cited_by\`: citers, \`cites\`: citations. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by \`doctrine\` AND \`polarity\`. 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. \`passage.evidenceQuote\`: verbatim when available. \`passage.text\` max 1200 chars. \`passage.truncated\` flags cuts. \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -9605,7 +9605,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "cited_by"
           ],
           "type": "string",
-          "description": "cites: decisions this decision cites; cited_by: its citers. Citing is not agreeing: both sides carry negative treatments."
+          "description": "Recorded citations: cites points to cited decisions, cited_by to citing decisions. Either may include negative treatment."
         },
         "doctrine": {
           "enum": [
@@ -9646,7 +9646,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
+          "description": "Recorded citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
           "default": 20,
           "x-stella-agent-input": {
             "kind": "number",
@@ -17401,7 +17401,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "preview_case_law_results": "660a096fe08f5a36",
   "preview_cited_provision": "0a402bb80d5ead21",
   "preview_template_conditions": "e73e244091a1f955",
-  "read_case_law_citations": "a410dcfd92f8bfc0",
+  "read_case_law_citations": "32d3919aabfd88be",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "4ef06989f3ad72ad",
@@ -19260,7 +19260,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. \`full: true\` up to 200000 chars. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -19370,7 +19370,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`cited_by\`: citers, \`cites\`: citations. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by \`doctrine\` AND \`polarity\`. 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. \`passage.evidenceQuote\`: verbatim when available. \`passage.text\` max 1200 chars. \`passage.truncated\` flags cuts. \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -19396,7 +19396,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "cited_by"
           ],
           "type": "string",
-          "description": "cites: decisions this decision cites; cited_by: its citers. Citing is not agreeing: both sides carry negative treatments."
+          "description": "Recorded citations: cites points to cited decisions, cited_by to citing decisions. Either may include negative treatment."
         },
         "doctrine": {
           "enum": [
@@ -19437,7 +19437,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
+          "description": "Recorded citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
           "default": 20,
           "x-stella-agent-input": {
             "kind": "number",
@@ -21464,7 +21464,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "preview_case_law_results": "660a096fe08f5a36",
   "preview_cited_provision": "0a402bb80d5ead21",
   "preview_template_conditions": "e73e244091a1f955",
-  "read_case_law_citations": "a410dcfd92f8bfc0",
+  "read_case_law_citations": "32d3919aabfd88be",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_contact": "4ef06989f3ad72ad",
@@ -21909,7 +21909,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law decision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. \`full: true\` up to 200000 chars. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. \`include\` selects fields; []: text/identity only.",
+    "description": "Read \`decision_ids[]\` in order. \`page\`: \`max_chars\` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. \`full: true\`: 200000 chars max. \`query\`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. \`include\`: fields; []: text/identity.",
     "annotations": {
       "title": "Read case-law decision",
       "destructiveHint": false,
@@ -22019,7 +22019,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read case-law citations is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read \`cited_by\`: citers, \`cites\`: citations. appealReviews: not_read means check court records. \`doctrine\` AND \`polarity\` filters. \`polarity\`: 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when \`doctrineAvailability\` is 'unavailable'. \`passage.evidenceQuote\`: verbatim evidence when text is available. \`passage.text\` max 1200 chars, cut when \`passage.truncated\`; \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by \`doctrine\` AND \`polarity\`. 'unclassified': unread; 'mixed': mentions disagreed. \`doctrine\`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. \`passage.evidenceQuote\`: verbatim when available. \`passage.text\` max 1200 chars. \`passage.truncated\` flags cuts. \`passage.mention\`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). \`detail\`, \`passage_query\` narrow replies. nextCursor as cursor. Reader \`url\`, publisher \`source_url\`.",
     "annotations": {
       "title": "Read case-law citations",
       "destructiveHint": false,
@@ -22045,7 +22045,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
             "cited_by"
           ],
           "type": "string",
-          "description": "cites: decisions this decision cites; cited_by: its citers. Citing is not agreeing: both sides carry negative treatments."
+          "description": "Recorded citations: cites points to cited decisions, cited_by to citing decisions. Either may include negative treatment."
         },
         "doctrine": {
           "enum": [
@@ -22086,7 +22086,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
+          "description": "Recorded citations per page, at most 50. Use a JSON number; one outside the range is clamped.",
           "default": 20,
           "x-stella-agent-input": {
             "kind": "number",
@@ -22991,7 +22991,7 @@ exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = 
   "open_case_law_decision": "a5db1eb346af5a45",
   "preview_case_law_results": "660a096fe08f5a36",
   "preview_cited_provision": "0a402bb80d5ead21",
-  "read_case_law_citations": "a410dcfd92f8bfc0",
+  "read_case_law_citations": "32d3919aabfd88be",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_guidance": "39b525e32b00af26",

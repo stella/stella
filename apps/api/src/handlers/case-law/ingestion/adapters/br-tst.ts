@@ -1,4 +1,5 @@
 // parser-output-unchanged: [br-tst] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [br-tst] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -131,6 +132,8 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
+import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
@@ -1838,8 +1841,10 @@ const collect = async (
   records: readonly Record<string, unknown>[],
 ): Promise<CollectedPage> => {
   const decisions: IngestionResult[] = [];
-  let failures = 0;
+  const failures: ItemBuildFailure[] = [];
   for (const listed of records) {
+    const reference =
+      brTstSourceDocumentId(brTstRetainedRecord(listed)) ?? null;
     const captured = await buildPlainTextItem({
       adapterKey: ADAPTER_KEY,
       rawListing: JSON.stringify(brTstRetainedRecord(listed)),
@@ -1847,7 +1852,7 @@ const collect = async (
       decisionOf: (built) => built.decision,
     });
     if (captured.type === "item_build_failed") {
-      failures += 1;
+      failures.push({ kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED, reference });
       decisions.push(captured.decision);
       continue;
     }
@@ -1861,15 +1866,16 @@ const collect = async (
           reason: built.reason,
         },
       );
-      failures += 1;
+      failures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+        reference,
+      });
     }
     decisions.push(built.decision);
   }
   return {
     decisions,
-    ...(failures === 0
-      ? {}
-      : { itemBuildFailures: { type: "item_build_failed", count: failures } }),
+    ...(failures.length === 0 ? {} : { itemBuildFailures: failures }),
   };
 };
 

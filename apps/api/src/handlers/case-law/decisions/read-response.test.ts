@@ -162,8 +162,8 @@ const decisionWithText = (text: string) => {
       id: sourceId,
       name: text,
       adapterKey: text,
-      allowsDerivedAi: false,
     },
+    aiUse: { text: false, publisherFields: false },
     judges: [
       {
         role: DECISION_JUDGE_ROLES[0],

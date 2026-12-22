@@ -37,6 +37,10 @@ type CensusIdentityMatch = Awaited<
  * A stored decision answers for one listed entry. Document entries claim theirs
  * across the whole listing first, so a case-number entry in another batch can
  * never count a row the listing already names by document id.
+ *
+ * An entry whose own build showed it excluded is accounted for by its retired
+ * row, once: the publisher lists it and counts it, and there is no decision
+ * or text to hold for it.
  */
 const countCensusMatches = (matches: readonly CensusIdentityMatch[]) => {
   const claimed = new Set(
@@ -46,13 +50,13 @@ const countCensusMatches = (matches: readonly CensusIdentityMatch[]) => {
   );
   let storedCount = 0;
   let textCount = 0;
-  for (const { kind, decisions } of matches) {
+  for (const { kind, decisions, excluded } of matches) {
     const counted = countedDecisions({ kind, decisions, claimed });
-    if (counted.length === 0) {
+    if (!excluded && counted.length === 0) {
       continue;
     }
     storedCount += 1;
-    if (counted.some(({ withText }) => withText)) {
+    if (excluded || counted.some(({ withText }) => withText)) {
       textCount += 1;
     }
   }
@@ -158,6 +162,7 @@ export const recordCompletenessCensus = async (
           canonical.set(row.key, row);
         } else {
           pushEach(previous.decisions, row.decisions);
+          previous.excluded ||= row.excluded;
         }
       }
     }
