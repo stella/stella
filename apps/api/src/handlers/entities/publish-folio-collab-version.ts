@@ -13,10 +13,9 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  cleanupObjectAfterWriter,
   isBufferIntentWorkspaceUnavailableError,
-  objectWriterSettlementAfterCleanup,
   reserveObjectCleanupIntent,
-  settleObjectCleanupIntentsAfterWriter,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -217,42 +216,43 @@ type CleanupPublicationSourceOptions = {
   writeCertainty: S3ObjectWriteCertainty;
 };
 
+/** Deletes the source unless a committed publication already owns it. */
 const cleanupPublicationSource = async ({
   roomId,
   safeDb,
   source,
   writeCertainty,
 }: CleanupPublicationSourceOptions): Promise<void> => {
-  const cleanup = Result.flatten(
-    await Result.tryPromise({
-      try: async () =>
-        await deleteOrganizationFileWithSignal(
-          source.key,
-          AbortSignal.timeout(10_000),
-        ),
-      catch: (cause) => cause,
-    }),
-  );
+  const cleanup = await cleanupObjectAfterWriter({
+    deleteObject: async () => {
+      const deleted = Result.flatten(
+        await Result.tryPromise({
+          try: async () =>
+            await deleteOrganizationFileWithSignal(
+              source.key,
+              AbortSignal.timeout(10_000),
+            ),
+          catch: (cause) => cause,
+        }),
+      );
+      if (Result.isError(deleted)) {
+        captureError(
+          deleted.error,
+          handlerErrorContext(
+            "entities.cleanupPublicationSource.cleanup_error",
+            { roomId, storageKey: source.key },
+          ),
+        );
+      }
+      return Result.isOk(deleted);
+    },
+    intentId: source.cleanupIntentId,
+    safeDb,
+    writeState: writeCertainty,
+  });
   if (Result.isError(cleanup)) {
     captureError(
       cleanup.error,
-      handlerErrorContext("entities.cleanupPublicationSource.cleanup_error", {
-        roomId,
-        storageKey: source.key,
-      }),
-    );
-  }
-  const settlement = await settleObjectCleanupIntentsAfterWriter({
-    intentIds: [source.cleanupIntentId],
-    objectState: objectWriterSettlementAfterCleanup({
-      cleanupSucceeded: Result.isOk(cleanup),
-      writeState: writeCertainty,
-    }),
-    safeDb,
-  });
-  if (Result.isError(settlement)) {
-    captureError(
-      settlement.error,
       handlerErrorContext(
         "entities.cleanupPublicationSource.settlement_error",
         { roomId, storageKey: source.key },

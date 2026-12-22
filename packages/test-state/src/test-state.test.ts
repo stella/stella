@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { withTestConfig } from "./test-state";
+
 const runLifecycleFixture = (source: string | readonly string[]) => {
   const directory = mkdtempSync(path.join(tmpdir(), "test-state-lifecycle-"));
   const token = Bun.randomUUIDv7().replaceAll("-", "_");
@@ -554,4 +556,22 @@ test("a second guard is refused", () => {
 
   expect(child.output).toContain("GUARDED_RESTORE_VERIFIED");
   expect(child.exitCode).toBe(0);
+});
+
+test("scoped configuration is restored after success and failure, innermost first", async () => {
+  const config: { mode: string; limit?: number } = { mode: "original" };
+  const seen = await withTestConfig(config, async (outer) => {
+    outer.setConfig("mode", "outer");
+    outer.setConfig("limit", 1);
+    const failure = await withTestConfig(config, async (inner) => {
+      inner.setConfig("mode", "first");
+      inner.setConfig("mode", "second");
+      throw new TypeError("stopped");
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(TypeError);
+    return { ...config };
+  });
+  expect(seen).toEqual({ mode: "outer", limit: 1 });
+  expect(config).toEqual({ mode: "original" });
+  expect(Object.hasOwn(config, "limit")).toBe(false);
 });

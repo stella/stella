@@ -66,7 +66,11 @@ export const deleteClauseHandler = async function* ({
   );
   if (!deleted) {
     return Result.err(
-      new HandlerError({ status: 404, message: "Clause not found" }),
+      new HandlerError({
+        status: 404,
+        code: "clause_not_found",
+        message: "Clause not found",
+      }),
     );
   }
   return Result.ok({});

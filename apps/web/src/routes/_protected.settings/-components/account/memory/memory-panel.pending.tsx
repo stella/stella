@@ -61,14 +61,11 @@ const MemoryCreateFormPending = () => (
   </div>
 );
 
-/** The view filter's faces: the active view, then the other two. */
+/** The view filter's faces: the active view, then the archived one. */
 const MemoryViewFilterPending = () => (
   <div aria-hidden="true" className="flex flex-wrap gap-2">
     <ButtonFace size="sm" variant="secondary">
       <PendingText barClassName="w-10" id="common.active" />
-    </ButtonFace>
-    <ButtonFace size="sm" variant="ghost">
-      <PendingText barClassName="w-10" id="common.stale" />
     </ButtonFace>
     <ButtonFace size="sm" variant="ghost">
       <PendingText barClassName="w-14" id="memory.views.archived" />

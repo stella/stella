@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   memberAIAccessError,
   storedAIConfigUnreadableError,
@@ -106,6 +107,7 @@ const config = {
     "created entity is returned.",
   permissions: { template: ["use"], entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: entityFileRealtimeUpdates,
   access: "write",
   mcp: { type: "covered", by: "save_filled_template" },
   params: fillToWorkspaceParamsSchema,

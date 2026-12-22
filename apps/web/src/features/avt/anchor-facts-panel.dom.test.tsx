@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -13,6 +14,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { AnchorFactsPanel } = await import("./anchor-facts-panel");
+const { UNDESCRIBED_FACT } = await import("./fact-details.logic");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -81,6 +83,8 @@ type MountFactOptions = {
   factDetails?: ListItem["factDetails"];
   sourceTier?: ListItem["sourceTier"];
   role?: "owner" | "intern";
+  /** Answers a save in place of the stored detail. */
+  answerSave?: () => Promise<Response>;
 };
 
 const mountFact = ({
@@ -89,6 +93,7 @@ const mountFact = ({
   factDetails = null,
   sourceTier = fact.sourceTier,
   role = "owner",
+  answerSave,
 }: MountFactOptions = {}) => {
   const client = new QueryClient({
     defaultOptions: {
@@ -128,14 +133,15 @@ const mountFact = ({
           if (typeof body !== "object" || body === null) {
             throw new TypeError("Fact detail PUT must contain an object");
           }
+          if (answerSave !== undefined) {
+            return await answerSave();
+          }
           return Response.json({
+            ...UNDESCRIBED_FACT,
+            ...factDetails,
             ...Object.fromEntries(
-              Object.entries(body).filter(
-                ([key]) => key !== "listId" && key !== "occurredOn",
-              ),
+              Object.entries(body).filter(([key]) => key !== "listId"),
             ),
-            occurredOn: null,
-            occurredOnPrecision: null,
           });
         }
         if (
@@ -224,11 +230,6 @@ test("a new fact can be held out of scoring without assigning confidence", async
         body: {
           listId,
           itemEntityId: fact.id,
-          occurredOn: null,
-          evidenceKind: null,
-          medium: null,
-          confidence: null,
-          interpretationNote: null,
           scoring: "held",
         },
       },
@@ -262,16 +263,64 @@ test("a new fact can receive an interpretation note without assigning confidence
         body: {
           listId,
           itemEntityId: fact.id,
-          occurredOn: null,
-          evidenceKind: null,
-          medium: null,
-          confidence: null,
           interpretationNote: "The date needs reconciliation.",
-          scoring: "included",
         },
       },
     ]);
   });
+});
+
+test("a note stays open until it is stored, and a refused one keeps its draft", async () => {
+  const answers = [
+    Promise.withResolvers<Response>(),
+    Promise.withResolvers<Response>(),
+  ];
+  let saves = 0;
+  const requests = mountFact({
+    answerSave: async () =>
+      await (answers.at(saves++) ?? panic("Unexpected save")).promise,
+  });
+  const openNote = await factAction(
+    messages.avt.anchorFacts.addInterpretationNote,
+  );
+  await act(async () => {
+    fireEvent.click(openNote);
+  });
+  const note = "The date needs reconciliation.";
+  const editor = () =>
+    screen.queryByRole<HTMLTextAreaElement>("textbox", {
+      name: messages.avt.anchorFacts.interpretationNote,
+    });
+  const save = () =>
+    fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  fireEvent.change(editor() ?? panic("The note editor is closed"), {
+    target: { value: note },
+  });
+  save();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(editor()?.value).toBe(note);
+
+  await act(async () => {
+    answers
+      .at(0)
+      ?.resolve(Response.json({ message: "Refused" }, { status: 409 }));
+  });
+  await waitFor(() =>
+    expect(clients.every((client) => client.isMutating() === 0)).toBe(true),
+  );
+  expect(editor()?.value).toBe(note);
+
+  save();
+  await waitFor(() => expect(requests).toHaveLength(2));
+  await act(async () => {
+    answers
+      .at(1)
+      ?.resolve(
+        Response.json({ ...UNDESCRIBED_FACT, interpretationNote: note }),
+      );
+  });
+  await waitFor(() => expect(editor()).toBeNull());
+  expect(screen.getByText(note)).toBeTruthy();
 });
 
 const describedFact = {
@@ -349,12 +398,7 @@ test("Not stated clears an existing confidence while preserving scoring", async 
         body: {
           listId,
           itemEntityId: fact.id,
-          occurredOn: null,
-          evidenceKind: null,
-          medium: null,
           confidence: null,
-          interpretationNote: null,
-          scoring: "included",
         },
       },
     ]);
@@ -401,11 +445,6 @@ test("a held fact shows its status and is included from its actions", async () =
         body: {
           listId,
           itemEntityId: fact.id,
-          occurredOn: null,
-          evidenceKind: null,
-          medium: null,
-          confidence: "high",
-          interpretationNote: null,
           scoring: "included",
         },
       },

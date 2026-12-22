@@ -9,6 +9,7 @@ import {
   caseDecisionTabId,
   isCaseDecisionViewPayload,
 } from "@/components/inspector/case-decision-view";
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import {
   getInspectorTabGroupId,
   normalizeInspectorGroupAssignments,
@@ -924,6 +925,9 @@ export const createInspectorTabsSlice = (
             : state.minimized,
       };
     });
+    if (args.focus === INSPECTOR_FOCUS_INTENT.claim && !get().minimized) {
+      useInspectorCommandStore.getState().requestComposerFocus(id);
+    }
   },
 
   markChatStarted: (tabId) =>

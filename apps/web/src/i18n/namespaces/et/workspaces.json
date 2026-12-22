@@ -715,9 +715,11 @@
     "duplicateMatter": "Dubleeri toimik",
     "duplicateMatterDescription": "Dubleerid toimiku, selle nime, kliendi, tiimiliikmed, osapooled ja vaated.",
     "duplicateMatterWithContentDescription": "Dubleerid toimiku, selle nime, kliendi, tiimiliikmed, osapooled, vaated ja sisu.",
+    "duplicateUnconfirmed": "Toimikut võidakse veel kopeerida. Enne uuesti dubleerimist vaata mõne minuti pärast toimikute loendit.",
     "duplicateWithContent": "Dubleeri koos sisuga",
     "duplicatingRow": "Rida dubleeritakse…",
     "duplicatingWorkspace": "Toimiku dubleerimine",
+    "duplicatingWorkspaceDescription": "Paljude failidega toimiku puhul võib see võtta mitu minutit. Võid samal ajal edasi töötada.",
     "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
     "emptyDocuments": {
       "description": "Laadige dokumendid üles, et võimaldada tabelite eraldamist, dokumentide korrastamist, brauseris redigeerimist ja otsingut selles toimikus.",
