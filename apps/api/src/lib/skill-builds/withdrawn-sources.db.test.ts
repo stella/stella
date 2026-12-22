@@ -7,7 +7,11 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { ACCOUNT_EXPORT_PROJECTIONS } from "@/api/account-export-projections";
 import type { SafeDb } from "@/api/db/safe-db";
-import { caseLawRemovedDecisions, skillBuilds } from "@/api/db/schema";
+import {
+  caseLawRemovedDecisions,
+  caseLawWithdrawalStatus,
+  skillBuilds,
+} from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import {
   createSkillBuildTool,
@@ -31,7 +35,6 @@ import {
 } from "@/api/tests/helpers/agent-skill-db";
 import { createOrganizationScopedTestDb } from "@/api/tests/helpers/handler-context";
 import { asTestExecutable, asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -44,7 +47,20 @@ const MARKER = "Withdrawn by publisher";
 let testDb: TestDatabase;
 let ids: TestIds;
 const withdrawn: SafeId<"caseLawDecision">[] = [];
-const reader = createTestWithdrawalCopyReader(() => testDb);
+
+/**
+ * What the corpus answers. The store asks inside its own transaction, which
+ * holds the test database's only connection, so the status is read before.
+ */
+let withdrawnRows: { decisionId: SafeId<"caseLawDecision"> }[] = [];
+const refreshCorpus = async () => {
+  withdrawnRows = await testDb
+    .select({ decisionId: caseLawWithdrawalStatus.decisionId })
+    .from(caseLawWithdrawalStatus);
+};
+const corpus = asTestRaw<CaseLawPublicReadDb>(async () => withdrawnRows);
+const reader: ReadWithdrawnCopies = async (options) =>
+  await readWithdrawnCopyProjection({ ...options, caseLawDb: corpus });
 const unavailable = asTestRaw<CaseLawPublicReadDb>(async () => {
   throw new TypeError("The public corpus is unavailable");
 });
@@ -62,6 +78,7 @@ const restoreDecisions = async () => {
   await testDb
     .delete(caseLawRemovedDecisions)
     .where(inArray(caseLawRemovedDecisions.decisionId, withdrawn));
+  await refreshCorpus();
 };
 
 afterAll(async () => {
@@ -106,6 +123,7 @@ const withdrawnBuild = async () => {
     .where(eq(skillBuilds.threadId, threadId));
   await testDb.insert(caseLawRemovedDecisions).values({ decisionId });
   withdrawn.push(decisionId);
+  await refreshCorpus();
   return {
     decision,
     decisionId,
