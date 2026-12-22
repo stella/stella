@@ -32,6 +32,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -43,6 +44,7 @@ import {
   BillingDraftsCardFrame,
   BillingDraftsControlsPending,
 } from "./billing-drafts-card.pending";
+import { BillingSkillPublishOffer } from "./billing-skill-publish-offer";
 import {
   useBillingDraftSession,
   useBillingDraftSnapshot,
@@ -194,6 +196,9 @@ export const BillingDraftsCard = () => {
     id: NonNullable<BillingConfigurationUpdate["clientId"]>;
     displayName: string;
   } | null>(null);
+  const [savedSkillId, setSavedSkillId] = useState<
+    KnowledgeFile["skillId"] | null
+  >(null);
   const [search, setSearch] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(search);
@@ -252,6 +257,23 @@ export const BillingDraftsCard = () => {
           initial={editor.data}
           file={editing}
           onClose={() => setEditing(null)}
+          onSaved={() => {
+            detached(
+              queryClient.invalidateQueries({
+                queryKey: knowledgeKeys.skills.all(activeOrganizationId),
+              }),
+              "billing-drafts-card.invalidate-skill",
+            );
+            setSavedSkillId(editing.skillId);
+            setEditing(null);
+          }}
+        />
+      )}
+      {savedSkillId !== null && !editing && (
+        <BillingSkillPublishOffer
+          key={savedSkillId}
+          onClose={() => setSavedSkillId(null)}
+          skillId={savedSkillId}
         />
       )}
     </BillingDraftsCardFrame>
@@ -485,6 +507,7 @@ type BillingKnowledgeEditorProps = {
   initial: { path: string; content: string; updatedAt: string };
   file: KnowledgeFile;
   onClose: () => void;
+  onSaved: () => void;
 };
 
 const BillingKnowledgeEditor = ({
@@ -492,6 +515,7 @@ const BillingKnowledgeEditor = ({
   initial,
   file,
   onClose,
+  onSaved,
 }: BillingKnowledgeEditorProps) => {
   const snapshot = useBillingDraftSnapshot(initial);
   const [content, setContent] = useState(snapshot.content);
@@ -519,7 +543,7 @@ const BillingKnowledgeEditor = ({
     mutationFn: saveFile,
     saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
-    onSuccess: onClose,
+    onSuccess: onSaved,
     onError: () => setEditorRevision((revision) => revision + 1),
   });
   const close = () => {

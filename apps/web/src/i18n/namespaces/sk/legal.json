@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "Náhľad PDF bude dostupný, keď budú podporované binárne zdroje zručností.",
       "publishing": {
         "billingFile": "Súbor {name} používajú fakturačné pokyny.",
-        "billingSaveNote": "Uložením vznikne nezverejnená zmena. Zverejníte ju v zručnosti.",
+        "billingSaveNote": "Uložením vznikne nezverejnená zmena. Zverejniť ju potom môžete tu alebo v zručnosti.",
         "changesBy": "Úpravy vykonali: {names}",
         "chatUsesDraft": "Beží s nezverejnenými zmenami",
         "colleagueChanges": "Zverejnia sa aj úpravy, ktoré vykonali: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Prídete o tieto zmeny:",
         "discardTitle": "Zahodiť nezverejnené zmeny?",
         "draftInProgress": "Pripravuje sa nová verzia",
-        "fileAdded": "Nové v návrhu",
         "fileRenamed": "Premenované",
         "keepPublished": "Použiť zverejnené pokyny",
         "notPublished": "Nezverejnené",

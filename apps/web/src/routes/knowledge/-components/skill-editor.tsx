@@ -97,6 +97,13 @@ import {
   toEditorMarkdown,
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
+import { SkillChangeRow } from "@/components/skill-publishing/skill-change-row";
+import {
+  canSwitchSkillOn,
+  shownFileChanges,
+  SKILL_FILE_CHANGE_LABEL,
+  type SkillChanges,
+} from "@/components/skill-publishing/skill-publish.logic";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -133,12 +140,6 @@ import type {
 } from "./skill-metadata-draft.logic";
 import { SkillMonitorPanel } from "./skill-monitor-panel";
 import { SkillPublication } from "./skill-publish-controls";
-import {
-  canSwitchSkillOn,
-  shownFileChanges,
-  SKILL_FILE_CHANGE_LABEL,
-  type SkillChanges,
-} from "./skill-publish.logic";
 import {
   FILENAME_PATTERN,
   reserveReferencesPath,
@@ -1135,108 +1136,110 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
       )}
       {/* Ultra-clean header: title on the left, just view switcher + Preview on the right. */}
       <div className="border-b px-6 py-4" data-slot="skill-editor-identity">
-        <div className="mx-auto flex w-full max-w-4xl items-start gap-4">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="text-foreground flex text-xl font-semibold tracking-tight">
-              <Input
-                aria-label={t("common.name")}
-                className="-ms-1.5 max-w-2xl"
-                dir={contentDir(name)}
-                onBlur={commitName}
-                onChange={(event) => setName(event.currentTarget.value)}
-                placeholder={t("common.name")}
-                readOnly={!canEditContent}
-                value={name}
-                inline
-              />
+        <div className="@container mx-auto w-full max-w-4xl">
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+            <div className="flex min-w-64 flex-1 flex-col gap-1">
+              <div className="text-foreground flex text-xl font-semibold tracking-tight">
+                <Input
+                  aria-label={t("common.name")}
+                  className="-ms-1.5 max-w-2xl"
+                  dir={contentDir(name)}
+                  onBlur={commitName}
+                  onChange={(event) => setName(event.currentTarget.value)}
+                  placeholder={t("common.name")}
+                  readOnly={!canEditContent}
+                  value={name}
+                  inline
+                />
+              </div>
             </div>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-2 pt-0.5">
-            {detail.data && (
-              <Select
-                onValueChange={(value) => {
-                  if (isSkillEditorTab(value)) {
-                    setActiveTab(value);
-                  }
-                }}
-                value={resolvedTab}
-              >
-                <SelectTrigger
-                  aria-label={t("organization.aiConfig.configure")}
-                  className="h-8 w-fit min-w-28 sm:h-7"
+            <div className="ms-auto flex shrink-0 items-center gap-2 pt-0.5">
+              {detail.data && (
+                <Select
+                  onValueChange={(value) => {
+                    if (isSkillEditorTab(value)) {
+                      setActiveTab(value);
+                    }
+                  }}
+                  value={resolvedTab}
                 >
-                  <SelectValue>{tabLabels[resolvedTab]}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="configure">
-                    {t("organization.aiConfig.configure")}
-                  </SelectItem>
-                  {canViewMonitor && (
-                    <SelectItem value="monitor">
-                      {tSkills("tabMonitor")}
+                  <SelectTrigger
+                    aria-label={t("organization.aiConfig.configure")}
+                    className="h-8 w-fit min-w-28 sm:h-7"
+                  >
+                    <SelectValue>{tabLabels[resolvedTab]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value="configure">
+                      {t("organization.aiConfig.configure")}
                     </SelectItem>
-                  )}
-                  <SelectItem value="settings">
-                    {tSkills("howItRuns")}
-                  </SelectItem>
-                </SelectPopup>
-              </Select>
-            )}
-            {detail.data && (
-              <Button
-                onClick={() =>
-                  openChat({
-                    activeSkill: skillEditorChatSkill({
-                      access,
-                      name: detail.data.name,
-                      skillId,
-                      slug: detail.data.slug,
-                    }),
-                    label: detail.data.name,
-                    focus: INSPECTOR_FOCUS_INTENT.claim,
-                  })
+                    {canViewMonitor && (
+                      <SelectItem value="monitor">
+                        {tSkills("tabMonitor")}
+                      </SelectItem>
+                    )}
+                    <SelectItem value="settings">
+                      {tSkills("howItRuns")}
+                    </SelectItem>
+                  </SelectPopup>
+                </Select>
+              )}
+              {detail.data && (
+                <Button
+                  onClick={() =>
+                    openChat({
+                      activeSkill: skillEditorChatSkill({
+                        access,
+                        name: detail.data.name,
+                        skillId,
+                        slug: detail.data.slug,
+                      }),
+                      label: detail.data.name,
+                      focus: INSPECTOR_FOCUS_INTENT.claim,
+                    })
+                  }
+                  size="sm"
+                  variant="outline"
+                >
+                  <PlayIcon className="size-3.5" />
+                  {t("common.preview")}
+                </Button>
+              )}
+              <SkillPublication
+                access={access}
+                changes={changes}
+                detail={detail.data}
+                onReplaced={() => {
+                  setUnsaved(undefined);
+                  setBodyGeneration((generation) => generation + 1);
+                }}
+                onShow={(next) => setLookAtDraft(next === "draft")}
+                reload={async () => {
+                  onChanged();
+                  const current = await detail.refetch();
+                  return current.isSuccess ? current.data : null;
+                }}
+                saving={
+                  unsaved !== undefined ||
+                  patchMetadata.isPending ||
+                  detail.isFetching
                 }
-                size="sm"
-                variant="outline"
-              >
-                <PlayIcon className="size-3.5" />
-                {t("common.preview")}
-              </Button>
-            )}
-            <SkillPublication
-              access={access}
-              changes={changes}
-              detail={detail.data}
-              onReplaced={() => {
-                setUnsaved(undefined);
-                setBodyGeneration((generation) => generation + 1);
-              }}
-              onShow={(next) => setLookAtDraft(next === "draft")}
-              reload={async () => {
-                onChanged();
-                const current = await detail.refetch();
-                return current.isSuccess ? current.data : null;
-              }}
-              saving={
-                unsaved !== undefined ||
-                patchMetadata.isPending ||
-                detail.isFetching
-              }
-              shown={state}
-              write={write}
-            />
-            {canSwitchOn && !enabled && resolvedTab !== "settings" && (
-              <Button
-                disabled={patchMetadata.isPending}
-                disabledReason={t("common.saving")}
-                onClick={toggleEnabled}
-                size="sm"
-              >
-                <PowerIcon className="size-3.5" />
-                {tSkills("enableSkill")}
-              </Button>
-            )}
+                shown={state}
+                write={write}
+              />
+              {canSwitchOn && !enabled && resolvedTab !== "settings" && (
+                <Button
+                  disabled={patchMetadata.isPending}
+                  disabledReason={t("common.saving")}
+                  onClick={toggleEnabled}
+                  size="sm"
+                >
+                  <PowerIcon className="size-3.5" />
+                  {tSkills("enableSkill")}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1426,6 +1429,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                         setRenameValue={setRenameValue}
                       />
                     ))}
+                  <DeletedSkillFiles files={changedFiles} />
                 </div>
               </FileDropZone>
             </div>
@@ -1621,17 +1625,33 @@ function SkillSettingsPanel({
 }
 
 type SkillFileChangeNoteProps = {
-  file: SkillResource;
+  file: SkillResource | undefined;
   files: SkillChanges["files"];
 };
 
 const SkillFileChangeNote = ({ file, files }: SkillFileChangeNoteProps) => {
   const t = useTranslations();
-  const changed = files.find(({ path }) => path === file.path);
+  const changed = files.find(({ path }) => path === file?.path);
   return changed === undefined ? null : (
-    <span className="text-muted-foreground text-xs">
+    <span className="text-muted-foreground shrink-0 text-xs">
       {t(SKILL_FILE_CHANGE_LABEL[changed.change])}
     </span>
+  );
+};
+
+/** Files the draft deletes: they are gone from the tree, not yet for others. */
+const DeletedSkillFiles = ({
+  files,
+}: Pick<SkillFileChangeNoteProps, "files">) => {
+  const deleted = files.filter(({ change }) => change === "deleted");
+  return deleted.length === 0 ? null : (
+    <ul className="mt-1 border-t px-2 pt-1">
+      {deleted.map((file) => (
+        <li key={file.path}>
+          <SkillChangeRow file={file} />
+        </li>
+      ))}
+    </ul>
   );
 };
 
@@ -1913,7 +1933,6 @@ function SkillFileTree({
         }
         return (
           <>
-            <SkillFileChangeNote file={resource} files={changedFiles} />
             <EntityActionsButton />
             {access === "content" && (
               <FileRowActions
@@ -1938,7 +1957,13 @@ function SkillFileTree({
         return undefined;
       }}
       renderName={(node) => (
-        <TruncatedText className="whitespace-pre">{node.name}</TruncatedText>
+        <>
+          <TruncatedText className="whitespace-pre">{node.name}</TruncatedText>
+          <SkillFileChangeNote
+            file={resourceById.get(node.id)}
+            files={changedFiles}
+          />
+        </>
       )}
       renderRenameField={(node) => {
         if (node.kind === "folder" && renamingFolderPath === node.id) {

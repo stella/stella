@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "Podgląd PDF będzie dostępny po wprowadzeniu obsługi binarnych zasobów umiejętności.",
       "publishing": {
         "billingFile": "Wytyczne rozliczeniowe korzystają z pliku {name}.",
-        "billingSaveNote": "Zapisanie tworzy nieopublikowaną zmianę. Opublikuj ją w umiejętności.",
+        "billingSaveNote": "Zapisanie tworzy nieopublikowaną zmianę. Możesz ją potem opublikować tutaj lub w umiejętności.",
         "changesBy": "Autorzy zmian: {names}",
         "chatUsesDraft": "Działa z nieopublikowanymi zmianami",
         "colleagueChanges": "Zostaną opublikowane także zmiany, których autorami są: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Te zmiany zostaną utracone:",
         "discardTitle": "Odrzucić nieopublikowane zmiany?",
         "draftInProgress": "Wersja robocza w przygotowaniu",
-        "fileAdded": "Nowy w wersji roboczej",
         "fileRenamed": "Zmieniono nazwę",
         "keepPublished": "Użyj opublikowanych instrukcji",
         "notPublished": "Nieopublikowana",

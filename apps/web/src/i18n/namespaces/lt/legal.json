@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "PDF peržiūra bus galima, kai bus palaikomi dvejetainiai įgūdžių ištekliai.",
       "publishing": {
         "billingFile": "Atsiskaitymo gairės naudoja {name}.",
-        "billingSaveNote": "Išsaugojus sukuriamas nepaskelbtas pakeitimas. Paskelbkite jį įgūdyje.",
+        "billingSaveNote": "Išsaugojus sukuriamas nepaskelbtas pakeitimas. Tada galite jį paskelbti čia arba įgūdyje.",
         "changesBy": "Pakeitimų autoriai: {names}",
         "chatUsesDraft": "Veikia su nepaskelbtais pakeitimais",
         "colleagueChanges": "Taip pat paskelbiami pakeitimai, kurių autoriai: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Šie pakeitimai bus prarasti:",
         "discardTitle": "Atmesti nepaskelbtus pakeitimus?",
         "draftInProgress": "Rengiamas juodraštis",
-        "fileAdded": "Nauja juodraštyje",
         "fileRenamed": "Pervadinta",
         "keepPublished": "Naudoti paskelbtas instrukcijas",
         "notPublished": "Nepaskelbta",

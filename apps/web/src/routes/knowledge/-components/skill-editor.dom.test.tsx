@@ -1527,9 +1527,7 @@ const instruct = async (options: MountOptions) => {
   // Load the real lazy chat host before the DOM wait starts on a cold process.
   await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
   const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
-    ({ baseline, markdown: value }) => (
-      <div data-before={baseline}>{value}</div>
-    ),
+    ({ markdown: value }) => <div>{value}</div>,
   );
   spies.push(editor);
   const state = mount({ ...options, withFile: true });
@@ -1551,8 +1549,9 @@ const instruct = async (options: MountOptions) => {
     },
   ]);
   expect(
-    screen.getByText("See [notes](references/notice.md)").dataset["before"],
-  ).toBe("Instructions");
+    screen.getByText("See [notes](references/notice.md)", { selector: "ins" }),
+  ).toBeDefined();
+  expect(screen.getByText("Instructions", { selector: "del" })).toBeDefined();
   return state;
 };
 test("file instructions on SKILL.md show the redline and reject without a write", async () => {
@@ -1567,7 +1566,8 @@ test("file instructions on Markdown preview a move and merge and save all review
   const { requests } = await instruct({ resourcePanel: true });
   expect(screen.getByText(moved)).toBeDefined();
   expect(screen.getByText("references/other.md")).toBeDefined();
-  expect(screen.getByText("Merged notes").dataset["before"]).toBe("old");
+  expect(screen.getByText("old", { selector: "del" })).toBeDefined();
+  expect(screen.getByText("Merged notes", { selector: "ins" })).toBeDefined();
   fireEvent.click(screen.getByText(messages.common.accept));
   await waitFor(() =>
     expect(Boolean(screen.queryByRole("dialog"))).toBe(false),
@@ -1772,7 +1772,14 @@ test("publishing and discarding both name a colleague's changes", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: publishing.publish }),
   );
+  // The tree already names the deleted file.
+  expect(screen.getByText("references/old.md")).toBeDefined();
   const review = await screen.findByRole("dialog");
+  expect(
+    await within(review).findByText("Rewritten instructions", {
+      selector: "ins",
+    }),
+  ).toBeDefined();
   // Only the colleague is news to the person who publishes.
   expect(
     within(review).getByText(

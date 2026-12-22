@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "PDF priekšskatījums būs pieejams, tiklīdz tiks atbalstīti binārie prasmju resursi.",
       "publishing": {
         "billingFile": "Norēķinu vadlīnijas izmanto {name}.",
-        "billingSaveNote": "Saglabājot tiek izveidota nepublicēta izmaiņa. Publicējiet to prasmē.",
+        "billingSaveNote": "Saglabājot tiek izveidota nepublicēta izmaiņa. Pēc tam varat to publicēt šeit vai prasmē.",
         "changesBy": "Izmaiņu autori: {names}",
         "chatUsesDraft": "Darbojas ar nepublicētām izmaiņām",
         "colleagueChanges": "Tiek publicētas arī izmaiņas, kuru autori ir: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Šīs izmaiņas tiks zaudētas:",
         "discardTitle": "Vai atmest nepublicētās izmaiņas?",
         "draftInProgress": "Tiek gatavots melnraksts",
-        "fileAdded": "Jauns melnrakstā",
         "fileRenamed": "Pārdēvēts",
         "keepPublished": "Izmantot publicētos norādījumus",
         "notPublished": "Nav publicēts",

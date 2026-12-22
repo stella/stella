@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "PDF eelvaade muutub saadavaks, kui binaarseid oskuseressursse hakatakse toetama.",
       "publishing": {
         "billingFile": "Arveldusjuhised kasutavad faili {name}.",
-        "billingSaveNote": "Salvestamine loob avaldamata muudatuse. Avaldage see oskuses.",
+        "billingSaveNote": "Salvestamine loob avaldamata muudatuse. Seejärel saate selle avaldada siin või oskuses.",
         "changesBy": "Muudatuste autorid: {names}",
         "chatUsesDraft": "Kasutab avaldamata muudatusi",
         "colleagueChanges": "Avaldatakse ka muudatused, mille autorid on: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Need muudatused lähevad kaotsi:",
         "discardTitle": "Kas loobuda avaldamata muudatustest?",
         "draftInProgress": "Mustand on töös",
-        "fileAdded": "Uus mustandis",
         "fileRenamed": "Ümber nimetatud",
         "keepPublished": "Kasuta avaldatud juhiseid",
         "notPublished": "Avaldamata",

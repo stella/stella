@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "L’anteprima PDF sarà disponibile quando le risorse binarie delle skill saranno supportate.",
       "publishing": {
         "billingFile": "Le linee guida di fatturazione usano {name}.",
-        "billingSaveNote": "Il salvataggio crea una modifica non pubblicata. Pubblicala nella skill.",
+        "billingSaveNote": "Il salvataggio crea una modifica non pubblicata. Puoi poi pubblicarla qui o nella skill.",
         "changesBy": "Modifiche di: {names}",
         "chatUsesDraft": "Usa le modifiche non pubblicate",
         "colleagueChanges": "Vengono pubblicate anche le modifiche di: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Queste modifiche andranno perse:",
         "discardTitle": "Scartare le modifiche non pubblicate?",
         "draftInProgress": "Bozza in corso",
-        "fileAdded": "Nuovo nella bozza",
         "fileRenamed": "Rinominato",
         "keepPublished": "Usa le istruzioni pubblicate",
         "notPublished": "Non pubblicata",

@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "Die PDF-Vorschau wird verfügbar sein, sobald binäre Skill-Ressourcen unterstützt werden.",
       "publishing": {
         "billingFile": "Abrechnungsrichtlinien verwenden {name}.",
-        "billingSaveNote": "Beim Speichern entsteht eine unveröffentlichte Änderung. Veröffentlichen Sie sie im Skill.",
+        "billingSaveNote": "Beim Speichern entsteht eine unveröffentlichte Änderung. Sie können sie danach hier oder im Skill veröffentlichen.",
         "changesBy": "Änderungen von: {names}",
         "chatUsesDraft": "Läuft mit unveröffentlichten Änderungen",
         "colleagueChanges": "Damit werden auch Änderungen veröffentlicht von: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Diese Änderungen gehen verloren:",
         "discardTitle": "Unveröffentlichte Änderungen verwerfen?",
         "draftInProgress": "Entwurf in Arbeit",
-        "fileAdded": "Neu im Entwurf",
         "fileRenamed": "Umbenannt",
         "keepPublished": "Veröffentlichte Anweisungen verwenden",
         "notPublished": "Nicht veröffentlicht",

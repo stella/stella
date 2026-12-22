@@ -44,16 +44,16 @@ export const SkillChangeRow = ({ file }: SkillChangeRowProps) => {
 
 type SkillChangesProps = { changes: SkillChanges };
 
-/** The changed details of a skill's draft, by name. */
-export const SkillChangedDetails = ({ changes }: SkillChangesProps) => {
+/** Changed details of a skill's draft, by name. */
+export const SkillChangedDetails = ({
+  fields,
+}: Pick<SkillChanges, "fields">) => {
   const t = useTranslations();
   const format = useFormatter();
-  return changes.fields.length === 0 ? null : (
+  return fields.length === 0 ? null : (
     <p className="text-sm">
       {t("knowledge.agentSkills.publishing.detailsChanged", {
-        list: format.list(
-          changes.fields.map((field) => t(SKILL_FIELD_LABEL[field])),
-        ),
+        list: format.list(fields.map((field) => t(SKILL_FIELD_LABEL[field]))),
       })}
     </p>
   );
@@ -65,7 +65,7 @@ export const SkillChangeList = ({ changes }: SkillChangesProps) => {
   const format = useFormatter();
   return (
     <>
-      <SkillChangedDetails changes={changes} />
+      <SkillChangedDetails fields={changes.fields} />
       {(changes.instructionsChanged || changes.files.length > 0) && (
         <ul className="flex flex-col">
           {changes.instructionsChanged && (

@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "PDF preview will be available once binary skill resources are supported.",
       "publishing": {
         "billingFile": "Billing guidelines use {name}.",
-        "billingSaveNote": "Saving makes an unpublished change. Publish it in the skill.",
+        "billingSaveNote": "Saving makes an unpublished change. You can then publish it here or in the skill.",
         "changesBy": "Changes by: {names}",
         "chatUsesDraft": "Runs with unpublished changes",
         "colleagueChanges": "This also publishes changes by: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "These changes are lost:",
         "discardTitle": "Discard unpublished changes?",
         "draftInProgress": "Draft in progress",
-        "fileAdded": "New in this draft",
         "fileRenamed": "Renamed",
         "keepPublished": "Use published instructions",
         "notPublished": "Not published",

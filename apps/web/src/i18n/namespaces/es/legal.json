@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "La vista previa de PDF estará disponible cuando se admitan recursos binarios en las habilidades.",
       "publishing": {
         "billingFile": "Las directrices de facturación usan {name}.",
-        "billingSaveNote": "Al guardar se crea un cambio sin publicar. Publícalo en la habilidad.",
+        "billingSaveNote": "Al guardar se crea un cambio sin publicar. Después puedes publicarlo aquí o en la habilidad.",
         "changesBy": "Cambios de: {names}",
         "chatUsesDraft": "Funciona con cambios sin publicar",
         "colleagueChanges": "También se publican cambios de: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Se perderán estos cambios:",
         "discardTitle": "¿Descartar los cambios sin publicar?",
         "draftInProgress": "Borrador en curso",
-        "fileAdded": "Nuevo en el borrador",
         "fileRenamed": "Renombrado",
         "keepPublished": "Usar las instrucciones publicadas",
         "notPublished": "Sin publicar",

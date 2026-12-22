@@ -677,7 +677,7 @@
         "providerDefault": "Predefinito",
         "xhigh": "Molto alto"
       },
-      "newModel": "Nuovi",
+      "newModel": "Nuovo",
       "premiumCost": "Costo insolitamente alto",
       "recommendedHelpDescription": "Nessun altro modello utilizzabile è allo stesso tempo più economico e meglio valutato. I modelli troppo recenti per essere valutati sono contrassegnati come Nuovo. Qualità: <link>{benchmark} di LMArena</link> ({licence}); costo: prezzi di listino.",
       "recommendedHelpLabel": "Informazioni sui modelli consigliati",

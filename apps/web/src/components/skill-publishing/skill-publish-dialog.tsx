@@ -23,7 +23,7 @@ import {
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
-import { SkillFileDiff } from "@/components/skill-file-diff";
+import { SkillFileDiff, SkillTextDiff } from "@/components/skill-file-diff";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -33,8 +33,10 @@ import { useQueryViewError } from "@/lib/use-query-view";
 
 import { SkillChangedDetails, SkillChangeRow } from "./skill-change-row";
 import {
+  SKILL_FIELD_LABEL,
   type SkillChanges,
   type SkillDetail,
+  skillFieldChanges,
   skillFileComparison,
 } from "./skill-publish.logic";
 import type { SkillPublishing } from "./use-skill-publishing";
@@ -194,9 +196,16 @@ const SkillPublishReview = ({
   published,
 }: SkillPublishReviewProps) => {
   const t = useTranslations();
+  const details = skillFieldChanges({ changes, draft: detail, published });
   return (
     <>
-      <SkillChangedDetails changes={changes} />
+      {details.compared.map(({ baseline, field, text }) => (
+        <section className="flex flex-col gap-1" key={field}>
+          <h3 className="text-sm font-medium">{t(SKILL_FIELD_LABEL[field])}</h3>
+          <SkillTextDiff baseline={baseline} text={text} />
+        </section>
+      ))}
+      <SkillChangedDetails fields={details.named} />
       {changes.instructionsChanged && (
         <SkillFileDiff
           baseline={toEditorMarkdown(published.body)}

@@ -22,16 +22,18 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { Tooltip } from "@stll/ui/tooltip";
 
 import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
-import { detached } from "@/lib/detached";
-import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
-
-import { SkillChangeList } from "./skill-change-row";
-import { SkillPublishDialog } from "./skill-publish-dialog";
-import type { SkillChanges, SkillDetail } from "./skill-publish.logic";
+import { SkillChangeList } from "@/components/skill-publishing/skill-change-row";
+import { SkillPublishDialog } from "@/components/skill-publishing/skill-publish-dialog";
+import type {
+  SkillChanges,
+  SkillDetail,
+} from "@/components/skill-publishing/skill-publish.logic";
 import {
   useSkillPublishing,
   type UseSkillPublishingOptions,
-} from "./use-skill-publishing";
+} from "@/components/skill-publishing/use-skill-publishing";
+import { detached } from "@/lib/detached";
+import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 
 type SkillPublicationProps = {
   access: SkillEditAccess;
@@ -144,6 +146,7 @@ const UnpublishedChanges = ({
 }: UnpublishedChangesProps) => {
   const t = useTranslations();
   const [open, setOpen] = useState<"discard" | "publish" | null>(null);
+  const label = t("knowledge.agentSkills.publishing.unpublishedChanges");
   const { pending, run } = publishing;
   const discard = async () => {
     if (await run({ type: "discard" })) {
@@ -163,14 +166,18 @@ const UnpublishedChanges = ({
       label={t("common.actions")}
     >
       <div className="flex items-center gap-2">
-        <span className="text-muted-foreground text-xs">
+        <span className="text-muted-foreground text-xs whitespace-nowrap">
           <Tooltip
-            content={formatFullTimestamp(changes.updatedAt)}
+            content={`${label} · ${formatFullTimestamp(changes.updatedAt)}`}
             render={<span />}
           >
-            {t("knowledge.agentSkills.publishing.unpublishedChanges")}
-            {" · "}
-            {formatRelativeTime(changes.updatedAt)}
+            <span className="hidden @4xl:inline">
+              {label}
+              {" · "}
+              {formatRelativeTime(changes.updatedAt)}
+            </span>
+            {/* The skill's name needs the room before this note does. */}
+            <span className="@4xl:hidden">{t("knowledge.library.draft")}</span>
           </Tooltip>
         </span>
         <Button

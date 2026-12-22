@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { skillFileComparison } from "./skill-publish.logic";
+import { skillFieldChanges, skillFileComparison } from "./skill-publish.logic";
 
 const skill = (files: Record<string, string>, originals: string[] = []) => ({
   resources: Object.entries(files).map(([path, content]) => ({
@@ -75,5 +75,21 @@ describe("what the publish review compares", () => {
         published,
       }),
     ).toBeNull();
+  });
+});
+
+test("a changed detail is compared by its wording, the others are named", () => {
+  expect(
+    skillFieldChanges({
+      changes: { fields: ["license", "command", "description"] },
+      draft: { command: null, description: "New wording", name: "Same" },
+      published: { command: "review", description: "Old", name: "Same" },
+    }),
+  ).toEqual({
+    compared: [
+      { baseline: "review", field: "command", text: "" },
+      { baseline: "Old", field: "description", text: "New wording" },
+    ],
+    named: ["license"],
   });
 });

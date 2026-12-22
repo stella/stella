@@ -995,7 +995,7 @@
       "pdfPreviewSoon": "A PDF-előnézet a bináris készségerőforrások támogatásával válik elérhetővé.",
       "publishing": {
         "billingFile": "A számlázási irányelvek használják ezt: {name}.",
-        "billingSaveNote": "A mentés közzé nem tett módosítást hoz létre. A készségben teheti közzé.",
+        "billingSaveNote": "A mentés közzé nem tett módosítást hoz létre. Ezután itt vagy a készségben teheti közzé.",
         "changesBy": "A módosítások szerzői: {names}",
         "chatUsesDraft": "Közzé nem tett módosításokkal fut",
         "colleagueChanges": "Ezzel az ő módosításaik is megjelennek: {names}",
@@ -1007,7 +1007,6 @@
         "discardLoses": "Ezek a módosítások elvesznek:",
         "discardTitle": "Elveti a közzé nem tett módosításokat?",
         "draftInProgress": "Készülő vázlat",
-        "fileAdded": "Új a vázlatban",
         "fileRenamed": "Átnevezve",
         "keepPublished": "Közzétett utasítások használata",
         "notPublished": "Nincs közzétéve",

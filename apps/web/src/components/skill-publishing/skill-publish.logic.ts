@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { SkillState } from "@stll/api-contract";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
@@ -14,7 +16,7 @@ export type SkillChanges = NonNullable<SkillDetail["draft"]>;
 type FileChange = SkillChanges["files"][number];
 
 export const SKILL_FILE_CHANGE_LABEL = {
-  added: "knowledge.agentSkills.publishing.fileAdded",
+  added: "chat.modelSelector.newModel",
   changed: "common.edited",
   deleted: "folio.deleted",
   renamed: "knowledge.agentSkills.publishing.fileRenamed",
@@ -37,6 +39,57 @@ export const SKILL_FIELD_LABEL = {
   name: "common.name",
   version: "common.version",
 } as const satisfies Record<SkillChanges["fields"][number], TranslationKey>;
+
+type SkillField = SkillChanges["fields"][number];
+
+/** A detail short enough to review by its old and new wording. */
+type ComparedField = Extract<SkillField, "command" | "description" | "name">;
+
+type SkillFieldChange = {
+  baseline: string;
+  field: ComparedField;
+  text: string;
+};
+
+type SkillFieldChangesOptions = {
+  changes: Pick<SkillChanges, "fields">;
+  draft: Pick<SkillDetail, ComparedField>;
+  published: Pick<SkillDetail, ComparedField>;
+};
+
+/** Changed details with their wording, and the rest by name only. */
+export const skillFieldChanges = ({
+  changes,
+  draft,
+  published,
+}: SkillFieldChangesOptions) => {
+  const compared: SkillFieldChange[] = [];
+  const named: SkillField[] = [];
+  for (const field of changes.fields) {
+    switch (field) {
+      case "command":
+      case "description":
+      case "name":
+        compared.push({
+          baseline: published[field] ?? "",
+          field,
+          text: draft[field] ?? "",
+        });
+        break;
+      case "compatibility":
+      case "invocation":
+      case "license":
+      case "metadata":
+      case "version":
+        named.push(field);
+        break;
+      default:
+        field satisfies never;
+        panic("Unhandled skill field");
+    }
+  }
+  return { compared, named };
+};
 
 type ComparedSkill = {
   resources: readonly {
