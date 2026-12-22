@@ -27,7 +27,8 @@ const config = {
   realtime: organizationRealtimeUpdates,
   description:
     "Leave the active organization. Ends the caller's own membership, access and credentials there; their open tasks stay without an assignee. The only owner cannot leave.",
-  // Every role holds this one, external members included: anyone may leave.
+  // permissions-exempt: ends only the caller's own membership, and every role,
+  // external members included, may leave.
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
   // Leaving is the signed-in person's own decision in the web app.
