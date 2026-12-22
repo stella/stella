@@ -3338,8 +3338,10 @@ const collectSkUsWindow = async ({
     switch (item.type) {
       case "unserved":
         failed.push({
-          kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
-          reference: null,
+          kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+          reference: `record ${String(year)}+${String(item.offset)}`,
+          httpStatus: null,
+          rewalk: yearRewalk(year),
         });
         getIngestionDiagnosticsSink().warn(
           "case_law.ingestion.unserved_listing_record",

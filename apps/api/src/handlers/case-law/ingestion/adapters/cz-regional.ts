@@ -1164,6 +1164,11 @@ const documentIdFromLink = (link: string | undefined): string | undefined => {
   return id !== undefined && isPersistableSourceDocumentId(id) ? id : undefined;
 };
 
+type CzRegionalExclusion = {
+  type: "excluded";
+  identityKey: string;
+} & ListingExclusion;
+
 /**
  * The court a row is stored under, or why it has none.
  *
@@ -1176,7 +1181,7 @@ const documentIdFromLink = (link: string | undefined): string | undefined => {
  */
 type CzRegionalRowCourt =
   | { type: "court"; court: string }
-  | ({ type: "excluded" } & ListingExclusion)
+  | CzRegionalExclusion
   | { type: "court-unread"; httpStatus: null }
   | { type: "unkeyable"; evidence?: UnkeyableEvidence };
 
@@ -1194,31 +1199,42 @@ const czRegionalRowCourt = (
   if (!isMinistryListing(item)) {
     return { type: "unkeyable" };
   }
-  if (document === null) {
+  if (!document?.parsed) {
     return { type: "court-unread", httpStatus: null };
-  }
-  // Bytes that do not read as a document state nothing about a court.
-  if (document.parsed === null) {
-    return { type: "unkeyable" };
   }
   const { metadata } = document.parsed;
   const code = metadata?.courtCode;
   if (code !== undefined && code !== null && typeof code !== "string") {
     return refuseMetadata("courtCode");
   }
+  const ecli = typeof metadata?.ecli === "string" ? metadata.ecli.trim() : "";
+  if (ecli.startsWith("ECLI:")) {
+    const fromEcli = czCourtFromEcli(ecli);
+    return fromEcli.type === "unstated"
+      ? { type: "unkeyable" }
+      : czRegionalCourtOfCode(item, fromEcli.code);
+  }
   const stated = code?.trim() ?? "";
   if (stated === "" || stated === COURT_CODE_NONE) {
-    // An ECLI identifies a court's decision, whatever the code says: such a
-    // row is decided by the court its ECLI names, never excluded.
-    const ecli = typeof metadata?.ecli === "string" ? metadata.ecli.trim() : "";
-    if (ecli.startsWith("ECLI:")) {
-      const fromEcli = czCourtFromEcli(ecli);
-      return fromEcli.type === "unstated"
-        ? { type: "unkeyable" }
-        : czRegionalCourtOfCode(item, fromEcli.code);
+    // An empty response or a different record cannot retire this listing.
+    const sourceDocumentId = documentIdFromLink(item.odkaz ?? undefined);
+    if (
+      sourceDocumentId === undefined ||
+      document.parsed.uuid !== sourceDocumentId ||
+      (stated === "" && !hasFinaldocText(document.parsed))
+    ) {
+      return { type: "court-unread", httpStatus: null };
+    }
+    const identityKey = listingIdentityKey({
+      type: "document",
+      sourceDocumentId,
+    });
+    if (identityKey === null) {
+      return { type: "unkeyable" };
     }
     return {
       type: "excluded",
+      identityKey,
       reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
       evidence:
         stated === ""
@@ -1266,7 +1282,7 @@ const czRegionalCourtOfCode = (
 export const czRegionalListingIdentity = (
   raw: unknown,
 ): Exclude<ListingIdentity, { type: "excluded" }> => {
-  const item = czRegionalIdentityItem(raw);
+  const item = isCzRegionalApiItem(raw) ? raw : czRegionalIdentityItem(raw);
   if (item === null) {
     return { type: "unidentifiable" };
   }
@@ -1380,7 +1396,7 @@ export type CzRegionalBuildResult =
   /** No docket and court to key on, with what the document stated if it did. */
   | { type: "unkeyable"; evidence?: UnkeyableEvidence }
   /** A record its document states no court decided. */
-  | ({ type: "excluded" } & ListingExclusion)
+  | CzRegionalExclusion
   /**
    * A row only its document names a court for, and none is in hand. The
    * status is the publisher's answer to a read that failed, or null.
@@ -1864,10 +1880,11 @@ export const buildCzRegionalDecision = async (
     chain: null,
   });
   if (built.type === "court-unread") {
-    // The publisher holds no document for it, so nothing names its court.
-    return finaldoc.type === "document"
-      ? { type: "unkeyable" }
-      : { type: "court-unread", httpStatus: finaldoc.httpStatus };
+    if (finaldoc.type === "unread") {
+      return { type: "court-unread", httpStatus: finaldoc.httpStatus };
+    }
+    // A reply without enough evidence is retryable. An absent document is not.
+    return document === null ? { type: "unkeyable" } : built;
   }
   if (document !== null || built.type !== "built") {
     return built;
@@ -2206,10 +2223,15 @@ const buildCzRegionalFromPayload = async (
     case "court-unread":
     case "detail-unread":
       return { type: "detail-unavailable" };
+    case "excluded":
+      return {
+        type: "excluded",
+        reason: built.reason,
+        evidence: built.evidence,
+      };
     case "built":
     case "detail-unavailable":
     case "unkeyable":
-    case "excluded":
       return built;
     default:
       built satisfies never;
@@ -3233,16 +3255,17 @@ const keepUnreadCzRegionalRow = (
   });
 };
 
-/** A listed row its document shows no court decided, keyed on that document. */
 const excludedCzRegionalRow = ({
   raw,
   slice,
+  identityKey,
   reason,
   evidence,
-}: { raw: unknown; slice: string } & ListingExclusion): ExcludedListedItem => ({
-  identityKey:
-    listingIdentityKey(czRegionalListingIdentity(raw)) ??
-    panic("An excluded regional row is keyed on its document"),
+}: {
+  raw: unknown;
+  slice: string;
+} & CzRegionalExclusion): ExcludedListedItem => ({
+  identityKey,
   slice,
   payload: raw,
   reason,

@@ -143,7 +143,15 @@ const documentWithMetadata = async (
 const ministryDocumentWith = async (
   overrides: Record<string, unknown>,
 ): Promise<string> =>
-  await documentWithMetadata(APPELLATE_DOCUMENT, { ecli: null, ...overrides });
+  JSON.stringify({
+    ...JSON.parse(
+      await documentWithMetadata(APPELLATE_DOCUMENT, {
+        ecli: null,
+        ...overrides,
+      }),
+    ),
+    uuid: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+  });
 
 type BuiltFrom = {
   listing: string;
@@ -793,7 +801,12 @@ describe("records no court decided are excluded on their document's word", () =>
           document: await ministryDocument(courtCode),
           chain: null,
         }),
-      ).toEqual({ type: "excluded", reason: "non_court_listing", evidence });
+      ).toEqual({
+        type: "excluded",
+        identityKey: "document:71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+        reason: "non_court_listing",
+        evidence,
+      });
     }
   });
 
@@ -938,6 +951,23 @@ describe("records no court decided are excluded on their document's word", () =>
     ]);
   });
 
+  test.each([
+    { metadata: {} },
+    { uuid: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4", metadata: {} },
+    { uuid: "another-document", metadata: { courtCode: "NONE" } },
+  ])("an inconclusive 200 response %j leaves the day owed", async (body) => {
+    const { page } = await crawlMinistryDay(() => Response.json(body));
+    expect(page.excludedItems).toBeUndefined();
+    expect(page.itemBuildFailures).toEqual([
+      {
+        kind: "read_failed",
+        reference: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+        httpStatus: null,
+        rewalk: { fromSlice: "2025-06-11", toSlice: "2025-06-11" },
+      },
+    ]);
+  });
+
   test("a document read that fails holds the row, and never excludes it", async () => {
     const { page } = await crawlMinistryDay(
       () => new Response("unavailable", { status: 503 }),
@@ -1041,7 +1071,7 @@ describe("records no court decided are excluded on their document's word", () =>
     });
     // A document that states an ECLI is a court's decision, whatever its
     // code says: decided by the court the ECLI names, never excluded.
-    for (const code of ["NONE", null]) {
+    for (const code of ["NONE", null, "KSPH"]) {
       const named = await buildAnswering(
         await answering(code, "ECLI:CZ:KSHK:2025:26.Co.43.2025.1"),
       );

@@ -52,15 +52,11 @@ const countCensusMatches = (matches: readonly CensusIdentityMatch[]) => {
   let textCount = 0;
   for (const { kind, decisions, excluded } of matches) {
     const counted = countedDecisions({ kind, decisions, claimed });
-    if (counted.length === 0) {
-      if (excluded) {
-        storedCount += 1;
-        textCount += 1;
-      }
+    if (!excluded && counted.length === 0) {
       continue;
     }
     storedCount += 1;
-    if (counted.some(({ withText }) => withText)) {
+    if (excluded || counted.some(({ withText }) => withText)) {
       textCount += 1;
     }
   }

@@ -212,7 +212,7 @@ test("a listed record its build retired as excluded is accounted for once, and a
         court: "Okresní soud A",
         language: "cs",
         country: "CZE",
-        fulltext: "Stored decision text",
+        fulltext: sourceDocumentId === "held" ? "Stored decision text" : null,
       })),
     );
     await db

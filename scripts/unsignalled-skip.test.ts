@@ -195,6 +195,14 @@ describe("unsignalled skip shapes", () => {
       "async function fixture() {\ntry { read(); } catch { return { decisions, nextCursor }; }\n}",
     ],
     [
+      "empty failure list",
+      "async function fixture() { try { read(); } catch { return { decisions, itemBuildFailures: [] }; } }",
+    ],
+    [
+      "failure list only populated on another path",
+      "async function fixture() { const refused = []; try { read(); refused.push({kind:'read_failed'}); } catch { return { decisions, itemBuildFailures: refused }; } }",
+    ],
+    [
       "failure field holding a call result",
       "async function fixture() {\ntry { read(); } catch { return { decisions, itemBuildFailures: collect() }; }\n}",
     ],
@@ -397,7 +405,7 @@ describe("unsignalled skip shapes", () => {
     ],
     [
       "collected failure list returned from a catch",
-      "async function fixture() {\nconst refused = []; try { read(); } catch { return { decisions, itemBuildFailures: refused }; }\n}",
+      "async function fixture() {\nconst refused = []; try { read(); } catch { refused.push({kind: 'read_failed'}); return { decisions, itemBuildFailures: refused }; }\n}",
     ],
   ] as const;
   for (const [name, code] of sanctioned) {

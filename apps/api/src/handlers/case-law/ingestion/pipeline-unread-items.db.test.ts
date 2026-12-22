@@ -2058,6 +2058,46 @@ describe("regional recovery from a parked crawl", () => {
     });
   };
 
+  test("a ministry document retires its listing even without a docket", async () => {
+    const sourceId = await crawlSource(ADAPTER_KEYS.CZ_REGIONAL, cursor);
+    const item = {
+      ...(await appellateItem()),
+      soud: "(nezadán)",
+      jednaciCislo: null,
+      ecli: null,
+    };
+    const document = await documentWithCourt("NONE");
+    testFetchState.set(
+      asFetchMock(async (input: string) =>
+        input === item.odkaz
+          ? new Response(document)
+          : Response.json({ items: [item], totalPages: 1 }),
+      ),
+    );
+    expect(
+      (await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly }))
+        .haltReason,
+    ).toBeNull();
+    expect((await sourceState(sourceId)).cursor).toBe("2025-06-12:0");
+    expect(await decisionRow(sourceId, documentId)).toBeUndefined();
+    expect(
+      await db
+        .select({
+          identityKey: caseLawReconciliationItems.identityKey,
+          status: caseLawReconciliationItems.status,
+          lastError: caseLawReconciliationItems.lastError,
+        })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+    ).toEqual([
+      {
+        identityKey: `document:${documentId}`,
+        status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+        lastError: "non_court_listing:court_code_none",
+      },
+    ]);
+  });
+
   test.each([
     { kind: "unknown codes", listed: false, first: "ZZZZ", second: "YYYY" },
     {
@@ -6814,44 +6854,60 @@ describe("a listed item whose read stays unavailable", () => {
     }
   });
 
-  test("a page of only unread items writes under the database slot", async () => {
-    const sourceId = await crawlSource();
-    const sourceLease =
-      (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
-      panic("expected the source lease to be free");
-    czNsAdapter.fetchPage = async () =>
-      await Promise.resolve(
-        Result.ok({
-          decisions: [],
-          unreadItems: [forbidden("slotted")],
-          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-          nextCursor: "page-2",
-        }),
-      );
-    const slot = { acquired: 0, released: 0 };
+  test.each(["unread", "unbuilt"] as const)(
+    "a page of only %s items writes under the database slot",
+    async (kind) => {
+      const sourceId = await crawlSource();
+      const sourceLease =
+        (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+        panic("expected the source lease to be free");
+      czNsAdapter.fetchPage = async () =>
+        await Promise.resolve(
+          Result.ok({
+            decisions: [],
+            ...(kind === "unread"
+              ? { unreadItems: [forbidden("slotted")] }
+              : {
+                  itemBuildFailures: [
+                    {
+                      kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
+                      reference: "slotted",
+                    },
+                  ],
+                }),
+            publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+            nextCursor: "page-2",
+          }),
+        );
+      const slot = { acquired: 0, released: 0 };
 
-    await runIngestionPipeline({
-      checkPublisherProceedings: undefined,
-      source: sourceLease.source,
-      sourceLease,
-      scopedDb,
-      maxPages: 1,
-      corpus,
-      dbSlot: {
-        acquire: async () => {
-          slot.acquired += 1;
-          await Promise.resolve();
+      await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
+        source: sourceLease.source,
+        sourceLease,
+        scopedDb,
+        maxPages: 1,
+        corpus,
+        dbSlot: {
+          acquire: async () => {
+            slot.acquired += 1;
+            await Promise.resolve();
+          },
+          release: () => {
+            slot.released += 1;
+          },
         },
-        release: () => {
-          slot.released += 1;
-        },
-      },
-    });
-    await sourceLease.release();
+      });
+      await sourceLease.release();
 
-    expect(slot).toEqual({ acquired: 1, released: 1 });
-    expect(await decisionRow(sourceId, "slotted")).toBeDefined();
-  });
+      expect(slot).toEqual({ acquired: 1, released: 1 });
+      if (kind === "unread") {
+        expect(await decisionRow(sourceId, "slotted")).toBeDefined();
+      } else {
+        expect((await sourceState(sourceId)).cursor).toBe("page-1");
+      }
+    },
+  );
 
   test("a refusal is stored typed at once and holds nothing", async () => {
     const sourceId = await crawlSource();

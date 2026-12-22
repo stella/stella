@@ -261,11 +261,18 @@ const propertyKeyText = (property: ObjectProperty): string => {
  * What a `*Failures` field may hold and still carry its failures: a count
  * object, a literal list of records, or the list a walk collected.
  */
-const FAILURE_CARRIERS: ReadonlySet<string> = new Set([
-  "ObjectExpression",
-  "ArrayExpression",
-  "Identifier",
-]);
+const carriesFailures = (value: Node): boolean => {
+  if (value.type === "ArrayExpression") {
+    return value.elements.length > 0;
+  }
+  if (value.type === "Identifier") {
+    // A push of a typed failure signals the path at the call itself.
+    const init = declarationValue(value);
+    const list = init && unwrap(init);
+    return list?.type !== "ArrayExpression" || list.elements.length > 0;
+  }
+  return value.type === "ObjectExpression";
+};
 
 const isTypedRecord = (
   expression: Node,
@@ -286,7 +293,7 @@ const isTypedRecord = (
       (["type", "status", "kind", "code", "reason"].includes(name) &&
         (isStringLiteral(value) || memberName(value) !== undefined) &&
         (failureCollection || FAILURE_DISCRIMINANT.test(textOf(value)))) ||
-      (name.endsWith("Failures") && FAILURE_CARRIERS.has(value.type))
+      (name.endsWith("Failures") && carriesFailures(value))
     );
   });
 };

@@ -407,12 +407,14 @@ const pageItemCount = ({
   supplements,
   unreadItems,
   excludedItems,
+  itemBuildFailures,
   orderedDocumentHold,
 }: SyncPage): number =>
   decisions.length +
   (supplements?.length ?? 0) +
   (unreadItems?.length ?? 0) +
   (excludedItems?.length ?? 0) +
+  (itemBuildFailures?.length ?? 0) +
   (orderedDocumentHold === undefined ? 0 : 1);
 
 /** One when the publisher answered a request for the page, else zero. */

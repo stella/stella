@@ -2532,9 +2532,11 @@ describe("the sk-us steady-state frontier", () => {
         poisonIndices.length * (2 * Math.ceil(Math.log2(10)) + 1) + 1,
       );
       expect(page.itemBuildFailures).toEqual(
-        poisonIndices.map(() => ({
-          kind: "listing_invalid",
-          reference: null,
+        poisonOffsets.map((offset) => ({
+          kind: "read_failed",
+          reference: `record 2026+${String(offset)}`,
+          httpStatus: null,
+          rewalk: { fromSlice: "2026-01", toSlice: "2026-12" },
         })),
       );
       expect(page.nextCursor).toBe(`2026:${PARKED_OFFSET + documents.length}`);
