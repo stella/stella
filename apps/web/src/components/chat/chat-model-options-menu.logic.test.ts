@@ -5,11 +5,13 @@ import fc from "fast-check";
 import {
   BYOK_MODEL_OPTIONS,
   getModelDisplayMetadata,
+  getModelReleaseDate,
   RECOMMENDED_CHAT_MODELS,
 } from "@stll/ai-catalog";
 import type { BYOKProvider } from "@stll/ai-catalog";
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
+import { Temporal } from "@stll/time";
 
 import { getModelPickerView } from "@/components/chat/chat-model-options-menu.logic";
 import type {
@@ -26,11 +28,12 @@ type Model = {
   maker: BYOKProvider;
   name: string;
   provider?: BYOKProvider;
-  rating?: number;
-  unratedReason?: ModelPickerBenchmark["unratedReason"];
+  rating?: number | undefined;
+  releasedOn?: string | undefined;
   unconfigured?: boolean;
 };
 
+const TODAY = Temporal.PlainDate.from("2026-12-22");
 const PROPERTY_TEXT_PARTS_MAX = 24;
 const PROPERTY_MODEL_OPTIONS_MAX = 20;
 
@@ -63,8 +66,6 @@ const benchmarkOf = (model: Model): ModelPickerBenchmark => ({
           },
         ],
   provider: model.provider ?? model.maker,
-  unratedReason:
-    model.rating === undefined ? (model.unratedReason ?? "too_new") : null,
   value: valueOf(model),
 });
 
@@ -83,6 +84,7 @@ const view = (
         ? undefined
         : {
             recommended: model.curated === true,
+            releasedOn: model.releasedOn ?? null,
             ...(model.supersededBy === undefined
               ? {}
               : { supersededBy: model.supersededBy }),
@@ -91,6 +93,7 @@ const view = (
     options: models.filter(({ unconfigured }) => !unconfigured).map(optionOf),
     query,
     selectedValue: selected,
+    today: TODAY,
   });
 
 const names = (entries: readonly ModelPickerEntry<ModelPickerOption>[]) =>
@@ -229,16 +232,28 @@ describe("model picker split", () => {
     ]);
   });
 
-  test("marks a recommended model too new for Text Arena as new", () => {
-    const newest: Model = {
-      maker: "openai",
-      name: "Sol 2",
+  test("marks a recommended model as new for 60 days after its release", () => {
+    const released = (name: string, releasedOn?: string): Model => ({
+      cost: 0.01,
       curated: true,
-    };
-    const result = view([newest, luna, { ...sol, curated: false }]);
+      maker: "openai",
+      name,
+      // A rating or its absence says nothing about age.
+      rating: name === "Today" ? 1500 : undefined,
+      releasedOn,
+    });
+    const result = view([
+      released("Today", "2026-12-22"),
+      released("Day 60", "2026-10-23"),
+      released("Day 61", "2026-10-22"),
+      released("Undated"),
+      { cost: 0.01, maker: "openai", name: "Other", releasedOn: "2026-12-22" },
+    ]);
     expect(result.type === "split" && names(result.recommended)).toEqual([
-      "openai::Sol 2 (new)",
-      "openai::Luna",
+      "openai::Today (new)",
+      "openai::Day 60 (new)",
+      "openai::Day 61",
+      "openai::Undated",
     ]);
   });
 
@@ -293,8 +308,8 @@ describe("model picker split", () => {
 
   test("stays flat without a recommendation", () => {
     const unrated: Model[] = [
-      { maker: "mistral", name: "Large", unratedReason: "floating_alias" },
-      { maker: "mistral", name: "Small", unratedReason: "floating_alias" },
+      { maker: "mistral", name: "Large" },
+      { maker: "mistral", name: "Small" },
     ];
     expect(view(unrated, { selected: "mistral::Small" }).type).toBe("all");
   });
@@ -328,6 +343,8 @@ describe("the real catalogue", () => {
       options: [catalogue, deployment],
       query: "",
       selectedValue: null,
+      // Long after every release, so age plays no part.
+      today: Temporal.PlainDate.from("2100-01-01"),
     });
     expect(result).toEqual({
       type: "split",
@@ -335,6 +352,36 @@ describe("the real catalogue", () => {
         { option: catalogue, recommendation: "current", tradeoff: null },
       ],
       others: [{ option: deployment, recommendation: null, tradeoff: null }],
+    });
+  });
+
+  test("marks a curated model as new by its catalogue release day", () => {
+    const modelId = "claude-opus-5-6";
+    const released = Temporal.PlainDate.from(
+      getModelReleaseDate(modelId) ?? panic(`${modelId} has no release day`),
+    );
+    const option = {
+      displayName:
+        getModelDisplayMetadata(modelId)?.displayName ??
+        panic(`Missing metadata for ${modelId}`),
+      iconProvider: "anthropic",
+      provider: "anthropic",
+      value: `anthropic::${modelId}`,
+    };
+    // A search answers with one flat list.
+    const viewOn = (today: Temporal.PlainDate) =>
+      getModelPickerView({
+        benchmarks: [],
+        options: [option],
+        query: option.displayName,
+        selectedValue: null,
+        today,
+      });
+    expect(viewOn(released)).toMatchObject({
+      entries: [{ recommendation: "new" }],
+    });
+    expect(viewOn(released.add({ days: 61 }))).toMatchObject({
+      entries: [{ recommendation: "current" }],
     });
   });
 
@@ -361,6 +408,7 @@ describe("the real catalogue", () => {
       options,
       query: "",
       selectedValue: null,
+      today: TODAY,
     });
     expect(
       result.type === "split" &&
@@ -419,6 +467,7 @@ test("model picker filtering keeps exactly the folded display-name matches", () 
           options,
           query,
           selectedValue: null,
+          today: TODAY,
         });
         const needle = foldSearchMatchText(query.trim().toWellFormed());
         const expected = options.filter(({ displayName }) =>

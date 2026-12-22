@@ -52,6 +52,7 @@ import type {
 } from "@stll/ai-catalog";
 
 import {
+  ISO_DATE_PATTERN,
   parseOpenRouterReasoningDefaults,
   parseUpstreamCapabilities,
   resolveTemperaturePolicy,
@@ -116,6 +117,8 @@ export type CapabilityRow = {
   efforts: readonly ReasoningEffort[] | null;
   /** The most output tokens one response may carry. */
   outputTokens: number;
+  /** The day the provider released the model, or null when unpublished. */
+  releaseDate: string | null;
   temperaturePolicy: TemperaturePolicy;
   overrideReason: string | null;
 };
@@ -185,6 +188,7 @@ export const buildCapabilityRows = ({
           provider,
           efforts: override.reasoningEfforts,
           outputTokens: override.outputTokens,
+          releaseDate: null,
           temperaturePolicy:
             override.temperatureSupported &&
             providerAcceptsSamplingField(provider, "temperature")
@@ -295,6 +299,12 @@ export const buildCapabilityRows = ({
         provider,
         efforts,
         outputTokens: record.outputTokens,
+        // Some records name only a month; no day means no date.
+        releaseDate:
+          record.releaseDate !== null &&
+          ISO_DATE_PATTERN.test(record.releaseDate)
+            ? record.releaseDate
+            : null,
         temperaturePolicy: resolveTemperaturePolicy({
           modelId,
           provider,
@@ -325,6 +335,10 @@ export const renderCapabilitiesModule = (rows: CapabilityRow[]): string => {
         : `  // override: ${row.overrideReason}\n`;
     return `${comment}  "${row.modelId}": ${renderEfforts(row.efforts)},`;
   });
+  const releaseDateLines = rows.map(
+    (row) =>
+      `  "${row.modelId}": ${row.releaseDate === null ? "null" : `"${row.releaseDate}"`},`,
+  );
   const temperaturePolicyLines = rows.map(
     (row) => `  "${row.modelId}": "${row.temperaturePolicy}",`,
   );
@@ -441,6 +455,15 @@ ${temperaturePolicyLines.join("\n")}
 export const MODEL_OUTPUT_TOKEN_LIMITS = {
 ${outputTokenLines.join("\n")}
 } as const satisfies Record<OfferedBYOKModelId, number>;
+
+/**
+ * The day each offered model was released (models.dev \`release_date\`), or
+ * null when no exact day is published. Consumers must go through
+ * \`getModelReleaseDate\`.
+ */
+export const MODEL_RELEASE_DATES = {
+${releaseDateLines.join("\n")}
+} as const satisfies Record<OfferedBYOKModelId, string | null>;
 `;
 };
 

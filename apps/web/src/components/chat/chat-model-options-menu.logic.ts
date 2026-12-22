@@ -1,5 +1,6 @@
 import {
   getModelDisplayMetadata,
+  getModelReleaseDate,
   isTanStackDeploymentAIProvider,
   RECOMMENDED_CHAT_MODELS,
 } from "@stll/ai-catalog";
@@ -7,6 +8,7 @@ import type { ModelDisplayMetadata, ReasoningEffort } from "@stll/ai-catalog";
 import { classifyBenchmarkModelOptions } from "@stll/ai-catalog/benchmark-frontier";
 import type { ModelBenchmarkTradeoff } from "@stll/ai-catalog/benchmark-frontier";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
+import type { Temporal } from "@stll/time";
 
 import { decodeModelSelection } from "@/components/ai-config-role-models.logic";
 import type { ChatModelBenchmarkOption } from "@/features/chat/queries";
@@ -44,14 +46,13 @@ export type ModelPickerBenchmark = Pick<
   | "iconProvider"
   | "measurements"
   | "provider"
-  | "unratedReason"
   | "value"
 >;
 
 /**
  * Why a row sits in the Recommended section.
  * - `current`: on the catalogue's curated Recommended list.
- * - `new`: the same, and too new for Text Arena to have ranked it yet.
+ * - `new`: the same, and released within the last `NEW_MODEL_DAYS` days.
  * - `selected`: not recommended, kept visible because it is the current pick.
  * - `null`: listed only under All models.
  */
@@ -60,8 +61,13 @@ export type ModelRecommendation = "current" | "new" | "selected" | null;
 /** The catalogue's say on a model: whether it is curated, its successor. */
 export type ModelLineage = {
   recommended: boolean;
+  /** ISO day of the release; `null` when the provider published none. */
+  releasedOn: string | null;
   supersededBy?: string;
 };
+
+/** How long after its release a recommended model is marked as new. */
+const NEW_MODEL_DAYS = 60;
 
 // Any route to a curated model qualifies, so match on the product shown.
 const isRecommendedProduct = ({
@@ -92,6 +98,7 @@ const catalogueLineage = (value: string): ModelLineage | undefined => {
   }
   return {
     recommended: isRecommendedProduct(metadata),
+    releasedOn: getModelReleaseDate(selection.modelId),
     ...(metadata.supersededBy === undefined
       ? {}
       : { supersededBy: metadata.supersededBy }),
@@ -162,17 +169,16 @@ type Recommendation = Exclude<ModelRecommendation, "selected">;
  * otherwise on the first route in catalogue order.
  */
 const getModelRecommendations = ({
-  benchmarks,
   lineageOf,
   options,
+  today,
 }: {
-  benchmarks: readonly ModelPickerBenchmark[];
   lineageOf: (value: string) => ModelLineage | undefined;
   options: readonly ModelPickerOption[];
+  today: Temporal.PlainDate;
 }): ReadonlyMap<string, Recommendation> => {
-  const unratedReasons = new Map(
-    benchmarks.map(({ unratedReason, value }) => [value, unratedReason]),
-  );
+  // ISO days sort as text.
+  const newSince = today.subtract({ days: NEW_MODEL_DAYS }).toString();
   const preferred = new Map<
     string,
     { option: ModelPickerOption; recommendation: Recommendation }
@@ -183,7 +189,9 @@ const getModelRecommendations = ({
       continue;
     }
     const recommendation: Recommendation =
-      unratedReasons.get(option.value) === "too_new" ? "new" : "current";
+      lineage.releasedOn !== null && lineage.releasedOn >= newSince
+        ? "new"
+        : "current";
     const key = `${option.iconProvider}::${option.displayName}`;
     const existing = preferred.get(key);
     if (
@@ -213,18 +221,20 @@ export const getModelPickerView = <TOption extends ModelPickerOption>({
   options,
   query,
   selectedValue,
+  today,
 }: {
   benchmarks: readonly ModelPickerBenchmark[];
   lineageOf?: (value: string) => ModelLineage | undefined;
   options: readonly TOption[];
   query: string;
   selectedValue: string | null;
+  today: Temporal.PlainDate;
 }): ModelPickerView<TOption> => {
   const tradeoffs = classifySelectableModels(options, benchmarks, lineageOf);
   const recommendations = getModelRecommendations({
-    benchmarks,
     lineageOf,
     options,
+    today,
   });
   const entries = options.map((option): ModelPickerEntry<TOption> => ({
     option,
