@@ -11,6 +11,7 @@ import {
   startFeatureAccessGrantsRefresh,
 } from "@/api/env-feature-access";
 import type { FeatureAccessGrants } from "@/api/lib/feature-access/grants-schema";
+import { resetFailureObservationsForTesting } from "@/api/lib/observability/failure-shadow";
 import { logger } from "@/api/lib/observability/logger";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 
@@ -222,6 +223,8 @@ describe("feature access grant refresh", () => {
       await jest.advanceTimersByTimeAsync(1);
       expect(requestSignal?.aborted).toBe(true);
       await pending;
+      // The failure counter starts its own flush timer on its first observation.
+      resetFailureObservationsForTesting();
       // Startup has handed off to the periodic refresh.
       expect(jest.getTimerCount()).toBe(1);
       expect(readFeatureAccessGrants()).toEqual({
