@@ -107,6 +107,8 @@ const expectOutcome = (expected: {
   tool: string;
   outcome: string;
   mode?: string;
+  /** Set for a call served over HTTP, whose body the transport meters. */
+  requestBytes?: number;
 }) => {
   const calls = records.filter(
     ({ attributes }) => attributes?.["event"] === "mcp_tool_call",
@@ -127,6 +129,9 @@ const expectOutcome = (expected: {
       mode: expected.mode ?? "default",
       outcome: expected.outcome,
       duration_ms: expect.any(Number),
+      ...(expected.requestBytes === undefined
+        ? {}
+        : { request_bytes: expected.requestBytes }),
     },
   });
   // A refusal adds only its known code, declared argument names and closed
@@ -613,6 +618,28 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
         readMcpResource,
         recordMcpSessionInitialized: () => undefined,
       });
+      const body = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: admitted ? "list_matters" : "save_time_entry",
+          // Two bytes a character, so a character count is not the size.
+          arguments: admitted
+            ? { query: `${PRIVATE_TEXT}${"é".repeat(8)}` }
+            : { ...createArgs, narrative: `${PRIVATE_TEXT}${"é".repeat(8)}` },
+          _meta: {
+            [CLIENT_CAPABILITIES_META_KEY]: {},
+            [CLIENT_INFO_META_KEY]: {
+              name: "stella-test",
+              version: "1.0.0",
+            },
+            [PROTOCOL_VERSION_META_KEY]: "2026-07-28",
+          },
+        },
+      });
+      const requestBytes = Buffer.byteLength(body, "utf-8");
+      expect(requestBytes).not.toBe(body.length);
       const response = await handler(
         new Request("http://localhost/mcp", {
           method: "POST",
@@ -624,23 +651,7 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
             "mcp-method": "tools/call",
             "mcp-name": admitted ? "list_matters" : "save_time_entry",
           },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: {
-              name: admitted ? "list_matters" : "save_time_entry",
-              arguments: admitted ? { query: PRIVATE_TEXT } : createArgs,
-              _meta: {
-                [CLIENT_CAPABILITIES_META_KEY]: {},
-                [CLIENT_INFO_META_KEY]: {
-                  name: "stella-test",
-                  version: "1.0.0",
-                },
-                [PROTOCOL_VERSION_META_KEY]: "2026-07-28",
-              },
-            },
-          }),
+          body,
         }),
       );
       expect(response.status).toBe(200);
@@ -661,6 +672,7 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
       expectOutcome({
         tool: admitted ? "list_matters" : "save_time_entry",
         outcome: internal ? "internal_error" : "tool_error",
+        requestBytes,
       });
     });
   }

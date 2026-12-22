@@ -58,6 +58,7 @@ const CONTEXT_STORES = {
   "mcp.factory-state": REQUEST,
   "mcp.request-metrics": REQUEST,
   "mcp.response-disposition": REQUEST,
+  "mcp.tool-call-capability": REQUEST,
   "mcp.tool-call-phases": REQUEST,
   "observability.request-context": REQUEST,
   "observability.request-work": REQUEST,
