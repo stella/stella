@@ -38,7 +38,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { roleOptions } = await import("@/lib/auth-queries");
+const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
 const { Route } = await import("./organization.ai");
@@ -152,6 +152,8 @@ const mount = async (
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
+  // The signed-in frame has read the session before a settings page shows.
+  await client.query(sessionOptions);
   client.setQueryData(roleOptions.queryKey, "owner");
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({

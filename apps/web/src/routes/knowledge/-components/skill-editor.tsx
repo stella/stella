@@ -772,9 +772,8 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
 
   const replaceResource = useResourceMutation({
     resource: {
-      type: "none",
-      reason:
-        "onChanged invalidates organization-scoped skill details, revisions and catalogue queries after replacement.",
+      mutation: "updateSkillResource",
+      scope: { type: "organization" },
     },
     mutationFn: async (payload: { path: string; content: string }) =>
       write(async (expectedUpdatedAt) =>

@@ -29,7 +29,6 @@ export const useLetterheadStatus = () => {
   return {
     organizationId,
     userId,
-    queryKey: options.queryKey,
     canRead,
     pending,
     failed,

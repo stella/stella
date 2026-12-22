@@ -23,6 +23,7 @@ const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { allCorrespondenceQueryRoot } =
   await import("@/lib/resource-query-roots.logic");
 const { OrganizationDataBoxesCard } = await import("./data-boxes-card");
@@ -50,7 +51,8 @@ afterEach(() => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
-const mount = () => {
+const mount = async ({ loseReply = false }: { loseReply?: boolean } = {}) => {
+  let reads = 0;
   const boxIds = new Set(["abc1234"]);
   const writes: { method: string; path: string; capability: string | null }[] =
     [];
@@ -97,6 +99,11 @@ const mount = () => {
           path: pathname,
           capability: request.headers.get(CAPABILITY_REQUEST_HEADER),
         });
+        if (loseReply) {
+          throw new TypeError("Failed to fetch");
+        }
+      } else {
+        reads += 1;
       }
       return Response.json({
         boxIds: [...boxIds],
@@ -108,6 +115,7 @@ const mount = () => {
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
+  await client.query(sessionOptions);
   client.setQueryData(roleOptions.queryKey, "owner");
   client.setQueryData(CORRESPONDENCE_KEY, { revision: 1 });
   const view = render(
@@ -119,11 +127,11 @@ const mount = () => {
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
   );
-  return { view, client, writes };
+  return { view, client, writes, reads: () => reads };
 };
 
 test("data-box settings validate IDs and declare writes while refreshing correspondence", async () => {
-  const { view, client, writes } = mount();
+  const { view, client, writes, reads } = await mount();
   expect(await view.findByText("abc1234")).toBeDefined();
   const input = view.getByLabelText(
     messages.contacts.communication.dataBoxPlaceholder,
@@ -141,6 +149,8 @@ test("data-box settings validate IDs and declare writes while refreshing corresp
   fireEvent.change(input, { target: { value: "NEWBOX1" } });
   fireEvent.click(add);
   expect(await view.findByText("newbox1")).toBeDefined();
+  // The save itself reads once; the live event for it is not delivered here.
+  expect(reads()).toBe(2);
   expect(writes).toEqual([
     {
       method: "POST",
@@ -169,4 +179,19 @@ test("data-box settings validate IDs and declare writes while refreshing corresp
   await waitFor(() =>
     expect(client.getQueryState(CORRESPONDENCE_KEY)?.isInvalidated).toBe(true),
   );
+});
+
+test("a data box added without an answer shows after one read, with its correspondence", async () => {
+  const { view, client, writes, reads } = await mount({ loseReply: true });
+  await view.findByText("abc1234");
+  fireEvent.change(
+    view.getByLabelText(messages.contacts.communication.dataBoxPlaceholder),
+    { target: { value: "newbox1" } },
+  );
+  fireEvent.click(view.getByRole("button", { name: messages.common.add }));
+  expect(await view.findByText("newbox1")).toBeDefined();
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(writes).toHaveLength(1);
+  expect(reads()).toBe(2);
+  expect(client.getQueryState(CORRESPONDENCE_KEY)?.isInvalidated).toBe(true);
 });
