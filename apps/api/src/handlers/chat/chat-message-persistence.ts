@@ -77,7 +77,6 @@ import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
 import type { CheckpointRestore } from "@/api/handlers/chat/resumed-answers";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
-import { lockedChatThreadContextModeOnTx } from "@/api/handlers/chat/thread-shares/access";
 import {
   chatRewriteKeepingOnTx,
   keepChatMessageRewriteOnTx,
@@ -107,6 +106,7 @@ import {
   expandThreadDataScopeOnTx,
   replaceThreadDataScopeOnTx,
 } from "@/api/lib/chat/data-scope";
+import { lockedChatThreadContextModeOnTx } from "@/api/lib/chat/thread-access";
 import {
   type ChatThreadNamesAdded,
   type ChatThreadNamesRead,

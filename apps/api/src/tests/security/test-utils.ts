@@ -14,7 +14,7 @@ import {
 } from "@/api/lib/db-query-counter";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-const allRelations = {
+export const allRelations = {
   ...schema.relations,
   ...authSchema.authRelationsPart,
 };

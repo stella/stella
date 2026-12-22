@@ -1,7 +1,9 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { CITATION_CHECK_CLAIM_MAX_CHARS } from "@stll/api-contract/citation-check";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
 
@@ -10,16 +12,21 @@ import messages from "@/i18n/langs/en.json";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { act, cleanup, render, waitFor } =
+const { act, cleanup, render, renderHook, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { getAnalytics } = await import("@/lib/analytics/provider");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
+const { useCitationCheck } =
+  await import("@/features/case-law/citation-check/use-citation-check");
 const { useDocxCitationCheck } = await import("./use-docx-citation-check");
 
 const ORGANIZATION_ID = "citation-org";
@@ -62,6 +69,7 @@ const clients: InstanceType<typeof QueryClient>[] = [];
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
+  mock.restore();
   for (const client of clients) {
     client.clear();
   }
@@ -82,6 +90,7 @@ const renderCitationCheck = (status: "enabled" | "hidden" | "undeclared") => {
     }).queryKey,
     settings(status),
   );
+  client.setQueryData(roleOptions.queryKey, "member");
   const forwarded: string[] = [];
   const onSelectionTextChange = (selection: { text: string }) => {
     forwarded.push(selection.text);
@@ -115,7 +124,9 @@ const renderCitationCheck = (status: "enabled" | "hidden" | "undeclared") => {
         }}
       >
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <Harness />
+          <FormattingProvider locale="en" timeZone="UTC">
+            <Harness />
+          </FormattingProvider>
         </IntlProvider>
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
@@ -172,4 +183,116 @@ test("with the feature enabled a selection naming a decision offers the check an
     ).toEqual(["stella.check-citation"]);
   });
   expect(forwarded.at(0)).toBe(CITING_SENTENCE);
+});
+
+const answerChecksWith = (answer: unknown, status: number) => {
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(new Request(input, init).url);
+      return await Promise.resolve(Response.json(answer, { status }));
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  return requests;
+};
+
+const USAGE_REFUSAL = {
+  code: "usage_limit_exceeded",
+  message: "Refused",
+  reason: "usage_limit_exceeded",
+  required: 1,
+  available: 0,
+};
+
+/** Selects the text and picks "Check citation" from the context menu. */
+const checkSelection = async (text: string) => {
+  const { current } = renderCitationCheck("enabled");
+  const range = { from: 0, to: text.length };
+  await waitFor(() => {
+    act(() => {
+      current().editorProps.onSelectionTextChange({ ...range, text });
+    });
+    expect(current().editorProps.onCustomContextAction).toBeDefined();
+  });
+  await act(async () => {
+    current().editorProps.onCustomContextAction?.(
+      "stella.check-citation",
+      range,
+    );
+    await Promise.resolve();
+  });
+};
+
+test("a selection's check refused for usage shows the usage limit and is no failure", async () => {
+  const requests = answerChecksWith(USAGE_REFUSAL, 402);
+  const capture = spyOn(getAnalytics(), "captureError");
+  await checkSelection(CITING_SENTENCE);
+
+  expect(await screen.findByText("AI usage limit reached")).toBeDefined();
+  expect(
+    screen.queryByText("The citation check did not complete. Try again."),
+  ).toBeNull();
+  expect(requests).toHaveLength(1);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+const selectionOfLength = (length: number) =>
+  CITING_SENTENCE.padEnd(length, " and so on");
+
+test("a selection longer than a check judges asks for a shorter one and sends nothing", async () => {
+  const requests = answerChecksWith(USAGE_REFUSAL, 402);
+  const capture = spyOn(getAnalytics(), "captureError");
+  await checkSelection(selectionOfLength(CITATION_CHECK_CLAIM_MAX_CHARS + 1));
+
+  expect(
+    await screen.findByText(
+      "The selected text is too long to check. Select at most 2,000 characters.",
+    ),
+  ).toBeDefined();
+  expect(requests).toEqual([]);
+  expect(capture).not.toHaveBeenCalled();
+});
+
+test("a selection as long as a check judges is sent", async () => {
+  const requests = answerChecksWith(USAGE_REFUSAL, 402);
+  await checkSelection(selectionOfLength(CITATION_CHECK_CLAIM_MAX_CHARS));
+
+  expect(await screen.findByText("AI usage limit reached")).toBeDefined();
+  expect(requests).toHaveLength(1);
+});
+
+test("a selection the endpoint does not accept is final and reported once", async () => {
+  const requests = answerChecksWith(
+    { code: API_VALIDATION_ERROR_CODE, message: "Invalid request" },
+    422,
+  );
+  const capture = spyOn(getAnalytics(), "captureError");
+  await checkSelection(CITING_SENTENCE);
+
+  expect(
+    await screen.findByText("This citation cannot be checked."),
+  ).toBeDefined();
+  expect(
+    screen.queryByText("The citation check did not complete. Try again."),
+  ).toBeNull();
+  expect(requests).toHaveLength(1);
+  expect(capture).toHaveBeenCalledTimes(1);
+});
+
+test("a settled paragraph's check refused for usage stays quiet", async () => {
+  const requests = answerChecksWith(USAGE_REFUSAL, 402);
+  const capture = spyOn(getAnalytics(), "captureError");
+  const { result } = renderHook(() => useCitationCheck());
+  await act(
+    async () =>
+      await result.current.runSettledParagraph({
+        blockId: null,
+        paragraphText: CITING_SENTENCE,
+      }),
+  );
+
+  expect(requests).toHaveLength(1);
+  expect(result.current.state).toEqual({ results: [], pending: null });
+  expect(capture).not.toHaveBeenCalled();
 });

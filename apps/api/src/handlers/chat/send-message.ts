@@ -259,10 +259,6 @@ import {
   storedRestorationsOf,
 } from "@/api/handlers/chat/third-party-boundary";
 import {
-  refuseComputerWhileCoworking,
-  sharedScopeRefusalOf,
-} from "@/api/handlers/chat/thread-shares/access";
-import {
   createToolReadScopeRecorder,
   recordToolReadScope,
 } from "@/api/handlers/chat/tool-read-scope";
@@ -406,6 +402,10 @@ import {
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
+import {
+  refuseComputerWhileCoworking,
+  sharedScopeRefusalOf,
+} from "@/api/lib/chat/thread-access";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import {
   type ChatThreadNamesRead,

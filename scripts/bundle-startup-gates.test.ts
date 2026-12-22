@@ -547,7 +547,7 @@ describe("message catalogs at startup", () => {
         [SHELL_CATALOG_MODULE]: 4000,
         "src/i18n/namespaces/en/billing.json": 3000,
         "src/i18n/langs/en.json": 90_000,
-        "src/components/docx/citation-check/i18n/langs/en.json": 500,
+        "src/features/case-law/citation-check/i18n/langs/en.json": 500,
       }),
     ],
     [chunk("lazy-b.js", { "src/i18n/namespaces/cs/chat.json": 7000 })],
