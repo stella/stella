@@ -3545,16 +3545,16 @@ const renderToolCallPart = (
   const request = readOnly
     ? null
     : localRunRequestOfCall(message.metadata, part.id);
-  const { part: askedPart, scope } = askedLocalRunCall(part, request);
-  const approvalCard = (asked: ApprovalToolPart, awaiting: boolean) => (
+  const { part: askedPart, asked } = askedLocalRunCall(part, request);
+  const approvalCard = (shown: ApprovalToolPart, awaiting: boolean) => (
     <ToolApprovalCard
       action={action}
       activeFileName={activeFileName}
       isAwaitingUser={awaiting}
       isTurnActive={isTurnActive}
       key={part.id}
-      part={asked}
-      scope={scope}
+      asked={asked}
+      part={shown}
     />
   );
   const toolCallCard = (

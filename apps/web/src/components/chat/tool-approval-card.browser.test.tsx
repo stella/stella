@@ -140,7 +140,7 @@ const renderCard = (
           isAwaitingUser
           isTurnActive={false}
           part={part}
-          scope={null}
+          asked={null}
         />
       </ChatApprovalContext>
     </IntlProvider>

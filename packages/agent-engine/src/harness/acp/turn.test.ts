@@ -1907,6 +1907,7 @@ describe("a call refused while the turn waits on its background work", () => {
     { name: "asked too much to show", count: 501, options: [YES, NO] },
     { name: "asked with no answer to give", count: 1, options: [] },
     { name: "denied by the member", count: 1, options: [YES, NO] },
+    { name: "denied, with no refusal to give", count: 1, options: [YES] },
     { name: "changed before its approval", count: 1, options: [YES, NO] },
     { name: "changed, with no refusal to give", count: 1, options: [YES] },
   ])("ends, and so does the turn: $name", async ({ name, count, options }) => {

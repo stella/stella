@@ -1756,11 +1756,19 @@ export class AcpTurnSession {
     const option = pending.options.find(
       (offered) => offered.decision === response.decision,
     );
-    if (option === undefined) {
+    if (option === undefined && response.decision !== "deny") {
       return respondError(
         "invalid_response",
         "The request did not offer this decision.",
       );
+    }
+    if (option === undefined) {
+      // An agent that names no way to refuse is still refused.
+      this.closePermission(response.requestId, pending, {
+        outcome: { outcome: "cancelled" },
+        declinesCall: true,
+      });
+      return Result.ok();
     }
     if (response.decision !== "deny" && !isStillAsked(pending.about)) {
       const refusal = pending.options.find(

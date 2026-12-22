@@ -2,7 +2,9 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
+import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
 import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
+import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -20,7 +22,8 @@ const { default: czech } = await import("@/i18n/langs/cs.json");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
-const { awaitedLocalRunApproval } = await import("./local-run-request.logic");
+const { askedLocalRunCall, awaitedLocalRunApproval } =
+  await import("./local-run-request.logic");
 
 afterEach(() => {
   cleanup();
@@ -75,7 +78,7 @@ const renderPendingCard = (
             isAwaitingUser
             isTurnActive={false}
             part={pendingWebSearch}
-            scope={null}
+            asked={null}
           />
         </ChatApprovalContext>
       </IntlProvider>
@@ -219,7 +222,7 @@ test("a coding agent's web search asks with its query on the card", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive
-            scope={null}
+            asked={null}
             part={{
               approval: { id: "harness-search-approval", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -249,7 +252,7 @@ test("a denied approval restored as an SDK error shows only its denial status", 
           <ToolApprovalCard
             isAwaitingUser={false}
             isTurnActive={false}
-            scope={null}
+            asked={null}
             part={{
               approval: {
                 approved: false,
@@ -292,7 +295,7 @@ test("an approved call its turn ended before it started shows as stopped, as its
           <ToolApprovalCard
             isAwaitingUser={false}
             isTurnActive={false}
-            scope={null}
+            asked={null}
             part={{
               approval: {
                 approved: true,
@@ -334,7 +337,7 @@ const renderDocxEditApproval = (
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive={false}
-            scope={null}
+            asked={null}
             part={{
               approval: { id: "pending-docx-edit", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -402,7 +405,7 @@ test("a document edit approval says what changes, never a block id", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive={false}
-            scope={null}
+            asked={null}
             part={{
               approval: { id: "pending-docx-edit", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -439,7 +442,7 @@ test("a coding agent's step names what it acts on before it is allowed", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive
-            scope={null}
+            asked={null}
             part={{
               approval: { id: "native-approval", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -516,8 +519,8 @@ test("every kind of tool's card lists all the files its action touches, the firs
             <ToolApprovalCard
               isAwaitingUser
               isTurnActive
+              asked={{ scope, answers: ["approve", "deny"] }}
               part={asked}
-              scope={scope}
             />
           </ChatApprovalContext>
         </IntlProvider>
@@ -540,55 +543,146 @@ test("every kind of tool's card lists all the files its action touches, the firs
   }
 });
 
-const renderScope = (
-  scope: ChatLocalRunApprovalScope,
-  command: string,
-  tool?: { name: string; input: unknown },
-) => {
-  const { name, input } = tool ?? {
-    name: "command_execution",
-    input: { command },
-  };
-  const asked = awaitedLocalRunApproval(
-    { ...pendingWebSearch, id: "scope-call" },
-    {
-      requestId: "00000000-0000-7000-8000-0000000000a2",
+type RunAsk = {
+  requestId?: string;
+  scope?: ChatLocalRunApprovalScope;
+  command?: string;
+  tool?: { name: string; input: unknown };
+  decisions?: ChatLocalRunApprovalAnswer[];
+};
+
+/** The card of a step a run asks about, its next request, and its answers. */
+const renderRunAsk = (first: RunAsk) => {
+  const answered: string[] = [];
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
+  const card = ({
+    requestId = "00000000-0000-7000-8000-0000000000a2",
+    scope = {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [],
+      grants: [],
+    },
+    command = "ls",
+    tool = { name: "command_execution", input: { command } },
+    decisions = ["approve", "approve_for_session", "deny"],
+  }: RunAsk) => {
+    const step = { ...pendingWebSearch, id: "scope-call" };
+    const request: ChatLocalRunRequest = {
+      requestId,
       toolCallId: "scope-call",
       status: "pending",
       ask: {
         kind: "approval",
         message: command,
         reason: null,
-        toolName: name,
-        input,
+        toolName: tool.name,
+        input: tool.input,
         scope,
         approvalKind: "command",
-        decisions: ["approve", "approve_for_session", "deny"],
+        decisions,
       },
+    };
+    const part = awaitedLocalRunApproval(step, request, true);
+    if (part === null) {
+      throw new Error("The run asks nothing");
+    }
+    return (
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <ChatApprovalContext
+            value={{
+              ...testChatApprovalContextValue,
+              handleApprove: (id: string) => {
+                answered.push(`once ${id}`);
+              },
+              handleApproveForRun: (id: string) => {
+                answered.push(`run ${id}`);
+              },
+              handleDeny: (id: string) => {
+                answered.push(`deny ${id}`);
+              },
+            }}
+          >
+            <ToolApprovalCard
+              asked={askedLocalRunCall(step, request).asked}
+              isAwaitingUser
+              isTurnActive
+              part={part}
+            />
+          </ChatApprovalContext>
+        </IntlProvider>
+      </QueryClientProvider>
+    );
+  };
+  const view = render(card(first));
+  return {
+    answered,
+    askAgain: (next: RunAsk) => {
+      view.rerender(card(next));
     },
-    true,
-  );
-  if (asked === null) {
-    throw new Error("The run asks nothing");
-  }
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { enabled: false } },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <ChatApprovalContext value={testChatApprovalContextValue}>
-          <ToolApprovalCard
-            isAwaitingUser
-            isTurnActive
-            part={asked}
-            scope={scope}
-          />
-        </ChatApprovalContext>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+    view,
+  };
 };
+const renderScope = (
+  scope: ChatLocalRunApprovalScope,
+  command: string,
+  tool?: RunAsk["tool"],
+) =>
+  renderRunAsk({ scope, command, ...(tool === undefined ? {} : { tool }) })
+    .view;
+
+const ANSWER_NAMES = {
+  approve: messages.chat.approval.allowOnce,
+  approve_for_session: messages.chat.approval.allowInConversation,
+  deny: messages.chat.approval.deny,
+} as const satisfies Record<ChatLocalRunApprovalAnswer, string>;
+
+test("a run's card offers the answers the run takes, and always a denial", async () => {
+  const command = { name: "command_execution", input: { command: "ls" } };
+  const once = { name: "suggest_changes", input: {} };
+  for (const { tool, decisions, offered } of [
+    {
+      tool: command,
+      decisions: ["approve", "approve_for_session", "deny"],
+      offered: ["approve", "approve_for_session", "deny"],
+    },
+    {
+      tool: command,
+      decisions: ["approve_for_session"],
+      offered: ["approve_for_session", "deny"],
+    },
+    { tool: command, decisions: [], offered: ["deny"] },
+    {
+      tool: once,
+      decisions: ["approve", "approve_for_session"],
+      offered: ["approve", "deny"],
+    },
+  ] as const) {
+    const { answered, view } = renderRunAsk({
+      tool,
+      decisions: [...decisions],
+    });
+    expect(
+      view
+        .getAllByRole("button")
+        .map(({ textContent }) => textContent)
+        .filter((name) => Object.values(ANSWER_NAMES).includes(name)),
+    ).toEqual(offered.map((answer) => ANSWER_NAMES[answer]));
+    await act(async () => {
+      view.getByRole("button", { name: ANSWER_NAMES[offered[0]] }).click();
+      await Promise.resolve();
+    });
+    const sent = { approve: "once", approve_for_session: "run", deny: "deny" };
+    expect(answered).toEqual([
+      `${sent[offered[0]]} 00000000-0000-7000-8000-0000000000a2`,
+    ]);
+    cleanup();
+  }
+});
 
 test("a shortened command says so and opens whole", async () => {
   const command = "cat > a.md <<'EOF'\nfirst  line\nEOF\nrm b.md";

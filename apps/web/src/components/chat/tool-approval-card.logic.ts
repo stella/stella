@@ -1,3 +1,4 @@
+import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import {
   SHAREPOINT_REFUSAL_CODE,
@@ -100,6 +101,51 @@ export const hasAutomaticApproval = ({
   ((canAllowInConversation &&
     isToolApprovedByGrant(conversationApprovedTools, name)) ||
     (canAlwaysAllow && isToolApprovedByGrant(alwaysApprovedTools, name)));
+
+/**
+ * What a card offers beside a denial. A run's approval offers what the run
+ * takes and nothing more: a grant stella stores would outlive the run, so it
+ * is offered only where stella itself asks (`answers` is `null`).
+ */
+export const offeredApprovals = ({
+  answers,
+  canAllowInConversation,
+  canAlwaysAllow,
+  offeredSite,
+}: {
+  answers: readonly ChatLocalRunApprovalAnswer[] | null;
+  canAllowInConversation: boolean;
+  canAlwaysAllow: boolean;
+  offeredSite: string | null;
+}) => {
+  if (answers === null) {
+    return {
+      once: true,
+      site: offeredSite,
+      conversation: canAllowInConversation ? "grant" : null,
+      always: canAlwaysAllow,
+    } as const;
+  }
+  const forRun = answers.includes("approve_for_session");
+  return {
+    once: answers.includes("approve"),
+    site: forRun ? offeredSite : null,
+    // For a browser step the website is what the run keeps.
+    conversation: forRun && offeredSite === null ? "run" : null,
+    always: false,
+  } as const;
+};
+
+/**
+ * Whether a stored grant may answer the card: a run takes only the answers
+ * it named, a website's grant by the one for the rest of the run.
+ */
+export const takesStoredAnswer = (
+  answers: readonly ChatLocalRunApprovalAnswer[] | null,
+  by: "site" | "tool",
+) =>
+  answers === null ||
+  answers.includes(by === "site" ? "approve_for_session" : "approve");
 
 /**
  * Stable discriminator for the server-executed `suggest_changes` variant's

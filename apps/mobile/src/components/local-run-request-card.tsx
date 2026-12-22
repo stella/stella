@@ -5,6 +5,10 @@ import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import {
+  type ChatLocalRunApprovalAnswer,
+  localRunApprovalAnswers,
+} from "@stll/api-contract/chat-local-run-approval-answers";
+import {
   CHAT_LOCAL_RUN_GRANTING_ANSWERS,
   type ChatLocalRunApprovalField,
   type ChatLocalRunApprovalGrant,
@@ -202,7 +206,13 @@ const ApprovalGrants = ({
  * All an approval allows, whatever tool asks: its whole command, what else it
  * was given, every path it touches, and what else the answer opens.
  */
-const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
+const ApprovalScope = ({
+  answers,
+  scope,
+}: {
+  answers: readonly ChatLocalRunApprovalAnswer[];
+  scope: ChatLocalRunApprovalScope;
+}) => {
   const t = useTranslations("chat");
   switch (scope.type) {
     case "unknown":
@@ -218,7 +228,9 @@ const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
           ) : null}
           <ApprovalFields fields={scope.fields} />
           <ApprovalPaths paths={scope.paths} />
-          <ApprovalGrants grants={scope.grants} />
+          <ApprovalGrants
+            grants={scope.grants.filter(({ by }) => answers.includes(by))}
+          />
         </>
       );
     default:
@@ -300,13 +312,14 @@ export const LocalRunRequestCard = ({
       />
     );
   }
+  const answers = localRunApprovalAnswers(ask);
   return (
     <View className="gap-3" key={request.requestId}>
       <Text variant="label">{ask.message}</Text>
       <LocalRunApprovalAbout ask={ask} />
-      <ApprovalScope scope={ask.scope} />
+      <ApprovalScope answers={answers} scope={ask.scope} />
       <View className="flex-row flex-wrap gap-2">
-        {ask.decisions.includes("approve") ? (
+        {answers.includes("approve") ? (
           <Button
             disabled={busy}
             onPress={() => {
@@ -317,7 +330,7 @@ export const LocalRunRequestCard = ({
             {t("approvalAllowOnce")}
           </Button>
         ) : null}
-        {ask.decisions.includes("approve_for_session") ? (
+        {answers.includes("approve_for_session") ? (
           <Button
             disabled={busy}
             onPress={() => {
@@ -329,18 +342,16 @@ export const LocalRunRequestCard = ({
             {t("approvalAllowInConversation")}
           </Button>
         ) : null}
-        {ask.decisions.includes("deny") ? (
-          <Button
-            disabled={busy}
-            onPress={() => {
-              answer({ type: "approval", decision: "deny" });
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {t("approvalDeny")}
-          </Button>
-        ) : null}
+        <Button
+          disabled={busy}
+          onPress={() => {
+            answer({ type: "approval", decision: "deny" });
+          }}
+          size="sm"
+          variant="outline"
+        >
+          {t("approvalDeny")}
+        </Button>
       </View>
     </View>
   );

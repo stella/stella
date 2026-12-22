@@ -949,7 +949,7 @@ describe("an approved call its turn ended before it started", () => {
           <ToolApprovalCard
             isAwaitingUser={false}
             isTurnActive={false}
-            scope={null}
+            asked={null}
             part={{
               approval: {
                 approved: true,

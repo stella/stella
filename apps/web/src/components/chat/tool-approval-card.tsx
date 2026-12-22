@@ -101,6 +101,7 @@ import {
   type LocalBrowserQuestion,
   localBrowserQuestion,
 } from "@/components/chat/local-browser-site";
+import type { LocalRunAsked } from "@/components/chat/local-run-request.logic";
 import { useLocalRunSubtitleText } from "@/components/chat/local-run-subtitle";
 import { findMcpConnectorIconHref } from "@/components/chat/mcp-connector-icon";
 import {
@@ -108,7 +109,9 @@ import {
   describeProposedDocxEdits,
   describeSuggestChangesApplyOutcome,
   hasAutomaticApproval,
+  offeredApprovals,
   type ProposedDocxInput,
+  takesStoredAnswer,
 } from "@/components/chat/tool-approval-card.logic";
 import {
   buildRegistryWriteSummaryRows,
@@ -427,8 +430,8 @@ type ToolApprovalCardProps = {
   /** Whether the turn this card belongs to is still running. */
   isTurnActive: boolean;
   part: ApprovalToolPart;
-  /** Every file and folder the action touches; none for a tool of stella's. */
-  scope: ChatLocalRunApprovalScope | null;
+  /** What a run on the member's computer asked; `null` when stella asks. */
+  asked: LocalRunAsked | null;
 };
 
 // Connector reads only decorate the card with an icon; the approval stays
@@ -858,8 +861,10 @@ export const ToolApprovalCard = ({
   isAwaitingUser,
   isTurnActive,
   part,
-  scope,
+  asked,
 }: ToolApprovalCardProps) => {
+  const scope = asked?.scope ?? null;
+  const answers = asked?.answers ?? null;
   const {
     activeOrganizationId,
     approvalIdsAwaitedAtOpen,
@@ -868,8 +873,6 @@ export const ToolApprovalCard = ({
     conversationApprovedTools,
     confirmStoredApprovalGrant,
     blockedApprovalTools,
-    handleAllowInConversation: onAllowInConversation,
-    handleAlwaysAllow: onAlwaysAllow,
     handleApprove: onApprove,
     handleDeny: onDeny,
   } = useChatApproval();
@@ -929,6 +932,12 @@ export const ToolApprovalCard = ({
     threadId: browserGate?.threadId ?? null,
     unconfirmed: approvalId === unconfirmedGrantApprovalId,
   });
+  const offered = offeredApprovals({
+    answers,
+    canAllowInConversation,
+    canAlwaysAllow,
+    offeredSite: browserApproval.offeredSite,
+  });
   // A stored grant or website approval answers a card only once the API
   // confirms it still holds; a browser step the level decides needs none.
   const isGrantAutoApproval =
@@ -948,6 +957,10 @@ export const ToolApprovalCard = ({
     !isBlocked &&
     !awaitedAtOpen(approvalId, approvalIdsAwaitedAtOpen) &&
     !requiresPerCallChatApproval(name) &&
+    takesStoredAnswer(
+      answers,
+      browserApproval.siteGrantOrigin === null ? "tool" : "site",
+    ) &&
     (isGrantAutoApproval ||
       browserApproval.answersByLevel ||
       browserApproval.siteGrantOrigin !== null);
@@ -1023,28 +1036,13 @@ export const ToolApprovalCard = ({
       <div className="flex items-center gap-2 px-3 py-2">
         <ToolApprovalLeadingIcon iconHref={mcpIconHref} toolName={name} />
         <span className="font-medium">{label}</span>
-        {isProcessing && (
-          <Loader
-            className="ms-auto size-3.5 shrink-0"
-            label={t("common.running")}
-            size="sm"
-          />
-        )}
-        {isApproved && (
-          <CheckIcon
-            aria-label={t("chat.approval.allowed")}
-            className="text-success ms-auto size-3.5 shrink-0"
-            role="img"
-          />
-        )}
-        {isDenied && (
-          <XIcon
-            aria-label={t("chat.approval.denied")}
-            className="text-destructive ms-auto size-3.5 shrink-0"
-            role="img"
-          />
-        )}
-        {isFailed && <ToolFailureMark failureLabelKey={failureLabelKey} />}
+        <ToolApprovalStatus
+          failureLabelKey={failureLabelKey}
+          isApproved={isApproved}
+          isDenied={isDenied}
+          isFailed={isFailed}
+          isProcessing={isProcessing}
+        />
         {action !== undefined && (
           <Button
             className="-me-1 shrink-0"
@@ -1067,92 +1065,172 @@ export const ToolApprovalCard = ({
         scope={scope}
         providerName={externalMcpProviderName ?? label}
       />
-      {scope !== null && <ApprovalScope scope={scope} />}
+      {asked !== null && <ApprovalScope {...asked} />}
       {failureLabelKey !== undefined && (
         <div className="px-3">
           <ToolCallRawError rawErrorDetails={rawErrorDetails} />
         </div>
       )}
-      {approvalId && asksForDecision && !isBlocked && (
+      {approvalId && isAwaitingDecision && (
         <>
           <BrowserAskReasonLine reason={browserApproval.reason} />
           <LocalBrowserUpdateNotice
             activeOrganizationId={activeOrganizationId}
             toolName={name}
           />
+          <ApprovalAnswers
+            allowSite={browserApproval.sites.allow}
+            answerOnce={beginManualResponse}
+            approvalId={approvalId}
+            approveSite={browserApproval.approveSite}
+            name={name}
+            offered={offered}
+          />
         </>
       )}
-      {approvalId && asksForDecision && !isBlocked && (
-        <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
-          <Button
-            autoFocus
-            onClick={() => {
-              if (!beginManualResponse(approvalId)) {
-                return;
-              }
-              onApprove(approvalId, name);
-            }}
-            size="xs"
-          >
-            {t("chat.approval.allowOnce")}
-          </Button>
-          {browserApproval.offeredSite !== null && (
-            <AlwaysAllowSiteButton
-              allow={browserApproval.sites.allow}
-              approve={() => {
-                if (!beginManualResponse(approvalId)) {
-                  return false;
-                }
-                browserApproval.approveSite(approvalId, name);
-                return true;
-              }}
-              site={browserApproval.offeredSite}
-            />
-          )}
-          {canAllowInConversation && (
-            <Button
-              onClick={() => {
-                if (!beginManualResponse(approvalId)) {
-                  return;
-                }
-                onAllowInConversation(approvalId, name);
-              }}
-              size="xs"
-              variant="outline"
-            >
-              {t("chat.approval.allowInConversation")}
-            </Button>
-          )}
-          {canAlwaysAllow && (
-            <Button
-              onClick={() => {
-                if (!beginManualResponse(approvalId)) {
-                  return;
-                }
-                onAlwaysAllow(approvalId, name);
-              }}
-              size="xs"
-              variant="outline"
-            >
-              {t("chat.approval.alwaysAllow")}
-            </Button>
-          )}
-          <Button
-            className="ms-auto"
-            onClick={() => {
-              if (!beginManualResponse(approvalId)) {
-                return;
-              }
-              onDeny(approvalId);
-            }}
-            size="xs"
-            variant="ghost"
-          >
-            {t("chat.approval.deny")}
-          </Button>
-        </div>
-      )}
     </ApprovalCardFrame>
+  );
+};
+
+/** How the call stands: working, allowed, denied or failed. */
+const ToolApprovalStatus = ({
+  failureLabelKey,
+  isApproved,
+  isDenied,
+  isFailed,
+  isProcessing,
+}: Pick<
+  ReturnType<typeof getToolApprovalState>,
+  "isApproved" | "isDenied" | "isFailed" | "isProcessing"
+> & {
+  failureLabelKey: ReturnType<typeof toolFailureLabelKey> | undefined;
+}) => {
+  const t = useTranslations();
+  return (
+    <>
+      {isProcessing && (
+        <Loader
+          className="ms-auto size-3.5 shrink-0"
+          label={t("common.running")}
+          size="sm"
+        />
+      )}
+      {isApproved && (
+        <CheckIcon
+          aria-label={t("chat.approval.allowed")}
+          className="text-success ms-auto size-3.5 shrink-0"
+          role="img"
+        />
+      )}
+      {isDenied && (
+        <XIcon
+          aria-label={t("chat.approval.denied")}
+          className="text-destructive ms-auto size-3.5 shrink-0"
+          role="img"
+        />
+      )}
+      {isFailed && <ToolFailureMark failureLabelKey={failureLabelKey} />}
+    </>
+  );
+};
+
+/** The buttons of a card that asks: what it offers, and a denial. */
+const ApprovalAnswers = ({
+  allowSite,
+  answerOnce,
+  approvalId,
+  approveSite,
+  name,
+  offered,
+}: {
+  allowSite: ReturnType<typeof useBrowserCardApproval>["sites"]["allow"];
+  /** Claims the approval for this answer; `false` once it has one. */
+  answerOnce: (approvalId: string) => boolean;
+  approvalId: string;
+  approveSite: ReturnType<typeof useBrowserCardApproval>["approveSite"];
+  name: ApprovalToolName;
+  offered: ReturnType<typeof offeredApprovals>;
+}) => {
+  const t = useTranslations();
+  const {
+    handleAllowInConversation,
+    handleAlwaysAllow,
+    handleApprove,
+    handleApproveForRun,
+    handleDeny,
+  } = useChatApproval();
+  return (
+    <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
+      {offered.once && (
+        <Button
+          autoFocus
+          onClick={() => {
+            if (answerOnce(approvalId)) {
+              handleApprove(approvalId, name);
+            }
+          }}
+          size="xs"
+        >
+          {t("chat.approval.allowOnce")}
+        </Button>
+      )}
+      {offered.site !== null && (
+        <AlwaysAllowSiteButton
+          allow={allowSite}
+          approve={() => {
+            if (!answerOnce(approvalId)) {
+              return false;
+            }
+            approveSite(approvalId, name);
+            return true;
+          }}
+          site={offered.site}
+        />
+      )}
+      {offered.conversation !== null && (
+        <Button
+          onClick={() => {
+            if (!answerOnce(approvalId)) {
+              return;
+            }
+            if (offered.conversation === "run") {
+              handleApproveForRun(approvalId);
+            } else {
+              handleAllowInConversation(approvalId, name);
+            }
+          }}
+          size="xs"
+          variant="outline"
+        >
+          {t("chat.approval.allowInConversation")}
+        </Button>
+      )}
+      {offered.always && (
+        <Button
+          onClick={() => {
+            if (answerOnce(approvalId)) {
+              handleAlwaysAllow(approvalId, name);
+            }
+          }}
+          size="xs"
+          variant="outline"
+        >
+          {t("chat.approval.alwaysAllow")}
+        </Button>
+      )}
+      <Button
+        className="ms-auto"
+        onClick={() => {
+          if (answerOnce(approvalId)) {
+            handleDeny(approvalId);
+          }
+        }}
+        size="xs"
+        variant="ghost"
+      >
+        {t("chat.approval.deny")}
+      </Button>
+    </div>
   );
 };
 
@@ -1336,7 +1414,7 @@ const WholeValue = ({ children }: { children: string }) => (
  * whole command, what else it was given, every path it touches, and what else
  * the answer opens.
  */
-const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
+const ApprovalScope = ({ answers, scope }: LocalRunAsked) => {
   const t = useTranslations();
   switch (scope.type) {
     case "unknown":
@@ -1354,7 +1432,9 @@ const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
             )}
           <ApprovalFields fields={scope.fields} />
           <ApprovalPaths paths={scope.paths} />
-          <ApprovalGrants grants={scope.grants} />
+          <ApprovalGrants
+            grants={scope.grants.filter(({ by }) => answers.includes(by))}
+          />
         </>
       );
     default:

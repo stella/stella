@@ -181,7 +181,10 @@ describe("a step the run waits on the member's approval for", () => {
     });
     expect(answered.part).toHaveProperty("name", "file_change");
     expect(answered.part).toHaveProperty("input", input);
-    expect(answered.scope).toEqual(scope);
+    expect(answered.asked).toEqual({
+      scope,
+      answers: ["approve", "deny"],
+    });
   });
 
   test("is not asked in a turn that no longer runs", () => {
