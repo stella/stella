@@ -260,7 +260,12 @@ describe("library tools", () => {
     const { read, search } = toolsFor(contextOf("A"));
     const found = v.parse(
       v.object({
-        hits: v.tuple([v.looseObject({ cursor: paginationCursorSchema() })]),
+        hits: v.tuple([
+          v.looseObject({
+            cursor: paginationCursorSchema(),
+            snippet: v.string(),
+          }),
+        ]),
       }),
       await search({ query: "hvozdíkový posudek" }),
     );

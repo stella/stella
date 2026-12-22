@@ -15,6 +15,7 @@ import {
   type ChatToolScope,
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   paginationCursorSchema,
@@ -232,7 +233,7 @@ const sectionCursor = {
     encodePaginationCursor([offset, sectionId, MATCH_CURSOR]),
   /** The cursor to cut the cleaned text at; a match's starts at a line. */
   inCleanText: (cursor: string, storedText: string): string => {
-    const [offset, , kind] = decodePaginationCursor(cursor) ?? [];
+    const [offset, , kind] = arrayOrEmpty(decodePaginationCursor(cursor));
     if (kind !== MATCH_CURSOR || typeof offset !== "number") {
       return cursor;
     }
@@ -265,9 +266,10 @@ const toHit = (hit: LibraryHit, place: HitPlace) => ({
   path: place.path.map(line),
   pages: pagesOf(place.pageProvenance),
   /** Null where the section is read from its start. */
-  cursor: place.matchOffset
-    ? sectionCursor.atMatch(place.matchOffset, hit.sectionId)
-    : null,
+  cursor:
+    place.matchOffset === null || place.matchOffset === 0
+      ? null
+      : sectionCursor.atMatch(place.matchOffset, hit.sectionId),
   snippet: neutralizePromptText(hit.snippet),
   book: line(hit.workTitle),
   edition: lineOrNull(hit.editionLabel),
