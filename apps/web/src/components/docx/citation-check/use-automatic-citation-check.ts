@@ -62,10 +62,10 @@ type AutomaticCitationCheck = {
   caretMoved: (position: number) => void;
   /**
    * The writer asked for a check themselves: the pending one is dropped, and
-   * these paragraphs and the caret's own are left alone until the caret
-   * settles in another one.
+   * the paragraph the caret is in is left alone until its text changes or the
+   * caret settles in another one.
    */
-  yieldTo: (blockIds: readonly string[]) => void;
+  yieldCaretBlock: () => void;
   /** The writer dismissed what they asked for. */
   resume: () => void;
 };
@@ -75,7 +75,7 @@ export const useAutomaticCitationCheck = ({
   editorRef,
 }: AutomaticCitationCheckOptions): AutomaticCitationCheck => {
   const caretRef = useRef<number | null>(null);
-  const yieldedRef = useRef<ReadonlySet<string>>(new Set());
+  const yieldedRef = useRef<DocumentBlock | null>(null);
   const caretBlock = () => {
     const caret = caretRef.current;
     return caret === null
@@ -86,10 +86,14 @@ export const useAutomaticCitationCheck = ({
     const block = caretBlock();
     // The editor also reports the selection when it lays the page out again,
     // so a report alone does not mean the writer moved.
-    if (block === undefined || yieldedRef.current.has(block.id)) {
+    const yielded = yieldedRef.current;
+    if (
+      block === undefined ||
+      (block.id === yielded?.id && block.text === yielded.text)
+    ) {
       return;
     }
-    yieldedRef.current = new Set();
+    yieldedRef.current = null;
     detached(
       checkParagraph({ paragraphText: block.text, blockId: block.id }),
       "docx.citation-check-automatic",
@@ -101,15 +105,12 @@ export const useAutomaticCitationCheck = ({
       caretRef.current = position;
       checkSettledParagraph();
     },
-    yieldTo: (blockIds) => {
+    yieldCaretBlock: () => {
       checkSettledParagraph.cancel();
-      const block = caretBlock();
-      yieldedRef.current = new Set(
-        block === undefined ? blockIds : [...blockIds, block.id],
-      );
+      yieldedRef.current = caretBlock() ?? null;
     },
     resume: () => {
-      yieldedRef.current = new Set();
+      yieldedRef.current = null;
     },
   };
 };

@@ -42,6 +42,8 @@ type CitationCheckFindingProps = {
   onChoose: (
     request: Parameters<CitationCheckController["runChosen"]>[0],
   ) => void;
+  /** Ask again what a check that did not complete asked. */
+  onRetry: (result: Parameters<CitationCheckController["runAgain"]>[0]) => void;
 };
 
 const REFUSAL_LABEL = {
@@ -57,14 +59,28 @@ const REFUSAL_LABEL = {
 /** What one check answered, the same on every surface that runs one. */
 export const CitationCheckFinding = ({
   onChoose,
+  onRetry,
   place,
   result,
 }: CitationCheckFindingProps) => {
+  const tApp = useTranslations();
   const t = citationCheckCatalog.useTranslations();
   switch (result.status) {
     case "failed":
       return (
-        <p className="text-destructive text-sm">{t("citationCheck.failed")}</p>
+        <>
+          <p className="text-destructive text-sm">
+            {t("citationCheck.failed")}
+          </p>
+          <Button
+            className="w-fit"
+            onClick={() => onRetry(result)}
+            size="sm"
+            variant="outline"
+          >
+            {tApp("common.retry")}
+          </Button>
+        </>
       );
     case "refused":
       return <CheckRefused refusal={result.refusal} />;

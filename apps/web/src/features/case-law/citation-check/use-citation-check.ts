@@ -9,7 +9,7 @@
  * which is why the results accumulate rather than replace each other.
  */
 
-import { useRef, useState } from "react";
+import { useReducer, useRef } from "react";
 
 import { panic, Result } from "better-result";
 
@@ -24,7 +24,12 @@ import { citationCheckFailureOf } from "@/features/case-law/citation-check/citat
 import type { CitationCheckRefusal } from "@/features/case-law/citation-check/citation-check-refusal";
 import {
   citationCheckKey,
+  citationCheckTransition,
   decideAutomaticCitationCheck,
+} from "@/features/case-law/citation-check/citation-check.logic";
+import type {
+  CitationCheckRun,
+  CitationCheckRuns,
 } from "@/features/case-law/citation-check/citation-check.logic";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -50,10 +55,15 @@ type NotFoundAnswer = Extract<CitationCheckAnswer, { status: "not_found" }>;
 /**
  * What the card shows for one finished check. `key` is also its list key.
  * An answer that lists decisions to choose from keeps the sentence it was
- * asked about, so choosing one checks that sentence against it.
+ * asked about, so choosing one checks that sentence against it; a check that
+ * did not complete keeps all it asked, so it can be asked again.
  */
-export type CitationCheckResult = { key: string; blockId: string | null } & (
-  | { status: "failed"; citation: string }
+export type CitationCheckResult = {
+  runId: number;
+  key: string;
+  blockId: string | null;
+} & (
+  | ({ status: "failed"; citation: string } & CitationCheckRequest)
   | { status: "refused"; citation: string; refusal: CitationCheckRefusal }
   | ({
       status: "not_found";
@@ -78,13 +88,10 @@ export type CitationCheckResult = { key: string; blockId: string | null } & (
 );
 
 export type CitationCheckState = {
-  /** Newest first: the card reads the first entry in full. */
+  /** Newest started first: the card reads the first entry in full. */
   results: readonly CitationCheckResult[];
-  pending: {
-    runId: number;
-    citation: string;
-    origin: CitationCheckOrigin;
-  } | null;
+  /** The newest check still running. */
+  pending: CitationCheckRun | null;
 };
 
 /**
@@ -120,25 +127,20 @@ export type CitationCheckController = {
    * from it. The answer is replaced by what that decision reads.
    */
   runChosen: (request: {
-    result: Extract<CitationCheckResult, { claim: string }>;
+    result: Extract<CitationCheckResult, { status: "not_found" | "ambiguous" }>;
     decisionId: SafeId<"caseLawDecision">;
   }) => Promise<void>;
-  /**
-   * Check the paragraph the caret settled in, if it asks a new question. Asked
-   * only once the writer has moved on from the last check they asked for.
-   */
+  /** Ask again what a check that did not complete asked. */
+  runAgain: (
+    result: Extract<CitationCheckResult, { status: "failed" }>,
+  ) => Promise<void>;
+  /** Check the paragraph the caret settled in, if it asks a new question. */
   runSettledParagraph: (request: {
     paragraphText: string;
     blockId: string | null;
   }) => Promise<void>;
   dismiss: () => void;
 };
-
-/**
- * How many answers the card keeps. Enough to read a page's citations back
- * without the stack becoming a second document to scroll.
- */
-const MAX_RESULTS = 5;
 
 /**
  * How many (reference, sentence) pairs a session remembers asking about.
@@ -148,22 +150,13 @@ const MAX_RESULTS = 5;
  */
 const MAX_REMEMBERED_CHECKS = 200;
 
-/** The results with this one first, in place of any earlier one it repeats. */
-const withResult = (
-  results: readonly CitationCheckResult[],
-  result: CitationCheckResult,
-): CitationCheckResult[] =>
-  [result, ...results.filter((earlier) => earlier.key !== result.key)].slice(
-    0,
-    MAX_RESULTS,
-  );
-
 type ResultOfArgs = {
   answer: Awaited<ReturnType<typeof requestCitationCheck>>;
   blockId: string | null;
   citation: string;
   claim: string;
   key: string;
+  runId: number;
 };
 
 /** What the card shows for an answer the endpoint gave. */
@@ -173,10 +166,12 @@ const resultOf = ({
   citation,
   claim,
   key,
+  runId,
 }: ResultOfArgs): CitationCheckResult => {
   switch (answer.status) {
     case "not_found":
       return {
+        runId,
         key,
         blockId,
         status: "not_found",
@@ -189,6 +184,7 @@ const resultOf = ({
       };
     case "ambiguous":
       return {
+        runId,
         key,
         blockId,
         status: "ambiguous",
@@ -201,6 +197,7 @@ const resultOf = ({
       };
     case "unavailable":
       return {
+        runId,
         key,
         blockId,
         status: "unavailable",
@@ -209,6 +206,7 @@ const resultOf = ({
       };
     case "checked":
       return {
+        runId,
         key,
         blockId,
         status: "checked",
@@ -224,40 +222,25 @@ const resultOf = ({
   }
 };
 
-type WithAutomaticResultArgs = {
-  results: readonly CitationCheckResult[];
-  result: CitationCheckResult;
-  /** The check the writer asked for and has not moved on from. */
-  askedKey: string | null;
-};
-
-/** An unasked answer goes below the one the writer asked for, never over it. */
-const withAutomaticResult = ({
-  askedKey,
-  result,
-  results,
-}: WithAutomaticResultArgs): readonly CitationCheckResult[] => {
-  const asked = results.find(({ key }) => key === askedKey);
-  if (asked === undefined) {
-    return withResult(results, result);
-  }
-  if (asked.key === result.key) {
-    return results;
-  }
-  return withResult(withResult(results, result), asked);
+const NO_RUNS: CitationCheckRuns<CitationCheckResult> = {
+  results: [],
+  running: [],
+  dismissedThrough: 0,
 };
 
 export const useCitationCheck = (): CitationCheckController => {
-  const [state, setState] = useState<CitationCheckState>({
-    results: [],
-    pending: null,
-  });
+  const [{ results, running }, dispatch] = useReducer(
+    citationCheckTransition<CitationCheckResult>,
+    NO_RUNS,
+  );
   // Not state: nothing renders from it, and a check must see the keys its own
   // run just added rather than the ones from the render it started in.
   const checkedRef = useRef(new Set<string>());
   const runIdRef = useRef(0);
-  // The last check the writer asked for, until they dismiss it or move on.
-  const askedKeyRef = useRef<string | null>(null);
+  const nextRunId = () => {
+    runIdRef.current += 1;
+    return runIdRef.current;
+  };
 
   const run = async ({
     blockId,
@@ -276,11 +259,7 @@ export const useCitationCheck = (): CitationCheckController => {
     key: string;
     origin: CitationCheckOrigin;
   }) => {
-    runIdRef.current += 1;
-    const runId = runIdRef.current;
-    if (origin === "manual") {
-      askedKeyRef.current = key;
-    }
+    const runId = nextRunId();
     checkedRef.current.add(key);
     if (checkedRef.current.size > MAX_REMEMBERED_CHECKS) {
       const oldest = checkedRef.current.values().next();
@@ -288,35 +267,9 @@ export const useCitationCheck = (): CitationCheckController => {
         checkedRef.current.delete(oldest.value);
       }
     }
-    setState((current) => ({
-      results: current.results,
-      pending:
-        origin === "automatic" && current.pending?.origin === "manual"
-          ? current.pending
-          : { runId, citation, origin },
-    }));
-    // Each answer carries the paragraph it is about, so one that lands after
-    // a newer check started is still a true answer: it joins the stack rather
-    // than replacing what the writer is looking at.
+    dispatch({ type: "started", run: { runId, key, citation } });
     const settle = (result: CitationCheckResult) => {
-      const askedKey = askedKeyRef.current;
-      setState((current) => ({
-        results:
-          origin === "automatic"
-            ? withAutomaticResult({
-                results: current.results,
-                result,
-                askedKey,
-              })
-            : withResult(current.results, result),
-        pending: current.pending?.runId === runId ? null : current.pending,
-      }));
-    };
-    const clearPending = () => {
-      setState((current) => ({
-        results: current.results,
-        pending: current.pending?.runId === runId ? null : current.pending,
-      }));
+      dispatch({ type: "answered", result });
     };
 
     // `language` is left out: the app knows the reader's locale, not the
@@ -343,16 +296,25 @@ export const useCitationCheck = (): CitationCheckController => {
       // ask for it, so a red card over their draft would be noise. The next
       // edit to the sentence asks again under a new key.
       if (origin === "automatic") {
-        clearPending();
+        dispatch({ type: "stopped", runId });
         return;
       }
       switch (failure.type) {
         case "failed":
-          settle({ key, blockId, status: "failed", citation });
+          settle({
+            runId,
+            key,
+            blockId,
+            status: "failed",
+            citation,
+            cited,
+            claim,
+          });
           return;
         case "refused":
         case "unexpected":
           settle({
+            runId,
             key,
             blockId,
             status: "refused",
@@ -365,25 +327,27 @@ export const useCitationCheck = (): CitationCheckController => {
           panic("Unhandled citation-check failure");
       }
     }
-    settle(resultOf({ answer: checked.value, blockId, citation, claim, key }));
+    settle(
+      resultOf({ answer: checked.value, blockId, citation, claim, key, runId }),
+    );
   };
 
   return {
-    state,
+    state: { results, pending: running.at(0) ?? null },
     runSelected: async ({ blockId, citation, claim }) => {
       const key = citationCheckKey({ citation, claim });
       if (claim.length > CITATION_CHECK_CLAIM_MAX_CHARS) {
-        askedKeyRef.current = key;
-        setState(({ pending, results }) => ({
-          results: withResult(results, {
+        dispatch({
+          type: "answered",
+          result: {
+            runId: nextRunId(),
             key,
             blockId,
             status: "refused",
             citation,
             refusal: { reason: "selection_too_long" },
-          }),
-          pending,
-        }));
+          },
+        });
         return;
       }
       await run({
@@ -420,8 +384,10 @@ export const useCitationCheck = (): CitationCheckController => {
         origin: "manual",
       });
     },
+    runAgain: async ({ blockId, citation, cited, claim, key }) => {
+      await run({ blockId, citation, cited, claim, key, origin: "manual" });
+    },
     runSettledParagraph: async ({ blockId, paragraphText }) => {
-      askedKeyRef.current = null;
       const decision = decideAutomaticCitationCheck({
         checked: checkedRef.current,
         paragraphText,
@@ -439,8 +405,7 @@ export const useCitationCheck = (): CitationCheckController => {
       });
     },
     dismiss: () => {
-      askedKeyRef.current = null;
-      setState({ results: [], pending: null });
+      dispatch({ type: "dismissed", through: runIdRef.current });
     },
   };
 };

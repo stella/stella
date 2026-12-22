@@ -74,7 +74,38 @@ afterEach(async () => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
-type HeldCheck = { claim: string; answer: () => void };
+const NOT_FOUND = {
+  status: "not_found",
+  basis: {
+    read: "decision_index",
+    scope: "case_law",
+    asOf: null,
+    completeness: "complete",
+  },
+};
+const AMBIGUOUS = {
+  status: "ambiguous",
+  basis: NOT_FOUND.basis,
+  candidates: [
+    {
+      id: "00000000-0000-7000-8000-000000000001",
+      caseNumber: FIRST,
+      country: "CZ",
+      court: "Supreme Court",
+      courtAbbreviation: null,
+      decisionDate: "2020-01-01",
+      decisionTypeKind: null,
+      language: "cs",
+      languageAlternates: [],
+      slug: null,
+    },
+  ],
+};
+
+type HeldCheck = {
+  claim: string;
+  answer: (body?: unknown, status?: number) => void;
+};
 
 /** Holds every check until the test answers it. */
 const holdChecks = () => {
@@ -94,18 +125,8 @@ const holdChecks = () => {
       const { promise, resolve } = Promise.withResolvers<Response>();
       (claim.includes(CLOCK) ? ticks : checks).push({
         claim,
-        answer: () =>
-          resolve(
-            Response.json({
-              status: "not_found",
-              basis: {
-                read: "decision_index",
-                scope: "case_law",
-                asOf: null,
-                completeness: "complete",
-              },
-            }),
-          ),
+        answer: (body = NOT_FOUND, status = 200) =>
+          resolve(Response.json(body, { status })),
       });
       return await promise;
     },
@@ -220,6 +241,11 @@ const openDocument = async ([first, ...rest]: readonly [
       menu.current?.("stella.check-citation", rangeOf(text)),
     );
   };
+  const insertBefore = async (text: string, inserted: string) => {
+    await act(async () => {
+      view.dispatch(view.state.tr.insertText(inserted, rangeOf(text).from));
+    });
+  };
   // The host loads after the editor; until then a selection starts nothing.
   await waitFor(async () => {
     await placeCaretIn(first);
@@ -231,7 +257,11 @@ const openDocument = async ([first, ...rest]: readonly [
   /** The answer the card shows in full, without the stack of earlier ones. */
   const shownInFull = () =>
     (card()?.textContent ?? "").split("Earlier checks").at(0);
-  return { askAbout, card, placeCaretIn, shownInFull };
+  const press = async (name: string) => {
+    const shown = card() ?? panic("The card shows no answer");
+    await act(async () => within(shown).getByRole("button", { name }).click());
+  };
+  return { askAbout, card, insertBefore, placeCaretIn, press, shownInFull };
 };
 
 /**
@@ -306,15 +336,87 @@ test("an automatic answer still on its way lands below the one asked for", async
 
 test("once the answer is dismissed the paragraph is checked again as it settles", async () => {
   const { checks } = holdChecks();
-  const { askAbout, card, placeCaretIn } = await openDocument(STATEMENT);
+  const { askAbout, placeCaretIn, press } = await openDocument(STATEMENT);
   await askAbout(FIRST_PARAGRAPH.trim());
-  const shown = card() ?? panic("The card shows no answer");
-  await act(async () =>
-    within(shown).getByRole("button", { name: "Close" }).click(),
-  );
+  await press("Close");
   await placeCaretIn("The debtor paid");
 
   await waitFor(() =>
     expect(checks.map(({ claim }) => claim)).toEqual([FIRST_SENTENCE]),
   );
+});
+
+test("choosing a decision leaves only the caret's own paragraph alone", async () => {
+  const { checks, ticks } = holdChecks();
+  const settleAt = await openClock(ticks);
+  const { askAbout, placeCaretIn, press, shownInFull } =
+    await openDocument(STATEMENT);
+  const claims = () => checks.map(({ claim }) => claim);
+  await askAbout(FIRST_PART);
+  await act(async () => checks.at(0)?.answer(AMBIGUOUS));
+  await waitFor(() => expect(shownInFull()).toContain("Supreme Court"));
+
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await press("Check this one");
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await settleAt(CLOCK_PARAGRAPHS[0]);
+  expect(claims()).toEqual([FIRST_PART, FIRST_PART]);
+
+  await placeCaretIn("The debtor paid");
+  await waitFor(() => expect(claims().slice(2)).toEqual([FIRST_SENTENCE]));
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await waitFor(() =>
+    expect(claims().slice(2)).toEqual([FIRST_SENTENCE, SECOND_PARAGRAPH]),
+  );
+});
+
+test("a paragraph left alone is checked again once its text changes", async () => {
+  const { checks } = holdChecks();
+  const { askAbout, insertBefore, placeCaretIn } =
+    await openDocument(STATEMENT);
+  await askAbout(FIRST_PART);
+  await insertBefore("runs anew", "never ");
+  // The editor reports the caret after an edit once it has laid the page out,
+  // which this DOM cannot, so the caret is reported by moving it in place.
+  await placeCaretIn("The debtor paid");
+
+  await waitFor(() =>
+    expect(checks.map(({ claim }) => claim)).toEqual([
+      FIRST_PART,
+      FIRST_SENTENCE.replace("runs anew", "never runs anew"),
+    ]),
+  );
+});
+
+test("a check that did not complete can be asked again from the card", async () => {
+  const { checks } = holdChecks();
+  const { askAbout, press, shownInFull } = await openDocument(STATEMENT);
+  await askAbout(FIRST_PART);
+  await act(async () => checks.at(0)?.answer({ message: "Unavailable" }, 503));
+  await waitFor(() => expect(shownInFull()).toContain("did not complete"));
+
+  await press("Retry");
+  await waitFor(() =>
+    expect(checks.map(({ claim }) => claim)).toEqual([FIRST_PART, FIRST_PART]),
+  );
+  expect(shownInFull()).not.toContain("did not complete");
+  await act(async () => checks.at(1)?.answer());
+  await waitFor(() =>
+    expect(shownInFull()).toContain(`No decision matching ${FIRST}`),
+  );
+});
+
+test("an answer to a dismissed check does not bring the card back", async () => {
+  const { checks } = holdChecks();
+  const { askAbout, card, press, shownInFull } = await openDocument(STATEMENT);
+  await askAbout(FIRST_PART);
+  await press("Close");
+  await askAbout(SECOND_PARAGRAPH);
+  await act(async () => checks.at(0)?.answer());
+  await act(async () => checks.at(1)?.answer());
+
+  await waitFor(() =>
+    expect(shownInFull()).toContain(`No decision matching ${SECOND}`),
+  );
+  expect(card()?.textContent).not.toContain(FIRST);
 });

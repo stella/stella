@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import {
   checkedDocumentOf,
   CITATION_RELATION_READINGS,
 } from "@stll/api-contract/citation-check";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   CITATION_RELATION_DISPLAY,
   citationCheckKey,
+  citationCheckTransition,
   decideAutomaticCitationCheck,
+  MAX_CITATION_CHECK_RESULTS,
 } from "@/features/case-law/citation-check/citation-check.logic";
+import type { CitationCheckRuns } from "@/features/case-law/citation-check/citation-check.logic";
 import { citingSentenceOf } from "@/features/case-law/citation-check/citing-sentence.logic";
 import { decisionReferencesIn } from "@/features/case-law/citation-check/decision-reference.logic";
 
@@ -395,4 +400,146 @@ test("a finding names an opinion as an opinion and an open kind as a document", 
   expect(checkedDocumentOf("opinion")).toBe("opinion");
   expect(checkedDocumentOf("other")).toBe("document");
   expect(checkedDocumentOf(null)).toBe("document");
+});
+
+describe("holding what the checks answered", () => {
+  type Result = { runId: number; key: string; outcome: "answer" | "failure" };
+  type Started = {
+    runId: number;
+    key: string;
+    origin: "manual" | "automatic";
+    /** `quiet` is an automatic check that failed: nothing to show. */
+    outcome: "running" | "quiet" | Result["outcome"];
+  };
+  const key = fc.constantFrom("a", "b", "c", "d", "e", "f", "g");
+  const step = fc.oneof(
+    {
+      weight: 4,
+      arbitrary: fc.record({
+        type: fc.constant("start"),
+        key,
+        origin: fc.constantFrom("manual", "automatic"),
+      }),
+    },
+    {
+      weight: 4,
+      arbitrary: fc.record({
+        type: fc.constantFrom("answer", "failure"),
+        pick: fc.nat(),
+      }),
+    },
+    // A sentence too long to send is refused as it is asked about.
+    { weight: 1, arbitrary: fc.record({ type: fc.constant("refuse"), key }) },
+    { weight: 1, arbitrary: fc.record({ type: fc.constant("dismiss") }) },
+  );
+
+  test("the newest-started answer leads and nothing dismissed comes back", () => {
+    assertProperty(
+      "citation checks are held in the order they started, whatever order they end in",
+      fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
+        let runs: CitationCheckRuns<Result> = {
+          results: [],
+          running: [],
+          dismissedThrough: 0,
+        };
+        const started: Started[] = [];
+        let dismissedThrough = 0;
+        for (const taken of steps) {
+          switch (taken.type) {
+            case "start": {
+              const run = { runId: started.length + 1, key: taken.key };
+              started.push({
+                ...run,
+                origin: taken.origin,
+                outcome: "running",
+              });
+              runs = citationCheckTransition(runs, {
+                type: "started",
+                run: { ...run, citation: taken.key },
+              });
+              break;
+            }
+            case "answer":
+            case "failure": {
+              const open = started.filter(
+                ({ outcome }) => outcome === "running",
+              );
+              const run = open.at(taken.pick % Math.max(open.length, 1));
+              if (run === undefined) {
+                break;
+              }
+              if (taken.type === "failure" && run.origin === "automatic") {
+                run.outcome = "quiet";
+                runs = citationCheckTransition(runs, {
+                  type: "stopped",
+                  runId: run.runId,
+                });
+                break;
+              }
+              run.outcome = taken.type;
+              runs = citationCheckTransition(runs, {
+                type: "answered",
+                result: {
+                  runId: run.runId,
+                  key: run.key,
+                  outcome: taken.type,
+                },
+              });
+              break;
+            }
+            case "refuse": {
+              const run = {
+                runId: started.length + 1,
+                key: taken.key,
+                outcome: "failure",
+              } as const;
+              started.push({ ...run, origin: "manual" });
+              runs = citationCheckTransition(runs, {
+                type: "answered",
+                result: run,
+              });
+              break;
+            }
+            case "dismiss":
+              dismissedThrough = started.length;
+              runs = citationCheckTransition(runs, {
+                type: "dismissed",
+                through: dismissedThrough,
+              });
+              break;
+            default:
+              taken satisfies never;
+          }
+
+          const current = started
+            .slice(dismissedThrough)
+            .toReversed()
+            .filter(({ outcome }) => outcome !== "quiet");
+          const answered = current.filter(
+            ({ outcome }) => outcome !== "running",
+          );
+          const superseded = (run: Started) =>
+            answered.some(
+              (newer) => newer.key === run.key && newer.runId > run.runId,
+            );
+          expect(runs.results.at(0)?.runId ?? null).toBe(
+            answered.at(0)?.runId ?? null,
+          );
+          expect(
+            runs.results.map(({ outcome, runId }) => ({ outcome, runId })),
+          ).toEqual(
+            answered
+              .filter((run) => !superseded(run))
+              .slice(0, MAX_CITATION_CHECK_RESULTS)
+              .map(({ outcome, runId }) => ({ outcome, runId })),
+          );
+          expect(runs.running.map(({ runId }) => runId)).toEqual(
+            current
+              .filter((run) => run.outcome === "running" && !superseded(run))
+              .map(({ runId }) => runId),
+          );
+        }
+      }),
+    );
+  });
 });

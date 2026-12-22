@@ -65,17 +65,14 @@ const CitationCheckHostContents = ({
       if (citedReference === null || selection === null) {
         return;
       }
-      const blockIds = blocksTouching(editorRef.current, range).map(
-        ({ id }) => id,
-      );
-      automaticCheck.yieldTo(blockIds);
+      automaticCheck.yieldCaretBlock();
       detached(
         citationCheck.runSelected({
           citation: citedReference,
           // The writer's own selection is the sentence being checked; the
           // editor never widens it, so what is judged is what was highlighted.
           claim: selection.text,
-          blockId: blockIds.at(0) ?? null,
+          blockId: blocksTouching(editorRef.current, range).at(0)?.id ?? null,
         }),
         "docx.citation-check",
       );
@@ -130,13 +127,16 @@ const CitationCheckHostContents = ({
   return (
     <CitationCheckCard
       onChoose={(request) => {
-        const { blockId } = request.result;
-        automaticCheck.yieldTo(blockId === null ? [] : [blockId]);
+        automaticCheck.yieldCaretBlock();
         detached(citationCheck.runChosen(request), "docx.citation-check");
       }}
       onDismiss={() => {
         automaticCheck.resume();
         citationCheck.dismiss();
+      }}
+      onRetry={(result) => {
+        automaticCheck.yieldCaretBlock();
+        detached(citationCheck.runAgain(result), "docx.citation-check");
       }}
       onRevealParagraph={(blockId) => {
         editorRef.current?.scrollToBlock(blockId);

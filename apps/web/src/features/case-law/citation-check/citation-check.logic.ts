@@ -1,6 +1,9 @@
 /**
- * What makes a check a new one, and how the answer reads.
+ * What makes a check a new one, what the card holds as checks run, and how
+ * the answer reads.
  */
+
+import { panic } from "better-result";
 
 import type { CitationRelationReading } from "@stll/api-contract/citation-check";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
@@ -60,6 +63,81 @@ export const decideAutomaticCitationCheck = ({
     return { type: "skip", reason: "already_checked" };
   }
   return { type: "run", citation, claim, key };
+};
+
+/**
+ * How many answers the card keeps. Enough to read a page's citations back
+ * without the stack becoming a second document to scroll.
+ */
+export const MAX_CITATION_CHECK_RESULTS = 5;
+
+/** A check on its way. Run ids grow in the order the checks start. */
+export type CitationCheckRun = { runId: number; key: string; citation: string };
+
+type AnsweredRun = { runId: number; key: string };
+
+export type CitationCheckRuns<TResult extends AnsweredRun> = {
+  /** Newest started first, one for each key. */
+  results: readonly TResult[];
+  /** Newest started first. */
+  running: readonly CitationCheckRun[];
+  /** The last run started when the card was dismissed. */
+  dismissedThrough: number;
+};
+
+export type CitationCheckEvent<TResult extends AnsweredRun> =
+  | { type: "started"; run: CitationCheckRun }
+  | { type: "answered"; result: TResult }
+  /** The run ended with nothing to show. */
+  | { type: "stopped"; runId: number }
+  | { type: "dismissed"; through: number };
+
+/**
+ * What the card holds after an event. Checks are ordered by when they
+ * started, never by when they were answered: the last one started is about
+ * what the writer turned to last, however long an earlier one takes.
+ */
+export const citationCheckTransition = <TResult extends AnsweredRun>(
+  runs: CitationCheckRuns<TResult>,
+  event: CitationCheckEvent<TResult>,
+): CitationCheckRuns<TResult> => {
+  switch (event.type) {
+    case "started":
+      return { ...runs, running: [event.run, ...runs.running] };
+    case "answered": {
+      const { key, runId } = event.result;
+      // An older run of the same key could only bring an answer to drop.
+      const running = runs.running.filter(
+        (run) => run.runId !== runId && (run.key !== key || run.runId > runId),
+      );
+      if (
+        runId <= runs.dismissedThrough ||
+        runs.results.some((held) => held.key === key && held.runId > runId)
+      ) {
+        return { ...runs, running };
+      }
+      return {
+        ...runs,
+        running,
+        results: [
+          event.result,
+          ...runs.results.filter((held) => held.key !== key),
+        ]
+          .toSorted((left, right) => right.runId - left.runId)
+          .slice(0, MAX_CITATION_CHECK_RESULTS),
+      };
+    }
+    case "stopped":
+      return {
+        ...runs,
+        running: runs.running.filter(({ runId }) => runId !== event.runId),
+      };
+    case "dismissed":
+      return { results: [], running: [], dismissedThrough: event.through };
+    default:
+      event satisfies never;
+      return panic("Unhandled citation-check event");
+  }
 };
 
 /**

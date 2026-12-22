@@ -27,6 +27,8 @@ type CitationCheckCardProps = {
   onChoose: (
     request: Parameters<CitationCheckController["runChosen"]>[0],
   ) => void;
+  /** Ask again what a check that did not complete asked. */
+  onRetry: (result: Parameters<CitationCheckController["runAgain"]>[0]) => void;
   /** Scroll the editor back to the paragraph the answer is about. */
   onRevealParagraph: (blockId: string) => void;
 };
@@ -45,6 +47,7 @@ type CitationCheckCardProps = {
 export const CitationCheckCard = ({
   onChoose,
   onDismiss,
+  onRetry,
   onRevealParagraph,
   state,
 }: CitationCheckCardProps) => {
@@ -90,9 +93,12 @@ export const CitationCheckCard = ({
       {state.pending !== null && (
         <CheckingCitation citation={state.pending.citation} />
       )}
-      {latest !== undefined && (
+      {/* While the same check runs again, its answer so far has nothing left
+          to press. */}
+      {latest !== undefined && latest.key !== state.pending?.key && (
         <CitationCheckFinding
           onChoose={onChoose}
+          onRetry={onRetry}
           place="standalone"
           result={latest}
         />

@@ -519,7 +519,11 @@ test.each([429, 503])(
         "The citation check did not complete. Try again.",
       ),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeNull();
     expect(capture).toHaveBeenCalledTimes(1);
+
+    const retry = screen.getByRole("button", { name: "Retry" });
+    await act(async () => retry.click());
+    await waitFor(() => expect(checks).toHaveLength(2));
+    expect(checks.at(1)).toEqual(checks.at(0));
   },
 );

@@ -1,5 +1,3 @@
-import { useTranslations } from "use-intl";
-
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { FileSearchIcon } from "@stll/ui/icons";
@@ -18,7 +16,7 @@ import { detached } from "@/lib/detached";
  * that asks for it, and what it answered.
  */
 export const CitationCheckSection = ({
-  citationCheck: { runChosen, state },
+  citationCheck: { runAgain, runChosen, state },
   onCheck,
   sentence,
 }: {
@@ -26,7 +24,6 @@ export const CitationCheckSection = ({
   onCheck: () => void;
   sentence: string;
 }) => {
-  const tApp = useTranslations();
   const t = citationCheckCatalog.useTranslations();
   const result = state.results.at(0);
 
@@ -56,25 +53,20 @@ export const CitationCheckSection = ({
             onChoose={(request) =>
               detached(runChosen(request), "citation-check.choose")
             }
+            onRetry={(failed) =>
+              detached(runAgain(failed), "citation-check.retry")
+            }
             place="card"
             result={result}
           />
         )}
       </div>
-      {state.pending === null &&
-        (result === undefined || result.status === "failed") && (
-          <Button
-            className="w-fit"
-            onClick={onCheck}
-            size="sm"
-            variant="outline"
-          >
-            <FileSearchIcon aria-hidden="true" className="size-3.5" />
-            {result === undefined
-              ? t("citationCheck.action")
-              : tApp("common.retry")}
-          </Button>
-        )}
+      {state.pending === null && result === undefined && (
+        <Button className="w-fit" onClick={onCheck} size="sm" variant="outline">
+          <FileSearchIcon aria-hidden="true" className="size-3.5" />
+          {t("citationCheck.action")}
+        </Button>
+      )}
     </section>
   );
 };

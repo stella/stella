@@ -65,6 +65,7 @@ const renderCard = async (
                 state={{ results: [result], pending: null }}
                 onChoose={onChoose}
                 onDismiss={() => undefined}
+                onRetry={() => undefined}
                 onRevealParagraph={() => undefined}
               />
             </citationCheckCatalog.Provider>
@@ -82,6 +83,7 @@ test("an ambiguous reference lists its candidates and reads none of them", async
   const chosen: Chosen[] = [];
   await renderCard(
     {
+      runId: 1,
       key: "812/95",
       blockId: null,
       status: "ambiguous",
@@ -145,6 +147,7 @@ test.each([
   "a %s lookup that found nothing says so",
   async (completeness, text) => {
     await renderCard({
+      runId: 1,
       key: "21 Cdo 1/2020",
       blockId: null,
       status: "not_found",
@@ -161,6 +164,7 @@ test.each([
 // card says what is held and offers it to choose.
 test("a number held only as another kind lists what is held", async () => {
   await renderCard({
+    runId: 1,
     key: "C-131/12",
     blockId: null,
     status: "not_found",
