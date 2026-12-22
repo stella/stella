@@ -4857,6 +4857,7 @@
   "knowledge.agentSkills.blindTests.kindDeadline": "Date or deadline",
   "knowledge.agentSkills.blindTests.laterDocuments": "Added after the document with the outcome. These may give away the result.",
   "knowledge.agentSkills.blindTests.listingPoints": "stella is reading how the matter ended. You will check the points it finds.",
+  "knowledge.agentSkills.blindTests.modelTooSmall": "These texts and the skill are too long for the chosen AI model. Choose shorter documents or a model that takes longer texts.",
   "knowledge.agentSkills.blindTests.newTest": "New test",
   "knowledge.agentSkills.blindTests.noFilesOpened": "The skill opened none of its files.",
   "knowledge.agentSkills.blindTests.noScore": "None of these points counts, so there is no score.",

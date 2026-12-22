@@ -182,16 +182,17 @@ export const splitByDocuments = (
   results: readonly SkillBlindTestResult[],
   decisions: SkillBlindTestDecisions,
 ) => {
-  const { inDocuments = [], notInDocuments = [] } = Object.groupBy(
-    results,
-    (result) =>
-      result.cause?.type === "fact_not_in_documents" &&
-      blindTestStandings(result, blindTestDecisionOn(result, decisions))
-        .withSkill === "not_counted"
-        ? "notInDocuments"
-        : "inDocuments",
+  const groups = Map.groupBy(results, (result) =>
+    result.cause?.type === "fact_not_in_documents" &&
+    blindTestStandings(result, blindTestDecisionOn(result, decisions))
+      .withSkill === "not_counted"
+      ? "notInDocuments"
+      : "inDocuments",
   );
-  return { inDocuments, notInDocuments };
+  return {
+    inDocuments: groups.get("inDocuments") ?? [],
+    notInDocuments: groups.get("notInDocuments") ?? [],
+  };
 };
 
 /** Whether a quotation only repeats the point it stands under. */
