@@ -376,6 +376,7 @@
     "credentialSendDescription": "أرسلها فقط إذا كنت تريد مشاركة هذه القيمة في المحادثة.",
     "credentialSendTitle": "قد تحتوي هذه الرسالة على بيانات اعتماد",
     "deleteThread": "حذف المحادثة",
+    "describeWork": "صِف العمل",
     "desktopUpdate": {
       "browserSiteApprovals": "يطلب stella desktop على حاسوبك الإذن على كل موقع، حتى المواقع التي تسمح بها دائمًا، إلى أن يُحدَّث."
     },

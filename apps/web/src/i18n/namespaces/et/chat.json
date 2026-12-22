@@ -376,6 +376,7 @@
     "credentialSendDescription": "Saada see ainult siis, kui soovid seda väärtust vestluses jagada.",
     "credentialSendTitle": "See sõnum võib sisaldada mandaati",
     "deleteThread": "Kustuta vestlus",
+    "describeWork": "Kirjeldage tööd",
     "desktopUpdate": {
       "browserSiteApprovals": "Teie arvutis olev stella desktop küsib igal veebisaidil, ka nendel, mida alati lubate, kuni seda uuendatakse."
     },

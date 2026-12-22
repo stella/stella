@@ -376,6 +376,7 @@
     "credentialSendDescription": "Envíalo solo si quieres compartir este valor en la conversación.",
     "credentialSendTitle": "Este mensaje puede contener una credencial",
     "deleteThread": "Eliminar conversación",
+    "describeWork": "Describe el trabajo",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop en tu ordenador pregunta en cada sitio web, incluso en los que siempre permites, hasta que lo actualices."
     },

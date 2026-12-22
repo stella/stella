@@ -123,6 +123,7 @@ import {
   settleQueuedChatSend,
   subscribeQueuedChatSend,
 } from "@/features/chat/queued-chat-sends";
+import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
 import {
   useMakeSkillFromChat,
   useSaveDraftedSkill,
@@ -1018,6 +1019,9 @@ const useChatComposerPlaceholder = (
     matterNames,
     tabLabel: tab.label,
   });
+  if (tab.activeSkill?.skillName === SKILL_BUILDER_SKILL_NAME) {
+    return t("chat.describeWork");
+  }
   return context === undefined
     ? t("chat.placeholder")
     : t("chat.contextPlaceholder", { context });

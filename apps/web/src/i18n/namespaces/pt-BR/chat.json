@@ -376,6 +376,7 @@
     "credentialSendDescription": "Envie somente se quiser compartilhar este valor na conversa.",
     "credentialSendTitle": "Esta mensagem pode conter uma credencial",
     "deleteThread": "Excluir conversa",
+    "describeWork": "Descreva o trabalho",
     "desktopUpdate": {
       "browserSiteApprovals": "O stella desktop no seu computador pergunta em todo site, inclusive nos que você sempre permite, até ser atualizado."
     },

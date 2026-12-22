@@ -376,6 +376,7 @@
     "credentialSendDescription": "Wyślij ją tylko wtedy, gdy chcesz udostępnić tę wartość w rozmowie.",
     "credentialSendTitle": "Ta wiadomość może zawierać dane dostępowe",
     "deleteThread": "Usuń rozmowę",
+    "describeWork": "Opisz zadanie",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop na Twoim komputerze pyta na każdej stronie, także na tych, na które zawsze zezwalasz, dopóki go nie zaktualizujesz."
     },

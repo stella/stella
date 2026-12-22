@@ -376,6 +376,7 @@
     "credentialSendDescription": "Csak akkor küldd el, ha meg szeretnéd osztani ezt az értéket a beszélgetésben.",
     "credentialSendTitle": "Ez az üzenet hitelesítő adatot tartalmazhat",
     "deleteThread": "Beszélgetés törlése",
+    "describeWork": "Írja le a munkát",
     "desktopUpdate": {
       "browserSiteApprovals": "A számítógépén lévő stella desktop minden webhelyen rákérdez, azokon is, amelyeket mindig engedélyez, amíg nem frissíti."
     },
