@@ -252,10 +252,14 @@ const createRedactor = (scope: SkillPathScope) => {
                 : { ...grant, name: text(grant.name) },
             ),
             lasting:
-              event.request.lasting === null ||
-              event.request.lasting.option === null
-                ? event.request.lasting
-                : { option: text(event.request.lasting.option) },
+              event.request.lasting === null
+                ? null
+                : {
+                    option:
+                      event.request.lasting.option === null
+                        ? null
+                        : text(event.request.lasting.option),
+                  },
             reason:
               event.request.reason === null ? null : text(event.request.reason),
           },
