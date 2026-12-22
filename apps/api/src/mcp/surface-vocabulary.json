@@ -356,7 +356,6 @@
       "number-series.list": 1,
       "number-series.preview": 2,
       "number-series.update": 2,
-      "organization-settings.anonymization-blacklist.update": 2,
       "organization-settings.billing-drafts.get": 1,
       "organization-settings.correspondence.allowed-senders.create": 1,
       "organization-settings.correspondence.allowed-senders.delete": 1,

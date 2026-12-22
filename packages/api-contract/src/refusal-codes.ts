@@ -326,6 +326,8 @@ export type StructuralApiRefusalCode =
   | "ai_config_stored_unreadable"
   | "ai_member_assignment_required"
   | "already_reviewed"
+  | "anonymization_term_conflict"
+  | "anonymization_term_limit_reached"
   | "attachment_required"
   | "audio_too_large"
   | "audio_too_long"

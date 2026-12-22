@@ -3639,6 +3639,8 @@
   "errors.apiCodes.aiProviderTaskUnsupported": "The configured AI provider cannot do this task. Choose a provider that can.",
   "errors.apiCodes.aiUnknown": "The AI request failed. Try again.",
   "errors.apiCodes.alreadyOrganizationMember": "This person is already a member of this organization.",
+  "errors.apiCodes.anonymizationTermConflict": "A term matches another entry on the deny list in a different spelling. Leave it out, or remove the other entry first.",
+  "errors.apiCodes.anonymizationTermLimitReached": "The deny list has reached its term limit. Remove terms you no longer need, or add fewer.",
   "errors.apiCodes.browserSiteGrantLimitReached": "You can allow at most 100 websites. Remove one under Settings, Connections first.",
   "errors.apiCodes.chatQueueSenderFull": "You already have as many messages waiting in this chat as one person can. Wait until some are sent.",
   "errors.apiCodes.chatShareAlreadyParticipant": "This chat is already shared with this person.",

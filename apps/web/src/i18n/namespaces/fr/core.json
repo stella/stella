@@ -551,6 +551,8 @@
       "aiProviderTaskUnsupported": "Le fournisseur d’IA configuré ne peut pas effectuer cette tâche. Choisissez-en un qui le peut.",
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
       "alreadyOrganizationMember": "Cette personne est déjà membre de cette organisation.",
+      "anonymizationTermConflict": "Un terme correspond à une autre entrée de la liste de blocage, écrite différemment. Omettez-le ou retirez d’abord l’autre entrée.",
+      "anonymizationTermLimitReached": "La liste de blocage a atteint sa limite de termes. Retirez ceux dont vous n’avez plus besoin ou ajoutez-en moins.",
       "browserSiteGrantLimitReached": "Vous pouvez autoriser au plus 100 sites. Retirez-en d'abord un dans Paramètres, Connexions.",
       "chatQueueSenderFull": "Vous avez déjà autant de messages en attente dans cette conversation qu'une personne peut en avoir. Attendez que certains soient envoyés.",
       "chatShareAlreadyParticipant": "Cette conversation est déjà partagée avec cette personne.",

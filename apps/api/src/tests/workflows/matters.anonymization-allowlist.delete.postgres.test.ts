@@ -37,12 +37,7 @@ testPostgresWriteWorkflow(
           events: [
             {
               ...event,
-              changes: {
-                anonymizationAllowlist: {
-                  old: { removed: documentEntry },
-                  new: null,
-                },
-              },
+              changes: null,
             },
           ],
         };

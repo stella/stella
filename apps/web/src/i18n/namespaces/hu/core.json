@@ -551,6 +551,8 @@
       "aiProviderTaskUnsupported": "A beállított AI-szolgáltató nem képes erre a feladatra. Válasszon olyat, amelyik képes rá.",
       "aiUnknown": "Az AI-kérés sikertelen volt. Próbálja újra.",
       "alreadyOrganizationMember": "Ez a személy már tagja ennek a szervezetnek.",
+      "anonymizationTermConflict": "Az egyik kifejezés megegyezik a tiltólista egy másik, eltérő írásmódú elemével. Hagyja ki, vagy előbb távolítsa el a másik elemet.",
+      "anonymizationTermLimitReached": "A tiltólista elérte a kifejezések maximális számát. Távolítsa el a már nem szükséges kifejezéseket, vagy adjon hozzá kevesebbet.",
       "browserSiteGrantLimitReached": "Legfeljebb 100 webhelyet engedélyezhet. Előbb távolítson el egyet a Beállítások, Kapcsolatok részen.",
       "chatQueueSenderFull": "Ebben a csevegésben már annyi üzenete vár, amennyi egy személynek lehet. Várjon, amíg néhányat elküld a rendszer.",
       "chatShareAlreadyParticipant": "Ez a csevegés már meg van osztva ezzel a személlyel.",

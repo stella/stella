@@ -1009,6 +1009,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PATCH /v1/organization-settings/anonymization-blacklist": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/organization-settings/groups/:groupId": {
     type: "non-replay",
     reason: "current-state",
@@ -1557,10 +1561,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "PUT /v1/me/timer-activity-devices/:deviceId": {
-    type: "non-replay",
-    reason: "current-state",
-  },
-  "PUT /v1/organization-settings/anonymization-blacklist": {
     type: "non-replay",
     reason: "current-state",
   },

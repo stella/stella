@@ -381,6 +381,7 @@
     "./document-name": "./src/document-name.ts",
     "./matter-reference": "./src/matter-reference.ts",
     "./matter-reference-edit": "./src/matter-reference-edit.ts",
+    "./anonymization-term": "./src/anonymization-term.ts",
     "./refusal-codes": "./src/refusal-codes.ts",
     "./refusal-constants": "./src/refusal-constants.ts"
   },

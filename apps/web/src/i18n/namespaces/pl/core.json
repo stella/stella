@@ -551,6 +551,8 @@
       "aiProviderTaskUnsupported": "Skonfigurowany dostawca AI nie może wykonać tego zadania. Wybierz dostawcę, który może.",
       "aiUnknown": "Żądanie AI nie powiodło się. Spróbuj ponownie.",
       "alreadyOrganizationMember": "Ta osoba jest już członkiem tej organizacji.",
+      "anonymizationTermConflict": "Jeden z terminów odpowiada innej pozycji na liście, zapisanej inaczej. Pomiń go albo najpierw usuń tamtą pozycję.",
+      "anonymizationTermLimitReached": "Lista osiągnęła limit terminów. Usuń te, których już nie potrzebujesz, albo dodaj ich mniej.",
       "browserSiteGrantLimitReached": "Możesz zezwolić na najwyżej 100 stron. Najpierw usuń jedną w Ustawieniach, w sekcji Połączenia.",
       "chatQueueSenderFull": "W tym czacie czeka już tyle Twoich wiadomości, ile może mieć jedna osoba. Poczekaj, aż część zostanie wysłana.",
       "chatShareAlreadyParticipant": "Ten czat jest już udostępniony tej osobie.",

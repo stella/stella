@@ -58,7 +58,6 @@ const UNCLASSIFIED_WRITE_CAPABILITIES: readonly string[] = [
   "number-series.create",
   "number-series.default.update",
   "number-series.update",
-  "organization-settings.anonymization-blacklist.update",
   "organization-settings.correspondence.allowed-senders.create",
   "organization-settings.correspondence.allowed-senders.delete",
   "organization-settings.correspondence.allowed-senders.list",

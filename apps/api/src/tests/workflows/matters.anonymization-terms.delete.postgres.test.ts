@@ -37,9 +37,7 @@ testPostgresWriteWorkflow(
           events: [
             {
               ...event,
-              changes: {
-                anonymizationTerms: { old: { removed: term }, new: null },
-              },
+              changes: null,
             },
           ],
         };

@@ -1940,11 +1940,6 @@
     "reason": "Existing PUT route awaits ownership declaration at its route definition."
   },
   {
-    "key": "PUT /v1/organization-settings/anonymization-blacklist",
-    "count": 1,
-    "reason": "Existing PUT route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "PUT /v1/organization-settings/feature-enrolments/:featureId",
     "count": 1,
     "reason": "Existing PUT route awaits ownership declaration at its route definition."

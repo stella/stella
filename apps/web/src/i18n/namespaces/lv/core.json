@@ -551,6 +551,8 @@
       "aiProviderTaskUnsupported": "Konfigurētais AI pakalpojumu sniedzējs nevar izpildīt šo uzdevumu. Izvēlieties tādu, kas to spēj.",
       "aiUnknown": "AI pieprasījums neizdevās. Mēģiniet vēlreiz.",
       "alreadyOrganizationMember": "Šī persona jau ir šīs organizācijas dalībnieks.",
+      "anonymizationTermConflict": "Viens termins sakrīt ar citu saraksta ierakstu, tikai rakstīts citādi. Izlaidiet to vai vispirms noņemiet otru ierakstu.",
+      "anonymizationTermLimitReached": "Saraksts ir sasniedzis terminu limitu. Noņemiet terminus, kas vairs nav vajadzīgi, vai pievienojiet mazāk.",
       "browserSiteGrantLimitReached": "Var atļaut ne vairāk kā 100 vietnes. Vispirms noņemiet kādu sadaļā Iestatījumi, Savienojumi.",
       "chatQueueSenderFull": "Šajā tērzēšanā jau gaida tik daudz jūsu ziņu, cik var būt vienai personai. Pagaidiet, līdz dažas tiks nosūtītas.",
       "chatShareAlreadyParticipant": "Šī tērzēšana jau ir kopīgota ar šo personu.",

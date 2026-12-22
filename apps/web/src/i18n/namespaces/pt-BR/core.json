@@ -551,6 +551,8 @@
       "aiProviderTaskUnsupported": "O provedor de IA configurado não consegue realizar esta tarefa. Escolha um provedor que consiga.",
       "aiUnknown": "A solicitação de IA falhou. Tente novamente.",
       "alreadyOrganizationMember": "Esta pessoa já é membro desta organização.",
+      "anonymizationTermConflict": "Um termo corresponde a outro item da lista com grafia diferente. Deixe-o de fora ou remova primeiro o outro item.",
+      "anonymizationTermLimitReached": "A lista atingiu o limite de termos. Remova os que não precisa mais ou adicione menos.",
       "browserSiteGrantLimitReached": "Você pode permitir no máximo 100 sites. Remova um primeiro em Configurações, Conexões.",
       "chatQueueSenderFull": "Você já tem neste chat tantas mensagens aguardando quanto uma pessoa pode ter. Aguarde até que algumas sejam enviadas.",
       "chatShareAlreadyParticipant": "Este chat já está compartilhado com esta pessoa.",

@@ -3,17 +3,24 @@ import type { SQL } from "drizzle-orm";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import type { GazetteerEntry } from "@stll/anonymize";
+import {
+  anonymizationTermKey,
+  normalizeAnonymizationTerm,
+} from "@stll/api-contract/anonymization-term";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import { anonymizationBlacklistEntries } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { loadOrganizationAnonymizationTermsForWrite } from "@/api/lib/anonymization-write-cap";
 import { arrayOrEmpty } from "@/api/lib/array";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
 export type AnonymizationBlacklistEntryInput = {
@@ -44,7 +51,7 @@ export const normalizeAnonymizationBlacklistEntry = ({
   label,
   variants,
 }: AnonymizationBlacklistEntryInput) => ({
-  canonical: normalizeTerm(canonical),
+  canonical: normalizeAnonymizationTerm(canonical),
   enabled: enabled ?? true,
   label: normalizeTerm(label),
   variants: normalizeVariants(arrayOrEmpty(variants)),
@@ -71,9 +78,9 @@ export const normalizeAnonymizationBlacklistEntries = (
       );
     }
 
-    const canonicalKey = next.canonical.toLocaleLowerCase();
+    const key = anonymizationTermKey(next.canonical);
 
-    if (seenCanonical.has(canonicalKey)) {
+    if (seenCanonical.has(key)) {
       return Result.err(
         new HandlerError({
           status: 400,
@@ -82,62 +89,147 @@ export const normalizeAnonymizationBlacklistEntries = (
       );
     }
 
-    seenCanonical.add(canonicalKey);
+    seenCanonical.add(key);
     normalized.push(next);
   }
 
   return Result.ok(normalized);
 };
 
+const TERM_UNIQUE_INDEXES = [
+  "anonymization_blacklist_entries_org_canonical_uidx",
+  "anonymization_blacklist_entries_ws_canonical_uidx",
+] as const;
+
 /**
- * Replace an organization's firm-wide always-mask list with `entries`.
+ * The unique indexes compare with the database's lower case, which can match
+ * two terms whose keys differ here (a Greek final sigma, for one).
+ */
+export const anonymizationTermWriteError = (error: SafeDbError) =>
+  TERM_UNIQUE_INDEXES.some((index) =>
+    isPgConstraintError(error, PG_ERROR.UNIQUE_VIOLATION, index),
+  )
+    ? new HandlerError({
+        status: 409,
+        code: "anonymization_term_conflict",
+        message: "A term matches another entry in a different spelling",
+        hint: "Leave that term out, or remove the other entry first.",
+      })
+    : error;
+
+type ChangeOrganizationAnonymizationBlacklistOptions = {
+  add: readonly NormalizedAnonymizationBlacklistEntry[];
+  organizationId: SafeId<"organization">;
+  recordAuditEvent: AuditRecorder;
+  remove: readonly string[];
+  tx: Transaction;
+  userId: SafeId<"user">;
+};
+
+type ChangeOrganizationAnonymizationBlacklistResult =
+  | { type: "changed"; added: number; removed: number; total: number }
+  | { type: "full"; adding: number; total: number };
+
+/**
+ * Apply one change to an organization's firm-wide always-mask list: the terms
+ * to remove go first, then the terms to add. The change names only its own
+ * terms, so two administrators who started from the same list both keep what
+ * they added.
+ *
+ * A term already on the list is left as it is, and a term that is already
+ * gone is no error, so repeating a change whose reply was lost is safe. A
+ * term named on both sides is rewritten in place: its row keeps its id,
+ * `createdBy` and `createdAt`.
  *
  * Every read and write here is confined to org-wide rows
  * (`workspace_id IS NULL`). Matter-scoped terms created from the inspector
  * live in the same table and must be neither visible to nor deletable by the
- * firm-wide settings page.
- *
- * Two statements, whatever the list's length: one delete for the terms that
- * are gone, one upsert for the rest. A term already on the list keeps its
- * row, because the id comes from the locked read, which makes the conflict
- * target the primary key and leaves `createdBy` and `createdAt` untouched; a
- * new term gets a fresh id. `setWhere` repeats the tenant scope the delete
+ * firm-wide settings page. `setWhere` repeats the tenant scope the delete
  * carries, so the upsert can reach nothing outside this organization's
  * org-wide set even if an id from elsewhere reached it.
  */
-export const replaceOrganizationAnonymizationBlacklist = async ({
-  entries,
+export const changeOrganizationAnonymizationBlacklist = async ({
+  add,
   organizationId,
+  recordAuditEvent,
+  remove,
   tx,
   userId,
-}: {
-  entries: readonly NormalizedAnonymizationBlacklistEntry[];
-  organizationId: SafeId<"organization">;
-  tx: Transaction;
-  userId: SafeId<"user">;
-}): Promise<{ deletedCount: number }> => {
-  // Locks the org-wide set for the rest of this transaction. The replace
-  // deletes only the rows its own read saw, so two concurrent replacements
-  // would otherwise each keep their own set and leave the union of both
-  // behind: twice the cap.
+}: ChangeOrganizationAnonymizationBlacklistOptions): Promise<ChangeOrganizationAnonymizationBlacklistResult> => {
+  // Locks the org-wide set for the rest of this transaction, so the cap
+  // decision below counts every committed sibling change.
   const existingRows = await loadOrganizationAnonymizationTermsForWrite(
     tx,
     organizationId,
   );
 
-  const existingByCanonical = new Map(
-    existingRows.map((row) => [row.canonical.toLocaleLowerCase(), row]),
+  const removeKeys = new Set(remove.map(anonymizationTermKey));
+  const addKeys = new Set(
+    add.map(({ canonical }) => anonymizationTermKey(canonical)),
   );
-  const incomingCanonicalKeys = new Set(
-    entries.map((entry) => entry.canonical.toLocaleLowerCase()),
+  const keptKeys = new Set<string>();
+  const rewrittenIds = new Map<string, (typeof existingRows)[number]["id"]>();
+  const idsToDelete: (typeof existingRows)[number]["id"][] = [];
+  let removed = 0;
+  for (const row of existingRows) {
+    const key = anonymizationTermKey(row.canonical);
+    if (!removeKeys.has(key)) {
+      keptKeys.add(key);
+      continue;
+    }
+    removed += 1;
+    if (addKeys.has(key) && !rewrittenIds.has(key)) {
+      rewrittenIds.set(key, row.id);
+      continue;
+    }
+    idsToDelete.push(row.id);
+  }
+  const entries = add.filter(
+    ({ canonical }) => !keptKeys.has(anonymizationTermKey(canonical)),
   );
 
-  const idsToDelete: (typeof existingRows)[number]["id"][] = [];
-  for (const row of existingRows) {
-    if (!incomingCanonicalKeys.has(row.canonical.toLocaleLowerCase())) {
-      idsToDelete.push(row.id);
-    }
+  const total = existingRows.length - removed + entries.length;
+  // A list above the cap still takes removals: they are its way back down.
+  if (
+    entries.length > 0 &&
+    total > LIMITS.anonymizationBlacklistEntriesPerOrganization
+  ) {
+    return {
+      type: "full",
+      adding: entries.length,
+      total: existingRows.length - removed,
+    };
   }
+
+  if (entries.length === 0 && removed === 0) {
+    return { type: "changed", added: 0, removed, total };
+  }
+
+  const rows = entries.map((entry) => ({
+    id:
+      rewrittenIds.get(anonymizationTermKey(entry.canonical)) ??
+      createSafeId<"anonymizationBlacklistEntry">(),
+    organizationId,
+    label: entry.label,
+    canonical: entry.canonical,
+    variants: entry.variants,
+    enabled: entry.enabled,
+    createdBy: userId,
+    updatedBy: userId,
+  }));
+
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    resourceId: organizationId,
+    // Counts only: the terms stay hidden, and the log outlives their removal.
+    metadata: {
+      field: "anonymizationBlacklist",
+      addedCount: rows.length,
+      deletedCount: removed,
+      entryCount: total,
+    },
+  });
 
   if (idsToDelete.length > 0) {
     await tx
@@ -151,24 +243,11 @@ export const replaceOrganizationAnonymizationBlacklist = async ({
       );
   }
 
-  if (entries.length === 0) {
-    return { deletedCount: idsToDelete.length };
+  if (rows.length === 0) {
+    return { type: "changed", added: 0, removed, total };
   }
 
   const now = new Date();
-  const rows = entries.map((entry) => ({
-    id:
-      existingByCanonical.get(entry.canonical.toLocaleLowerCase())?.id ??
-      createSafeId<"anonymizationBlacklistEntry">(),
-    organizationId,
-    label: entry.label,
-    canonical: entry.canonical,
-    variants: entry.variants,
-    enabled: entry.enabled,
-    createdBy: userId,
-    updatedBy: userId,
-  }));
-
   await tx
     .insert(anonymizationBlacklistEntries)
     .values(rows)
@@ -186,7 +265,7 @@ export const replaceOrganizationAnonymizationBlacklist = async ({
         AND ${anonymizationBlacklistEntries.workspaceId} IS NULL`,
     });
 
-  return { deletedCount: idsToDelete.length };
+  return { type: "changed", added: entries.length, removed, total };
 };
 
 /**

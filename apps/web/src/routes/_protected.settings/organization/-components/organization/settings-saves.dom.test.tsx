@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
@@ -37,10 +39,11 @@ const originalFetch = globalThis.fetch;
 const reads: string[] = [];
 const writes: string[] = [];
 let status = 500;
-const denyListSchema = v.object({
-  entries: v.array(v.looseObject({ canonical: v.string() })),
+const denyListChangeSchema = v.strictObject({
+  add: v.array(v.looseObject({ canonical: v.string() })),
+  remove: v.array(v.string()),
 });
-let denyList: v.InferOutput<typeof denyListSchema>["entries"] = [];
+let denyList: v.InferOutput<typeof denyListChangeSchema>["add"] = [];
 let denyListReply: "sent" | "lost" = "sent";
 const reorderSchema = v.object({ orderedIds: v.array(v.string()) });
 const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
@@ -80,15 +83,28 @@ globalThis.fetch = Object.assign(
       if (request.method === "GET") {
         reads.push(path);
         await rereads(path);
-      } else {
-        const body = await request.text();
-        writes.push(body);
-        ({ entries: denyList } = v.parse(denyListSchema, JSON.parse(body)));
-        if (denyListReply === "lost") {
-          throw new TypeError("Failed to fetch");
-        }
+        return Response.json({ entries: denyList });
       }
-      return Response.json({ entries: denyList });
+      const body = await request.text();
+      writes.push(body);
+      const change = v.parse(denyListChangeSchema, JSON.parse(body));
+      const kept = denyList.filter(
+        ({ canonical }) => !change.remove.includes(canonical),
+      );
+      const added = change.add.filter(({ canonical }) =>
+        kept.every((entry) => entry.canonical !== canonical),
+      );
+      const removed = denyList.length - kept.length;
+      denyList = [...kept, ...added];
+      if (denyListReply === "lost") {
+        throw new TypeError("Failed to fetch");
+      }
+      return Response.json({
+        added: added.length,
+        removed,
+        skipped: change.add.length - added.length,
+        total: denyList.length,
+      });
     }
     if (path.startsWith("/v1/organization-settings")) {
       const letterhead = path.endsWith("/letterhead");
@@ -320,36 +336,130 @@ test("a refused letterhead upload reports once and refreshes the revision before
   await view.findByRole("button", { name: messages.common.letterhead.replace });
 });
 
-test("a second term keeps the first while the list is still being read again", async () => {
-  heldRereads = Promise.withResolvers();
-  const { client, view } = await mount(<AnonymizationDenyListCard />);
-  const input = await view.findByPlaceholderText(
-    messages.settings.organization.anonymization.addPlaceholder,
+const DENY_LIST_MESSAGES = messages.settings.organization.anonymization;
+
+/** The deny list on a page a person can leave and come back to. */
+const DenyListPage = () => {
+  const [visit, setVisit] = useState(0);
+  return (
+    <>
+      <button
+        data-testid="revisit"
+        onClick={() => setVisit(visit + 1)}
+        type="button"
+      />
+      <AnonymizationDenyListCard key={visit} />
+    </>
   );
+};
+
+const mountDenyList = async (terms: readonly string[]) => {
+  denyList = terms.map((canonical) => ({
+    canonical,
+    label: "person",
+    variants: [],
+    enabled: true,
+  }));
+  const mounted = await mount(<DenyListPage />);
+  const { client, view } = mounted;
+  for (const term of terms) {
+    await view.findByText(term);
+  }
+  const saved = async (saves: number) =>
+    await waitFor(() => {
+      expect(writes).toHaveLength(saves);
+      expect(client.isMutating()).toBe(0);
+    });
   const add = async (term: string, saves: number) => {
-    fireEvent.change(input, { target: { value: term } });
+    fireEvent.change(
+      view.getByPlaceholderText(DENY_LIST_MESSAGES.addPlaceholder),
+      {
+        target: { value: term },
+      },
+    );
     const button = view.getByRole("button", { name: messages.common.add });
     await waitFor(() =>
       expect(button.getAttribute("aria-disabled")).not.toBe("true"),
     );
     fireEvent.click(button);
-    await waitFor(() => {
-      expect(writes).toHaveLength(saves);
-      expect(client.isMutating()).toBe(0);
-    });
-    await view.findByText(term);
+    await saved(saves);
   };
-  await add("Falcon", 1);
-  // One read after the first save, and it has not answered yet.
-  expect(reads).toHaveLength(2);
-  await add("Heron", 2);
+  return { ...mounted, add, saved };
+};
+
+const storedTerms = () => denyList.map(({ canonical }) => canonical);
+
+test("a term added after a lost reply and a return to the page keeps the earlier one", async () => {
+  denyListReply = "lost";
+  heldRereads = Promise.withResolvers();
+  const { client, view, add } = await mountDenyList(["Falcon"]);
+  await add("Heron", 1);
+  // Stored, but the page has not read it back and forgets that it asked.
+  fireEvent.click(view.getByTestId("revisit"));
+  expect(view.queryByText("Heron")).toBeNull();
+  denyListReply = "sent";
+  await add("Osprey", 2);
   heldRereads.resolve(undefined);
   await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(denyList.map(({ canonical }) => canonical)).toEqual([
-    "Falcon",
-    "Heron",
-  ]);
-  expect(view.getByText("Falcon")).toBeDefined();
+  expect(storedTerms()).toEqual(["Falcon", "Heron", "Osprey"]);
+  for (const term of storedTerms()) {
+    expect(view.getByText(term)).toBeDefined();
+  }
+  expect(JSON.parse(writes.at(1) ?? "")).toEqual({
+    add: [{ canonical: "Osprey", label: "miscellaneous" }],
+    remove: [],
+  });
+});
+
+test("an import keeps a term added while its file was being read", async () => {
+  const { client, view, add, saved } = await mountDenyList(["Falcon"]);
+  const contents = Promise.withResolvers<string>();
+  fireEvent.click(view.getByRole("button", { name: messages.common.import }));
+  fireEvent.change(
+    document.querySelector('input[type="file"]') ??
+      panic("Missing file chooser"),
+    {
+      target: {
+        files: [
+          Object.assign(new File([""], "terms.txt"), {
+            text: async () => await contents.promise,
+          }),
+        ],
+      },
+    },
+  );
+  await add("Heron", 1);
+  contents.resolve("Falcon\nOsprey\nosprey");
+  await saved(2);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(storedTerms()).toEqual(["Falcon", "Heron", "Osprey"]);
+  // The file's own terms and nothing the page had listed.
+  expect(JSON.parse(writes.at(1) ?? "")).toEqual({
+    add: ["Falcon", "Osprey"].map((canonical) => ({
+      canonical,
+      label: "miscellaneous",
+    })),
+    remove: [],
+  });
+});
+
+test("a removal names its own term and leaves one added elsewhere", async () => {
+  const { client, view, saved } = await mountDenyList(["Falcon"]);
+  // Another administrator adds a term this page has not read.
+  denyList = [...denyList, { canonical: "Heron" }];
+  fireEvent.click(
+    view.getByRole("button", { name: DENY_LIST_MESSAGES.deleteAction }),
+  );
+  fireEvent.click(
+    await view.findByRole("button", { name: messages.common.delete }),
+  );
+  await saved(1);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(JSON.parse(writes.at(0) ?? "")).toEqual({
+    add: [],
+    remove: ["Falcon"],
+  });
+  expect(storedTerms()).toEqual(["Heron"]);
   expect(view.getByText("Heron")).toBeDefined();
 });
 
@@ -403,40 +513,6 @@ test("a refused order stays as stored, and a saved one shows everywhere after it
     "Pleading",
     "Will",
   ]);
-});
-
-test("after a lost reply the deny list takes no change until it was read again", async () => {
-  denyList = [
-    { canonical: "Falcon", label: "person", variants: [], enabled: true },
-  ];
-  denyListReply = "lost";
-  heldRereads = Promise.withResolvers();
-  const { client, view } = await mount(<AnonymizationDenyListCard />);
-  await view.findByText("Falcon");
-  const input = () =>
-    view.getByPlaceholderText(
-      messages.settings.organization.anonymization.addPlaceholder,
-    );
-  const remove = () =>
-    view
-      .getAllByRole("button", {
-        name: messages.settings.organization.anonymization.deleteAction,
-      })
-      .map((button) => button.getAttribute("aria-disabled"));
-  fireEvent.change(input(), { target: { value: "Heron" } });
-  fireEvent.click(view.getByRole("button", { name: messages.common.add }));
-  await waitFor(() => {
-    expect(writes).toHaveLength(1);
-    expect(client.isMutating()).toBe(0);
-  });
-  // The term is stored, but this page cannot know that yet.
-  expect(input().hasAttribute("disabled")).toBe(true);
-  expect(remove()).toEqual(["true"]);
-  heldRereads.resolve(undefined);
-  await view.findByText("Heron");
-  expect(input().hasAttribute("disabled")).toBe(false);
-  expect(remove()).not.toContain("true");
-  expect(writes).toHaveLength(1);
 });
 
 test("a second move made while the first is saving starts from the first", async () => {

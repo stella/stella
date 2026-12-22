@@ -144,12 +144,6 @@
     "baselineId": "apps/api/src/handlers/lists/items/fact-details/update.ts"
   },
   {
-    "key": "PUT /v1/organization-settings/anonymization-blacklist",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/organization-settings/anonymization-blacklist/update.ts"
-  },
-  {
     "key": "PUT /v1/playbooks/:playbookId",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
