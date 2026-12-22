@@ -123,7 +123,10 @@ export const readAnalysisSignificance = async (
       ctx: { decisionId },
     });
     // The failed observation cannot authorize a refresh or clear a stored layer.
-    return { analysis: layers, readGraphFacts: () => Promise.resolve(null) };
+    return {
+      analysis: layers,
+      readGraphFacts: async () => await Promise.resolve(null),
+    };
   }
   const facts = graph.value;
   const current =
@@ -136,7 +139,7 @@ export const readAnalysisSignificance = async (
     });
   return {
     analysis: current ? analysis : layers,
-    readGraphFacts: () => Promise.resolve(facts),
+    readGraphFacts: async () => await Promise.resolve(facts),
   };
 };
 
