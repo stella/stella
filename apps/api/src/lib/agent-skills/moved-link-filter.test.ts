@@ -104,7 +104,7 @@ const relative = (from: string, to: string) => {
     parent.shift();
     parts.shift();
   }
-  return "../".repeat(parent.length) + parts.join("/");
+  return [...parent.map(() => ".."), ...parts].join("/");
 };
 
 const skillArbitrary: fc.Arbitrary<Skill> = fc
