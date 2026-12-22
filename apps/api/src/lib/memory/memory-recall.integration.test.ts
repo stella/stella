@@ -122,7 +122,7 @@ const remember = async (
   const tool = createRememberTool({
     authority: sessionMemberRole("member"),
     organizationId: ids.orgA,
-    recordAuditEvent: NO_AUDIT,
+    recordAuditEvent: () => undefined,
     safeDb: memberDb(),
     resolveSourceDataWorkspaceIds: () => [matterId],
     toDurableRefText: createChatRefRegistry().toDurableRefText,
@@ -225,7 +225,7 @@ describe("memory across chats", () => {
 
       const removed = await deleteMemory.handler(
         createTestHandlerContext<Parameters<typeof deleteMemory.handler>[0]>({
-          audit: NO_AUDIT,
+          audit: async () => undefined,
           featureAccessSnapshot: featureAccessSnapshot(),
           getAccessibleWorkspaces: async () => [
             { id: ids.wsA1, status: "active" },
