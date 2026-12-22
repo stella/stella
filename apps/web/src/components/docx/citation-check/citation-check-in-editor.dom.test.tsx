@@ -135,10 +135,10 @@ const holdChecks = () => {
   return { checks, ticks };
 };
 
-const openDocument = async ([first, ...rest]: readonly [
-  string,
-  ...string[],
-]) => {
+const openDocument = async (
+  [first, ...rest]: readonly [string, ...string[]],
+  mode: "reading" | "editing" = "reading",
+) => {
   const document = createEmptyDocument({ initialText: first });
   for (const initialText of rest) {
     document.package.document.content.push(
@@ -175,7 +175,7 @@ const openDocument = async ([first, ...rest]: readonly [
         <DocxEditor
           accessibleName="Statement of claim"
           document={document}
-          readOnly
+          readOnly={mode === "reading"}
           ref={editorRef}
           showOutline={false}
           showToolbar={false}
@@ -240,10 +240,22 @@ const openDocument = async ([first, ...rest]: readonly [
     await select(range);
     await act(async () => menu.current?.("stella.check-citation", range));
   };
-  const insertBefore = async (text: string, inserted: string) => {
+  /** Types the words in at the caret, as the browser hands them over. */
+  const typeBefore = async (text: string, typed: string) => {
+    const { from } = rangeOf(text);
+    await select({ from, to: from });
     await act(async () => {
-      view.dispatch(view.state.tr.insertText(inserted, rangeOf(text).from));
+      view.dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          data: typed,
+          inputType: "insertText",
+        }),
+      );
     });
+    // An editor that turned the edit down would leave nothing to test.
+    expect(view.state.doc.textContent).toContain(`${typed}${text}`);
   };
   // The host loads after the editor; until then a selection starts nothing.
   await waitFor(async () => {
@@ -260,7 +272,7 @@ const openDocument = async ([first, ...rest]: readonly [
     const shown = card() ?? panic("The card shows no answer");
     await act(async () => within(shown).getByRole("button", { name }).click());
   };
-  return { askAbout, card, insertBefore, placeCaretIn, press, shownInFull };
+  return { askAbout, card, typeBefore, placeCaretIn, press, shownInFull };
 };
 
 /**
@@ -392,10 +404,12 @@ test("choosing a decision leaves only the caret's own paragraph alone", async ()
 
 test("a paragraph left alone is checked again once its text changes", async () => {
   const { checks } = holdChecks();
-  const { askAbout, insertBefore, placeCaretIn } =
-    await openDocument(STATEMENT);
+  const { askAbout, typeBefore, placeCaretIn } = await openDocument(
+    STATEMENT,
+    "editing",
+  );
   await askAbout(FIRST_PART);
-  await insertBefore("runs anew", "never ");
+  await typeBefore("runs anew", "never ");
   // The editor reports the caret after an edit once it has laid the page out,
   // which this DOM cannot, so the caret is reported by moving it in place.
   await placeCaretIn("The debtor paid");

@@ -434,7 +434,7 @@ describe("holding what the checks answered", () => {
     { weight: 1, arbitrary: fc.record({ type: fc.constant("dismiss") }) },
   );
 
-  test("the newest-started answer leads and nothing dismissed comes back", () => {
+  test("citation checks are held in the order they started, whatever order they end in", () => {
     assertProperty(
       "citation checks are held in the order they started, whatever order they end in",
       fc.property(fc.array(step, { maxLength: 60 }), (steps) => {
