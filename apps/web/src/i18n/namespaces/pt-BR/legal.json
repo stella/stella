@@ -334,6 +334,7 @@
     "searchLabel": "Pesquisar jurisprudência",
     "searchPlaceholder": "Número do processo, ECLI ou palavras, p. ex. 22 Cdo 2653/2012",
     "searchStillSearching": "O serviço de busca está ocupado. Ainda buscando…",
+    "searchStopped": "A pesquisa parou antes de terminar, portanto pode haver resultados que ela não alcançou. Tente uma pesquisa mais restrita.",
     "searchUnavailable": {
       "description": "Não foi possível acessar a pesquisa de jurisprudência. Sua consulta permanece na barra de endereços; tente novamente em instantes.",
       "title": "A pesquisa está temporariamente indisponível"
@@ -414,6 +415,7 @@
       "paragraphReference": "Parágrafo {number}",
       "popularName": "Nome popular",
       "portraitCredit": "Fonte dos retratos: {source}",
+      "precedentialStatus": "Valor precedencial",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# menção} other {# menções} many {# menções}}",
       "provisionsCited": "Dispositivos citados",

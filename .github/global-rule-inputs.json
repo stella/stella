@@ -151,6 +151,8 @@
     "scripts/check-tracked-file-sizes.test.ts",
     "scripts/check-tracked-file-sizes.ts",
     "scripts/check-web-docker-platform.test.ts",
+    "scripts/check-web-write-coverage.test.ts",
+    "scripts/check-web-write-coverage.ts",
     "scripts/check-workflow-shells.test.ts",
     "scripts/check-workflow-shells.ts",
     "scripts/check-workflow-yaml.test.ts",
@@ -384,6 +386,14 @@
     {
       "path": "scripts/package-api-report.ts",
       "reason": "Runs under package_checks_required in ci-checks-policy (Published package API reports); every change outside documentation selects that scope."
+    },
+    {
+      "path": "scripts/search-page-end-readers.test.ts",
+      "reason": "Runs as the search page-end readers root check in ci-checks-policy; its declared inputs in scripts/ci-root-check-inputs.json, which include this script, select it."
+    },
+    {
+      "path": "scripts/search-page-end-readers.ts",
+      "reason": "Runs as the search page-end readers root check in ci-checks-policy; its declared inputs in scripts/ci-root-check-inputs.json, which include this script, select it."
     },
     {
       "path": "scripts/source-fingerprint-baseline.test.ts",

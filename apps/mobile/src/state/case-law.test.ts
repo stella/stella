@@ -1,5 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+
+import { SEARCH_PAGE_END, SEARCH_PAGE_REACH } from "@stll/api-contract/search";
+
+import type { Fetch } from "@/connection/http";
 
 import { ApiRequestError } from "./api-request";
 import {
@@ -8,6 +12,7 @@ import {
   countryLabel,
   defaultCaseLawCountry,
   headnoteText,
+  listDecisions,
   readNextDecisions,
 } from "./case-law";
 import type { DecisionsPage, DecisionSummary } from "./case-law";
@@ -81,27 +86,29 @@ describe("readNextDecisions", () => {
     return { asked, read };
   };
 
+  const more = (
+    decisions: DecisionSummary[],
+    nextCursor: string,
+  ): DecisionsPage => ({ decisions, nextCursor, end: SEARCH_PAGE_END.MORE });
+
   test("reads on past empty pages that continue, to the next decisions", async () => {
     const { asked, read } = reader({
-      p2: { decisions: [], nextCursor: "p3" },
-      p3: { decisions: [], nextCursor: "p4" },
-      p4: { decisions: [decision("a")], nextCursor: "p5" },
+      p2: more([], "p3"),
+      p3: more([], "p4"),
+      p4: more([decision("a")], "p5"),
     });
     const next = await readNextDecisions("p2", read);
-    expect(next.unwrap()).toEqual({
-      decisions: [decision("a")],
-      nextCursor: "p5",
-    });
+    expect(next.unwrap()).toEqual(more([decision("a")], "p5"));
     expect(asked).toEqual(["p2", "p3", "p4"]);
   });
 
-  test("ends at the last page or a failed read", async () => {
-    const last = reader({ p2: { decisions: [], nextCursor: null } });
-    expect((await readNextDecisions("p2", last.read)).unwrap()).toEqual({
-      decisions: [],
-      nextCursor: null,
-    });
-    const failed = reader({ p2: { decisions: [], nextCursor: "gone" } });
+  test("ends at the last page, a stopped search or a failed read", async () => {
+    for (const end of [SEARCH_PAGE_END.COMPLETE, SEARCH_PAGE_END.STOPPED]) {
+      const page = { decisions: [], nextCursor: null, end };
+      const last = reader({ p2: page });
+      expect((await readNextDecisions("p2", last.read)).unwrap()).toEqual(page);
+    }
+    const failed = reader({ p2: more([], "gone") });
     expect(Result.isError(await readNextDecisions("p2", failed.read))).toBe(
       true,
     );
@@ -110,11 +117,8 @@ describe("readNextDecisions", () => {
 
   test("fails, never ends empty, on a cursor already read", async () => {
     for (const pages of [
-      { p2: { decisions: [], nextCursor: "p2" } },
-      {
-        p2: { decisions: [], nextCursor: "p3" },
-        p3: { decisions: [], nextCursor: "p2" },
-      },
+      { p2: more([], "p2") },
+      { p2: more([], "p3"), p3: more([], "p2") },
     ]) {
       const cycle = reader(pages);
       expect(Result.isError(await readNextDecisions("p2", cycle.read))).toBe(
@@ -129,4 +133,105 @@ test("every public jurisdiction has a flag label", () => {
   for (const country of CASE_LAW_COUNTRIES) {
     expect(countryLabel(country)).not.toBe(country);
   }
+});
+
+describe("what follows a searched page", () => {
+  const answering =
+    (answer: unknown): Fetch =>
+    async () =>
+      await Promise.resolve(Response.json(answer));
+  const hit = {
+    decisionId: "decision-1",
+    caseNumber: "25 Cdo 1/2024",
+    court: "Nejvyšší soud",
+  };
+  const page = async (answer: unknown) => {
+    const read = await listDecisions({
+      country: defaultCaseLawCountry("cs"),
+      fetch: answering(answer),
+      query: "smlouva",
+      serverUrl: "https://stella.example.com",
+    });
+    return Result.isOk(read) ? read.value : panic("The search was refused");
+  };
+  const stopped = {
+    nextCursor: null,
+    paginationOutcome: { type: "truncated", reason: "scan_budget" },
+    pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+  };
+
+  test("hits from a search that stopped say it stopped", async () => {
+    expect((await page({ hits: [hit], ...stopped })).end).toBe(
+      SEARCH_PAGE_END.STOPPED,
+    );
+  });
+
+  test("no hits from a search that stopped are not no results", async () => {
+    expect((await page({ hits: [], ...stopped })).end).toBe(
+      SEARCH_PAGE_END.STOPPED,
+    );
+  });
+
+  test("no hits from a search that read everything are no results", async () => {
+    expect(
+      (
+        await page({
+          hits: [],
+          nextCursor: null,
+          paginationOutcome: { type: "complete" },
+          pageReach: SEARCH_PAGE_REACH.REACHED,
+        })
+      ).end,
+    ).toBe(SEARCH_PAGE_END.COMPLETE);
+  });
+
+  test.each([
+    { outcome: "a kind", paginationOutcome: { type: "paused" } },
+    {
+      outcome: "a reason",
+      paginationOutcome: { type: "truncated", reason: "quota_budget" },
+    },
+  ])(
+    "$outcome a newer server states reads as an incomplete answer",
+    async ({ paginationOutcome }) => {
+      expect(
+        (
+          await page({
+            hits: [],
+            nextCursor: null,
+            paginationOutcome,
+            pageReach: SEARCH_PAGE_REACH.REACHED,
+          })
+        ).end,
+      ).toBe(SEARCH_PAGE_END.STOPPED);
+    },
+  );
+
+  test("a reach a newer server states reads as an incomplete answer", async () => {
+    expect(
+      (
+        await page({
+          hits: [hit],
+          nextCursor: null,
+          paginationOutcome: { type: "complete" },
+          pageReach: "index_budget",
+        })
+      ).end,
+    ).toBe(SEARCH_PAGE_END.STOPPED);
+  });
+
+  test("an outcome without a kind is refused", async () => {
+    const read = await listDecisions({
+      country: defaultCaseLawCountry("cs"),
+      fetch: answering({
+        hits: [],
+        nextCursor: null,
+        paginationOutcome: { reason: "scan_budget" },
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+      }),
+      query: "smlouva",
+      serverUrl: "https://stella.example.com",
+    });
+    expect(Result.isError(read)).toBe(true);
+  });
 });

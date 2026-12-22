@@ -205,6 +205,33 @@ describe("permission answers", () => {
     ).toBe("deny");
   });
 
+  test("a move is judged by both of its paths", () => {
+    expect(disposition(call("move", ["a.md", "b/a.md"]), "auto")).toBe("allow");
+    expect(disposition(call("move", ["a.md", "b/a.md"]))).toBe("ask");
+    for (const outside of ["/etc/a.md", "/srv/a.md"]) {
+      expect(disposition(call("move", ["a.md", outside]), "auto")).toBe("ask");
+      expect(disposition(call("move", [outside, "a.md"]), "auto")).toBe("ask");
+    }
+    expect(disposition(call("move", ["a.md", "/secrets/a.md"]), "auto")).toBe(
+      "deny",
+    );
+    // One place named, however often: where the file goes is unknown.
+    expect(disposition(call("move", ["a.md"]), "auto")).toBe("ask");
+    expect(
+      disposition(call("move", ["a.md", `${workspaceDir}/a.md`]), "auto"),
+    ).toBe("ask");
+  });
+
+  test("a file only a change's diff names counts like its locations", () => {
+    const changing = (file: string): AcpToolCallState => ({
+      ...call("edit", ["a.md"]),
+      content: [{ type: "diff", path: file, oldText: "x", newText: "y" }],
+    });
+    expect(disposition(changing("b.md"), "auto")).toBe("allow");
+    expect(disposition(changing("/etc/hosts"), "auto")).toBe("ask");
+    expect(disposition(changing("/secrets/key"), "auto")).toBe("deny");
+  });
+
   test("commands and steps outside the folder always ask", () => {
     expect(disposition(call("execute", []), "auto")).toBe("ask");
     expect(disposition(call("read", ["/etc/hosts"]), "auto")).toBe("ask");

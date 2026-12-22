@@ -26,6 +26,7 @@ import {
   type Program,
   walk,
 } from "../packages/scripts/src/syntax-tree";
+import { AUTH_ROUTE_EFFECTS } from "./auth-client-routes";
 
 // The census reads the TypeScript compiler's view of a module: an optional
 // chain is no node of its own, a method is one node, and a parameter is the
@@ -420,6 +421,7 @@ const RESOURCE_MUTATION_HOOK = {
   file: "apps/web/src/lib/workspace-realtime.ts",
   name: "useResourceMutation",
 } as const;
+const RESOURCE_MUTATION_FACTORY = "resourceMutation";
 /** The routes each resource mutation writes, keyed by its contract. */
 export const RESOURCE_MUTATION_WRITES = {
   file: "apps/web/src/lib/workspaces/realtime-mutation-writes.ts",
@@ -475,11 +477,14 @@ const CACHE_EFFECTS = new Set([
   "removeQueries",
 ]);
 const METHODS = new Set(["get", "post", "put", "patch", "delete", "head"]);
-/** Auth client routes that change no cached resource, so a mutation reaching
- *  them owes no contract write. Any other auth client call stays unresolved
- *  until a contract declares it. `/get-session` may extend the session's
- *  expiry, which no query reads. */
-const AUTH_CLIENT_READ_ROUTES: ReadonlySet<string> = new Set(["/get-session"]);
+/** Auth client routes that only read, so a mutation reaching them owes no
+ *  contract write. Any other auth client call stays unresolved until a
+ *  contract declares it. */
+const AUTH_CLIENT_READ_ROUTES: ReadonlySet<string> = new Set(
+  Object.entries(AUTH_ROUTE_EFFECTS)
+    .filter(([, { declares }]) => declares === "read")
+    .map(([route]) => route),
+);
 const EXCLUDED_DIRECTORIES = new Set([
   "__tests__",
   "__fixtures__",
@@ -601,21 +606,6 @@ type Binding = {
 const constBindingValue = ({ node, value }: Binding): Node | undefined =>
   isConstDeclaration(node) ? value : undefined;
 
-/** Whether a parameter evaluates a default or collects a rest anywhere in it. */
-const hasParameterEvaluation = (node: Node): boolean => {
-  let found = false;
-  walk(node, (child) => {
-    if (found) {
-      return "skip-children";
-    }
-    if (child.type === "AssignmentPattern" || child.type === "RestElement") {
-      found = true;
-    }
-    return undefined;
-  });
-  return found;
-};
-
 const isRouteSegmentCall = (node: CallExpression): boolean => {
   const callee = unwrap(node.callee);
   return (
@@ -668,12 +658,6 @@ export type CensusUnresolved = {
   expression: string;
   file: string;
 };
-export type CensusCacheEffect = {
-  operation: string;
-  file: string;
-  key: CensusKey | null;
-  expression: string;
-};
 type CensusLocation = {
   id: string;
   file: string;
@@ -681,20 +665,12 @@ type CensusLocation = {
   column: number;
   callee: string;
 };
-type ResourceMutationBoundary = CensusLocation & {
+type DeclaredMutationOwner = "resourceMutation" | "useResourceMutation";
+/** A declared resource mutation and the writes it executes. */
+export type DeclaredMutationCensusEntry = CensusLocation & {
+  owner: DeclaredMutationOwner;
   writes: CensusRoute[];
   unresolved: CensusUnresolved[];
-};
-export type MutationCensusEntry = CensusLocation & {
-  kind: "useMutation" | "mutationOptions" | "wrapper";
-  wrapperOf: string[];
-  writes: CensusRoute[];
-  ownWrites: CensusRoute[];
-  cacheEffects: CensusCacheEffect[];
-  readerIds: string[];
-  unresolved: CensusUnresolved[];
-  ownUnresolved: CensusUnresolved[];
-  resourceMutations?: ResourceMutationBoundary[];
 };
 export type QueryReaderCensusEntry = CensusLocation & {
   kind: string;
@@ -977,21 +953,6 @@ const exportText = (module: Module, name: string): string | null => {
   return exported ? textOf(exported) : null;
 };
 
-const mutationKind = (
-  primitive: string | undefined,
-): MutationCensusEntry["kind"] => {
-  switch (primitive) {
-    case "useMutation":
-      return "useMutation";
-    case "mutationOptions":
-      return "mutationOptions";
-    case undefined:
-      return "wrapper";
-    default:
-      return "wrapper";
-  }
-};
-
 type ExportedFromArgs = {
   module: Module | undefined;
   name: string;
@@ -1019,26 +980,18 @@ type ScanArgs = {
   intent?: ScanIntent;
 };
 
-type CallScanMode = "transitive" | "outside-mutations";
-
 class CallScanner {
   readonly analyzer;
-  readonly mode;
-  constructor(analyzer: CensusAnalyzer, mode: CallScanMode) {
+  constructor(analyzer: CensusAnalyzer) {
     this.analyzer = analyzer;
-    this.mode = mode;
   }
   readonly routes: CensusRoute[] = [];
-  readonly resourceMutations: ResourceMutationBoundary[] = [];
-  readonly effects: CensusCacheEffect[] = [];
   readonly unresolved: CensusUnresolved[] = [];
-  readonly wrapperOf = new Set<string>();
   readonly readerOf = new Set<string>();
   readonly readerOptions: Value[] = [];
   readonly visited = new Set<string>();
   readonly scanned = new Set<string>();
   readonly optionsNodes = new Set<Node>();
-  readonly returnedFunctionValues = new Set<Node>();
   deduplicate = <T>(items: T[]) =>
     items.filter((item) => {
       const key = JSON.stringify(item);
@@ -1097,21 +1050,6 @@ class CallScanner {
       active: nextActive,
     });
     const name = this.analyzer.primitiveName(node);
-    switch (this.mode) {
-      case "transitive":
-        break;
-      case "outside-mutations":
-        if (MUTATIONS.has(name ?? "")) {
-          return;
-        }
-        break;
-      default:
-        this.mode satisfies never;
-        panic("Unhandled mutation census scan mode");
-    }
-    if (this.scanOwnedMutation({ current, depth, nextActive })) {
-      return;
-    }
     const route = this.analyzer.routeOf(node);
     const auth = route ? undefined : this.analyzer.authClientOperation(node);
     if (
@@ -1145,24 +1083,16 @@ class CallScanner {
       const argument = argumentsOf(node).at(0);
       const key =
         argument &&
-        (name === "setQueryData"
-          ? { node: argument, env: current.env }
-          : this.analyzer.property(
-              { node: argument, env: current.env },
-              "queryKey",
-            ));
-      this.effects.push({
-        operation: name ?? "",
-        file: fileOf(node),
-        key: key ? this.analyzer.keyOf(key) : null,
-        expression: normalize(node),
-      });
+        (name === "setQueryData" ||
+          this.analyzer.property(
+            { node: argument, env: current.env },
+            "queryKey",
+          ));
       if (!key) {
         this.unknown("cache-effect-without-static-key", node);
       }
     }
     if (MUTATIONS.has(name ?? "")) {
-      this.wrapperOf.add(this.analyzer.location(node).id);
       const argument = argumentsOf(node).at(0);
       if (argument) {
         const options = this.analyzer.optionsOf({
@@ -1179,12 +1109,10 @@ class CallScanner {
     if (!route && !CACHE_EFFECTS.has(name ?? "")) {
       const body = this.invocationBody(node, current.env);
       if (body) {
-        this.scanInvocationBody({
-          value: body,
-          depth: depth + 1,
-          active: nextActive,
-          intent,
-        });
+        const scanBody = { evaluate: this.scanEvaluation, inspect: this.scan }[
+          intent
+        ];
+        scanBody({ value: body, depth: depth + 1, active: nextActive });
       }
     }
     for (const argument of argumentsOf(node)) {
@@ -1201,199 +1129,9 @@ class CallScanner {
     env: Environment,
   ): Value | undefined => {
     const target = this.analyzer.resolve({ node: calleeOf(call), env });
-    const reachable =
-      this.analyzer.effectFunctions.has(target.node) ||
-      (this.mode === "outside-mutations" &&
-        this.analyzer.resourceMutationFunctions.has(target.node));
-    return reachable ? this.analyzer.invocation(call, env) : undefined;
-  };
-  scanInvocationBody = ({
-    value,
-    depth,
-    active = new Set<Node>(),
-    intent = "inspect",
-  }: ScanArgs) => {
-    const returned = this.analyzer.returned(value);
-    if (
-      this.mode === "outside-mutations" &&
-      returned &&
-      functionNode(unwrap(returned.node))
-    ) {
-      this.returnedFunctionValues.add(unwrap(returned.node));
-    }
-    const scanBody = { evaluate: this.scanEvaluation, inspect: this.scan }[
-      intent
-    ];
-    scanBody({ value, depth, active });
-  };
-  scanReturnedFunction = ({
-    value,
-    depth,
-    active = new Set<Node>(),
-    intent = "inspect",
-  }: ScanArgs): boolean => {
-    if (!this.returnedFunctionValues.has(value.node)) {
-      return false;
-    }
-    // Only this returned value lacks execution credit. Eager work and nested
-    // mutation primitives elsewhere in the helper retain their own boundaries.
-    const scanner = new CallScanner(this.analyzer, "transitive");
-    const scanBody = {
-      evaluate: scanner.scanEvaluation,
-      inspect: scanner.scan,
-    }[intent];
-    scanBody({ value, depth, active });
-    pushEach(this.routes, scanner.routes);
-    pushEach(this.unresolved, scanner.unresolved);
-    return true;
-  };
-  scanOwnedMutation = ({
-    current,
-    depth,
-    nextActive,
-  }: Omit<ScanCallArgs, "intent">): boolean => {
-    if (this.mode !== "outside-mutations") {
-      return false;
-    }
-    const node = current.node;
-    if (this.analyzer.isResourceMutationFactory(node)) {
-      const options = argumentsOf(node).at(0);
-      if (options) {
-        this.scanFactoryOptions({
-          value: { node: options, env: current.env },
-          depth: depth + 1,
-          active: nextActive,
-        });
-      }
-      for (const argument of argumentsOf(node).slice(1)) {
-        this.scan({
-          value: { node: argument, env: current.env },
-          depth,
-          active: nextActive,
-        });
-      }
-      return true;
-    }
-    const owner = this.analyzer.resourceMutationValue({
-      node: calleeOf(node),
-      env: current.env,
-    });
-    if (!owner) {
-      return false;
-    }
-    this.scanResourceMutation(owner, depth + 1);
-    // Callee evaluation already ran; invocation arguments also remain outside the owner.
-    for (const argument of argumentsOf(node)) {
-      this.scan({
-        value: { node: argument, env: current.env },
-        depth,
-        active: nextActive,
-      });
-    }
-    return true;
-  };
-  scanOwnedMutationFunction = (
-    value: Value,
-    depth: number,
-    active: Set<Node>,
-  ): boolean => {
-    if (
-      this.mode !== "outside-mutations" ||
-      value.node.type !== "Property" ||
-      keyName(value.node) !== "mutationFn"
-    ) {
-      return false;
-    }
-    const callback = { node: bare(value.node.value), env: value.env };
-    const owner = this.analyzer.resourceMutationValue(callback);
-    if (!owner) {
-      return false;
-    }
-    // Creating the effective callback can itself perform unowned work.
-    this.scanEvaluation({ value: callback, depth, active });
-    this.scanResourceMutation(owner, depth + 1);
-    return true;
-  };
-  scanResourceMutation = (owner: Value, depth: number) => {
-    if (owner.node.type !== "CallExpression") {
-      return;
-    }
-    const options = argumentsOf(owner.node).at(0);
-    if (!options) {
-      this.unknown("resource-mutation-options-missing", owner.node);
-      return;
-    }
-    this.scanFactoryOptions({
-      value: { node: options, env: owner.env },
-      depth,
-    });
-    const callback = this.analyzer.property(
-      { node: options, env: owner.env },
-      "mutationFn",
-    );
-    const scanner = new CallScanner(this.analyzer, "transitive");
-    const resolved = callback && this.analyzer.resolve(callback);
-    if (resolved && functionNode(resolved.node)) {
-      scanner.scan({ value: resolved, depth: 0 });
-    } else {
-      scanner.unknown(
-        "dynamic-operation-function",
-        callback?.node ?? owner.node,
-      );
-    }
-    this.resourceMutations.push({
-      ...this.analyzer.location(owner.node),
-      writes: scanner.deduplicate(
-        scanner.routes.filter(
-          ({ method }) => method !== "get" && method !== "head",
-        ),
-      ),
-      unresolved: scanner.deduplicate(scanner.unresolved),
-    });
-  };
-  scanFactoryOptions = ({ value, depth, active = new Set() }: ScanArgs) => {
-    if (depth > 12) {
-      this.unknown("helper-depth-limit", value.node);
-      return;
-    }
-    if (active.has(value.node)) {
-      this.unknown("dynamic-options-spread", value.node);
-      return;
-    }
-    const options = this.analyzer.resolve(value);
-    if (options.node.type !== "ObjectExpression") {
-      this.scan({ value: options, depth, active });
-      return;
-    }
-    const nextActive = new Set(active).add(options.node);
-    for (const property of options.node.properties) {
-      if (isSpreadAssignment(property)) {
-        this.scanFactoryOptions({
-          value: { node: spreadExpression(property), env: options.env },
-          depth: depth + 1,
-          active: nextActive,
-        });
-        continue;
-      }
-      if (
-        property.type === "Property" &&
-        isPropertyAssignment(property) &&
-        keyName(property) === "mutationFn" &&
-        functionNode(
-          this.analyzer.resolve({
-            node: bare(property.value),
-            env: options.env,
-          }).node,
-        )
-      ) {
-        continue;
-      }
-      this.scan({
-        value: { node: property, env: options.env },
-        depth,
-        active: nextActive,
-      });
-    }
+    return this.analyzer.effectFunctions.has(target.node)
+      ? this.analyzer.invocation(call, env)
+      : undefined;
   };
   scanSpread = (current: Value, depth: number, nextActive: Set<Node>) => {
     const node = current.node;
@@ -1424,15 +1162,6 @@ class CallScanner {
     nextActive: Set<Node>,
   ) => {
     const node = current.node;
-    if (
-      this.scanOwnedMutationFunction(
-        { node, env: current.env },
-        depth,
-        nextActive,
-      )
-    ) {
-      return;
-    }
     const initializer = bare(node.value);
     const fn = this.analyzer.resolve({
       node: initializer,
@@ -1533,9 +1262,6 @@ class CallScanner {
     if (isFunctionDeclaration(node)) {
       return;
     }
-    if (this.scanReturnedFunction({ value: current, depth, active, intent })) {
-      return;
-    }
     // Function arguments and lifecycle callbacks can execute; uncalled local declarations cannot.
     const body = functionNode(node) ? functionBody(node) : undefined;
     if (body) {
@@ -1556,22 +1282,14 @@ class CallScanner {
   };
 }
 
-type MutationOwnershipArgs = {
-  call: CallExpression;
-  writes: CensusRoute[];
-  unresolved: CensusUnresolved[];
-};
-
 class CensusAnalyzer {
   readonly modules;
   readonly packageExports;
   readonly calls: CallExpression[] = [];
-  readonly mutationFunctions = new Set<Node>();
   readonly readerFunctions = new Set<Node>();
   readonly effectFunctions = new Set<Node>();
-  readonly resourceMutationFunctions = new Set<Node>();
   readonly authPluginRoutes;
-  readonly mutations: MutationCensusEntry[] = [];
+  readonly declaredMutations: DeclaredMutationCensusEntry[] = [];
   readonly readers: QueryReaderCensusEntry[] = [];
   targets = new Map<CallExpression, Node>();
   primitiveNames = new Map<CallExpression, string | undefined>();
@@ -1736,112 +1454,30 @@ class CensusAnalyzer {
     }
     return undefined;
   };
-  isResourceMutationFactory = (call: CallExpression) => {
+  /** The canonical owner a call names, imported by name or as a namespace. */
+  declaredMutationOwner = (
+    call: CallExpression,
+  ): DeclaredMutationOwner | undefined => {
     const module = this.moduleFor(call);
-    if (!module) {
-      return false;
-    }
-    const expression = unwrap(call.callee);
-    if (expression.type === "Identifier") {
-      const imported = module.imports.get(expression.name);
-      const target = imported
-        ? this.resolveModule(module.file, imported.module)
-        : undefined;
-      return (
-        this.bindingFor(expression) === undefined &&
-        imported?.imported === "resourceMutation" &&
-        target?.file === "apps/web/src/lib/workspace-realtime.ts" &&
-        this.exportedFrom({ module: target, name: "resourceMutation" }) !==
-          undefined
-      );
-    }
-    if (isPropertyAccess(expression)) {
-      const owner = unwrap(accessObject(expression));
-      if (owner.type !== "Identifier") {
-        return false;
-      }
-      const imported = module.imports.get(owner.name);
-      const target = imported
-        ? this.resolveModule(module.file, imported.module)
-        : undefined;
-      return (
-        this.bindingFor(owner) === undefined &&
-        imported?.imported === "*" &&
-        accessName(expression) === "resourceMutation" &&
-        target?.file === "apps/web/src/lib/workspace-realtime.ts" &&
-        this.exportedFrom({ module: target, name: "resourceMutation" }) !==
-          undefined
-      );
-    }
-    return false;
-  };
-  /** Follow only stable values and direct-return factories; merely creating a
-   * callable never proves its callback executed. */
-  resourceMutationValue = (
-    value: Value,
-    seen = new Set<Node>(),
-  ): Value | undefined => {
-    const node = unwrap(value.node);
-    if (seen.has(node) || seen.size > 12) {
+    const callee = unwrap(call.callee);
+    const base = unwrap(
+      isPropertyAccess(callee) ? accessObject(callee) : callee,
+    );
+    if (!module || base.type !== "Identifier" || this.bindingFor(base)) {
       return undefined;
     }
-    const nextSeen = new Set(seen).add(node);
-    if (node.type === "Identifier") {
-      const binding = this.bindingFor(node);
-      if (binding) {
-        const argument = value.env.get(binding.node);
-        const initializer = constBindingValue(binding);
-        if (argument) {
-          return this.resourceMutationValue(argument, nextSeen);
-        }
-        return initializer
-          ? this.resourceMutationValue(
-              { node: initializer, env: value.env },
-              nextSeen,
-            )
-          : undefined;
-      }
-      const resolved = this.resolve(value);
-      return resolved.node === node
-        ? undefined
-        : this.resourceMutationValue(resolved, nextSeen);
-    }
-    if (node.type !== "CallExpression") {
+    const imported = module.imports.get(base.name);
+    const target = imported && this.resolveModule(module.file, imported.module);
+    if (target?.file !== RESOURCE_MUTATION_HOOK.file) {
       return undefined;
     }
-    if (this.isResourceMutationFactory(node)) {
-      return { node, env: value.env };
+    let name = imported?.imported;
+    if (base !== callee) {
+      name = name === "*" ? accessName(callee) : undefined;
     }
-    const target = this.resolve({ node: calleeOf(node), env: value.env });
-    if (this.stableOptionsFunction(calleeOf(node)) !== target.node) {
-      return undefined;
-    }
-    const parts = functionParts(target.node);
-    if (
-      (target.node.type !== "ArrowFunctionExpression" &&
-        !isFunctionExpression(target.node)) ||
-      !parts ||
-      parts.generator ||
-      parts.async
-    ) {
-      return undefined;
-    }
-    // A factory may bind parameters, but optional/default/rest evaluation is not transparent.
-    if (parts.params.some(hasParameterEvaluation)) {
-      return undefined;
-    }
-    const body = this.invocation(node, value.env);
-    if (
-      !body ||
-      (isBlock(body.node) &&
-        (blockStatements(body.node).length !== 1 ||
-          blockStatements(body.node).at(0)?.type !== "ReturnStatement"))
-    ) {
-      return undefined;
-    }
-    const returned = this.returned(body);
-    return returned
-      ? this.resourceMutationValue(returned, nextSeen)
+    return name === RESOURCE_MUTATION_FACTORY ||
+      name === RESOURCE_MUTATION_HOOK.name
+      ? name
       : undefined;
   };
   moduleBase = (from: string, specifier: string) => {
@@ -1982,7 +1618,7 @@ class CensusAnalyzer {
     seen.add(node);
     if (
       node.type === "CallExpression" &&
-      this.isResourceMutationFactory(node)
+      this.declaredMutationOwner(node) === RESOURCE_MUTATION_FACTORY
     ) {
       const options = argumentsOf(node).at(0);
       const callback =
@@ -2537,8 +2173,6 @@ class CensusAnalyzer {
       visit(module.source);
     }
     // Fixed point: imported aliases and arbitrarily nested local wrappers retain their callers.
-    const containingFunction = (node: Node) =>
-      ancestors(node).find(functionNode);
     this.targets = new Map(
       this.calls.map((call) => [
         call,
@@ -2566,13 +2200,9 @@ class CensusAnalyzer {
     while (changed) {
       changed = false;
       for (const call of this.calls) {
-        if (this.propagateResourceMutationFunctions(call)) {
-          changed = true;
-        }
         if (this.propagateReaderFunctions(call)) {
           changed = true;
         }
-        const primitive = this.primitiveNames.get(call);
         const target = this.targets.get(call);
         if (target && this.effectFunctions.has(target)) {
           for (const owner of ancestors(call).filter(functionNode)) {
@@ -2581,17 +2211,6 @@ class CensusAnalyzer {
               changed = true;
             }
           }
-        }
-        if (
-          !MUTATIONS.has(primitive ?? "") &&
-          !(target && this.mutationFunctions.has(target))
-        ) {
-          continue;
-        }
-        const owner = containingFunction(call);
-        if (owner && !this.mutationFunctions.has(owner)) {
-          this.mutationFunctions.add(owner);
-          changed = true;
         }
       }
     }
@@ -2603,25 +2222,6 @@ class CensusAnalyzer {
       !READER_FACTORIES.has(primitive) &&
       this.readerDisposition(call) !== "excluded"
     );
-  };
-  /** Reachability makes opaque owned callbacks inspectable; it grants no
-   * execution or contract credit and never affects the transitive census. */
-  propagateResourceMutationFunctions = (call: CallExpression): boolean => {
-    const target = this.targets.get(call);
-    if (
-      !this.isResourceMutationFactory(call) &&
-      !(target && this.resourceMutationFunctions.has(target))
-    ) {
-      return false;
-    }
-    let changed = false;
-    for (const owner of ancestors(call).filter(functionNode)) {
-      if (!this.resourceMutationFunctions.has(owner)) {
-        this.resourceMutationFunctions.add(owner);
-        changed = true;
-      }
-    }
-    return changed;
   };
   propagateReaderFunctions = (call: CallExpression) => {
     const target = this.targets.get(call);
@@ -2640,85 +2240,83 @@ class CensusAnalyzer {
     }
     return changed;
   };
-  classifyCall = (call: CallExpression) => {
+  /**
+   * What a declared mutation executes: every write its options reach for the
+   * hook, and its `mutationFn` for the factory, whose other options run nothing.
+   */
+  analyzeDeclaredMutation = (
+    call: CallExpression,
+    owner: DeclaredMutationOwner,
+  ) => {
+    const scanner = new CallScanner(this);
+    const argument = argumentsOf(call).at(0);
+    const options =
+      argument && this.resolve({ node: argument, env: new Map() });
+    if (!options) {
+      scanner.unknown("options-missing", call);
+    } else if (owner === RESOURCE_MUTATION_FACTORY) {
+      const callback = this.property(options, "mutationFn");
+      const resolved = callback && this.resolve(callback);
+      if (resolved && functionNode(resolved.node)) {
+        scanner.scan({ value: resolved, depth: 0 });
+      } else {
+        scanner.unknown("dynamic-operation-function", callback?.node ?? call);
+      }
+    } else {
+      scanner.optionsNodes.add(options.node);
+      if (options.node.type !== "ObjectExpression") {
+        scanner.unknown("dynamic-options", options.node);
+      }
+      scanner.scan({ value: options, depth: 0 });
+    }
+    const writes = scanner.deduplicate(
+      scanner.routes.filter(
+        ({ method }) => method !== "get" && method !== "head",
+      ),
+    );
+    if (writes.length === 0) {
+      scanner.unknown("no-static-write-route", call);
+    }
+    this.declaredMutations.push({
+      ...this.uniqueLocation(call),
+      owner,
+      writes,
+      unresolved: scanner.deduplicate(scanner.unresolved),
+    });
+  };
+  analyzeReader = (call: CallExpression) => {
     const primitive = this.primitiveNames.get(call);
     const target = this.targets.get(call);
-    const mutation =
-      MUTATIONS.has(primitive ?? "") ||
-      (target !== undefined && this.mutationFunctions.has(target));
     const readerDisposition = this.readerDisposition(call);
     const readerWrapper =
       target !== undefined && this.readerFunctions.has(target);
-    const reader =
-      (READERS.has(primitive ?? "") && readerDisposition !== "excluded") ||
-      readerWrapper;
-    return { primitive, mutation, readerDisposition, readerWrapper, reader };
-  };
-  mutationOwnership = ({ call, writes, unresolved }: MutationOwnershipArgs) => {
-    const scanner = new CallScanner(this, "outside-mutations");
-    const argument = MUTATIONS.has(this.primitiveName(call) ?? "")
-      ? argumentsOf(call).at(0)
-      : undefined;
-    const body = argument
-      ? { node: argument, env: new Map<Node, Value>() }
-      : this.invocation(call, new Map());
-    if (body) {
-      scanner.scan({ value: body, depth: 0 });
-    } else {
-      scanner.unknown("unresolved-mutation-wrapper", call);
-    }
     if (
-      MUTATIONS.has(this.primitiveName(call) ?? "") &&
-      scanner.resourceMutations.length === 0
+      !readerWrapper &&
+      (!READERS.has(primitive ?? "") || readerDisposition === "excluded")
     ) {
-      return { ownWrites: writes, ownUnresolved: unresolved };
-    }
-    return {
-      ownWrites: scanner.deduplicate(
-        scanner.routes.filter(
-          ({ method }) => method !== "get" && method !== "head",
-        ),
-      ),
-      ownUnresolved: scanner.deduplicate(scanner.unresolved),
-      ...(scanner.resourceMutations.length > 0
-        ? { resourceMutations: scanner.deduplicate(scanner.resourceMutations) }
-        : {}),
-    };
-  };
-  analyzeCall = (call: CallExpression) => {
-    const { primitive, mutation, readerDisposition, readerWrapper, reader } =
-      this.classifyCall(call);
-    if (!mutation && !reader) {
       return;
     }
     const {
       routes,
-      effects,
       unresolved,
-      wrapperOf,
       readerOf,
       readerOptions,
       deduplicate,
       optionsNodes,
       unknown,
       scan,
-    } = new CallScanner(this, "transitive");
-    if (reader && !readerWrapper && readerDisposition === "ambiguous") {
+    } = new CallScanner(this);
+    if (!readerWrapper && readerDisposition === "ambiguous") {
       unknown("unresolved-query-client-receiver", calleeOf(call));
     }
     const argument = argumentsOf(call).at(readerOptionsIndex(primitive));
     const env: Environment = new Map();
-    if ((mutation && !MUTATIONS.has(primitive ?? "")) || readerWrapper) {
+    if (readerWrapper) {
       const body = this.invocation(call, env);
       if (body) {
         scan({ value: body, depth: 0 });
       } else {
-        unknown(
-          mutation
-            ? "unresolved-mutation-wrapper"
-            : "unresolved-reader-wrapper",
-          call,
-        );
+        unknown("unresolved-reader-wrapper", call);
       }
     } else if (argument) {
       const options = this.resolve({ node: argument, env });
@@ -2733,47 +2331,25 @@ class CensusAnalyzer {
     } else {
       unknown("options-missing", call);
     }
-    const callLocation = this.uniqueLocation(call);
-    if (mutation) {
-      const writes = deduplicate(
-        routes.filter(({ method }) => method !== "get" && method !== "head"),
-      );
-      if (writes.length === 0) {
-        unknown("no-static-write-route", call);
-      }
-      const allUnresolved = deduplicate(unresolved);
-      this.mutations.push({
-        ...callLocation,
-        kind: mutationKind(primitive),
-        wrapperOf: [...wrapperOf].toSorted(),
-        writes,
-        ...this.mutationOwnership({ call, writes, unresolved: allUnresolved }),
-        cacheEffects: deduplicate(effects),
-        readerIds: [],
-        unresolved: allUnresolved,
-      });
+    let options = argument && this.optionsOf({ node: argument, env });
+    if (readerWrapper) {
+      options = readerOptions.length === 1 ? readerOptions.at(0) : undefined;
     }
-    if (reader) {
-      let options = argument && this.optionsOf({ node: argument, env });
-      if (readerWrapper) {
-        options = readerOptions.length === 1 ? readerOptions.at(0) : undefined;
-      }
-      const key = options && this.property(options, "queryKey");
-      if (readerWrapper && readerOptions.length !== 1) {
-        unknown("reader-wrapper-option-count-unresolved", call);
-      }
-      if (!key) {
-        unknown("reader-key-unresolved", call);
-      }
-      this.readers.push({
-        ...callLocation,
-        kind: readerWrapper ? "wrapper" : (primitive ?? "unknown"),
-        wrapperOf: [...readerOf].toSorted(),
-        key: key ? this.keyOf(key) : null,
-        routes: deduplicate(routes),
-        unresolved: deduplicate(unresolved),
-      });
+    const key = options && this.property(options, "queryKey");
+    if (readerWrapper && readerOptions.length !== 1) {
+      unknown("reader-wrapper-option-count-unresolved", call);
     }
+    if (!key) {
+      unknown("reader-key-unresolved", call);
+    }
+    this.readers.push({
+      ...this.uniqueLocation(call),
+      kind: readerWrapper ? "wrapper" : (primitive ?? "unknown"),
+      wrapperOf: [...readerOf].toSorted(),
+      key: key ? this.keyOf(key) : null,
+      routes: deduplicate(routes),
+      unresolved: deduplicate(unresolved),
+    });
   };
   readerDisposition = (
     call: CallExpression,
@@ -2818,20 +2394,11 @@ class CensusAnalyzer {
   analyze = () => {
     this.collectCalls();
     for (const call of this.calls) {
-      this.analyzeCall(call);
-    }
-    const family = (route: string) =>
-      route.split("/").find((part) => part && !part.startsWith(":"));
-    for (const mutation of this.mutations) {
-      const families = new Set(
-        mutation.writes.map(({ route }) => family(route)),
-      );
-      mutation.readerIds = this.readers
-        .filter((reader) =>
-          reader.routes.some(({ route }) => families.has(family(route))),
-        )
-        .map(({ id }) => id)
-        .toSorted();
+      const owner = this.declaredMutationOwner(call);
+      if (owner !== undefined) {
+        this.analyzeDeclaredMutation(call, owner);
+      }
+      this.analyzeReader(call);
     }
     const realtimeModule = this.modules.get(
       "apps/web/src/lib/workspace-realtime.ts",
@@ -2843,7 +2410,9 @@ class CensusAnalyzer {
       analysis:
         "TypeScript syntax; route-family reader links are candidates, not proof of entity equivalence; unknown dynamic values are explicit.",
       scope: { files: [...this.modules.keys()].toSorted() },
-      mutations: this.mutations.toSorted((a, b) => compareCodeUnit(a.id, b.id)),
+      declaredMutations: this.declaredMutations.toSorted((a, b) =>
+        compareCodeUnit(a.id, b.id),
+      ),
       readers: this.readers.toSorted((a, b) => compareCodeUnit(a.id, b.id)),
       realtimePolicy: realtime
         ? {

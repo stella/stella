@@ -17,11 +17,6 @@ import {
   API_VALIDATION_ERROR_CODE,
   STELLA_API_VERSION_PREFIX,
 } from "@stll/api-contract";
-import {
-  type BrowserOperations,
-  browserResponseContract,
-} from "@stll/api-contract/operations";
-import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
 import { session } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
@@ -49,6 +44,10 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { sweepBoundStreams } from "@/api/lib/sse";
+import {
+  browserResponseContract,
+  type PilotRoutes,
+} from "@/api/tests/helpers/browser-operations";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -128,7 +127,7 @@ const grantConversationTool = async (
 };
 
 const chatClient = (cookie: string) =>
-  createApiClient<BrowserOperations<ChatTurnResumeProbe>>(server.url.origin, {
+  createApiClient<PilotRoutes>(server.url.origin, {
     responseContract: browserResponseContract,
     headers: { cookie },
     fetch: { signal: AbortSignal.timeout(10_000) },

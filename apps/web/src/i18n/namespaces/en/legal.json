@@ -334,6 +334,7 @@
     "searchLabel": "Search case law",
     "searchPlaceholder": "Case number, ECLI or words, e.g. 22 Cdo 2653/2012",
     "searchStillSearching": "The search service is busy. Still searching…",
+    "searchStopped": "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
     "searchUnavailable": {
       "description": "The case-law search could not be reached. Your query is kept in the address bar, so try again in a moment.",
       "title": "Search is temporarily unavailable"
@@ -414,6 +415,7 @@
       "paragraphReference": "Paragraph {number}",
       "popularName": "Popular name",
       "portraitCredit": "Portrait source: {source}",
+      "precedentialStatus": "Precedential status",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# mention} other {# mentions}}",
       "provisionsCited": "Provisions cited",

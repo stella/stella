@@ -12,12 +12,15 @@ export {
   collectionBodyProvenanceSchemaOf,
   collectionContextLayoutSchema,
   DECISION_BODY_TEXT_SOURCE,
-  decisionBodyAllowsDerivedAi,
+  decisionAiUse,
+  decisionAiUseSchema,
+  servedDecisionAiUse,
   withoutCollectionLinks,
 } from "./case-law-body-source-shape";
 export type {
   CollectionContextLayout,
   CollectionPublicationProvenance,
+  DecisionAiUse,
   DecisionBodySource,
   LinklessDecisionBodySource,
 } from "./case-law-body-source-shape";

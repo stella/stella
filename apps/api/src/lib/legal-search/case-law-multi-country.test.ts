@@ -1,18 +1,23 @@
+import { panic } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
+import fc from "fast-check";
 
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 } from "@stll/api-contract/search";
 import { compareCodeUnit } from "@stll/collation";
+import { assertProperty } from "@stll/property-testing";
 
 import { status } from "@/api/http/status";
 import {
   CASE_LAW_COUNTRIES_CURSOR_MAX_LENGTH,
   type CaseLawCountrySearch,
+  type CorpusSubCursors,
   decodeCaseLawCountriesCursor,
   encodeCaseLawCountriesCursor,
   hasMoreCountryPages,
@@ -49,10 +54,12 @@ type SearchCall = {
   signal?: AbortSignal;
 };
 
+// Every search answer states its reach; a page that reached its slots.
 const pageFor = (code: string, nextCursor: string | null) => ({
   hits: [{ decisionId: `decision-${code}`, country: code }],
   nextCursor,
   paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  pageReach: SEARCH_PAGE_REACH.REACHED,
 });
 
 const searchMock = (
@@ -284,7 +291,12 @@ describe("one page across countries", () => {
 
 describe("the cursor between pages", () => {
   test("round-trips each country's position, ended ones included", () => {
-    const cursors = { CZE: "abc", SVK: null, POL: "def" };
+    const cursors = {
+      CZE: "abc",
+      SVK: null,
+      POL: "def",
+      EU: { stopped: "scan_budget" as const },
+    };
     expect(
       decodeCaseLawCountriesCursor(encodeCaseLawCountriesCursor(cursors)),
     ).toEqual(cursors);
@@ -312,5 +324,123 @@ describe("the cursor between pages", () => {
     expect(hasMoreCountryPages({ CZE: null, SVK: "x" })).toBe(true);
     expect(hasMoreCountryPages({ CZE: null, SVK: null })).toBe(false);
     expect(hasMoreCountryPages({})).toBe(false);
+    expect(
+      hasMoreCountryPages({ CZE: { stopped: "scan_budget" }, SVK: null }),
+    ).toBe(false);
+  });
+});
+
+describe("a country a budget stopped", () => {
+  // "reach" stops on the page's reach alone: its outcome reads complete.
+  const ANSWERS = ["continues", "ended", "scan", "exclusion", "reach"] as const;
+  const STOPS = {
+    scan: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+    exclusion: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  };
+  const COUNTRIES = ["CZE", "SVK", "POL"].map(country);
+
+  /** What one country answers on its n-th call. */
+  const answerPage = (answer: (typeof ANSWERS)[number], code: string) => {
+    switch (answer) {
+      case "continues":
+        return {
+          ...pageFor(code, `${code}:more`),
+          pageReach: SEARCH_PAGE_REACH.REACHED,
+        };
+      case "ended":
+        return { ...pageFor(code, null), pageReach: SEARCH_PAGE_REACH.REACHED };
+      case "scan":
+      case "exclusion":
+        return {
+          ...pageFor(code, null),
+          paginationOutcome: STOPS[answer],
+          pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+        };
+      case "reach":
+        return {
+          ...pageFor(code, null),
+          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+        };
+      default:
+        answer satisfies never;
+        return panic("Unhandled scripted answer");
+    }
+  };
+
+  test("keeps every later page from reading complete", async () => {
+    await assertProperty(
+      "keeps every later page from reading complete",
+      fc.asyncProperty(
+        fc.array(fc.array(fc.constantFrom(...ANSWERS), { maxLength: 4 }), {
+          minLength: COUNTRIES.length,
+          maxLength: COUNTRIES.length,
+        }),
+        async (scripts) => {
+          const calls = new Map<string, number>();
+          const stopped = new Set<PublicCaseLawCountry>();
+          const { search } = searchMock(({ body }) => {
+            const code = country(body.country);
+            const index = COUNTRIES.indexOf(code);
+            const call = calls.get(code) ?? 0;
+            calls.set(code, call + 1);
+            // A script that ran out ends the country.
+            const answer = scripts.at(index)?.at(call) ?? "ended";
+            if (answer !== "ended" && answer !== "continues") {
+              stopped.add(code);
+            }
+            return answerPage(answer, code);
+          });
+          let cursors: CorpusSubCursors = {};
+          for (let page = 0; page < 8; page += 1) {
+            const outcome = await searchCaseLawCountries({
+              query: "smlouva",
+              projection: LEGAL_SEARCH_PROJECTION.reading,
+              countries: COUNTRIES,
+              cursors,
+              cap: 9,
+              observer: "unobserved",
+              search,
+            });
+            if (outcome.type !== "page") {
+              panic("A scripted search failed");
+            }
+            const pageStops = new Set(
+              outcome.countries.flatMap(
+                ({ country: code, paginationOutcome }) =>
+                  paginationOutcome.type === "truncated" ? [code] : [],
+              ),
+            );
+            expect(pageStops).toEqual(stopped);
+            expect(outcome.paginationOutcome.type).toBe(
+              stopped.size > 0 ? "truncated" : "complete",
+            );
+            if (!hasMoreCountryPages(outcome.cursors)) {
+              return;
+            }
+            cursors =
+              decodeCaseLawCountriesCursor(
+                encodeCaseLawCountriesCursor(outcome.cursors),
+              ) ?? panic("A minted cursor did not decode");
+          }
+        },
+      ),
+      {},
+    );
+  });
+
+  test("is not asked again", async () => {
+    const { calls, search } = searchMock();
+    await searchCaseLawCountries({
+      query: "smlouva",
+      projection: LEGAL_SEARCH_PROJECTION.reading,
+      countries: [country("CZE"), country("SVK")],
+      cursors: { CZE: { stopped: "scan_budget" }, SVK: "svk" },
+      cap: 10,
+      observer: "unobserved",
+      search,
+    });
+
+    expect(calls.map(({ body }) => body.country)).toEqual(["SVK"]);
   });
 });

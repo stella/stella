@@ -37,6 +37,10 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError } from "@/lib/errors/api";
 import {
+  isNativeFetchFailure,
+  isNativeFetchTimeout,
+} from "@/lib/errors/native-fetch-failure";
+import {
   queryResultWithExpectedRefusal,
   readQueryResult,
 } from "@/lib/errors/query-result";
@@ -519,6 +523,8 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updatePracticeJurisdictions: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateLocalRunApprovalCeiling: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateBillingDraftSettings: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  changeOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   changeOrganizationServiceKey: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateOrganizationLetterhead: {
@@ -741,6 +747,13 @@ const workspaceMutationScope = (
     : { type: "workspace", workspaceId };
 };
 
+/** The typed API client wraps a lost reply; the auth client rejects with the
+ *  native fetch error. Either can follow a committed write. */
+const isLostWriteReply = (error: unknown): error is Error =>
+  isUnconfirmedWriteError(error) ||
+  isNativeFetchFailure(error) ||
+  isNativeFetchTimeout(error);
+
 /**
  * A confirmed or unconfirmed write marks its registered readers stale.
  * Reconcile a lost response without reporting success or repeating the write.
@@ -771,7 +784,7 @@ const wrapResourceMutation =
     const owner = captureSessionQueryOwner(queryClient);
     const outcome = await queryResultWithExpectedRefusal({
       run: async () => await mutationFn(variables, ...rest),
-      isExpectedRefusal: isUnconfirmedWriteError,
+      isExpectedRefusal: isLostWriteReply,
     });
     if (scope?.type === "organization-projection") {
       if (

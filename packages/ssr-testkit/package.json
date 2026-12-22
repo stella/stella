@@ -35,7 +35,7 @@
     "clean": "git clean -xdf dist .cache .turbo node_modules",
     "build": "rm -rf dist && bun build src/assert-document.ts --outdir=dist --target=node --packages=external --dts",
     "pack:dry-run": "bun pm pack --dry-run",
-    "test": "bun test src",
+    "test": "bun test",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/ssr-testkit",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/ssr-testkit",

@@ -2164,12 +2164,32 @@ const managementWritePolicies = (readCheck: SQL) => [
 export const billingGuidelinePolicies = () =>
   managementWritePolicies(organizationCheck);
 
-export const organizationGroupPolicies = () =>
-  managementWritePolicies(sql`${organizationCheck} AND EXISTS (
+const organizationMemberCheck = sql`${organizationCheck} AND EXISTS (
     SELECT 1 FROM member m
     WHERE m.organization_id = (SELECT current_setting('${sql.raw(SETTING_ORGANIZATION_ID)}', true))
       AND m.user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
-  )`);
+  )`;
+
+export const organizationGroupPolicies = () =>
+  managementWritePolicies(organizationMemberCheck);
+
+const skillGrantOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_grants'::regclass)`;
+
+// The owner runs the insert trigger and the online backfill. Application
+// readers never need to look back through a skill's own policies.
+export const agentSkillGrantPolicies = () => [
+  p.pgPolicy("skill_grant_owner", {
+    for: "all",
+    to: "public",
+    using: skillGrantOwner,
+    withCheck: skillGrantOwner,
+  }),
+  p.pgPolicy("skill_grant_select", {
+    for: "select",
+    to: stella,
+    using: organizationMemberCheck,
+  }),
+];
 
 // Internal work is visible to its owner and approvers, never every org member.
 const internalTimeEntryAccessCheck = sql`(

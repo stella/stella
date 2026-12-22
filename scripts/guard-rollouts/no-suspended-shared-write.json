@@ -1,8 +1,7 @@
 {
   "id": "no-suspended-shared-write",
   "rules": ["no-suspended-shared-write/no-suspended-shared-write"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-27T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",

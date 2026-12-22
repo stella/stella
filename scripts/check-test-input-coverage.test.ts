@@ -12,7 +12,10 @@ import {
   readStringLiterals,
   readTestInputs,
 } from "./check-test-input-coverage.ts";
-import { readCallArguments } from "./test-input-readers";
+import {
+  readCallArguments,
+  readTestSelectionInputs,
+} from "./test-input-readers";
 import { scopeFilters } from "./test-scope.ts";
 
 test("call arguments stop at the first complete call before chained source", () => {
@@ -39,7 +42,13 @@ const write = (root: string, file: string, contents: string) => {
 
 type Fixture = {
   /** turbo.json `tasks` entries, keyed by task id. */
-  readonly tasks: Record<string, { readonly inputs: readonly string[] }>;
+  readonly tasks: Record<
+    string,
+    {
+      readonly dependsOn?: readonly string[];
+      readonly inputs: readonly string[];
+    }
+  >;
   readonly files: Record<string, string>;
 };
 
@@ -262,6 +271,36 @@ describe("turbo test inputs", () => {
 
     expect([...readTestInputs(root)]).toEqual([
       ["@stll/alpha", ["lint.config.ts"]],
+    ]);
+  });
+
+  test("selects a package by the test:* tasks its test task depends on", () => {
+    const root = createRoot({
+      files: {},
+      tasks: {
+        test: { dependsOn: ["transit", "test:model"], inputs: [] },
+        "test:model": { inputs: ["$TURBO_ROOT$/scripts/run-model.ts"] },
+        "@stll/own#test": {
+          dependsOn: ["test:model", "generate:types"],
+          inputs: ["$TURBO_ROOT$/lint.config.ts"],
+        },
+        "@stll/own#test:model": {
+          inputs: ["$TURBO_ROOT$/scripts/own-model.ts"],
+        },
+        "generate:types": { inputs: ["$TURBO_ROOT$/scripts/generate.ts"] },
+      },
+    });
+    const scripts = new Set(["test", "test:model"]);
+
+    expect([
+      ...readTestSelectionInputs(root, [
+        { name: "@stll/shared", scripts },
+        { name: "@stll/own", scripts },
+        { name: "@stll/without-models", scripts: new Set(["test"]) },
+      ]),
+    ]).toEqual([
+      ["@stll/shared", ["scripts/run-model.ts"]],
+      ["@stll/own", ["lint.config.ts", "scripts/own-model.ts"]],
     ]);
   });
 

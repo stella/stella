@@ -10,7 +10,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { decisionYear } from "@/features/case-law/citation-format";
 import {
   citationSummaryIsCapped,
-  totalCitations,
+  knownTotalCitations,
 } from "@/features/case-law/citation-treatment";
 import { citationStripFromYear } from "@/features/case-law/components/case-viewer/citation-header";
 import { CitationTimelinePanel } from "@/features/case-law/components/citation-timeline-panel";
@@ -70,8 +70,8 @@ export const TopBarCitationsFor = ({
     return <QueryViewFeedback view={summaryView} />;
   }
   const summary = summaryView.items;
-  const total = totalCitations(summary.incoming);
-  if (total === 0 && !citationSummaryIsCapped(summary, "incoming")) {
+  const total = knownTotalCitations(summary, "incoming");
+  if (total === null) {
     return <QueryViewFeedback view={summaryView} />;
   }
   const positive = summary.incoming.positive + summary.incoming.supportive;

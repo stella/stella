@@ -3,7 +3,9 @@ import type { Ref } from "react";
 import { DocxEditor as FolioDocxEditor } from "@stll/folio-react";
 import type { DocxEditorProps, DocxEditorRef } from "@stll/folio-react";
 
+import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
 import { reportActionFailure } from "@/lib/analytics/action-failure";
+import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isCancellation } from "@/lib/errors/api";
 import { folioUIComponents } from "@/lib/folio-ui-components";
 
@@ -26,14 +28,20 @@ export type DocxComments = NonNullable<DocxEditorProps["comments"]>;
  * import `DocxEditor` from here rather than from `@stll/folio-react` directly. A
  * caller may still override individual primitives by passing its own
  * `components`, which take precedence over the shared override.
+ *
+ * Tracked changes and comments carry the signed-in user's name unless the
+ * caller passes `author`. Public pages have no user, so folio's default stays.
  */
 export const DocxEditor = (
   props: DocxEditorProps & { ref?: Ref<DocxEditorRef> },
 ) => {
   const { depth, setDepth } = useDocxOutlineDepth();
+  const user = useMaybeAuthenticatedUser();
+  const author = props.author ?? (user ? getWordEditAuthorName(user) : "");
   return (
     <FolioDocxEditor
       {...props}
+      {...(author === "" ? {} : { author })}
       onError={(error) => {
         if (!isCancellation(error)) {
           reportActionFailure("docx-editor");

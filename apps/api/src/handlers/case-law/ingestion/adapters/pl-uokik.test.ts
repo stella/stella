@@ -1241,10 +1241,9 @@ describe("the court rulings a decision page attaches", () => {
     }));
     serveRegister(model);
     const page = (await plUokikAdapter.fetchPage(null, {})).unwrap();
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "refused_typed", reference: APPEALED_TO_SUPREME },
+    ]);
     expect(page.decisions).toHaveLength(4);
     const parent = page.decisions.find(
       ({ sourceDocumentId }) => sourceDocumentId === APPEALED_TO_SUPREME,

@@ -351,7 +351,10 @@ export const floorSliceWalk = <TWalk extends SourceSliceWalk>({
  * the window yields only the slices that exist.
  */
 export const tipWindowSlices = (
-  reconciliation: SourceSliceWalk,
+  reconciliation: Pick<
+    SourceSliceWalk,
+    "previousSlice" | "sliceOf" | "tipWindowDays"
+  >,
   now: Date,
 ): string[] => {
   if (reconciliation.tipWindowDays < 1) {

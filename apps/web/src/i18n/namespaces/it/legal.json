@@ -334,6 +334,7 @@
     "searchLabel": "Cerca nella giurisprudenza",
     "searchPlaceholder": "Numero di causa, ECLI o parole, es. 22 Cdo 2653/2012",
     "searchStillSearching": "Il servizio di ricerca è occupato. Ricerca ancora in corso…",
+    "searchStopped": "La ricerca si è interrotta prima di terminare, quindi potrebbero esserci risultati che non ha raggiunto. Prova con una ricerca più ristretta.",
     "searchUnavailable": {
       "description": "Non è stato possibile raggiungere la ricerca di giurisprudenza. La query resta nella barra degli indirizzi: riprova tra un momento.",
       "title": "La ricerca è temporaneamente non disponibile"
@@ -414,6 +415,7 @@
       "paragraphReference": "Paragrafo {number}",
       "popularName": "Nome comune",
       "portraitCredit": "Fonte del ritratto: {source}",
+      "precedentialStatus": "Valore di precedente",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# menzione} many {# menzioni} other {# menzioni}}",
       "provisionsCited": "Disposizioni citate",

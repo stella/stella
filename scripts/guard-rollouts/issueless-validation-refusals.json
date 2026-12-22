@@ -1,6 +1,5 @@
 {
   "id": "issueless-validation-refusals",
-  "type": "changed-lines",
-  "expiresAt": "2026-12-27T00:00:00.000Z",
+  "type": "full",
   "check": ["bun", "scripts/ratchet.ts", "--check"]
 }

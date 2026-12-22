@@ -1,5 +1,6 @@
 // parser-output-unchanged: [case-law-citations] moved keys reopen through the governed key drain; extracted citations are unchanged.
 // parser-output-unchanged: [case-law-citations] a link prefers the published version of the judgment it resolves to; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] a retired copy's keys resolve to its canonical decision; extracted citations are unchanged.
 /**
  * Citation resolution: link a citation to the decision it cites.
  *
@@ -175,6 +176,7 @@ import {
   CITATION_ARRIVAL_SETTLE_CAP,
   type ReopenedCitations,
 } from "@/api/lib/case-law/citation-resolution-transitions";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { languageGroupWorkKeySql } from "@/api/lib/case-law/decision-work";
 import {
   identifierTypeReadSql,
@@ -605,10 +607,12 @@ const reachesHolderSql = (holder: SQL): SQL => sql`coalesce(
  * Whether `holder` may answer a citation at all. A decision its publisher
  * removed keeps its row as a tombstone, its key, ECLI, court and date
  * intact, and answers nobody: a citation it held or shared resolves among
- * the decisions that remain.
+ * the decisions that remain. A copy an alias retired does not answer either:
+ * its canonical decision answers for what the copy states
+ * (`canonicalDecisionIdSql`).
  */
 export const resolvableHolderSql = (holder: SQL): SQL =>
-  sql`${holder}.redacted_at IS NULL`;
+  sql`(${holder}.redacted_at IS NULL AND ${holder}.retired_at IS NULL)`;
 
 /**
  * Whether the holder under `alias` is published, by the rule every public
@@ -623,8 +627,8 @@ export const publishedHolderSql = (alias: string): SQL =>
 /**
  * A group's rows that may answer a citation, counted by language, as a
  * subquery with the columns `language` and `held`. The one count of a
- * group's rulings: a removed row leaves it, and a row whose text was
- * withdrawn stays, since that decision still answers its own citations.
+ * group's rulings: a removed or retired row leaves it, and a row whose text
+ * was withdrawn stays, since that decision still answers its own citations.
  */
 export const groupRulingsByLanguageSql = (languageGroupKey: SQL): SQL => {
   const ruling = sql.raw("ruling");
@@ -768,9 +772,12 @@ const legacyCaseNumberHoldersSql = ({
              id: sql`${holder}.id`,
              languageGroupKey: sql`${holder}.language_group_key`,
            })} AS work_key
-      FROM ${caseLawDecisions} ${holder}
+      FROM ${caseLawDecisions} stating
+      JOIN ${caseLawDecisions} ${holder}
+        ON ${holder}.id = ${canonicalDecisionIdSql(sql.raw("stating.id"))}
      WHERE (${identifierType} IS NULL OR ${identifierType} = 'case-number')
-       AND ${caseNumberKeysMatchSql(sql`${holder}.citation_key`, citationKey)}
+       AND ${caseNumberKeysMatchSql(sql.raw("stating.citation_key"), citationKey)}
+       AND stating.redacted_at IS NULL
        AND ${resolvableHolderSql(holder)}
        AND ${jurisdictionPredicate}
        AND ${holder}.id <> ${citingDecisionId}
@@ -783,7 +790,7 @@ const legacyCaseNumberHoldersSql = ({
        AND NOT EXISTS (
          SELECT 1
          FROM ${caseLawDecisionIdentifiers} existing_identifier
-         WHERE existing_identifier.decision_id = ${holder}.id
+         WHERE existing_identifier.decision_id = stating.id
            AND existing_identifier.type = 'case-number'
            AND ${caseNumberKeysMatchSql(
              sql.raw("existing_identifier.normalized_value"),
@@ -802,6 +809,10 @@ const legacyCaseNumberHoldersSql = ({
  * later-document diagnostics cannot drift into different identity matching
  * logic. The identity is the whole key either way: a document number matches
  * only the holder of that number, never a holder of a part of it.
+ *
+ * Either path reads the key on the row that states it and judges everything
+ * else on the decision that answers for that row (`canonicalDecisionIdSql`),
+ * so a retired copy and its canonical decision are one candidate.
  */
 const citationMatchingHoldersSql = ({
   holderAlias,
@@ -852,12 +863,15 @@ const citationMatchingHoldersSql = ({
              languageGroupKey: sql`${holder}.language_group_key`,
            })} AS work_key
       FROM ${caseLawDecisionIdentifiers} identifier
+      JOIN ${caseLawDecisions} stating
+        ON stating.id = identifier.decision_id
       JOIN ${caseLawDecisions} ${holder}
-        ON ${holder}.id = identifier.decision_id
-     WHERE ${resolvableHolderSql(holder)}
+        ON ${holder}.id = ${canonicalDecisionIdSql(sql.raw("stating.id"))}
+     WHERE stating.redacted_at IS NULL
+       AND ${resolvableHolderSql(holder)}
        AND ${identifierTypeReadSql({
          identifier: sql.raw("identifier"),
-         holder,
+         holder: sql.raw("stating"),
          citationType: identifierType,
        })}
        AND ${caseNumberKeysMatchSql(
@@ -1804,8 +1818,9 @@ const courtCountryCueSql = ({
  * `revivable` holds the negative outcomes an arriving key can now answer:
  * `unmatched` rows finding their first holder and `ambiguous` rows whose
  * candidate set changed, by the stored match key. `contestable` holds the
- * `resolved` rows drawn to another holder of an arriving key, which the
- * arrival may make ambiguous. The two read disjoint statuses and each update
+ * `resolved` rows drawn to another holder of an arriving key, or to the
+ * canonical decision of a copy holding it, which the arrival may make
+ * ambiguous. The two read disjoint statuses and each update
  * re-checks its own, so no row is written twice by one statement.
  */
 /**
@@ -1957,7 +1972,7 @@ export const reopenForArrivalsSql = ({
          AND ${caseNumberMatchKeySql(sql.raw("holder.normalized_value"))} = arriving.match_key
          AND holder.decision_id IS DISTINCT FROM arriving.decision_id
         JOIN ${caseLawCitations} citation
-          ON citation.cited_decision_id = holder.decision_id
+          ON citation.cited_decision_id = ${canonicalDecisionIdSql(sql.raw("holder.decision_id"))}
         JOIN ${caseLawDecisions} citing
           ON citing.id = citation.citing_decision_id
        WHERE citation.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}

@@ -453,6 +453,8 @@ export const CORPUS_INDEX_SCAN_BUDGETS = [
   "window",
   /** The fixed BM25 universe ended with hits left beyond it. */
   "universe",
+  /** The engine answered a round with no hits while it still counted more. */
+  "engine",
 ] as const;
 
 type CorpusIndexScanBudget = (typeof CORPUS_INDEX_SCAN_BUDGETS)[number];
@@ -1189,10 +1191,11 @@ const resolveCorpusSearchCursor = ({
   const carriedGroups = new Set(parsedCursor?.excludedGroups);
   const windowStart = parsedCursor?.windowStart ?? 0;
   if (hasMoreInWindow || (!roundCapHit && windowCanContinue)) {
-    // A scan that stopped short of its cap with nothing to show read an
-    // engine that had nothing more to give.
+    // A scan that stopped short of its cap with nothing to show was answered
+    // an empty round by an engine that still counts hits after this offset:
+    // no cursor reaches them, so the page cannot read as the end.
     if (lastEmitted === undefined) {
-      return { type: "exhausted" };
+      return { type: "budget", budget: "engine" };
     }
     // Still inside this window: the groups earlier windows showed stay
     // excluded, and this window's own are behind the cursor.
@@ -2321,6 +2324,7 @@ const BUDGET_PAGINATION_OUTCOME = {
   round: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   window: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   universe: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  engine: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 } as const satisfies Record<CorpusIndexScanBudget, SearchScanTruncation>;
 
 /**

@@ -21,6 +21,7 @@ import {
 import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   decisionDateSortKeySql,
   rawDecisionDate,
@@ -81,7 +82,7 @@ export type LatestDecision = {
   decisionDate: string | null;
   decisionType: string | null;
   headnote: DecisionHeadnotePreview;
-  citationCount: number;
+  citationCount: number | null;
 };
 
 export type LatestDecisionsByCourt = {
@@ -261,7 +262,10 @@ export const readLatestDecisionsByCourt = async ({
         headnote: row["headnote"],
         keywords: row["keywords"],
       }),
-      citationCount: Number(row["citation_count"]) || 0,
+      citationCount: servedCitationCount({
+        country: requiredString(row, "country"),
+        count: Number(row["citation_count"]) || 0,
+      }),
     });
   }
 

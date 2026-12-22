@@ -162,7 +162,10 @@ const createRedactor = (scope: SkillPathScope) => {
         return mentions(output.output);
       case "diff":
         return output.files.some(
-          ({ path, diff }) => mentions(path) || mentions(diff),
+          ({ path, movedTo, diff }) =>
+            mentions(path) ||
+            (movedTo !== undefined && mentions(movedTo)) ||
+            mentions(diff),
         );
       case "conversation":
         return output.entries.some(({ text: said }) => mentions(said));

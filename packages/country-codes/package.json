@@ -45,7 +45,7 @@
     "clean": "git clean -xdf dist .cache .turbo node_modules",
     "build": "rm -rf dist && bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
     "pack:dry-run": "bun pm pack --dry-run",
-    "test": "bun test src",
+    "test": "bun test",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/country-codes",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/country-codes",

@@ -47,12 +47,17 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { parsePlUodoDecisionXml } from "@stll/case-law-parsers/pl-uodo";
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [pl-uodo] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [pl-uodo] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -2526,7 +2531,7 @@ const plUodoFetchPage = async (
   reportSkips(`crawl ${encoded}`, tallyPlUodoSkips(rows));
 
   const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   for (const payload of listing) {
     if (signal?.aborted) {
       // The cycle stopped partway through the page, so it says nothing about
@@ -2534,14 +2539,7 @@ const plUodoFetchPage = async (
       // what was stored is stored again under the same hash.
       return Result.ok({
         decisions,
-        ...(itemBuildFailures === 0
-          ? {}
-          : {
-              itemBuildFailures: {
-                type: "item_build_failed" as const,
-                count: itemBuildFailures,
-              },
-            }),
+        ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
         sourceUrl: url,
         publisherRequest: PUBLISHER_REQUEST.ANSWERED,
         nextCursor: encoded,
@@ -2576,7 +2574,10 @@ const plUodoFetchPage = async (
         }),
     });
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       decisions.push(captured.decision);
       continue;
     }
@@ -2618,14 +2619,7 @@ const plUodoFetchPage = async (
   const reachedTip = listing.length < CRAWL_PAGE_SIZE;
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodePlUodoCursor(

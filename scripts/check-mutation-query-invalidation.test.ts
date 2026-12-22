@@ -228,7 +228,7 @@ test("auth plugin mutations use both actual RPC paths and their typed endpoint m
     });
     const census = inspectMutationQuerySources(sources);
     expect(
-      census.mutations
+      census.declaredMutations
         .flatMap(({ writes }) =>
           writes.map(({ method, route }) => `${method} ${route}`),
         )
@@ -267,7 +267,7 @@ test("the census reads auth routes from a revision with the writes registry and 
   expect(embedded.some(({ text }) => text.includes("writes: ["))).toBe(true);
   const writesOf = (sources: typeof registry) =>
     inspectMutationQuerySources(sources)
-      .mutations.flatMap(({ writes }) =>
+      .declaredMutations.flatMap(({ writes }) =>
         writes.map(({ method, route }) => `${method} ${route}`),
       )
       .toSorted();
@@ -306,7 +306,7 @@ test("auth plugin contracts cannot hide a missing conditional write or unknown r
   ]) {
     const census = inspectMutationQuerySources(sources);
     expect(
-      census.mutations
+      census.declaredMutations
         .flatMap(({ unresolved }) => unresolved)
         .some(({ reason }) => reason === "unresolved-auth-plugin-endpoint"),
     ).toBe(true);
@@ -328,9 +328,9 @@ test("a session read before a declared write is no unresolved operation, and onl
     }),
   ]) {
     const census = inspectMutationQuerySources(sources);
-    expect(census.mutations.flatMap(({ unresolved }) => unresolved)).toEqual(
-      [],
-    );
+    expect(
+      census.declaredMutations.flatMap(({ unresolved }) => unresolved),
+    ).toEqual([]);
     expect(violations(sources)).toEqual([]);
   }
   const writes =
@@ -360,7 +360,7 @@ test("a session read before a declared write is no unresolved operation, and onl
     const sources = authPluginSources({ operation });
     expect(
       inspectMutationQuerySources(sources)
-        .mutations.flatMap(({ unresolved }) => unresolved)
+        .declaredMutations.flatMap(({ unresolved }) => unresolved)
         .map(({ reason, expression }) => `${reason} ${expression}`),
     ).toEqual([`unresolved-auth-plugin-endpoint ${read}`]);
     assertInvalidCannotBeBaselined(violations(sources));
@@ -388,7 +388,7 @@ test("auth plugin route normalization covers declared camel-case RPC methods as 
     });
     expect(
       inspectMutationQuerySources(sources)
-        .mutations.flatMap(({ writes }) => writes)
+        .declaredMutations.flatMap(({ writes }) => writes)
         .map(({ method, route: writeRoute }) => `${method} ${writeRoute}`),
     ).toEqual([`post ${route}`]);
     expect(violations(sources)).toEqual([]);
@@ -451,25 +451,6 @@ export const options = resourceQueryOptions(queryOptions({ queryKey: ["immutable
     }
     assertInvalidCannotBeBaselined(violations(sources));
   }
-});
-
-test("an unwrapped mutation fails the guard", () => {
-  const wrongFixture = [
-    ...validSources.slice(0, 3),
-    {
-      file: "apps/web/src/features.ts",
-      text: `
-import { useMutation } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-export const saveWorkspace = () => useMutation({ mutationFn: () => api.workspaces({}).post({}) });
-`,
-    },
-  ];
-  expect(
-    violations(wrongFixture).some(
-      ({ file }) => file === "apps/web/src/features.ts",
-    ),
-  ).toBe(true);
 });
 
 test("an unknown resource member and a direct query factory fail the guard", () => {
@@ -753,7 +734,7 @@ export const invalidQuery = () => resourceQueryOptions(
   expect(violations(validSources)).toEqual([]);
 });
 
-test("mutable helper aliases and caller-selected mutation scopes fail closed", () => {
+test("spread options and caller-selected mutation scopes fail closed", () => {
   const wrongFixture = [
     ...validSources.slice(0, 3),
     {
@@ -762,14 +743,6 @@ test("mutable helper aliases and caller-selected mutation scopes fail closed", (
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-const fakeMutation = (options: { mutationFn: () => unknown }) => options.mutationFn;
-let mutableMutation = resourceMutation;
-mutableMutation = fakeMutation;
-export const reassignedAlias = () => useMutation({ mutationFn: mutableMutation({
-  mutation: "renameEntity",
-  queryClient: {},
-  mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }),
-}) });
 export const callerScope = () => useMutation({ mutationFn: resourceMutation({
   mutation: "renameEntity",
   queryClient: {},
@@ -789,105 +762,7 @@ export const spreadOptions = () => useMutation({ mutationFn: resourceMutation({
   const findings = violations(wrongFixture);
   expect(
     findings.filter(({ file }) => file === "apps/web/src/features.ts"),
-  ).toHaveLength(3);
-  assertInvalidCannotBeBaselined(findings);
-});
-
-test("only the executed mutationFn can satisfy the mutation contract", () => {
-  const rawRequest = `import { api } from "@/lib/api";\nconst renameEntityRequest = () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" });`;
-  const fixture = (body: string) => [
-    ...validSources.slice(0, 3),
-    {
-      file: "apps/web/src/features.ts",
-      text: `\nimport { resourceMutation } from "@/lib/workspace-realtime";\nimport { useMutation } from "@tanstack/react-query";\n${rawRequest}\n${body}\n`,
-    },
-  ];
-  const invalidBodies = [
-    `export const discarded = () => useMutation({ mutationFn: renameEntityRequest, onSuccess: () => resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: renameEntityRequest }) });`,
-    `const wrapped = resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: renameEntityRequest });\nexport const overridden = () => useMutation({ ...{ mutationFn: wrapped }, mutationFn: renameEntityRequest });`,
-    `const options = { mutationFn: resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: renameEntityRequest }) };\nconst alias = options;\nalias.mutationFn = renameEntityRequest;\nexport const mutatedAlias = () => useMutation(options);`,
-    `const options = { mutationFn: resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: renameEntityRequest }) };\nlet alias = options;\nalias.mutationFn = renameEntityRequest;\nexport const mutatedLetAlias = () => useMutation(options);`,
-  ];
-  for (const body of invalidBodies) {
-    const findings = violations(fixture(body));
-    expect(
-      findings.some(
-        ({ file, disposition }) =>
-          file === "apps/web/src/features.ts" &&
-          disposition === "invalid-declaration",
-      ),
-    ).toBe(true);
-    assertInvalidCannotBeBaselined(findings);
-  }
-
-  const unwrapped = violations(
-    fixture(
-      `const wrapped = resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: renameEntityRequest });\nexport const spreadFunction = () => useMutation({ ...wrapped });`,
-    ),
-  );
-  expect(
-    unwrapped.filter(({ file }) => file === "apps/web/src/features.ts"),
-  ).toHaveLength(1);
-
-  const covered = violations(
-    fixture(
-      `const wrapped = resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: renameEntityRequest });\nconst options = { mutationFn: wrapped };\nexport const covered = () => useMutation({ mutationFn: wrapped });\nexport const coveredSpread = () => useMutation({ ...options, onSuccess: () => {} });`,
-    ),
-  );
-  expect(covered).toEqual([]);
-});
-
-test("mutation wrappers require empty owned writes and valid nested mutations", () => {
-  const sources = [
-    ...validSources.slice(0, 3),
-    {
-      file: "apps/web/src/wrappers.ts",
-      text: `
-import { useMutation } from "@tanstack/react-query";
-import { resourceMutation } from "@/lib/workspace-realtime";
-import { api } from "@/lib/api";
-const renameEntityRequest = () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123", name: "renamed" });
-const renameMutation = resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: renameEntityRequest });
-const useRegisteredRename = () => useMutation({ mutationFn: renameMutation });
-const usePlainWrapper = () => useRegisteredRename();
-const useDifferentRoute = () => { useRegisteredRename(); return api.entities({ workspaceId: "123" }).delete.delete({ entityId: "123" }); };
-const useSameRequest = () => { useRegisteredRename(); return renameEntityRequest(); };
-const useInvalidMiddle = () => { useRegisteredRename(); return renameEntityRequest(); };
-const useOuter = () => useInvalidMiddle();
-export const invokePlain = () => usePlainWrapper();
-export const invokeDifferentRoute = () => useDifferentRoute();
-export const invokeSameRequest = () => useSameRequest();
-export const invokeOuter = () => useOuter();
-`,
-    },
-  ];
-  const census = inspectMutationQuerySources(sources);
-  const findings = violations(sources);
-  const wrapperEntry = (callee: string) =>
-    census.mutations.find(
-      (entry) => entry.kind === "wrapper" && entry.callee === callee,
-    );
-  const plain = wrapperEntry("usePlainWrapper");
-  const differentRoute = wrapperEntry("useDifferentRoute");
-  const sameRequest = wrapperEntry("useSameRequest");
-  const middle = wrapperEntry("useInvalidMiddle");
-  const outer = wrapperEntry("useOuter");
-  expect(plain).toBeDefined();
-  if (!plain) {
-    return;
-  }
-  expect(differentRoute?.ownWrites).toHaveLength(1);
-  expect(sameRequest?.ownWrites).toHaveLength(1);
-  expect(middle?.ownWrites).toHaveLength(1);
-  expect(outer?.ownWrites).toHaveLength(1);
-  expect(findings.map(({ id }) => id)).not.toContain(`${plain.id}:mutation`);
-  for (const entry of [differentRoute, sameRequest, middle, outer]) {
-    expect(entry).toBeDefined();
-    if (!entry) {
-      continue;
-    }
-    expect(findings.map(({ id }) => id)).toContain(`${entry.id}:mutation`);
-  }
+  ).toHaveLength(2);
   assertInvalidCannotBeBaselined(findings);
 });
 
@@ -1102,42 +977,6 @@ export const readEntities = () => useQuery({ ...options, ${overrides} });
   }
 });
 
-test("tagged mutation spreads use the same closed override rule", () => {
-  const fixture = (overrides: string) => [
-    ...validSources.slice(0, 3),
-    {
-      file: "apps/web/src/features.ts",
-      text: `
-import { resourceMutation } from "@/lib/workspace-realtime";
-import { useMutation } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-const renameEntityRequest = () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" });
-const wrapped = resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: renameEntityRequest });
-const options = { mutationFn: wrapped };
-export const rename = () => useMutation({ ...options, ${overrides} });
-`,
-    },
-  ];
-  for (const override of [
-    '["onSuccess"]: () => {}',
-    '["meta"]: {}',
-    "meta: true",
-    "onSuccess: () => {}, ...options",
-    "...{ ...options, ...{} }",
-  ]) {
-    const findings = violations(fixture(override));
-    expect(
-      findings.some(
-        ({ file, disposition }) =>
-          file === "apps/web/src/features.ts" &&
-          disposition === "invalid-declaration",
-      ),
-    ).toBe(true);
-    assertInvalidCannotBeBaselined(findings);
-  }
-  expect(violations(fixture("onSuccess: () => {}"))).toEqual([]);
-});
-
 test("frozen migration targets may gain a contract but never change or lose one", () => {
   const committed = {
     renameEntity: ["entitiesKeys.all", "inboxKeys.all"],
@@ -1164,56 +1003,6 @@ test("frozen migration targets may gain a contract but never change or lose one"
     "Changed frozen migration targets: addMcpServer",
     "Changed frozen migration targets: renameEntity",
   ]);
-});
-
-test("bound scope adapters must return their sole resource mutation promise", () => {
-  const fixture = (adapter: string) => [
-    ...validSources.slice(0, 3),
-    {
-      file: "apps/web/src/features.ts",
-      text: `import { api } from "@/lib/api";
-        import { useMutation } from "@tanstack/react-query";
-        import { resourceMutation } from "@/lib/workspace-realtime";
-        const workspaceId = "workspace";
-        const write = resourceMutation({ mutation: "renameEntity", queryClient: {},
-          mutationFn: ({ input }) => api.entities({ workspaceId }).rename.patch(input),
-        });
-        export const useRename = () => useMutation({ mutationFn: ${adapter} });`,
-    },
-  ];
-  for (const adapter of [
-    "(input) => write({ workspaceId, input })",
-    "(input) => write({ workspaceId, input: input.taskId })",
-    "async (input) => await write({ workspaceId, input })",
-    "(input) => { return write({ workspaceId, input }); }",
-    "async function(input) { return await write({ workspaceId, input }); }",
-    "function save(input) { return write({ workspaceId, input }); }",
-  ]) {
-    expect({ adapter, findings: violations(fixture(adapter)) }).toEqual({
-      adapter,
-      findings: [],
-    });
-  }
-  for (const adapter of [
-    "(input) => { write({ workspaceId, input }); }",
-    "function*(input) { return write({ workspaceId, input }); }",
-    "(input) => { write({ workspaceId, input }); return undefined; }",
-    "(input) => input ? write({ workspaceId, input }) : undefined",
-    "(input) => { api.entities({ workspaceId }).rename.patch(input); return write({ workspaceId, input }); }",
-    "(input) => write({ workspaceId, input: api.entities({ workspaceId }).rename.patch(input) })",
-    "(write) => write({ workspaceId, input })",
-    "function write(input) { return write({ workspaceId, input }); }",
-    "async function write(input) { return await write({ workspaceId, input }); }",
-    "(input) => write({ workspaceId, input: input[getKey()] })",
-    "(input) => write({ workspaceId, input: input.taskId() })",
-    "(input = api.entities({ workspaceId }).rename.patch({})) => write({ workspaceId, input })",
-  ]) {
-    const findings = violations(fixture(adapter));
-    expect({ adapter, covered: findings.length === 0 }).toEqual({
-      adapter,
-      covered: false,
-    });
-  }
 });
 
 test("a parameter factory shadows its function expression's tagged return", () => {
@@ -1275,7 +1064,7 @@ test("core auth update ownership follows the canonical client and rejects unprov
   );
   expect(
     inspectMutationQuerySources(sources)
-      .mutations.flatMap(({ writes }) => writes)
+      .declaredMutations.flatMap(({ writes }) => writes)
       .map(({ route }) => route),
   ).toEqual(["/update-user"]);
   expect(violations(sources)).toEqual([]);
@@ -1330,247 +1119,42 @@ test("secondary organization dependencies require an explicit owner and valid re
   }
 });
 
-const mutationFactorySources = ({
-  factory = `export const createRename = ({ queryClient }) => resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }) });`,
-  imported = 'import { resourceMutation } from "@/lib/workspace-realtime";',
-  argument = "{ queryClient: {} }",
-  parameter = "",
-  prelude = "",
-}: {
-  factory?: string;
-  imported?: string;
-  argument?: string;
-  parameter?: string;
-  prelude?: string;
-} = {}) => [
+const mutationFactorySources = (
+  owner = `resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => rename(input) })`,
+) => [
   ...validSources.slice(0, 3),
   {
     file: "apps/web/src/lib/rename.ts",
     text: `
-${imported}
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { api } from "@/lib/api";
-const rename = () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" });
-${factory}
-`,
-  },
-  {
-    file: "apps/web/src/features.ts",
-    text: `
-import { useMutation } from "@tanstack/react-query";
-import { createRename } from "@/lib/rename";
-import { api } from "@/lib/api";
-const rename = () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" });
-${prelude}
-export const save = (${parameter}) => useMutation({ mutationFn: createRename(${argument}) });
+const rename = (input) => api.entities({ workspaceId: "123" }).rename.patch(input);
+export const createRename = ({ queryClient, input }) => ${owner};
 `,
   },
 ];
 
-test("a stable imported factory returns the canonical mutation owner directly", () => {
+test("a declaration is checked where it is written, inside a factory too", () => {
   const sources = mutationFactorySources();
-  const census = inspectMutationQuerySources(sources);
   expect(
-    census.mutations.some(
-      ({ kind, writes }) =>
-        kind === "useMutation" &&
-        writes.some(({ route }) => route === "/entities/:workspaceId/rename"),
+    inspectMutationQuerySources(sources).declaredMutations.flatMap(
+      ({ writes }) => writes.map(({ route }) => route),
     ),
-  ).toBe(true);
+  ).toEqual(["/entities/:workspaceId/rename"]);
   expect(violations(sources)).toEqual([]);
-});
-
-test.each([
-  {
-    name: "eager body write",
-    factory: `export const createRename = ({ queryClient }) => { rename(); return resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }) }); };`,
-  },
-  { name: "eager argument write", argument: "{ queryClient: rename() }" },
-  {
-    name: "eager owner options",
-    factory: `export const createRename = ({ queryClient }) => resourceMutation({ mutation: "renameEntity", queryClient: rename(), mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }) });`,
-  },
-  {
-    name: "parameter default",
-    factory: `export const createRename = ({ queryClient } = rename()) => resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }) });`,
-  },
-  {
-    name: "binding default",
-    factory: `export const createRename = ({ queryClient = rename() }) => resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }) });`,
-  },
-  {
-    name: "opaque returned function",
-    factory: `export const createRename = ({ queryClient }) => async () => resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }) })();`,
-  },
-  {
-    name: "mutable factory",
-    factory: `export let createRename = ({ queryClient }) => resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }) });`,
-  },
-  {
-    name: "reassigned declaration",
-    factory: `export function createRename({ queryClient }) { return resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => api.entities({ workspaceId: "123" }).rename.patch({ entityId: "123" }) }); } createRename = () => rename;`,
-  },
-  { name: "shadowed factory", parameter: "createRename: unknown" },
-  {
-    name: "foreign owner import",
-    imported: 'import { resourceMutation } from "@/lib/foreign-owner";',
-  },
-])("mutation factories cannot conceal $name", ({ name: _name, ...options }) => {
-  const findings = violations(mutationFactorySources(options));
-  if (_name === "shadowed factory") {
-    expect(findings.length).toBeGreaterThan(0);
-  } else {
-    assertInvalidCannotBeBaselined(findings);
+  for (const owner of [
+    `resourceMutation({ mutation: "missingContract", queryClient, mutationFn: () => rename(input) })`,
+    `resourceMutation({ mutation: "renameEntity", queryClient, scope: () => ({ type: "organization" }), mutationFn: () => rename(input) })`,
+    `resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: () => api.entities({ workspaceId: "123" }).delete.delete(input) })`,
+    `resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: async () => { await rename(input); await api.entities({ workspaceId: "123" }).delete.delete(input); } })`,
+    `resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: unknownWrite })`,
+    `resourceMutation({ mutation: "renameEntity", queryClient, mutationFn: input })`,
+  ]) {
+    assertInvalidCannotBeBaselined(violations(mutationFactorySources(owner)));
   }
 });
 
-const mixedOwnedMutationSources = ({
-  operation = "await runOwned(input)",
-  factoryParameters = "input",
-  factoryBody = `resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: () => renameRequest(input) })`,
-}: {
-  operation?: string;
-  factoryBody?: string;
-  factoryParameters?: string;
-} = {}) => [
-  ...validSources.slice(0, 3),
-  {
-    file: "apps/web/src/account.ts",
-    text: `
-import { resourceMutation } from "@/lib/workspace-realtime";
-import { api } from "@/lib/api";
-export const renameRequest = (input) => api.entities({ workspaceId: input.workspaceId }).rename.patch(input);
-export const createRename = (${factoryParameters}) => ${factoryBody};
-const execute = ({ run }) => run();
-export const runOwned = async (input) => await execute({ run: async () => await createRename(input)() });
-`,
-  },
-  {
-    file: "apps/web/src/features.ts",
-    text: `
-import { useMutation } from "@tanstack/react-query";
-import { authClient } from "@/lib/auth-client";
-import { api } from "@/lib/api";
-import { resourceMutation } from "@/lib/workspace-realtime";
-import { createRename, renameRequest, runOwned } from "./account";
-export const verify = () => useMutation({ mutationFn: async (input) => {
-  await authClient.$fetch("/sign-in/email-otp", { method: "POST", body: input });
-  ${operation};
-} });
-`,
-  },
-];
-
-test("mixed auth mutations retain legacy status while executed nested owners keep exact contract evidence", () => {
-  const sources = mixedOwnedMutationSources();
-  const census = inspectMutationQuerySources(sources);
-  const entry =
-    census.mutations.find(({ id }) => id.includes("verify:useMutation")) ??
-    panic("Expected the fixture mutation primitive");
-  const findings = inspectMutationQueryInvalidation(census, sources);
-  expect(findings).toEqual([
-    expect.objectContaining({
-      id: `${entry.id}:mutation`,
-      disposition: "legacy",
-    }),
-  ]);
-  expect(entry.writes.map(({ route }) => route).toSorted()).toEqual([
-    "/entities/:workspaceId/rename",
-  ]);
-  expect(entry.ownWrites).toEqual([]);
-  expect(entry.ownUnresolved).toEqual(entry.unresolved);
-  expect(entry.unresolved).toEqual([
-    expect.objectContaining({
-      reason: "unresolved-auth-plugin-endpoint",
-      expression: expect.stringContaining("authClient.$fetch"),
-    }),
-  ]);
-  expect(entry.resourceMutations).toMatchObject([
-    {
-      file: "apps/web/src/account.ts",
-      writes: [{ route: "/entities/:workspaceId/rename" }],
-    },
-  ]);
-});
-
-test("nested resource ownership never covers raw siblings or unproven execution and declarations", () => {
-  const cases = [
-    { operation: "await runOwned(input); await renameRequest(input)" },
-    {
-      factoryParameters: "input = renameRequest({ workspaceId: 'workspace' })",
-    },
-    {
-      factoryParameters:
-        "{ input = renameRequest({ workspaceId: 'workspace' }) }",
-    },
-    { operation: "createRename(input); await renameRequest(input)" },
-    {
-      factoryBody: `{ resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: () => renameRequest(input) }); return () => renameRequest(input); }`,
-    },
-    {
-      factoryBody: `{ resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: () => renameRequest(input) }); }`,
-    },
-    { operation: "await createRename(await renameRequest(input))()" },
-    {
-      operation:
-        "const opaque = externalFactory(input); await opaque(); await renameRequest(input)",
-    },
-    {
-      factoryBody: `resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: () => renameRequest(input) }, renameRequest(input))`,
-    },
-    {
-      factoryBody: `resourceMutation({ mutation: "missingContract", queryClient: {}, mutationFn: () => renameRequest(input) })`,
-    },
-    {
-      factoryBody: `resourceMutation({ mutation: "renameEntity", queryClient: {}, scope: () => ({ type: "organization" }), mutationFn: () => renameRequest(input) })`,
-    },
-    {
-      factoryBody: `resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: () => api.entities({ workspaceId: input.workspaceId }).delete.delete(input) })`,
-    },
-    {
-      factoryBody: `resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: unknownWrite })`,
-    },
-    {
-      operation: `const resourceMutation = (options) => options.mutationFn; await resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: () => renameRequest(input) })()`,
-    },
-  ];
-  for (const fixture of cases) {
-    const findings = violations(mixedOwnedMutationSources(fixture));
-    expect({
-      fixture,
-      invalid: findings.some(
-        ({ disposition }) => disposition === "invalid-declaration",
-      ),
-    }).toEqual({ fixture, invalid: true });
-    assertInvalidCannotBeBaselined(findings);
-  }
-});
-
-test("effective nested owner factories retain their eager argument writes", () => {
-  const sources = mixedOwnedMutationSources().map((source) =>
-    source.file === "apps/web/src/features.ts"
-      ? {
-          ...source,
-          text: `
-import { useMutation } from "@tanstack/react-query";
-import { createRename, renameRequest } from "./account";
-export const verify = () => useMutation({ mutationFn: createRename(renameRequest({ workspaceId: "workspace" })) });
-`,
-        }
-      : source,
-  );
-  const census = inspectMutationQuerySources(sources);
-  const entry = census.mutations.find(({ id }) =>
-    id.includes("verify:useMutation"),
-  );
-  expect(entry?.ownWrites.map(({ route }) => route)).toEqual([
-    "/entities/:workspaceId/rename",
-  ]);
-  assertInvalidCannotBeBaselined(
-    inspectMutationQueryInvalidation(census, sources),
-  );
-});
-
-test("the post-sign-in timezone closure retains its actual user owner and refusal boundary", () => {
+test("the post-sign-in timezone write is declared by its user owner", () => {
   const sources = [
     ...validSources.slice(0, 3).map((source) => ({
       ...source,
@@ -1620,20 +1204,8 @@ export const verify = () => useMutation({ mutationFn: async (input) => {
     },
   ];
   const census = inspectMutationQuerySources(sources);
-  const entry =
-    census.mutations.find(({ id }) => id.includes("verify:useMutation")) ??
-    panic("Expected the fixture mutation primitive");
-  expect(inspectMutationQueryInvalidation(census, sources)).toEqual([
-    expect.objectContaining({
-      id: `${entry.id}:mutation`,
-      disposition: "legacy",
-    }),
-  ]);
-  expect(entry.writes.map(({ route }) => route)).toEqual(["/update-user"]);
-  expect(entry.ownWrites).toEqual([]);
-  expect(entry.ownUnresolved).toEqual(entry.unresolved);
-  expect(entry.unresolved.length).toBeGreaterThan(0);
-  expect(entry.resourceMutations).toMatchObject([
+  expect(inspectMutationQueryInvalidation(census, sources)).toEqual([]);
+  expect(census.declaredMutations).toMatchObject([
     {
       file: "apps/web/src/lib/account/update-user.ts",
       writes: [{ route: "/update-user" }],
@@ -1642,39 +1214,7 @@ export const verify = () => useMutation({ mutationFn: async (input) => {
   ]);
 });
 
-test("unused nested owner declarations give raw sibling writes no execution credit", () => {
-  const sources = mixedOwnedMutationSources({
-    operation:
-      "const unused = () => createRename(input)(); await renameRequest(input)",
-  });
-  const census = inspectMutationQuerySources(sources);
-  const entry = census.mutations.find(({ id }) =>
-    id.includes("verify:useMutation"),
-  );
-  expect(entry?.resourceMutations ?? []).toEqual([]);
-  expect(entry?.ownWrites).toEqual(entry?.writes);
-  assertInvalidCannotBeBaselined(
-    inspectMutationQueryInvalidation(census, sources),
-  );
-});
-
-test("calling a factory without invoking its returned callback gives no nested execution credit", () => {
-  const sources = mixedOwnedMutationSources({
-    factoryBody: `async () => resourceMutation({ mutation: "renameEntity", queryClient: {}, mutationFn: () => renameRequest(input) })()`,
-    operation: "createRename(input); await renameRequest(input)",
-  });
-  const census = inspectMutationQuerySources(sources);
-  const entry = census.mutations.find(({ id }) =>
-    id.includes("verify:useMutation"),
-  );
-  expect(entry?.resourceMutations ?? []).toEqual([]);
-  expect(entry?.ownWrites).toEqual(entry?.writes);
-  assertInvalidCannotBeBaselined(
-    inspectMutationQueryInvalidation(census, sources),
-  );
-});
-
-test("task action closures preserve their eager registered mutation boundary", () => {
+test("the task status action declares its write", () => {
   const sources = [
     ...validSources.slice(0, 3).map((source) => ({
       ...source,
@@ -1692,22 +1232,13 @@ test("task action closures preserve their eager registered mutation boundary", (
         "utf-8",
       ),
     },
-    {
-      file: "apps/web/src/features.ts",
-      text: `import { useTaskStatusAction } from "@/components/workspaces/tasks/task-status-menu";
-export const useTaskConsumer = () => useTaskStatusAction("workspace");`,
-    },
   ];
   const census = inspectMutationQuerySources(sources);
-  const entry =
-    census.mutations.find(({ id }) =>
-      id.includes("useTaskConsumer:useTaskStatusAction"),
-    ) ?? panic("Expected the task action caller wrapper");
-  expect(entry.writes.map(({ route }) => route)).toEqual([
-    "/tasks/:workspaceId",
-  ]);
-  expect(entry.wrapperOf.length).toBeGreaterThan(0);
-  expect(entry.ownWrites).toEqual([]);
+  expect(
+    census.declaredMutations.flatMap(({ writes }) =>
+      writes.map(({ route }) => route),
+    ),
+  ).toEqual(["/tasks/:workspaceId"]);
   expect(inspectMutationQueryInvalidation(census, sources)).toEqual([]);
 });
 

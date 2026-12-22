@@ -1103,6 +1103,7 @@
       "resolve_comment": "Megjegyzés megoldása",
       "review_folder_consistency": "Mappa konzisztenciájának ellenőrzése",
       "run-stella-query": "Ügyadatok olvasása",
+      "run_document_review": "Dokumentumellenőrzés indítása",
       "run_playbook": "Playbook futtatása",
       "save_clause": "Kikötés mentése",
       "save_contact": "Kapcsolat mentése",
@@ -1124,7 +1125,6 @@
       "show_app": "Interaktív nézet megjelenítése",
       "show_in_document": "Megjelenítés a dokumentumban",
       "spawn_subagents": "Delegálás alügynököknek",
-      "run_document_review": "Dokumentumellenőrzés indítása",
       "suggestChangesApplied": "{applied, plural, one {# módosítás alkalmazva} other {# módosítás alkalmazva}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# módosítás alkalmazva} other {# módosítás alkalmazva}} ({skipped, plural, one {# kihagyva} other {# kihagyva}})",
       "suggestChangesAuthorNameDialogDescription": "Az automatikus dokumentummódosítások a nyomon követett változtatások szerzőjeként Önhöz lesznek rendelve. A folytatáshoz állítson be egy előnyben részesített nevet.",
@@ -1155,6 +1155,7 @@
       "exactCall": "Pontos hívás",
       "failed": "Ez a lépés nem sikerült.",
       "field": "Mező",
+      "fileMoved": "{from} → {to}",
       "input": "Bemenet",
       "interrupted": "Befejezés előtt megszakadt",
       "localOutput": {

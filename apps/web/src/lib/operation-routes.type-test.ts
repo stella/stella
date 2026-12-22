@@ -12,6 +12,11 @@ import type { ChatTurnResumeProbe } from "@stll/chat/resume-contract";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
 
+import type {
+  ReleasedCode,
+  ReleasedOperations,
+} from "./browser-v0.9.136.type-test";
+
 type Method = Record<
   "body" | "params" | "query" | "headers" | "response",
   unknown
@@ -84,8 +89,42 @@ type Mismatches<Expected, Printed, Path extends string = ""> = true extends
 type Drift = Mismatches<Client, WebRoutes>;
 expectTypeOf<never>().toEqualTypeOf<Drift>();
 
+// WebRoutes includes unrelated operations. Only the closed pilot and its
+// release manifest can be walked in both directions.
+type PilotDrift<A, B> = Mismatches<A, B> | Mismatches<B, A>;
+
 type Contacts = Client["v1"]["contacts"];
 type Read = Contacts[":contactId"]["get"];
+
+// Only the upstream interrupt dictionaries accept arbitrary values. Freeze
+// that property independently of the rest of the released response.
+type PendingInterrupt = NonNullable<
+  NonNullable<
+    Extract<ChatTurnResumeProbe, { type: "transcript" }>["resumeSnapshot"]
+  >["pendingInterrupts"]
+>[number];
+type OpenValue = NonNullable<PendingInterrupt["metadata"]>[string];
+expectTypeOf<OpenValue>().toBeAny();
+
+// Shared refusals can gain named codes (e.g. step_up_required). Existing
+// codes must survive and every operation and status must agree on additions.
+type Codes = NonNullable<Read["response"][409]["code"]>;
+type Additions = Exclude<Codes, ReleasedCode>;
+type Baseline = ReleasedOperations<Additions, OpenValue>;
+expectTypeOf<string extends Codes ? true : false>().toEqualTypeOf<false>();
+expectTypeOf<Exclude<ReleasedCode, Codes>>().toEqualTypeOf<never>();
+expectTypeOf<never>().toEqualTypeOf<PilotDrift<Baseline, Client>>();
+
+type ChangedCodes = ReleasedOperations<
+  Additions | "unreleased_probe",
+  OpenValue
+>;
+expectTypeOf<PilotDrift<ChangedCodes, Client>>().not.toEqualTypeOf<never>();
+
+type MissingExport = Omit<Contacts, "export">;
+expectTypeOf<PilotDrift<MissingExport, Contacts>>().toEqualTypeOf<"/export">();
+expectTypeOf<PilotDrift<Contacts, MissingExport>>().toEqualTypeOf<"/export">();
+
 type WithAnswers<T> = Omit<Read, "response"> & { response: T };
 type WithoutConflict = Omit<Read["response"], 409>;
 type ChangedRefusal = WithAnswers<
