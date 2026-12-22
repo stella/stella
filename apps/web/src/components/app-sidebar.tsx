@@ -90,6 +90,7 @@ import {
   MatterRunMarks,
   useRunCounts,
 } from "@/components/matter-run-marks";
+import { MemberSidebarHeader } from "@/components/member-sidebar-header";
 import { NotificationBell } from "@/components/notification-bell";
 import { PendingApprovalsNavBadge } from "@/components/pending-approvals-nav-badge";
 import {
@@ -103,7 +104,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
@@ -114,9 +114,7 @@ import {
   useSidebar,
 } from "@/components/sidebar";
 import { SidebarEntityRow } from "@/components/sidebar-entity-row";
-import { SidebarHeaderToggle } from "@/components/sidebar-header-toggle";
 import { SidebarUserMenu } from "@/components/sidebar-user-menu";
-import { StellaWordmark } from "@/components/stella-wordmark";
 import Tooltip from "@/components/tooltip";
 import {
   getWorkspacePrimaryNavItems,
@@ -720,8 +718,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   return (
     <Sidebar {...appSidebarSurfaceProps(surface)} collapsible="icon">
       <MemberSidebarHeader
+        bell={inboxPreviewEnabled ? <NotificationBell /> : null}
         isCollapsed={isCollapsed}
-        inboxPreviewEnabled={inboxPreviewEnabled}
       >
         {headerSearch && (
           <SidebarMenu className="w-auto">
@@ -984,41 +982,6 @@ type ContextAction = {
 type NavContextMenuConfig = {
   primaryAction?: ContextAction;
   recents?: ContextAction[];
-};
-
-const MemberSidebarHeader = ({
-  isCollapsed,
-  inboxPreviewEnabled,
-  children,
-}: {
-  isCollapsed: boolean;
-  inboxPreviewEnabled: boolean;
-  children: React.ReactNode;
-}) => {
-  const t = useTranslations();
-  const { isMobile } = useSidebar();
-  const sidebarToggleLabel = isCollapsed
-    ? t("inspector.showPane")
-    : t("inspector.hidePane");
-  return (
-    <SidebarHeader className="h-12 shrink-0 border-b p-0">
-      <div
-        className={cn(
-          "flex h-full items-center",
-          isCollapsed ? "justify-center" : "ps-3 pe-2",
-        )}
-      >
-        {!isCollapsed && <StellaWordmark className="me-auto h-5 w-auto" />}
-        {children}
-        {!isMobile && !isCollapsed && inboxPreviewEnabled && (
-          <div className="flex h-11 items-center">
-            <NotificationBell />
-          </div>
-        )}
-        <SidebarHeaderToggle label={sidebarToggleLabel} />
-      </div>
-    </SidebarHeader>
-  );
 };
 
 const NavContextMenu = ({

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { useDecisionAnalysis } from "@/features/case-law/components/case-viewer/analysis/use-decision-analysis";
+import { DECISION_AI_MODE } from "@/features/case-law/components/case-viewer/decision-ai-mode";
 import type { DecisionAnalysisKey } from "@/features/case-law/queries/decision-analysis";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
@@ -36,5 +37,14 @@ export const useLazyDecisionAnalysis = ({
     }
     analysis.generate();
   };
-  return { state: analysis.state, generate, available };
+  const chatMode = (() => {
+    if (available) {
+      return DECISION_AI_MODE.enabled;
+    }
+    // Not known yet is not a refusal: a member is asked for nothing.
+    return eligible && availability.isPending
+      ? DECISION_AI_MODE.pending
+      : DECISION_AI_MODE.gated;
+  })();
+  return { state: analysis.state, generate, available, chatMode };
 };

@@ -54,9 +54,9 @@ import {
 import type { DecisionPageSource } from "@/features/case-law/queries/decisions";
 import { useHeldDecisionAnchors } from "@/features/case-law/use-held-decision-anchors";
 import { useRecordOpenedLawDocument } from "@/features/law-search-history/law-search-history-query";
-import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
+import { usePublicAudience } from "@/hooks/use-public-audience";
+import type { PublicAudience } from "@/hooks/use-public-audience";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
-import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { createUuid } from "@/lib/uuid";
@@ -251,7 +251,7 @@ export function PublicDecisionViewer({
   const fileMayHoldOthers = useRouterState({
     select: ({ location }) => fileMayHoldOthersOf(location.search),
   });
-  const authStatus = useClientAuthStatus();
+  const audience = usePublicAudience();
   const inspector = useInspectorView();
   const navigate = useNavigate();
 
@@ -351,11 +351,15 @@ export function PublicDecisionViewer({
 
   return (
     <DecisionReaderFrame panelRef={panelRef}>
-      <DecisionDetailsTab
-        decision={decision}
-        key={decision.id}
-        routeId={routeId}
-      />
+      {/* A member's stored tabs replace the store once the member is known,
+          so the page's own tab is seeded after them, once per viewer. */}
+      {audience.type !== "member-loading" && (
+        <DecisionDetailsTab
+          decision={decision}
+          key={`${decision.id}:${audience.type === "member" ? audience.user.id : audience.type}`}
+          routeId={routeId}
+        />
+      )}
       <ChromeHeaderActions>
         <DecisionAppealReviewsHeaderButton
           country={decision.country}
@@ -375,25 +379,16 @@ export function PublicDecisionViewer({
       {!noDocument && <InspectorFindBar find={find} />}
       <DecisionReaderContent contentRef={contentRef}>
         {noDocument && <PublicDecisionTextNotice sourceUrl={originalUrl} />}
-        {!noDocument &&
-          (authStatus.isAuthenticated ? (
-            <MemberDecisionWorkspace
-              decision={decision}
-              decisionId={decisionId}
-              initialAnchorId={initialAnchorId}
-              landingSessionId={landingSessionId}
-              rest={rest}
-              user={authStatus.user}
-            />
-          ) : (
-            <GuestDecisionWorkspace
-              decision={decision}
-              decisionId={decisionId}
-              initialAnchorId={initialAnchorId}
-              landingSessionId={landingSessionId}
-              rest={rest}
-            />
-          ))}
+        {!noDocument && (
+          <DecisionReader
+            audience={audience}
+            decision={decision}
+            decisionId={decisionId}
+            initialAnchorId={initialAnchorId}
+            landingSessionId={landingSessionId}
+            rest={rest}
+          />
+        )}
       </DecisionReaderContent>
     </DecisionReaderFrame>
   );
@@ -408,65 +403,51 @@ type DecisionReaderProps = {
 };
 
 /**
- * A member's reader mounts once and stays mounted. The member chunk arrives
- * after the text and mounts beside it, never around it: a provider above the
- * reader that was not there on its first render would replace the reader,
- * and the member would lose their scroll position, focus and selection. The
- * chunk's arrival only hands the reader its AI gate, which turns the gated
- * offer into the member's AI on the same reader.
+ * One reader for every audience. It mounts once and stays mounted: the session
+ * answers and the member chunk arrives while the text is already on screen,
+ * and both only change what this reader is given. A second component for
+ * members, or a provider that appears above the reader, would replace it, and
+ * the reader would lose the scroll position, focus and selection.
  */
-const MemberDecisionWorkspace = ({
-  user,
+const DecisionReader = ({
+  audience,
   ...reader
-}: DecisionReaderProps & { user: AuthenticatedUser }) => {
+}: DecisionReaderProps & { audience: PublicAudience }) => {
   const [aiGate, setAIGate] = useState<DecisionReaderAIGate | null>(null);
-
-  return (
-    <AuthenticatedUserProvider user={user}>
-      <DecisionReaderColumn>
-        <DecisionWorkspace
-          {...reader}
-          {...(aiGate === null
-            ? { aiMode: DECISION_AI_MODE.gated }
-            : {
-                aiMode: DECISION_AI_MODE.enabled,
-                ensureAIAvailable: aiGate.ensureAIAvailable,
-              })}
-        />
-      </DecisionReaderColumn>
-      <Suspense fallback={null}>
-        <AuthenticatedDecisionTools
-          decisionId={reader.decisionId}
-          ref={setAIGate}
-        />
-      </Suspense>
-    </AuthenticatedUserProvider>
-  );
-};
-
-const GuestDecisionWorkspace = ({
-  decision,
-  decisionId,
-  initialAnchorId,
-  landingSessionId,
-  rest,
-}: DecisionReaderProps) => {
   const ensureAccount = useRequireAccount();
+  const aiMode = (() => {
+    if (audience.type === "visitor") {
+      return {
+        aiMode: DECISION_AI_MODE.gated,
+        onRequestAnalysis: () => {
+          ensureAccount();
+        },
+      };
+    }
+    return audience.type === "member-loading" || aiGate === null
+      ? { aiMode: DECISION_AI_MODE.pending }
+      : {
+          aiMode: DECISION_AI_MODE.enabled,
+          ensureAIAvailable: aiGate.ensureAIAvailable,
+        };
+  })();
 
   return (
-    <DecisionReaderColumn>
-      <DecisionWorkspace
-        aiMode="gated"
-        decision={decision}
-        decisionId={decisionId}
-        initialAnchorId={initialAnchorId}
-        landingSessionId={landingSessionId}
-        onRequestAnalysis={() => {
-          ensureAccount();
-        }}
-        rest={rest}
-      />
-    </DecisionReaderColumn>
+    <AuthenticatedUserProvider
+      user={audience.type === "member" ? audience.user : null}
+    >
+      <DecisionReaderColumn>
+        <DecisionWorkspace {...reader} {...aiMode} />
+      </DecisionReaderColumn>
+      {audience.type === "member" && (
+        <Suspense fallback={null}>
+          <AuthenticatedDecisionTools
+            decisionId={reader.decisionId}
+            ref={setAIGate}
+          />
+        </Suspense>
+      )}
+    </AuthenticatedUserProvider>
   );
 };
 

@@ -92,6 +92,8 @@ const { DECISION_AI_MODE } = await import("./decision-ai-mode");
 // The member chunk and the chat overlay it enables are lazy; their first load
 // under a busy runner outlasts the default per-test timeout.
 const READER_SCROLL_TOP = 480;
+const SIGN_IN_OFFERS =
+  '[data-slot^="gated-analysis-invitation"], [data-slot="gated-chat-sign-in"]';
 const initialInspector = useInspectorTabsStore.getState();
 const clients: InstanceType<typeof QueryClient>[] = [];
 
@@ -110,12 +112,15 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-/** A member's session, already read: the page renders as a member at once. */
-const memberClient = () => {
+const createClient = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
+  return client;
+};
+
+const answerMemberSession = (client: InstanceType<typeof QueryClient>) => {
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   client.setQueryData(
     professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
@@ -126,6 +131,12 @@ const memberClient = () => {
       acceptedAt: MEMBER_SESSION.session.createdAt.toISOString(),
     },
   );
+};
+
+/** A member's session, already read: the page renders as a member at once. */
+const memberClient = () => {
+  const client = createClient();
+  answerMemberSession(client);
   return client;
 };
 
@@ -185,12 +196,14 @@ const readerIn = (container: HTMLElement) => {
 test("a member's reader keeps its node, scroll position and focus when the member chunk arrives", async () => {
   const view = await renderDecisionPage(memberClient());
 
-  const gated = readerIn(view.container);
-  expect(gated.dataset["aiMode"]).toBe(DECISION_AI_MODE.gated);
+  const waiting = readerIn(view.container);
+  expect(waiting.dataset["aiMode"]).toBe(DECISION_AI_MODE.pending);
+  // They have the account: nothing on the way there may ask for one.
+  expect(view.container.querySelector(SIGN_IN_OFFERS)).toBeNull();
   const scroller =
-    gated.querySelector<HTMLElement>(".reader-scroll") ??
+    waiting.querySelector<HTMLElement>(".reader-scroll") ??
     panic("Expected the reader's scroll container");
-  const zoomIn = within(gated).getByRole("button", { name: "Zoom in" });
+  const zoomIn = within(waiting).getByRole("button", { name: "Zoom in" });
   act(() => {
     scroller.scrollTop = READER_SCROLL_TOP;
     zoomIn.focus();
@@ -207,9 +220,38 @@ test("a member's reader keeps its node, scroll position and focus when the membe
   });
 
   const enabled = readerIn(view.container);
-  expect(enabled).toBe(gated);
+  expect(enabled).toBe(waiting);
   expect(enabled.querySelector(".reader-scroll")).toBe(scroller);
   expect(scroller.isConnected).toBe(true);
   expect(scroller.scrollTop).toBe(READER_SCROLL_TOP);
   expect(zoomIn.ownerDocument.activeElement).toBe(zoomIn);
+});
+
+// Every hard load starts here: the server renders the text without a session,
+// and the browser reads the session while the text is already on screen.
+test("a reader keeps its node and scroll position when the session answers", async () => {
+  const client = createClient();
+  const view = await renderDecisionPage(client);
+
+  const checking = readerIn(view.container);
+  const scroller =
+    checking.querySelector<HTMLElement>(".reader-scroll") ??
+    panic("Expected the reader's scroll container");
+  act(() => {
+    scroller.scrollTop = READER_SCROLL_TOP;
+  });
+
+  await act(async () => {
+    answerMemberSession(client);
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(readerIn(view.container).dataset["aiMode"]).toBe(
+      DECISION_AI_MODE.enabled,
+    );
+  });
+
+  expect(readerIn(view.container)).toBe(checking);
+  expect(scroller.isConnected).toBe(true);
+  expect(scroller.scrollTop).toBe(READER_SCROLL_TOP);
 });
