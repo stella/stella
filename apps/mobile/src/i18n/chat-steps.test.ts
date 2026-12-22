@@ -100,6 +100,7 @@ const WEB_LOCAL_RUN_KEYS = {
   },
   patternInPath: ["chat", "toolCall", "patternInPath"],
   commandExited: ["chat", "toolCall", "commandExited"],
+  fileMoved: ["chat", "toolCall", "fileMoved"],
   browserClick: ["chat", "toolCall", "browserClick"],
   browserType: ["chat", "toolCall", "browserType"],
   browserPressKey: ["chat", "toolCall", "browserPressKey"],

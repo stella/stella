@@ -182,6 +182,7 @@
       "commandExited": "{command} (exit code {code})",
       "desktopSettingsSteps": "In stella desktop on your computer, open Settings › General › AI subscriptions.",
       "errorLimitResetsAt": "The coding agent on your computer reached its usage limit. You can try again after {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Cancel",
       "limitReminderNotify": "Notify me when it resets",
       "limitReminderScheduled": "We will notify you after {time}.",

@@ -154,11 +154,8 @@ export const chatLocalRunParentCallId = (metadata: unknown): string | null => {
   return parsed.success ? parsed.output : null;
 };
 
-export const CHAT_LOCAL_RUN_FILE_CHANGE_KINDS = [
-  "add",
-  "delete",
-  "update",
-] as const;
+/** The kinds of change that touch one path; a move names two. */
+const FILE_CHANGE_ONE_PATH_KINDS = ["add", "delete", "update"] as const;
 
 /**
  * What a native step other than a command, a file change or a web search
@@ -212,12 +209,26 @@ export type ChatLocalRunToolDetail = v.InferOutput<
   typeof chatLocalRunToolDetailSchema
 >;
 
-/** The files one change touched, by name and kind of change. */
-const fileChangesSchema = shownList(
+/**
+ * One file a change touched. A moved file names where it was (`path`) and
+ * where it is now (`movedTo`), whether or not its text changed too.
+ */
+const fileChangeSchema = v.variant("kind", [
   v.object({
     path: shownText(CHAT_LOCAL_RUN_TOOL_LIMITS.path),
-    kind: v.picklist(CHAT_LOCAL_RUN_FILE_CHANGE_KINDS),
+    kind: v.picklist(FILE_CHANGE_ONE_PATH_KINDS),
   }),
+  v.object({
+    path: shownText(CHAT_LOCAL_RUN_TOOL_LIMITS.path),
+    kind: v.literal("move"),
+    movedTo: shownText(CHAT_LOCAL_RUN_TOOL_LIMITS.path),
+  }),
+]);
+export type ChatLocalRunFileChange = v.InferOutput<typeof fileChangeSchema>;
+
+/** The files one change touched, by name and kind of change. */
+const fileChangesSchema = shownList(
+  fileChangeSchema,
   CHAT_LOCAL_RUN_TOOL_LIMITS.files,
 );
 

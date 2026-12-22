@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import {
   CHAT_LOCAL_RUN_NEEDS_MEMBER,
   CHAT_LOCAL_RUN_TOOL_NAMES,
+  type ChatLocalRunFileChange,
   type ChatLocalRunToolCall,
   type ChatLocalRunToolDetail,
   isChatLocalRunToolName,
@@ -23,6 +24,8 @@ export type LocalRunToolSubtitle =
   | { type: "text"; text: string }
   | { type: "search"; pattern: string; path: string }
   | { type: "command"; command: string; exitCode: number }
+  /** A change that moved a file: every file it touched, in its order. */
+  | { type: "files"; changes: readonly ChatLocalRunFileChange[] }
   /**
    * A browser step the member was asked to allow: what it does, to which
    * element (`target`, its name or else its role) on which page.
@@ -50,6 +53,13 @@ export type LocalRunToolView = {
 
 const text = (value: string): LocalRunToolSubtitle | null =>
   value === "" ? null : { type: "text", text: value };
+
+const fileChangeSubtitle = (
+  changes: readonly ChatLocalRunFileChange[],
+): LocalRunToolSubtitle | null =>
+  changes.some(({ kind }) => kind === "move")
+    ? { type: "files", changes }
+    : text(changes.map(({ path }) => path).join(", "));
 
 type LocalBrowserCall = Extract<
   ChatLocalRunToolCall,
@@ -171,7 +181,7 @@ export const localRunToolView = ({
     case CHAT_LOCAL_RUN_TOOL_NAMES.fileChange:
       return {
         titleKind: null,
-        subtitle: text(call.input.changes.map(({ path }) => path).join(", ")),
+        subtitle: fileChangeSubtitle(call.input.changes),
       };
     case CHAT_LOCAL_RUN_TOOL_NAMES.webSearch:
       return { titleKind: null, subtitle: text(call.input.query) };
@@ -308,6 +318,7 @@ export const localRunToolSubtitleText = (
   phrases: {
     patternInPath: (values: { pattern: string; path: string }) => string;
     commandExited: (values: { command: string; code: string }) => string;
+    fileMoved: (values: { from: string; to: string }) => string;
     browserClick: (values: BrowserStepValues) => string;
     browserType: (values: BrowserStepValues) => string;
     browserPressKey: (values: BrowserStepValues & { key: string }) => string;
@@ -330,6 +341,14 @@ export const localRunToolSubtitleText = (
         command: subtitle.command,
         code: String(subtitle.exitCode),
       });
+    case "files":
+      return subtitle.changes
+        .map((change) =>
+          change.kind === "move"
+            ? phrases.fileMoved({ from: change.path, to: change.movedTo })
+            : change.path,
+        )
+        .join(", ");
     case "browser_click":
       return phrases.browserClick({
         target: subtitle.target,

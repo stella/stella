@@ -22,6 +22,17 @@ import { chatLocalRunParentCallId } from "./chat-local-run-tool";
 const view = (name: string, input: unknown, output?: unknown) =>
   localRunToolView({ name, input, output });
 
+const phrases = {
+  patternInPath: () => "",
+  commandExited: () => "",
+  fileMoved: ({ from, to }: { from: string; to: string }) => `${from} to ${to}`,
+  browserClick: ({ target }: { target: string }) => `click ${target}`,
+  browserType: ({ target }: { target: string }) => `type ${target}`,
+  browserPressKey: ({ key, target }: { key: string; target: string }) =>
+    `press ${key} in ${target}`,
+  browserSelect: ({ option }: { option: string }) => `choose ${option}`,
+};
+
 describe("a step a coding agent took on the member's computer", () => {
   test("a command shows its line, and a failed one its exit code", () => {
     expect(view("command_execution", { command: "rg lease" })).toEqual({
@@ -66,6 +77,18 @@ describe("a step a coding agent took on the member's computer", () => {
       titleKind: null,
       subtitle: { type: "text", text: "drafts/lease.md, drafts/notice.md" },
     });
+  });
+
+  test("a file change that moved a file names where it was and where it is", () => {
+    const changes = [
+      { path: "drafts/lease.md", kind: "move", movedTo: "final/lease.md" },
+      { path: "notes.md", kind: "update" },
+    ];
+    const subtitle = view("file_change", { changes })?.subtitle ?? null;
+    expect(subtitle).toMatchObject({ type: "files", changes });
+    expect(localRunToolSubtitleText(subtitle, phrases)).toBe(
+      "drafts/lease.md to final/lease.md, notes.md",
+    );
   });
 
   test("a read, a search, a fetch and a plan are named by their kind", () => {
@@ -213,15 +236,6 @@ describe("a browser step on the member's computer", () => {
     // A question without its key or option names nothing it cannot show.
     expect(browserView({ action: "select", asked })).toBeNull();
     expect(browserView({ action: "go_back" })).toBeNull();
-    const phrases = {
-      patternInPath: () => "",
-      commandExited: () => "",
-      browserClick: ({ target }: { target: string }) => `click ${target}`,
-      browserType: ({ target }: { target: string }) => `type ${target}`,
-      browserPressKey: ({ key, target }: { key: string; target: string }) =>
-        `press ${key} in ${target}`,
-      browserSelect: ({ option }: { option: string }) => `choose ${option}`,
-    };
     expect(
       localRunToolSubtitleText(
         browserView({

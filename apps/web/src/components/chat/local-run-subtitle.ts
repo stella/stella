@@ -16,6 +16,7 @@ export const useLocalRunSubtitleText = () => {
     localRunToolSubtitleText(subtitle, {
       patternInPath: (values) => t("patternInPath", values),
       commandExited: (values) => t("commandExited", values),
+      fileMoved: (values) => t("fileMoved", values),
       browserClick: (values) => t("browserClick", values),
       browserType: (values) => t("browserType", values),
       browserPressKey: (values) => t("browserPressKey", values),
