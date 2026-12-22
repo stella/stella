@@ -8,6 +8,12 @@ import { decisionReferencesIn } from "@/features/case-law/citation-check/decisio
 
 export type TextRange = { start: number; end: number };
 
+const CLOSING_MARK = /[)\]"'\p{Pi}\p{Pf}]/u;
+const CLOSED_WORD = /(?:\p{L}{4}|\d{2})$/u;
+/** Four letters, each at most a surrogate pair. */
+const CLOSED_WORD_MAX_UNITS = 8;
+const STARTS_ANEW = /^(?:\s+(?:["'\p{Pi}\p{Ps}]*\p{Lu}|[([])|\s*$)/u;
+
 /**
  * A sentence ends at `.`, `!` or `?` closing a word of at least four letters,
  * a number of at least two digits or a bracket, when what follows starts a
@@ -25,8 +31,30 @@ export type TextRange = { start: number; end: number };
  * splitting, so a sentence closing on `art. 5.` joins the next one and the
  * claim is wider than it had to be.
  */
-const SENTENCE_BOUNDARY =
-  /(?<=(?:\p{L}{4}|\d{2}|[)\]])[)\]"'\p{Pi}\p{Pf}]*)[.!?]+[)\]"'\p{Pi}\p{Pf}]*(?=\s+(?:["'\p{Pi}\p{Ps}]*\p{Lu}|[([])|\s*$)/gu;
+const sentenceEndsIn = (text: string): TextRange[] => {
+  const ends: TextRange[] = [];
+  // Each step reads only up to the neighbouring stops, so a long run of marks
+  // costs one pass.
+  for (const { 0: stop, index } of text.matchAll(/[.!?]+/gu)) {
+    let wordEnd = index;
+    while (wordEnd > 0 && CLOSING_MARK.test(text.charAt(wordEnd - 1))) {
+      wordEnd -= 1;
+    }
+    const closesWord =
+      /[)\]]/u.test(text.slice(wordEnd, index)) ||
+      CLOSED_WORD.test(
+        text.slice(Math.max(0, wordEnd - CLOSED_WORD_MAX_UNITS), wordEnd),
+      );
+    let end = index + stop.length;
+    while (end < text.length && CLOSING_MARK.test(text.charAt(end))) {
+      end += 1;
+    }
+    if (closesWord && STARTS_ANEW.test(text.slice(end))) {
+      ends.push({ start: index, end });
+    }
+  }
+  return ends;
+};
 const OPENS_SENTENCE = /^\s+["'\p{Pi}\p{Ps}]*\p{Lu}/u;
 
 const BRACKET_PAIRS: ReadonlyMap<string, string> = new Map([
@@ -112,12 +140,12 @@ const sentencesOf = ({
     sentences.push(sentence);
   };
   let start = 0;
-  for (const match of text.matchAll(SENTENCE_BOUNDARY)) {
-    const end = match.index + match[0].length;
+  for (const stop of sentenceEndsIn(text)) {
+    const { end } = stop;
     if (
       whole.some(
         (range) =>
-          match.index < range.end && end > range.start && end < range.end,
+          stop.start < range.end && end > range.start && end < range.end,
       )
     ) {
       continue;

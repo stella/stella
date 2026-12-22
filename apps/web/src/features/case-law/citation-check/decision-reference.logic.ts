@@ -97,7 +97,8 @@ const REGISTER_MARK = /\p{L}{2}/u;
  * sentence going on, though the grammar would read the `V` of
  * `21 Cdo 1/2020. V řízení` as part of the number.
  */
-const ENDS_CASE_NUMBER = /\/.*[.,;:!?)\]]$/u;
+const endsCaseNumber = (word: string): boolean =>
+  word.includes("/") && /[.,;:!?)\]]$/u.test(word);
 
 /**
  * Every identifier carries a number, so a window without one is not parsed.
@@ -148,11 +149,7 @@ export const decisionReferencesIn = (text: string): DecisionReference[] => {
       span -= 1
     ) {
       const window = words.slice(first, first + span);
-      if (
-        window
-          .slice(0, -1)
-          .some(({ text: word }) => ENDS_CASE_NUMBER.test(word))
-      ) {
+      if (window.slice(0, -1).some(({ text: word }) => endsCaseNumber(word))) {
         continue;
       }
       const written = window.map((word) => word.text).join(" ");
