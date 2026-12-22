@@ -4,6 +4,7 @@ export {
   abortableSleep,
   createPublisherRequestSlot,
   deployedPublisherGateClient,
+  openPublisherConnection,
   type PublisherGateClient,
   publisherGateKeys,
   publisherGateReserves,

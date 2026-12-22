@@ -7,7 +7,7 @@ import type {
   SourceSurfaceCensus,
   SourceTotalCount,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { PublisherGateId } from "@stll/case-law-ingestion-core/publisher-gates";
+import type { SharedPublisherGateId } from "@stll/case-law-ingestion-core/publisher-gates";
 import type { GuidanceKind } from "@stll/legal-ast/document-kind";
 
 import {
@@ -547,7 +547,7 @@ export type SoftLawDocumentInput = {
     }
 );
 export type SoftLawAccessPolicy = {
-  publisherGate: PublisherGateId;
+  publisherGate: SharedPublisherGateId;
   userAgent: `Stella/${string} (+https://${string})`;
   window:
     | { type: "any_time" }

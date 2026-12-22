@@ -192,11 +192,12 @@ type PublisherGateKeys = {
   cooldownKey: CoordinationKey;
   dispatchKey: CoordinationKey;
   paceKey: CoordinationKey;
+  connectionKey: CoordinationKey;
 };
 
 /**
- * A publisher gate's pacing key and the cooldown, dispatch and adaptive pace
- * keys its scripts touch with it. Valkey hashes an unbraced key in full;
+ * A publisher gate's pacing key and the cooldown, dispatch, adaptive pace and
+ * connection lease keys its scripts touch with it. Valkey hashes an unbraced key in full;
  * bracing that full key colocates the others with it.
  */
 export const publisherGateKeys = (slot: string): PublisherGateKeys => {
@@ -209,6 +210,7 @@ export const publisherGateKeys = (slot: string): PublisherGateKeys => {
     cooldownKey: v.parse(coordinationKeySchema, `{${key}}:cooldown`),
     dispatchKey: v.parse(coordinationKeySchema, `{${key}}:dispatch`),
     paceKey: v.parse(coordinationKeySchema, `{${key}}:pace`),
+    connectionKey: v.parse(coordinationKeySchema, `{${key}}:connection`),
   };
 };
 

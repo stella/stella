@@ -1,10 +1,16 @@
 // parser-output-unchanged: The gate represents an absent cooldown with null and leaves response payloads unchanged.
 // parser-output-unchanged: adaptive pacing changes when a request is sent, never what an answer parses to.
 // parser-output-unchanged: every request waits for its slot; what an answer parses to is unchanged.
+// parser-output-unchanged: a gate may hold one connection within its hours; what an answer parses to is unchanged.
+
+import { TaggedError } from "better-result";
 
 import { DAY_IN_MS } from "@stll/time";
 
-import type { PublisherGateId } from "./publisher-gates";
+import type {
+  ExclusivePublisherGateId,
+  PublisherGateId,
+} from "./publisher-gates";
 
 export type PublisherGateClient = {
   send: (command: string, args: string[]) => unknown;
@@ -171,11 +177,50 @@ export const stepPublisherPace = (
 export type PublisherRequestGateDependencies = {
   redis: () => PublisherGateClient | Promise<PublisherGateClient>;
   sleep: (durationMs: number, signal?: AbortSignal) => Promise<void>;
+  /** The wall clock request hours are read on, in epoch milliseconds. */
+  now?: () => number;
+};
+
+/**
+ * Longest one request on an exclusive gate may take, its body included. The
+ * gate admits nothing that could still be running when the hours end.
+ */
+export const EXCLUSIVE_REQUEST_DEADLINE_MS = 60_000;
+
+/**
+ * The connection lease outlives the request it covers, so a holder that died
+ * frees the publisher without a second request ever overlapping its last one.
+ */
+export const EXCLUSIVE_CONNECTION_LEASE_MS = 90_000;
+
+/**
+ * An exclusive gate sent nothing: its hours are over, or an
+ * earlier refusal still pauses it.
+ */
+export class PublisherGateClosedError extends TaggedError(
+  "PublisherGateClosedError",
+)<{
+  message: string;
+  gateId: ExclusivePublisherGateId;
+  reason: "outside-hours" | "refusal-pause";
+  opensAtEpochMs: number;
+}> {}
+
+/** The one connection an exclusive gate has open to its publisher. */
+export type PublisherConnection = {
+  /**
+   * Wait for the next send slot. Rejects with {@link PublisherGateClosedError}
+   * when the request may not leave.
+   */
+  reserve: (signal?: AbortSignal) => Promise<void>;
+  /** Pause every source of the publisher, in the shared store. */
+  pause: (durationMs: number) => Promise<void>;
+  release: () => Promise<void>;
 };
 
 export type PublisherRequestSlot = ((signal?: AbortSignal) => Promise<void>) & {
   tryReserve: (signal?: AbortSignal) => Promise<boolean>;
-  readCooldown: () => Promise<number | null>;
+  readCooldown: (signal?: AbortSignal) => Promise<number | null>;
   defer: (durationMs: number, signal?: AbortSignal) => Promise<number | null>;
   /** Null when the gate does not pace adaptively. */
   observe: (
@@ -190,7 +235,18 @@ export type PublisherRequestGateImplementation = {
     dependencies?: PublisherRequestGateDependencies,
   ) => PublisherRequestSlot;
   publisherGateReserves: () => boolean;
+  /** Wait for the publisher's only connection and hold it until released. */
+  openPublisherConnection: (
+    gateId: ExclusivePublisherGateId,
+    signal?: AbortSignal,
+    dependencies?: PublisherRequestGateDependencies,
+  ) => Promise<PublisherConnection>;
 };
+
+/** No gate is registered, so nothing can prove its single connection holds. */
+class PublisherGateUnavailableError extends TaggedError(
+  "PublisherGateUnavailableError",
+)<{ message: string; gateId: ExclusivePublisherGateId }> {}
 
 const createPassthroughSlot = (): PublisherRequestSlot =>
   Object.assign(
@@ -216,6 +272,13 @@ const createPassthroughSlot = (): PublisherRequestSlot =>
 const PASSTHROUGH_PUBLISHER_REQUEST_GATE: PublisherRequestGateImplementation = {
   createPublisherRequestSlot: () => createPassthroughSlot(),
   publisherGateReserves: () => false,
+  openPublisherConnection: async (gateId) =>
+    await Promise.reject(
+      new PublisherGateUnavailableError({
+        message: `${gateId} admits requests only through a registered gate`,
+        gateId,
+      }),
+    ),
 };
 
 let activePublisherRequestGate: PublisherRequestGateImplementation =
