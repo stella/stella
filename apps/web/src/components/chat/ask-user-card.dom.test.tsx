@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
@@ -10,16 +12,19 @@ import type {
   AskUserOutput,
   RegisteredChatUIToolCallPart,
 } from "@/components/chat/chat-ui-tools";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
-const { act } = await import("react");
+const { act, useSyncExternalStore } = await import("react");
 const { cleanup, fireEvent, render, screen, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { AskUserCard } = await import("@/components/chat/ask-user-card");
+const { createShownQuestionAnswers } =
+  await import("@/components/chat/chat-question-answers.test-fixtures");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -65,33 +70,49 @@ const answeredPart = (answers: AskUserAnswer[]): AskUserPart => ({
   state: "complete",
 });
 
-type Delivery = "sent" | "not_sent" | "closed";
-
 const mountCard = (
   shown: AskUserPart,
-  deliver: () => Promise<Delivery> = async () => await Promise.resolve("sent"),
+  deliver: (
+    progress: (status: "sending" | "held") => void,
+  ) => Promise<ChatAnswerDelivery> = async () => await Promise.resolve("sent"),
 ) => {
+  const answers = createShownQuestionAnswers();
+  const send = async (questionId: string, output: AskUserOutput) =>
+    await answers.send({
+      content: JSON.stringify(output),
+      deliver,
+      questionId,
+      reply: "answers",
+    });
   const submitted: AskUserOutput[] = [];
   const rerun: AskUserOutput[] = [];
   const kept: string[] = [];
-  const tree = (part: AskUserPart, isAwaitingUser: boolean) => (
+  const Card = (
+    props: Pick<ComponentProps<typeof AskUserCard>, "isAwaitingUser" | "part">,
+  ) => {
+    const given = useSyncExternalStore(answers.subscribe, answers.read);
+    return (
+      <AskUserCard
+        {...props}
+        answer={given.get(props.part.id)}
+        onEditAndRerun={async (id, output) => {
+          rerun.push(output);
+          return await send(id, output);
+        }}
+        onSubmit={async (id, output) => {
+          submitted.push(output);
+          return await send(id, output);
+        }}
+        onUnsentWords={(words) => {
+          kept.push(words);
+        }}
+      />
+    );
+  };
+  const tree = (part: AskUserPart, isAwaitingUser: boolean, card = 0) => (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
-        <AskUserCard
-          isAwaitingUser={isAwaitingUser}
-          onEditAndRerun={async (_id, output) => {
-            rerun.push(output);
-            return await deliver();
-          }}
-          onSubmit={async (_id, output) => {
-            submitted.push(output);
-            return await deliver();
-          }}
-          onUnsentWords={(words) => {
-            kept.push(words);
-          }}
-          part={part}
-        />
+        <Card isAwaitingUser={isAwaitingUser} key={card} part={part} />
       </FormattingProvider>
     </IntlProvider>
   );
@@ -102,7 +123,13 @@ const mountCard = (
       view.rerender(tree(part, isAwaitingUser));
     });
   };
-  return { kept, rerun, show, submitted, view };
+  /** The member leaves the thread and comes back to it. */
+  const comeBack = async (part: AskUserPart) => {
+    await act(async () => {
+      view.rerender(tree(part, true, 1));
+    });
+  };
+  return { comeBack, kept, rerun, show, submitted, view };
 };
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -283,12 +310,12 @@ describe("an answer that waits for the turn's other card", () => {
     { question: documents.question, selected: ["Lease B"] },
     { question: side.question, answer: "The guarantor" },
   ]);
-  const heldCard = async () => {
-    const delivery = Promise.withResolvers<Delivery>();
-    const card = mountCard(
-      pendingPart(input.questions),
-      async () => await delivery.promise,
-    );
+  const answeredCard = async (status: "sending" | "held") => {
+    const delivery = Promise.withResolvers<ChatAnswerDelivery>();
+    const card = mountCard(pendingPart(input.questions), async (progress) => {
+      progress(status);
+      return await delivery.promise;
+    });
     fireEvent.click(button("Lease B"));
     const [, own] = screen.getAllByRole("button", {
       name: messages.chat.askUser.custom,
@@ -309,7 +336,7 @@ describe("an answer that waits for the turn's other card", () => {
     view.container.querySelector(".text-success");
 
   test("shows as waiting, not as sent, until a request carried it", async () => {
-    const { delivery, view } = await heldCard();
+    const { delivery, view } = await answeredCard("held");
     expect(waits()).not.toBeNull();
     expect(check(view)).toBeNull();
     // Nothing the server holds can be edited yet.
@@ -321,7 +348,7 @@ describe("an answer that waits for the turn's other card", () => {
   });
 
   test("gives its words back when the thread is left before it went", async () => {
-    const { delivery, kept, view } = await heldCard();
+    const { delivery, kept, view } = await answeredCard("held");
     // Reopened, where the card offers it, the answer is still unsent.
     const reopen = edit();
     if (reopen !== null) {
@@ -331,6 +358,22 @@ describe("an answer that waits for the turn's other card", () => {
     await act(async () => delivery.resolve("closed"));
     expect(kept).toEqual([`${side.question}\nThe guarantor`]);
   });
+
+  test.each([{ status: "sending" }, { status: "held" }] as const)(
+    "shows as $status, not as sent, to a member who left and came back",
+    async ({ status }) => {
+      const { comeBack, delivery, kept, show, view } =
+        await answeredCard(status);
+      await comeBack(answered);
+      expect(check(view)).toBeNull();
+      expect(edit()).toBeNull();
+      // It did not go: the card asks again, and the words are kept once.
+      await act(async () => delivery.resolve("not_sent"));
+      await show(pendingPart(input.questions));
+      expect(submitButton()).not.toBeNull();
+      expect(kept).toEqual([`${side.question}\nThe guarantor`]);
+    },
+  );
 });
 
 describe("words left in an ask-user card that closed", () => {
@@ -421,7 +464,7 @@ describe("words left in an ask-user card that closed", () => {
   test.each([{ told: "not_sent" }, { told: "closed" }] as const)(
     "are kept when the answer is told $told after the card is gone",
     async ({ told }) => {
-      const refused = Promise.withResolvers<Delivery>();
+      const refused = Promise.withResolvers<ChatAnswerDelivery>();
       const { kept, view } = mountCard(
         pendingPart(questions),
         async () => await refused.promise,

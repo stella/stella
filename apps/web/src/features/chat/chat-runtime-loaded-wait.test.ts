@@ -348,20 +348,30 @@ const settle = async () => {
 test.each(TWO_CARDS_PAGES)(
   "the first of two cards is sent only with the request that carries both answers (restored: $restored)",
   async ({ restored }) => {
-    const { answer, posted, unsubscribe } = await openTwoCards(
+    const { answer, posted, runtime, unsubscribe } = await openTwoCards(
       restored,
       finishedRun,
     );
     try {
+      const answers = () =>
+        [...runtime.getSnapshot().questionAnswers].map(
+          ([id, { status }]) => `${id} ${status}`,
+        );
       const first = answer(FIRST_CALL_ID, "Buyer words");
+      expect(answers()).toEqual([`${FIRST_CALL_ID} sending`]);
       await settle();
       expect(posted).toEqual([]);
       expect(first.heard).toEqual([]);
+      expect(answers()).toEqual([`${FIRST_CALL_ID} held`]);
 
       const second = answer(NEXT_CALL_ID, "Seller words");
       expect(await Promise.all([first.delivery, second.delivery])).toEqual([
         "sent",
         "sent",
+      ]);
+      expect(answers()).toEqual([
+        `${FIRST_CALL_ID} sent`,
+        `${NEXT_CALL_ID} sent`,
       ]);
       expect(posted).toHaveLength(1);
       expect(posted[0]).toContain("Buyer words");
@@ -458,7 +468,7 @@ test.each(TWO_CARDS_PAGES)(
     const first = answer(FIRST_CALL_ID, "Buyer words");
     await settle();
     unsubscribe();
-    expect(await first.delivery).toBe("closed");
+    expect(await first.delivery).toBe("not_sent");
     expect(posted).toEqual([]);
     // Back on the page both cards ask again, and only new words are sent.
     expect(cardStates()).toEqual(["input-complete", "input-complete"]);

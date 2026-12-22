@@ -97,6 +97,7 @@ const mountCard = ({
           value={{
             activeOrganizationId: "sample-organization",
             threadRef: testChatApprovalContextValue.threadRef,
+            questionAnswers: testChatApprovalContextValue.questionAnswers,
             approvalIdsAwaitedAtOpen: new Set(),
             alwaysApprovedTools: new Set(),
             conversationApprovedTools: new Set(),

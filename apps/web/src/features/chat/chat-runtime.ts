@@ -104,6 +104,12 @@ import {
   withCurrentChatMessages,
 } from "@/features/chat/chat-persisted-messages";
 import { getChatRuntimeContextKind } from "@/features/chat/chat-query-contract";
+import {
+  type ChatAnswerDelivery,
+  type ChatQuestionAnswers,
+  createQuestionAnswers,
+  NO_QUESTION_ANSWERS,
+} from "@/features/chat/chat-question-answers";
 import { keepShownRejoinMessages } from "@/features/chat/chat-rejoin-messages";
 import { createChatSendTiming } from "@/features/chat/chat-send-timing";
 import { keepPostedMessagesInSnapshots } from "@/features/chat/chat-snapshot-history";
@@ -206,14 +212,6 @@ type ChatRouteHandoffStart = {
  * open, so Stop stays available). A stop the server accepted never fails:
  * the page reloads the turn as the server stores it.
  */
-/**
- * What became of an answer to a card. Only `sent` took the words: the server
- * has a request that carries them. Those of any other are still the member's
- * to send: `not_sent` leaves the card open for another try, `closed` came
- * after another answer or the question's end.
- */
-export type ChatAnswerDelivery = "sent" | "not_sent" | "closed";
-
 export type ChatStopState =
   | { status: "idle" }
   | { status: "pending"; turnId: SafeId<"chatTurn"> }
@@ -228,6 +226,9 @@ type ChatRuntimeSnapshot = {
    * (`pendingLocalRunQuestionOf`), live and reloaded alike.
    */
   localRunQuestion: LocalRunQuestionPause | null;
+  /** Where each answer the member gave a question is; every card, and every
+   *  other place a question is answered from, reads it here. */
+  questionAnswers: ChatQuestionAnswers;
   reconnecting: boolean;
   /** The transcript as the page draws it, stored or streamed alike. */
   messages: ShownChatMessage[];
@@ -590,7 +591,18 @@ type HeldAnswer = {
   interruptedRunId: string | null;
   /** The messages shown before the answer was added to them. */
   messagesBefore: PersistedChatMessage[];
+} & ToolResultCarrier;
+
+/** Hears where a tool's result is until it went, or none will take it. */
+type ToolResultCarrier = {
+  progress: (status: "sending" | "held") => void;
   settle: (delivery: ChatAnswerDelivery) => void;
+};
+
+/** For a result nothing on the page waits to hear about. */
+const UNHEARD_CARRIER: ToolResultCarrier = {
+  progress: () => undefined,
+  settle: () => undefined,
 };
 
 const toError = (error: unknown): Error =>
@@ -786,6 +798,7 @@ export const createChatRuntime = ({
     localRunQuestion: pendingLocalRunQuestionOf(
       initialMessages.at(-1)?.metadata,
     ),
+    questionAnswers: NO_QUESTION_ANSWERS,
     reconnecting: activeTurnId !== null,
     messages: shownInitialMessages,
     sessionGenerating: false,
@@ -964,6 +977,10 @@ export const createChatRuntime = ({
     return await queued;
   };
 
+  const questionAnswers = createQuestionAnswers((answers) => {
+    setSnapshot({ questionAnswers: answers });
+  });
+
   const heldAnswers = new Set<HeldAnswer>();
   const settleHeldAnswers = (
     answers: Iterable<HeldAnswer>,
@@ -1081,6 +1098,11 @@ export const createChatRuntime = ({
       // A continuation carries every answer the page holds; a message of the
       // member's own replaces the turn that waited for them.
       const continues = client.getMessages().at(-1)?.role === "assistant";
+      if (continues) {
+        for (const answer of held) {
+          answer.progress("sending");
+        }
+      }
       const received = await Result.tryPromise({
         try: async () =>
           commandRunId === undefined
@@ -2054,22 +2076,22 @@ export const createChatRuntime = ({
   };
 
   /**
-   * Adds a client tool's result and continues the turn with it. `settle`
+   * Adds a client tool's result and continues the turn with it. `carrier`
    * hears what became of the result once a request took it to the server, or
    * once none will.
    */
   const deliverToolResult = async (
     result: ChatToolResultInput,
     options: ChatSendMessageOptions | undefined,
-    settle: HeldAnswer["settle"] = () => undefined,
+    carrier: ToolResultCarrier = UNHEARD_CARRIER,
   ): Promise<Result<void, Error>> => {
     if (isStoppedTurn()) {
-      settle("not_sent");
+      carrier.settle("not_sent");
       return Result.ok();
     }
     return await enqueueToolResult(async () => {
       if (!(await awaitRequestEnd())) {
-        settle("not_sent");
+        carrier.settle("not_sent");
         return Result.ok();
       }
       // A refused request puts back every answer it carried, also those held
@@ -2086,7 +2108,7 @@ export const createChatRuntime = ({
       const held: HeldAnswer = {
         interruptedRunId: client.getResumeState()?.runId ?? null,
         messagesBefore: snapshot.messages,
-        settle,
+        ...carrier,
       };
       heldAnswers.add(held);
       const outcome = await Result.tryPromise({
@@ -2176,6 +2198,9 @@ export const createChatRuntime = ({
       ) {
         settleHeldAnswers([held], "not_sent");
       }
+      if (heldAnswers.has(held)) {
+        held.progress("held");
+      }
       return outcome;
     });
   };
@@ -2191,10 +2216,26 @@ export const createChatRuntime = ({
     if (isStoppedTurn()) {
       return "not_sent";
     }
-    // An answer already on its way is the question's one answer.
-    if (localRunAnswers.has(interruptId)) {
+    // Answered already, and the turn's stream has not closed it yet.
+    if (
+      !questionAnswers.isOnItsWay(interruptId) &&
+      localRunAnswers.has(interruptId)
+    ) {
       return "closed";
     }
+    return await questionAnswers.send({
+      content: JSON.stringify(answers),
+      deliver: async () => await deliverLocalRunAnswer(interruptId, answers),
+      questionId: interruptId,
+      reply: answers === null ? "dismissal" : "answers",
+    });
+  };
+
+  /** Posts the answer; the request's outcome says who has its words. */
+  const deliverLocalRunAnswer = async (
+    interruptId: string,
+    answers: ChatLocalRunQuestionReply["answers"] | null,
+  ): Promise<ChatAnswerDelivery> => {
     const outcome = await answerLocalRunRequest(
       interruptId,
       answers === null ? { type: "dismiss" } : { type: "question", answers },
@@ -2549,23 +2590,32 @@ export const createChatRuntime = ({
     addToolResult: async (result, options) => {
       readQueryResult(await deliverToolResult(result, options));
     },
-    answerAskUser: async ({ output, toolCallId }, options) => {
-      const settled = Promise.withResolvers<ChatAnswerDelivery>();
-      // Settled as soon as the server says it has the answer; the turn's
-      // answer streams on, and its failure is the thread's to show.
-      const deliver = async () => {
-        const outcome = await deliverToolResult(
-          { tool: "ask-user", toolCallId, output },
-          options,
-          settled.resolve,
-        );
-        if (Result.isError(outcome)) {
-          captureRuntimeError(outcome.error);
-        }
-      };
-      detached(deliver().catch(settled.reject), "chat-runtime.answer-ask-user");
-      return await settled.promise;
-    },
+    answerAskUser: async ({ output, toolCallId }, options) =>
+      await questionAnswers.send({
+        content: JSON.stringify(output),
+        deliver: async (progress) => {
+          const settled = Promise.withResolvers<ChatAnswerDelivery>();
+          // Settled as soon as the server says it has the answer; the turn's
+          // answer streams on, and its failure is the thread's to show.
+          const deliver = async () => {
+            const outcome = await deliverToolResult(
+              { tool: "ask-user", toolCallId, output },
+              options,
+              { progress, settle: settled.resolve },
+            );
+            if (Result.isError(outcome)) {
+              captureRuntimeError(outcome.error);
+            }
+          };
+          detached(
+            deliver().catch(settled.reject),
+            "chat-runtime.answer-ask-user",
+          );
+          return await settled.promise;
+        },
+        questionId: toolCallId,
+        reply: "answers",
+      }),
     getSnapshot: () => snapshot,
     reload: async (options) => {
       await postLatestMessageAgain({
@@ -2654,14 +2704,16 @@ export const createChatRuntime = ({
         // remounting, a move between surfaces) leaves an open request to
         // end with its turn; `leave` is what drops delivery on purpose.
         if (subscriberCount === 0 && !client.getIsLoading()) {
-          client.detach();
           // No view is left to complete them with the other cards' answers.
-          // Their cards ask again when a view returns to this runtime.
+          // Their cards ask again when a view returns to this runtime. Told
+          // first: detaching drops the interrupts, which reads as the turn
+          // going on without them.
           const [firstHeld] = heldAnswers;
+          settleHeldAnswers([...heldAnswers], "not_sent");
+          client.detach();
           if (firstHeld !== undefined) {
             showMessages(firstHeld.messagesBefore);
           }
-          settleHeldAnswers([...heldAnswers], "closed");
         }
       };
     },

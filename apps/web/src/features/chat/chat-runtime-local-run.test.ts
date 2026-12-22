@@ -933,4 +933,32 @@ describe("a question the run asks beside its turn", () => {
       await close();
     }
   });
+
+  test("a second answer to one on its way fails with it, and the question asks again", async () => {
+    const { close, runtime, server } = await openAsking(
+      questionRequest,
+      "request_user_input",
+    );
+    const statusOf = () =>
+      runtime.getSnapshot().questionAnswers.get(QUESTION_REQUEST_ID)?.status;
+    try {
+      const first = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Czech"],
+      });
+      const second = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Czech"],
+      });
+      expect(statusOf()).toBe("sending");
+      await server.answerPosted();
+      server.replyToAnswer(outcome({ type: "refused", reason: "run_full" }));
+      expect(await Promise.all([first, second])).toEqual([
+        "not_sent",
+        "not_sent",
+      ]);
+      expect(server.answers).toHaveLength(1);
+      expect(statusOf()).toBeUndefined();
+    } finally {
+      await close();
+    }
+  });
 });

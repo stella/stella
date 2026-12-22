@@ -28,7 +28,10 @@ import { cn } from "@stll/ui/utils";
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
 import { SecretInput } from "@/components/secret-input";
-import type { ChatAnswerDelivery } from "@/features/chat/chat-runtime";
+import type {
+  ChatAnswerDelivery,
+  ChatQuestionAnswer,
+} from "@/features/chat/chat-question-answers";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   useFormattingLocale,
@@ -38,6 +41,8 @@ import { detached } from "@/lib/detached";
 
 type LocalRunQuestionCardProps = {
   pause: LocalRunQuestionPause;
+  /** Where the member's answer is; see `ChatRuntimeSnapshot`. */
+  answer: ChatQuestionAnswer | undefined;
   /** Answer the pause, or dismiss it with `null`; see `answerLocalRunQuestion`. */
   onAnswer: (
     interruptId: string,
@@ -46,8 +51,6 @@ type LocalRunQuestionCardProps = {
   /** See `ChatLocalRunQuestionContextValue`. */
   threadRef: ChatThreadRef;
 };
-
-type Sent = { type: "answered" } | { type: "dismissed" } | null;
 
 /**
  * A blocking question a coding agent on the member's computer asked, shown
@@ -58,6 +61,7 @@ type Sent = { type: "answered" } | { type: "dismissed" } | null;
  */
 export const LocalRunQuestionCard = ({
   pause,
+  answer,
   onAnswer,
   threadRef,
 }: LocalRunQuestionCardProps) => {
@@ -67,11 +71,10 @@ export const LocalRunQuestionCard = ({
   const [drafts, setDrafts] = useState<Record<string, LocalRunQuestionDraft>>(
     {},
   );
-  const [sent, setSent] = useState<Sent>(null);
   const cardId = useId();
   const { questions } = pause;
-  const canSubmit =
-    sent === null && canSubmitLocalRunAnswers(questions, drafts);
+  const isDone = answer !== undefined;
+  const canSubmit = !isDone && canSubmitLocalRunAnswers(questions, drafts);
 
   const draftOf = (question: ChatLocalRunQuestion): LocalRunQuestionDraft =>
     Object.hasOwn(drafts, question.id)
@@ -105,17 +108,10 @@ export const LocalRunQuestionCard = ({
 
   const send = (answers: Record<string, string[]> | null) => {
     const notTaken = markSent();
-    setSent(answers === null ? { type: "dismissed" } : { type: "answered" });
     detached(
       (async () => {
-        const delivery = await onAnswer(pause.interruptId, answers);
-        if (delivery !== "sent") {
+        if ((await onAnswer(pause.interruptId, answers)) !== "sent") {
           notTaken();
-        }
-        // An answer that did not go out leaves the card usable again,
-        // never on a spinner that waits for nothing.
-        if (delivery === "not_sent") {
-          setSent(null);
         }
       })(),
       "local-run-question-card.answer",
@@ -132,8 +128,6 @@ export const LocalRunQuestionCard = ({
     send(localRunAnswersOf(questions, drafts));
   };
 
-  const isDone = sent !== null;
-
   return (
     <div
       className={cn(
@@ -145,8 +139,8 @@ export const LocalRunQuestionCard = ({
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.tool.ask-user")}</span>
-        {/* Sent: the agent continues, or stops, on the member's computer. */}
-        {sent !== null && (
+        {/* The agent continues, or stops, on the member's computer. */}
+        {isDone && answer.status !== "closed" && (
           <Loader
             className="ms-auto size-3.5 shrink-0"
             label={t("common.loading")}
@@ -185,11 +179,8 @@ export const LocalRunQuestionCard = ({
 
                       {isDone ? (
                         <LocalRunQuestionSentAnswer
-                          answers={
-                            sent.type === "answered"
-                              ? localRunAnswerOf(question, draft)
-                              : []
-                          }
+                          answer={answer}
+                          answers={localRunAnswerOf(question, draft)}
                           question={question}
                         />
                       ) : (
@@ -350,16 +341,25 @@ export const LocalRunQuestionCard = ({
   );
 };
 
-/** What was sent for one question; a secret's answer is never shown back. */
+/**
+ * What was sent for one question; a secret's answer is never shown back. A
+ * card opened after its answer went does not hold what it said, so it shows
+ * none.
+ */
 const LocalRunQuestionSentAnswer = ({
+  answer,
   question,
   answers,
 }: {
+  answer: ChatQuestionAnswer;
   question: ChatLocalRunQuestion;
   answers: readonly string[];
 }) => {
   const t = useTranslations();
-  if (answers.length === 0) {
+  if (answer.reply === "answers" && answers.length === 0) {
+    return null;
+  }
+  if (answer.reply === "dismissal") {
     return (
       <p className="text-muted-foreground text-xs">
         {t("chat.askUser.noAnswer")}
@@ -375,9 +375,9 @@ const LocalRunQuestionSentAnswer = ({
   }
   return (
     <ul className="text-muted-foreground space-y-0.5 text-xs">
-      {answers.map((answer) => (
-        <li dir="auto" key={answer}>
-          {answer}
+      {answers.map((given) => (
+        <li dir="auto" key={given}>
+          {given}
         </li>
       ))}
     </ul>

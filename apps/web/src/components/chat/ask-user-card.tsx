@@ -61,7 +61,11 @@ import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
 import { answerBaseRehypePlugins } from "@/components/chat/rehype-scope-answer-ids";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
-import type { ChatAnswerDelivery } from "@/features/chat/chat-runtime";
+import {
+  type ChatAnswerDelivery,
+  type ChatQuestionAnswer,
+  isAnswerOnItsWay,
+} from "@/features/chat/chat-question-answers";
 import {
   useFormattingLocale,
   useStepsMarkerStyle,
@@ -79,6 +83,8 @@ type AskUserCardProps = {
    * shows only its heading, live as after a reload, and offers no form.
    */
   isAwaitingUser: boolean;
+  /** Where the member's answers are; see `ChatRuntimeSnapshot`. */
+  answer: ChatQuestionAnswer | undefined;
   /** Resolves with whether the answers went out. */
   onSubmit: (
     toolCallId: string,
@@ -356,18 +362,14 @@ const AskUserAnswerView = ({
   );
 };
 
-/**
- * What the card is doing: taking answers (or showing the stored ones),
- * reopened by "Edit answers", submitted (nothing says yet that the server has
- * the answers, which wait for the turn's other cards), or sent. Submitted
- * answers that did not go out put the card back where it was submitted from.
- */
-type AskUserCardMode = "answering" | "editing" | "submitted" | "sent";
+/** Whether the card shows its answers, or takes new ones over them. */
+type AskUserCardMode = "showing" | "editing";
 
 type UseAskUserEntryOptions = {
   toolCallId: string;
   input: AskUserInput | null;
   answeredOutput: AskUserOutput | null;
+  answer: ChatQuestionAnswer | undefined;
   isAwaitingUser: boolean;
   onUnsentWords: AskUserCardProps["onUnsentWords"];
 };
@@ -377,6 +379,7 @@ const useAskUserEntry = ({
   toolCallId,
   input,
   answeredOutput,
+  answer,
   isAwaitingUser,
   onUnsentWords,
 }: UseAskUserEntryOptions) => {
@@ -398,7 +401,7 @@ const useAskUserEntry = ({
     }
   }
 
-  const [mode, setMode] = useState<AskUserCardMode>("answering");
+  const [mode, setMode] = useState<AskUserCardMode>("showing");
   // The stored answers "Edit answers" opened with; the user typed none of
   // them since. Until then the card holds the questions' defaults.
   const [storedDrafts, setStoredDrafts] = useState<Record<
@@ -411,14 +414,15 @@ const useAskUserEntry = ({
   // the read-only view. The card never mutates the persisted tool
   // output itself; that's `useChatSession`'s job once submit fires.
   const isEditing = mode === "editing";
-  const isSubmitted = mode === "submitted";
-  const isAnswered = answeredOutput !== null || isSubmitted || mode === "sent";
+  const isOnItsWay = isAnswerOnItsWay(answer);
+  const isAnswered =
+    answeredOutput !== null || isOnItsWay || answer?.status === "sent";
   const isWithdrawn = !isAnswered && !isAwaitingUser;
 
   const openedDrafts =
     storedDrafts ?? (input ? initialAskUserDrafts(input.questions) : {});
   const { discard, markSent, reopen } = useKeepUnsentWords({
-    open: hasInput && !isWithdrawn && (mode !== "answering" || !isAnswered),
+    open: hasInput && !isWithdrawn && (isEditing || isOnItsWay || !isAnswered),
     words: input
       ? unsentAskUserWords(input.questions, drafts, openedDrafts)
       : "",
@@ -442,24 +446,18 @@ const useAskUserEntry = ({
 
   /** Sends the answers, once every question has one. */
   const send = (deliver: AskUserCardProps["onSubmit"]) => {
-    if (answers === null || isSubmitted || mode === "sent") {
+    if (answers === null || (isAnswered && !isEditing)) {
       return;
     }
     const sentFrom = mode;
     const notTaken = markSent();
-    setMode("submitted");
+    setMode("showing");
     detached(
       (async () => {
-        const isTaken = (await deliver(toolCallId, { answers })) === "sent";
-        if (!isTaken) {
+        if ((await deliver(toolCallId, { answers })) !== "sent") {
           notTaken();
+          setMode(sentFrom);
         }
-        setMode((current) => {
-          if (current !== "submitted") {
-            return current;
-          }
-          return isTaken ? "sent" : sentFrom;
-        });
       })(),
       "ask-user-card.send",
     );
@@ -484,7 +482,7 @@ const useAskUserEntry = ({
       discard();
     }
     setDrafts(openedDrafts);
-    setMode("answering");
+    setMode("showing");
   };
 
   return {
@@ -493,7 +491,6 @@ const useAskUserEntry = ({
     drafts,
     isAnswered,
     isEditing,
-    isSubmitted,
     isWithdrawn,
     send,
     startEdit,
@@ -501,8 +498,44 @@ const useAskUserEntry = ({
   };
 };
 
+/** Where the card's answers are, once they left it. */
+const AskUserAnswerStatus = ({
+  answer,
+}: {
+  /** None for answers read from the thread: the server stored them. */
+  answer: ChatQuestionAnswer | undefined;
+}) => {
+  const t = useTranslations();
+  const status = answer?.status ?? "sent";
+  switch (status) {
+    case "sent":
+      return <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />;
+    case "sending":
+      return (
+        <Loader
+          className="ms-auto size-3.5 shrink-0"
+          label={t("common.loading")}
+          size="sm"
+        />
+      );
+    case "held":
+      // Another card of the turn is open, and the answers go out together.
+      return (
+        <span className="text-muted-foreground ms-auto text-xs">
+          {t("chat.askUser.waitsForOthers")}
+        </span>
+      );
+    case "closed":
+      return null;
+    default:
+      status satisfies never;
+      return panic("Unhandled answer status");
+  }
+};
+
 export const AskUserCard = ({
   part,
+  answer,
   isAwaitingUser,
   onSubmit,
   onUnsentWords,
@@ -547,7 +580,6 @@ export const AskUserCard = ({
     drafts,
     isAnswered,
     isEditing,
-    isSubmitted,
     isWithdrawn,
     send,
     startEdit,
@@ -556,12 +588,14 @@ export const AskUserCard = ({
     toolCallId: part.id,
     input,
     answeredOutput,
+    answer,
     isAwaitingUser,
     onUnsentWords,
   });
   const canRerun = onEditAndRerun !== undefined;
   const isDone = isAnswered && !isEditing;
-  const isDelivered = isDone && !isSubmitted;
+  const isDelivered =
+    isDone && (answer === undefined || answer.status === "sent");
 
   // Mirror local edit-mode to the parent: a reopened answered card is a live
   // clarification again, so the parent can suppress competing affordances.
@@ -612,16 +646,8 @@ export const AskUserCard = ({
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.tool.ask-user")}</span>
-        {isDelivered && (
-          <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />
-        )}
-        {/* Awaited still: another card of the turn is open, and the answers
-            go out together. Nothing the server holds can be edited yet. */}
-        {isSubmitted && isAwaitingUser && (
-          <span className="text-muted-foreground ms-auto text-xs">
-            {t("chat.askUser.waitsForOthers")}
-          </span>
-        )}
+        {isDone && <AskUserAnswerStatus answer={answer} />}
+        {/* Nothing the server does not hold yet can be edited. */}
         {isDelivered && canRerun && answeredOutput !== null && (
           <Button
             aria-label={t("chat.askUser.edit")}

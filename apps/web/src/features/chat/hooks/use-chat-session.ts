@@ -116,6 +116,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { entityReferenceHref } from "@/components/references/reference.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   type ChatQueue,
   type ChatQueueItem,
@@ -148,7 +149,6 @@ import {
 } from "@/features/chat/chat-queue.logic";
 import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
 import {
-  type ChatAnswerDelivery,
   type ChatRuntime,
   type ChatSendMessageOptions,
   type ChatSteerOutcome,
@@ -2747,6 +2747,7 @@ export const useChatSession = ({
   return {
     activitySession: chat,
     approvalIdsAwaitedAtOpen: workAwaitedAtOpen.approvalIds,
+    questionAnswers: snapshot.questionAnswers,
     browserGate: chat.browserGate,
     workAwaitedAtOpen,
     clientStatus: status,

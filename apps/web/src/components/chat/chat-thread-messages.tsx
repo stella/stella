@@ -263,6 +263,7 @@ import {
 } from "@/components/references/reference.logic";
 import { AssistantAnswerMetadata } from "@/features/chat/answer-edit/assistant-answer-metadata";
 import { localRunLimitResetsAtFromThrown } from "@/features/chat/chat-local-run-limit";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatQueueView } from "@/features/chat/chat-queue";
 import {
   CHAT_QUEUE_HOLD_NOTICE_KEYS,
@@ -274,7 +275,6 @@ import {
 } from "@/features/chat/chat-request-error";
 import {
   type ChatActivitySession,
-  type ChatAnswerDelivery,
   hasChatErrorCode,
 } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
@@ -3411,14 +3411,27 @@ const openPlaybookAction = ({
 
 /** The ask-user card of a thread, whose composer keeps its unsent words. */
 const ThreadAskUserCard = (
-  props: Omit<ComponentProps<typeof AskUserCard>, "onUnsentWords">,
+  props: Omit<ComponentProps<typeof AskUserCard>, "answer" | "onUnsentWords">,
 ) => {
-  const { threadRef } = useChatApproval();
+  const { questionAnswers, threadRef } = useChatApproval();
   const { appendParagraphToThread } = useChatEditorManager();
   return (
     <AskUserCard
       {...props}
+      answer={questionAnswers.get(props.part.id)}
       onUnsentWords={(words) => appendParagraphToThread(threadRef, words)}
+    />
+  );
+};
+
+const ThreadLocalRunQuestionCard = (
+  props: Omit<ComponentProps<typeof LocalRunQuestionCard>, "answer">,
+) => {
+  const { questionAnswers } = useChatApproval();
+  return (
+    <LocalRunQuestionCard
+      {...props}
+      answer={questionAnswers.get(props.pause.interruptId)}
     />
   );
 };
@@ -3461,7 +3474,7 @@ const renderLocalRunCall = (
     localRunQuestionPause !== null
   ) {
     return (
-      <LocalRunQuestionCard
+      <ThreadLocalRunQuestionCard
         threadRef={localRunQuestion.threadRef}
         key={localRunQuestionPause.interruptId}
         onAnswer={localRunQuestion.answer}

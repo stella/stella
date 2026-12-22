@@ -74,6 +74,7 @@ describe("ask-user clarification card", () => {
       test(`renders ${format} image labels in ${mode} analysis`, () => {
         const html = renderWithIntl(
           <AskUserCard
+            answer={undefined}
             isAwaitingUser
             onSubmit={async () => await Promise.resolve("sent")}
             onUnsentWords={() => undefined}
@@ -109,6 +110,7 @@ describe("ask-user clarification card", () => {
   test("shows only its heading once a later message withdrew it", () => {
     const html = renderWithIntl(
       <AskUserCard
+        answer={undefined}
         isAwaitingUser={false}
         onSubmit={async () => await Promise.resolve("sent")}
         onUnsentWords={() => undefined}
@@ -129,6 +131,7 @@ describe("ask-user clarification card", () => {
   test("renders free-text prompts as a submit form", () => {
     const html = renderWithIntl(
       <AskUserCard
+        answer={undefined}
         isAwaitingUser
         onSubmit={async () => await Promise.resolve("sent")}
         onUnsentWords={() => undefined}
@@ -151,6 +154,7 @@ describe("ask-user clarification card", () => {
   test("keeps option chips out of form submission semantics", () => {
     const html = renderWithIntl(
       <AskUserCard
+        answer={undefined}
         isAwaitingUser
         onSubmit={async () => await Promise.resolve("sent")}
         onUnsentWords={() => undefined}

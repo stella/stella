@@ -102,6 +102,7 @@ const renderCard = (
         value={{
           activeOrganizationId: "org-1",
           threadRef: testChatApprovalContextValue.threadRef,
+          questionAnswers: testChatApprovalContextValue.questionAnswers,
           approvalIdsAwaitedAtOpen: new Set(),
           browserGate: { threadId, levelFor: () => level },
           alwaysApprovedTools: grants,

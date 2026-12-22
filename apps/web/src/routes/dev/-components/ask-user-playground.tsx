@@ -11,6 +11,7 @@ export const AskUserPlayground = () => (
     {CASES.map(({ id, part }) => (
       <section data-ask-user-case={id} key={id}>
         <AskUserCard
+          answer={undefined}
           isAwaitingUser
           onEditAndRerun={sent}
           onSubmit={sent}
