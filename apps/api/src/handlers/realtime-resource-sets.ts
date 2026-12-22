@@ -17,6 +17,10 @@ export const firmBillingCodeRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.BILLING_CODE,
 );
 
+export const organizationRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.ORGANIZATION,
+);
+
 export const sellerProfileRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.SELLER_PROFILE,
 );
@@ -24,6 +28,49 @@ export const sellerProfileRealtimeUpdates = organizationResourceSetUpdates(
 export const catalogueRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.AGENT_SKILL,
 );
+
+export const clauseRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.CLAUSE,
+);
+
+export const clauseCategoryRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.CLAUSE_CATEGORY,
+);
+
+/** A clause and a category changed together: an import creates both, and
+ *  deleting a category uncategorizes its clauses. */
+export const clauseAndCategoryRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.CLAUSE,
+  RESOURCE_TYPE.CLAUSE_CATEGORY,
+]);
+
+export const clauseVariantRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.CLAUSE_VARIANT,
+);
+
+/** A published version changes the clause and what templates insert from it. */
+export const clauseVersionRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.CLAUSE,
+  RESOURCE_TYPE.CLAUSE_VERSION,
+]);
+
+/** A deleted clause takes its variants and versions with it. */
+export const clauseDeleteRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.CLAUSE,
+  RESOURCE_TYPE.CLAUSE_VARIANT,
+  RESOURCE_TYPE.CLAUSE_VERSION,
+]);
+
+export const templateCategoryRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE_CATEGORY,
+);
+
+/** Deleting a category uncategorizes its templates. */
+export const templateCategoryDeleteRealtimeUpdates =
+  organizationResourceSetUpdates([
+    RESOURCE_TYPE.TEMPLATE,
+    RESOURCE_TYPE.TEMPLATE_CATEGORY,
+  ]);
 
 export const documentVersionRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,

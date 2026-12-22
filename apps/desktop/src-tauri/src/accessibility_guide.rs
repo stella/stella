@@ -182,6 +182,10 @@ mod macos {
         window.set_size(LogicalSize::new(WIDTH, HEIGHT)),
         "resize accessibility guide",
       );
+      #[allow(
+        clippy::disallowed_methods,
+        reason = "macOS only, where a logical position means one place on every screen"
+      )]
       crate::logging::best_effort(
         window.set_position(docked_position(settings, screen_bottom)),
         "position accessibility guide",

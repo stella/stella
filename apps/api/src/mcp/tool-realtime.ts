@@ -3,6 +3,8 @@ import { Result } from "better-result";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
 import {
+  clauseDeleteRealtimeUpdates,
+  clauseRealtimeUpdates,
   documentVersionRealtimeUpdates,
   entityFileRealtimeUpdates,
   entityRealtimeUpdates,
@@ -60,9 +62,9 @@ export const WRITE_TOOL_REALTIME = {
   set_field_value: [fieldRealtimeUpdates],
   save_time_entry: [timeEntryRealtimeUpdates],
   delete_time_entry: [timeEntryRealtimeUpdates],
-  save_clause: NO_ROUTE_REALTIME,
+  save_clause: [clauseRealtimeUpdates],
   save_playbook: NO_ROUTE_REALTIME,
-  delete_clause: NO_ROUTE_REALTIME,
+  delete_clause: [clauseDeleteRealtimeUpdates],
   run_document_review: NO_ROUTE_REALTIME,
   run_playbook: [playbookRunRealtimeUpdates],
   create_reader_annotation: NO_ROUTE_REALTIME,

@@ -91,7 +91,6 @@ type MemberTemplatesSource = TemplatesSource & {
 type TemplateListProps = {
   source: MemberTemplatesSource;
   onCategorySelect: (id: string | null) => void;
-  onCategoriesChanged: () => void;
   onCreateBlank: () => void;
   onDiscovered: (file: File, schema: DiscoverData) => void;
   onLoadMore: () => void;
@@ -107,7 +106,6 @@ export const TemplateList = ({
   catalogueTab,
   source,
   onCategorySelect,
-  onCategoriesChanged,
   onCreateBlank,
   onDiscovered,
   onLoadMore,
@@ -211,7 +209,6 @@ export const TemplateList = ({
           density={row.density}
           key={template.id}
           onAssignCategory={assignCategory}
-          onCategoriesChanged={onCategoriesChanged}
           onDeleted={onDeleted}
           onSelect={() => onSelect(template)}
           template={template}
@@ -221,7 +218,6 @@ export const TemplateList = ({
         <TemplateCategorySidebar
           categories={categories}
           onAssignCategory={assignCategory}
-          onCategoriesChanged={onCategoriesChanged}
           onSelect={onCategorySelect}
           onSelectTag={filter.selectTag}
           selectedId={selectedCategoryId}
@@ -263,7 +259,6 @@ export const TemplateList = ({
     >
       <CategoryFormDialog
         onOpenChange={setCreateCategoryOpen}
-        onSaved={onCategoriesChanged}
         open={createCategoryOpen}
       />
     </TemplateLibraryView>
@@ -294,7 +289,6 @@ type MemberTemplateRowProps = {
     templateId: string,
     categoryId: string | null,
   ) => Promise<void>;
-  onCategoriesChanged: () => void;
   onSelect: () => void;
   onDeleted: () => void;
 };
@@ -307,7 +301,6 @@ const MemberTemplateRow = ({
   categories,
   density,
   onAssignCategory,
-  onCategoriesChanged,
   onSelect,
   onDeleted,
 }: MemberTemplateRowProps) => {
@@ -504,7 +497,6 @@ const MemberTemplateRow = ({
           )
         }
         onOpenChange={setCreateCategoryOpen}
-        onSaved={onCategoriesChanged}
         open={createCategoryOpen}
       />
     </TemplateRowView>

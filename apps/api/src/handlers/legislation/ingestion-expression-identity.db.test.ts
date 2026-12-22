@@ -2035,6 +2035,38 @@ describe("legislation writer identity", () => {
     expect(await evidence()).toEqual([{ type: "incomplete-evidence" }]);
   });
 
+  test("a version keeps the binding status its source states, and none is a value", async () => {
+    const act = "2012/90-binding";
+    const input = version({ act, validFrom: "2014-01-01" });
+    const stored = async () =>
+      (
+        await db
+          .select({ bindingStatus: legislationDocuments.bindingStatus })
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.eli, input.eli))
+      ).map(({ bindingStatus }) => bindingStatus);
+
+    const first = await store(input);
+    expect(await stored()).toEqual(["not-stated"]);
+    // Saying that nothing is stated changes nothing about the row.
+    expect(
+      await store({ ...input, bindingStatus: "not-stated" }),
+    ).toMatchObject({ id: first.id, skipped: true });
+
+    // The same text with a statement is an edit of the same row, each way.
+    for (const bindingStatus of ["non-binding", "binding"] as const) {
+      expect(await store({ ...input, bindingStatus })).toMatchObject({
+        id: first.id,
+        skipped: false,
+      });
+      expect(await stored()).toEqual([bindingStatus]);
+      expect(await store({ ...input, bindingStatus })).toMatchObject({
+        id: first.id,
+        skipped: true,
+      });
+    }
+  });
+
   test("a text as published is never stored as a consolidation, nor the reverse", async () => {
     const act = "2011/83-kind";
     const input = version({ act, validFrom: "2011-12-12" });

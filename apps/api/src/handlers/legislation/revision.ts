@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { LEGISLATION_BINDING_NOT_STATED } from "@stll/api-contract/legislation-expression";
+import type { LegislationBindingStatus } from "@stll/api-contract/legislation-expression";
 import { legislationWordingPublicationSchema } from "@stll/api-contract/legislation-wording-publication";
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { createStatuteSlug } from "@stll/api-contract/statute-route";
@@ -69,6 +71,12 @@ const sanitizeWordingPublication = ({
     ? { ...evidence.output, act: stripDangerousChars(evidence.output.act) }
     : evidence.output;
 };
+
+/** The binding status as stored: an unstated one is a value, not a gap. */
+const bindingStatusOf = ({
+  bindingStatus,
+}: Pick<LegislationDocumentInput, "bindingStatus">): LegislationBindingStatus =>
+  bindingStatus ?? LEGISLATION_BINDING_NOT_STATED;
 
 const sanitizeInput = (
   input: LegislationDocumentInput,
@@ -174,6 +182,9 @@ export const legislationSourceHash = (
       ...(input.wordingPublication === undefined
         ? []
         : [{ wordingPublication: input.wordingPublication }]),
+      ...(bindingStatusOf(input) === LEGISLATION_BINDING_NOT_STATED
+        ? []
+        : [{ bindingStatus: input.bindingStatus }]),
     ]),
   );
   return hasher.digest("hex");
@@ -357,6 +368,7 @@ export class LegislationRevision {
       effectiveDate: input.effectiveDate ?? null,
       ...window,
       wordingPublication: input.wordingPublication ?? null,
+      bindingStatus: bindingStatusOf(input),
       fulltext: text,
       sections,
       documentAst: ast,

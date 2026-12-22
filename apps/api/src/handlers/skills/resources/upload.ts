@@ -7,7 +7,10 @@ import {
   OCTET_STREAM_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { isKnownBinaryResourcePath } from "@stll/skills/format";
+import {
+  isKnownBinaryResourcePath,
+  isStorableSkillResourcePath,
+} from "@stll/skills/format";
 
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { agentSkillResources } from "@/api/db/schema";
@@ -25,10 +28,7 @@ import {
   storeSkillResourceOriginals,
 } from "@/api/lib/agent-skills/resource-originals";
 import type { SkillResourceOriginalFile } from "@/api/lib/agent-skills/resource-originals";
-import {
-  RESOURCE_PATH_MAX_CHARS,
-  RESOURCE_PATH_PATTERN,
-} from "@/api/lib/agent-skills/resource-path";
+import { RESOURCE_PATH_MAX_CHARS } from "@/api/lib/agent-skills/resource-path";
 import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -152,11 +152,7 @@ export const createUploadSkillResource = (
       user,
     }) {
       const path = body.path.trim();
-      if (
-        !path ||
-        path.length > RESOURCE_PATH_MAX_CHARS ||
-        !RESOURCE_PATH_PATTERN.test(path)
-      ) {
+      if (!isStorableSkillResourcePath(path)) {
         return Result.err(
           new HandlerError({
             status: 400,

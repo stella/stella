@@ -39,6 +39,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import type { ClauseBody } from "@/api/lib/clauses/types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
 const REWRITE_TIMEOUT_MS = 45_000;
@@ -116,6 +117,9 @@ const config = {
     "formatting. Consumes AI usage.",
   permissions: { clause: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: noResourceSetUpdates(
+    "The revised body goes back to the caller and nothing is stored until the clause is saved.",
+  ),
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

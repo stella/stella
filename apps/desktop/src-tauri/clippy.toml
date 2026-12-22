@@ -76,6 +76,8 @@ disallowed-methods = [
   { path = "tauri::webview::WebviewWindow::center", reason = "position from window_placement::target_work_area" },
   { path = "tauri::window::WindowBuilder::center", reason = "use window_placement::centered_on_target_screen" },
   { path = "tauri::window::Window::center", reason = "position from window_placement::target_work_area" },
+  { path = "tauri::webview::WebviewWindow::set_position", reason = "use window_placement::place_window: a logical position is scaled for the wrong screen on Windows" },
+  { path = "tauri::window::Window::set_position", reason = "use window_placement::place_window: a logical position is scaled for the wrong screen on Windows" },
   { path = "tauri::App::cursor_position", reason = "screen selection lives in window_placement" },
   { path = "tauri::App::monitor_from_point", reason = "screen selection lives in window_placement" },
   { path = "tauri::App::primary_monitor", reason = "screen selection lives in window_placement" },

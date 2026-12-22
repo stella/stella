@@ -21,9 +21,14 @@ describe("what an entry's identifier does to a search", () => {
       "rozsudek sp. zn. 25 Cdo 1234/2019",
       "viz ECLI:CZ:NS:2019:25.CDO.1234.2019.1 k výkladu",
     ]) {
-      for (const paging of [false, true]) {
-        expect(searchIdentityRole(read(entry), { paging }), entry).toBe("pin");
-      }
+      expect(searchIdentityRole(read(entry), { paging: false }), entry).toBe(
+        "pin",
+      );
+      // The cursor carries the works the first page pinned: a continuation
+      // reads no identity.
+      expect(searchIdentityRole(read(entry), { paging: true }), entry).toBe(
+        "none",
+      );
     }
   });
 
@@ -60,35 +65,23 @@ describe("a page with the named decisions pinned above it", () => {
   test("keeps every text result, shows each decision once, and the pinned first", () => {
     assertProperty(
       "keeps every text result, shows each decision once, and the pinned first",
-      fc.property(ids, ids, ids, (pinnedNumbers, extra, rankedNumbers) => {
+      fc.property(ids, ids, (pinnedNumbers, rankedNumbers) => {
         const hit = (number: number) => ({ id: `d${String(number)}` });
         const pinned = pinnedNumbers.map(hit);
-        const pinnedIds = new Set(
-          [...pinnedNumbers, ...extra].map((number) => `d${String(number)}`),
-        );
+        const pinnedIds = new Set(pinned.map(({ id }) => id));
         const ranked = rankedNumbers.map(hit);
-        const page = withPinnedDecisions({ pinned, pinnedIds, ranked });
+        const page = withPinnedDecisions({ pinned, ranked });
 
         expect(page.slice(0, pinned.length)).toEqual(pinned);
         const shown = page.map(({ id }) => id);
         expect(new Set(shown).size).toBe(shown.length);
-        // Every text result the pin does not name stays, in its own order.
+        // Every text result not pinned stays, in its own order.
         expect(page.slice(pinned.length)).toEqual(
           ranked.filter(({ id }) => !pinnedIds.has(id)),
         );
       }),
       {},
     );
-  });
-
-  test("a continuation page drops what the first page pinned", () => {
-    expect(
-      withPinnedDecisions({
-        pinned: [],
-        pinnedIds: new Set(["named"]),
-        ranked: [{ id: "a" }, { id: "named" }, { id: "b" }],
-      }),
-    ).toEqual([{ id: "a" }, { id: "b" }]);
   });
 });
 
