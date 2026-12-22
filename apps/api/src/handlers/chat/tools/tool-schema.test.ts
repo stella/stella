@@ -37,7 +37,10 @@ import {
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
 import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
-import { parseSuggestChangesInput } from "@stll/folio-agents";
+import {
+  getFolioToolDefinitions,
+  parseSuggestChangesInput,
+} from "@stll/folio-agents";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -66,6 +69,7 @@ import {
   READ_SECTION_TOOL_NAME,
   READ_STORY_TOOL_NAME,
   REPLY_COMMENT_TOOL_NAME,
+  requireFolioToolDefinition,
   RESOLVE_COMMENT_TOOL_NAME,
   SHOW_IN_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
@@ -298,16 +302,9 @@ const suggestChangesOperationTypeEnum = (
     "operations schema",
   );
   const items = requireRecord(operations["items"], "operations.items schema");
-  const variants = requireArray(items["anyOf"], "operation schema variants");
-  const operationTypes = variants.flatMap((variant) => {
-    const properties = requireRecord(
-      requireRecord(variant, "operation variant")["properties"],
-      "operation variant properties",
-    );
-    const type = requireRecord(properties["type"], "operation type");
-    return requireArray(type["enum"], "operation type enum");
-  });
-  return [...new Set(operationTypes)];
+  const properties = requireRecord(items["properties"], "operation properties");
+  const type = requireRecord(properties["type"], "operation type");
+  return requireArray(type["enum"], "operation type enum");
 };
 
 // Construct args so every conditional tool group registers: owner role
@@ -1793,10 +1790,6 @@ describe("chat tool schemas", () => {
         "Expected the DOCX suggest_changes tool to be registered",
       );
     }
-    const localInputSchema = convertSchemaToJsonSchema(
-      suggestChanges.inputSchema,
-    );
-
     // The local contract must continue to admit both deletion forms. The
     // provider projection only changes what is advertised to Google-like
     // providers; execution still uses the original Folio parser.
@@ -1826,17 +1819,28 @@ describe("chat tool schemas", () => {
       ).toBe(true);
     }
 
-    const localEmptyEnums = findEmptyEnumPaths(localInputSchema);
+    // Folio's own schema states the empty text of a page break as an enum.
+    const folioInputSchema = requireFolioToolDefinition(
+      getFolioToolDefinitions({ suggestChanges: options }),
+      SUGGEST_CHANGES_TOOL_NAME,
+    ).inputSchema;
     expect(
-      localEmptyEnums.some((path) => path.endsWith(".properties.text.enum")),
+      findEmptyEnumPaths(folioInputSchema).some((path) =>
+        path.endsWith(".properties.text.enum"),
+      ),
     ).toBe(true);
 
     for (const provider of ["google", "openrouter"] as const) {
-      const projectedInputSchema = projectSchemaInputJsonSchema(
-        localInputSchema,
-        providerSafeJsonSchemaOptionsForTanStackProvider(provider, "tool"),
-      );
-      expect(findEmptyEnumPaths(projectedInputSchema)).toEqual([]);
+      for (const inputSchema of [
+        folioInputSchema,
+        convertSchemaToJsonSchema(suggestChanges.inputSchema),
+      ]) {
+        const projectedInputSchema = projectSchemaInputJsonSchema(
+          inputSchema,
+          providerSafeJsonSchemaOptionsForTanStackProvider(provider, "tool"),
+        );
+        expect(findEmptyEnumPaths(projectedInputSchema)).toEqual([]);
+      }
     }
   });
 

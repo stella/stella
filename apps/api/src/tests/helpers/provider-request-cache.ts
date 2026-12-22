@@ -202,10 +202,13 @@ const baselineSchema = v.strictObject({
   stablePrefixTokens: v.record(v.string(), v.array(ratchetEntrySchema)),
   /** The size one tool may add to the prefix without a written reason. */
   toolTokenBudget: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  /** Why each tool over the budget needs its size. */
+  /** Each tool over the budget: the most it may take, and why it needs it. */
   toolsOverBudget: v.record(
     v.string(),
-    v.pipe(v.string(), v.trim(), v.minLength(1)),
+    v.strictObject({
+      maxTokens: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      reason: v.pipe(v.string(), v.trim(), v.minLength(1)),
+    }),
   ),
 });
 
@@ -213,6 +216,26 @@ type ChatPromptBaseline = v.InferOutput<typeof baselineSchema>;
 
 export const readChatPromptBaseline = (): ChatPromptBaseline =>
   v.parse(baselineSchema, JSON.parse(readFileSync(BASELINE_FILE, "utf-8")));
+
+/** Tools in `sizes` above their limit, or listed with a limit they no longer
+ *  need. A listed tool `sizes` lacks is another request's to check. */
+export const findToolBudgetIssues = (
+  { toolsOverBudget, toolTokenBudget }: ChatPromptBaseline,
+  sizes: ReadonlyMap<string, number>,
+): string[] =>
+  [...sizes].flatMap(([name, tokens]) => {
+    const limit = toolsOverBudget[name]?.maxTokens;
+    if (tokens > (limit ?? toolTokenBudget)) {
+      return [
+        `${name}: ${String(tokens)} estimated tokens, over its limit of ${String(limit ?? toolTokenBudget)}; every chat step that offers the tool sends all of them, so trim it`,
+      ];
+    }
+    return limit !== undefined && tokens <= toolTokenBudget
+      ? [
+          `${name}: listed over budget but ${String(tokens)} estimated tokens fit it; remove the entry`,
+        ]
+      : [];
+  });
 
 /** The reason an update run records, or null when this run only checks. */
 export const chatPromptBaselineUpdateReason = (): string | null => {

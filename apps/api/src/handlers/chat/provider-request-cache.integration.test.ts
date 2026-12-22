@@ -48,6 +48,7 @@ import {
   estimatedTokens,
   estimatedWireTokens,
   findStablePrefixDrift,
+  findToolBudgetIssues,
   readChatPromptBaseline,
   systemBlocksOf,
   systemTextOf,
@@ -727,7 +728,6 @@ describe("chat requests: the cached prefix", () => {
           member: { ...firstMember, matterId: ids.wsA2 },
           tools: "extended",
         });
-        const { toolTokenBudget, toolsOverBudget } = readChatPromptBaseline();
         const sizes = new Map(
           anthropicToolEntriesOf(body).map(({ name, wire }) => [
             name,
@@ -735,23 +735,9 @@ describe("chat requests: the cached prefix", () => {
           ]),
         );
         expect(sizes.size).toBeGreaterThan(0);
-        expect([
-          ...[...sizes]
-            .filter(
-              ([name, tokens]) =>
-                tokens > toolTokenBudget && toolsOverBudget[name] === undefined,
-            )
-            .map(
-              ([name, tokens]) =>
-                `${name}: ${String(tokens)} estimated tokens, over the ${String(toolTokenBudget)} budget; trim it or add a written reason to toolsOverBudget`,
-            ),
-          ...Object.keys(toolsOverBudget)
-            .filter((name) => (sizes.get(name) ?? 0) <= toolTokenBudget)
-            .map(
-              (name) =>
-                `${name}: listed over budget but ${String(sizes.get(name) ?? 0)} estimated tokens fit it; remove the entry`,
-            ),
-        ]).toEqual([]);
+        expect(findToolBudgetIssues(readChatPromptBaseline(), sizes)).toEqual(
+          [],
+        );
       } finally {
         await testDb
           .delete(featureEnrolments)
