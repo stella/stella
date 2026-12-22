@@ -824,8 +824,13 @@ describe("what a call was given", () => {
             ? parseChatLocalRunToolCall(call.name, call.input)
             : null;
           const card = JSON.stringify([scope, kept]);
-          for (const value of Object.values(input)) {
-            expect(card).toContain(JSON.stringify(value));
+          for (const [field, value] of Object.entries(input)) {
+            // A path is one line in its list, a line break in it spelled out.
+            const drawn =
+              field === "file_path"
+                ? value.replaceAll("\n", () => String.raw`\u{a}`)
+                : value;
+            expect(card).toContain(JSON.stringify(drawn));
           }
         },
       ),
