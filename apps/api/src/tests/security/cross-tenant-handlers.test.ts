@@ -97,6 +97,7 @@ import {
   searchHistoryOwners,
   sellerProfiles,
   signals,
+  skillBuilds,
   styleSets,
   templateLookupFormats,
   templateRecipes,
@@ -285,6 +286,10 @@ import { searchBodySchema } from "@/api/handlers/search/search";
 import getSellerProfile from "@/api/handlers/seller-profiles/get";
 import listSellerProfiles from "@/api/handlers/seller-profiles/list";
 import listSignals from "@/api/handlers/signals/list";
+import getSkillCitationCheck from "@/api/handlers/skill-builds/citation-check";
+import createSkillBuild from "@/api/handlers/skill-builds/create";
+import getSkillBuildByThread from "@/api/handlers/skill-builds/get-by-thread";
+import updateSkillBuild from "@/api/handlers/skill-builds/update";
 import getSkill from "@/api/handlers/skills/get";
 import listSkills from "@/api/handlers/skills/list";
 import listStyleSets from "@/api/handlers/style-sets/list";
@@ -563,6 +568,17 @@ const reportExportB = toSafeId<"reportExport">(
 const agentSkillB = toSafeId<"agentSkill">(
   "22222222-2222-4222-8222-2222222229a6",
 );
+const skillBuildB = toSafeId<"skillBuild">(
+  "22222222-2222-4222-8222-222222222ab8",
+);
+const skillBuildThreadB = toSafeId<"chatThread">(
+  "22222222-2222-4222-8222-222222222ab9",
+);
+// A chat of its own, so recording a build never touches the seeded one.
+const skillBuildNewThreadB = toSafeId<"chatThread">(
+  "22222222-2222-4222-8222-222222222aba",
+);
+const skillBuildUpdatedAtB = new Date("2026-12-01T09:00:00.000Z");
 const libraryWorkB = toSafeId<"libraryWork">(
   "22222222-2222-4222-8222-222222222ab7",
 );
@@ -947,6 +963,29 @@ const browserDownloadProbe = () => ({
   file: new File([new TextEncoder().encode("<html>probe</html>")], "probe.pdf"),
   sourceUrl: "https://fixture-library.test/doc/1/file",
 });
+
+/** The country of the build stored for a chat, read past RLS. */
+const skillBuildCountryOf = async (threadId: SafeId<"chatThread">) =>
+  (
+    await testDb
+      .select({ country: skillBuilds.country })
+      .from(skillBuilds)
+      .where(eq(skillBuilds.threadId, threadId))
+  ).at(0)?.country ?? null;
+
+const moveSkillBuildB = async (context: TestHandlerContext) =>
+  await runHandler(updateSkillBuild, context, {
+    params: { skillBuildId: skillBuildB },
+    body: {
+      expectedUpdatedAt: skillBuildUpdatedAtB.toISOString(),
+      country: "SVK",
+    },
+  });
+
+const recordSkillBuildInB = async (context: TestHandlerContext) =>
+  await runHandler(createSkillBuild, context, {
+    body: { mode: "stella", threadId: skillBuildNewThreadB, country: "SVK" },
+  });
 
 /** The owner's view of a chat thread, read past RLS after a handler ran. */
 const readChatThreadRow = async (threadId: SafeId<"chatThread">) =>
@@ -4604,6 +4643,79 @@ const isolationCases: IsolationCase[] = [
     expectPositive: (result) =>
       expectRecordFieldEquals(result, "id", agentSkillB),
   },
+  // A build is its author's own, so a colleague in the author's organization
+  // is refused as another organization is.
+  {
+    name: "skill build read",
+    runAAgainstB: async ({ workspaceA, workspaceB }) => [
+      await runHandler(getSkillBuildByThread, workspaceA, {
+        params: { threadId: skillBuildThreadB },
+      }),
+      await runHandler(getSkillBuildByThread, workspaceB, {
+        params: { threadId: skillBuildThreadB },
+      }),
+    ],
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(getSkillBuildByThread, sameUserWorkspaceB, {
+        params: { threadId: skillBuildThreadB },
+      }),
+    expectDenied: (result) =>
+      expect(result).toEqual([
+        expect.objectContaining({ build: null, chat: "missing" }),
+        expect.objectContaining({ build: null, chat: "missing" }),
+      ]),
+    expectPositive: (result) =>
+      expectRecordFieldEquals(recordField(result, "build"), "id", skillBuildB),
+  },
+  {
+    name: "skill build update",
+    runAAgainstB: async ({ workspaceA, workspaceB }) => ({
+      statuses: [
+        getStatusCode(await moveSkillBuildB(workspaceA)),
+        getStatusCode(await moveSkillBuildB(workspaceB)),
+      ],
+      country: await skillBuildCountryOf(skillBuildThreadB),
+    }),
+    runBPositive: async ({ sameUserWorkspaceB }) => ({
+      status: getStatusCode(await moveSkillBuildB(sameUserWorkspaceB)),
+      country: await skillBuildCountryOf(skillBuildThreadB),
+    }),
+    expectDenied: (result) =>
+      expect(result).toEqual({ statuses: [404, 404], country: "CZE" }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ status: null, country: "SVK" }),
+  },
+  {
+    name: "skill build recorded in another author's chat",
+    runAAgainstB: async ({ workspaceA, workspaceB }) => ({
+      statuses: [
+        getStatusCode(await recordSkillBuildInB(workspaceA)),
+        getStatusCode(await recordSkillBuildInB(workspaceB)),
+      ],
+      country: await skillBuildCountryOf(skillBuildNewThreadB),
+    }),
+    runBPositive: async ({ sameUserWorkspaceB }) => ({
+      status: getStatusCode(await recordSkillBuildInB(sameUserWorkspaceB)),
+      country: await skillBuildCountryOf(skillBuildNewThreadB),
+    }),
+    expectDenied: (result) =>
+      expect(result).toEqual({ statuses: [404, 404], country: null }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ status: null, country: "SVK" }),
+  },
+  {
+    name: "skill citation check of another organization's skill",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(getSkillCitationCheck, workspaceA, {
+        params: { skillId: agentSkillB },
+      }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(getSkillCitationCheck, workspaceB, {
+        params: { skillId: agentSkillB },
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: (result) => expect(result).toEqual({ state: null }),
+  },
   {
     name: "library work detail",
     runAAgainstB: async ({ workspaceA }) =>
@@ -5306,6 +5418,8 @@ testState.beforeAll(async () => {
       recapText: chatRecapB,
     },
     chatThreadOfB(chatTurnThreadB),
+    chatThreadOfB(skillBuildThreadB),
+    chatThreadOfB(skillBuildNewThreadB),
     chatThreadOfB(chatDeleteThreadB),
     chatThreadOfB(chatSendThreadB),
     { ...chatThreadOfB(chatDecisionThreadB), subjectDecisionId: chatDecisionB },
@@ -5691,6 +5805,16 @@ testState.beforeAll(async () => {
     description: "Org B isolation skill",
     contentHash: sha256Hex("isolation-skill-b"),
     body: "Skill B instructions",
+  });
+  await testDb.insert(skillBuilds).values({
+    id: skillBuildB,
+    organizationId: ids.orgB,
+    userId: ids.userA1,
+    threadId: skillBuildThreadB,
+    mode: "stella",
+    country: "CZE",
+    language: "cs",
+    updatedAt: skillBuildUpdatedAtB,
   });
   await testDb.insert(libraryWorks).values({
     id: libraryWorkB,
