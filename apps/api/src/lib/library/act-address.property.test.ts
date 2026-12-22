@@ -40,7 +40,7 @@ const corpusEli = fc.oneof(
   fc.constantFrom(...Object.values(EU_PRIMARY_WORKS).map(({ eli }) => eli)),
 );
 
-test("a cited act's stored address leads back to its corpus address, from any form", async () => {
+test("library.act-address.round-trip", async () => {
   await assertProperty(
     "library.act-address.round-trip",
     fc.property(corpusEli, (eli) => {

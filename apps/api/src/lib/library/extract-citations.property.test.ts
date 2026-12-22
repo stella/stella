@@ -295,7 +295,7 @@ const sectionStarts = (text: string) =>
   [...text.matchAll(/§/gu)].map(({ index }) => index);
 
 describe("the act a bare provision reference is linked to", () => {
-  test("is never the book's where another act is named beside it", async () => {
+  test("library reference beside another act is not the book's", async () => {
     await assertProperty(
       "library reference beside another act is not the book's",
       fc.asyncProperty(
@@ -335,7 +335,7 @@ describe("the act a bare provision reference is linked to", () => {
     );
   });
 
-  test("is the book's where no act is named, or its own is", async () => {
+  test("library reference naming no other act is the book's", async () => {
     await assertProperty(
       "library reference naming no other act is the book's",
       fc.asyncProperty(
@@ -365,7 +365,7 @@ describe("the act a bare provision reference is linked to", () => {
     );
   });
 
-  test("every recognised reference ends as an occurrence", async () => {
+  test("library reference recognised is kept", async () => {
     await assertProperty(
       "library reference recognised is kept",
       fc.asyncProperty(
@@ -416,7 +416,7 @@ describe("the act a bare provision reference is linked to", () => {
     );
   });
 
-  test("resolved means the text that was read has the provision", async () => {
+  test("library resolved provision exists in the act read", async () => {
     await assertProperty(
       "library resolved provision exists in the act read",
       fc.asyncProperty(
