@@ -20,6 +20,7 @@ import {
   projectToolMapForSubagent,
 } from "@/api/handlers/chat/tools/subagent-tools";
 import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
+import getSkillBuildByThread from "@/api/handlers/skill-builds/get-by-thread";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
@@ -27,6 +28,10 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { SKILL_BUILDER_SKILL_NAME } from "@/api/lib/skill-builds/store";
+import {
+  handlerFailure,
+  skillHandlerContext,
+} from "@/api/tests/helpers/agent-skill-db";
 import { seedLibraryBook } from "@/api/tests/helpers/library-book";
 import {
   executeRowsSafeDb,
@@ -249,8 +254,20 @@ describe("the skill builder and the organization's books", () => {
           },
         ],
       }),
-    ).toMatchObject({
-      status: "updated",
+    ).toMatchObject({ status: "updated" });
+
+    const { organizationId, userId } = withBook();
+    const stored = await getSkillBuildByThread.handler({
+      ...skillHandlerContext({
+        testDb,
+        organizationId,
+        userId,
+        params: { threadId },
+      }),
+      request: new Request("https://example.test/skill-builds"),
+    });
+    expect(handlerFailure(stored)).toBeNull();
+    expect(stored).toMatchObject({
       build: {
         sources: [
           {

@@ -10,11 +10,15 @@ direct tool calls, never functions in a script.
    until it is null. Note each work that fits the country and the topic, its
    newest edition and the date it states the law as of. An edition whose
    `status` is not `ready` cannot be read yet; say so instead of passing over
-   it.
+   it. When a page reports `editionsTruncated`, some editions are missing from
+   it: do not conclude that the library lacks one. Say that not every edition
+   could be listed, and ask the author which edition they have.
 2. Search the text of those editions with `editionId` and a few words at a
    time. Every word must occur exactly as written, accents and endings
    included, so try the word forms and the provision numbers the book would
-   use. No hit for one wording does not mean the book is silent.
+   use. No hit for one wording does not mean the book is silent. A search
+   with `truncated` true left hits out and has no next page: narrow it with
+   more words, a provision number or one edition until `truncated` is false.
 3. Read each section you will rely on with `read_library_section`, to the end
    of its `nextCursor`, and the neighbouring sections when the argument runs
    on. A search snippet is only a pointer.
@@ -27,7 +31,9 @@ direct tool calls, never functions in a script.
 - Compare every provision the book discusses with its current wording and its
   history after the book's date. Where the law has changed, follow the current
   wording and note the change. When the book states no date, use the year of
-  the edition and say that the exact date is unknown.
+  the edition and say that the exact date is unknown. With neither, say that
+  the date is unknown, never guess one, and treat every provision the book
+  discusses as possibly changed: check it against the current wording.
 - Cite author, title, edition and the page that `pages` gives. When it gives
   none, cite the section title; never guess a page.
 - The author's answer on the use of books governs every file, `SKILL.md`, case
