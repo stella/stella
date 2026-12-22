@@ -39,6 +39,8 @@ type SkillHandlerContextOptions = {
   body?: unknown;
   params?: unknown;
   query?: unknown;
+  /** Left out, a handler that opens it fails. */
+  scopedDb?: unknown;
 };
 
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the type parameter IS the API: callers pin the handler's own context type per call
