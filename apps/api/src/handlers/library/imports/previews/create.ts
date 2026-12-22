@@ -11,6 +11,7 @@ import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { Temporal } from "@stll/time";
 
+import type { SafeDbError } from "@/api/db/safe-db-types";
 import { libraryEditions, libraryWorks } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -169,6 +170,32 @@ const cutoffOfImport = ({
   }
 };
 
+type InspectFileOptions = Awaited<
+  ReturnType<typeof readScannedMetadata>
+>[number] & {
+  editorialCutoffDate: string | null;
+  now: Temporal.Instant;
+};
+
+const inspectFile = async ({
+  derived,
+  markdown,
+  editorialCutoffDate,
+  now,
+}: InspectFileOptions) => ({
+  ...derived,
+  /** What becomes of the links to the law, where a format can state them. */
+  statedLinks:
+    markdown === null
+      ? null
+      : await reportStatedLinks({ book: markdown, editorialCutoffDate, now }),
+});
+
+type InspectedLibraryImport = {
+  plan: LibraryImportPlan;
+  files: Awaited<ReturnType<typeof inspectFile>>[];
+};
+
 export const executeInspectLibraryImport = async ({
   safeDb,
   organizationId,
@@ -181,7 +208,7 @@ export const executeInspectLibraryImport = async ({
   >[0]["session"]["activeOrganizationId"];
   inputs: readonly ScannedLibraryImportInput[];
   target: LibraryImportTarget | undefined;
-}) => {
+}): Promise<Result<InspectedLibraryImport, HandlerError | SafeDbError>> => {
   const descriptions = await readScannedMetadata(inputs);
   const derivedFiles = descriptions.map(({ derived }) => derived);
   const existingWorks = await safeDb(async (tx) => {
@@ -297,20 +324,10 @@ export const executeInspectLibraryImport = async ({
     items: descriptions.map((description, fileIndex) => ({
       ...description,
       editorialCutoffDate: cutoffByFile.get(fileIndex) ?? null,
+      now,
     })),
     limit: LINK_REPORT_CONCURRENCY,
-    operation: async ({ derived, markdown, editorialCutoffDate }) => ({
-      ...derived,
-      /** What becomes of the links to the law, where a format can state them. */
-      statedLinks:
-        markdown === null
-          ? null
-          : await reportStatedLinks({
-              book: markdown,
-              editorialCutoffDate,
-              now,
-            }),
-    }),
+    operation: inspectFile,
   });
 
   return Result.ok({

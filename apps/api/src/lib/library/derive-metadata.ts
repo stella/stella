@@ -784,15 +784,20 @@ export type DeriveLibraryFileMetadataOptions = {
   markdown?: MarkdownDescription;
 };
 
+type ReadFormatMetadataOptions = Pick<
+  DeriveLibraryFileMetadataOptions,
+  "bytes" | "format"
+> & {
+  pdfInfo: DeriveLibraryFileMetadataOptions["pdfInfo"] | undefined;
+  markdown: MarkdownDescription | undefined;
+};
+
 const readFormatMetadata = ({
   format,
   bytes,
   pdfInfo,
   markdown,
-}: Pick<
-  DeriveLibraryFileMetadataOptions,
-  "bytes" | "format" | "markdown" | "pdfInfo"
->): FormatSpecificMetadata => {
+}: ReadFormatMetadataOptions): FormatSpecificMetadata => {
   switch (format) {
     case "docx":
       return extractDocxCoreMetadata(bytes);
