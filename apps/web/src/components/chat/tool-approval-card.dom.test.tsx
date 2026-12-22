@@ -1,3 +1,9 @@
+import {
+  type ComponentProps,
+  type ReactNode,
+  useSyncExternalStore,
+} from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
@@ -11,6 +17,8 @@ import type {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
+import { createShownQuestionAnswers } from "@/components/chat/chat-question-answers.test-fixtures";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 
 import type { ProposedDocxInput } from "./tool-approval-card.logic";
 
@@ -46,36 +54,86 @@ const pendingWebSearch = {
   type: "tool-call",
 } as const;
 
+const DELIVERED = async (): Promise<ChatAnswerDelivery> =>
+  await Promise.resolve("sent");
+
+type ChatApproval = ComponentProps<typeof ChatApprovalContext>["value"];
+
+/**
+ * The card's context over the page's answers: each answer the card gives is
+ * `take`n, and is on its way until its server says what became of it.
+ */
+const AnsweringChat = ({
+  answers,
+  children,
+  deliver = DELIVERED,
+  take,
+  value,
+}: {
+  answers: ReturnType<typeof createShownQuestionAnswers>;
+  children: ReactNode;
+  deliver?: () => Promise<ChatAnswerDelivery>;
+  take: (how: string, id: string) => void;
+  value?: Partial<ChatApproval>;
+}) => {
+  const answer = (how: string) => async (id: string) => {
+    take(how, id);
+    await answers.send({
+      content: how,
+      deliver,
+      questionId: id,
+      reply: "answers",
+    });
+  };
+  return (
+    <ChatApprovalContext
+      value={{
+        ...testChatApprovalContextValue,
+        questionAnswers: useSyncExternalStore(answers.subscribe, answers.read),
+        handleAllowInConversation: answer("conversation"),
+        handleAlwaysAllow: answer("always"),
+        handleApprove: answer("once"),
+        handleApproveForRun: answer("run"),
+        handleDeny: answer("deny"),
+        ...value,
+      }}
+    >
+      {children}
+    </ChatApprovalContext>
+  );
+};
+
 const renderPendingCard = (
   confirmStoredApprovalGrant: () => Promise<boolean>,
   {
     approvalIdsAwaitedAtOpen = new Set<string>(),
     blockedApprovalTools,
+    deliver,
   }: {
     approvalIdsAwaitedAtOpen?: ReadonlySet<string>;
     blockedApprovalTools?: ReadonlySet<"web_search">;
+    deliver?: () => Promise<ChatAnswerDelivery>;
   } = {},
 ) => {
   const approved: string[] = [];
   const denied: string[] = [];
+  const answers = createShownQuestionAnswers();
   const queryClient = new QueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <ChatApprovalContext
+        <AnsweringChat
+          answers={answers}
+          take={(how, id) => {
+            (how === "deny" ? denied : approved).push(id);
+          }}
           value={{
-            ...testChatApprovalContextValue,
             approvalIdsAwaitedAtOpen,
             conversationApprovedTools: new Set(["web_search"]),
             confirmStoredApprovalGrant,
-            handleApprove: (id: string) => {
-              approved.push(id);
-            },
-            handleDeny: (id: string) => {
-              denied.push(id);
-            },
             blockedApprovalTools,
           }}
+          {...(deliver === undefined ? {} : { deliver })}
         >
           <ToolApprovalCard
             isAwaitingUser
@@ -83,7 +141,7 @@ const renderPendingCard = (
             part={pendingWebSearch}
             asked={null}
           />
-        </ChatApprovalContext>
+        </AnsweringChat>
       </IntlProvider>
     </QueryClientProvider>,
   );
@@ -556,11 +614,15 @@ type RunAsk = {
   toolNamedBy?: ChatLocalRunToolNamedBy;
   /** The tools the member always allows. */
   allowed?: string[];
+  /** The harness's own reason. */
+  reason?: string;
+  deliver?: () => Promise<ChatAnswerDelivery>;
 };
 
 /** The card of a step a run asks about, its next request, and its answers. */
 const renderRunAsk = (first: RunAsk) => {
   const answered: string[] = [];
+  const answers = createShownQuestionAnswers();
   const queryClient = new QueryClient({
     defaultOptions: { queries: { enabled: false } },
   });
@@ -579,7 +641,8 @@ const renderRunAsk = (first: RunAsk) => {
     decisions = ["approve", "approve_for_session", "deny"],
     toolNamedBy = "harness",
     allowed = [],
-  }: RunAsk) => {
+    reason = null,
+  }: Omit<RunAsk, "reason"> & { reason?: string | null }) => {
     const step = { ...pendingWebSearch, id: "scope-call" };
     const request: ChatLocalRunRequest = {
       requestId,
@@ -588,7 +651,7 @@ const renderRunAsk = (first: RunAsk) => {
       ask: {
         kind: "approval",
         message: command,
-        reason: null,
+        reason,
         toolName: tool.name,
         toolNamedBy,
         input: tool.input,
@@ -604,28 +667,17 @@ const renderRunAsk = (first: RunAsk) => {
     return (
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ChatApprovalContext
+          <AnsweringChat
+            answers={answers}
+            take={(how, id) => {
+              answered.push(`${how} ${id}`);
+            }}
             value={{
-              ...testChatApprovalContextValue,
               alwaysApprovedTools: new Set(allowed),
               confirmStoredApprovalGrant: async () =>
                 await Promise.resolve(true),
-              handleAllowInConversation: (id: string) => {
-                answered.push(`conversation ${id}`);
-              },
-              handleAlwaysAllow: (id: string) => {
-                answered.push(`always ${id}`);
-              },
-              handleApprove: (id: string) => {
-                answered.push(`once ${id}`);
-              },
-              handleApproveForRun: (id: string) => {
-                answered.push(`run ${id}`);
-              },
-              handleDeny: (id: string) => {
-                answered.push(`deny ${id}`);
-              },
             }}
+            {...(first.deliver === undefined ? {} : { deliver: first.deliver })}
           >
             <ToolApprovalCard
               asked={askedLocalRunCall(step, request).asked}
@@ -633,7 +685,7 @@ const renderRunAsk = (first: RunAsk) => {
               isTurnActive
               part={part}
             />
-          </ChatApprovalContext>
+          </AnsweringChat>
         </IntlProvider>
       </QueryClientProvider>
     );
@@ -762,6 +814,78 @@ test("says that the agent decides what it remembers, under its own name for it",
   cleanup();
   const once = renderRunAsk({ scope, decisions: ["approve"] }).view;
   expect(once.queryByText(approvalAgentRemembers)).toBeNull();
+});
+
+test("an answer that did not go out leaves the card asking", async () => {
+  const deliveries: ChatAnswerDelivery[] = ["not_sent", "sent"];
+  const { answered, view } = renderRunAsk({
+    requestId: "first",
+    deliver: async () => await Promise.resolve(deliveries.shift() ?? "sent"),
+  });
+  const allow = async () => {
+    await act(async () => {
+      view.getByRole("button", { name: ANSWER_NAMES.approve }).click();
+      await Promise.resolve();
+    });
+  };
+  await allow();
+  await waitFor(() => {
+    expect(
+      view.getByRole("button", { name: ANSWER_NAMES.approve }),
+    ).toBeDefined();
+  });
+  await allow();
+  expect(answered).toEqual(["once first", "once first"]);
+  expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
+});
+
+test("a card whose own answer did not go out asks, and answers itself no more", async () => {
+  const { approved, queryClient, view } = renderPendingCard(
+    async () => await Promise.resolve(true),
+    { deliver: async () => await Promise.resolve("not_sent") },
+  );
+  await waitFor(() => {
+    expect(approved).toEqual(["pending-approval"]);
+    expect(
+      view.getByRole("button", { name: ANSWER_NAMES.approve }),
+    ).toBeDefined();
+  });
+  expect(approved).toEqual(["pending-approval"]);
+  queryClient.clear();
+});
+
+test("a blocked card whose denial did not go out offers a denial only", async () => {
+  const { denied, queryClient, view } = renderPendingCard(
+    async () => await Promise.resolve(true),
+    {
+      blockedApprovalTools: new Set(["web_search"]),
+      deliver: async () => await Promise.resolve("not_sent"),
+    },
+  );
+  await waitFor(() => {
+    expect(view.getByRole("button", { name: ANSWER_NAMES.deny })).toBeDefined();
+  });
+  expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
+  expect(denied).toEqual(["pending-approval"]);
+  queryClient.clear();
+});
+
+test("the question of a connected tool names the tool and its connector", () => {
+  const { view } = renderRunAsk({
+    tool: { name: "mcp__files__delete_file", input: { path: "a.md" } },
+  });
+  expect(
+    view.getByText(
+      messages.chat.approval.externalMcpToolQuestion
+        .replace("{tool}", "delete_file")
+        .replace("{provider}", "Files"),
+    ),
+  ).toBeDefined();
+});
+
+test("a run's card says why its harness asks", () => {
+  const { view } = renderRunAsk({ reason: "It writes outside the folder" });
+  expect(view.getByText("It writes outside the folder")).toBeDefined();
 });
 
 test("a call that asks again can be answered again", async () => {

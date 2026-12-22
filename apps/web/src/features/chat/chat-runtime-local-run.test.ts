@@ -692,7 +692,10 @@ describe("a step the run asks the member to approve", () => {
     );
     try {
       const response = { approved: true, id: APPROVAL_REQUEST_ID } as const;
+      const statusShown = () =>
+        runtime.getSnapshot().questionAnswers.get(APPROVAL_REQUEST_ID)?.status;
       const failed = runtime.resolveToolApproval(response);
+      expect(statusShown()).toBe("sending");
       await server.answerPosted();
       server.replyToAnswer(
         Response.json({ message: "Unavailable" }, { status: 503 }),
@@ -700,12 +703,21 @@ describe("a step the run asks the member to approve", () => {
       await failed;
       expect(errors).not.toEqual([]);
       expect(runtime.getSnapshot().error).toBeDefined();
+      expect(statusShown()).toBeUndefined();
+
+      const refused = runtime.resolveToolApproval(response);
+      await server.answerPosted();
+      server.replyToAnswer(outcome({ type: "refused", reason: "run_full" }));
+      await refused;
+      expect(statusShown()).toBeUndefined();
 
       const retried = runtime.resolveToolApproval(response);
       await server.answerPosted();
       server.replyToAnswer(outcome({ type: "answered" }));
       await retried;
+      expect(statusShown()).toBe("sent");
       expect(server.answers.map(({ body }) => body)).toEqual([
+        { answer: { type: "approval", decision: "approve" } },
         { answer: { type: "approval", decision: "approve" } },
         { answer: { type: "approval", decision: "approve" } },
       ]);

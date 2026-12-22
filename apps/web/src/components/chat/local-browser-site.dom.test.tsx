@@ -1,3 +1,5 @@
+import { type ReactNode, useSyncExternalStore } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
@@ -5,6 +7,7 @@ import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-too
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
+import { createShownQuestionAnswers } from "@/components/chat/chat-question-answers.test-fixtures";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
 
@@ -94,6 +97,41 @@ const localBrowserPart = (input: unknown) => ({
   type: "tool-call",
 });
 
+/** The card's context, whose server takes every answer it is given. */
+const AnsweringChat = ({
+  answers,
+  approvedForRun,
+  approvedOnce,
+  children,
+}: {
+  answers: ReturnType<typeof createShownQuestionAnswers>;
+  approvedForRun: string[];
+  approvedOnce: string[];
+  children: ReactNode;
+}) => {
+  const answerInto = (taken: string[]) => async (id: string) => {
+    taken.push(id);
+    await answers.send({
+      content: id,
+      deliver: async () => await Promise.resolve("sent"),
+      questionId: id,
+      reply: "answers",
+    });
+  };
+  return (
+    <ChatApprovalContext
+      value={{
+        ...testChatApprovalContextValue,
+        questionAnswers: useSyncExternalStore(answers.subscribe, answers.read),
+        handleApprove: answerInto(approvedOnce),
+        handleApproveForRun: answerInto(approvedForRun),
+      }}
+    >
+      {children}
+    </ChatApprovalContext>
+  );
+};
+
 const renderLocalCard = (
   input: unknown,
   { allowed = [] }: { allowed?: readonly string[] } = {},
@@ -104,6 +142,7 @@ const renderLocalCard = (
   }
   const approvedOnce: string[] = [];
   const approvedForRun: string[] = [];
+  const answers = createShownQuestionAnswers();
   const queryClient = new QueryClient();
   queryClient.setQueryData(
     browserSiteGrantsOptions({
@@ -123,16 +162,10 @@ const renderLocalCard = (
     <QueryClientProvider client={queryClient}>
       <AuthenticatedUserProvider user={member}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <ChatApprovalContext
-            value={{
-              ...testChatApprovalContextValue,
-              handleApprove: (id: string) => {
-                approvedOnce.push(id);
-              },
-              handleApproveForRun: (id: string) => {
-                approvedForRun.push(id);
-              },
-            }}
+          <AnsweringChat
+            answers={answers}
+            approvedForRun={approvedForRun}
+            approvedOnce={approvedOnce}
           >
             <ToolApprovalCard
               isAwaitingUser
@@ -140,7 +173,7 @@ const renderLocalCard = (
               part={part}
               asked={null}
             />
-          </ChatApprovalContext>
+          </AnsweringChat>
         </IntlProvider>
       </AuthenticatedUserProvider>
     </QueryClientProvider>,

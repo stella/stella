@@ -196,6 +196,7 @@
       "deny": "رفض",
       "externalMcpDescription": "لن يُرسَل سوى المعلومات اللازمة لاستدعاء هذه الأداة.",
       "externalMcpQuestion": "هل يمكن أن ترسل stella هذا الطلب إلى {provider}؟",
+      "externalMcpToolQuestion": "هل يمكن أن تشغّل stella الأداة «{tool}» في {provider}؟",
       "searchAllPastChatsDescription": "سيشمل البحث أيضًا دردشاتك المتعلقة بملفات قانونية أخرى.",
       "searchAllPastChatsQuestion": "هل تريد البحث في جميع دردشاتك؟",
       "uploadedDocumentPlaceholder": "(مستند مرفوع)"

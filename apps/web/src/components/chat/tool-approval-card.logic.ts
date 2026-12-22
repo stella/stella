@@ -153,6 +153,14 @@ export const offeredApprovals = ({
     : ({ ...offers, site: null } as const);
 };
 
+/** What the card of a blocked tool offers beside a denial. */
+export const NOTHING_OFFERED = {
+  once: false,
+  site: null,
+  conversation: null,
+  always: false,
+} as const satisfies ReturnType<typeof offeredApprovals>;
+
 /** The answers a run gets from what its card offers. */
 export const answersSentTo = ({
   site,

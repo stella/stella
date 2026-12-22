@@ -113,6 +113,7 @@ import {
   describeProposedDocxEdits,
   describeSuggestChangesApplyOutcome,
   hasAutomaticApproval,
+  NOTHING_OFFERED,
   offeredApprovals,
   type ProposedDocxInput,
   takesStoredAnswer,
@@ -719,8 +720,8 @@ const AlwaysAllowSiteButton = ({
   site,
 }: {
   allow: ReturnType<typeof useBrowserSiteGrants>["allow"];
-  /** Answers the card; false when it was already answered. */
-  approve: () => boolean;
+  /** Answers the card. */
+  approve: () => void;
   site: string;
 }) => {
   const t = useTranslations();
@@ -733,9 +734,8 @@ const AlwaysAllowSiteButton = ({
   return (
     <Button
       onClick={() => {
-        if (approve()) {
-          detached(allowSite(), "tool-approval-card.allow-browser-site");
-        }
+        approve();
+        detached(allowSite(), "tool-approval-card.allow-browser-site");
       }}
       size="xs"
       title={browserSiteGrantHost(site)}
@@ -850,6 +850,35 @@ const ToolFailureMark = ({
 };
 
 /**
+ * How far the card is with answering `approvalId` without the member. It does
+ * so once: an answer that did not go out leaves the approval to the member.
+ */
+const useAutomaticAnswer = (approvalId: string | null) => {
+  const [automatic, setAutomatic] = useState<{
+    approvalId: string;
+    step: "confirming" | "answered";
+  } | null>(null);
+  return {
+    automaticStep:
+      automatic !== null && automatic.approvalId === approvalId
+        ? automatic.step
+        : null,
+    setAutomatic,
+  };
+};
+
+/** Why the harness asks, in its own words. */
+const ApprovalReason = ({ asked }: Pick<ToolApprovalCardProps, "asked">) =>
+  asked === null || asked.reason === null ? null : (
+    <p
+      className="border-border/50 border-t px-3 py-2 text-xs wrap-break-word whitespace-pre-wrap"
+      dir="auto"
+    >
+      {asked.reason}
+    </p>
+  );
+
+/**
  * A card the thread already waited on when the page opened is the user's to
  * answer: answering it on its own would resume tool work on a reopened thread
  * with no one asking.
@@ -878,17 +907,17 @@ export const ToolApprovalCard = ({
     blockedApprovalTools,
     handleApprove: onApprove,
     handleDeny: onDeny,
+    questionAnswers,
   } = useChatApproval();
   const t = useTranslations();
   const name = getApprovalToolName(part);
-  const submittedApprovalIdRef = useRef<string | null>(null);
-  // One call may ask again under a new approval, which has no answer yet.
-  const [respondedApprovalId, setRespondedApprovalId] = useState<string | null>(
-    null,
-  );
   const approvalId =
     part.state === "approval-requested" ? getApprovalId(part) : null;
-  const responded = approvalId !== null && approvalId === respondedApprovalId;
+  const { automaticStep, setAutomatic } = useAutomaticAnswer(approvalId);
+  // The runtime says where the answer is; it has none for one that failed.
+  const responded =
+    approvalId !== null &&
+    (questionAnswers.has(approvalId) || automaticStep === "confirming");
   // The approval a stored grant could not be confirmed for: that card asks.
   const [unconfirmedGrantApprovalId, setUnconfirmedGrantApprovalId] = useState<
     string | null
@@ -940,12 +969,14 @@ export const ToolApprovalCard = ({
     threadId: browserGate?.threadId ?? null,
     unconfirmed: approvalId === unconfirmedGrantApprovalId,
   });
-  const offered = offeredApprovals({
-    asked,
-    canAllowInConversation,
-    canAlwaysAllow,
-    offeredSite: browserApproval.offeredSite,
-  });
+  const offered = isBlocked
+    ? NOTHING_OFFERED
+    : offeredApprovals({
+        asked,
+        canAllowInConversation,
+        canAlwaysAllow,
+        offeredSite: browserApproval.offeredSite,
+      });
   // A stored grant or website approval answers a card only once the API
   // confirms it still holds; a browser step the level decides needs none.
   const isGrantAutoApproval =
@@ -963,6 +994,7 @@ export const ToolApprovalCard = ({
       : async () => await browserApproval.confirmSiteGrant();
   const shouldAutoApprove =
     !isBlocked &&
+    automaticStep !== "answered" &&
     !awaitedAtOpen(approvalId, approvalIdsAwaitedAtOpen) &&
     !requiresPerCallChatApproval(name) &&
     ((isGrantAutoApproval && takesStoredAnswer(asked, "tool")) ||
@@ -975,25 +1007,27 @@ export const ToolApprovalCard = ({
       : {
           key: `${approvalId}:${isBlocked ? "deny" : "approve"}`,
           respond: () => {
-            setRespondedApprovalId(approvalId);
+            const answered = { approvalId, step: "answered" } as const;
             if (isBlocked) {
+              setAutomatic(answered);
               onDeny(approvalId);
             } else if (browserApproval.answersByLevel) {
+              setAutomatic(answered);
               onApprove(approvalId, name);
             } else if (shouldAutoApprove) {
+              setAutomatic({ approvalId, step: "confirming" });
               const answerIfConfirmed = async () => {
-                if (await confirmAutoApproval()) {
-                  if (browserApproval.siteGrantOrigin === null) {
-                    await onApprove(approvalId, name);
-                  } else {
-                    browserApproval.approveSite(approvalId, name);
-                  }
-                  return;
-                }
-                setUnconfirmedGrantApprovalId(approvalId);
-                setRespondedApprovalId((current) =>
-                  current === approvalId ? null : current,
+                const confirmed = await confirmAutoApproval();
+                setAutomatic((current) =>
+                  current?.approvalId === approvalId ? answered : current,
                 );
+                if (!confirmed) {
+                  setUnconfirmedGrantApprovalId(approvalId);
+                } else if (browserApproval.siteGrantOrigin === null) {
+                  await onApprove(approvalId, name);
+                } else {
+                  browserApproval.approveSite(approvalId, name);
+                }
               };
               detached(
                 answerIfConfirmed(),
@@ -1003,7 +1037,10 @@ export const ToolApprovalCard = ({
           },
           // A card the user already answered is not answered again.
           shouldRespond:
-            isAwaitingUser && !responded && (isBlocked || shouldAutoApprove),
+            isAwaitingUser &&
+            !responded &&
+            automaticStep === null &&
+            (isBlocked || shouldAutoApprove),
         };
   // Answered cards stop asking, even while the answer waits for the rest of
   // a batch; a browser step the level decides never asks at all.
@@ -1013,16 +1050,9 @@ export const ToolApprovalCard = ({
     !responded &&
     !isProcessing &&
     !(shouldAutoApprove && browserApproval.answersByLevel);
-  const isAwaitingDecision = asksForDecision && !isBlocked;
-  const beginManualResponse = (id: string): boolean => {
-    if (submittedApprovalIdRef.current === id) {
-      return false;
-    }
-
-    submittedApprovalIdRef.current = id;
-    setRespondedApprovalId(id);
-    return true;
-  };
+  // A blocked tool is denied on its own, or by the member if that failed.
+  const isAwaitingDecision =
+    asksForDecision && (!isBlocked || automaticStep === "answered");
 
   return (
     <ApprovalCardFrame
@@ -1072,6 +1102,7 @@ export const ToolApprovalCard = ({
         scope={scope}
         providerName={externalMcpProviderName ?? label}
       />
+      <ApprovalReason asked={asked} />
       {scope !== null && (
         <ApprovalScope answers={answersSentTo(offered)} scope={scope} />
       )}
@@ -1089,7 +1120,6 @@ export const ToolApprovalCard = ({
           />
           <ApprovalAnswers
             allowSite={browserApproval.sites.allow}
-            answerOnce={beginManualResponse}
             approvalId={approvalId}
             approveSite={browserApproval.approveSite}
             name={name}
@@ -1146,15 +1176,12 @@ const ToolApprovalStatus = ({
 /** The buttons of a card that asks: what it offers, and a denial. */
 const ApprovalAnswers = ({
   allowSite,
-  answerOnce,
   approvalId,
   approveSite,
   name,
   offered,
 }: {
   allowSite: ReturnType<typeof useBrowserCardApproval>["sites"]["allow"];
-  /** Claims the approval for this answer; `false` once it has one. */
-  answerOnce: (approvalId: string) => boolean;
   approvalId: string;
   approveSite: ReturnType<typeof useBrowserCardApproval>["approveSite"];
   name: ApprovalToolName;
@@ -1174,9 +1201,7 @@ const ApprovalAnswers = ({
         <Button
           autoFocus
           onClick={() => {
-            if (answerOnce(approvalId)) {
-              handleApprove(approvalId, name);
-            }
+            handleApprove(approvalId, name);
           }}
           size="xs"
         >
@@ -1187,11 +1212,7 @@ const ApprovalAnswers = ({
         <AlwaysAllowSiteButton
           allow={allowSite}
           approve={() => {
-            if (!answerOnce(approvalId)) {
-              return false;
-            }
             approveSite(approvalId, name);
-            return true;
           }}
           site={offered.site}
         />
@@ -1199,9 +1220,6 @@ const ApprovalAnswers = ({
       {offered.conversation !== null && (
         <Button
           onClick={() => {
-            if (!answerOnce(approvalId)) {
-              return;
-            }
             if (offered.conversation === "run") {
               handleApproveForRun(approvalId);
             } else {
@@ -1217,9 +1235,7 @@ const ApprovalAnswers = ({
       {offered.always && (
         <Button
           onClick={() => {
-            if (answerOnce(approvalId)) {
-              handleAlwaysAllow(approvalId, name);
-            }
+            handleAlwaysAllow(approvalId, name);
           }}
           size="xs"
           variant="outline"
@@ -1230,9 +1246,7 @@ const ApprovalAnswers = ({
       <Button
         className="ms-auto"
         onClick={() => {
-          if (answerOnce(approvalId)) {
-            handleDeny(approvalId);
-          }
+          handleDeny(approvalId);
         }}
         size="xs"
         variant="ghost"
@@ -1332,6 +1346,7 @@ const ToolApprovalSummary = ({
           input={externalInput}
           isAwaitingDecision={isAwaitingDecision}
           providerName={providerName}
+          toolName={getExternalMcpTool(name)}
         />
       )}
       {!isRunToolCall &&
@@ -2036,12 +2051,15 @@ const ExternalMcpInputSummary = ({
   input,
   isAwaitingDecision,
   providerName,
+  toolName,
 }: {
   /** `whole` where the approval sends the arguments exactly as shown. */
   extent: "readable" | "whole";
   input: unknown;
   isAwaitingDecision: boolean;
   providerName: string;
+  /** The connector's own name for the tool; `null` for a tool of stella's. */
+  toolName: string | null;
 }) => {
   const t = useTranslations();
   const rowOptions = {
@@ -2059,7 +2077,14 @@ const ExternalMcpInputSummary = ({
       {isAwaitingDecision && (
         <div>
           <p className="text-sm font-medium">
-            {t("chat.approval.externalMcpQuestion", { provider: providerName })}
+            {toolName === null
+              ? t("chat.approval.externalMcpQuestion", {
+                  provider: providerName,
+                })
+              : t("chat.approval.externalMcpToolQuestion", {
+                  provider: providerName,
+                  tool: toolName,
+                })}
           </p>
           <p className="text-muted-foreground mt-0.5 text-xs">
             {t("chat.approval.externalMcpDescription")}
@@ -2228,6 +2253,12 @@ const getExternalMcpConnectorSlug = (
   const [, connectorSlug] = toolName.split("__");
   return connectorSlug ?? null;
 };
+
+/** The connector's own name for its tool, as the call names it. */
+const getExternalMcpTool = (toolName: ApprovalToolName): string | null =>
+  isExternalMcpToolName(toolName)
+    ? toolName.split("__").slice(2).join("__") || null
+    : null;
 
 const TOOL_ICON_COMPONENTS = {
   browser: BrowserControlIcon,

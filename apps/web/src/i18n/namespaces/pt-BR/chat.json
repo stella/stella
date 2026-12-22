@@ -196,6 +196,7 @@
       "deny": "Negar",
       "externalMcpDescription": "Só serão enviadas as informações necessárias para esta chamada de ferramenta.",
       "externalMcpQuestion": "A stella pode enviar esta solicitação para {provider}?",
+      "externalMcpToolQuestion": "A stella pode executar “{tool}” em {provider}?",
       "searchAllPastChatsDescription": "A pesquisa também abrange seus chats sobre outros casos.",
       "searchAllPastChatsQuestion": "Pesquisar em todos os seus chats?",
       "uploadedDocumentPlaceholder": "(documento enviado)"
