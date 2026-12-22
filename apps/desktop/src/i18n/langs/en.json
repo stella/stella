@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Clear search",
-      "description": "Its names and case numbers are spelled right, and you can save the text to it.",
+      "description": "Its names and case numbers are spelled right, and you can save the recording and its text to it.",
       "failed": "Matters could not be loaded. Try again.",
       "noMatters": "No matters found",
       "none": "None",
@@ -1829,7 +1829,8 @@
       "noSpeech": "No speech was found in this recording.",
       "saveAs": "Save as",
       "saveFailed": "The transcript could not be copied or saved. Try again.",
-      "saveToMatter": "Save to matter",
+      "saveRecordingToMatter": "Save recording and text to matter",
+      "saveToMatter": "Save text to matter",
       "saveToMatterFailed": "The transcript could not be saved to the matter. Try again.",
       "saveWithTimestamps": "Text with timestamps (.txt)",
       "saveWithoutTimestamps": "Text without timestamps (.txt)",

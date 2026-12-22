@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Cancella ricerca",
-      "description": "I nomi e i numeri di ruolo vengono scritti correttamente e puoi salvare il testo al suo interno.",
+      "description": "I nomi e i numeri di ruolo vengono scritti correttamente e puoi salvare la registrazione e il suo testo al suo interno.",
       "failed": "Non è stato possibile caricare le pratiche. Riprova.",
       "noMatters": "Nessuna pratica trovata",
       "none": "Nessuno",
@@ -1829,7 +1829,8 @@
       "noSpeech": "In questa registrazione non è stato trovato alcun parlato.",
       "saveAs": "Salva come",
       "saveFailed": "Non è stato possibile copiare o salvare la trascrizione. Riprova.",
-      "saveToMatter": "Salva nella pratica",
+      "saveRecordingToMatter": "Salva registrazione e testo nella pratica",
+      "saveToMatter": "Salva il testo nella pratica",
       "saveToMatterFailed": "Non è stato possibile salvare la trascrizione nella pratica. Riprova.",
       "saveWithTimestamps": "Testo con timestamp (.txt)",
       "saveWithoutTimestamps": "Testo senza timestamp (.txt)",

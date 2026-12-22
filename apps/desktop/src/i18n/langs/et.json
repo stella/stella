@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Tühjenda otsing",
-      "description": "Selle nimed ja asjanumbrid kirjutatakse õigesti ning teksti saab sinna salvestada.",
+      "description": "Selle nimed ja asjanumbrid kirjutatakse õigesti ning salvestise ja selle teksti saab sinna salvestada.",
       "failed": "Toimikuid ei õnnestunud laadida. Proovige uuesti.",
       "noMatters": "Toimikuid ei leitud",
       "none": "Puudub",
@@ -1829,7 +1829,8 @@
       "noSpeech": "Selles salvestises kõnet ei leitud.",
       "saveAs": "Salvesta kui",
       "saveFailed": "Transkriptsiooni ei õnnestunud kopeerida ega salvestada. Proovige uuesti.",
-      "saveToMatter": "Salvesta toimikusse",
+      "saveRecordingToMatter": "Salvesta salvestis ja tekst toimikusse",
+      "saveToMatter": "Salvesta tekst toimikusse",
       "saveToMatterFailed": "Transkriptsiooni ei õnnestunud toimikusse salvestada. Proovige uuesti.",
       "saveWithTimestamps": "Tekst ajatemplitega (.txt)",
       "saveWithoutTimestamps": "Tekst ajatempliteta (.txt)",

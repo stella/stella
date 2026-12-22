@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Suche löschen",
-      "description": "Namen und Aktenzeichen daraus werden richtig geschrieben, und Sie können den Text im Mandat speichern.",
+      "description": "Namen und Aktenzeichen daraus werden richtig geschrieben, und Sie können die Aufnahme und ihren Text im Mandat speichern.",
       "failed": "Akten konnten nicht geladen werden. Versuchen Sie es erneut.",
       "noMatters": "Keine Akten gefunden",
       "none": "Keines",
@@ -1829,7 +1829,8 @@
       "noSpeech": "In dieser Aufnahme wurde keine Sprache gefunden.",
       "saveAs": "Speichern als",
       "saveFailed": "Das Transkript konnte nicht kopiert oder gespeichert werden. Versuchen Sie es erneut.",
-      "saveToMatter": "In Akte speichern",
+      "saveRecordingToMatter": "Aufnahme und Text in Akte speichern",
+      "saveToMatter": "Text in Akte speichern",
       "saveToMatterFailed": "Das Transkript konnte nicht in der Akte gespeichert werden. Versuchen Sie es erneut.",
       "saveWithTimestamps": "Text mit Zeitangaben (.txt)",
       "saveWithoutTimestamps": "Text ohne Zeitangaben (.txt)",

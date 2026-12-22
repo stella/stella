@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Limpar busca",
-      "description": "Seus nomes e números de processo são escritos corretamente, e você pode salvar o texto nele.",
+      "description": "Seus nomes e números de processo são escritos corretamente, e você pode salvar a gravação e o texto dela nele.",
       "failed": "Não foi possível carregar os casos. Tente novamente.",
       "noMatters": "Nenhum caso encontrado",
       "none": "Nenhum",
@@ -1829,7 +1829,8 @@
       "noSpeech": "Nenhuma fala foi encontrada nesta gravação.",
       "saveAs": "Salvar como",
       "saveFailed": "Não foi possível copiar nem salvar a transcrição. Tente novamente.",
-      "saveToMatter": "Salvar no caso",
+      "saveRecordingToMatter": "Salvar gravação e texto no caso",
+      "saveToMatter": "Salvar texto no caso",
       "saveToMatterFailed": "Não foi possível salvar a transcrição no caso. Tente novamente.",
       "saveWithTimestamps": "Texto com marcas de tempo (.txt)",
       "saveWithoutTimestamps": "Texto sem marcas de tempo (.txt)",

@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Effacer la recherche",
-      "description": "Ses noms et numéros de dossier s’écrivent correctement, et vous pouvez y enregistrer le texte.",
+      "description": "Ses noms et numéros de dossier s’écrivent correctement, et vous pouvez y enregistrer l’audio et son texte.",
       "failed": "Impossible de charger les dossiers. Réessayez.",
       "noMatters": "Aucun dossier trouvé",
       "none": "Aucun",
@@ -1829,7 +1829,8 @@
       "noSpeech": "Aucune parole n’a été trouvée dans cet enregistrement.",
       "saveAs": "Enregistrer sous",
       "saveFailed": "Impossible de copier ou d’enregistrer la transcription. Réessayez.",
-      "saveToMatter": "Enregistrer dans le dossier",
+      "saveRecordingToMatter": "Enregistrer l’audio et le texte dans le dossier",
+      "saveToMatter": "Enregistrer le texte dans le dossier",
       "saveToMatterFailed": "Impossible d’enregistrer la transcription dans le dossier. Réessayez.",
       "saveWithTimestamps": "Texte avec horodatage (.txt)",
       "saveWithoutTimestamps": "Texte sans horodatage (.txt)",

@@ -502,7 +502,7 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page.getByText("1:42")).toBeVisible();
     await expect(page.getByRole("status")).toContainText("of 42 min");
     await expect(
-      page.getByRole("button", { name: t.result.saveToMatter }),
+      page.getByRole("button", { name: t.result.saveRecordingToMatter }),
     ).toBeDisabled();
     if (SCREENSHOTS) {
       await page.screenshot({ path: `${SCREENSHOTS}/result-${scheme}.png` });
@@ -512,7 +512,7 @@ for (const scheme of ["light", "dark"] as const) {
       job: 1,
     });
     await expect(
-      page.getByRole("button", { name: t.result.saveToMatter }),
+      page.getByRole("button", { name: t.result.saveRecordingToMatter }),
     ).toBeEnabled();
     // Once transcription ends, the rest is cleaned up beside the transcript.
     await expect(
@@ -880,7 +880,9 @@ const transcribeIntoMatter = async (page: Page) => {
 };
 
 const saveToMatterButton = (page: Page) =>
-  page.getByRole("button", { name: en.transcribe.result.saveToMatter });
+  page.getByRole("button", {
+    name: en.transcribe.result.saveRecordingToMatter,
+  });
 
 const statusRow = (page: Page) => page.getByRole("status");
 
@@ -1455,7 +1457,9 @@ test("live microphone recording supports pause, resume, finish, and saves with a
   await expect(
     page.getByRole("heading", { name: "Memo to file" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: t.result.saveToMatter }).click();
+  await page
+    .getByRole("button", { name: t.result.saveRecordingToMatter })
+    .click();
   await expect(page.getByRole("status")).toContainText(
     "Memo to file 2026-11-14",
   );

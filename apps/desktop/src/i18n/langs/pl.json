@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Wyczyść wyszukiwanie",
-      "description": "Jej nazwy i sygnatury zostaną zapisane poprawnie, a tekst możesz w niej zapisać.",
+      "description": "Jej nazwy i sygnatury zostaną zapisane poprawnie, a nagranie i jego tekst możesz w niej zapisać.",
       "failed": "Nie udało się wczytać spraw. Spróbuj ponownie.",
       "noMatters": "Nie znaleziono spraw",
       "none": "Brak",
@@ -1829,7 +1829,8 @@
       "noSpeech": "W tym nagraniu nie znaleziono mowy.",
       "saveAs": "Zapisz jako",
       "saveFailed": "Nie udało się skopiować ani zapisać transkrypcji. Spróbuj ponownie.",
-      "saveToMatter": "Zapisz w sprawie",
+      "saveRecordingToMatter": "Zapisz nagranie i tekst w sprawie",
+      "saveToMatter": "Zapisz tekst w sprawie",
       "saveToMatterFailed": "Nie udało się zapisać transkrypcji w sprawie. Spróbuj ponownie.",
       "saveWithTimestamps": "Tekst ze znacznikami czasu (.txt)",
       "saveWithoutTimestamps": "Tekst bez znaczników czasu (.txt)",

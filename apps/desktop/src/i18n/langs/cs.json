@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Vymazat hledání",
-      "description": "Jména a spisové značky z něj se napíší správně a text do něj můžete uložit.",
+      "description": "Jména a spisové značky z něj se napíší správně a nahrávku i s textem do něj můžete uložit.",
       "failed": "Spisy se nepodařilo načíst. Zkuste to znovu.",
       "noMatters": "Žádné spisy nenalezeny",
       "none": "Žádný",
@@ -1829,7 +1829,8 @@
       "noSpeech": "V nahrávce nebyla nalezena žádná řeč.",
       "saveAs": "Uložit jako",
       "saveFailed": "Přepis se nepodařilo zkopírovat ani uložit. Zkuste to znovu.",
-      "saveToMatter": "Uložit do spisu",
+      "saveRecordingToMatter": "Uložit nahrávku a text do spisu",
+      "saveToMatter": "Uložit text do spisu",
       "saveToMatterFailed": "Přepis se nepodařilo uložit do spisu. Zkuste to znovu.",
       "saveWithTimestamps": "Text s časy (.txt)",
       "saveWithoutTimestamps": "Text bez časů (.txt)",

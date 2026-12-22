@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Išvalyti paiešką",
-      "description": "Jos vardai ir bylų numeriai parašomi teisingai, o tekstą galite išsaugoti joje.",
+      "description": "Jos vardai ir bylų numeriai parašomi teisingai, o įrašą ir jo tekstą galite išsaugoti joje.",
       "failed": "Nepavyko įkelti bylų. Bandykite dar kartą.",
       "noMatters": "Bylų nerasta",
       "none": "Nėra",
@@ -1829,7 +1829,8 @@
       "noSpeech": "Šiame įraše kalbos nerasta.",
       "saveAs": "Išsaugoti kaip",
       "saveFailed": "Nepavyko nukopijuoti ar išsaugoti transkripcijos. Bandykite dar kartą.",
-      "saveToMatter": "Išsaugoti byloje",
+      "saveRecordingToMatter": "Išsaugoti įrašą ir tekstą byloje",
+      "saveToMatter": "Išsaugoti tekstą byloje",
       "saveToMatterFailed": "Nepavyko išsaugoti transkripcijos byloje. Bandykite dar kartą.",
       "saveWithTimestamps": "Tekstas su laiko žymomis (.txt)",
       "saveWithoutTimestamps": "Tekstas be laiko žymų (.txt)",

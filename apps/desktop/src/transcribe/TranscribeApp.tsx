@@ -1856,7 +1856,11 @@ const TranscriptView = ({
           >
             {saving.status === "saving"
               ? t("result.savingToMatter")
-              : t("result.saveToMatter")}
+              : t(
+                  includeAudio
+                    ? "result.saveRecordingToMatter"
+                    : "result.saveToMatter",
+                )}
           </Button>
         )}
       </div>

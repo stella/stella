@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Borrar búsqueda",
-      "description": "Sus nombres y números de expediente se escriben bien, y puedes guardar el texto en él.",
+      "description": "Sus nombres y números de expediente se escriben bien, y puedes guardar la grabación y su texto en él.",
       "failed": "No se pudieron cargar los asuntos. Inténtalo de nuevo.",
       "noMatters": "No se encontraron asuntos",
       "none": "Ninguno",
@@ -1829,7 +1829,8 @@
       "noSpeech": "No se encontró voz en esta grabación.",
       "saveAs": "Guardar como",
       "saveFailed": "No se pudo copiar ni guardar la transcripción. Inténtalo de nuevo.",
-      "saveToMatter": "Guardar en el asunto",
+      "saveRecordingToMatter": "Guardar grabación y texto en el asunto",
+      "saveToMatter": "Guardar el texto en el asunto",
       "saveToMatterFailed": "No se pudo guardar la transcripción en el asunto. Inténtalo de nuevo.",
       "saveWithTimestamps": "Texto con marcas de tiempo (.txt)",
       "saveWithoutTimestamps": "Texto sin marcas de tiempo (.txt)",

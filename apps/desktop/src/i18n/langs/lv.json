@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Notīrīt meklēšanu",
-      "description": "Tās vārdi un lietu numuri tiek uzrakstīti pareizi, un tekstu varat saglabāt tajā.",
+      "description": "Tās vārdi un lietu numuri tiek uzrakstīti pareizi, un ierakstu ar tā tekstu varat saglabāt tajā.",
       "failed": "Neizdevās ielādēt lietas. Mēģiniet vēlreiz.",
       "noMatters": "Lietas nav atrastas",
       "none": "Nav",
@@ -1829,7 +1829,8 @@
       "noSpeech": "Šajā ierakstā runa netika atrasta.",
       "saveAs": "Saglabāt kā",
       "saveFailed": "Neizdevās nokopēt vai saglabāt transkripciju. Mēģiniet vēlreiz.",
-      "saveToMatter": "Saglabāt lietā",
+      "saveRecordingToMatter": "Saglabāt ierakstu un tekstu lietā",
+      "saveToMatter": "Saglabāt tekstu lietā",
       "saveToMatterFailed": "Neizdevās saglabāt transkripciju lietā. Mēģiniet vēlreiz.",
       "saveWithTimestamps": "Teksts ar laika zīmogiem (.txt)",
       "saveWithoutTimestamps": "Teksts bez laika zīmogiem (.txt)",

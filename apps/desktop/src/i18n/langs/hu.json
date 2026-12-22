@@ -1777,7 +1777,7 @@
     },
     "matter": {
       "clearSearch": "Keresés törlése",
-      "description": "A nevek és ügyszámok helyesen íródnak le belőle, és a szöveget az ügybe mentheti.",
+      "description": "A nevek és ügyszámok helyesen íródnak le belőle, és a felvételt a szövegével együtt az ügybe mentheti.",
       "failed": "Az ügyeket nem sikerült betölteni. Próbálja újra.",
       "noMatters": "Nincs találat",
       "none": "Nincs",
@@ -1829,7 +1829,8 @@
       "noSpeech": "Ebben a felvételben nem található beszéd.",
       "saveAs": "Mentés másként",
       "saveFailed": "Az átiratot nem sikerült másolni vagy menteni. Próbálja újra.",
-      "saveToMatter": "Mentés az ügybe",
+      "saveRecordingToMatter": "Felvétel és szöveg mentése az ügybe",
+      "saveToMatter": "Szöveg mentése az ügybe",
       "saveToMatterFailed": "Az átiratot nem sikerült az ügybe menteni. Próbálja újra.",
       "saveWithTimestamps": "Szöveg időbélyegekkel (.txt)",
       "saveWithoutTimestamps": "Szöveg időbélyegek nélkül (.txt)",
