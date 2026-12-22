@@ -108,6 +108,8 @@ mod dictation_voice_commands;
 mod dictation_words;
 mod dictation_words_file;
 mod dictation_worker;
+#[cfg(any(dictation, test))]
+mod dictation_worker_slot;
 mod document_sessions;
 #[cfg(test)]
 mod e2e;
@@ -710,6 +712,7 @@ pub fn run() {
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.
         dictation_media::restore();
+        dictation::end_worker_for_exit(app);
         activity::flush_on_exit(app);
         desktop_crash::clean_exit(app);
         #[cfg(target_os = "macos")]

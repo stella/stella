@@ -21,6 +21,11 @@
 use std::{
   io::{self, BufRead, Write},
   path::{Path, PathBuf},
+  process::Child,
+  sync::{
+    Arc, Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering},
+  },
 };
 
 use serde::{Deserialize, Serialize};
@@ -152,6 +157,54 @@ fn serve(
   }
 }
 
+pub type SharedChild = Arc<Mutex<Child>>;
+
+/// The worker process of one owner (dictation, or a recording's job),
+/// reachable while another thread waits on its pipes: killing it ends that
+/// wait, and once the owner stopped no new process is kept.
+#[derive(Default)]
+pub struct LocalWorkers {
+  stopped: AtomicBool,
+  child: Mutex<Option<SharedChild>>,
+}
+
+impl LocalWorkers {
+  pub fn kill(&self) {
+    self.stopped.store(true, Ordering::SeqCst);
+    let child = self
+      .child
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .take();
+    if let Some(child) = child {
+      kill_child(&child);
+    }
+  }
+
+  pub fn stopped(&self) -> bool {
+    self.stopped.load(Ordering::SeqCst)
+  }
+
+  /// Keeps `child` where a stop finds it; `false`, with the child killed,
+  /// once the owner stopped.
+  pub fn register(&self, child: &SharedChild) -> bool {
+    *self.child.lock().unwrap_or_else(PoisonError::into_inner) =
+      Some(Arc::clone(child));
+    if self.stopped() {
+      kill_child(child);
+      return false;
+    }
+    true
+  }
+}
+
+pub fn kill_child(child: &SharedChild) {
+  let killed = child.lock().unwrap_or_else(PoisonError::into_inner).kill();
+  if let Err(error) = killed {
+    tracing::debug!(%error, "speech worker already gone");
+  }
+}
+
 #[cfg(dictation)]
 mod engine {
   use std::path::{Path, PathBuf};
@@ -271,6 +324,35 @@ mod tests {
   use std::io::Cursor;
 
   use super::*;
+
+  /// A real child process that stays busy until it is killed.
+  #[cfg(unix)]
+  fn busy_worker() -> SharedChild {
+    Arc::new(Mutex::new(
+      std::process::Command::new("sleep") // kit-allow: a real worker process, killed and reaped; no timing is waited on
+        .arg("30")
+        .spawn()
+        .unwrap(),
+    ))
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn stopping_kills_a_worker_that_is_still_busy() {
+    let workers = LocalWorkers::default();
+    let child = busy_worker();
+    assert!(workers.register(&child));
+    workers.kill();
+    let status = child.lock().unwrap().wait().unwrap();
+    assert!(!status.success());
+
+    let late = busy_worker();
+    assert!(
+      !workers.register(&late),
+      "a stopped owner keeps no new worker"
+    );
+    assert!(!late.lock().unwrap().wait().unwrap().success());
+  }
 
   fn request(samples: &[f32]) -> Vec<u8> {
     let mut bytes = Vec::new();

@@ -14,6 +14,7 @@ use std::{
   process::{Child, ChildStdin, ChildStdout, Command as Process, Stdio},
   sync::{
     Arc, Mutex, MutexGuard,
+    atomic::{AtomicBool, Ordering},
     mpsc::{self, Receiver, RecvTimeoutError, Sender},
   },
   thread::{self, JoinHandle},
@@ -56,7 +57,8 @@ use crate::{
   },
   dictation_trace::{self, Cleanup, Line, Outcome, Trace},
   dictation_voice_commands::{self, Instructed},
-  dictation_worker::{self, Response},
+  dictation_worker::{self, LocalWorkers, Response, SharedChild, kill_child},
+  dictation_worker_slot::{KeepsWorker, WorkerSlot},
   permissions::PermissionStatus,
 };
 
@@ -98,11 +100,12 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(target_os = "windows")]
 const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
 
-pub fn spawn(app: AppHandle) -> Option<Sender<Command>> {
+/// Starts the dictation thread; its speech worker runs in `workers`.
+pub fn spawn(app: AppHandle, workers: Arc<LocalWorkers>) -> Option<Sender<Command>> {
   let (sender, receiver) = mpsc::channel();
   match thread::Builder::new()
     .name("dictation".to_string())
-    .spawn(move || run(&app, &receiver))
+    .spawn(move || run(&app, &receiver, workers))
   {
     Ok(_) => Some(sender),
     Err(error) => {
@@ -331,8 +334,18 @@ const fn stop_step(signals: StopSignals) -> StopStep {
   }
 }
 
-fn run(app: &AppHandle, commands: &Receiver<Command>) {
-  let mut worker = None;
+/// The speech worker between dictations, and the way to end it from outside
+/// the thread that uses it.
+struct LocalSpeech {
+  slot: WorkerSlot<Engines>,
+  workers: Arc<LocalWorkers>,
+}
+
+fn run(app: &AppHandle, commands: &Receiver<Command>, workers: Arc<LocalWorkers>) {
+  let mut worker = LocalSpeech {
+    slot: WorkerSlot::Absent,
+    workers,
+  };
   let mut active: Option<Active> = None;
   loop {
     let wait = active
@@ -370,7 +383,7 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
         active = match active.take() {
           Some(current) => tick(app, current, &mut worker),
           None => {
-            worker = None;
+            worker.slot.unload();
             None
           }
         };
@@ -382,15 +395,14 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
   if let Some(active) = active {
     cancel(app, active, &mut worker);
   }
+  // A load still running for a cancelled dictation ends too, so dictation
+  // turned on again never has a second model beside it.
+  worker.workers.kill();
 }
 
 /// Starts dictation `id`; `None` when it cannot record, and then the key's
 /// gesture is told it ended.
-fn press(
-  app: &AppHandle,
-  id: DictationId,
-  worker: &mut Option<Worker>,
-) -> Option<Active> {
+fn press(app: &AppHandle, id: DictationId, worker: &mut LocalSpeech) -> Option<Active> {
   let trace = Trace::pressed();
   // Read first, closest to the press.
   let continues = dictation_continuation::at_press();
@@ -447,7 +459,7 @@ fn act(
   app: &AppHandle,
   mut active: Active,
   action: Action,
-  worker: &mut Option<Worker>,
+  worker: &mut LocalSpeech,
 ) -> Option<Active> {
   match action {
     // A repeated start of this dictation.
@@ -489,7 +501,7 @@ fn act(
 fn tick(
   app: &AppHandle,
   mut active: Active,
-  worker: &mut Option<Worker>,
+  worker: &mut LocalSpeech,
 ) -> Option<Active> {
   active.open(app, OpeningEvent::Listened);
   active.capture.listen();
@@ -521,12 +533,7 @@ fn tick(
 }
 
 /// Stops recording, transcribes and types the dictation.
-fn complete(
-  app: &AppHandle,
-  active: Active,
-  worker: &mut Option<Worker>,
-  ending: Ending,
-) {
+fn complete(app: &AppHandle, active: Active, worker: &mut LocalSpeech, ending: Ending) {
   let Active {
     mut capture,
     focus,
@@ -608,7 +615,7 @@ fn log_hold(
 }
 
 /// Discards a dictation in progress and logs it as cancelled.
-fn cancel(app: &AppHandle, active: Active, worker: &mut Option<Worker>) {
+fn cancel(app: &AppHandle, active: Active, worker: &mut LocalSpeech) {
   let Active {
     capture, mut trace, ..
   } = active;
@@ -711,9 +718,9 @@ impl Capture {
     }
   }
 
-  /// Discards the dictation, texts in progress included; the worker stays
-  /// warm.
-  fn cancel(self, worker: &mut Option<Worker>) {
+  /// Discards the dictation, texts in progress included, without waiting
+  /// for its thread; the worker stays warm.
+  fn cancel(self, worker: &mut LocalSpeech) {
     drop(self.recorder);
     discard(self.live, worker);
   }
@@ -723,7 +730,7 @@ fn begin(
   app: &AppHandle,
   model: Option<PathBuf>,
   focus: Option<&FocusTarget>,
-  worker: &mut Option<Worker>,
+  worker: &mut LocalSpeech,
 ) -> Result<Capture, Failure> {
   // stella AI transcribes without the speech model on this computer.
   let (destination, cloud_model) = dictation::destination(app);
@@ -762,9 +769,12 @@ fn begin(
     // Beside recording, so no request waits for the list after the release.
     cloud.look_up_models();
   }
+  let cancelled = Arc::<AtomicBool>::default();
   let engines = Engines {
     cloud,
-    worker: worker.take(),
+    worker: worker.slot.take(),
+    workers: Arc::clone(&worker.workers),
+    cancelled: Arc::clone(&cancelled),
     model,
     language: language.hint,
     vocabulary,
@@ -776,11 +786,10 @@ fn begin(
   };
   let transcription = Transcription::new(engines, destination, local_installed)
     .listening_for(stop_phrases.clone());
-  let live =
-    Live::start(transcription, recorder.rate, Arc::default()).map_err(|error| {
-      tracing::warn!(%error, "dictation transcription failed to start");
-      dictation_cloud::failure(destination, local_installed)
-    })?;
+  let live = Live::start(transcription, recorder.rate, cancelled).map_err(|error| {
+    tracing::warn!(%error, "dictation transcription failed to start");
+    dictation_cloud::failure(destination, local_installed)
+  })?;
   Ok(Capture {
     segmenter: Segmenter::new(recorder.rate),
     recorder,
@@ -813,7 +822,7 @@ fn finish(
   app: &AppHandle,
   capture: Capture,
   delivery: Delivery<'_>,
-  worker: &mut Option<Worker>,
+  worker: &mut LocalSpeech,
   moved: &mut Option<dictation_focus::Moved>,
 ) -> Result<Delivered, Failed> {
   let Delivery {
@@ -886,7 +895,7 @@ fn finish(
     tally,
   }
   .log();
-  *worker = engines.worker;
+  worker.slot = engines.worker;
   let text = match ended {
     Ended::Text(text) => text,
     Ended::Failed(failure) => return Err(failure.into()),
@@ -1167,11 +1176,10 @@ fn record_tail(
   }
 }
 
-/// Drops a dictation's transcription and keeps its worker.
-fn discard(live: Live<Engines>, worker: &mut Option<Worker>) {
-  if let Some(engines) = live.cancel() {
-    *worker = engines.worker;
-  }
+/// Drops a dictation's transcription; its worker comes back once its thread
+/// is done with it.
+fn discard(live: Live<Engines>, worker: &mut LocalSpeech) {
+  worker.slot = WorkerSlot::Returning(live.cancel());
 }
 
 /// Where a dictation goes: the app pressed in, and the dictation before
@@ -1249,7 +1257,10 @@ fn type_checked(
 /// one dictation to the next.
 struct Engines {
   cloud: CloudSession,
-  worker: Option<Worker>,
+  worker: WorkerSlot<Self>,
+  workers: Arc<LocalWorkers>,
+  /// Set once the dictation is discarded.
+  cancelled: Arc<AtomicBool>,
   model: Option<PathBuf>,
   language: Option<&'static str>,
   /// The custom words the speech model on this computer favours.
@@ -1267,6 +1278,14 @@ struct PreviewFeed {
   focus: Option<FocusTarget>,
 }
 
+impl KeepsWorker for Engines {
+  type Worker = Worker;
+
+  fn into_worker(self) -> WorkerSlot<Self> {
+    self.worker
+  }
+}
+
 impl Transcribe for Engines {
   fn cloud(&mut self, samples: &[f32]) -> Option<String> {
     self
@@ -1280,31 +1299,37 @@ impl Transcribe for Engines {
 
   fn local(&mut self, samples: &[f32]) -> Option<String> {
     let model = self.model.as_deref()?;
-    transcribe(
-      &mut self.worker,
-      model,
-      samples,
-      dictation_worker::Run {
-        language: self.language,
-        vocabulary: &self.vocabulary,
-        prewarm: false,
-      },
-    )
+    let run = dictation_worker::Run {
+      language: self.language,
+      vocabulary: &self.vocabulary,
+      prewarm: false,
+    };
+    self
+      .worker
+      .with(&self.cancelled, |worker| {
+        transcribe(worker, &self.workers, model, samples, run)
+      })
+      .flatten()
   }
 
   fn prewarm(&mut self) {
     let Some(model) = self.model.as_deref() else {
       return;
     };
-    prewarm_worker(&mut self.worker, model, Instant::now());
+    self.worker.with(&self.cancelled, |worker| {
+      prewarm_worker(worker, &self.workers, model, Instant::now());
+    });
   }
 
   fn preview(&mut self, text: &str) {
+    if self.cancelled.load(Ordering::SeqCst) {
+      return;
+    }
     let PreviewFeed { app, focus } = &self.preview;
     if !text.is_empty() && focused_on_password(app, focus.as_ref()) {
-      dictation_preview::block(app);
+      dictation_preview::block_unless(app, &self.cancelled);
     } else {
-      dictation_preview::text(app, text);
+      dictation_preview::text(app, text, &self.cancelled);
     }
   }
 }
@@ -1321,16 +1346,17 @@ fn focused_on_password(app: &AppHandle, pressed: Option<&FocusTarget>) -> bool {
 /// Transcribes on the worker, starting one as needed. A worker whose first
 /// request on the graphics card died or brought no text failed to start
 /// there (`dictation_gpu`): the same audio goes to a new worker on the
-/// processor.
+/// processor. Once `workers` stopped, nothing is retried.
 fn transcribe(
   worker: &mut Option<Worker>,
+  workers: &LocalWorkers,
   model: &Path,
   samples: &[f32],
   run: dictation_worker::Run<'_>,
 ) -> Option<String> {
   loop {
     if worker.is_none() {
-      *worker = match Worker::start(dictation_gpu::backend()) {
+      *worker = match Worker::start(dictation_gpu::backend(), workers) {
         Ok(started) => Some(started),
         Err(error) => {
           tracing::warn!(%error, "dictation worker failed to start");
@@ -1354,6 +1380,13 @@ fn transcribe(
         Response::Text(text) => Some(text),
         Response::Failed => None,
       });
+    if reply.is_err() && workers.stopped() {
+      *worker = None;
+      if attempt == GpuAttempt::FirstOnGpu {
+        dictation_gpu::interrupted_start();
+      }
+      return None;
+    }
     match dictation_gpu::settle(attempt, reply) {
       Settled::Answer(text) => {
         if attempt == GpuAttempt::FirstOnGpu {
@@ -1385,7 +1418,12 @@ fn needs_prewarm(idle: Option<Duration>) -> bool {
 
 /// Pre-warms a cold or idle worker while recording runs. Errors are non-fatal
 /// because the first real transcription request will retry or fall back.
-fn prewarm_worker(worker: &mut Option<Worker>, model: &Path, now: Instant) {
+fn prewarm_worker(
+  worker: &mut Option<Worker>,
+  workers: &LocalWorkers,
+  model: &Path,
+  now: Instant,
+) {
   let idle = worker
     .as_ref()
     .map(|current| now.saturating_duration_since(current.last_used));
@@ -1394,6 +1432,7 @@ fn prewarm_worker(worker: &mut Option<Worker>, model: &Path, now: Instant) {
   }
   let _ = transcribe(
     worker,
+    workers,
     model,
     &[],
     dictation_worker::Run {
@@ -1411,7 +1450,7 @@ enum Answered {
 }
 
 struct Worker {
-  child: Child,
+  child: SharedChild,
   stdin: ChildStdin,
   stdout: BufReader<ChildStdout>,
   backend: GpuBackend,
@@ -1421,7 +1460,7 @@ struct Worker {
 }
 
 impl Worker {
-  fn start(backend: GpuBackend) -> io::Result<Self> {
+  fn start(backend: GpuBackend, workers: &LocalWorkers) -> io::Result<Self> {
     let mut process = Process::new(std::env::current_exe()?);
     process
       .arg(dictation_worker::WORKER_ARG)
@@ -1436,18 +1475,31 @@ impl Worker {
     );
     #[cfg(target_os = "windows")]
     dictation_gpu::configure_worker(&mut process, backend);
-    let mut child = process.spawn()?;
+    Self::adopt(process.spawn()?, backend, workers)
+  }
+
+  /// Takes on a started process, unless `workers` stopped meanwhile.
+  fn adopt(
+    mut child: Child,
+    backend: GpuBackend,
+    workers: &LocalWorkers,
+  ) -> io::Result<Self> {
     let stdin = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
     let stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
-    Ok(Self {
-      child,
+    let worker = Self {
+      child: Arc::new(Mutex::new(child)),
       stdin,
       stdout: BufReader::new(stdout),
       backend,
       answered: Answered::Nothing,
       backend_logged: false,
       last_used: Instant::now(),
-    })
+    };
+    if workers.register(&worker.child) {
+      Ok(worker)
+    } else {
+      Err(io::ErrorKind::Interrupted.into())
+    }
   }
 
   fn transcribe(
@@ -1477,10 +1529,13 @@ impl Worker {
 
 impl Drop for Worker {
   fn drop(&mut self) {
-    if let Err(error) = self.child.kill() {
-      tracing::debug!(%error, "dictation worker already gone");
-    }
-    if let Err(error) = self.child.wait() {
+    kill_child(&self.child);
+    let reaped = self
+      .child
+      .lock()
+      .unwrap_or_else(|error| error.into_inner())
+      .wait();
+    if let Err(error) = reaped {
       tracing::debug!(%error, "dictation worker could not be reaped");
     }
   }
@@ -3057,5 +3112,46 @@ mod tests {
     assert!(!needs_prewarm(Some(Duration::ZERO)));
     assert!(!needs_prewarm(Some(PREWARM_IDLE - Duration::from_secs(1))));
     assert!(needs_prewarm(Some(PREWARM_IDLE)));
+  }
+
+  /// A worker process that takes requests and answers none.
+  #[cfg(unix)]
+  fn silent_worker(workers: &LocalWorkers) -> io::Result<Worker> {
+    let child = Process::new("sleep") // kit-allow: a real worker process, killed and reaped; no timing is waited on
+      .arg("30")
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .spawn()?;
+    Worker::adopt(child, GpuBackend::Cpu, workers)
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn quitting_during_a_load_ends_its_process_and_starts_no_other() {
+    let workers = Arc::new(LocalWorkers::default());
+    let worker = silent_worker(&workers).unwrap();
+    let child = Arc::clone(&worker.child);
+    let loading = thread::spawn({
+      let workers = Arc::clone(&workers);
+      move || {
+        let mut worker = Some(worker);
+        let text = transcribe(
+          &mut worker,
+          &workers,
+          Path::new("/model.gguf"),
+          &[],
+          dictation_worker::Run {
+            prewarm: true,
+            ..dictation_worker::Run::default()
+          },
+        );
+        (text, worker.is_none())
+      }
+    });
+    workers.kill();
+    assert_eq!(loading.join().unwrap(), (None, true));
+    // Reaped: an exit status is there without waiting.
+    assert!(child.lock().unwrap().try_wait().unwrap().is_some());
+    assert!(silent_worker(&workers).is_err());
   }
 }

@@ -127,6 +127,16 @@ pub fn starting(marker: &MarkerRead, build: &str) -> StartMarker {
   }
 }
 
+/// The marker after a start stella itself ended: that start did not crash,
+/// while the ones before it still did.
+fn interrupted(marker: &MarkerRead, build: &str) -> Option<StartMarker> {
+  let crashed_starts = crashed_starts(marker, build).saturating_sub(1);
+  (crashed_starts > 0).then(|| StartMarker {
+    build: build.to_string(),
+    crashed_starts,
+  })
+}
+
 /// This launch's choice and the marker file behind it.
 struct Session {
   backend: Backend,
@@ -280,6 +290,20 @@ pub fn failed_start() {
   lock().backend = Backend::CpuForThisSession;
 }
 
+/// stella ended the worker during its first request on the graphics card:
+/// the start says nothing about the card.
+pub fn interrupted_start() {
+  let session = lock();
+  let restored = match interrupted(&read(&session.marker), BUILD) {
+    Some(marker) => session.marker.write(&marker.render()),
+    None => session.marker.remove(),
+  };
+  drop(session);
+  if let Err(error) = restored {
+    tracing::warn!(%error, "dictation GPU start marker could not be restored");
+  }
+}
+
 /// A warm worker died, or answered without text, on a later request on the
 /// graphics card: switch the rest of this session to the processor without
 /// leaving a startup crash marker behind.
@@ -397,6 +421,16 @@ mod tests {
     assert_eq!(retried.crashed_starts, 2);
     // Answered: the marker is removed, so the next start counts from none.
     assert_eq!(starting(&MarkerRead::Absent, THIS).crashed_starts, 1);
+  }
+
+  #[test]
+  fn a_start_stella_ended_leaves_the_count_as_it_was() {
+    for before in [MarkerRead::Absent, present(THIS, 1), present(THIS, 2)] {
+      let during = MarkerRead::Present(starting(&before, THIS));
+      let after =
+        interrupted(&during, THIS).map_or(MarkerRead::Absent, MarkerRead::Present);
+      assert_eq!(after, before);
+    }
   }
 
   #[test]
