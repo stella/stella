@@ -2,6 +2,7 @@ import {
   type ChatLocalRunApprovalAsk,
   type ChatLocalRunRequest,
   chatLocalRunRequestsOf,
+  localRunRequestsByCall,
 } from "@stll/api-contract/chat-local-run-request";
 
 import { isApprovalPart } from "@/components/chat/chat-ui-tools";
@@ -12,7 +13,7 @@ const localRunRequestsByCallCache = new WeakMap<
   ReadonlyMap<string, ChatLocalRunRequest>
 >();
 
-const localRunRequestsByCall = (
+const requestsByCallOf = (
   metadata: unknown,
 ): ReadonlyMap<string, ChatLocalRunRequest> | null => {
   if (typeof metadata !== "object" || metadata === null) {
@@ -22,17 +23,7 @@ const localRunRequestsByCall = (
   if (cached !== undefined) {
     return cached;
   }
-  const byCall = new Map<string, ChatLocalRunRequest>();
-  for (const request of chatLocalRunRequestsOf(metadata)) {
-    // The latest one the run waits on, else the latest: a call may ask again
-    // before its first request closes.
-    if (
-      request.status === "pending" ||
-      byCall.get(request.toolCallId)?.status !== "pending"
-    ) {
-      byCall.set(request.toolCallId, request);
-    }
-  }
+  const byCall = localRunRequestsByCall(chatLocalRunRequestsOf(metadata));
   localRunRequestsByCallCache.set(metadata, byCall);
   return byCall;
 };
@@ -47,7 +38,7 @@ export const localRunRequestOfCall = (
   metadata: unknown,
   toolCallId: string,
 ): ChatLocalRunRequest | null =>
-  localRunRequestsByCall(metadata)?.get(toolCallId) ?? null;
+  requestsByCallOf(metadata)?.get(toolCallId) ?? null;
 
 /**
  * A call as the run asks about it, with all its approval allows: what its

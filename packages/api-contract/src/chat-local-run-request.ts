@@ -214,6 +214,38 @@ export const chatLocalRunRequestsOf = (
 };
 
 /**
+ * The request each call asks its card about: the latest one the run waits
+ * on, else its latest. A call may ask again before its first request closes.
+ */
+export const localRunRequestsByCall = (
+  requests: readonly ChatLocalRunRequest[],
+): ReadonlyMap<string, ChatLocalRunRequest> => {
+  const byCall = new Map<string, ChatLocalRunRequest>();
+  for (const request of requests) {
+    if (
+      request.status === "pending" ||
+      byCall.get(request.toolCallId)?.status !== "pending"
+    ) {
+      byCall.set(request.toolCallId, request);
+    }
+  }
+  return byCall;
+};
+
+/**
+ * The one request to ask the member first, where only one shows: of the call
+ * that has waited longest, the request that call waits on.
+ */
+export const firstLocalRunRequest = (
+  requests: readonly ChatLocalRunRequest[],
+): ChatLocalRunRequest | null => {
+  const oldest = requests.find(({ status }) => status === "pending");
+  return oldest === undefined
+    ? null
+    : (localRunRequestsByCall(requests).get(oldest.toolCallId) ?? null);
+};
+
+/**
  * The member's answer to a request: a decision for an approval, answers for
  * a question, or a dismissal of the question (which stops the run's turn).
  */

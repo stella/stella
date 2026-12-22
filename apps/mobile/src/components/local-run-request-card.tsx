@@ -24,6 +24,7 @@ import {
   type ChatLocalRunRequest,
   type ChatLocalRunRequestAnswer,
   type ChatLocalRunRequestAnswerOutcome,
+  firstLocalRunRequest,
   type LocalRunRequestUnanswered,
   unansweredLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
@@ -358,7 +359,7 @@ const ApprovalScope = ({
 
 /**
  * What the run on the person's computer asks while its turn keeps running:
- * the oldest pending request of the live answer, as the web's card asks it.
+ * the request the longest waiting call of the live answer waits on.
  * Its answer goes to the run beside the turn; the turn's stream then closes
  * the request, which hides the card. The run may also go on without it, and
  * its end closes the request the same way, and the card then says why.
@@ -379,8 +380,8 @@ export const LocalRunRequestCard = ({
 }) => {
   // The request an answer is on its way for; the stream closes it.
   const [sent, setSent] = useState<string | null>(null);
-  const request = requests.find(({ status }) => status === "pending");
-  if (request === undefined) {
+  const request = firstLocalRunRequest(requests);
+  if (request === null) {
     const reasons = [
       ...new Set(
         requests.flatMap(

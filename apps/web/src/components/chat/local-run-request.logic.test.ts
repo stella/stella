@@ -9,6 +9,7 @@ import {
   type ChatLocalRunRequestExpiry,
   type ChatLocalRunRequestStatus,
   closedLocalRunRequest,
+  firstLocalRunRequest,
   unansweredLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 
@@ -144,6 +145,23 @@ describe("a call's local run request", () => {
     expect(
       localRunRequestOfCall(metadataOf([first, answered]), CALL_ID),
     ).toEqual(first);
+  });
+
+  test("asked first is the one its longest waiting call waits on", () => {
+    const first = pending();
+    const other: ChatLocalRunRequest = {
+      ...pending(),
+      requestId: "00000000-0000-7000-8000-0000000000a2",
+      toolCallId: "local:run-1:item_other",
+    };
+    const again = {
+      ...pending(),
+      requestId: "00000000-0000-7000-8000-0000000000a3",
+    };
+    expect(firstLocalRunRequest([first, other, again])).toEqual(again);
+    const closed = closedLocalRunRequest(first, { status: "resolved" });
+    expect(firstLocalRunRequest([closed, other, again])).toEqual(other);
+    expect(firstLocalRunRequest([closed])).toBeNull();
   });
 
   test("is none for a call no request names, or metadata that does not read", () => {
