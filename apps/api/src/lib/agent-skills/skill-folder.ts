@@ -109,6 +109,18 @@ export const skillNotFound = () =>
     message: "Skill not found",
   });
 
+/**
+ * The row policy already hides another member's private skill; this keeps the
+ * answer the same if a policy ever widens.
+ */
+export const requireReadableSkill = (
+  { scope, userId: ownerId }: Pick<SkillRow, "scope" | "userId">,
+  userId: SafeId<"user">,
+): Result<void, HandlerError> =>
+  scope === "private" && ownerId !== userId
+    ? Result.err(skillNotFound())
+    : Result.ok(undefined);
+
 /** A reader asked for what everybody gets of a skill nobody published yet. */
 export const skillNotPublished = () =>
   new HandlerError({

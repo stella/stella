@@ -23,8 +23,8 @@ import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
 import {
   readSkillCopy,
   readSkillFolderFiles,
+  requireReadableSkill,
   type SkillFileSelection,
-  skillNotFound,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -167,11 +167,10 @@ export const loadSkillPackageSource = async (
   const copy = await readSkillCopy(
     tx,
     { organizationId, skillId, state },
-    async ({ skill: { scope, userId: ownerId } }) => {
-      // The row policy already hides another member's private skill; the check
-      // keeps the answer the same if a policy ever widens.
-      if (scope === "private" && ownerId !== userId) {
-        return Result.err(skillNotFound());
+    async ({ skill }) => {
+      const readable = requireReadableSkill(skill, userId);
+      if (Result.isError(readable)) {
+        return readable;
       }
       const files = await readSkillFolderFiles(tx, {
         selection,

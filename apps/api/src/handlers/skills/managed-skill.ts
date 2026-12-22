@@ -11,6 +11,10 @@ import {
   workingCopyVersion,
 } from "@/api/lib/agent-skills/copy-version";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import {
+  requireReadableSkill,
+  skillNotFound,
+} from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -38,6 +42,10 @@ export const requireSkillManager = ({
   userId,
   action,
 }: RequireSkillManagerOptions): Result<void, HandlerError> => {
+  const readable = requireReadableSkill(skill, userId);
+  if (Result.isError(readable)) {
+    return readable;
+  }
   if (
     canManageSkill({
       skill,
@@ -108,9 +116,7 @@ export const loadManagedSkill = async ({
     );
     const skill = rows.at(0);
     if (!skill) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Skill not found" }),
-      );
+      return Result.err(skillNotFound());
     }
     yield* requireSkillManager({ skill, ...access });
     // Give stale paths and duplicate uploads the same recovery as stale text.

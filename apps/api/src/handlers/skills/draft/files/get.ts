@@ -4,7 +4,10 @@ import * as v from "valibot";
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
 
 import { readDraftFileTexts } from "@/api/lib/agent-skills/draft-comparison";
-import { readSkillCopy } from "@/api/lib/agent-skills/skill-folder";
+import {
+  readSkillCopy,
+  requireReadableSkill,
+} from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -47,13 +50,9 @@ const getSkillDraftFile = createSafeRootHandler(
               state: "draft",
             },
             async ({ published }) => {
-              if (
-                published.scope === "private" &&
-                published.userId !== user.id
-              ) {
-                return Result.err(
-                  new HandlerError({ status: 403, message: "Forbidden" }),
-                );
+              const readable = requireReadableSkill(published, user.id);
+              if (Result.isError(readable)) {
+                return readable;
               }
               const texts = await readDraftFileTexts(tx, { fileId, skillId });
               return texts === null

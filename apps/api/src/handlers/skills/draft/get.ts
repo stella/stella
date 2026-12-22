@@ -12,11 +12,13 @@ import {
   comparedSkillDetails,
   readSkillDraftSummary,
 } from "@/api/lib/agent-skills/publish-draft";
-import { readSkillCopy } from "@/api/lib/agent-skills/skill-folder";
+import {
+  readSkillCopy,
+  requireReadableSkill,
+} from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
   effect: "read",
@@ -58,13 +60,9 @@ const reviewSkillDraft = createSafeRootHandler(
             },
             async (folder) => {
               const { published } = folder;
-              if (
-                published.scope === "private" &&
-                published.userId !== user.id
-              ) {
-                return Result.err(
-                  new HandlerError({ status: 403, message: "Forbidden" }),
-                );
+              const readable = requireReadableSkill(published, user.id);
+              if (Result.isError(readable)) {
+                return readable;
               }
               const summary = await readSkillDraftSummary(tx, folder);
               return Result.ok({

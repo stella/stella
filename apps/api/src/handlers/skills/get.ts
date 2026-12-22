@@ -8,12 +8,12 @@ import { readSkillDraftSummary } from "@/api/lib/agent-skills/publish-draft";
 import {
   readSkillCopy,
   readSkillFolderFiles,
+  requireReadableSkill,
   skillStateQuery,
 } from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   LIBRARY_EDITOR_COLUMNS,
   libraryEditorJoins,
@@ -68,10 +68,9 @@ const getSkill = createSafeRootHandler(
               // and comment on them, so their bodies are readable org-wide (the
               // row policy says the same). Editing stays gated on admin/owner
               // in skills.update.
-              if (skill.scope === "private" && skill.userId !== user.id) {
-                return Result.err(
-                  new HandlerError({ status: 403, message: "Forbidden" }),
-                );
+              const readable = requireReadableSkill(skill, user.id);
+              if (Result.isError(readable)) {
+                return readable;
               }
               const draft = await readSkillDraftSummary(tx, folder);
               const files = await readSkillFolderFiles(tx, {
