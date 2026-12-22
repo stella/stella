@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Aizmirst",
       "referenced": "Izmantota",
-      "title": "Šajā atbildē izmantotā atmiņa",
+      "title": "Šai atbildei sameklētā vai saglabātā atmiņa",
       "trigger": "Atmiņa ({count})",
       "unavailable": "Šī atmiņa vairs nav pieejama."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Manas piezīmes"
     },
     "useInAnswers": "Izmantot atmiņu atbildēs",
-    "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru.",
+    "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru, bet joprojām ievēro jūsu biroja norādījumus.",
     "views": {
       "archived": "Arhivēta"
     }

@@ -1,6 +1,6 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import type { SQL } from "drizzle-orm";
-import { desc, eq, ilike, ne } from "drizzle-orm";
+import { desc, eq, ilike, inArray, ne } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
@@ -21,6 +21,7 @@ import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import { MEMORY_CURRENT_STATUSES } from "@/api/lib/memory/memory-read-scope";
 import type { Page } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedAiMemoryId } from "@/api/lib/safe-id-boundaries";
@@ -54,6 +55,8 @@ const config = {
   query: v.object({
     scope: v.optional(v.picklist(["organization", "user", "workspace"])),
     status: v.optional(
+      // "stale" is part of the released tool input. Nothing writes it any more, so
+      // it matches only rows `memory.curator` has yet to return to "active".
       v.picklist(["suggested", "active", "stale", "archived"]),
     ),
     workspaceId: v.optional(resourceIdSchema("workspace")),
@@ -82,6 +85,24 @@ const memoryCursor = createTimestampIdCursorCodec({
   column: aiMemories.createdAt,
   brandId: brandPersistedAiMemoryId,
 });
+
+const memoryStatusFilter = (
+  status: "suggested" | "active" | "stale" | "archived" | undefined,
+): SQL => {
+  switch (status) {
+    case undefined:
+      return ne(aiMemories.status, "archived");
+    case "active":
+      return inArray(aiMemories.status, [...MEMORY_CURRENT_STATUSES]);
+    case "suggested":
+    case "stale":
+    case "archived":
+      return eq(aiMemories.status, status);
+    default:
+      status satisfies never;
+      return panic("Unhandled memory status filter");
+  }
+};
 
 const listMemories = createSafeRootHandler(
   config,
@@ -127,9 +148,7 @@ const listMemories = createSafeRootHandler(
     // These filters only narrow the visible set further.
     const conditions: SQL[] = [
       eq(aiMemories.organizationId, session.activeOrganizationId),
-      status
-        ? eq(aiMemories.status, status)
-        : ne(aiMemories.status, "archived"),
+      memoryStatusFilter(status),
     ];
     if (scope) {
       conditions.push(eq(aiMemories.scope, scope));

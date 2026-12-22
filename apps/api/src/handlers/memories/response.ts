@@ -26,7 +26,8 @@ export const toMemoryResponse = (row: MemoryResponseRow) => ({
   kind: row.kind,
   content: row.content,
   language: row.language,
-  status: row.status,
+  // An earlier release aged unused memories to `stale`; they are in use.
+  status: row.status === "stale" ? ("active" as const) : row.status,
   pinned: row.pinned,
   source: row.source,
   workspaceId: row.workspaceId,
