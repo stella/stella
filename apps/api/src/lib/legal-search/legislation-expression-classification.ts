@@ -1,8 +1,10 @@
+import { LEGISLATION_EXPRESSION_KIND_APPLIES } from "@stll/api-contract/legislation-expression";
 import type {
   LegislationExpressionKind,
   LegislationWindowDisposition,
   LegislationWindowDispositionBasis,
 } from "@stll/api-contract/legislation-expression";
+import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 
 /** What a stored version is, and whether and why its window can apply. */
 export type LegislationExpressionClassification = {
@@ -62,3 +64,18 @@ export const typedLegislationClassification = (
         windowDisposition: classification.windowDisposition,
         windowDispositionBasis: classification.windowDispositionBasis,
       };
+
+/**
+ * The status a version is stored with. A source that states none leaves it to
+ * the version's kind: `current` where the window can answer for the text, so
+ * reads derive the status from the dates, and `unknown` where it cannot,
+ * because nothing then says whether the text still applies.
+ */
+export const storedLegislationStatus = (
+  stated: LegislationDocumentStatus | undefined,
+  {
+    expressionKind,
+  }: Pick<LegislationExpressionClassification, "expressionKind">,
+): LegislationDocumentStatus =>
+  stated ??
+  (LEGISLATION_EXPRESSION_KIND_APPLIES[expressionKind] ? "current" : "unknown");

@@ -320,31 +320,37 @@ export const seedRequestWorkCorpus = async (
     }),
   ]);
   const { language } = REQUEST_WORK_VALUES;
-  await database.insert(caseLawDecisions).values(
-    REQUEST_WORK_HITS.map(({ id, court: filedUnder }, index) => ({
-      id: toSafeId<"caseLawDecision">(id),
-      sourceId: SOURCES.open,
-      ...decisionDocketColumns({
-        caseNumber: requestWorkDocketOf(index),
-        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  const decisions = await database
+    .insert(caseLawDecisions)
+    .values(
+      REQUEST_WORK_HITS.map(({ id, court: filedUnder }, index) => ({
+        id: toSafeId<"caseLawDecision">(id),
+        sourceId: SOURCES.open,
+        ...decisionDocketColumns({
+          caseNumber: requestWorkDocketOf(index),
+          caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          country: REQUEST_WORK_HOME,
+        }),
+        court: filedUnder,
         country: REQUEST_WORK_HOME,
-      }),
-      court: filedUnder,
-      country: REQUEST_WORK_HOME,
-      language: language.hit,
-      ...(languageAlternates
-        ? { languageGroupKey: languageGroupOf(index) }
-        : {}),
-      decisionType: requestWorkDecisionTypeOf(index),
-      decisionDate:
-        index === 0
-          ? REQUEST_WORK_RARE_DATE
-          : `2020-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
-      fulltext:
-        "Dovolací soud posoudil nárok na náhradu škody podle občanského zákoníku.",
-      metadata: {},
-    })),
-  );
+        language: language.hit,
+        ...(languageAlternates
+          ? { languageGroupKey: languageGroupOf(index) }
+          : {}),
+        decisionType: requestWorkDecisionTypeOf(index),
+        decisionDate:
+          index === 0
+            ? REQUEST_WORK_RARE_DATE
+            : `2020-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
+        fulltext:
+          "Dovolací soud posoudil nárok na náhradu škody podle občanského zákoníku.",
+        metadata: {},
+      })),
+    )
+    .returning({
+      id: caseLawDecisions.id,
+      languageGroupKey: caseLawDecisions.languageGroupKey,
+    });
   if (languageAlternates) {
     // Not in the index: a version is reached only through its group.
     await database.insert(caseLawDecisions).values(
@@ -432,6 +438,9 @@ export const seedRequestWorkCorpus = async (
     await foldPopulation(database);
     await settleRequestWorkCorpus(database);
   }
+  return new Map(
+    decisions.map(({ id, languageGroupKey }) => [String(id), languageGroupKey]),
+  );
 };
 
 /**
@@ -486,23 +495,34 @@ const seedBroadTopic = async (database: GatedTestDb) => {
   await verifyBroadRejected(database);
   const { language } = REQUEST_WORK_VALUES;
   await database.insert(caseLawDecisions).values(
-    broadServable.map(({ id, court: filedUnder, languageGroupKey }, index) => ({
-      id: toSafeId<"caseLawDecision">(id),
-      sourceId: SOURCES.open,
-      ...decisionDocketColumns({
-        caseNumber: `${String(31 + (index % 9))} Cdo ${String(4000 + index)}/2021`,
-        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-        country: REQUEST_WORK_HOME,
-      }),
-      court: filedUnder,
-      country: REQUEST_WORK_HOME,
-      language: language.hit,
-      languageGroupKey,
-      decisionType: REQUEST_WORK_VALUES.decisionType.hit,
-      decisionDate: `2021-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
-      fulltext: "Dovolací soud posoudil odpovědnost za škodu.",
-      metadata: {},
-    })),
+    broadServable.map(
+      (
+        { id, court: filedUnder, languageGroupKey, languageGroupShared },
+        version,
+      ) => {
+        const index = broadJudgmentOf(version);
+        const translated = languageGroupShared && version % 2 === 1;
+        return {
+          id: toSafeId<"caseLawDecision">(id),
+          sourceId: SOURCES.open,
+          ...decisionDocketColumns({
+            caseNumber: `${String(31 + (index % 9))} Cdo ${String(4000 + index)}/2021`,
+            caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            country: REQUEST_WORK_HOME,
+          }),
+          court: filedUnder,
+          country: REQUEST_WORK_HOME,
+          language: translated ? language.elsewhere : language.hit,
+          languageGroupKey,
+          decisionType: REQUEST_WORK_VALUES.decisionType.hit,
+          decisionDate: `2021-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
+          fulltext: translated
+            ? "Dovolací súd posúdil zodpovednosť za škodu."
+            : "Dovolací soud posoudil odpovědnost za škodu.",
+          metadata: {},
+        };
+      },
+    ),
   );
   await withoutTriggers(database, async (tx) => {
     const answered = [...broadServable, ...broadRejected];
@@ -606,11 +626,14 @@ const REQUEST_WORK_BROAD_PAIRS = 60;
 const REQUEST_WORK_BROAD_REJECTED_EVERY = 13;
 const REQUEST_WORK_BROAD_REJECTED = 24;
 
+const broadJudgmentOf = (index: number) =>
+  index < 2 * REQUEST_WORK_BROAD_PAIRS ? Math.floor(index / 2) : index;
+
 // Keys sort after every other fixture group's, so their index pages are
 // appended rather than split among the other topics'.
 const broadGroupOf = (index: number) =>
   index < 2 * REQUEST_WORK_BROAD_PAIRS
-    ? `request-work-zbroad-group-${String(Math.floor(index / 2))}`
+    ? `request-work-zbroad-group-${String(broadJudgmentOf(index))}`
     : `request-work-zbroad-${String(index)}`;
 
 const broadServable: RequestWorkBroadHit[] = Array.from(
@@ -619,8 +642,9 @@ const broadServable: RequestWorkBroadHit[] = Array.from(
     id: `01990000-0e06-7000-8000-${index.toString(16).padStart(12, "0")}`,
     revision: `01990000-0e07-7000-8000-${index.toString(16).padStart(12, "0")}`,
     court:
-      REQUEST_WORK_HOME_COURTS.at(index % REQUEST_WORK_HOME_COURTS.length) ??
-      panic("A broad decision has no home court"),
+      REQUEST_WORK_HOME_COURTS.at(
+        broadJudgmentOf(index) % REQUEST_WORK_HOME_COURTS.length,
+      ) ?? panic("A broad decision has no home court"),
     authorityBucket: index % 4,
     languageGroupKey: broadGroupOf(index),
     languageGroupShared: index < 2 * REQUEST_WORK_BROAD_PAIRS,

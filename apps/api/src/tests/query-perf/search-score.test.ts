@@ -306,7 +306,7 @@ describe.skipIf(!enabled)("search scorecard on PostgreSQL", () => {
             max: 1,
             connection: QUERY_PERF_CONNECTION_SETTINGS,
           });
-          await deadline.run(
+          const groups = await deadline.run(
             "seed",
             async () =>
               await seedRequestWorkCorpus(db, {
@@ -314,7 +314,7 @@ describe.skipIf(!enabled)("search scorecard on PostgreSQL", () => {
                 broadTopic: true,
               }),
           );
-          const engine = installSearchScoreEngine();
+          const engine = installSearchScoreEngine({ groups });
           const options = { database: measuring, processDatabase, engine };
           try {
             // The first pass warms the connection's catalog cache, which a
