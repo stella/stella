@@ -1356,135 +1356,150 @@ test.each([
   },
 );
 
+const hungarianDateParts = fc.record({
+  year: fc.oneof(
+    fc.integer({ min: 1900, max: 2100 }),
+    fc.constantFrom(1900, 2000, 2024, 2100),
+  ),
+  month: fc.integer({ min: 0, max: 13 }),
+  day: fc.oneof(fc.integer({ min: 0, max: 32 }), fc.constantFrom(29, 30, 31)),
+});
+
+const expectedDateOf = (parts: {
+  year: number;
+  month: number;
+  day: number;
+}): string | undefined =>
+  isGregorianDay(parts)
+    ? `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`
+    : undefined;
+
 test("Hungarian decision dates are real calendar dates stated in their source", () => {
   assertProperty(
     "Hungarian decision dates are real calendar dates stated in their source",
-    fc.property(
-      fc.record({
-        year: fc.oneof(
-          fc.integer({ min: 1900, max: 2100 }),
-          fc.constantFrom(1900, 2000, 2024, 2100),
-        ),
-        month: fc.integer({ min: 0, max: 13 }),
-        day: fc.oneof(
-          fc.integer({ min: 0, max: 32 }),
-          fc.constantFrom(29, 30, 31),
-        ),
-      }),
-      (parts) => {
-        const iso = `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
-        const expected = isGregorianDay(parts) ? iso : undefined;
-        const sourceDates = new Set(expected === undefined ? [] : [expected]);
-        const numeric = `${parts.year}.${parts.month}.${parts.day}.`;
-        expect(huDecisionDateFrom(numeric)).toBe(expected);
-        for (const shape of HUNGARIAN_CLOSING_SHAPES) {
-          const line = shape.render(spelledHungarianDate(parts));
-          for (const boundary of ["paragraph", "soft-break"] as const) {
-            const document = closingDocument(line, boundary);
-            const parsed = parseDocument(document);
-            const legacy = parseHuBhgyDecisionV34(documentInput(document));
-            const expectedReading =
-              boundary === "soft-break" ? legacy.decisionDate : expected;
-            expect(parsed.decisionDate).toBe(expectedReading);
-            if (expected !== undefined && expectedReading === undefined) {
-              expect(parsed.decisionDateResolution).toMatchObject({
-                type: "not-resolved",
-                reason: "no-qualified-closing",
-                reasonCounts: { "numbered-body": 1 },
-              });
-            }
-            if (parsed.decisionDate !== undefined) {
-              expect(sourceDates.has(parsed.decisionDate)).toBe(true);
-              const [year, month, day] = parsed.decisionDate
-                .split("-")
-                .map(Number);
-              expect(year).toBeDefined();
-              expect(month).toBeDefined();
-              expect(day).toBeDefined();
-              if (
-                year !== undefined &&
-                month !== undefined &&
-                day !== undefined
-              ) {
-                expect(isGregorianDay({ year, month, day })).toBe(true);
-              }
-            }
-          }
-          const note = parse(
-            [
-              { text: "Indokolás" },
-              { text: "[1] A bíróság döntése.", footnotes: [1] },
-            ],
-            [
-              {
-                type: "footnote",
-                id: 1,
-                content: [
-                  paragraphOf({ text: line }),
-                  paragraphOf({ text: "Dr. Példa Anna s.k." }),
-                ],
-              },
-            ],
-          );
-          expect(note.decisionDate).toBeUndefined();
-          const softBrokenNote = parse(
-            [
-              { text: "Indokolás" },
-              { text: "[1] A bíróság döntése.", footnotes: [1] },
-            ],
-            [
-              {
-                type: "footnote",
-                id: 1,
-                content: [
-                  softBrokenParagraph([
-                    "Példa megjegyzés.",
-                    line,
-                    "Dr. Példa Anna s.k.",
-                  ]),
-                ],
-              },
-            ],
-          );
-          expect(softBrokenNote.decisionDate).toBeUndefined();
-          const certification = parse([
-            { text: "Indokolás" },
-            { text: "[1] A bíróság döntése." },
-            { text: "A kiadmány hiteléül:" },
-            { text: line },
-            { text: "Dr. Példa Anna s.k." },
-          ]);
-          expect(certification.decisionDate).toBeUndefined();
-          const softBrokenCertification = parseDocument(
-            bodyOf([
-              paragraphOf({ text: "Indokolás" }),
-              softBrokenParagraph([
-                "[1] A bíróság döntése.",
-                "A kiadmány hiteléül:",
-                line,
-                "Dr. Példa Anna s.k.",
-              ]),
-            ]),
-          );
-          expect(softBrokenCertification.decisionDate).toBeUndefined();
-          const continuedCertification = parseDocument(
-            bodyOf([
-              paragraphOf({ text: "Indokolás" }),
-              softBrokenParagraph([
-                "[1] A bíróság döntése.",
-                "A kiadmány hiteléül:",
-              ]),
-              paragraphOf({ text: line }),
-              paragraphOf({ text: "Dr. Példa Anna s.k." }),
-            ]),
-          );
-          expect(continuedCertification.decisionDate).toBeUndefined();
-        }
-      },
-    ),
+    fc.property(hungarianDateParts, (parts) => {
+      const numeric = `${parts.year}.${parts.month}.${parts.day}.`;
+      expect(huDecisionDateFrom(numeric)).toBe(expectedDateOf(parts));
+    }),
     { numRuns: 100 },
   );
 });
+
+// One test per shape: each case parses its document many times over.
+test.each(HUNGARIAN_CLOSING_SHAPES)(
+  "Hungarian closing dates are real calendar dates stated in their source: $name",
+  (shape) => {
+    assertProperty(
+      "Hungarian closing dates are real calendar dates stated in their source: $name",
+      fc.property(hungarianDateParts, (parts) => {
+        const expected = expectedDateOf(parts);
+        const sourceDates = new Set(expected === undefined ? [] : [expected]);
+        const line = shape.render(spelledHungarianDate(parts));
+        for (const boundary of ["paragraph", "soft-break"] as const) {
+          const document = closingDocument(line, boundary);
+          const parsed = parseDocument(document);
+          const legacy = parseHuBhgyDecisionV34(documentInput(document));
+          const expectedReading =
+            boundary === "soft-break" ? legacy.decisionDate : expected;
+          expect(parsed.decisionDate).toBe(expectedReading);
+          if (expected !== undefined && expectedReading === undefined) {
+            expect(parsed.decisionDateResolution).toMatchObject({
+              type: "not-resolved",
+              reason: "no-qualified-closing",
+              reasonCounts: { "numbered-body": 1 },
+            });
+          }
+          if (parsed.decisionDate !== undefined) {
+            expect(sourceDates.has(parsed.decisionDate)).toBe(true);
+            const [year, month, day] = parsed.decisionDate
+              .split("-")
+              .map(Number);
+            expect(year).toBeDefined();
+            expect(month).toBeDefined();
+            expect(day).toBeDefined();
+            if (
+              year !== undefined &&
+              month !== undefined &&
+              day !== undefined
+            ) {
+              expect(isGregorianDay({ year, month, day })).toBe(true);
+            }
+          }
+        }
+        const note = parse(
+          [
+            { text: "Indokolás" },
+            { text: "[1] A bíróság döntése.", footnotes: [1] },
+          ],
+          [
+            {
+              type: "footnote",
+              id: 1,
+              content: [
+                paragraphOf({ text: line }),
+                paragraphOf({ text: "Dr. Példa Anna s.k." }),
+              ],
+            },
+          ],
+        );
+        expect(note.decisionDate).toBeUndefined();
+        const softBrokenNote = parse(
+          [
+            { text: "Indokolás" },
+            { text: "[1] A bíróság döntése.", footnotes: [1] },
+          ],
+          [
+            {
+              type: "footnote",
+              id: 1,
+              content: [
+                softBrokenParagraph([
+                  "Példa megjegyzés.",
+                  line,
+                  "Dr. Példa Anna s.k.",
+                ]),
+              ],
+            },
+          ],
+        );
+        expect(softBrokenNote.decisionDate).toBeUndefined();
+        const certification = parse([
+          { text: "Indokolás" },
+          { text: "[1] A bíróság döntése." },
+          { text: "A kiadmány hiteléül:" },
+          { text: line },
+          { text: "Dr. Példa Anna s.k." },
+        ]);
+        expect(certification.decisionDate).toBeUndefined();
+        const softBrokenCertification = parseDocument(
+          bodyOf([
+            paragraphOf({ text: "Indokolás" }),
+            softBrokenParagraph([
+              "[1] A bíróság döntése.",
+              "A kiadmány hiteléül:",
+              line,
+              "Dr. Példa Anna s.k.",
+            ]),
+          ]),
+        );
+        expect(softBrokenCertification.decisionDate).toBeUndefined();
+        const continuedCertification = parseDocument(
+          bodyOf([
+            paragraphOf({ text: "Indokolás" }),
+            softBrokenParagraph([
+              "[1] A bíróság döntése.",
+              "A kiadmány hiteléül:",
+            ]),
+            paragraphOf({ text: line }),
+            paragraphOf({ text: "Dr. Példa Anna s.k." }),
+          ]),
+        );
+        expect(continuedCertification.decisionDate).toBeUndefined();
+      }),
+      { numRuns: 100 },
+    );
+  },
+);
 
 describe("the decision's kind", () => {
   test("is the dictionary form, lowercase, whatever case the title prints", () => {
