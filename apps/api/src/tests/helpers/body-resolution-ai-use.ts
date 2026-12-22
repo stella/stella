@@ -1,6 +1,14 @@
 import * as v from "valibot";
 
+import { trackedCitationCount } from "@stll/api-contract/citation-tracking";
+
 const recordedResponse = v.looseObject({
+  citationCount: v.pipe(
+    v.number(),
+    v.integer(),
+    v.minValue(0),
+    v.transform(trackedCitationCount),
+  ),
   source: v.looseObject({ allowsDerivedAi: v.boolean() }),
 });
 const recordedSurface = v.looseObject({
@@ -17,9 +25,10 @@ const aiUseOf = (allowsDerivedAi: boolean) => ({
 /**
  * The recordings predate `aiUse`. The internal read now states the permission
  * there alone; the served response states it there and keeps the recorded
- * `source.allowsDerivedAi`. Every other field stays recorded.
+ * `source.allowsDerivedAi`. In both recorded answers a zero count now means
+ * unknown. Positive counts and all other fields stay recorded.
  */
-export const withCurrentAiUse = (recorded: unknown): unknown => {
+export const withCurrentDecisionFields = (recorded: unknown): unknown => {
   const parsed = v.safeParse(recordedSurface, recorded);
   if (!parsed.success) {
     return recorded;

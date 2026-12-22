@@ -6,7 +6,7 @@ import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-te
 import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { withCurrentAiUse } from "./body-resolution-ai-use";
+import { withCurrentDecisionFields } from "./body-resolution-ai-use";
 import {
   withCurrentAppealReviews,
   withCurrentMcpAppealReviews,
@@ -211,7 +211,7 @@ const reviewFrameIssues = (
 ): string[] => {
   const expected = {
     ...frame,
-    output: withCurrentAiUse(withCurrentAppealReviews(frame.output)),
+    output: withCurrentDecisionFields(withCurrentAppealReviews(frame.output)),
     mcpWithFields: withCurrentMcpAppealReviews(frame.mcpWithFields),
   };
   if (expected.scope === "text-parity") {
