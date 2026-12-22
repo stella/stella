@@ -20,6 +20,7 @@ import { Temporal } from "@stll/time";
 
 import {
   publisherGateKeys,
+  registerSharedPublisherGate,
   withPublisherGateFixture,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
@@ -27,6 +28,8 @@ import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-re
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 
@@ -53,6 +56,39 @@ describe("the shared publisher gate", () => {
 
     expect(imported.exitCode).toBe(0);
     expect(imported.stderr.toString()).toBe("");
+  });
+
+  test("a process that registers no gate stops before the request", () => {
+    const probe = `
+import { readPublisher } from "@stll/case-law-adapters/publisher-read";
+import { fetchPublisher } from "@stll/case-law-adapters/retry";
+let sent = 0;
+globalThis.fetch = Object.assign(async () => { sent += 1; return new Response("body"); }, { preconnect() {} });
+const options = { fetchStage: "document", timeoutMs: 1000 };
+// The second admits one connection at a time, so it takes the other path.
+const requests = [
+  ["https://publications.europa.eu/resource/celex/62021CJ0128", { ...options, adapterKey: "eu-ecj" }],
+  ["https://ogd.ris.bka.gv.at/x", { ...options, adapterKey: "at-courts" }],
+];
+const stopped = [];
+for (const [url, init] of requests) for (const send of [readPublisher, fetchPublisher]) {
+  stopped.push(await send(url, init).then(() => false, (error) => error.message.startsWith("No publisher request gate is registered")));
+}
+process.stdout.write(JSON.stringify({ stopped, sent }));
+`;
+    const run = Bun.spawnSync({
+      cmd: [process.execPath, "--no-env-file", "-e", probe],
+      cwd: import.meta.dir,
+      env: { PATH: process.env["PATH"] ?? "" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+
+    expect(run.stderr.toString()).toBe("");
+    expect(JSON.parse(run.stdout.toString())).toEqual({
+      stopped: [true, true, true, true],
+      sent: 0,
+    });
   });
 
   it("reserves three ready requests with one Redis command each", async () => {

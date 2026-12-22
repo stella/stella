@@ -79,8 +79,6 @@ import {
 import {
   RECONCILE_CLAIMED_ERASURES_TASK,
   RECONCILE_PUBLISHER_REMOVALS_TASK,
-  reconcileClaimedErasuresTask,
-  reconcilePublisherRemovalsTask,
 } from "@/api/lib/scheduler/tasks/case-law-publisher-removals";
 import {
   CENSUS_CASE_LAW_RAW_OBJECTS_TASK,
@@ -365,9 +363,7 @@ const SCHEDULER_TASKS = {
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
   [FINISH_MATTER_DELETIONS_TASK]: finishMatterDeletions,
-  [RECONCILE_CLAIMED_ERASURES_TASK]: reconcileClaimedErasuresTask,
   [RECONCILE_ABSORPTION_HOLDS_TASK]: reconcileAbsorptionHoldsTask,
-  [RECONCILE_PUBLISHER_REMOVALS_TASK]: reconcilePublisherRemovalsTask,
   [AUDIT_SCHEDULER_PAUSES_TASK]: auditSchedulerPauses,
   [REDACT_HOSTED_USAGE_WEBHOOK_EVENTS_TASK]: redactHostedUsageWebhookEvents,
   [BACKFILL_AGENT_CLIENT_STORAGE_TASK]: backfillAgentClientStorage,
@@ -481,14 +477,20 @@ type SchedulerTaskRegistryOptions = {
 };
 
 /*
- * Tasks whose work lives in a handler slice arrive as parameters: the
- * composition root builds them, so scheduler code keeps its dependencies
- * pointing from handlers to lib.
+ * Tasks whose work lives in a handler slice, or needs a capability of the
+ * process, arrive built: the composition root makes them, so scheduler code
+ * keeps its dependencies pointing from handlers to lib.
  */
+type ComposedSchedulerTasks = {
+  reapOwnerlessChatTurns: SchedulerTask;
+  refreshCaseLawCoverage: SchedulerTask;
+  syncSoftLaw: SchedulerTask;
+  reconcilePublisherRemovals: SchedulerTask;
+  reconcileClaimedErasures: SchedulerTask;
+};
+
 const schedulerTasks = (
-  reapOwnerlessChatTurns: SchedulerTask,
-  refreshCaseLawCoverage: SchedulerTask,
-  syncSoftLaw: SchedulerTask,
+  composed: ComposedSchedulerTasks,
   options: SchedulerTaskRegistryOptions = {},
 ) => ({
   ...SCHEDULER_TASKS,
@@ -498,9 +500,11 @@ const schedulerTasks = (
   [SWEEP_REQUEST_RECEIPTS_TASK]: createSweepRequestReceiptsTask(
     options.requestReceiptRetention,
   ),
-  [REAP_OWNERLESS_CHAT_TURNS_TASK]: reapOwnerlessChatTurns,
-  [REFRESH_CASE_LAW_COVERAGE_TASK]: refreshCaseLawCoverage,
-  [SYNC_SOFT_LAW_TASK]: syncSoftLaw,
+  [REAP_OWNERLESS_CHAT_TURNS_TASK]: composed.reapOwnerlessChatTurns,
+  [REFRESH_CASE_LAW_COVERAGE_TASK]: composed.refreshCaseLawCoverage,
+  [SYNC_SOFT_LAW_TASK]: composed.syncSoftLaw,
+  [RECONCILE_PUBLISHER_REMOVALS_TASK]: composed.reconcilePublisherRemovals,
+  [RECONCILE_CLAIMED_ERASURES_TASK]: composed.reconcileClaimedErasures,
 });
 
 export type RegisteredSchedulerTaskName = keyof ReturnType<
@@ -512,53 +516,54 @@ export type RegisteredSchedulerTaskName = keyof ReturnType<
  * to `RETIRED_SCHEDULER_TASK_NAMES`, which job registration retires.
  */
 export const REGISTERED_SCHEDULER_TASK_NAMES: ReadonlySet<string> = new Set(
-  Object.keys(schedulerTasks(noopTask, noopTask, noopTask)),
+  Object.keys(
+    schedulerTasks({
+      reapOwnerlessChatTurns: noopTask,
+      refreshCaseLawCoverage: noopTask,
+      syncSoftLaw: noopTask,
+      reconcilePublisherRemovals: noopTask,
+      reconcileClaimedErasures: noopTask,
+    }),
+  ),
 );
 
 export const createSchedulerTaskRegistry = (
-  reapOwnerlessChatTurns: SchedulerTask,
-  refreshCaseLawCoverage: SchedulerTask,
-  syncSoftLaw: SchedulerTask,
+  composed: ComposedSchedulerTasks,
   options: SchedulerTaskRegistryOptions = {},
 ): SchedulerTaskRegistry =>
   new Map(
-    Object.entries(
-      schedulerTasks(
-        reapOwnerlessChatTurns,
-        refreshCaseLawCoverage,
-        syncSoftLaw,
-        options,
-      ),
-    ).map(([name, registered]) => {
-      const entry =
-        name === RESET_REVIEW_ORGANIZATION_TASK
-          ? (options.resetReviewOrganization ?? registered)
-          : registered;
-      return [
-        name,
-        async (context: SchedulerTaskContext) =>
-          runWithStatementCeiling({
-            kind: "scheduler",
-            key: name,
-            run: async () => {
-              const task = typeof entry === "function" ? entry : entry.task;
-              if (
-                name === ERASE_HOSTED_CUSTOMERS_TASK &&
-                options.hostedCustomerErasureDependencies !== undefined
-              ) {
-                await runHostedCustomerErasures(
-                  context,
-                  options.hostedCustomerErasureDependencies,
-                );
-                return undefined;
-              }
-              const outcome = await task(context);
-              if (outcome === undefined) {
-                return undefined;
-              }
-              return outcome;
-            },
-          }),
-      ];
-    }),
+    Object.entries(schedulerTasks(composed, options)).map(
+      ([name, registered]) => {
+        const entry =
+          name === RESET_REVIEW_ORGANIZATION_TASK
+            ? (options.resetReviewOrganization ?? registered)
+            : registered;
+        return [
+          name,
+          async (context: SchedulerTaskContext) =>
+            runWithStatementCeiling({
+              kind: "scheduler",
+              key: name,
+              run: async () => {
+                const task = typeof entry === "function" ? entry : entry.task;
+                if (
+                  name === ERASE_HOSTED_CUSTOMERS_TASK &&
+                  options.hostedCustomerErasureDependencies !== undefined
+                ) {
+                  await runHostedCustomerErasures(
+                    context,
+                    options.hostedCustomerErasureDependencies,
+                  );
+                  return undefined;
+                }
+                const outcome = await task(context);
+                if (outcome === undefined) {
+                  return undefined;
+                }
+                return outcome;
+              },
+            }),
+        ];
+      },
+    ),
   );

@@ -497,7 +497,6 @@ export const FAILURE_TAGS = [
   "PublicReadCleanupError",
   "PublisherGateClosedError",
   "PublisherGateReplyError",
-  "PublisherGateUnavailableError",
   "PublisherTargetError",
   "PushDeliveryRejectedError",
   "PushDeliveryRetryError",

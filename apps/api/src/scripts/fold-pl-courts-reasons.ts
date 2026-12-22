@@ -50,6 +50,7 @@ await runCaseLawSourceBackfill<
 >({
   adapterKey: ADAPTER_KEYS.PL_COURTS,
   argv,
+  publisherRequests: { type: "none" },
   run: async ({
     requestBudget,
     scopedDb,

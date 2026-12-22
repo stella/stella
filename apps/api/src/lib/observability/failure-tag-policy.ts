@@ -516,7 +516,6 @@ export const TAGGED_FAILURE_REASON = {
   // built from it carries the time.
   PublisherGateClosedError: "tagged_failure",
   PublisherGateReplyError: "tagged_failure",
-  PublisherGateUnavailableError: "tagged_failure",
   PublisherTargetError: "tagged_failure",
   PushDeliveryRejectedError: "tagged_failure",
   PushDeliveryRetryError: "upstream_unavailable",

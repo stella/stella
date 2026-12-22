@@ -11,6 +11,7 @@ import {
   PUBLISHER_REFUSAL_BASE_HOLD_MS,
   PUBLISHER_REFUSAL_UNTIL,
 } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -233,6 +234,7 @@ if (!databaseUrl || !runPostgresTests) {
       now?: Date;
     }) =>
       await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId,
         signal: AbortSignal.timeout(10_000),
@@ -1155,6 +1157,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
 
       const outcome = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId: isolatedSourceId,
         signal: AbortSignal.timeout(10_000),
@@ -1174,6 +1177,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
       const retryAt = new Date(cycleNow.getTime() + 60_000);
       const transient = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId: isolatedSourceId,
         signal: AbortSignal.timeout(10_000),
@@ -1279,6 +1283,7 @@ if (!databaseUrl || !runPostgresTests) {
       const sweep = async (at: Date) =>
         (
           await reconcilePublisherRemovals({
+            publisherGate: getPublisherRequestGate(),
             scopedDb,
             sourceId: heldSourceId,
             signal: AbortSignal.timeout(10_000),
@@ -1380,6 +1385,7 @@ if (!databaseUrl || !runPostgresTests) {
         const sweep = async (at: Date) =>
           (
             await reconcilePublisherRemovals({
+              publisherGate: getPublisherRequestGate(),
               scopedDb,
               sourceId: refusedSourceId,
               signal: AbortSignal.timeout(10_000),
@@ -1448,6 +1454,7 @@ if (!databaseUrl || !runPostgresTests) {
       let probes = 0;
 
       const outcome = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId: disabledSourceId,
         signal: AbortSignal.timeout(10_000),
@@ -1961,6 +1968,7 @@ if (!databaseUrl || !runPostgresTests) {
       legacyRawPending = false;
       let probes = 0;
       const recovered = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId: registerSource,
         signal: AbortSignal.timeout(10_000),
@@ -2042,6 +2050,7 @@ if (!databaseUrl || !runPostgresTests) {
           attachment("65350049", declared.slice(1)),
         ]);
       const outcome = await reconcilePublisherRemovals({
+        publisherGate: getPublisherRequestGate(),
         scopedDb,
         sourceId: registerSourceId,
         signal: AbortSignal.timeout(10_000),
@@ -2114,6 +2123,7 @@ if (!databaseUrl || !runPostgresTests) {
       let probes = 0;
       const run = async (now: Date) =>
         await reconcilePublisherRemovals({
+          publisherGate: getPublisherRequestGate(),
           scopedDb,
           sourceId: pagedSourceId,
           // Exercise the request limit across 100 probes. The sweep owns

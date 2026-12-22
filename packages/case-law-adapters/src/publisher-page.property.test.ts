@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { registerPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
 import { assertProperty } from "@stll/property-testing";
 
 import { isAdapterRecord as isRecord } from "./internal-helpers";
 import { PublisherPageError, validatePublisherPage } from "./publisher-page";
+
+registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
 
 test("arbitrary response bodies only pass a JSON listing contract when they parse and contain its array", () => {
   assertProperty(

@@ -18,6 +18,7 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { compareCodeUnit } from "@stll/collation";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
@@ -587,6 +588,7 @@ describe("the walk", () => {
 const listSlice = async (slice: string) => {
   const { reconciliation } = brTstAdapter;
   return await listReconciliationSlice({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: brTstAdapter.key,
     proof: SLICE_LISTING_PROOF.COUNT,
     listSlicePage: reconciliation.listSlicePage,
@@ -711,6 +713,7 @@ type SliceLister = ReturnType<typeof createBrTstSliceLister>;
 
 const listWith = async (lister: SliceLister, slice: string) =>
   await listReconciliationSlice({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: brTstAdapter.key,
     proof: SLICE_LISTING_PROOF.COUNT,
     listSlicePage: lister.listSlicePage,

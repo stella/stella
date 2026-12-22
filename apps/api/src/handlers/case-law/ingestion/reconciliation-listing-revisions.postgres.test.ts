@@ -17,6 +17,7 @@ import {
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceReconciliation } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
@@ -220,6 +221,7 @@ const withFixture = async (
         },
         walk: async (reconciliation, options = {}) =>
           await runReconciliationWorkUnit({
+            publisherGate: getPublisherRequestGate(),
             adapterKey: options.adapterKey ?? adapterKey,
             sourceId,
             reconciliation,
@@ -464,6 +466,7 @@ describe.skipIf(!enabled)(
             );
           const turn = async () =>
             await runReconciliationWorkUnit({
+              publisherGate: getPublisherRequestGate(),
               adapterKey: ADAPTER_KEYS.CZ_US,
               sourceId,
               reconciliation: {
@@ -574,6 +577,7 @@ describe.skipIf(!enabled)(
           const attempted: unknown[] = [];
           expect(
             await runReconciliationWorkUnit({
+              publisherGate: getPublisherRequestGate(),
               adapterKey: ADAPTER_KEYS.CZ_US,
               sourceId,
               reconciliation: publisher(slice, [oldPayload(listed)], attempted),

@@ -5,6 +5,7 @@ import {
   DEFERRED_DOCUMENT_ADAPTER_KEYS,
   isDeferredDocumentAdapterKey,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import {
   listAdapters,
@@ -30,6 +31,7 @@ describe("deferred-document adapters", () => {
         message: "Document database unavailable",
       });
       const result = await processDocument({
+        publisherGate: getPublisherRequestGate(),
         decisionId: toSafeId<"caseLawDecision">("processor-probe"),
         onDocumentObservation: ({ source }) => {
           observedSources.add(source);

@@ -1,5 +1,3 @@
-// Paces the publisher requests against live ingestion through the shared gate.
-import "@/api/lib/rate-limit/publisher-request-gate";
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
@@ -33,6 +31,7 @@ import {
   writeCaseLawRawPayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
@@ -60,6 +59,9 @@ import {
   rejectUnknownFlags,
   requiredFlagValue,
 } from "@/api/scripts/repair-flags";
+
+// Paces the publisher requests against live ingestion through the shared gate.
+registerSharedPublisherGate();
 
 const USAGE =
   "complete-sk-us-raw.ts --checkpoint <path> [--dry-run|--apply] [--limit 200] [--page 200]";

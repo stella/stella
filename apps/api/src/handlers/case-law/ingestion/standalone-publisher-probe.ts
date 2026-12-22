@@ -2,6 +2,10 @@ import { Err, Result, TaggedError } from "better-result";
 import { eq } from "drizzle-orm";
 
 import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -15,6 +19,8 @@ type StandalonePublisherProbeOptions<T> = {
   adapterKey: string;
   minimumHoldMs: number;
   probe: () => Promise<T>;
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   scopedDb?: ScopedDb | undefined;
   sourceId?: SafeId<"caseLawSource"> | undefined;
 };
@@ -24,9 +30,11 @@ export const runStandalonePublisherProbe = async <T>({
   adapterKey,
   minimumHoldMs,
   probe,
+  publisherGate,
   scopedDb,
   sourceId,
 }: StandalonePublisherProbeOptions<T>): Promise<Result<T, unknown>> => {
+  assertRegisteredPublisherGate(publisherGate);
   const [
     { caseLawSources },
     { withCaseLawSourceIngestionLease },

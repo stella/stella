@@ -1,3 +1,4 @@
+// parser-output-unchanged: callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: Enforce a reconciliation page declaration in the shared proof reader without changing record parsing.
 /**
  * List one slice with main's persisted reconciliation keys. Court evidence is
@@ -14,6 +15,10 @@ import type {
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import {
@@ -98,6 +103,8 @@ type ListReconciliationSliceOptions = {
   listSlicePage: (
     ...args: Parameters<SourceReconciliation["listSlicePage"]>
   ) => Promise<SlicePage | Result<SlicePage, AdapterFetchError>>;
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   slice: string;
   /** Pause before every page after the first. */
   pageDelayMs: number;
@@ -408,6 +415,7 @@ const sameIdentities = (first: ListedSlice, second: ListedSlice): boolean =>
 export const listReconciliationSlice = async (
   options: ListReconciliationSliceOptions,
 ): Promise<Result<ListedSlice, AdapterFetchError>> => {
+  assertRegisteredPublisherGate(options.publisherGate);
   const first = await listSlicePass("listing", options);
   if (
     Result.isError(first) ||

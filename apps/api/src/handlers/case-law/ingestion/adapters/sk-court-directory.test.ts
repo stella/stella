@@ -10,7 +10,10 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
-import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
   createSkCourtRegistryReader,
   isSkCourtRegistryRecord,
@@ -25,6 +28,8 @@ import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test
 import { replayCapturedSkDocument } from "@/api/tests/helpers/sk-document-raw-storage";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+
+registerSharedPublisherGate();
 
 const testFetchState = createTestFetch();
 

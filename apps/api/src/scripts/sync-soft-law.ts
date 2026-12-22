@@ -8,6 +8,7 @@ import {
 } from "@/api/handlers/soft-law/adapters/registry";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { SoftLawIngestionError } from "@/api/lib/legal-search/soft-law-types";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
 // No database connection or publisher request is opened without --apply.
 if (import.meta.main) {
@@ -58,12 +59,14 @@ if (import.meta.main) {
       );
       return;
     }
+    const publisherGate = registerSharedPublisherGate();
     const { syncSoftLaw } = await import("@/api/handlers/soft-law/sync");
     const session = await enterCaseLawMaintenanceLane();
     try {
       const result = await syncSoftLaw({
         authority,
         configuration,
+        publisherGate,
         scopedDb: session.ingestionDb,
         signal: AbortSignal.timeout(15 * 60 * 1000),
       });
