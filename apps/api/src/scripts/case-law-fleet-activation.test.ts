@@ -21,6 +21,7 @@ import {
   fixtureRefreshKeys,
   updateAdapter,
 } from "@/api/tests/case-law/update-adapter-fixtures";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const key = ADAPTER_KEYS.COE_ECHR;
 const activation = readAdapterActivation({});
@@ -39,7 +40,7 @@ test("standalone fleet health still checks legacy publishers disabled for the ru
   );
   const report = await checkAllAdapters({
     publisherGate: getPublisherRequestGate(),
-    timeoutMs: 1000,
+    timeoutMs: HAPPY_PATH_TIMEOUT_MS,
     activation: legacyDisabled,
     loadAdapter,
   });
@@ -182,7 +183,7 @@ test("standalone fleet health does not request HUDOC by default", async () => {
   try {
     const report = await checkAllAdapters({
       publisherGate: getPublisherRequestGate(),
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       activation,
       loadAdapter,
     });
@@ -256,7 +257,7 @@ test("fleet health and fixture refresh never read an adapter with source control
   try {
     const report = await checkAllAdapters({
       publisherGate: getPublisherRequestGate(),
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       activation,
       loadAdapter,
     });
@@ -266,7 +267,7 @@ test("fleet health and fixture refresh never read an adapter with source control
 
     const direct = await checkAdapterHealth(czIsirAdapter, {
       publisherGate: getPublisherRequestGate(),
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       activation,
     });
     expect(direct.status).toBe("down");

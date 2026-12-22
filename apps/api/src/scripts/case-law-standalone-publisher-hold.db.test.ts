@@ -29,6 +29,7 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const key = ADAPTER_KEYS.COE_ECHR;
 const activation = readAdapterActivation({ OPT_IN_ADAPTERS: key });
@@ -124,7 +125,7 @@ test("standalone fleet health honors a persisted publisher hold", async () => {
   try {
     const report = await checkAllAdapters({
       publisherGate: getPublisherRequestGate(),
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       activation,
       loadAdapter: async (adapterKey) =>
         adapterKey === key ? coeEchrAdapter : undefined,

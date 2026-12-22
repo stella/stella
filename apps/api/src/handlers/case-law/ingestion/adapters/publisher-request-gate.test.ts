@@ -13,6 +13,7 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import { createPublisherRequestSlot } from "./publisher-request-gate";
 
@@ -98,7 +99,7 @@ test.each([{}, { retryPolicy: "publisher-backoff" }] as const)(
           ...retries,
           adapterKey: ADAPTER_KEYS.EU_ECJ,
           fetchStage: "document",
-          timeoutMs: 1000,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
         }),
       );
       // The retrying sender reports every failure as the adapter's own.

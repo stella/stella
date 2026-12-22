@@ -18,6 +18,7 @@ import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-re
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { rootPoolConnectionCount } from "@/api/tests/test-database-environment";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const testFetch = createTestFetch();
 
@@ -147,7 +148,7 @@ describe("EU refresh command boundaries", () => {
         await fetchPublisher("https://publications.europa.eu/formex", {
           adapterKey: ADAPTER_KEYS.EU_ECJ,
           fetchStage: "document",
-          timeoutMs: 1000,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
         });
 
       registerSharedPublisherGate();
