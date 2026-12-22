@@ -213,6 +213,7 @@
     "./dictation-preferences": "./src/dictation-preferences.ts",
     "./document-design": "./src/document-design.ts",
     "./skill-blind-test": "./src/skill-blind-test.ts",
+    "./skill-blind-test-score": "./src/skill-blind-test-score.ts",
     "./skill-build": "./src/skill-build.ts",
     "./organization-letterhead": "./src/organization-letterhead.ts",
     "./organization-groups": "./src/organization-groups.ts",
