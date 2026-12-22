@@ -491,3 +491,21 @@ describe("withProvisionRanges", () => {
     expect(cast?.meta).toBe("§ 1");
   });
 });
+
+test("an outline keeps a raised article number apart from the number it follows", () => {
+  const block: HeadingBlock = {
+    type: "heading",
+    id: "arti_385_1",
+    anchorId: "arti_385_1",
+    level: 3,
+    inlines: [
+      { type: "text", text: "Art. 385" },
+      { type: "superscript", children: [{ type: "text", text: "1" }] },
+    ],
+    plainText: "Art. 385^1",
+  };
+
+  expect(
+    statuteOutlineFromHeadings([block], "raised").map(({ label }) => label),
+  ).toEqual(["Art. 385¹"]);
+});

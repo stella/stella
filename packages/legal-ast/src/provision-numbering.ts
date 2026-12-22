@@ -1,4 +1,6 @@
 // parser-output-unchanged: Raised provision numbers serve statute reads and search only; decision parsers call none of this module.
+import { normalizeUnicode } from "@stll/text-normalize";
+
 /**
  * How the provisions of an act are numbered beyond a number and a letter.
  *
@@ -13,8 +15,10 @@
 export type ProvisionNumbering = "plain" | "raised";
 
 const RAISED_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const UNRAISED_RUN_RE = new RegExp(`[^${RAISED_DIGITS}]+`, "gu");
 
-const TYPED_RAISED_INDEX_RE = /(?<=\d)(?:\^\d{1,2}(?!\d)|\[\d{1,2}\])/gu;
+// An index has up to three digits (`479¹⁰⁰`).
+const TYPED_RAISED_INDEX_RE = /(?<=\d)(?:\^\d{1,3}(?!\d)|\[\d{1,3}\])/gu;
 
 /**
  * Text with every typed raised index as an act prints it: `385^1` and
@@ -29,6 +33,10 @@ export const printRaisedIndices = (text: string): string =>
         RAISED_DIGITS.charAt("0123456789".indexOf(digit)),
       ),
   );
+
+/** Compatibility spellings (`５`) made plain, with every raised digit kept. */
+export const normalizeKeepingRaised = (text: string): string =>
+  text.replace(UNRAISED_RUN_RE, (run) => normalizeUnicode(run, "NFKC"));
 
 /**
  * A provision's number as a pattern reads it, for text `provisionNumberText`

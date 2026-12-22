@@ -1,5 +1,7 @@
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
+import { flattenInlineText } from "@stll/legal-ast/inline";
 import {
+  printRaisedIndices,
   PROVISION_NUMBER_SOURCE,
   provisionNumberText,
 } from "@stll/legal-ast/provision-numbering";
@@ -44,8 +46,15 @@ type HeadingLines = {
  * A heading's lines as the publisher broke them, unfiltered: an index here
  * is the number of breaks the renderer counts to reach the same line.
  */
-const headingTextLines = (block: HeadingBlock): string[] =>
-  inlinesToPlainText(block.inlines).split("\n");
+const headingTextLines = (
+  block: HeadingBlock,
+  numbering: ProvisionNumbering,
+): string[] =>
+  (numbering === "raised"
+    ? // The search text keeps a raised index apart from the number before it.
+      printRaisedIndices(flattenInlineText(block.inlines, "search"))
+    : inlinesToPlainText(block.inlines)
+  ).split("\n");
 
 const ROMAN_NUMERAL_RE = /^[IVXLCDM]+$/u;
 
@@ -77,8 +86,11 @@ export const headingCase = (text: string): string => {
     .join(" ");
 };
 
-const headingLines = (block: HeadingBlock): HeadingLines | null => {
-  const raw = headingTextLines(block);
+const headingLines = (
+  block: HeadingBlock,
+  numbering: ProvisionNumbering,
+): HeadingLines | null => {
+  const raw = headingTextLines(block, numbering);
   const designationIndex = provisionHeadingLine(block)?.index ?? -1;
   const designation = raw[designationIndex];
   const ordered =
@@ -104,6 +116,7 @@ const headingLines = (block: HeadingBlock): HeadingLines | null => {
 
 export const outlineFromHeadings = (
   blocks: readonly Block[],
+  numbering: ProvisionNumbering = "plain",
 ): OutlineItem[] => {
   const headings = blocks.filter((block) => block.type === "heading");
   const depthByLevel = new Map(
@@ -114,7 +127,7 @@ export const outlineFromHeadings = (
   const items: OutlineItem[] = [];
 
   for (const heading of headings) {
-    const lines = headingLines(heading);
+    const lines = headingLines(heading, numbering);
     const depth = depthByLevel.get(heading.level);
 
     if (lines === null || depth === undefined) {
@@ -224,7 +237,7 @@ export type ProvisionHeadingLine = {
 export const provisionHeadingLine = (
   block: HeadingBlock,
 ): ProvisionHeadingLine | null => {
-  for (const [index, line] of headingTextLines(block).entries()) {
+  for (const [index, line] of headingTextLines(block, "plain").entries()) {
     // Only whether the line opens a provision is read, which no numbering changes.
     if (parseProvisionDesignation(line, "plain") !== null) {
       return { index, text: line.trim() };
@@ -307,7 +320,7 @@ export const statuteOutlineFromHeadings = (
   blocks: readonly Block[],
   numbering: ProvisionNumbering,
 ): OutlineItem[] =>
-  withProvisionRanges(outlineFromHeadings(blocks), numbering).filter(
+  withProvisionRanges(outlineFromHeadings(blocks, numbering), numbering).filter(
     (item) =>
       parseProvisionDesignation(item.label, numbering) !== null ||
       item.meta !== undefined,

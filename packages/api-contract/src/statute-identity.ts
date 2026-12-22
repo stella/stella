@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
+  normalizeKeepingRaised,
   PROVISION_NUMBER_SOURCE,
   provisionNumberText,
 } from "@stll/legal-ast/provision-numbering";
@@ -362,8 +363,10 @@ const UNIT_NUMBER_SOURCE = String.raw`\d[\p{L}\p{N}^[\]]{0,9}(?![\p{L}\p{N}]| ?(
 const UNIT_SEPARATOR_SOURCE = String.raw`(?:${SEPARATOR_SOURCE}| w (?:zw\.|zwiazku) z )`;
 const UNIT_MARKER_SOURCE = String.raw`(?:§{1,2}|art\.?|ust\.?|pkt\.?|zd\.?)`;
 const PROVISION_MARKER_SOURCE = String.raw`(?<![\p{L}\p{N}])(?:art\.?|§{1,2}) ?`;
+/** Which sentence of a provision, folded or not; any other word names none. */
+const SENTENCE_SOURCE = String.raw`(?:pierwsze|drugie|trzecie|czwarte|pi[aą]te|sz[oó]ste|si[oó]dme|[oó]sme|dziewi[aą]te|dziesi[aą]te|ostatnie|wst[eę]pne)(?!\p{L})`;
 /** What follows a provision's first number: `§ 1 pkt 2 lit. a`, `i 416`. */
-const PROVISION_REST_SOURCE = String.raw`(?:${UNIT_SEPARATOR_SOURCE}(?:${UNIT_MARKER_SOURCE} ?)?${UNIT_NUMBER_SOURCE}| ?${UNIT_MARKER_SOURCE} ?${UNIT_NUMBER_SOURCE}| lit\.? ?\p{L}{1,2}(?!\p{L})\)?| zdanie \p{L}{1,12}| i nast\.?){0,8}`;
+const PROVISION_REST_SOURCE = String.raw`(?:${UNIT_SEPARATOR_SOURCE}(?:${UNIT_MARKER_SOURCE} ?)?${UNIT_NUMBER_SOURCE}| ?${UNIT_MARKER_SOURCE} ?${UNIT_NUMBER_SOURCE}| lit\.? ?\p{L}{1,2}(?!\p{L})\)?| zdanie ${SENTENCE_SOURCE}| i nast\.?){0,8}`;
 const PROVISION_SOURCE = `${PROVISION_MARKER_SOURCE}${UNIT_NUMBER_SOURCE}${PROVISION_REST_SOURCE}`;
 const PROVISION_RE = new RegExp(PROVISION_SOURCE, "giu");
 
@@ -581,11 +584,13 @@ const ARTICLE_RE = new RegExp(
 
 /**
  * The article an entry names beside its act, as the act prints it
- * (`Art. 385¹`), or null. Read before any compatibility folding: that would
- * turn article 385¹ into article 3851.
+ * (`Art. 385¹`), or null. Raised digits are kept apart from compatibility
+ * folding, which would turn article 385¹ into article 3851.
  */
 export const readPolishArticle = (text: string): string | null => {
-  const match = ARTICLE_RE.exec(provisionNumberText(oneSpaced(text), "raised"));
+  const match = ARTICLE_RE.exec(
+    provisionNumberText(oneSpaced(normalizeKeepingRaised(text)), "raised"),
+  );
   return match === null
     ? null
     : `Art. ${requiredGroup(match, "number").toLowerCase()}`;

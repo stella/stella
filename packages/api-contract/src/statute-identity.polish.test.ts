@@ -418,6 +418,8 @@ describe("an act is selected only when all of the text is accounted for", () => 
   // Dates and positions written out from the acts' gazette entries.
   test.each([
     ["Ustawa z dnia 23 kwietnia 1964 r. – Kodeks cywilny", "DU/1964/93"],
+    ["art. 5 zdanie pierwsze k.c.", "DU/1964/93"],
+    ["art. 5 zdanie piąte Kodeks cywilny", "DU/1964/93"],
     [
       "art. 367 ustawy z dnia 17 listopada 1964 r. - Kodeks postępowania cywilnego",
       "DU/1964/296",
@@ -587,6 +589,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
 
   test.each([
     "art. 5 k.c. i art. 3 pzp",
+    "art. 5 zdanie projekt k.c.",
     "k.c., art. 3 pzp",
     "art. 5 k.c. i p.z.p.",
     "Dz.U. 1964 poz. 93 i Kodeks karny skarbowy",
@@ -598,7 +601,15 @@ describe("an act is selected only when all of the text is accounted for", () => 
 
 describe("the article an entry names", () => {
   test("a raised index never joins the number it is raised over", () => {
-    const PRINTED = { 1: "¹", 2: "²", 3: "³", 4: "⁴", 10: "¹⁰", 27: "²⁷" };
+    const PRINTED = {
+      1: "¹",
+      2: "²",
+      3: "³",
+      4: "⁴",
+      10: "¹⁰",
+      27: "²⁷",
+      100: "¹⁰⁰",
+    };
     assertProperty(
       "a raised index never joins the number it is raised over",
       fc.property(
@@ -621,5 +632,10 @@ describe("the article an entry names", () => {
         },
       ),
     );
+  });
+
+  test("full-width digits read as plain ones", () => {
+    expect(readPolishArticle("art. ５ k.c.")).toBe("Art. 5");
+    expect(readPolishArticle("art. ３８５¹ k.c.")).toBe("Art. 385¹");
   });
 });

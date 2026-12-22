@@ -352,6 +352,7 @@ describe("section designators", () => {
   test.each([
     [PL_SEJM_ANCHORS, { section: 385, superscript: "1" }, "385_1"],
     [PL_SEJM_ANCHORS, { section: 1031, superscript: "2" }, "1031_2"],
+    [PL_SEJM_ANCHORS, { section: 479, superscript: "100" }, "479_100"],
     [PL_SEJM_ANCHORS, { section: 103, suffix: "a" }, "103a"],
     [MAGYAR_KOZLONY_ANCHORS, { section: 25, suffix: "G" }, "25/G"],
     [MAGYAR_KOZLONY_ANCHORS, { book: "6", section: 519 }, "6:519"],

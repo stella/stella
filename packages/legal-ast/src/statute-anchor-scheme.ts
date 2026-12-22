@@ -322,7 +322,7 @@ export const readStatuteSectionDesignator = (
   const { bookSeparator, suffixSeparator, superscriptSeparator } =
     statuteSectionDesignatorOf(scheme);
   const pattern = new RegExp(
-    String.raw`^(?:(?<book>\d{1,2})${regExpEscape(bookSeparator)})?(?<number>\d+)(?:${regExpEscape(suffixSeparator)}(?<suffix>\p{L}+))?(?:${regExpEscape(superscriptSeparator)}(?<superscript>\d{1,2}))?$`,
+    String.raw`^(?:(?<book>\d{1,2})${regExpEscape(bookSeparator)})?(?<number>\d+)(?:${regExpEscape(suffixSeparator)}(?<suffix>\p{L}+))?(?:${regExpEscape(superscriptSeparator)}(?<superscript>\d{1,3}))?$`,
     "u",
   );
   const groups = pattern.exec(value)?.groups;

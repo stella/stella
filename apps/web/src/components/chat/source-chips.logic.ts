@@ -883,10 +883,13 @@ const statuteAct = (
     if (url === undefined || !URL.canParse(url, PUBLIC_SITE_ORIGIN)) {
       continue;
     }
-    const { host, pathname } = new URL(url, PUBLIC_SITE_ORIGIN);
+    const { host, origin, pathname } = new URL(url, PUBLIC_SITE_ORIGIN);
     const route = parseStatutePath(pathname);
+    const country =
+      route?.country.toUpperCase() ??
+      statuteIdentifierCountry(`${origin}${pathname}`);
     // An act of a country whose statutes are not public is an ordinary link.
-    if (route !== null && !isPublished(route.country.toUpperCase())) {
+    if (country !== null && !isPublished(country)) {
       continue;
     }
     const published = gazettePositionAct(`${host}${pathname}`, isPublished);

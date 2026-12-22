@@ -821,6 +821,21 @@ describe("the sources row's groups", () => {
       ).toEqual([["Dz. U. z 1964 r. poz. 93", 2]]);
     });
 
+    test("a publisher's address follows the same policy as a public page", () => {
+      const eli = [
+        statute("https://www.e-sbirka.cz/eli/cz/sb/2006/262"),
+        statute("https://www.e-sbirka.cz/eli/cz/sb/2006/262/2026-08-29"),
+      ];
+      expect(
+        groupSourceEntries({
+          appOrigins,
+          entries: eli,
+          parts: [],
+          isPublished: () => false,
+        }),
+      ).toEqual({ groups: [], rest: eli });
+    });
+
     test("the policy decides where no other is given", () => {
       expect(grouped()).toEqual(grouped(isPublicLegislationPageCountry));
     });
