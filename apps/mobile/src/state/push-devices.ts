@@ -49,6 +49,45 @@ export const registerPushDevice = async ({
     return Result.ok(undefined);
   });
 
+/**
+ * Registers this phone once per sign-in. An attempt without the person's
+ * leave, a device token or an answer leaves it to the next one, so allowing
+ * notifications in the system settings and coming back is enough.
+ */
+export const createPushRegistrar = ({
+  currentDevice,
+  onRegistered,
+  register,
+}: {
+  /** This phone, or null without the person's leave or a device token. */
+  readonly currentDevice: (options: {
+    readonly ask: boolean;
+  }) => Promise<PushDevice | null>;
+  readonly onRegistered: () => void;
+  readonly register: (device: PushDevice) => Promise<Result<void, ApiError>>;
+}) => {
+  let state: "idle" | "attempting" | "registered" = "idle";
+  return {
+    attempt: async ({ ask }: { readonly ask: boolean }): Promise<void> => {
+      if (state !== "idle") {
+        return;
+      }
+      state = "attempting";
+      const device = await Result.tryPromise(
+        async () => await currentDevice({ ask }),
+      );
+      const registered =
+        device.isOk() && device.value !== null
+          ? (await register(device.value)).isOk()
+          : false;
+      state = registered ? "registered" : "idle";
+      if (registered) {
+        onRegistered();
+      }
+    },
+  };
+};
+
 /** Stops the server sending to this phone, as the person signs out. */
 export const unregisterPushDevice = async ({
   fetch,

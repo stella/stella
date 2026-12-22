@@ -1042,7 +1042,8 @@
         }
       },
       "loadFailed": "Az értesítési beállításait nem sikerült betölteni.",
-      "pushUnavailable": "A push értesítésekhez jelentkezzen be a stella appba a telefonján.",
+      "pushNotAllowed": "A push értesítések nincsenek bekapcsolva a stella alkalmazáshoz ezen a telefonon. Engedélyezze az értesítéseket a Beállításokban, majd térjen vissza ide.",
+      "pushUnsupported": "Az alkalmazásnak ez a verziója nem tud push értesítéseket fogadni.",
       "saveFailed": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
       "saveUnconfirmed": "A kiszolgáló nem válaszolt, ezért lehet, hogy ez a beállítás nincs mentve. Töltse be újra, hogy lássa, mi lett mentve."
     },

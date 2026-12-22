@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { View } from "react-native";
+import { Linking, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import {
@@ -16,12 +16,12 @@ import { Text } from "@stll/ui/text";
 
 import { LoadFailedCard } from "@/components/load-failure";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
+import { PUSH_NOTIFICATIONS } from "@/env";
 import { notificationCell } from "@/state/notification-preferences";
 import type {
   NotificationCell,
   NotificationPreferenceRow,
   NotificationPreferencesStore,
-  NotificationSaveProblem,
 } from "@/state/notification-preferences";
 
 /** What each channel's column is called, the same words the web uses. */
@@ -91,48 +91,56 @@ export const NotificationPreferencesSetting = ({
           />
         ))}
       </View>
-      {pushOff ? (
+      {pushOff ? <PushOffNotice /> : null}
+      {view.refused === null ? null : (
         <View className="px-1">
-          <Text variant="caption">{t("pushUnavailable")}</Text>
+          <WriteFailureNotice
+            failure={writeFailure(view.refused)}
+            message={t("saveFailed")}
+          />
         </View>
-      ) : null}
-      <View className="px-1">
-        <SaveProblem
-          onReload={() => {
-            void store.refresh();
-          }}
-          problem={view.problem}
-        />
-      </View>
+      )}
+      {view.unconfirmed.size === 0 ? null : (
+        <View className="gap-3 px-1">
+          <Text variant="caption">{t("saveUnconfirmed")}</Text>
+          <Button
+            onPress={() => {
+              void store.refresh();
+            }}
+            variant="outline"
+          >
+            {errors("reload")}
+          </Button>
+        </View>
+      )}
     </View>
   );
 };
 
-const SaveProblem = ({
-  onReload,
-  problem,
-}: {
-  readonly onReload: () => void;
-  readonly problem: NotificationSaveProblem | null;
-}) => {
+/**
+ * Why the push switches are off: the person is signed in here, so either this
+ * phone has not been allowed to notify them, or this build has no push.
+ */
+const PushOffNotice = () => {
   const t = useTranslations("notifications.preferences");
-  const errors = useTranslations("errors");
-  if (problem === null) {
-    return null;
-  }
-  if (problem.kind === "refused") {
+  const keyboard = useTranslations("keyboardDictation");
+  if (!PUSH_NOTIFICATIONS) {
     return (
-      <WriteFailureNotice
-        failure={writeFailure(problem.error)}
-        message={t("saveFailed")}
-      />
+      <View className="px-1">
+        <Text variant="caption">{t("pushUnsupported")}</Text>
+      </View>
     );
   }
   return (
-    <View className="gap-3">
-      <Text variant="caption">{t("saveUnconfirmed")}</Text>
-      <Button onPress={onReload} variant="outline">
-        {errors("reload")}
+    <View className="gap-3 px-1">
+      <Text variant="caption">{t("pushNotAllowed")}</Text>
+      <Button
+        onPress={() => {
+          void Linking.openSettings();
+        }}
+        variant="outline"
+      >
+        {keyboard("openSettings")}
       </Button>
     </View>
   );

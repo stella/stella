@@ -1042,7 +1042,8 @@
         }
       },
       "loadFailed": "Ihre Benachrichtigungseinstellungen konnten nicht geladen werden.",
-      "pushUnavailable": "Für Push melden Sie sich in der stella-App auf Ihrem Telefon an.",
+      "pushNotAllowed": "Push ist für stella auf diesem Telefon nicht aktiv. Erlauben Sie Benachrichtigungen in den Einstellungen und kehren Sie dann hierher zurück.",
+      "pushUnsupported": "Diese Version der App kann keine Push-Benachrichtigungen empfangen.",
       "saveFailed": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "saveUnconfirmed": "Ihr Server hat nicht geantwortet, daher ist diese Einstellung möglicherweise nicht gespeichert. Laden Sie neu, um zu sehen, was gespeichert ist."
     },

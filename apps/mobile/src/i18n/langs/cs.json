@@ -1042,7 +1042,8 @@
         }
       },
       "loadFailed": "Nastavení oznámení se nepodařilo načíst.",
-      "pushUnavailable": "Pro push oznámení se přihlaste do aplikace stella v telefonu.",
+      "pushNotAllowed": "Push oznámení nejsou pro aplikaci stella v tomto telefonu zapnutá. Povolte oznámení v Nastavení a pak se vraťte sem.",
+      "pushUnsupported": "Tato verze aplikace neumí přijímat push oznámení.",
       "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
       "saveUnconfirmed": "Server neodpověděl, takže toto nastavení možná není uložené. Načtěte znovu a uvidíte, co se uložilo."
     },

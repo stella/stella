@@ -1042,7 +1042,8 @@
         }
       },
       "loadFailed": "Nepavyko įkelti jūsų pranešimų nustatymų.",
-      "pushUnavailable": "Kad gautumėte push pranešimus, prisijunkite prie stella programos telefone.",
+      "pushNotAllowed": "Push pranešimai šiame telefone programai stella neįjungti. Leiskite pranešimus nustatymuose ir grįžkite čia.",
+      "pushUnsupported": "Ši programos versija negali gauti push pranešimų.",
       "saveFailed": "Šio nustatymo išsaugoti nepavyko. Bandykite dar kartą.",
       "saveUnconfirmed": "Jūsų serveris neatsakė, todėl šis nustatymas galėjo būti neišsaugotas. Įkelkite iš naujo ir pamatysite, kas išsaugota."
     },

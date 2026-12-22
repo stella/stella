@@ -1042,7 +1042,8 @@
         }
       },
       "loadFailed": "Vos réglages de notifications n’ont pas pu être chargés.",
-      "pushUnavailable": "Pour le push, connectez-vous à l’app stella sur votre téléphone.",
+      "pushNotAllowed": "Le push n’est pas activé pour stella sur ce téléphone. Autorisez les notifications dans Réglages, puis revenez ici.",
+      "pushUnsupported": "Cette version de l’app ne peut pas recevoir de notifications push.",
       "saveFailed": "Ce réglage n’a pas pu être enregistré. Réessayez.",
       "saveUnconfirmed": "Votre serveur n’a pas répondu : ce réglage n’est peut-être pas enregistré. Rechargez pour voir ce qui a été enregistré."
     },

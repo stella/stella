@@ -1042,7 +1042,8 @@
         }
       },
       "loadFailed": "Your notification settings could not be loaded.",
-      "pushUnavailable": "Push needs the stella app signed in on your phone.",
+      "pushNotAllowed": "Push is off for stella on this phone. Allow notifications in Settings, then come back here.",
+      "pushUnsupported": "This version of the app cannot receive push notifications.",
       "saveFailed": "This setting could not be saved. Try again.",
       "saveUnconfirmed": "Your server did not answer, so this setting may not be saved. Reload to see what was saved."
     },

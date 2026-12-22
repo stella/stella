@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -116,8 +116,7 @@ export const writeNotificationPreference = async ({
         source,
       }),
     );
-    const row = answer.preferences.find(({ kind }) => kind === update.kind);
-    return Result.ok(row?.channels[update.channel] ?? update.enabled);
+    return Result.ok(cellOf(answer.preferences, update.kind, update.channel));
   });
 
 /** One switch of the matrix: a kind on a channel. */
@@ -128,16 +127,6 @@ export const notificationCell = (
   channel: NotificationChannel,
 ): NotificationCell => `${kind}:${channel}`;
 
-/** Why the last change shows what it shows, when it is not what was asked. */
-export type NotificationSaveProblem =
-  /** The server refused it; the switch is back where it was. */
-  | { readonly kind: "refused"; readonly error: ApiError }
-  /**
-   * No answer came, and reading the preferences back failed too: the
-   * switch shows what was asked, which may or may not be stored.
-   */
-  | { readonly kind: "unconfirmed" };
-
 export type NotificationPreferencesView =
   | { readonly status: "loading" }
   | { readonly status: "failed"; readonly error: ApiError }
@@ -147,19 +136,38 @@ export type NotificationPreferencesView =
       readonly pushDeviceRegistered: boolean;
       /** Switches with a save on its way. */
       readonly saving: ReadonlySet<NotificationCell>;
-      /** Switches whose save got no answer that could be checked. */
+      /**
+       * Switches whose last save got no answer and could not be shown to
+       * have landed or failed: what they show may not be what is stored.
+       */
       readonly unconfirmed: ReadonlySet<NotificationCell>;
-      readonly problem: NotificationSaveProblem | null;
+      /** Why the server refused the last change; its switch went back. */
+      readonly refused: ApiError | null;
     };
 
+/** Answers a proxy gives for a server that may still be working. */
+const GATEWAY_STATUSES: readonly number[] = [502, 504];
+
 /**
- * Whether a failed save may still have been stored: no answer arrived (a lost
- * connection, a timeout), the answer could not be read, or the server failed
- * partway. A refusal (4xx) or a request never sent stored nothing.
+ * What a failed save says about the stored value.
+ *
+ * - `not-stored`: the server refused it (4xx), or it was never sent.
+ * - `finished`: the server failed and said so. It may have stored the change
+ *   first, but it is done, so reading the preferences back is conclusive.
+ * - `open`: no answer that could be read arrived. The server may still be
+ *   working on it, so reading back the old value does not mean it failed.
  */
-const mayHaveLanded = (error: ApiError): boolean =>
-  error._tag === "ApiRequestError" &&
-  (error.status === undefined || error.status >= 500);
+type FailedSave = "not-stored" | "finished" | "open";
+
+const failedSave = (error: ApiError): FailedSave => {
+  if (error._tag !== "ApiRequestError") {
+    return "not-stored";
+  }
+  if (error.status === undefined || GATEWAY_STATUSES.includes(error.status)) {
+    return "open";
+  }
+  return error.status >= 500 ? "finished" : "not-stored";
+};
 
 const withCell = (
   rows: readonly NotificationPreferenceRow[],
@@ -177,8 +185,11 @@ const cellOf = (
   rows: readonly NotificationPreferenceRow[],
   kind: NotificationKind,
   channel: NotificationChannel,
-): boolean | undefined =>
-  rows.find((row) => row.kind === kind)?.channels[channel];
+): boolean =>
+  (
+    rows.find((row) => row.kind === kind) ??
+    panic(`Notification preferences hold no row for ${kind}`)
+  ).channels[channel];
 
 /**
  * The person's notification preferences for one sign-in, kept apart from the
@@ -187,8 +198,9 @@ const cellOf = (
  *
  * A change shows at once and is saved on its own. A refused save puts the
  * switch back. A save with no answer is checked by reading the preferences
- * back; if that fails too, the switch is marked unconfirmed rather than
- * guessed. A read never overwrites a switch changed after the read was sent.
+ * back; unless that shows the change stored, the switch is marked unconfirmed
+ * rather than guessed, and stays so until a later read or save settles it. A
+ * read never overwrites a switch changed after the read was sent.
  */
 export const createNotificationPreferencesStore = ({
   fetch,
@@ -202,6 +214,10 @@ export const createNotificationPreferencesStore = ({
   /** Switches with a save on its way. */
   const saving = new Set<NotificationCell>();
   const unconfirmed = new Set<NotificationCell>();
+  /** The last refusal, and when it came, against `clock`. */
+  let refused: { readonly error: ApiError; readonly at: number } | null = null;
+  /** Whether this phone registered for alerts during this sign-in. */
+  let registeredHere = false;
   /** When each switch last changed, against `clock`. */
   const changedAt = new Map<
     NotificationCell,
@@ -224,14 +240,14 @@ export const createNotificationPreferencesStore = ({
   const ready = (
     rows: readonly NotificationPreferenceRow[],
     pushDeviceRegistered: boolean,
-    problem: NotificationSaveProblem | null,
   ): NotificationPreferencesView => ({
     status: "ready",
     rows,
-    pushDeviceRegistered,
+    // A read sent before this phone registered must not undo that.
+    pushDeviceRegistered: pushDeviceRegistered || registeredHere,
     saving: new Set(saving),
     unconfirmed: new Set(unconfirmed),
-    problem,
+    refused: refused?.error ?? null,
   });
 
   const read = async () => {
@@ -244,25 +260,24 @@ export const createNotificationPreferencesStore = ({
       return;
     }
     // A switch changed since this read was sent keeps what it shows now.
-    const current = view.status === "ready" ? view.rows : [];
     let rows = answer.value.rows;
-    for (const [cell, { kind, channel, at }] of changedAt) {
-      if (at <= sentAt && !saving.has(cell)) {
-        continue;
-      }
-      const shown = cellOf(current, kind, channel);
-      if (shown !== undefined) {
-        rows = withCell(rows, kind, channel, shown);
+    if (view.status === "ready") {
+      for (const [cell, { kind, channel, at }] of changedAt) {
+        if (at > sentAt || saving.has(cell)) {
+          const shown = cellOf(view.rows, kind, channel);
+          rows = withCell(rows, kind, channel, shown);
+        }
       }
     }
     for (const cell of unconfirmed) {
-      if ((changedAt.get(cell)?.at ?? 0) <= sentAt) {
+      if (!saving.has(cell) && (changedAt.get(cell)?.at ?? 0) <= sentAt) {
         unconfirmed.delete(cell);
       }
     }
-    const problem =
-      view.status === "ready" && unconfirmed.size > 0 ? view.problem : null;
-    publish(ready(rows, answer.value.pushDeviceRegistered, problem));
+    if (refused !== null && refused.at <= sentAt) {
+      refused = null;
+    }
+    publish(ready(rows, answer.value.pushDeviceRegistered));
   };
 
   /** Reads the preferences again; one read at a time. */
@@ -273,29 +288,35 @@ export const createNotificationPreferencesStore = ({
     await reading;
   };
 
-  /** Shows `enabled` for the switch, settling its save. */
+  /** Ends the switch's save, showing `enabled` for it. */
   const settle = (
-    kind: NotificationKind,
-    channel: NotificationChannel,
-    enabled: boolean,
-    problem: NotificationSaveProblem | null,
+    { kind, channel }: Omit<NotificationPreferenceUpdate, "enabled">,
+    outcome: {
+      readonly enabled: boolean;
+      /** Whether `enabled` is known to be what the server holds. */
+      readonly certainty: "confirmed" | "unconfirmed";
+      readonly refusal: ApiError | null;
+    },
   ) => {
     const cell = notificationCell(kind, channel);
+    const at = ++clock;
     saving.delete(cell);
-    changedAt.set(cell, { kind, channel, at: ++clock });
-    if (problem?.kind === "unconfirmed") {
+    changedAt.set(cell, { kind, channel, at });
+    if (outcome.certainty === "unconfirmed") {
       unconfirmed.add(cell);
     } else {
       unconfirmed.delete(cell);
+    }
+    if (outcome.refusal !== null) {
+      refused = { error: outcome.refusal, at };
     }
     if (view.status !== "ready") {
       return;
     }
     publish(
       ready(
-        withCell(view.rows, kind, channel, enabled),
+        withCell(view.rows, kind, channel, outcome.enabled),
         view.pushDeviceRegistered,
-        problem ?? (unconfirmed.size > 0 ? view.problem : null),
       ),
     );
   };
@@ -310,43 +331,64 @@ export const createNotificationPreferencesStore = ({
       return;
     }
     const before = cellOf(view.rows, kind, channel);
-    if (before === undefined || before === enabled) {
+    if (before === enabled) {
       return;
     }
+    // An unconfirmed switch stays so while it saves again: only this save's
+    // outcome says what is stored.
+    const beforeUnconfirmed = unconfirmed.has(cell);
     saving.add(cell);
     changedAt.set(cell, { kind, channel, at: ++clock });
-    unconfirmed.delete(cell);
+    refused = null;
     publish(
       ready(
         withCell(view.rows, kind, channel, enabled),
         view.pushDeviceRegistered,
-        null,
       ),
     );
-    const saved = await writeNotificationPreference({
-      fetch,
-      source,
-      update: { kind, channel, enabled },
-    });
+    const update = { kind, channel, enabled };
+    const saved = await writeNotificationPreference({ fetch, source, update });
     if (saved.isOk()) {
-      settle(kind, channel, saved.value, null);
+      settle(update, {
+        enabled: saved.value,
+        certainty: "confirmed",
+        refusal: null,
+      });
       return;
     }
-    if (!mayHaveLanded(saved.error)) {
-      settle(kind, channel, before, { kind: "refused", error: saved.error });
+    const { error } = saved;
+    const failure = failedSave(error);
+    if (failure === "not-stored" && !beforeUnconfirmed) {
+      settle(update, {
+        enabled: before,
+        certainty: "confirmed",
+        refusal: error,
+      });
       return;
     }
     const stored = await readNotificationPreferences({ fetch, source });
     if (stored.isErr()) {
-      settle(kind, channel, enabled, { kind: "unconfirmed" });
+      settle(update, {
+        enabled: failure === "not-stored" ? before : enabled,
+        certainty: "unconfirmed",
+        refusal: failure === "not-stored" ? error : null,
+      });
       return;
     }
-    const now = cellOf(stored.value.rows, kind, channel) ?? before;
+    const now = cellOf(stored.value.rows, kind, channel);
+    if (failure === "not-stored") {
+      settle(update, { enabled: now, certainty: "confirmed", refusal: error });
+      return;
+    }
+    if (now === enabled) {
+      settle(update, { enabled: now, certainty: "confirmed", refusal: null });
+      return;
+    }
     settle(
-      kind,
-      channel,
-      now,
-      now === enabled ? null : { kind: "refused", error: saved.error },
+      update,
+      failure === "finished"
+        ? { enabled: now, certainty: "confirmed", refusal: error }
+        : { enabled: now, certainty: "unconfirmed", refusal: null },
     );
   };
 
@@ -367,6 +409,13 @@ export const createNotificationPreferencesStore = ({
       await refresh();
     },
     toggle,
+    /** This phone registered for alerts, so push reaches the person now. */
+    pushRegistered: () => {
+      registeredHere = true;
+      if (view.status === "ready") {
+        publish(ready(view.rows, true));
+      }
+    },
   };
 };
 

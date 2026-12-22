@@ -1042,7 +1042,8 @@
         }
       },
       "loadFailed": "Não foi possível carregar suas configurações de notificações.",
-      "pushUnavailable": "Para receber push, entre no app stella no seu celular.",
+      "pushNotAllowed": "O push não está ativado para o stella neste celular. Permita as notificações em Ajustes e depois volte aqui.",
+      "pushUnsupported": "Esta versão do app não pode receber notificações push.",
       "saveFailed": "Não foi possível salvar esta configuração. Tente novamente.",
       "saveUnconfirmed": "Seu servidor não respondeu, então esta configuração pode não ter sido salva. Recarregue para ver o que foi salvo."
     },

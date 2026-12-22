@@ -247,6 +247,19 @@ const scriptedPhone = () => {
 const PATCH = "PATCH /v1/me/notification-preferences";
 const GET = "GET /v1/me/notification-preferences";
 
+/** What the settings show besides the switches themselves. */
+const notices = (view: NotificationPreferencesView) =>
+  view.status === "ready"
+    ? {
+        refused:
+          view.refused?._tag === "ApiRequestError"
+            ? (view.refused.status ?? "no answer")
+            : (view.refused?._tag ?? null),
+        saving: [...view.saving],
+        unconfirmed: [...view.unconfirmed],
+      }
+    : undefined;
+
 const mentionEmail = (view: NotificationPreferencesView) =>
   view.status === "ready"
     ? view.rows.find(({ kind }) => kind === NOTIFICATION_KIND.MENTION)?.channels
@@ -260,6 +273,17 @@ const stored = (changes: Partial<NotificationPreferenceMatrix> = {}) => ({
 
 const EMAIL_OFF = { ...ALL_ON, email: false };
 
+/** Turns mention emails off with no answer and nothing to read back. */
+const leaveMentionEmailUnconfirmed = async (
+  phone: ReturnType<typeof scriptedPhone>,
+) => {
+  phone.answer(stored());
+  await phone.preferences.refresh();
+  phone.drop();
+  phone.drop();
+  await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+};
+
 describe("the phone's notification switches", () => {
   test("a refused save puts the switch back and says why", async () => {
     const phone = scriptedPhone();
@@ -271,7 +295,11 @@ describe("the phone's notification switches", () => {
 
     const view = phone.preferences.read();
     expect(mentionEmail(view)).toBe(true);
-    expect(view.status === "ready" && view.problem?.kind).toBe("refused");
+    expect(notices(view)).toEqual({
+      refused: 403,
+      saving: [],
+      unconfirmed: [],
+    });
     expect(phone.sent.map(({ route }) => route)).toEqual([GET, PATCH]);
   });
 
@@ -290,9 +318,8 @@ describe("the phone's notification switches", () => {
     expect(mentionEmail(view)).toBe(true);
     expect(
       view.status === "ready" &&
-        view.problem?.kind === "refused" &&
-        view.problem.error._tag === "ApiRequestError" &&
-        view.problem.error.code,
+        view.refused?._tag === "ApiRequestError" &&
+        view.refused.code,
     ).toBe(TWO_FACTOR_SETUP_REQUIRED_CODE);
   });
 
@@ -308,22 +335,173 @@ describe("the phone's notification switches", () => {
 
     const view = phone.preferences.read();
     expect(mentionEmail(view)).toBe(false);
-    expect(view.status === "ready" && view.problem).toBeNull();
+    expect(notices(view)).toEqual({
+      refused: null,
+      saving: [],
+      unconfirmed: [],
+    });
     expect(phone.sent.map(({ route }) => route)).toEqual([GET, PATCH, GET]);
   });
 
-  test("a lost save that was not stored goes back, as the server reads it", async () => {
+  test.each([
+    { answer: "none", status: undefined },
+    { answer: "a proxy's 502", status: 502 },
+    { answer: "a proxy's 504", status: 504 },
+  ])(
+    "a lost save not stored yet stays unconfirmed, since it may still land ($answer)",
+    async ({ status }) => {
+      const phone = scriptedPhone();
+      phone.answer(stored());
+      await phone.preferences.refresh();
+      if (status === undefined) {
+        phone.drop();
+      } else {
+        phone.answer({}, status);
+      }
+      // Read back while the server is still saving: the old value.
+      phone.answer(stored());
+
+      await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+
+      const view = phone.preferences.read();
+      expect(mentionEmail(view)).toBe(true);
+      expect(notices(view)).toEqual({
+        refused: null,
+        saving: [],
+        unconfirmed: ["mention:email"],
+      });
+
+      // The save lands afterwards, and reloading shows it.
+      phone.answer(stored({ [NOTIFICATION_KIND.MENTION]: EMAIL_OFF }));
+      await phone.preferences.refresh();
+      const reloaded = phone.preferences.read();
+      expect(mentionEmail(reloaded)).toBe(false);
+      expect(notices(reloaded)?.unconfirmed).toEqual([]);
+    },
+  );
+
+  test("a save the server failed goes back once a read shows it was not stored", async () => {
     const phone = scriptedPhone();
     phone.answer(stored());
     await phone.preferences.refresh();
-    phone.drop();
+    phone.answer({ message: "Could not be saved" }, 503);
     phone.answer(stored());
 
     await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
 
     const view = phone.preferences.read();
     expect(mentionEmail(view)).toBe(true);
-    expect(view.status === "ready" && view.problem?.kind).toBe("refused");
+    expect(notices(view)).toEqual({
+      refused: 503,
+      saving: [],
+      unconfirmed: [],
+    });
+  });
+
+  test.each([
+    { outcome: "stored", status: 200, refused: null },
+    { outcome: "refused", status: 403, refused: 403 },
+  ])(
+    "another switch's $outcome save leaves an unconfirmed switch unconfirmed",
+    async ({ refused, status }) => {
+      const phone = scriptedPhone();
+      await leaveMentionEmailUnconfirmed(phone);
+      phone.answer(
+        stored({ [NOTIFICATION_KIND.TASK_ASSIGNED]: EMAIL_OFF }),
+        status,
+      );
+
+      const saving = phone.preferences.toggle(
+        NOTIFICATION_KIND.TASK_ASSIGNED,
+        "email",
+        false,
+      );
+      expect(notices(phone.preferences.read())?.unconfirmed).toEqual([
+        "mention:email",
+      ]);
+      await saving;
+
+      expect(notices(phone.preferences.read())).toEqual({
+        refused,
+        saving: [],
+        unconfirmed: ["mention:email"],
+      });
+    },
+  );
+
+  test("a refused change to an unconfirmed switch shows what the server holds, not the unchecked value", async () => {
+    const phone = scriptedPhone();
+    await leaveMentionEmailUnconfirmed(phone);
+    expect(mentionEmail(phone.preferences.read())).toBe(false);
+    // The first save was never stored; turning the switch back on is refused.
+    phone.answer({ message: "Not allowed" }, 403);
+    phone.answer(stored());
+
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", true);
+
+    const view = phone.preferences.read();
+    expect(mentionEmail(view)).toBe(true);
+    expect(notices(view)).toEqual({
+      refused: 403,
+      saving: [],
+      unconfirmed: [],
+    });
+  });
+
+  test("a refused change to an unconfirmed switch stays unconfirmed when it cannot be read back", async () => {
+    const phone = scriptedPhone();
+    await leaveMentionEmailUnconfirmed(phone);
+    phone.answer({ message: "Not allowed" }, 403);
+    phone.drop();
+
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", true);
+
+    const view = phone.preferences.read();
+    expect(mentionEmail(view)).toBe(false);
+    expect(notices(view)).toEqual({
+      refused: 403,
+      saving: [],
+      unconfirmed: ["mention:email"],
+    });
+  });
+
+  test("a read sent before a refusal does not take its explanation away", async () => {
+    const phone = scriptedPhone();
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    const answerRead = phone.hold(stored());
+    const reading = phone.preferences.refresh();
+    phone.answer({ message: "Not allowed" }, 403);
+    await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
+
+    answerRead();
+    await reading;
+    expect(notices(phone.preferences.read())?.refused).toBe(403);
+
+    // The next reading starts afresh.
+    phone.answer(stored());
+    await phone.preferences.refresh();
+    expect(notices(phone.preferences.read())?.refused).toBeNull();
+  });
+
+  test("push opens once this phone registers, whatever an earlier read answers", async () => {
+    const phone = scriptedPhone();
+    const withoutPhone = { ...stored(), pushDeviceRegistered: false };
+    const pushOpen = () => {
+      const view = phone.preferences.read();
+      return view.status === "ready" && view.pushDeviceRegistered;
+    };
+    phone.answer(withoutPhone);
+    await phone.preferences.refresh();
+    expect(pushOpen()).toBe(false);
+    const answerRead = phone.hold(withoutPhone);
+    const reading = phone.preferences.refresh();
+
+    phone.preferences.pushRegistered();
+    expect(pushOpen()).toBe(true);
+    answerRead();
+    await reading;
+    expect(pushOpen()).toBe(true);
   });
 
   test("a lost save that cannot be read back is marked unconfirmed, not guessed", async () => {
@@ -336,18 +514,23 @@ describe("the phone's notification switches", () => {
     await phone.preferences.toggle(NOTIFICATION_KIND.MENTION, "email", false);
 
     const view = phone.preferences.read();
-    expect(view.status === "ready" && view.problem?.kind).toBe("unconfirmed");
-    expect(view.status === "ready" && [...view.unconfirmed]).toEqual([
-      "mention:email",
-    ]);
+    expect(mentionEmail(view)).toBe(false);
+    expect(notices(view)).toEqual({
+      refused: null,
+      saving: [],
+      unconfirmed: ["mention:email"],
+    });
 
     // Reading again settles it with what the server holds.
     phone.answer(stored({ [NOTIFICATION_KIND.MENTION]: EMAIL_OFF }));
     await phone.preferences.refresh();
     const settled = phone.preferences.read();
     expect(mentionEmail(settled)).toBe(false);
-    expect(settled.status === "ready" && settled.problem).toBeNull();
-    expect(settled.status === "ready" && settled.unconfirmed.size).toBe(0);
+    expect(notices(settled)).toEqual({
+      refused: null,
+      saving: [],
+      unconfirmed: [],
+    });
   });
 
   test("closing and reopening the sheet during a save keeps the save, its lock and its value", async () => {
