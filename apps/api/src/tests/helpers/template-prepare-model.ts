@@ -1,11 +1,9 @@
-import { createTestState } from "@stll/test-state";
-
-import { env } from "@/api/env";
+import type { ScriptedProviderTestState } from "@/api/tests/helpers/chat-scripted-provider";
 import { captureTemplateModel } from "@/api/tests/helpers/template-model";
 
-const testState = createTestState({ file: import.meta.path, config: env });
-
-export const capturePrepareModel = () =>
+/** Each test file passes its own fixture: one created here would belong to the
+ *  first file that imports this module and be closed for the next. */
+export const capturePrepareModel = (testState: ScriptedProviderTestState) =>
   captureTemplateModel(testState, {
     suggestions: [
       {

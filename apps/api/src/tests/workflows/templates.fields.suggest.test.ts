@@ -1,5 +1,8 @@
 import * as v from "valibot";
 
+import { createTestState } from "@stll/test-state";
+
+import { env } from "@/api/env";
 import suggest from "@/api/handlers/templates/fields/suggest";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
@@ -13,11 +16,13 @@ import { capturePrepareModel } from "@/api/tests/helpers/template-prepare-model"
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 testWriteWorkflow(
   suggest,
   "suggestions cover only the text that was sent, after unreadable AI settings are refused",
   async (verify) => {
-    const model = capturePrepareModel();
+    const model = capturePrepareModel(testState);
     const db = createScopedDbMock({
       select: () => ({
         from: () => ({ where: () => ({ limit: async () => [] }) }),
