@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.13.1
+
+### Patch Changes
+
+- [#11915](https://github.com/stella/stella/pull/11915) [`be73a47`](https://github.com/stella/stella/commit/be73a471571db55eb4ac265c48e1c273dcd4f0da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A page whose search stopped before it read every match now says so: an empty one prints `(no results reached)` instead of `(no results)`, and every format writes a `stopped:` line to stderr, including a full read and the last page of `--all`.
+
 ## 9.13.0
 
 ### Minor Changes
