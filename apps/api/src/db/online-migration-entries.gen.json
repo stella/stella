@@ -351,7 +351,7 @@
   },
   {
     "id": "constraints-notification-task-assigned-constraints",
-    "lifecycle": "finalized",
+    "lifecycle": "pending",
     "type": "constraints"
   },
   {
@@ -3279,7 +3279,7 @@
   },
   {
     "id": "repairs-notification-task-assigned-constraint-validations",
-    "lifecycle": "finalized",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
