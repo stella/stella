@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
+import type { SelectedFields } from "drizzle-orm/pg-core";
 
 import { ENTITY_DELETE_MODE } from "@stll/api-contract/entity-delete";
 
@@ -201,19 +202,17 @@ describe("deleting folders only if they are empty", () => {
       await matter.safeDb(async (tx) => {
         const select = tx.select.bind(tx);
         spyOn(tx, "select").mockImplementation(
-          asTestRaw<typeof tx.select>(
-            (columns: Record<string, unknown> = {}) => {
-              if (Object.hasOwn(columns, "status") && moves === 0) {
-                moves += 1;
-                queuedMove = tx
-                  .update(entities)
-                  .set({ parentId: matter.other })
-                  .where(eq(entities.id, moved))
-                  .execute();
-              }
-              return select(asTestRaw(columns));
-            },
-          ),
+          asTestRaw<typeof tx.select>((columns: SelectedFields = {}) => {
+            if (Object.hasOwn(columns, "status") && moves === 0) {
+              moves += 1;
+              queuedMove = tx
+                .update(entities)
+                .set({ parentId: matter.other })
+                .where(eq(entities.id, moved))
+                .execute();
+            }
+            return select(columns);
+          }),
         );
         return await run(tx);
       });
