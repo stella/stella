@@ -18,6 +18,9 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { SKILL_BLIND_TEST_STATUSES } from "@stll/api-contract/skill-blind-test";
+import type { SkillBlindTestStatus } from "@stll/api-contract/skill-blind-test";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import { member } from "@/api/db/auth-schema";
@@ -56,6 +59,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { logger } from "@/api/lib/observability/logger";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedSkillBlindTestId } from "@/api/lib/safe-id-boundaries";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -85,6 +89,7 @@ import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
@@ -921,11 +926,47 @@ describe("the order of a blind test", () => {
         await confirm.handler(contextFor({ params, body: { points } })),
       )?.code,
     ).toBe(404);
-    await testDb.update(skillBlindTests).set({ status: "stopped" });
+    await testDb.update(skillBlindTests).set({
+      ...skillBlindTestStateFields("stopped"),
+      status: "stopped",
+    });
     expect(
       handlerFailure(await runAgain.handler(contextFor({ params })))?.code,
     ).toBe(404);
     expect(queued).toEqual([]);
+  });
+
+  test("a test carries the fields of its own status only", async () => {
+    const id = await startedId();
+    const write = async (
+      status: SkillBlindTestStatus,
+      changed: Partial<ReturnType<typeof skillBlindTestStateFields>>,
+    ) =>
+      await testDb
+        .update(skillBlindTests)
+        .set({ ...skillBlindTestStateFields(status), ...changed, status })
+        .where(eq(skillBlindTests.id, brandPersistedSkillBlindTestId(id)));
+    const foreign = {
+      queued: { errorCode: "internal" },
+      running: { startedAt: null },
+      awaiting_points: { pointsCiphertext: null, pointsIv: null },
+      completed: { comparisonCiphertext: null, comparisonIv: null },
+      failed: { errorCode: null },
+      stopped: { finishedAt: null },
+    } as const satisfies Record<
+      SkillBlindTestStatus,
+      Partial<ReturnType<typeof skillBlindTestStateFields>>
+    >;
+    for (const status of SKILL_BLIND_TEST_STATUSES) {
+      await write(status, {});
+      expect(
+        isPgConstraintError(
+          await rejectionOf(write(status, foreign[status])),
+          PG_ERROR.CHECK_VIOLATION,
+          "skill_blind_tests_state_fields_check",
+        ),
+      ).toBe(true);
+    }
   });
 
   test("one organization runs one test at a time", async () => {
@@ -1180,7 +1221,12 @@ describe("deleting a skill", () => {
     await work(id);
     await testDb
       .update(skillBlindTests)
-      .set({ skillId: own, status: "completed", userId })
+      .set({
+        ...skillBlindTestStateFields("completed"),
+        skillId: own,
+        status: "completed",
+        userId,
+      })
       .where(eq(skillBlindTests.id, brandPersistedSkillBlindTestId(id)));
     return { id, own };
   };

@@ -3,11 +3,7 @@ import { Result } from "better-result";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
-import {
-  deleteBlindTest,
-  readBlindTestState,
-} from "@/api/lib/skill-blind-tests/store";
-import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import { deleteBlindTest } from "@/api/lib/skill-blind-tests/store";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 import { blindTestNotFoundError } from "./job";
@@ -41,23 +37,18 @@ const deleteTest = createSafeRootHandler(
     session,
     user,
   }) {
-    const organizationId = session.activeOrganizationId;
-    const key = { id: testId, organizationId, userId: user.id };
+    const key = {
+      id: testId,
+      organizationId: session.activeOrganizationId,
+      userId: user.id,
+    };
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
-        const state = await readBlindTestState(tx, key);
-        if (state === null) {
-          return Result.err(blindTestNotFoundError());
+        const removed = await deleteBlindTest(tx, key, recordAuditEvent);
+        if (Result.isError(removed)) {
+          return Result.err(legalHoldRefusal(removed.error));
         }
-        const hold = await requireNoHold({
-          tx,
-          organizationId,
-          target: { type: "matter", workspaceId: state.workspaceId },
-        });
-        if (Result.isError(hold)) {
-          return Result.err(legalHoldRefusal(hold.error));
-        }
-        return (await deleteBlindTest(tx, key, recordAuditEvent))
+        return removed.value
           ? Result.ok({ id: testId })
           : Result.err(blindTestNotFoundError());
       }),

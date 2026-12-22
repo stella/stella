@@ -15,6 +15,7 @@ import type {
   GatedTestDb,
 } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
@@ -119,6 +120,7 @@ const insertTests = async (
         packetIv: SEALED,
         outcomeCiphertext: SEALED,
         outcomeIv: SEALED,
+        ...skillBlindTestStateFields(status),
         startedAt: new Date(NOW.getTime() - DAY_IN_MS),
         expiresAt,
       })),

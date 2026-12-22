@@ -362,6 +362,7 @@ import type {
   StoredOutcome,
   StoredPacket,
 } from "@/api/lib/skill-blind-tests/contract";
+import type { StepValue } from "@/api/lib/skill-blind-tests/store";
 import type {
   generateTanStackObjectForTask,
   generateTanStackTextForTask,
@@ -372,6 +373,7 @@ import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-bi
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
+import { skillBlindTestStateFields } from "@/api/tests/helpers/skill-blind-test-state-fields";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -5966,6 +5968,24 @@ testState.beforeAll(async () => {
       skillPassage: null,
     } satisfies StoredOutcome),
   );
+  const blindTestPoints = await encryptContent(
+    ids.orgB,
+    JSON.stringify([] satisfies StepValue["points"]),
+  );
+  const blindTestAnswer = await encryptContent(
+    ids.orgB,
+    JSON.stringify({
+      text: "",
+      filesOpened: [],
+    } satisfies StepValue["skillAnswer"]),
+  );
+  const blindTestComparison = await encryptContent(
+    ids.orgB,
+    JSON.stringify({
+      results: [],
+      extras: [],
+    } satisfies StepValue["comparison"]),
+  );
   await testDb.insert(skillBlindTests).values(
     [skillBlindTestB, skillBlindTestToDeleteB].map((id) => ({
       id,
@@ -5975,6 +5995,15 @@ testState.beforeAll(async () => {
       skillId: agentSkillB,
       skillContentHash: sha256Hex("isolation-skill-b"),
       status: "completed" as const,
+      ...skillBlindTestStateFields("completed"),
+      pointsCiphertext: blindTestPoints.ciphertext,
+      pointsIv: blindTestPoints.iv,
+      skillAnswerCiphertext: blindTestAnswer.ciphertext,
+      skillAnswerIv: blindTestAnswer.iv,
+      plainAnswerCiphertext: blindTestAnswer.ciphertext,
+      plainAnswerIv: blindTestAnswer.iv,
+      comparisonCiphertext: blindTestComparison.ciphertext,
+      comparisonIv: blindTestComparison.iv,
       documentCount: 1,
       promptVersion: 1,
       confirmedUnits: 1,

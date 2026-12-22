@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, desc, eq, isNotNull, lte, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
@@ -49,7 +49,9 @@ import {
   requireRefusal,
 } from "@/api/lib/skill-blind-tests/eligibility";
 import { SKILL_BLIND_TEST_TRANSITIONS } from "@/api/lib/skill-blind-tests/transitions";
+import type { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import {
+  requireNoHold,
   shareLegalHoldFences,
   skillBlindTestHeld,
 } from "@/api/lib/workspaces/legal-holds/holds";
@@ -700,17 +702,30 @@ export const decideBlindTestPoint = async (
   return updated.decisions;
 };
 
+/** Deletes a test under its matter's hold fence; false when there is none. */
 export const deleteBlindTest = async (
   tx: Transaction,
   key: BlindTestKey,
   recordAuditEvent: AuditRecorder,
-): Promise<boolean> => {
+): Promise<Result<boolean, LegalHoldActiveError>> => {
+  const state = await readBlindTestState(tx, key);
+  if (state === null) {
+    return Result.ok(false);
+  }
+  const hold = await requireNoHold({
+    tx,
+    organizationId: key.organizationId,
+    target: { type: "matter", workspaceId: state.workspaceId },
+  });
+  if (Result.isError(hold)) {
+    return Result.err(hold.error);
+  }
   const deleted = await tx
     .delete(skillBlindTests)
     .where(ownBlindTest(key))
     .returning({ id: skillBlindTests.id });
   if (deleted.length === 0) {
-    return false;
+    return Result.ok(false);
   }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.DELETE,
@@ -718,7 +733,7 @@ export const deleteBlindTest = async (
     resourceId: key.id,
     metadata: {},
   });
-  return true;
+  return Result.ok(true);
 };
 
 /**

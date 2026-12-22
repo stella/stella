@@ -12,6 +12,7 @@ import type {
   SkillBlindTestStatus,
 } from "@stll/api-contract/skill-blind-test";
 
+import { stateFieldsCheck } from "../state-fields";
 import {
   bytea,
   jsonb,
@@ -166,6 +167,35 @@ export const skillBlindTests = p.pgTable(
       "skill_blind_tests_points_first_check",
       sql`${table.pointsConfirmedAt} IS NOT NULL OR num_nonnulls(${table.skillAnswerCiphertext}, ${table.plainAnswerCiphertext}, ${table.comparisonCiphertext}) = 0`,
     ),
+    stateFieldsCheck({
+      name: "skill_blind_tests_state_fields_check",
+      state: table.status,
+      rules: {
+        queued: { absent: [table.errorCode, table.finishedAt] },
+        running: {
+          required: [table.startedAt],
+          absent: [table.errorCode, table.finishedAt],
+        },
+        awaiting_points: {
+          required: [table.startedAt, table.pointsCiphertext],
+          absent: [table.errorCode, table.finishedAt, table.pointsConfirmedAt],
+        },
+        completed: {
+          required: [
+            table.finishedAt,
+            table.pointsCiphertext,
+            table.pointsConfirmedAt,
+            table.skillAnswerCiphertext,
+            table.plainAnswerCiphertext,
+            table.comparisonCiphertext,
+          ],
+          absent: [table.errorCode],
+        },
+        // It may have failed before a worker took it.
+        failed: { required: [table.errorCode, table.finishedAt] },
+        stopped: { required: [table.finishedAt], absent: [table.errorCode] },
+      },
+    }),
     ...skillBlindTestPolicies(),
   ],
 );
