@@ -3,7 +3,10 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { orderCitingDecisions } from "./provision-citing-decisions.logic";
+import {
+  citationSectionView,
+  orderCitingDecisions,
+} from "./provision-citing-decisions.logic";
 
 // A small id alphabet, so generated lists overlap the way a leading read and
 // the full list do: the same decision arriving through both.
@@ -82,3 +85,76 @@ describe("orderCitingDecisions", () => {
     );
   });
 });
+
+const leadingReads = {
+  pending: { status: "pending", hasRows: false },
+  error: { status: "error", hasRows: false },
+  rows: { status: "success", hasRows: true },
+  empty: { status: "success", hasRows: false },
+} as const;
+
+const listReads = {
+  ...leadingReads,
+  cursor: leadingReads.empty,
+};
+
+const countReads = {
+  building: { status: "building", value: undefined },
+  counted: { status: "ready", value: 12 },
+  missing: { status: "ready", value: undefined },
+  error: { status: "error", value: undefined },
+} as const;
+
+const sectionCases = [false, true].flatMap((filtered) =>
+  Object.entries(countReads).flatMap(([counts, projection]) =>
+    Object.entries(listReads).flatMap(([page, list]) =>
+      Object.entries(leadingReads).map(([head, leading]) => ({
+        filtered,
+        counts,
+        projection,
+        page,
+        list,
+        head,
+        leading,
+      })),
+    ),
+  ),
+);
+
+for (const {
+  filtered,
+  counts,
+  projection,
+  page,
+  list,
+  head,
+  leading,
+} of sectionCases) {
+  test(`citation section filtered=${filtered} counts=${counts} list=${page} leading=${head}`, () => {
+    const view = citationSectionView({
+      filtered,
+      counts: projection,
+      list: { ...list, hasNextPage: page === "cursor" },
+      leading,
+    });
+    // The filter form is available in every visible section. Only a terminal
+    // filter miss may show empty copy and its dedicated clear action.
+    if (filtered) {
+      expect(view.visible).toBe(true);
+    }
+    expect(view.count).toBe(counts === "counted" ? 12 : null);
+    expect(view.filteredEmpty).toBe(filtered && page === "empty");
+    expect(view.retryCounts).toBe(counts === "error");
+    expect(view.visible && view.retryList).toBe(page === "error");
+    expect(view.visible && view.retryLeading).toBe(head === "error");
+    expect(view.visible && view.loadMore).toBe(page === "cursor");
+    if (page === "rows" || head === "rows") {
+      expect(view.visible).toBe(true);
+    }
+    if (!filtered && (head === "pending" || head === "empty")) {
+      const suppressLoader =
+        counts === "missing" && head === "pending" && page === "pending";
+      expect(view.visible).toBe(page !== "empty" && !suppressLoader);
+    }
+  });
+}

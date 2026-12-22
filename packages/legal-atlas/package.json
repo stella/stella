@@ -171,6 +171,7 @@
   "dependencies": {
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/legal-ast": "workspace:*",

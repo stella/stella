@@ -103,9 +103,11 @@ const evaluated = await Promise.all(
 const problems: string[] = [];
 const registry: RegisteredEntry[] = [];
 for (const { stem, entry } of evaluated) {
-  problems.push(
-    ...problemsOf(stem, entry).map((problem) => `${stem}: ${problem}`),
-  );
+  for (const item of problemsOf(stem, entry).map(
+    (problem) => `${stem}: ${problem}`,
+  )) {
+    problems.push(item);
+  }
   const registered = registeredEntryOf(entry);
   if (registered.success) {
     registry.push(registered.entry);

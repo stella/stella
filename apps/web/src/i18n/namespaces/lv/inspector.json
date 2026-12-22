@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Nav atbilstošas etiķetes.",
       "labelPickerPlaceholder": "Etiķete",
       "matchCount": "Šajā dokumentā {count, plural, zero {izceltas # atbilstības} one {izcelta # atbilstība} other {izceltas # atbilstības}}.",
+      "matchedOrganizationTermsHeading": "Organizācijas termini šajā dokumentā ({count})",
       "matchedWorkspaceTermsHeading": "Atbilstošie darba telpas termini ({count})",
       "noMatchesInDocument": "Neviens darba telpas termins šajā dokumentā neparādās.",
       "noText": "Šajā dokumentā nav teksta, ko anonimizēt. Ja tas ir skenēts, vispirms palaidiet teksta atpazīšanu.",

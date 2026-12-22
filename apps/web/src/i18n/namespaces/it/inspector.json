@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Nessuna etichetta corrispondente.",
       "labelPickerPlaceholder": "Etichetta",
       "matchCount": "{count, plural, one {# corrispondenza evidenziata} many {# corrispondenze evidenziate} other {# corrispondenze evidenziate}} in questo documento.",
+      "matchedOrganizationTermsHeading": "Termini dell’organizzazione in questo documento ({count})",
       "matchedWorkspaceTermsHeading": "Termini della pratica corrispondenti ({count})",
       "noMatchesInDocument": "Nessuno dei termini della pratica compare in questo documento.",
       "noText": "Questo documento non ha testo da anonimizzare. Se è una scansione, esegui prima il riconoscimento del testo.",

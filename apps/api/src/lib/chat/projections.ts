@@ -2328,46 +2328,45 @@ const amendmentCoverageAggregationFields = {
  * Newest validity window first, bounded by the versions page size: enough to
  * see which consolidations exist, not the whole amendment history.
  */
-const STATUTE_AMENDMENT_PAGE_PROJECTION = v.nullable(
-  v.strictObject({
-    items: v.array(
+const STATUTE_AMENDMENT_PAGE_PROJECTION = v.strictObject({
+  items: v.array(
+    v.strictObject({
+      publisherId: v.string(),
+      duplicatePublisherIds: v.array(v.string()),
+      amendingEli: v.string(),
+      amendingTitle: v.nullable(v.string()),
+      affectedAnchor: v.string(),
+      changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
+      effectiveDate: v.nullable(v.string()),
+      effectiveText: v.nullable(v.string()),
+      effective: amendmentResolvedEffectProjection,
+      observations: v.array(amendmentObservationProjection),
+    }),
+  ),
+  observedAt: v.nullable(v.string()),
+  coverage: v.variant("type", [
+    projectionBranch(v.strictObject({ type: v.literal("not-tracked") })),
+    projectionBranch(
       v.strictObject({
-        publisherId: v.string(),
-        duplicatePublisherIds: v.array(v.string()),
-        amendingEli: v.string(),
-        amendingTitle: v.nullable(v.string()),
-        affectedAnchor: v.string(),
-        changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
-        effectiveDate: v.nullable(v.string()),
-        effectiveText: v.nullable(v.string()),
-        effective: amendmentResolvedEffectProjection,
-        observations: v.array(amendmentObservationProjection),
+        ...amendmentCoverageFields.complete,
+        ...amendmentCoverageAggregationFields,
       }),
     ),
-    observedAt: v.string(),
-    coverage: v.variant("type", [
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields.complete,
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields.partial,
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields["not-stated"],
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-    ]),
-    truncated: v.boolean(),
-  }),
-);
+    projectionBranch(
+      v.strictObject({
+        ...amendmentCoverageFields.partial,
+        ...amendmentCoverageAggregationFields,
+      }),
+    ),
+    projectionBranch(
+      v.strictObject({
+        ...amendmentCoverageFields["not-stated"],
+        ...amendmentCoverageAggregationFields,
+      }),
+    ),
+  ]),
+  truncated: v.boolean(),
+});
 
 const STATUTE_VERSION_PROJECTION = v.strictObject({
   amendedBy: STATUTE_AMENDMENT_PAGE_PROJECTION,
@@ -2504,7 +2503,9 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     versionValidFrom: v.nullable(v.string()),
     versionValidTo: v.nullable(v.string()),
     ...statuteExpressionLabel,
-    pendingChanges: STATUTE_AMENDMENT_PAGE_PROJECTION,
+    // Always a page; the declared type still admits the null released clients
+    // accept.
+    pendingChanges: v.nullable(STATUTE_AMENDMENT_PAGE_PROJECTION),
     versions: v.optional(v.array(STATUTE_VERSION_PROJECTION)),
   }),
 });

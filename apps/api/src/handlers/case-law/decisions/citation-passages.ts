@@ -1,3 +1,14 @@
+import { panic, Result, TaggedError } from "better-result";
+import { and, eq, inArray, sql } from "drizzle-orm";
+
+import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
+import type {
+  CitationEvidenceIncompleteReason,
+  CitationTextIncompleteReason,
+  DecisionTextWithheldReason,
+} from "@stll/api-contract/case-law-text-field";
+import { CITATION_EVIDENCE_INCOMPLETE_REASON } from "@stll/api-contract/case-law-text-field";
+import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 /**
  * The citation graph with the text that drew each edge.
  *
@@ -13,17 +24,7 @@
  * then read the documents in bounded groups once it has closed. Nothing a
  * citation count could multiply is read while the gate's transaction is open.
  */
-import { panic, Result, TaggedError } from "better-result";
-import { and, eq, inArray, sql } from "drizzle-orm";
-
-import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
-import type {
-  CitationEvidenceIncompleteReason,
-  CitationTextIncompleteReason,
-  DecisionTextWithheldReason,
-} from "@stll/api-contract/case-law-text-field";
-import { CITATION_EVIDENCE_INCOMPLETE_REASON } from "@stll/api-contract/case-law-text-field";
-import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { declareFingerprintFields } from "@stll/errors";
 import {
@@ -725,14 +726,15 @@ const readDecisionTextAttempt = async ({
   const changed = new Set<SafeId<"caseLawDecision">>();
   const entries: Awaited<ReturnType<typeof readDecisionPayloadGroup>> = [];
   for (const group of chunkItems(admitted, PASSAGE_AST_GROUP_SIZE)) {
-    entries.push(
-      ...(await readDecisionPayloadGroup({
+    pushEach(
+      entries,
+      await readDecisionPayloadGroup({
         caseLawDb,
         admitted: group,
         evidenceDecisionIds,
         readTombstones,
         changed,
-      })),
+      }),
     );
   }
   const textByDecision = new Map<string, DecisionTextRead>(

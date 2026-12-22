@@ -3,7 +3,6 @@ import {
   eq,
   inArray,
   lt,
-  or,
   type SQL,
   sql,
   type SQLWrapper,
@@ -26,6 +25,8 @@ import {
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { anyOf } from "@/api/db/predicates";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
@@ -129,8 +130,8 @@ const sharedRuleWork = (
       (${caseLawDecisions.sharedTextRuleVersions} ->> ${rule})::integer,
       ${baseline}
     )`;
-    const audience = or(
-      ...sharedTextRuleReplayAudiences(rule, version).map((declaration) =>
+    const audience = anyOf(
+      sharedTextRuleReplayAudiences(rule, version).map((declaration) =>
         and(
           lt(storedVersion, declaration.version),
           // At this floor or above, a monotonic historical target must have
@@ -159,9 +160,9 @@ const sharedRuleWork = (
     unknowns.push(and(scope, condition.unknown));
   }
   return {
-    pending: or(...scopes) ?? sql`false`,
-    candidate: or(...candidates) ?? sql`false`,
-    unknown: or(...unknowns) ?? sql`false`,
+    pending: anyOf(scopes) ?? sql`false`,
+    candidate: anyOf(candidates) ?? sql`false`,
+    unknown: anyOf(unknowns) ?? sql`false`,
   };
 };
 

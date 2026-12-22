@@ -1,11 +1,11 @@
 import { Result } from "better-result";
-import { and } from "drizzle-orm";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 
 import { entityContextId } from "@/api/db/entity-feature-policies";
+import { allOf } from "@/api/db/predicates";
 import { timeEntries } from "@/api/db/schema";
 import {
   loadTimekeeperNames,
@@ -48,7 +48,7 @@ export const exportCsvHandler = async ({
         activityCode: timeEntries.activityCode,
       })
       .from(timeEntries)
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(timeEntries.dateWorked)
       .limit(LIMITS.exportRowLimit),
   );

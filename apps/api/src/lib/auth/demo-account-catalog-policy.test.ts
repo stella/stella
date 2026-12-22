@@ -114,6 +114,7 @@ const REVIEWED_STANDARD_OPERATIONS = [
   "apps/api/src/handlers/entities/recovery-drafts/list.ts",
   "apps/api/src/handlers/entities/zip/download.ts",
   "apps/api/src/handlers/feedback/create.ts",
+  "apps/api/src/handlers/files/document-mask.ts#documentMaskEndpoint",
   "apps/api/src/handlers/files/routes.ts#ocrExportEndpoint",
   "apps/api/src/handlers/files/routes.ts#printPdfEndpoint",
   "apps/api/src/handlers/files/routes.ts#scrubbedDownloadEndpoint",

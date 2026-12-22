@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 /**
  * Where a decision without a date goes when decisions are ordered by date: the
  * one rule for every date order (the browse listing in both directions, the
@@ -16,6 +17,7 @@ import { asc, desc, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import type { DecisionListSort } from "@stll/api-contract/search";
+import { maxOf } from "@stll/collections";
 import { isUuid } from "@stll/uuid-codec";
 
 import type { SafeId } from "@/api/lib/branded-types";
@@ -111,8 +113,8 @@ export const encodeDecisionDateCursor = (
  * dated position, whose date outweighs the undated band's `null`.
  */
 export const decisionDateCursorMaxChars = (scopes: readonly string[]): number =>
-  Math.max(
-    ...scopes.map(
+  maxOf(
+    scopes.map(
       (scope) =>
         encodePaginationCursor([
           scope,

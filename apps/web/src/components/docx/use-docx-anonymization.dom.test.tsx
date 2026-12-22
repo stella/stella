@@ -31,6 +31,16 @@ test("switching documents clears catalog highlights until the new exceptions arr
     Object.assign(
       async (input: Parameters<typeof fetch>[0]) => {
         const url = new URL(new Request(input).url);
+        if (url.pathname.includes("/document-mask/")) {
+          return Response.json(
+            url.pathname.endsWith(first)
+              ? {
+                  matches: [{ surface: "Atlas", label: "organization" }],
+                  textSha256: "first",
+                }
+              : { matches: [], textSha256: null },
+          );
+        }
         if (url.pathname.endsWith("/anonymization-terms")) {
           return Response.json({ entries: [{ ...term, enabled: true }] });
         }
@@ -66,7 +76,10 @@ test("switching documents clears catalog highlights until the new exceptions arr
   );
   try {
     await waitFor(() =>
-      expect(hook.result.current.anonymizationTerms).toEqual([term]),
+      expect(hook.result.current.anonymizationTerms).toEqual([
+        { canonical: "Atlas", label: "organization", variants: [] },
+        term,
+      ]),
     );
     hook.rerender(second);
     expect(hook.result.current.anonymizationTerms).toEqual([]);

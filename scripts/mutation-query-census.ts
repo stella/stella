@@ -5,6 +5,7 @@ import path from "node:path";
 import { visitorKeys } from "oxc-parser";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   API_CLIENT_CLIENT_MODULES,
@@ -1242,8 +1243,8 @@ class CallScanner {
       inspect: scanner.scan,
     }[intent];
     scanBody({ value, depth, active });
-    this.routes.push(...scanner.routes);
-    this.unresolved.push(...scanner.unresolved);
+    pushEach(this.routes, scanner.routes);
+    pushEach(this.unresolved, scanner.unresolved);
     return true;
   };
   scanOwnedMutation = ({
@@ -2306,7 +2307,7 @@ class CensusAnalyzer {
             { node: bare(element.argument), env: current.env },
             depth + 1,
           );
-          staticPrefix.push(...key.staticPrefix);
+          pushEach(staticPrefix, key.staticPrefix);
           if (key.unresolved) {
             unresolved = true;
             break;
@@ -2434,7 +2435,9 @@ class CensusAnalyzer {
           node = helperBody;
           continue;
         }
-        parts.unshift(...routeCallSegmentParts(node));
+        for (const part of routeCallSegmentParts(node).toReversed()) {
+          parts.unshift(part);
+        }
         node = calleeOf(node);
         continue;
       }

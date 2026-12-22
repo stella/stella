@@ -2,8 +2,8 @@
 # Each binding extracts its own source tree from the same verified archive.
 set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
-revision=be156f0c90627089b7357d31c599dba8fcf87c0b # Darkline 1.4.0
-sha=5fda22b4b29fa5c7ab25e96d211104eba420720c32d2528126f4bce1c1a07372
+revision=d8f98f6c00fe891890fc667679ecc99079e8957e # Darkline 1.5.0
+sha=c75d104ddd48bacca7ca404db66edfcb7faf0fa851a5ff078766859c88533b3a
 mkdir -p "$root/target"
 archive=$root/target/darkline-$revision.tar.gz
 if [[ ! -f $archive ]]; then

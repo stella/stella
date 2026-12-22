@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import {
   afterEach,
@@ -9,8 +8,14 @@ import {
   test,
 } from "bun:test";
 import fc from "fast-check";
+import { deflateSync } from "node:zlib";
 
 import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
+import {
+  PdfFixture,
+  pdfObjects,
+  pdfStream,
+} from "@stll/pdf-engine/test-fixture";
 import { assertProperty } from "@stll/property-testing";
 import { waitFor } from "@stll/test-kit";
 import { Temporal } from "@stll/time";
@@ -19,7 +24,6 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import type { PdfPage } from "@/api/lib/files/pdf-worker-protocol";
 import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { encodePaginationCursor } from "@/api/lib/pagination";
-import { splitPng } from "@/api/tests/helpers/image-fixtures";
 
 import { isirDocketPageHtml } from "./__fixtures__/isir-docket-page";
 import { createIsirDocketReader, DOCKET_CACHE_MS } from "./isir-docket";
@@ -482,13 +486,13 @@ describe("readIsirDocument", () => {
     });
 
     test("reads a PDF page by page", async () => {
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       for (const text of ["Notice of the trustee's report", MARK]) {
         pdf
           .addPage({ size: "letter" })
           .drawText(text, { x: 50, y: 700, size: 14 });
       }
-      const { ask } = register(undefined, await pdf.save());
+      const { ask } = register(undefined, pdf.bytes());
       expect(await documentAnswer(ask(DOCUMENT_URL))).toMatchObject({
         pageCount: 2,
         pages: [{ page: 1, text: "Notice of the trustee's report" }],
@@ -498,13 +502,18 @@ describe("readIsirDocument", () => {
     });
 
     test("reads what was filled into a form", async () => {
-      const pdf = PDF.create();
-      const page = pdf.addPage({ size: "letter" });
-      page.drawText("Name of the debtor", { x: 50, y: 700, size: 14 });
-      const field = pdf.getOrCreateForm().createTextField("debtor");
-      page.drawField(field, { x: 50, y: 650, width: 200, height: 24 });
-      field.setValue("Bohdana Testovaci");
-      const { ask } = register(undefined, await pdf.save());
+      const bytes = pdfObjects([
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /Contents 4 0 R /Annots [5 0 R] >>",
+        pdfStream("BT /F1 14 Tf 50 700 Td (Name of the debtor) Tj ET"),
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (debtor) /V (Bohdana Testovaci) /P 3 0 R /Rect [50 650 250 674] /AP << /N 6 0 R >> >>",
+        pdfStream(
+          "BT /F1 14 Tf 2 5 Td (Bohdana Testovaci) Tj ET",
+          "/Type /XObject /Subtype /Form /BBox [0 0 200 24] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>",
+        ),
+      ]);
+      const { ask } = register(undefined, bytes);
       expect(await documentAnswer(ask(DOCUMENT_URL))).toMatchObject({
         pages: [{ text: "Name of the debtor\nBohdana Testovaci" }],
         pagesNotFullyRead: [],
@@ -513,15 +522,22 @@ describe("readIsirDocument", () => {
 
     test("counts a page's images, inside nested forms too", async () => {
       const text = "Received by the court";
-      const source = PDF.create();
-      source
-        .addPage({ size: "letter" })
-        .drawImage(source.embedPng(splitPng(1000, 1000)), { x: 0, y: 0 });
-      const pdf = PDF.create();
-      const page = pdf.addPage({ size: "letter" });
-      page.drawPage(await pdf.embedPage(source, 0));
-      page.drawText(text, { x: 50, y: 700, size: 14 });
-      const { ask } = register(undefined, await pdf.save());
+      const image = deflateSync(Buffer.alloc(1000 * 1000)).toString("latin1");
+      const bytes = pdfObjects([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /Form 5 0 R >> >> /Contents 4 0 R >>",
+        pdfStream(`/Form Do BT /F1 14 Tf 50 700 Td (${text}) Tj ET`),
+        pdfStream(
+          "q 1000 0 0 1000 0 0 cm /Image Do Q",
+          "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Resources << /XObject << /Image 6 0 R >> >>",
+        ),
+        pdfStream(
+          image,
+          "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 1000 /Height 1000 /BitsPerComponent 8 /Filter /FlateDecode",
+        ),
+      ]);
+      const { ask } = register(undefined, bytes);
       expect(await documentAnswer(ask(DOCUMENT_URL))).toMatchObject({
         pages: [{ text }],
         pagesNotFullyRead: ["1"],

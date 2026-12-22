@@ -43,10 +43,6 @@ import type {
   FolioAgentToolInputByName,
   FolioToolCallResultFor,
 } from "@stll/folio-agents/tool-contract";
-import {
-  getFolioDocumentOperationIssues,
-  getFolioDocumentOperationReceipts,
-} from "@stll/folio-core";
 import type {
   FolioDocumentOperationBatch,
   FolioDocumentOperationResult,
@@ -97,6 +93,7 @@ import {
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
 import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
+import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
 import {
   serializeSuggestionWrite,
   settleReviewSessionWrites,
@@ -114,7 +111,7 @@ import {
   folioOperationComment,
   summarizeOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
-import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import {
   CHAT_SEND_KEPT,
   CHAT_SEND_SENT,
@@ -224,7 +221,7 @@ import {
 type ActiveFile = {
   docxEditSnapshot?:
     | {
-        blocks: ReturnType<typeof withBlockTextHashes>;
+        blocks: ReturnType<typeof withBlockContentHashes>;
         canApplyEdits?: boolean | undefined;
       }
     | undefined;
@@ -452,7 +449,7 @@ const queueReviewSuggestions = ({
   prepared,
   snapshot,
 }: QueueReviewSuggestionsOptions) => {
-  const snapshotBlocks = snapshot ? withBlockTextHashes(snapshot) : [];
+  const snapshotBlocks = snapshot ? withBlockContentHashes(snapshot) : [];
   const blocksById = new Map(snapshotBlocks.map((b) => [b.id, b]));
   const labelsById = new Map<string, string>();
   for (const b of snapshotBlocks) {
@@ -1362,7 +1359,7 @@ const FileChatOverlayInner = ({
     return {
       ...activeFile,
       docxEditSnapshot: {
-        blocks: withBlockTextHashes(snapshot),
+        blocks: withBlockContentHashes(snapshot),
         canApplyEdits: Boolean(docxEditable),
       },
       supportsDocxEdits: true,
@@ -1382,7 +1379,7 @@ const FileChatOverlayInner = ({
     return {
       ...activeDraft,
       docxEditSnapshot: {
-        blocks: withBlockTextHashes(snapshot),
+        blocks: withBlockContentHashes(snapshot),
         canApplyEdits: Boolean(docxEditable),
       },
     };
@@ -1402,21 +1399,9 @@ const FileChatOverlayInner = ({
    * unlock prompt only fires when the user actually clicks Accept.
    */
   const queueSuggestChangesBatch = useLatestCallback(
-    (batch: FolioDocumentOperationBatch): FolioDocumentOperationResult => {
+    (batch: FolioDocumentOperationBatch) => {
       if (reviewEntityId === undefined) {
-        const skipped = batch.operations.map(({ id }) => ({
-          id,
-          reason: "documentNotEditable" as const,
-        }));
-        return {
-          version: batch.version,
-          status: "rejected",
-          applied: [],
-          skipped,
-          issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-          receipts: [],
-          undoHandle: null,
-        };
+        return null;
       }
 
       const prepared = prepareOperations(batch.operations);
@@ -1462,16 +1447,7 @@ const FileChatOverlayInner = ({
         );
       }
       const queued = queuedIds.map((id) => ({ id }));
-      return {
-        version: batch.version,
-        status: "queued",
-        applied: [],
-        queued,
-        skipped,
-        issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-        receipts: getFolioDocumentOperationReceipts(batch.operations, queued),
-        undoHandle: null,
-      };
+      return { queued, skipped };
     },
   );
   const getEditApplyMode =
@@ -1824,7 +1800,7 @@ const FileChatOverlayInner = ({
         ...editorBridge,
         snapshot: () =>
           lastSentDocxEditSnapshotRef.current ?? editorBridge.snapshot(),
-        applyDocumentOperations: (batch) => queueSuggestChangesBatch(batch),
+        applyDocumentOperations: reviewQueueBridge(queueSuggestChangesBatch),
       };
     },
   );

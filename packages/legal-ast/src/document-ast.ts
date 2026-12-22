@@ -1,3 +1,21 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+import { panic } from "better-result";
+/**
+ * Canonical legal-document AST shared by legal corpus readers and parsers.
+ *
+ * Some structure deliberately does not live here. A quotation running over
+ * several paragraphs is several adjacent `quote` paragraphs: adjacency is
+ * the grouping, and no wrapper block exists for it. Scan provenance (a
+ * page image, bounding boxes per block) is not part of the AST either; if
+ * it is ever needed it belongs in a sidecar keyed by block id, so the text
+ * axis stays independent of how a document was captured. And `number` is
+ * the court's own citable paragraph number and nothing else — editorial
+ * numbering and list counters stay inside the text, which is why there is
+ * no list block.
+ */
+import * as v from "valibot";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] Registering the image marker check for JSON Schema export leaves citation extraction unchanged.
 // parser-output-unchanged: Only BOE emits the new image marker. Registering its runtime check for schema export does not alter existing document blocks.
 // parser-output-unchanged: [case-law-citations] the optional boundaries do not change citation extraction on existing blocks or scopes.
@@ -33,22 +51,7 @@
 // parser-output-unchanged: [us-courtlistener] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: Guidance metadata is a new union branch; decision metadata keeps its fields and no parser writes the optional type.
 // parser-output-unchanged: Statute anchor resolution (`resolveDocumentAnchor`, `resolveDocumentHeadingAnchor`) now reads the publisher's scheme; no decision parser or adapter calls either.
-import { panic } from "better-result";
-/**
- * Canonical legal-document AST shared by legal corpus readers and parsers.
- *
- * Some structure deliberately does not live here. A quotation running over
- * several paragraphs is several adjacent `quote` paragraphs: adjacency is
- * the grouping, and no wrapper block exists for it. Scan provenance (a
- * page image, bounding boxes per block) is not part of the AST either; if
- * it is ever needed it belongs in a sidecar keyed by block id, so the text
- * axis stays independent of how a document was captured. And `number` is
- * the court's own citable paragraph number and nothing else — editorial
- * numbering and list counters stay inside the text, which is why there is
- * no list block.
- */
-import * as v from "valibot";
-
+import { pushEach } from "@stll/collections";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
 import {
@@ -1195,7 +1198,7 @@ const blockInlineTypes = (block: {
   }
   for (const row of rows.output) {
     for (const cell of row) {
-      types.push(...rawInlineTypes(cell.inlines));
+      pushEach(types, rawInlineTypes(cell.inlines));
     }
   }
   return types;

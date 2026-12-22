@@ -78,8 +78,8 @@ describe("provision identity construction", () => {
           expect(provision.reference).toEqual(ref);
           expect(provision.workEli).toBe(work.eli);
           const decoded = parseProvisionKey(formatProvisionKey(provision));
-          expect(decoded).not.toBeNull();
-          if (decoded === null) {
+          expect(decoded?.type).toBe("section");
+          if (decoded?.type !== "section") {
             return;
           }
           expect(decoded.jurisdiction).toBe(provision.jurisdiction);

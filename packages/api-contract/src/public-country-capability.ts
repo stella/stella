@@ -5,6 +5,11 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+// parser-output-unchanged: the HTTP refusal uses the same literal from its feature code module.
+import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capability-codes";
+
+export { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capability-codes";
+
 /**
  * How far a country is open to the public.
  *
@@ -127,8 +132,6 @@ export const publicCountriesFor = <
         PUBLIC_COUNTRY_CAPABILITIES[country][domain]
       ],
   );
-
-export const PUBLIC_COUNTRY_UNAVAILABLE_CODE = "public_country_unavailable";
 
 // parser-output-unchanged: the refusal's HTTP status affects responses only, not parsed records.
 /**

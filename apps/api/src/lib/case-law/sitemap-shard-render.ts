@@ -2,8 +2,11 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
+import { allOf } from "@/api/db/predicates";
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -338,12 +341,12 @@ export const sitemapShardDecisionsQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         ...conditions,
         ...sitemapRangeConditionsFor(publishedCaseLawDecisions, range),
         redistributableCaseLawSource,
         sitemapDocumentRepresentativeFor(publishedCaseLawDecisions),
-      ),
+      ]),
     );
 
 /** The order of `case_law_decisions_country_date_published_idx`. */
@@ -463,7 +466,7 @@ export const renderSitemapShardBody = async <
         limit: MAX_LANGUAGES_PER_ALTERNATE_GROUP,
       });
     }
-    alternateRows.push(...batch.rows);
+    pushEach(alternateRows, batch.rows);
   }
 
   const alternatesByGroupKey = new Map<string, SitemapDecisionAlternate[]>();

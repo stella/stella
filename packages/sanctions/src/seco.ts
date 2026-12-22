@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { maxOf, pushEach } from "@stll/collections";
+
 import { countryFromIso } from "./countries";
 import type {
   Address,
@@ -169,9 +171,7 @@ const joinParts = (values: readonly string[]) =>
  * it is omitted.
  */
 const groupSpellings = (parts: readonly NamePart[], key: string): string[] => {
-  const slots = Math.max(
-    ...parts.map((part) => part.variants.get(key)?.length ?? 0),
-  );
+  const slots = maxOf(parts.map((part) => part.variants.get(key)?.length ?? 0));
   const spellings: string[] = [];
   for (let slot = 0; slot < slots; slot++) {
     const values: string[] = [];
@@ -200,7 +200,7 @@ const nameSpellings = (node: XmlNode): string[] => {
   const spellings = [joinParts(parts.map((part) => part.value))];
   const keys = new Set(parts.flatMap((part) => [...part.variants.keys()]));
   for (const key of keys) {
-    spellings.push(...groupSpellings(parts, key));
+    pushEach(spellings, groupSpellings(parts, key));
   }
   return [...new Set(spellings)].filter((name) => name !== "");
 };
@@ -534,7 +534,7 @@ const identityDetails = (
           }
         }
       }
-      addresses.push(...identityAddresses(identity, pending));
+      pushEach(addresses, identityAddresses(identity, pending));
     }
     return Result.ok({ birthDates, nationalities, identifiers, addresses });
   });

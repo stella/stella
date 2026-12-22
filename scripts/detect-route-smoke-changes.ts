@@ -219,7 +219,9 @@ export const sourceImportClosure = (
     for (const imported of parserFor(extension).scanImports(
       readFileSync(absolute, "utf-8").replace(/^#![^\n]*/u, ""),
     )) {
-      pending.push(...resolveImport(file, imported.path));
+      for (const item of resolveImport(file, imported.path)) {
+        pending.push(item);
+      }
     }
   }
   return visited;

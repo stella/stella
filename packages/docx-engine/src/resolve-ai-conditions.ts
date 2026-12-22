@@ -18,6 +18,7 @@
  */
 
 import type { DecisionUndecidedReason } from "@stll/api-contract/ai-decision-provider";
+import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { evaluateCondition, resolvePath } from "@stll/template-conditions";
 
@@ -145,7 +146,7 @@ export const resolveAiConditions = async ({
           return result.conditions;
         },
       });
-      conditions.push(...rowConditions.flat());
+      pushEach(conditions, rowConditions.flat());
       continue;
     }
     // The fill form nests dotted paths, so resolve the path rather than reading

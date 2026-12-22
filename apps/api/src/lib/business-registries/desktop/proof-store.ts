@@ -1,8 +1,9 @@
 import { panic, Result } from "better-result";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import { rootDb } from "@/api/db/root";
 import { desktopDeviceProofReplays } from "@/api/db/schema/desktop-device-proof-replay";
 import {
@@ -62,8 +63,8 @@ export const pruneDesktopProofReceipts = async ({
           const deleted = await tx
             .delete(desktopDeviceProofReplays)
             .where(
-              or(
-                ...rows.map(({ jkt, jti }) =>
+              anyOf(
+                rows.map(({ jkt, jti }) =>
                   and(
                     eq(desktopDeviceProofReplays.jkt, jkt),
                     eq(desktopDeviceProofReplays.jti, jti),

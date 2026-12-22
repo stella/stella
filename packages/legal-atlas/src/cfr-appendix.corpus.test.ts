@@ -7,6 +7,10 @@
 
 import { describe, expect, test } from "bun:test";
 
+import {
+  formatProvisionKey,
+  PROVISION_TERM_MAX_BYTES,
+} from "@stll/api-contract/provision-key";
 import { sha256Hex } from "@stll/sha256/node";
 
 import provenance from "./__fixtures__/cfr-appendix-identifiers.tsv.gz.provenance.json" with { type: "json" };
@@ -17,6 +21,7 @@ import {
   parseCfrAppendixIdentifier,
 } from "./cfr-appendix";
 import { CFR_APPENDIX_ALIASES } from "./cfr-appendix-aliases";
+import { appendixRefOf, parseProvisionKey } from "./provision-key";
 
 const bytes = await Bun.file(
   new URL("__fixtures__/cfr-appendix-identifiers.tsv.gz", import.meta.url),
@@ -54,6 +59,30 @@ describe("CFR appendix identifiers as the eCFR lists them", () => {
     for (const row of listed) {
       expect(Number.isSafeInteger(row.title)).toBe(true);
       expect(row.identifier).not.toBe("");
+    }
+  });
+
+  test("every listing fits one passage term and every citable key opens its listed ELI", () => {
+    for (const { title, part, identifier } of listed) {
+      const work = JSON.stringify([title, part, identifier]);
+      expect(Buffer.byteLength(JSON.stringify(`${work}|`))).toBeLessThanOrEqual(
+        PROVISION_TERM_MAX_BYTES,
+      );
+      const target = parseCfrAppendixIdentifier(title, part, identifier);
+      const ref = appendixRefOf(work);
+      if (target === null) {
+        expect(ref).toBeNull();
+        continue;
+      }
+      expect(ref).not.toBeNull();
+      if (ref === null) {
+        continue;
+      }
+      const { workEli, ...key } = ref;
+      expect(workEli).toBe(cfrAppendixEli(target));
+      const frame = JSON.stringify(["USA", work]);
+      expect(formatProvisionKey(ref)).toBe(frame);
+      expect(parseProvisionKey(frame)).toEqual(key);
     }
   });
 

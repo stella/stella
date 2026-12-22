@@ -378,7 +378,7 @@ export const provisionCitedWidelyWarning = ({
 }): AgentCaseLawSearchWarning => ({
   code: "provision_cited_widely",
   message: `${provision} has more citation links than one search can enumerate, so only the topic's best-ranked matches this search scans are checked against them: a decision that cites it and matches the topic but ranks past that scan may be missing.`,
-  hint: "Add a subsection or letter to the provision, or more topic words, to narrow; or omit queries to list every decision citing it, with pagination.",
+  hint: "Add a subsection or letter to the provision, or more topic words, to narrow; or omit queries to page through decisions with a recorded link to the provision.",
 });
 
 export const provisionScopeUnreadWarning = ({
@@ -389,7 +389,7 @@ export const provisionScopeUnreadWarning = ({
 }): AgentCaseLawSearchWarning => ({
   code: "provision_scope_unread",
   message: `The decisions citing ${provision} could not be enumerated within this search's time budget, so only the topic's best-ranked matches this search scans are checked against its citations: a decision that cites it and matches the topic but ranks past that scan may be missing.`,
-  hint: "Repeat this search to try again, or omit queries to list every decision citing it, with pagination.",
+  hint: "Repeat this search to try again, or omit queries to page through decisions with a recorded link to the provision.",
 });
 
 /**

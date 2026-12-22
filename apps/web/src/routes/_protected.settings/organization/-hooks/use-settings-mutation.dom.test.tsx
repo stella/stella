@@ -38,6 +38,7 @@ const { QueryClient, QueryClientProvider } =
 const testing = await import("@testing-library/react");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { APIError } = await import("@/lib/errors/api");
 const { SettingsOrganizationChangedError } =
   await import("@/lib/organization/settings-write");
 const { useSettingsMutation } = await import("./use-settings-mutation");
@@ -241,6 +242,37 @@ test("a write submitted while another is in flight waits until it settles", asyn
   harness.unmount();
   harness.client.clear();
 });
+
+test.each([
+  { outcome: "a lost reply", transportKind: "network", refreshed: true },
+  { outcome: "a timeout", transportKind: "timeout", refreshed: true },
+  { outcome: "a refusal", transportKind: undefined, refreshed: false },
+] as const)(
+  "$outcome leaves the settings refreshed: $refreshed",
+  async ({ transportKind, refreshed }) => {
+    const harness = mountSettingsMutation();
+    harness.client.setQueryData(SETTINGS_KEY, 0);
+    await harness.submit(1);
+    const [write] = harness.inFlight;
+    await testing.act(async () => {
+      write?.settle.reject(
+        new APIError({
+          message: "Write failed",
+          status: transportKind === undefined ? 409 : 0,
+          transportKind,
+        }),
+      );
+    });
+    await testing.waitFor(() => expect(harness.errors).toHaveLength(1));
+    await testing.waitFor(() => expect(harness.client.isMutating()).toBe(0));
+    expect(harness.client.getQueryState(SETTINGS_KEY)?.isInvalidated).toBe(
+      refreshed,
+    );
+    expect(harness.sent).toEqual([1]);
+    harness.unmount();
+    harness.client.clear();
+  },
+);
 
 test("a queued write is not sent once the active organization has changed", async () => {
   const harness = mountSettingsMutation();

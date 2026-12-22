@@ -35,6 +35,7 @@ import * as v from "valibot";
 
 import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -210,7 +211,7 @@ const createPagedReader = ({
       signal.throwIfAborted();
       // Keyset pages are sequential by design, each in its own short transaction; the loop ends at the first short page
       const page = await readPage(afterId);
-      rows.push(...page);
+      pushEach(rows, page);
       const last = page.at(-1);
       if (page.length < DATA_EXPORT_PAGE_SIZE || last === undefined) {
         return rows;
@@ -224,7 +225,7 @@ const createPagedReader = ({
     for (const ids of chunk(parentIds, DATA_EXPORT_PAGE_SIZE)) {
       signal.throwIfAborted();
       // One bounded child read per parent page, sequential to keep load low
-      rows.push(...(await readChunk(ids)));
+      pushEach(rows, await readChunk(ids));
       await pace();
     }
     return rows;

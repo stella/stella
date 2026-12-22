@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { chatLocalRunExitCodeSchema } from "@stll/api-contract/chat-local-run-tool";
+
 /**
  * The part of the `codex app-server` protocol (JSON-RPC over stdio, one JSON
  * object per line, no `jsonrpc` member) this adapter consumes. Unknown fields
@@ -178,7 +180,7 @@ export const CodexItemSchema = v.variant("type", [
     command: v.string(),
     status: v.picklist(["inProgress", "completed", "failed", "declined"]),
     aggregatedOutput: v.nullish(v.string()),
-    exitCode: v.nullish(v.number()),
+    exitCode: v.nullish(chatLocalRunExitCodeSchema),
   }),
   v.object({
     type: v.literal("fileChange"),
@@ -508,9 +510,15 @@ export type CodexClientRequestMethod =
  */
 export const CODEX_APPROVALS_REVIEWER = "user";
 
+/** Codex's own decision per folder on loading the settings kept in it. */
+export type CodexFolderTrust = Readonly<
+  Record<string, { readonly trust_level: "untrusted" }>
+>;
+
 /**
  * The settings `thread/start`, `thread/resume` and `thread/fork` carry. The
- * reviewer is required, so no thread opens without it.
+ * reviewer and the folder decisions are required, so no thread opens without
+ * them.
  */
 export type CodexThreadSettings = {
   readonly model?: string;
@@ -518,7 +526,9 @@ export type CodexThreadSettings = {
   readonly approvalPolicy: "untrusted" | "on-request" | "never";
   readonly approvalsReviewer: typeof CODEX_APPROVALS_REVIEWER;
   readonly developerInstructions?: string;
-  readonly config?: Readonly<Record<string, unknown>>;
+  readonly config: Readonly<Record<string, unknown>> & {
+    readonly projects: CodexFolderTrust;
+  };
 } & (
   | {
       readonly sandbox: "workspace-write" | "read-only";

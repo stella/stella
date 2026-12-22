@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import type {
   ChatMentionOption,
   MentionCategory,
@@ -101,8 +103,9 @@ export const ChatMentionProviders = ({
         queryClient,
         workspaces,
       });
-      items.push(
-        ...buildWorkspaceMentionOptions({
+      pushEach(
+        items,
+        buildWorkspaceMentionOptions({
           firstViewIdsByWorkspaceId: viewIdsByWorkspaceId,
           workspaces,
         }),

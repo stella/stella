@@ -1619,6 +1619,12 @@
   },
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
+    "fingerprint": "53fd273f2d00819104b7a879c4d4c0e4d8b6fbe58d04b98a1d123d540e0998e4",
+    "count": 1,
+    "reason": "The lock and its ordering stay unchanged. The update uses the same keys through the array predicate owner."
+  },
+  {
+    "file": "apps/api/src/lib/chat/run-log.ts",
     "fingerprint": "5418d07926b673fcafdd8099fd69be64d7f47a41df405066e9092e9d62ee29c5",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -1628,12 +1634,6 @@
     "fingerprint": "7c296f0c33c1be86a77cf86c90d74ad6be5df9a4e706df18ee6db14717e4f413",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/chat/run-log.ts",
-    "fingerprint": "9414e3e1cb65f74c280fce4bacd12f63744d9fef3af730850d8d60a8fcab03eb",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/chat/run-log.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
@@ -2093,9 +2093,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "e7402b15ad69e354ec1fa956ae1512cdb2c1e6d2e710b0006350b7e148b7f4ca",
+    "fingerprint": "2450bd2e6fa150375284880e0295d48ad731eeb2e4a819b899c9d3ec30551633",
     "count": 1,
-    "reason": "The legislation bootstrap canonical row read re-applies the walk's country condition on the locked rows, with the same lock, the other predicates, ordering and row bound unchanged.",
+    "reason": "The projection join combines the same conditions in order through the array predicate owner.",
     "holder": "stella_ingestion"
   },
   {
@@ -2191,16 +2191,16 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
-    "fingerprint": "4a9743fc72ceb929b9dcae232415bbb0702af7b5106153f209b3bdbaec893309",
+    "fingerprint": "3edebeeb55a0ced3cbcaefa77b73dbf993f2b9cabfc170f19c1b684d8144384e",
     "count": 1,
-    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value.",
+    "reason": "The same lock order is returned by the Drizzle orderBy callback.",
     "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
-    "fingerprint": "4aea8686d9c32761e3c57591f9694b940d8e64112dd03998c78ad474aba09779",
+    "fingerprint": "4a9743fc72ceb929b9dcae232415bbb0702af7b5106153f209b3bdbaec893309",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value.",
     "holder": "stella_ingestion"
   },
   {

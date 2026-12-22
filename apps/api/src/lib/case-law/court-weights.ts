@@ -1,9 +1,3 @@
-/**
- * Court weight loader with in-memory cache: the seeded per-jurisdiction rank
- * table, compiled once a minute. The cache is per source; the public corpus
- * and the local one each own an instance (`public-case-law-config.ts`,
- * `local-case-law-config.ts`).
- */
 import { type SQL, sql } from "drizzle-orm";
 
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
@@ -12,6 +6,14 @@ import {
   DECISION_INSTANCE_METADATA_KEY,
   type DecisionInstance,
 } from "@stll/api-contract/decision-instance";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+/**
+ * Court weight loader with in-memory cache: the seeded per-jurisdiction rank
+ * table, compiled once a minute. The cache is per source; the public corpus
+ * and the local one each own an instance (`public-case-law-config.ts`,
+ * `local-case-law-config.ts`).
+ */
+import { maxOf } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import { publishedCaseLawDecisions } from "@/api/db/schema";
@@ -593,8 +595,8 @@ export const decisionCourtStandingAtAnyInstance = (
   map: CourtWeightMap,
   decision: Omit<DecisionCourt, "instance">,
 ): number =>
-  Math.max(
-    ...EVERY_DECISION_INSTANCE.map((instance) =>
+  maxOf(
+    EVERY_DECISION_INSTANCE.map((instance) =>
       decisionCourtStanding(map, { ...decision, instance }),
     ),
   );

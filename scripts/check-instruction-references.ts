@@ -33,6 +33,8 @@ import { panic } from "better-result";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { sourceLineNumber } from "./source-line-number.ts";
 
@@ -732,7 +734,7 @@ const runCheck = (): number => {
     if (text === undefined) {
       continue;
     }
-    found.push(...checkFile(repo, file, text));
+    pushEach(found, checkFile(repo, file, text));
   }
 
   const { problems, staleEntries } = applyAllowlist(found, readAllowlist(repo));

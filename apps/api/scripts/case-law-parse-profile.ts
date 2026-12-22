@@ -1,5 +1,6 @@
 import { mock } from "bun:test";
 
+import { maxOf } from "@stll/collections";
 import { load as loadHtml } from "@stll/html";
 import type { Block } from "@stll/legal-ast/document-ast";
 
@@ -185,7 +186,7 @@ for (const fixture of fixtures) {
     0,
     median(samples.map((sample) => sample.parse)) - load - validation,
   );
-  const heap = Math.max(...samples.map((sample) => sample.heap)) / 1024 / 1024;
+  const heap = maxOf(samples.map((sample) => sample.heap)) / 1024 / 1024;
   console.log(
     `${fixture.name}\t${(fixture.bytes.byteLength / 1024).toFixed(1)}\t${load.toFixed(2)}\t${combined.toFixed(2)}\t${validation.toFixed(2)}\t${heap.toFixed(2)}`,
   );

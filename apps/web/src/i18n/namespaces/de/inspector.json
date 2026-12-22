@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Keine passende Bezeichnung.",
       "labelPickerPlaceholder": "Bezeichnung",
       "matchCount": "{count, plural, one {# Treffer} other {# Treffer}} in diesem Dokument hervorgehoben.",
+      "matchedOrganizationTermsHeading": "Begriffe der Organisation in diesem Dokument ({count})",
       "matchedWorkspaceTermsHeading": "Übereinstimmende Kanzleibegriffe ({count})",
       "noMatchesInDocument": "Keiner Ihrer Kanzleibegriffe kommt in diesem Dokument vor.",
       "noText": "Dieses Dokument enthält keinen Text zum Anonymisieren. Wenn es ein Scan ist, führen Sie zuerst die Texterkennung aus.",

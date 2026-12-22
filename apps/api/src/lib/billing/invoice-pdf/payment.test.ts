@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 
 import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
-import { cents } from "@stll/money";
-
 import {
   invoiceAmountDue,
   invoicePaymentAmounts,
   invoicePaymentState,
-} from "../invoice-payment-amounts";
+} from "@stll/invoicing/payment-amounts";
+import { cents } from "@stll/money";
+
 import { assertInvoicePaymentRequest } from "./payment.test-helpers";
 import { buildInvoicePaymentPayload } from "./render-helpers";
 import { buildInvoiceTemplateData } from "./typst/data";

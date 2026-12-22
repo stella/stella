@@ -1,8 +1,14 @@
-import { PDF } from "@libpdf/core";
 import { beforeEach, describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
+import * as pkijs from "pkijs";
 
-import { captureSigningDigest } from "@/api/lib/files/pdf-signing/sign-pdf";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
+
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import {
+  applySignature,
+  captureSigningDigest,
+} from "@/api/lib/files/pdf-signing/sign-pdf";
 import { verifyDesktopSignature } from "@/api/lib/files/pdf-signing/verify-signature";
 import { createSelfSignedCertificate } from "@/api/tests/helpers/self-signed-certificate";
 import { settled } from "@/api/tests/helpers/settled";
@@ -28,27 +34,76 @@ const prepare = async (keyType: "RSA" | "EC") => {
     notAfter: new Date(SIGNING_TIME.getTime() + 3_600_000),
     notBefore: new Date(SIGNING_TIME.getTime() - 3_600_000),
   });
-  const created = PDF.create();
+  const created = new PdfFixture();
   created.addPage({ width: 300, height: 400 });
-  const { signedAttributes } = await settled(
-    captureSigningDigest({
-      basePdf: await created.save(),
-      certificate: der,
-      certificateChain: [],
-      keyType,
-      location: null,
-      placeholderSize: 16_384,
-      reason: null,
-      reserveTimestamp: false,
-      signatureAlgorithm: keyType === "RSA" ? "RSASSA-PKCS1-v1_5" : "ECDSA",
-      signingTime: SIGNING_TIME,
-      stamp: null,
-    }),
+  const invocation = {
+    basePdf: created.bytes(),
+    certificate: der,
+    certificateChain: [],
+    keyType,
+    location: null,
+    placeholderSize: 16_384,
+    reason: null,
+    reserveTimestamp: false,
+    signatureAlgorithm: keyType === "RSA" ? "RSASSA-PKCS1-v1_5" : "ECDSA",
+    signingTime: SIGNING_TIME,
+    stamp: null,
+  } as const satisfies Parameters<typeof captureSigningDigest>[0];
+  const { signedAttributes, digestHex } = await settled(
+    captureSigningDigest(invocation),
   );
-  return { der, key: await nodeKey(privateKey), signedAttributes };
+  return {
+    der,
+    key: await nodeKey(privateKey),
+    signedAttributes,
+    invocation,
+    digestHex,
+  };
 };
 
 describe("verifying the desktop's signature before embedding it", () => {
+  test.each(["RSA", "EC"] as const)(
+    "reopens and verifies a detached %s signature over the two PDF ranges",
+    async (keyType) => {
+      const { invocation, key, signedAttributes, digestHex } =
+        await prepare(keyType);
+      const { bytes } = await settled(
+        applySignature({
+          ...invocation,
+          permit: grantThirdPartyOutboundPermit(),
+          expectedDigestHex: digestHex,
+          signature: crypto.sign("sha256", signedAttributes, {
+            key,
+            dsaEncoding: "der",
+          }),
+          certificateChainComplete: true,
+          timestampAuthorities: [],
+          timestampTrust: { anchors: [], pinnedUnits: new Set<string>() },
+        }),
+      );
+      const range = /\/ByteRange\s*\[\s*0\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/u.exec(
+        Buffer.from(bytes).toString("latin1"),
+      );
+      expect(range).not.toBeNull();
+      const left = Number(range?.[1]);
+      const right = Number(range?.[2]);
+      expect(right + Number(range?.[3])).toBe(bytes.length);
+      const contents = Buffer.from(
+        bytes.subarray(left + 1, right - 1),
+      ).toString("ascii");
+      const envelope = pkijs.ContentInfo.fromBER(
+        new Uint8Array(Buffer.from(contents, "hex")),
+      );
+      const signed = new pkijs.SignedData({ schema: envelope.content });
+      const covered = new Uint8Array(
+        Buffer.concat([bytes.subarray(0, left), bytes.subarray(right)]),
+      );
+      expect(await signed.verify({ signer: 0, data: covered.buffer })).toBe(
+        true,
+      );
+    },
+  );
+
   test.each(["RSA", "EC"] as const)(
     "accepts a %s signature over the signed attributes",
     async (keyType) => {

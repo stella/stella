@@ -5,6 +5,7 @@ import * as ts from "tsrs/ast";
 import { API, type Checker, type Symbol as CompilerSymbol } from "tsrs/async";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
@@ -1465,15 +1466,16 @@ const analyzeReachabilityBatch = async ({
       }
       const { reachedSiblingExports } = imports;
 
-      findings.push(
-        ...(await localCollisionFindings({
+      pushEach(
+        findings,
+        await localCollisionFindings({
           repoRoot,
           file,
           source,
           reachedSiblingExports,
           sourceFor,
           parser,
-        })),
+        }),
       );
     };
     const CONCURRENCY = 8;

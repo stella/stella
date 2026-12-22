@@ -17,6 +17,7 @@ const ORGANIZATION_KEY_ROOT = organizationQueryRoot();
 export const organizationKeys = {
   root: ORGANIZATION_KEY_ROOT,
   all: [...ORGANIZATION_KEY_ROOT, "full"],
+  groups: [...ORGANIZATION_KEY_ROOT, "groups"],
   byOrganization: (organizationId: string) => [
     ...organizationKeys.all,
     organizationId,
@@ -116,12 +117,7 @@ export const organizationGroupsOptions = ({
 }) =>
   resourceQueryOptions(
     queryOptions({
-      // Removing an organization member invalidates this prefix too.
-      queryKey: [
-        ...organizationKeys.byOrganization(organizationId),
-        "groups",
-        userId,
-      ] as const,
+      queryKey: [...organizationKeys.groups, organizationId, userId] as const,
       queryFn: async ({ signal }) => await listOrganizationGroups(signal),
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),

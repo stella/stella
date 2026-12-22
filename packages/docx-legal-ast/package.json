@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@stll/agent-input": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/docx-core": "catalog:",
     "@stll/legal-ast": "workspace:*",
     "better-result": "catalog:"

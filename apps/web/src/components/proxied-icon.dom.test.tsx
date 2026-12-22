@@ -93,7 +93,9 @@ test("catalogue remote fallbacks render only API-fetched blob URLs", async () =>
   );
 
   try {
-    const view = renderWithQuery(<CatalogueEntryIcon iconUrl={remote} />);
+    const view = renderWithQuery(
+      <CatalogueEntryIcon iconUrl={remote} kind="mcp" />,
+    );
     await waitFor(() =>
       expect(view.container.querySelector("img") === null).toBe(false),
     );
@@ -103,4 +105,18 @@ test("catalogue remote fallbacks render only API-fetched blob URLs", async () =>
   } finally {
     fetchSpy.mockRestore();
   }
+});
+
+test("an entry without an icon of its own shows the mark of its kind", () => {
+  const skill = renderWithQuery(<CatalogueEntryIcon kind="skill" />);
+  expect(
+    skill.container.querySelector("svg.lucide-graduation-cap"),
+  ).not.toBeNull();
+  skill.unmount();
+
+  const server = renderWithQuery(<CatalogueEntryIcon kind="mcp" />);
+  expect(server.container.querySelector("svg")).not.toBeNull();
+  expect(
+    server.container.querySelector("svg.lucide-graduation-cap"),
+  ).toBeNull();
 });

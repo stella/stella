@@ -60,6 +60,16 @@ const cfrTitle = number(50).map(
 );
 const cfrSection = joined(number(9999), fc.constant("."), number(9999));
 const cfrAddress = fc.oneof(
+  joined(
+    cfrTitle,
+    fc.constant("/appendix-"),
+    fc.constantFrom(
+      "Appendixes%20A-C%20to%20Subtitle%20A",
+      "Appendix%20A%20to%20Chapter%20V",
+      "Appendix%20to%20Subchapter%20E%20-%20Temporary%20Regulations",
+      "List%20of%20IAAR%20Forms",
+    ),
+  ),
   joined(cfrTitle, fc.constant("/section-"), cfrSection),
   // A Treasury rule under a paragraph, a temporary rule.
   joined(
@@ -89,7 +99,7 @@ const cfrAddress = fc.oneof(
   joined(
     cfrTitle,
     fc.constant("/part-"),
-    number(1999),
+    fc.oneof(number(1999), fc.constantFrom("0", "15b", "101-21")),
     fc.constantFrom(
       "/appendix-Appendix%20A%20to%20Part%2015b",
       "/appendix-Table%201%20to%20Subpart%20A%20of%20Part%2063",
@@ -120,6 +130,9 @@ describe("US statute addresses as work identifiers", () => {
       "a stored US address is a fixed point with nothing to report",
       fc.property(storedAddress, (address) => {
         expect(read(address)).toEqual({ ok: true, value: address });
+        if (address.includes("/appendix-")) {
+          expect(usSectionIdentity(address).type).toBe("appendix");
+        }
       }),
       { numRuns: 1000 },
     );

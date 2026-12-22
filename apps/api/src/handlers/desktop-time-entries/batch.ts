@@ -11,6 +11,7 @@ import {
   desktopTimeEntryBatchSchema,
   type DesktopTimeEntryClassification,
 } from "@stll/api-contract/desktop-time-entries";
+import { pushEach } from "@stll/collections";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { Transaction } from "@/api/db/root";
@@ -403,7 +404,7 @@ export const createDesktopTimeEntryBatchEndpoint = (
           const entries = [];
           const auditEvents: AuditEvent[] = [];
           const bufferAuditEvent: AuditRecorder = (_tx, events) => {
-            auditEvents.push(...(Array.isArray(events) ? events : [events]));
+            pushEach(auditEvents, Array.isArray(events) ? events : [events]);
           };
           for (const { workspaceId, prepared } of preparedBatch.value) {
             // db-await-in-loop: ordered single-entry inserts with buffered audit; at most DESKTOP_ACTIVITY_REVIEW_LIMIT

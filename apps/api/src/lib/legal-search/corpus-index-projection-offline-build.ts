@@ -14,6 +14,7 @@ import {
 import { Buffer } from "node:buffer";
 import { rm } from "node:fs/promises";
 
+import { pushEach } from "@stll/collections";
 import { streamWithConcurrency } from "@stll/concurrency";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sleep } from "@stll/concurrency/sleep";
@@ -1817,8 +1818,9 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       });
       // db-await-in-loop: a page walk: one reservation page of a bounded size per pass
       const built = await this.#reserveAndBuildPage(limit, timer);
-      this.#waiting.push(
-        ...(await timer.during("write", async () => await placeAll(built))),
+      pushEach(
+        this.#waiting,
+        await timer.during("write", async () => await placeAll(built)),
       );
       this.#progress.waitingPeak = Math.max(
         this.#progress.waitingPeak,
@@ -2156,7 +2158,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
           CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE,
         )) {
           if (windowClosed) {
-            handBack.push(...chunk);
+            pushEach(handBack, chunk);
             continue;
           }
           const testNow = await this.#testNow();

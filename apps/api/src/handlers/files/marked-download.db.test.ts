@@ -1,8 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -49,12 +49,12 @@ test.each(["above the marking limit", "encrypted", "unreadable"] as const)(
       const propertyId = createSafeId<"property">();
       const fieldId = createSafeId<"field">();
       const fileId = Bun.randomUUIDv7();
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       pdf
         .addPage({ size: "letter" })
         .drawText("The agreement", { x: 72, y: 700, size: 12 });
       // PDF whitespace preserves a valid file while crossing the real ceiling.
-      const valid = await pdf.save();
+      const valid = pdf.bytes();
       let stored = valid;
       switch (unavailable) {
         case "above the marking limit":

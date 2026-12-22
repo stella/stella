@@ -1,11 +1,11 @@
-import { PDF, PdfBool, PdfNumber, PdfString } from "@libpdf/core";
-import type { TimestampAuthority } from "@libpdf/core";
 import { beforeEach, describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
 
+import { pdfObjects, pdfStream } from "@stll/pdf-engine/test-fixture";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { openSigningEditor } from "@/api/lib/files/darkline-page-editor";
 import { archivalTimestampSize } from "@/api/lib/files/pdf-signing/archival-timestamp";
 import { createTrackedRevocationProvider } from "@/api/lib/files/pdf-signing/revocation";
 import {
@@ -18,9 +18,13 @@ import {
   PdfSigningWouldBreakSignaturesError,
   signaturePlaceholderSize,
 } from "@/api/lib/files/pdf-signing/sign-pdf";
+import type { TimestampAuthority } from "@/api/lib/files/pdf-signing/timestamp-authority";
 import { createSelfSignedCertificate } from "@/api/tests/helpers/self-signed-certificate";
 import { settled } from "@/api/tests/helpers/settled";
-import { createSignedPdf } from "@/api/tests/helpers/signed-pdf";
+import {
+  readSignatureIntegrity,
+  signedPdfFixture,
+} from "@/api/tests/helpers/signed-pdf";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
   createTestCertificate,
@@ -67,12 +71,19 @@ const signDigestLikeAKeychain = async (
   );
 };
 
-const buildBasePdf = async () => {
-  const created = PDF.create();
-  created.addPage({ width: 300, height: 400 });
-  // Signing appends an incremental update, which a newly created instance
-  // cannot do; round-tripping through bytes is how a stored PDF arrives.
-  return await created.save();
+const buildBasePdf = async () =>
+  pdfObjects(
+    [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>",
+    ],
+    "/ID [<11223344><11223344>]",
+  );
+
+const inspectForm = async (bytes: Uint8Array) => {
+  using pdf = await openSigningEditor(bytes);
+  return { needsAppearances: pdf.needsAppearances(), protected: pdf.protected };
 };
 
 const SIGNING_TIME = new Date("2026-06-01T12:00:00.000Z");
@@ -113,7 +124,7 @@ const scriptedAuthority = ({
 const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString("latin1");
 
 /**
- * The `/ByteRange` of the last document timestamp; LibPDF writes it after
+ * The `/ByteRange` of the last document timestamp; Darkline writes it after
  * the dictionary's `/Type`.
  */
 const docTimeStampByteRange = (bytes: Uint8Array) => {
@@ -181,11 +192,14 @@ describe("two-phase PDF signing", () => {
       }),
     );
 
-    // Phase 2 only returns bytes when LibPDF asked it to sign exactly the
+    // Phase 2 only returns bytes when Darkline asked it to sign exactly the
     // digest phase 1 published: the two phases agreeing is the invariant.
     expect(Buffer.from(signed.subarray(0, 5)).toString("latin1")).toBe("%PDF-");
     expect(signed.byteLength).toBeGreaterThan(invocation.basePdf.byteLength);
-    expect(await PDF.load(signed)).toBeDefined();
+    expect((await inspectForm(signed)).protected).toBe(true);
+    expect(await readSignatureIntegrity(signed)).toEqual([
+      { coveredLength: signed.length, digestMatches: true },
+    ]);
 
     // The desktop's exact bytes are what the document carries.
     const document = Buffer.from(signed).toString("latin1");
@@ -231,7 +245,7 @@ describe("two-phase PDF signing", () => {
     const digestHex = await digestOf(invocation);
     expect(await digestOf(invocation)).toBe(digestHex);
 
-    // The signing time is a signed attribute, so it must be persisted in
+    // The signing time is covered by the signed byte range, so it must be persisted in
     // phase 1 rather than re-read from the clock in phase 2.
     const laterTime = await digestOf({
       ...invocation,
@@ -274,17 +288,17 @@ describe("two-phase PDF signing", () => {
 
     const locked = await digestOf({
       ...invocation,
-      basePdf: await createSignedPdf({ keyPool, certify: 1 }),
+      basePdf: await signedPdfFixture("certify-1"),
     }).catch((error: unknown) => error);
     expect(locked).toBeInstanceOf(PdfSigningCertifiedDocumentError);
 
     // Form filling and signing (P=2) and annotating (P=3) both admit an
     // approval signature, so those certifications still prepare a digest.
-    for (const permission of [2, 3]) {
+    for (const permission of [2, 3] as const) {
       expect(
         await digestOf({
           ...invocation,
-          basePdf: await createSignedPdf({ keyPool, certify: permission }),
+          basePdf: await signedPdfFixture(`certify-${permission}`),
         }),
       ).toMatch(/^[0-9a-f]{64}$/u);
     }
@@ -413,7 +427,7 @@ describe("two-phase PDF signing", () => {
           : { signer: timestampSigner },
       );
 
-      // LibPDF's own fetching goes through the global `fetch`; nothing may
+      // Darkline's own fetching goes through the global `fetch`; nothing may
       // reach it, whatever the certificate's URLs name.
       const globalFetch = globalThis.fetch;
       const globalFetches: string[] = [];
@@ -636,7 +650,7 @@ describe("two-phase PDF signing", () => {
           ),
         ).toBe(true);
         const text = latin1(applied.bytes);
-        expect(text).toContain("/SubFilter /ETSI.RFC3161");
+        expect(text).toMatch(/\/SubFilter\s*\/ETSI\.RFC3161/u);
         // The timestamp covers the whole document before it, the signature's
         // store included; its authority's data was already in that store,
         // so nothing follows it.
@@ -648,7 +662,7 @@ describe("two-phase PDF signing", () => {
         expect(
           Buffer.from(applied.bytes).indexOf(Buffer.from(crl)),
         ).toBeLessThan(range?.at(1) ?? 0);
-        expect(await PDF.load(applied.bytes)).toBeDefined();
+        expect((await inspectForm(applied.bytes)).protected).toBe(true);
       });
 
       test("adds the archival authority's validation data in one more store", async () => {
@@ -685,7 +699,7 @@ describe("two-phase PDF signing", () => {
           "ARCHIVE_REVOCATION_UNAVAILABLE",
         ]);
         expect(docTimeStampByteRange(applied.bytes)).not.toBeNull();
-        expect(await PDF.load(applied.bytes)).toBeDefined();
+        expect((await inspectForm(applied.bytes)).protected).toBe(true);
       });
 
       test("reaches B-LTA with an archival authority no anchor vouches for, and says so", async () => {
@@ -724,7 +738,7 @@ describe("two-phase PDF signing", () => {
           "ARCHIVE_TIMESTAMP_UNAVAILABLE",
         ]);
         expect(docTimeStampByteRange(applied.bytes)).toBeNull();
-        expect(await PDF.load(applied.bytes)).toBeDefined();
+        expect((await inspectForm(applied.bytes)).protected).toBe(true);
       });
 
       test("keeps the B-LT bytes when the archival token outgrows its reservation", async () => {
@@ -789,8 +803,8 @@ describe("two-phase PDF signing", () => {
 
   test("refuses, before any digest exists, to rewrite a PDF that is already signed", async () => {
     const { invocation } = await buildInvocation();
-    const signed = await createSignedPdf({ keyPool });
-    // A broken cross-reference makes LibPDF repair the file, after which it
+    const signed = await signedPdfFixture("scan");
+    // A broken cross-reference makes Darkline repair the file, after which it
     // can only save a full rewrite.
     const text = Buffer.from(signed).toString("latin1");
     const at = text.lastIndexOf("startxref");
@@ -811,24 +825,23 @@ describe("two-phase PDF signing", () => {
     expect(refused).toBeInstanceOf(PdfSigningWouldBreakSignaturesError);
 
     // The same repair on an unsigned file breaks nothing, so it signs.
-    const created = PDF.create();
-    created.addPage({ width: 300, height: 400 });
-    const plain = Buffer.from(await created.save()).toString("latin1");
+    const plain = latin1(await buildBasePdf());
     const plainAt = plain.lastIndexOf("startxref");
-    expect(
-      await digestOf({
-        ...invocation,
-        basePdf: new Uint8Array(
-          Buffer.from(
-            plain.slice(0, plainAt) +
-              plain
-                .slice(plainAt)
-                .replace(/startxref\s+\d+/u, "startxref\n999999"),
-            "latin1",
-          ),
+    const damaged = {
+      ...invocation,
+      basePdf: new Uint8Array(
+        Buffer.from(
+          plain.slice(0, plainAt) +
+            plain
+              .slice(plainAt)
+              .replace(/startxref\s+\d+/u, "startxref\n999999"),
+          "latin1",
         ),
-      }),
-    ).toMatch(/^[0-9a-f]{64}$/u);
+      ),
+    };
+    const digest = await digestOf(damaged);
+    expect(digest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(await digestOf(damaged)).toBe(digest);
   });
 
   test("prepares the same digest for a PDF that has no file identifier", async () => {
@@ -861,40 +874,20 @@ describe("two-phase PDF signing", () => {
   });
 
   describe("a form that leaves its appearances to the viewer", () => {
-    const FIELD_VALUE = "Jana Nováková";
-    const DRAWN_TOTAL = "100";
-    const CURRENT_TOTAL = "120";
-
-    /**
-     * What a producer relying on `/NeedAppearances true` writes: field
-     * values, and no appearance for the text field.
-     */
-    const buildNeedAppearancesForm = async () => {
-      const created = PDF.create();
-      const page = created.addPage({ width: 300, height: 400 });
-      const form = created.getOrCreateForm();
-      const name = form.createTextField("name");
-      page.drawField(name, { x: 20, y: 340, width: 200, height: 24 });
-      name.setValue(FIELD_VALUE);
-      const agree = form.createCheckbox("agree");
-      page.drawField(agree, { x: 20, y: 300, width: 16, height: 16 });
-      agree.check();
-      for (const widget of name.getWidgets()) {
-        widget.dict.delete("AP");
-      }
-      // A read-only field whose appearance shows an older value: a viewer
-      // honouring the flag draws the current one.
-      const total = form.createTextField("total");
-      page.drawField(total, { x: 20, y: 260, width: 200, height: 24 });
-      total.setValue(DRAWN_TOTAL);
-      total.acroField().set("Ff", PdfNumber.of(1));
-      total.acroField().set("V", PdfString.fromString(CURRENT_TOTAL));
-      form.acroForm().getDict().set("NeedAppearances", PdfBool.of(true));
-      // LibPDF sets SigFlags on adding a field, as a form with an empty
-      // signature field carries them: that alone is no signature.
-      expect(form.properties.hasSignatures).toBe(true);
-      return await created.save();
-    };
+    const buildNeedAppearancesForm = async () =>
+      pdfObjects([
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /SigFlags 1 /NeedAppearances true /Fields [4 0 R 5 0 R 6 0 R] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv 7 0 R >> >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Annots [4 0 R 5 0 R 6 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /P 3 0 R /Rect [20 340 220 364] /FT /Tx /T (name) /V (Jana Novak) >>",
+        "<< /Type /Annot /Subtype /Widget /P 3 0 R /Rect [20 300 36 316] /FT /Btn /T (agree) /V /Yes /AS /Yes >>",
+        "<< /Type /Annot /Subtype /Widget /P 3 0 R /Rect [20 260 220 284] /FT /Tx /T (total) /Ff 1 /V (120) /AP << /N 8 0 R >> >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        pdfStream(
+          "BT (100) Tj ET",
+          "/Type /XObject /Subtype /Form /BBox [0 0 200 24]",
+        ),
+      ]);
 
     const revisionCount = (bytes: Uint8Array) =>
       Buffer.from(bytes).toString("latin1").split("%%EOF").length - 1;
@@ -920,9 +913,7 @@ describe("two-phase PDF signing", () => {
 
     test("draws the fields and clears the flag in a revision before the signature", async () => {
       const basePdf = await buildNeedAppearancesForm();
-      expect(
-        (await PDF.load(basePdf)).getForm()?.properties.needAppearances,
-      ).toBe(true);
+      expect((await inspectForm(basePdf)).needsAppearances).toBe(true);
 
       const applied = await signBoth(basePdf);
 
@@ -931,45 +922,25 @@ describe("two-phase PDF signing", () => {
       ).toEqual(Buffer.from(basePdf));
       // One revision for the appearances, one for the signature.
       expect(revisionCount(applied.bytes)).toBe(revisionCount(basePdf) + 2);
-      const form = (await PDF.load(applied.bytes)).getForm();
-      expect(form?.properties.needAppearances).toBe(false);
-      expect(form?.getTextField("name")?.getValue()).toBe(FIELD_VALUE);
-      expect(form?.getCheckbox("agree")?.isChecked()).toBe(true);
-      expect(
-        form
-          ?.getTextField("name")
-          ?.getWidgets()
-          .every((widget) => widget.hasNormalAppearance()),
-      ).toBe(true);
-      const total = form?.getTextField("total");
-      expect(total?.isReadOnly()).toBe(true);
-      expect(
-        Buffer.from(
-          total?.getWidgets().at(0)?.getNormalAppearance()?.getDecodedData() ??
-            [],
-        ).toString("latin1"),
-      ).toContain(`(${CURRENT_TOTAL})`);
+      expect((await inspectForm(applied.bytes)).needsAppearances).toBe(false);
+      const update = latin1(applied.bytes.subarray(basePdf.length));
+      expect(update).toContain("(Jana Novak) Tj");
+      expect(update).toMatch(/\/AS\s*\/Yes/u);
+      expect(update).toMatch(/\/Ff\s+1\b/u);
+      expect(update).toContain("(120) Tj");
+      expect(update).not.toContain("(100)");
       expect(applied.warnings.map(({ code }) => code)).toEqual([]);
     });
 
     test("leaves an already signed form as it is", async () => {
-      const signed = await PDF.load(await createSignedPdf({ keyPool }));
-      signed
-        .getOrCreateForm()
-        .acroForm()
-        .getDict()
-        .set("NeedAppearances", PdfBool.of(true));
-      const basePdf = await signed.save({ incremental: true });
-
+      const basePdf = await signedPdfFixture("need-appearances");
       const applied = await signBoth(basePdf);
 
       expect(
         Buffer.from(applied.bytes.subarray(0, basePdf.byteLength)),
       ).toEqual(Buffer.from(basePdf));
       expect(revisionCount(applied.bytes)).toBe(revisionCount(basePdf) + 1);
-      expect(
-        (await PDF.load(applied.bytes)).getForm()?.properties.needAppearances,
-      ).toBe(true);
+      expect((await inspectForm(applied.bytes)).needsAppearances).toBe(true);
       expect(applied.warnings.map(({ code }) => code)).toEqual([
         "FIELD_APPEARANCES_LEFT_TO_VIEWER",
       ]);
@@ -1079,7 +1050,7 @@ describe("two-phase PDF signing", () => {
       expect(applied.warnings.map(({ code }) => code)).toEqual([
         "TIMESTAMP_UNAVAILABLE",
       ]);
-      expect(await PDF.load(applied.bytes)).toBeDefined();
+      expect((await inspectForm(applied.bytes)).protected).toBe(true);
     });
 
     test("never counts a token about another signature as trusted time", async () => {

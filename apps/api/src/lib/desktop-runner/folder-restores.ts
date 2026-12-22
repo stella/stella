@@ -170,7 +170,7 @@ const readMessageTurn = async (
         eq(chatTurns.organizationId, owner.organizationId),
       ),
     )
-    .orderBy(...NEWEST_CHAT_TURN_FIRST)
+    .orderBy(() => [...NEWEST_CHAT_TURN_FIRST])
     .limit(1);
   return turn ?? null;
 };

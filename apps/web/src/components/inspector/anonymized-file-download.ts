@@ -1,4 +1,3 @@
-import type { QueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -21,7 +20,6 @@ type DownloadAnonymizedFileOptions = {
   confirmedBlackout?: BlockedExportPages | undefined;
   fieldId: string;
   entityId: string | null;
-  queryClient: QueryClient;
   /** Areas drawn over the reader's pages, blacked out with the detected terms. */
   manualRedaction: ManualRedactionExport | null;
 };
@@ -31,7 +29,6 @@ export const downloadAnonymizedFile = async ({
   confirmedBlackout,
   fieldId,
   entityId,
-  queryClient,
   manualRedaction,
 }: DownloadAnonymizedFileOptions) =>
   await Result.tryPromise({
@@ -47,10 +44,10 @@ export const downloadAnonymizedFile = async ({
       }
       const detectedTerms = await detectFileAnonymizationTerms({
         purpose: "export",
+        fieldId,
         text: extraction.text,
         workspaceId,
         entityId,
-        queryClient,
       });
       const terms = detectedTerms.map(({ text }) => text);
       const masks = buildAnonymizedExportMasks({ extraction, terms });

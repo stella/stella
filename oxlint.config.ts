@@ -1278,6 +1278,11 @@ const uiStandaloneImports = [
 // and so does every package not named here.
 const UI_TEST_HELPER_PACKAGES = ["@stll/property-testing"] as const;
 
+const BUN_TEST_FILES = [
+  "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs,cjs}",
+  "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+];
+
 const UI_TEST_FILES = [
   "packages/ui/src/**/*.test.{ts,tsx}",
   "packages/ui/src/**/*.dom.test.tsx",
@@ -1639,7 +1644,6 @@ const bunNativeFiles = [
   "apps/api/src/lib/files/pdf-signing/certificate-chain.ts",
   "apps/api/src/lib/files/pdf-signing/sign-pdf.test.ts",
   "apps/api/src/lib/files/pdf-signing/sign-pdf.ts",
-  "apps/api/src/lib/files/pdf-signing/stamp-glyphs.ts",
   "apps/api/src/lib/files/pdf-signing/timestamp-trust.test.ts",
   "apps/api/src/lib/folio-collab-rooms.test.ts",
   "apps/api/src/lib/folio-collab-rooms.ts",
@@ -2659,6 +2663,7 @@ const config = {
     "./.oxlint-plugins/mcp-authorized-context-owner.ts",
     "./.oxlint-plugins/no-unanchored-footnotes.ts",
     "./.oxlint-plugins/no-template-block-anchor.ts",
+    "./.oxlint-plugins/no-spread-into-call.ts",
     "./.oxlint-plugins/no-parser-inline-flatten.ts",
     "./.oxlint-plugins/confine-aggregate-lock.ts",
     "./.oxlint-plugins/count-gated-completion.ts",
@@ -3083,6 +3088,11 @@ const config = {
       files: ["**/*.{ts,tsx,mts,cts,js,mjs}"],
       rules: { "s3-object-boundary/no-etag-content-identity": "error" },
     },
+    {
+      files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs,astro}"],
+      excludeFiles: BUN_TEST_FILES,
+      rules: { "no-spread-into-call/no-spread-into-call": "error" },
+    },
     ...SHADCN_LINT_POLICY_OVERRIDES,
     ...SIZE_LINT_POLICY_OVERRIDES,
     ...(core.overrides ?? []),
@@ -3111,10 +3121,7 @@ const config = {
     {
       // The built-in jest/vitest rules do not recognise `bun:test`; these
       // resolve test functions through their `bun:test` import.
-      files: [
-        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
-        "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs}",
-      ],
+      files: BUN_TEST_FILES,
       rules: {
         "bun-test-hygiene/no-focused-tests": "error",
         "bun-test-hygiene/no-disabled-tests": "error",
@@ -3205,10 +3212,7 @@ const config = {
       // The Postgres-gated suites run in one process, so a client a test
       // leaves open holds its connections until the run ends. Tests open them
       // through the one module that closes every client it opens.
-      files: [
-        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
-        "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs}",
-      ],
+      files: BUN_TEST_FILES,
       excludeFiles: ["apps/api/src/tests/gated-test-database.ts"],
       rules: {
         "bun-test-hygiene/no-unmanaged-database-client": "error",
@@ -7413,6 +7417,11 @@ const config = {
           },
         ],
         "security-guards/no-raw-filename-write": "error",
+      },
+    },
+    {
+      files: ["apps/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      rules: {
         "no-direct-pdf-save/no-direct-pdf-save": "error",
       },
     },
@@ -8956,6 +8965,7 @@ const config = {
       // system's browser fixtures render primitives bare.
       files: [
         "apps/web/src/**/*.{ts,tsx}",
+        "apps/mobile/src/**/*.{ts,tsx}",
         "packages/decision-reader/src/**/*.{ts,tsx}",
         "packages/ui/src/**/*.{ts,tsx}",
         "packages/workspace-ui/src/**/*.{ts,tsx}",

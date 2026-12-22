@@ -23,7 +23,9 @@ const nodePaths = (node: ConditionNode): string[] | null => {
       if (childPaths === null) {
         return null;
       }
-      paths.push(...childPaths);
+      for (const childPath of childPaths) {
+        paths.push(childPath);
+      }
     }
     return paths;
   }

@@ -214,7 +214,7 @@ test.each([
   },
 );
 
-test("voiding a selected payment reports refusal, retries the same row and reloads the invoice balance", async () => {
+const checkPaymentCorrection = async (reply: "received" | "lost") => {
   type Detail = Parameters<typeof InvoicePaymentsSection>[0]["invoice"];
   const deposit = {
     id: toSafeId<"invoicePayment">("deposit"),
@@ -274,9 +274,13 @@ test("voiding a selected payment reports refusal, retries the same row and reloa
         return Response.json(writes.length === 2 ? reopened : paid);
       }
       writes.push(writeTarget(request));
-      return writes.length === 1
-        ? Response.json({ message: "Payment unchanged" }, { status: 503 })
-        : Response.json(receipt);
+      if (writes.length === 1) {
+        return Response.json({ message: "Payment unchanged" }, { status: 503 });
+      }
+      if (reply === "lost") {
+        throw new TypeError("Payment voided but response lost");
+      }
+      return Response.json(receipt);
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -339,12 +343,12 @@ test("voiding a selected payment reports refusal, retries the same row and reloa
       ),
     );
     expect(writes).toEqual([expected]);
-    expect(reads).toEqual([path]);
+    await waitFor(() => expect(reads).toEqual([path, path]));
     expect(screen.getByText(balance(paid))).toBeTruthy();
     await confirmSettlement();
     await screen.findByText(balance(reopened));
     expect(writes).toEqual([expected, expected]);
-    expect(reads).toEqual([path, path]);
+    expect(reads).toEqual([path, path, path]);
     expect(screen.getByRole("button", { name: labels.record })).toBeTruthy();
     expect(
       within(screen.getByRole("row", { name: /Settlement/u })).queryByRole(
@@ -361,4 +365,12 @@ test("voiding a selected payment reports refusal, retries the same row and reloa
   } finally {
     toast.mockRestore();
   }
+};
+
+test("voiding a selected payment reports refusal, retries the same row and reloads the invoice balance", async () => {
+  await checkPaymentCorrection("received");
+});
+
+test("voiding a selected payment reloads the balance even when the confirmation response is lost", async () => {
+  await checkPaymentCorrection("lost");
 });

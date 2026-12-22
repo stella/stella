@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { canonicalModuleId } from "../.oxlint-plugins/module-id.ts";
 import {
   type Expression,
@@ -1970,8 +1972,9 @@ if (import.meta.main) {
   const repoRoot = path.resolve(import.meta.dir, "..");
   const sources = readOutboundProductionSources(repoRoot);
   const problems = validateOutboundTransportModulePaths(sources);
-  problems.push(
-    ...validateOutboundTransportCensus({
+  pushEach(
+    problems,
+    validateOutboundTransportCensus({
       sources,
       census: OUTBOUND_TRANSPORT_CENSUS,
       grantOwners: OUTBOUND_PERMIT_GRANT_OWNERS,

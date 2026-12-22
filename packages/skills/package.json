@@ -48,6 +48,7 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/skills"
   },
   "dependencies": {
+    "@stll/collections": "workspace:*",
     "@stll/portable-path": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",

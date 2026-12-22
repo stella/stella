@@ -1,7 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../../../..");
 
@@ -15,14 +16,14 @@ describe("PDF worker runtime artifact", () => {
     try {
       mkdirSync(workerDir);
       mkdirSync(parentDir);
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       pdf.addPage({ size: "a4" }).drawText("isolated PDF text", {
         x: 50,
         y: 700,
         size: 12,
       });
       const pdfPath = path.join(testDir, "source.pdf");
-      await Bun.write(pdfPath, await pdf.save());
+      await Bun.write(pdfPath, pdf.bytes());
 
       writeFileSync(
         entrypoint,

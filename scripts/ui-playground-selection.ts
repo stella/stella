@@ -155,7 +155,9 @@ const importExportTargets = (value: unknown): readonly string[] | undefined => {
       if (conditionalTargets === undefined) {
         return undefined;
       }
-      targets.push(...conditionalTargets);
+      for (const item of conditionalTargets) {
+        targets.push(item);
+      }
     }
   }
   return targets.length === 0 ? undefined : targets;
@@ -487,7 +489,9 @@ const stylesheetImports = (
       continue;
     }
     const resolved = resolveImport(imported, file, root, boundary);
-    files.push(...resolved.files);
+    for (const item of resolved.files) {
+      files.push(item);
+    }
     complete &&= resolved.complete;
   }
   return { files, complete };
@@ -537,7 +541,9 @@ const followModuleReferences = ({
         return file === undefined ? [] : [file];
       });
       complete &&= resolved.length > 0;
-      files.push(...resolved);
+      for (const item of resolved) {
+        files.push(item);
+      }
     }
     for (const reference of references.globs) {
       let directory = path.posix.dirname(importer);
@@ -614,6 +620,16 @@ export const staticImportClosure = (
   const files = new Set<string>();
   const globs: ModuleGlob[] = [];
   const pending = [sourceCandidate(root, entry) ?? normalize(entry)];
+  const trackGlobs = (patterns: readonly ModuleGlob[]) => {
+    for (const pattern of patterns) {
+      globs.push(pattern);
+    }
+  };
+  const enqueue = (paths: readonly string[]) => {
+    for (const file of paths) {
+      pending.push(file);
+    }
+  };
   let complete = true;
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
     if (files.has(file)) {
@@ -640,7 +656,7 @@ export const staticImportClosure = (
         // A resource query or hash names the same file (`tokens.css?theme`).
         .map((imported) => imported.split(/[?#]/u, 1)[0] ?? imported);
       const resolved = stylesheetImports(imports, file, root, boundary);
-      pending.push(...resolved.files);
+      enqueue(resolved.files);
       complete &&= resolved.complete;
       // Assets a stylesheet references (`url(./background.svg)`) render with
       // it, so a local one joins the closure; one that cannot be found leaves
@@ -733,12 +749,12 @@ export const staticImportClosure = (
       importer: file,
       root,
     });
-    pending.push(...followed.files);
-    globs.push(...followed.globs);
+    enqueue(followed.files);
+    trackGlobs(followed.globs);
     complete &&= followed.complete;
     for (const imported of scanned.imports) {
       const resolved = resolveImport(imported, file, root, boundary);
-      pending.push(...resolved.files);
+      enqueue(resolved.files);
       if (!resolved.complete && resolved.internal) {
         complete = false;
       }
@@ -794,7 +810,9 @@ export const appShellClosure = (root = REPO_ROOT): ImportClosure => {
       staticImportClosure(entry, root, APP_SHELL_BOUNDARY);
     IMPORT_CLOSURES.set(cacheKey, closure);
     complete &&= closure.complete;
-    globs.push(...closure.globs);
+    for (const item of closure.globs) {
+      globs.push(item);
+    }
     for (const file of closure.files) {
       files.add(file);
     }

@@ -7,8 +7,6 @@
  * Each rule that drops a line is also pinned on a PDF built for it, with the
  * line it must not drop beside the one it must.
  */
-
-import { PDF } from "@libpdf/core";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -32,6 +30,7 @@ import {
   validateAst,
 } from "@stll/case-law-parsers/validate-ast";
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { checkDecisionRetention } from "@/api/handlers/case-law/ingestion/retention/retention-check";
 import { plUokikRetention } from "@/api/handlers/case-law/ingestion/retention/sources/pl-uokik";
@@ -40,6 +39,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { logger } from "@/api/lib/observability/logger";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 
 const parsePlUokikDocument = guardParser(uncheckedParsePlUokikDocument);
 
@@ -134,14 +134,13 @@ const DROPPED_ON_PURPOSE: readonly RegExp[] = [
 const printedLines = async (pdfs: Uint8Array[]): Promise<string[]> => {
   const lines: string[] = [];
   for (const bytes of pdfs) {
-    const pdf = await PDF.load(bytes);
-    for (const [index, page] of pdf.getPages().entries()) {
-      const extracted = page.extractText();
-      for (const { text, bbox } of extracted.lines) {
-        const line = text.replace(/\s+/gu, " ").trim();
+    const pdf = await inspectPdfPages(bytes);
+    for (const [index, extracted] of pdf.entries()) {
+      for (const bbox of extracted.lines) {
+        const line = bbox.text.replace(/\s+/gu, " ").trim();
         const pageNumber =
           line === String(index + 1) &&
-          bbox.y < extracted.height * 0.08 &&
+          bbox.y > extracted.height * 0.92 &&
           Math.abs(bbox.x + bbox.width / 2 - extracted.width / 2) <
             extracted.width * 0.1;
         if (pageNumber) {
@@ -654,7 +653,7 @@ const BODY_LINES = [
 
 /** A letter-size PDF of the given pages, each a body of running text plus `extra`. */
 const builtPdf = async (pages: readonly (readonly Drawn[])[]) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (const extra of pages) {
     const page = pdf.addPage({ size: "letter" });
     for (const [index, text] of BODY_LINES.entries()) {
@@ -664,7 +663,7 @@ const builtPdf = async (pages: readonly (readonly Drawn[])[]) => {
       page.drawText(text, { x, y, size });
     }
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const readBuilt = async (pages: readonly (readonly Drawn[])[]) => {

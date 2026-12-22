@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { desc, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { BUILT_IN_STYLE_USAGE_ITEM_ID, styleSets } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -92,6 +93,13 @@ export default createSafeRootHandler(
 
     const { rows, usageOf } = yield* Result.await(
       safeDb(async (tx) => {
+        const {
+          member: [editorMember, editorMemberCondition],
+          user: [editorUser, editorUserCondition],
+        } = libraryEditorJoins(
+          styleSets.updatedBy,
+          session.activeOrganizationId,
+        );
         const pageRows = await tx
           .select({
             ...styleSetColumns,
@@ -99,19 +107,9 @@ export default createSafeRootHandler(
             updatedAtCursor: styleSetCursor.cursorValue.as("updated_at_cursor"),
           })
           .from(styleSets)
-          .leftJoin(
-            ...libraryEditorJoins(
-              styleSets.updatedBy,
-              session.activeOrganizationId,
-            ).member,
-          )
-          .leftJoin(
-            ...libraryEditorJoins(
-              styleSets.updatedBy,
-              session.activeOrganizationId,
-            ).user,
-          )
-          .where(and(...conditions))
+          .leftJoin(editorMember, editorMemberCondition)
+          .leftJoin(editorUser, editorUserCondition)
+          .where(allOf(conditions))
           .orderBy(desc(styleSets.updatedAt), desc(styleSets.id))
           .limit(limit + 1);
         return {

@@ -14,6 +14,7 @@ import type { SQL } from "drizzle-orm";
 import { READER_ANNOTATION_MAX_SPANS } from "@stll/api-contract/legal-reader-annotations";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   entityVersions,
@@ -179,13 +180,13 @@ const selectVisibleMarks = async ({
     )
     .innerJoin(user, eq(user.id, member.userId))
     .where(
-      and(
+      allOf([
         eq(legalReaderAnnotations.organizationId, organizationId),
         eq(legalReaderAnnotations.workspaceId, workspaceId),
         eq(legalReaderAnnotations.entityId, entityId),
         eq(legalReaderAnnotations.targetType, "matter-document"),
         ...conditions,
-      ),
+      ]),
     )
     .orderBy(
       asc(legalReaderAnnotations.createdAt),

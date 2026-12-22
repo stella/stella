@@ -13,6 +13,8 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -369,7 +371,7 @@ export const requeueEmptiedDocuments = async ({
       return batchOutcomes;
     }
     await onBatch?.(batchOutcomes.value);
-    outcomes.push(...batchOutcomes.value);
+    pushEach(outcomes, batchOutcomes.value);
   }
   return Result.ok(outcomes);
 };

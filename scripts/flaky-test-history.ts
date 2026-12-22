@@ -32,6 +32,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
@@ -1192,7 +1193,7 @@ const listCreatedRuns = async ({
       if (half.isErr()) {
         return half;
       }
-      runs.push(...half.value);
+      pushEach(runs, half.value);
     }
   }
   if (runs.length !== total) {
@@ -1236,8 +1237,9 @@ const listWorkflowRuns = async ({
       if (runs.isErr()) {
         return runs;
       }
-      workflowRuns.push(
-        ...runs.value.map((run) => ({
+      pushEach(
+        workflowRuns,
+        runs.value.map((run) => ({
           ...run,
           fullDepth: workflow !== CI_WORKFLOW,
         })),
@@ -1469,7 +1471,7 @@ export const collectEvidence = async ({
     if (reports.isErr()) {
       return reports;
     }
-    quarantineReports.push(...reports.value);
+    pushEach(quarantineReports, reports.value);
   }
   return Result.ok({
     evidence: {

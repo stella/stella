@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { MAILBOX_FILE_FORMATS } from "@stll/api-contract/legal-file-formats";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { rootDb } from "@/api/db/root";
@@ -1010,7 +1011,10 @@ export const requestNativeExtractionRuns = async ({
       .values(nextBatch.value.map(nativeExtractionRunValues))
       .onConflictDoNothing({ target: NATIVE_EXTRACTION_SOURCE_TARGET })
       .returning({ id: documentProcessingRuns.id });
-    insertedRunIds.push(...inserted.map(({ id }) => id));
+    pushEach(
+      insertedRunIds,
+      inserted.map(({ id }) => id),
+    );
     await insertFrom();
   };
   await insertFrom();

@@ -1001,7 +1001,7 @@ describe("buildSendRequestBody", () => {
       ActiveFileContext["docxEditSnapshot"]
     >["blocks"][number];
     const completeBlock = {
-      blockTextHash: "h1a2b3",
+      blockContentHash: "abc0000000000000000000000001a2b3",
       displayLabel: "1.",
       id: "draft-block",
       kind: "heading",
@@ -1029,7 +1029,7 @@ describe("buildSendRequestBody", () => {
           docxEditSnapshot: {
             blocks: [
               {
-                blockTextHash: undefined,
+                blockContentHash: undefined,
                 displayLabel: undefined,
                 id: "block-A",
                 kind: "paragraph",
@@ -1089,7 +1089,7 @@ describe("buildSendRequestBody", () => {
       message: { id: "message-A" },
     });
     expect(body.activeFile?.docxEditSnapshot?.blocks.at(0)).not.toHaveProperty(
-      "blockTextHash",
+      "blockContentHash",
     );
     expect(body.activeFile).not.toHaveProperty("fileFieldId");
     expect(body.activeFile).not.toHaveProperty("supportsDocxEdits");

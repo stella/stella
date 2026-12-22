@@ -1,5 +1,7 @@
-/** Deterministic local contract calibration; does not measure model tool choice. */
 import * as v from "valibot";
+
+/** Deterministic local contract calibration; does not measure model tool choice. */
+import { minOf } from "@stll/collections";
 
 import {
   verifyQuoteArgsSchema,
@@ -36,9 +38,7 @@ const rows = decisions.flatMap((decision, index) =>
     const score =
       result.status === "exact"
         ? 1
-        : Math.min(
-            ...result.segments.map(({ closest }) => closest?.similarity ?? 0),
-          );
+        : minOf(result.segments.map(({ closest }) => closest?.similarity ?? 0));
     return {
       court: decision.court,
       caseNumber: decision.case_number,

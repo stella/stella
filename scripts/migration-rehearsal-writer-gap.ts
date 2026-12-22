@@ -119,8 +119,12 @@ export const writerGapReport = ({
     commits: state.commits,
     refusals: state.refusals,
   }));
+  let maxGapMs = 0;
+  for (const state of reported) {
+    maxGapMs = Math.max(maxGapMs, state.maxGapMs);
+  }
   return {
-    maxGapMs: Math.max(0, ...reported.map((state) => state.maxGapMs)),
+    maxGapMs,
     commits: reported.reduce((sum, state) => sum + state.commits, 0),
     refusals: reported.reduce((sum, state) => sum + state.refusals, 0),
     sessions: reported,

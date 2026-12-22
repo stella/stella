@@ -1,5 +1,10 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
+
+import {
+  PdfFixture,
+  pdfObjects,
+  pdfStream,
+} from "@stll/pdf-engine/test-fixture";
 
 import {
   DARKLINE_ENCRYPTED,
@@ -53,15 +58,38 @@ describe("Darkline worker documents", () => {
     }
   });
 
+  test("supplementary glyphs leave the original Helvetica outlines intact", async () => {
+    const render = async (differences: string) => {
+      const bytes = pdfObjects([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 180 60] /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>",
+        `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [${differences}] >> >>`,
+        pdfStream("BT /F 24 Tf 10 20 Td (Helvetica) Tj ET"),
+      ]);
+      const document = (await openDarklineDocument(bytes)).unwrap();
+      try {
+        return document
+          .renderPage({ index: 0, width: 180, height: 60 })
+          .unwrap().rgba;
+      } finally {
+        document.close();
+      }
+    };
+    const original = await render("");
+    expect(original.some((byte) => byte !== 255)).toBe(true);
+    expect(await render("190 /Odblacute")).toEqual(original);
+  });
+
   test("preserves empty pages and returns independent RGBA pixels", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf.addPage({ size: "a4" });
     pdf.addPage({ size: "a4" }).drawText("Second page", {
       x: 40,
       y: 700,
       size: 20,
     });
-    const document = (await openDarklineDocument(await pdf.save())).unwrap();
+    const document = (await openDarklineDocument(pdf.bytes())).unwrap();
     try {
       expect(document.pageCount).toBe(2);
       expect(document.pageHasText(0).unwrap()).toBe(false);

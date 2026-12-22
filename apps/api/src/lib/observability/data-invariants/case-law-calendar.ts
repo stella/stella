@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -361,7 +362,7 @@ export const caseLawCalendarCountsInvariant = ({
         signal,
       });
       checked += comparison.checked;
-      findings.push(...comparison.findings);
+      pushEach(findings, comparison.findings);
     }
     return judgeDataInvariant(checked, findings);
   },

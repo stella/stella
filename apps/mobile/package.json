@@ -39,6 +39,7 @@
     "@stll/api-contract": "workspace:*",
     "@stll/brand": "workspace:*",
     "@stll/chat-limits": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/decision-reader": "workspace:*",
     "@stll/docx-authoring": "workspace:*",

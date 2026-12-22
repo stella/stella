@@ -327,9 +327,11 @@ const directiveRules = (directive: string): readonly string[] => {
   const boundaries = [remainder.indexOf("--"), remainder.indexOf("*/")].filter(
     (index) => index >= 0,
   );
-  const ruleList = remainder
-    .slice(0, boundaries.length > 0 ? Math.min(...boundaries) : undefined)
-    .trim();
+  let boundary: number | undefined;
+  for (const index of boundaries) {
+    boundary = Math.min(boundary ?? Infinity, index);
+  }
+  const ruleList = remainder.slice(0, boundary).trim();
   if (ruleList.length === 0) {
     return [];
   }

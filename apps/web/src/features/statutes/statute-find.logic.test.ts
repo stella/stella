@@ -15,7 +15,7 @@ const statute = (
   overrides: Pick<StatuteListItem, "documentType" | "eli" | "title">,
 ): StatuteListItem => ({
   amendmentCount: 18,
-  citationCaseCount: null,
+  citedBy: { status: "counting" },
   country: "CZE",
   documentUrl: null,
   effectiveDate: "2026-01-01",

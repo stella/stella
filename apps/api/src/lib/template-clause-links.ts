@@ -1,10 +1,11 @@
 import { panic, Result } from "better-result";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 /** Shared template-clause link operations used by the clause and template slices. */
 import * as v from "valibot";
 
 import { isClauseSlotName } from "@stll/template-conditions";
 
+import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { clauseVersions, templateClauses } from "@/api/db/schema";
 import { status } from "@/api/http/status";
@@ -714,7 +715,7 @@ export const syncAllClausesHandler = async ({
       .where(
         and(
           eq(clauseVersions.organizationId, organizationId),
-          or(...targetPredicates),
+          anyOf(targetPredicates),
         ),
       )
       .limit(targetVersionByClauseId.size);

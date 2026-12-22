@@ -3,6 +3,7 @@ import { and, count, eq, ilike, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { member } from "@/api/db/auth-schema";
@@ -363,7 +364,7 @@ const orderEntitiesForDuplicate = <
     ordered.push(entity);
     const children = childrenByParentId.get(entity.id);
     if (children) {
-      queue.push(...children);
+      pushEach(queue, children);
     }
   }
 
@@ -423,7 +424,7 @@ const copyWorkspaceFiles = async ({
   };
   const prepared: Awaited<ReturnType<typeof prepareFile>>[] = [];
   for (const itemBatch of chunkItems(copies, FILE_COPY_CONCURRENCY)) {
-    prepared.push(...(await Promise.all(itemBatch.map(prepareFile))));
+    pushEach(prepared, await Promise.all(itemBatch.map(prepareFile)));
   }
   const inputs = Result.all(prepared);
   if (Result.isError(inputs)) {
@@ -537,8 +538,9 @@ const wireDuplicatedComputedInputs = ({
       return Result.err(computedColumnInputHandlerError(inputs.error));
     }
     if (existingInputs.length === 0) {
-      wired.push(
-        ...inputs.value.map(({ dependsOnPropertyId, condition }) => ({
+      pushEach(
+        wired,
+        inputs.value.map(({ dependsOnPropertyId, condition }) => ({
           id: createSafeId<"propertyDependency">(),
           workspaceId,
           propertyId,
@@ -1087,7 +1089,7 @@ export const createDuplicateWorkspace = (
                 },
               ];
             });
-            fieldRows.push(...newFields);
+            pushEach(fieldRows, newFields);
 
             entityIdMap.set(source.id, newEntityId);
             // IDs are minted in source field order, so the transactional run

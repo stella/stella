@@ -1283,7 +1283,9 @@ export default {
               if (spread === null) {
                 return null;
               }
-              values.push(...spread);
+              for (const item of spread) {
+                values.push(item);
+              }
               continue;
             }
             const value = staticPattern(element, visited);

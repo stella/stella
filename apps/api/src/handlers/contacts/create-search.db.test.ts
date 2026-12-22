@@ -12,7 +12,10 @@ import {
   STELLA_API_VERSION_PREFIX,
 } from "@stll/api-contract";
 import { contactExport } from "@stll/api-contract/contact-export";
-import type { BrowserOperations } from "@stll/api-contract/operations";
+import {
+  type BrowserOperations,
+  browserResponseContract,
+} from "@stll/api-contract/operations";
 
 import { contactSearchDocuments } from "@/api/db/schema";
 import { contactsRoute } from "@/api/handlers/contacts/routes";
@@ -98,6 +101,7 @@ test("a contact created under a replay key is searchable without the drain and e
   const { contacts } = createApiClient<BrowserOperations<never>>(
     server.url.origin,
     {
+      responseContract: browserResponseContract,
       headers: { cookie: browser.cookieHeader() },
       fetch: { signal: AbortSignal.timeout(10_000) },
     },

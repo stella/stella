@@ -8,7 +8,7 @@
  * tools (`read_document`, `find_text`, `get_document_outline`,
  * `suggest_changes`) executed in-process over the reviewer bridge in direct
  * mode. The system prompt lists the editable blocks with their
- * `blockTextHash`, as the file overlay does. Scoring compares the document
+ * `blockContentHash`, as the file overlay does. Scoring compares the document
  * text before and after:
  *
  *   outcome      pass / declined (the document drifted under the model,
@@ -19,7 +19,7 @@
  *   calls        suggest_changes calls in the turn
  *   applied      operations the reviewer applied
  *   skipped      operations skipped, with folio's reasons
- *   guarded      operations that carried a `precondition.blockTextHash`
+ *   guarded      operations that carried a `precondition.blockContentHash`
  *   changed      blocks whose text changed, plus blocks added and removed
  *   collateral   changed or removed blocks the request did not concern
  *   missing      expectations that did not hold
@@ -89,7 +89,7 @@ const SYSTEM_PROMPT = [
   "ids listed below; prefer `replaceInBlock` with an exact `find` string for",
   "a localized edit, `replaceBlock` for a whole paragraph, `deleteBlock` to",
   "remove one, `insertAfterBlock` / `insertBeforeBlock` for new paragraphs.",
-  "Copy each block's `blockTextHash` into `precondition.blockTextHash` on",
+  "Copy each block's `blockContentHash` into `precondition.blockContentHash` on",
   "every operation that targets it. Change only what the request concerns.",
   "After the tool returns, reply with one short sentence.",
 ].join(" ");
@@ -384,7 +384,7 @@ const renderEditableBlocks = (snapshot: FolioAIEditSnapshot): string =>
       headingLevel: block.headingLevel,
       styleId: block.styleId,
       text: block.text,
-      blockTextHash: snapshot.anchors[block.id]?.textHash,
+      blockContentHash: snapshot.anchors[block.id]?.contentHash,
     })),
   );
 

@@ -26,7 +26,7 @@ const templateSend = v.object({
         blocks: v.array(
           v.object({
             text: v.string(),
-            blockTextHash: v.optional(v.string()),
+            blockContentHash: v.optional(v.string()),
           }),
         ),
       }),
@@ -90,7 +90,7 @@ test(
       expect(
         activeTemplate.docxEditSnapshot.blocks.find(
           ({ text }) => text === source,
-        )?.blockTextHash,
+        )?.blockContentHash,
       ).toBeTruthy();
 
       // The breadcrumb replaces the history entry. A hard navigation here

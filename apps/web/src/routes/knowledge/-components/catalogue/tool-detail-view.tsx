@@ -272,6 +272,7 @@ export const ToolDetailRailIcon = ({
   <CatalogueEntryIcon
     icon={tab.payload.iconHint.icon}
     iconUrl={tab.payload.iconHint.iconUrl}
+    kind={tab.payload.kind}
     size={SIDE_RAIL_TAB_ICON_SIZE_PX}
     slug={tab.payload.slug}
   />

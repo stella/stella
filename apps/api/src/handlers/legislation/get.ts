@@ -7,6 +7,7 @@ import {
   type PublicCountrySurface,
 } from "@stll/api-contract/public-country-capability";
 import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
+import { statuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
   DOCUMENT_WINDOW_KIND,
@@ -39,6 +40,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
+  AMENDMENTS_NOT_TRACKED,
   LEGISLATION_AMENDMENT_PAGE_MAX,
   readLegislationAmendments,
   readLegislationAmendmentSnapshot,
@@ -151,7 +153,7 @@ export const readPublicLegislationHandler = async (
     };
     const snapshot = await readLegislationAmendmentSnapshot(tx, work);
     if (snapshot === null) {
-      return { document, pendingChanges: null };
+      return { document, pendingChanges: AMENDMENTS_NOT_TRACKED };
     }
     const page = await readLegislationAmendments(tx, {
       work,
@@ -182,8 +184,13 @@ export const readPublicLegislationHandler = async (
     textS3Key,
     documentAst: pgAst,
     fulltext: pgText,
-    ...rest
+    citationCaseCount,
+    ...stored
   } = document;
+  const rest = {
+    ...stored,
+    citedBy: statuteCitedBy(stored.country, citationCaseCount),
+  };
 
   const storedAst = await readVersionAst({
     surface,

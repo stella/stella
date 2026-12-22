@@ -38,6 +38,7 @@
   "scripts/sha256-owners.ts",
   "scripts/source-globs.ts",
   "scripts/status-write-shapes.ts",
+  "scripts/submodule-paths.ts",
   "scripts/test-database-handle-casts.ts",
   "scripts/unbounded-scaling-assertions.ts",
   "scripts/undeclared-api-client-writes.ts",

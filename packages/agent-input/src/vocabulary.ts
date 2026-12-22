@@ -166,17 +166,20 @@ export const normalizeVocabularyValue = (
   // a court's name, a seat, a chamber. The entry naming the most of the
   // input's words is the one meant; a tie is two readings.
   const contained = entries
-    .map((entry) => ({
-      entry,
-      size: Math.max(
-        0,
-        ...formsOf(entry)
-          .filter((tokens) => isSubset(tokens, inputTokens))
-          .map((tokens) => tokens.size),
-      ),
-    }))
+    .map((entry) => {
+      let size = 0;
+      for (const tokens of formsOf(entry)) {
+        if (isSubset(tokens, inputTokens)) {
+          size = Math.max(size, tokens.size);
+        }
+      }
+      return { entry, size };
+    })
     .filter(({ size }) => size > 0);
-  const largest = Math.max(0, ...contained.map(({ size }) => size));
+  let largest = 0;
+  for (const { size } of contained) {
+    largest = Math.max(largest, size);
+  }
   const containedBest = contained
     .filter(({ size }) => size === largest)
     .map(({ entry }) => entry);

@@ -94,7 +94,9 @@ export const parseSourceTwinPairs = (
       }
       named.add(sourceDocumentId);
     }
-    pairs.push(...retired.map((twin) => ({ canonical, retired: twin })));
+    for (const twin of retired) {
+      pairs.push({ canonical, retired: twin });
+    }
   }
   return Result.ok(pairs);
 };

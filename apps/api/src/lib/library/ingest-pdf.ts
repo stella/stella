@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { pushEach } from "@stll/collections";
 import type { HeadingLevel, InlineBlock } from "@stll/legal-ast/document-ast";
 import { readPdfLineJoins } from "@stll/legal-ast/hard-wrapped-lines";
 import { withDesignatorHeadingLevels } from "@stll/legal-ast/heading-designator-levels";
@@ -306,7 +307,7 @@ export const ingestPdfPages = (
     });
     if (pageBlocks.length > 0) {
       nonEmptyPageCount += 1;
-      allItems.push(...pageBlocks);
+      pushEach(allItems, pageBlocks);
     }
   }
 

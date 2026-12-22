@@ -8,6 +8,7 @@ import {
   RESOURCE_TYPE,
 } from "@stll/api-contract";
 import { isListItemType } from "@stll/api-contract/entity-options";
+import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import { normalizeOptionalArray } from "@/lib/arrays";
@@ -292,7 +293,7 @@ export const filesystemEntitiesOptions = (
           return unwrapApiResponse(response);
         },
         visit: (data) => {
-          entities.push(...data.items.map(toWorkspaceEntity));
+          pushEach(entities, data.items.map(toWorkspaceEntity));
           for (const link of data.ancestorLinks) {
             const entityId = toSafeId<"entity">(link.entityId);
             ancestorLinksById.set(entityId, {
@@ -462,7 +463,10 @@ export const entitySummariesOptions = (workspaceId: string) =>
             return unwrapApiResponse(response);
           },
           visit: (data) => {
-            summaries.push(...data.items.map(({ id, name }) => ({ id, name })));
+            pushEach(
+              summaries,
+              data.items.map(({ id, name }) => ({ id, name })),
+            );
           },
         });
 
@@ -516,8 +520,9 @@ const fetchAllWorkspaceFolders = async ({
       return unwrapApiResponse(response);
     },
     visit: (data) => {
-      folders.push(
-        ...data.items.map((folder) => ({
+      pushEach(
+        folders,
+        data.items.map((folder) => ({
           entityId: folder.id,
           name: folder.name,
           parentId: folder.parentId,
@@ -578,8 +583,9 @@ const fetchAllWorkspaceFiles = async ({
       return unwrapApiResponse(response);
     },
     visit: (data) => {
-      files.push(
-        ...data.items.map((file) => ({
+      pushEach(
+        files,
+        data.items.map((file) => ({
           entityId: file.entityId,
           fieldId: file.fieldId,
           name: file.name,

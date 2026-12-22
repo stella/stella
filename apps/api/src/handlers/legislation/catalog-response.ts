@@ -16,6 +16,7 @@ import {
   LEGISLATION_DOCUMENT_STATUSES,
   LEGISLATION_LIST_VALIDITIES,
 } from "@stll/api-contract/legislation-status";
+import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 
 import {
   PAGINATION_CURSOR_MAX_CHARS,
@@ -63,7 +64,7 @@ const listItemSchema = v.object({
   versionValidTo: nullableBoundedString(DATE_BYTES),
   sourceUrl: nullableBoundedString(textBytes.sourceUrl),
   documentUrl: nullableBoundedString(textBytes.sourceUrl),
-  citationCaseCount: v.union([v.number(), v.null()]),
+  citedBy: statuteCitedBySchema,
   firstVersionValidFrom: nullableBoundedString(DATE_BYTES),
   amendmentCount: v.number(),
   lastAmendedOn: nullableBoundedString(DATE_BYTES),

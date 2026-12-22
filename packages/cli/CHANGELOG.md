@@ -1,5 +1,31 @@
 # @stll/cli
 
+## 9.13.0
+
+### Minor Changes
+
+- [#11897](https://github.com/stella/stella/pull/11897) [`6d9b5e4`](https://github.com/stella/stella/commit/6d9b5e4c885e26b7ec7255f9d4d08003c57a5c7e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_statute` answers `pendingChanges` and each version's `amendedBy` with a list that always states its `coverage`. `not-tracked`, with a null `observedAt`, means no amendment data was read for the act; it replaces a null answer.
+
+### Patch Changes
+
+- [#11897](https://github.com/stella/stella/pull/11897) [`6d9b5e4`](https://github.com/stella/stella/commit/6d9b5e4c885e26b7ec7255f9d4d08003c57a5c7e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An empty table page that has a cursor prints "(no results on this page)" instead of "(no results)".
+
+## 9.12.0
+
+### Minor Changes
+
+- [#11950](https://github.com/stella/stella/pull/11950) [`2ce05b4`](https://github.com/stella/stella/commit/2ce05b442448689fed44f636d3c561bb6ac36d95) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Start a playbook review of one document and read its findings. Matter-wide playbook runs now report matched documents and skips by reason.
+
+### Patch Changes
+
+- [#12032](https://github.com/stella/stella/pull/12032) [`418c921`](https://github.com/stella/stella/commit/418c92106ef1a2a0fac86f8d2913db34325ecc88) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow playbook drafts to link preferred wording to a library clause, pin a version or remove the link.
+
+## 9.11.13
+
+### Patch Changes
+
+- [#11954](https://github.com/stella/stella/pull/11954) [`a167627`](https://github.com/stella/stella/commit/a167627dbd29e8505f2e3bea8406aba7d45adc70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow document creation to select stationery and editable starter sections.
+
 ## 9.11.12
 
 ### Patch Changes

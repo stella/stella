@@ -567,6 +567,7 @@ test("citation counts deduplicate repeated mentions by decision", async () => {
 
   expect(result).toEqual({
     status: "ready",
+    tracking: "partly_tracked",
     provisions: [
       { anchor: ANCHOR_A, decisionCount: 2 },
       { anchor: ANCHOR_B, decisionCount: 1 },
@@ -1129,8 +1130,29 @@ test("EU cited-by lists and counts share decision admission and publication gate
     ),
   ).toEqual({
     status: "ready",
+    // Of the public countries, only some are read for the acts they cite.
+    tracking: "partly_tracked",
     provisions: [{ anchor: "art_6", decisionCount: 2 }],
   });
+});
+
+test("empty counts and citing pages never certify absence, even with a supported parser", async () => {
+  const eli = "https://publisher.test/eli/uncited";
+  for (const [jurisdiction, tracking] of [
+    ["CZE", "partly_tracked"],
+    ["POL", "not_tracked"],
+    ["EU", "partly_tracked"],
+  ] as const) {
+    expect(
+      await readStatuteCitationCountsHandler({ jurisdiction, eli }, caseLawDb),
+    ).toEqual({ status: "ready", tracking, provisions: [] });
+    expect(
+      await listCitingDecisionsHandler(
+        { jurisdiction, eli },
+        { caseLawDb, courtRegistry: new Map() },
+      ),
+    ).toMatchObject({ items: [], nextCursor: null, tracking });
+  }
 });
 
 test("EU provision responses read nullable identity columns rather than legacy rollout slots", async () => {

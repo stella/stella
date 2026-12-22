@@ -4,6 +4,7 @@ import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import { isDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
+import { pushEach } from "@stll/collections";
 
 import type {
   CountedSourceFacetBucket,
@@ -174,7 +175,7 @@ const orderCourtTiers = (
   };
 
   for (const { courts, tierLabel } of tiers) {
-    byTier[isCourtTier(tierLabel) ? tierLabel : "other"].push(...courts);
+    pushEach(byTier[isCourtTier(tierLabel) ? tierLabel : "other"], courts);
   }
   return COURT_TIER_LABELS.flatMap((tier) =>
     byTier[tier].length === 0 ? [] : [{ tier, courts: byTier[tier] }],

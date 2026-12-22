@@ -1,18 +1,12 @@
-import {
-  PDF,
-  PdfArray,
-  PdfDict,
-  PdfName,
-  PdfNumber,
-  PdfRef,
-  PdfStream,
-} from "@libpdf/core";
-import type { PdfObject } from "@libpdf/core";
 import { beforeEach, describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
+import { inflateSync } from "node:zlib";
+
+import { pdfObjects, pdfStream } from "@stll/pdf-engine/test-fixture";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { openDarklineDocument } from "@/api/lib/files/darkline-document";
+import { openSigningEditor } from "@/api/lib/files/darkline-page-editor";
 import { pdfFillColor, pdfStrokeColor } from "@/api/lib/files/pdf-color";
 import {
   applySignature,
@@ -55,54 +49,43 @@ const SHA256_DIGEST_INFO_PREFIX = Buffer.from(
   "hex",
 );
 
-/** One page 600x800 whose CropBox sits at (10, 20), turned by `rotation`. */
-const buildPage = async (rotation: StampRotation) => {
-  const created = PDF.create();
-  const page = created.addPage({ width: 620, height: 840 });
-  page.dict.set(
-    "CropBox",
-    new PdfArray([10, 20, 610, 820].map((v) => PdfNumber.of(v))),
-  );
-  if (rotation !== 0) {
-    page.dict.set("Rotate", PdfNumber.of(rotation));
-  }
-  return await created.save();
-};
-
-/** An attribute value, or one built in the document (to hold references). */
-type AttributeValue = PdfObject | ((created: PDF) => PdfObject);
-
 type PageGeometry = {
-  /** Page attributes set on the page's /Parent node and left off the page. */
-  inherited?: Readonly<Record<string, AttributeValue>>;
-  own?: Readonly<Record<string, AttributeValue>>;
+  inherited?: Readonly<Record<string, string | number>>;
+  own?: Readonly<Record<string, string | number>>;
+  references?: string[];
 };
 
-const boxArray = (values: readonly number[]) =>
-  new PdfArray(values.map((v) => PdfNumber.of(v)));
+const boxArray = (values: readonly number[]) => `[${values.join(" ")}]`;
 
-/** One page with the given page attributes, own or inherited. */
-const buildGeometry = async ({ inherited = {}, own = {} }: PageGeometry) => {
-  const created = PDF.create();
-  const page = created.addPage({ width: 620, height: 840 });
-  page.dict.delete("MediaBox");
-  const build = (value: AttributeValue) =>
-    typeof value === "function" ? value(created) : value;
-  for (const [key, value] of Object.entries(own)) {
-    page.dict.set(key, build(value));
-  }
-  const parentRef = page.dict.get("Parent");
-  const parent =
-    parentRef instanceof PdfRef ? created.getObject(parentRef) : parentRef;
-  if (!(parent instanceof PdfDict)) {
-    throw new TypeError("a created page always has a /Parent node");
-  }
-  for (const [key, value] of Object.entries(inherited)) {
-    parent.set(key, build(value));
-  }
-  return await PDF.load(await created.save());
+const geometryBytes = ({
+  inherited = {},
+  own = {},
+  references = [],
+}: PageGeometry) => {
+  const entries = (values: Readonly<Record<string, string | number>>) =>
+    Object.entries(values)
+      .map(([key, value]) => `/${key} ${value}`)
+      .join(" ");
+  return pdfObjects([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Count 1 /Kids [3 0 R] ${entries(inherited)} >>`,
+    `<< /Type /Page /Parent 2 0 R /Resources <<>> ${entries(own)} >>`,
+    ...references,
+  ]);
 };
 
+const buildGeometry = async (geometry: PageGeometry) =>
+  await openSigningEditor(geometryBytes(geometry));
+
+/** One page 600x800 whose CropBox sits at (10, 20), turned by `rotation`. */
+const buildPage = (rotation: StampRotation) =>
+  geometryBytes({
+    own: {
+      MediaBox: boxArray([0, 0, 620, 840]),
+      CropBox: boxArray([10, 20, 610, 820]),
+      Rotate: rotation,
+    },
+  });
 describe("placing a stamp drawn on the displayed page", () => {
   const box = { x: 0, y: 0, width: 0.15, height: 0.1 };
 
@@ -113,7 +96,7 @@ describe("placing a stamp drawn on the displayed page", () => {
     [180, [520, 20, 610, 100]],
     [270, [550, 700, 610, 820]],
   ] as const)("maps a box on a page turned by %d", async (rotation, rect) => {
-    const pdf = await PDF.load(await buildPage(rotation));
+    using pdf = await openSigningEditor(buildPage(rotation));
     const placed = placeStamp({ box, pageIndex: 0, pdf });
 
     expect(placed).toEqual({
@@ -125,7 +108,7 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("honours the CropBox offset, not just the MediaBox", async () => {
-    const pdf = await PDF.load(await buildPage(0));
+    using pdf = await openSigningEditor(buildPage(0));
     const placed = placeStamp({
       box: { x: 0.5, y: 0.5, width: 0.2, height: 0.1 },
       pageIndex: 0,
@@ -141,11 +124,11 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("reads the boxes and the turn a page inherits from its /Parent", async () => {
-    const pdf = await buildGeometry({
+    using pdf = await buildGeometry({
       inherited: {
         CropBox: boxArray([10, 20, 610, 820]),
         MediaBox: boxArray([0, 0, 620, 840]),
-        Rotate: PdfNumber.of(90),
+        Rotate: 90,
       },
     });
 
@@ -158,7 +141,7 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("reads a box whose corners come in any order", async () => {
-    const pdf = await buildGeometry({
+    using pdf = await buildGeometry({
       own: {
         CropBox: boxArray([610, 820, 10, 20]),
         MediaBox: boxArray([620, 840, 0, 0]),
@@ -180,7 +163,7 @@ describe("placing a stamp drawn on the displayed page", () => {
   ] as const)(
     "places on the MediaBox when the CropBox is %s",
     async (_, cropBox) => {
-      const pdf = await buildGeometry({
+      using pdf = await buildGeometry({
         own: {
           CropBox: boxArray(cropBox),
           MediaBox: boxArray([0, 0, 620, 840]),
@@ -200,12 +183,12 @@ describe("placing a stamp drawn on the displayed page", () => {
   // on the page counts as no box (MediaBox, or US Letter), and a
   // non-numeric /Rotate as no turn, never as the /Parent's value.
   test.each([
-    ["a malformed CropBox", { CropBox: PdfName.of("Bogus") }],
+    ["a malformed CropBox", { CropBox: "/Bogus" }],
     ["a five-number CropBox", { CropBox: boxArray([20, 40, 300, 400, 0]) }],
     ["a zero-area CropBox", { CropBox: boxArray([20, 40, 20, 400]) }],
-    ["a CropBox naming a missing object", { CropBox: PdfRef.of(9999, 0) }],
+    ["a CropBox naming a missing object", { CropBox: "9999 0 R" }],
   ] as const)("lets %s on the page hide the inherited one", async (_, own) => {
-    const pdf = await buildGeometry({
+    using pdf = await buildGeometry({
       inherited: {
         CropBox: boxArray([10, 20, 610, 820]),
         MediaBox: boxArray([0, 0, 620, 840]),
@@ -220,9 +203,9 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("falls back to US Letter when the page's own MediaBox is malformed", async () => {
-    const pdf = await buildGeometry({
+    using pdf = await buildGeometry({
       inherited: { MediaBox: boxArray([0, 0, 620, 840]) },
-      own: { MediaBox: PdfName.of("Bogus") },
+      own: { MediaBox: "/Bogus" },
     });
 
     expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
@@ -232,12 +215,12 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("lets a non-numeric /Rotate on the page hide the inherited turn", async () => {
-    const pdf = await buildGeometry({
-      inherited: { Rotate: PdfNumber.of(90) },
+    using pdf = await buildGeometry({
+      inherited: { Rotate: 90 },
       own: {
         CropBox: boxArray([10, 20, 610, 820]),
         MediaBox: boxArray([0, 0, 620, 840]),
-        Rotate: PdfName.of("Bogus"),
+        Rotate: "/Bogus",
       },
     });
 
@@ -249,11 +232,11 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("counts a /Rotate that is not a multiple of 90 as no turn", async () => {
-    const pdf = await buildGeometry({
+    using pdf = await buildGeometry({
       own: {
         CropBox: boxArray([10, 20, 610, 820]),
         MediaBox: boxArray([0, 0, 620, 840]),
-        Rotate: PdfNumber.of(45),
+        Rotate: 45,
       },
     });
 
@@ -265,7 +248,7 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("places a stamp on the part of the CropBox inside the MediaBox", async () => {
-    const pdf = await buildGeometry({
+    using pdf = await buildGeometry({
       own: {
         CropBox: boxArray([-100, -100, 300, 400]),
         MediaBox: boxArray([0, 0, 620, 840]),
@@ -286,11 +269,11 @@ describe("placing a stamp drawn on the displayed page", () => {
   ] as const)(
     "reads a /Rotate of %d as a turn of %d",
     async (rotate, rotation, rect) => {
-      const pdf = await buildGeometry({
+      using pdf = await buildGeometry({
         own: {
           CropBox: boxArray([10, 20, 610, 820]),
           MediaBox: boxArray([0, 0, 620, 840]),
-          Rotate: PdfNumber.of(rotate),
+          Rotate: rotate,
         },
       });
 
@@ -303,12 +286,10 @@ describe("placing a stamp drawn on the displayed page", () => {
   );
 
   test("reads box corners stored as indirect objects", async () => {
-    const pdf = await buildGeometry({
+    using pdf = await buildGeometry({
+      references: ["10", "20", "610", "820"],
       own: {
-        CropBox: (created) =>
-          new PdfArray(
-            [10, 20, 610, 820].map((v) => created.register(PdfNumber.of(v))),
-          ),
+        CropBox: "[4 0 R 5 0 R 6 0 R 7 0 R]",
         MediaBox: boxArray([0, 0, 620, 840]),
       },
     });
@@ -320,7 +301,7 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("accepts a box drawn at exactly the size limits", async () => {
-    const pdf = await PDF.load(await buildPage(0));
+    using pdf = await openSigningEditor(buildPage(0));
     // Fractions of a 600x800 page that round-trip to a hair under 72x24.
     const placed = placeStamp({
       box: {
@@ -339,11 +320,9 @@ describe("placing a stamp drawn on the displayed page", () => {
   test("measures the size limits in physical points on a page with a UserUnit", async () => {
     // Each user unit is 10 points: a 600x800 page is 6000x8000 points, and
     // turned by 90 it displays 800 units wide and 600 high.
-    const created = PDF.create();
-    const page = created.addPage({ width: 600, height: 800 });
-    page.dict.set("UserUnit", PdfNumber.of(10));
-    page.dict.set("Rotate", PdfNumber.of(90));
-    const pdf = await PDF.load(await created.save());
+    using pdf = await buildGeometry({
+      own: { MediaBox: boxArray([0, 0, 600, 800]), UserUnit: 10, Rotate: 90 },
+    });
     const reason = (widthUnits: number, heightUnits: number) => {
       const placed = placeStamp({
         box: {
@@ -366,7 +345,7 @@ describe("placing a stamp drawn on the displayed page", () => {
   });
 
   test("refuses a box off the page, too small, too large or on a missing page", async () => {
-    const pdf = await PDF.load(await buildPage(0));
+    using pdf = await openSigningEditor(buildPage(0));
     const reason = (candidate: Parameters<typeof placeStamp>[0]) => {
       const placed = placeStamp(candidate);
       return placed.status === "rejected" ? placed.reason : null;
@@ -469,11 +448,12 @@ const signWithStamp = async (
     reason?: string | null;
   } = {},
 ) => {
-  const basePdf = await buildPage(rotation);
+  const basePdf = buildPage(rotation);
+  using pdf = await openSigningEditor(basePdf);
   const placed = placeStamp({
     box,
     pageIndex: 0,
-    pdf: await PDF.load(basePdf),
+    pdf,
   });
   if (placed.status !== "placed") {
     throw new Error("fixture stamp did not place");
@@ -514,7 +494,7 @@ const signWithStamp = async (
     ]),
   );
   // Phase 2 rebuilds the stamp from the same inputs; the signer below only
-  // returns the signature when LibPDF asks for exactly phase 1's digest.
+  // returns the signature when Darkline asks for exactly phase 1's digest.
   const applied = await settled(
     applySignature({
       ...invocation,
@@ -544,29 +524,61 @@ const parseToUnicode = (cmap: string) => {
   return unicode;
 };
 
-/** The stamp widget on page 1 of `bytes`, and its appearance stream. */
-const readStamp = async (bytes: Uint8Array) => {
-  const pdf = await PDF.load(bytes);
-  const resolve = (ref: PdfRef): PdfObject | null => pdf.getObject(ref);
-  const page = pdf.getPages().at(0);
-  const annotations = page?.dict.getArray("Annots", resolve)?.toArray() ?? [];
-  const widget = annotations
-    .map((entry) => (entry instanceof PdfRef ? pdf.getObject(entry) : entry))
-    .find(
-      (entry): entry is PdfDict =>
-        entry instanceof PdfDict &&
-        entry.getName("FT", resolve)?.value === "Sig",
-    );
-  const appearanceRef = widget?.getDict("AP", resolve)?.get("N");
-  const appearance =
-    appearanceRef instanceof PdfRef ? pdf.getObject(appearanceRef) : undefined;
-  if (
-    !(appearance instanceof PdfStream) ||
-    !(appearanceRef instanceof PdfRef)
-  ) {
-    throw new TypeError("no stamp appearance");
+// These fixtures have one page (object 3), one widget and generation-zero
+// objects. Inspect the emitted references independently of the stamp writer.
+const readStamp = (bytes: Uint8Array) => {
+  const objects = new Map<number, string>();
+  for (const match of Buffer.from(bytes)
+    .toString("latin1")
+    .matchAll(/^(\d+) 0 obj\s*([\s\S]*?)\s*endobj/gmu)) {
+    if (match[2]) {
+      objects.set(Number(match[1]), match[2]);
+    }
   }
-  return { appearance, appearanceRef, page, pdf, resolve, widget };
+  const object = (id: number) => {
+    const value = objects.get(id);
+    if (!value) {
+      throw new TypeError(`Missing stamp object ${id}`);
+    }
+    return value;
+  };
+  const streamText = (value: string) => {
+    const start = /\bstream\r?\n/u.exec(value);
+    const length = Number(/\/Length\s+(\d+)/u.exec(value)?.[1]);
+    if (!start || !Number.isInteger(length)) {
+      throw new TypeError("Expected stamp stream");
+    }
+    const offset = start.index + start[0].length;
+    const data = Buffer.from(value.slice(offset, offset + length), "latin1");
+    return (
+      /\/FlateDecode/u.test(value.slice(0, offset)) ? inflateSync(data) : data
+    ).toString("utf-8");
+  };
+  const page = object(3);
+  const widget = object(Number(/\/Annots\s*\[\s*(\d+) 0 R/u.exec(page)?.[1]));
+  expect(widget).toMatch(/\/FT\s*\/Sig\b/u);
+  const appearanceId = Number(/\/AP\s*<<\s*\/N\s+(\d+) 0 R/u.exec(widget)?.[1]);
+  const appearance = object(appearanceId);
+  const fonts = new Map<string, string>();
+  for (const [, name, id] of appearance.matchAll(/\/(F\d+)\s+(\d+) 0 R/gu)) {
+    if (name) {
+      fonts.set(name, object(Number(id)));
+    }
+  }
+  const numbers = (entry: string | undefined) =>
+    entry?.trim().split(/\s+/u).map(Number) ?? [];
+  return {
+    appearance,
+    appearanceId,
+    object,
+    objects,
+    fonts,
+    streamText,
+    content: streamText(appearance),
+    rect: numbers(/\/Rect\s*\[([^\]]+)\]/u.exec(widget)?.[1]),
+    bbox: numbers(/\/BBox\s*\[([^\]]+)\]/u.exec(appearance)?.[1]),
+    matrix: numbers(/\/Matrix\s*\[([^\]]+)\]/u.exec(appearance)?.[1]),
+  };
 };
 
 /**
@@ -575,23 +587,12 @@ const readStamp = async (bytes: Uint8Array) => {
  * marked span's /ActualText in place of the glyphs inside it. Glyphs come
  * in drawing order, so a left-to-right row reads in logical order.
  */
-const readStampRows = async (bytes: Uint8Array) => {
-  const { appearance, pdf, resolve } = await readStamp(bytes);
-  const fonts = appearance
-    .getDict("Resources", resolve)
-    ?.getDict("Font", resolve);
+const readStampRows = (bytes: Uint8Array) => {
+  const { fonts, object, streamText, content } = readStamp(bytes);
   const toUnicode = new Map<string, Map<number, string>>();
-  for (const [{ value: name }, ref] of fonts ?? []) {
-    const font = ref instanceof PdfRef ? pdf.getObject(ref) : ref;
-    const cmapRef = font instanceof PdfDict ? font.get("ToUnicode") : undefined;
-    const cmap = cmapRef instanceof PdfRef ? pdf.getObject(cmapRef) : undefined;
-    if (!(cmap instanceof PdfStream)) {
-      throw new TypeError(`font ${name} has no ToUnicode map`);
-    }
-    toUnicode.set(
-      name,
-      parseToUnicode(new TextDecoder().decode(cmap.getDecodedData())),
-    );
+  for (const [name, font] of fonts) {
+    const cmap = object(Number(/\/ToUnicode\s+(\d+) 0 R/u.exec(font)?.[1]));
+    toUnicode.set(name, parseToUnicode(streamText(cmap)));
   }
   // Each column is drawn top to bottom, the name first: a baseline above the
   // one before starts the details column.
@@ -601,9 +602,7 @@ const readStampRows = async (bytes: Uint8Array) => {
   let font = "";
   let row = "";
   let actualText: string | null = null;
-  for (const line of new TextDecoder()
-    .decode(appearance.getDecodedData())
-    .split("\n")) {
+  for (const line of content.split("\n")) {
     const fontMatch = /^\/(\w+) [\d.]+ Tf$/u.exec(line);
     const matrix = /^1 0 0 1 ([\d.-]+) ([\d.-]+) Tm$/u.exec(line);
     const span = /^\/Span << \/ActualText <FEFF([\dA-F]*)> >> BDC$/u.exec(line);
@@ -638,23 +637,14 @@ const readStampRows = async (bytes: Uint8Array) => {
 const withoutInvisibles = (text: string) =>
   text.replaceAll(/\p{Default_Ignorable_Code_Point}/gu, "");
 
-/** Read the visible stamp through a separate PDF engine. */
+/** Let Darkline extract the visible stamp as ordinary page content. */
 const stampWords = async (bytes: Uint8Array) => {
-  const { appearance, appearanceRef, page, pdf, widget } =
-    await readStamp(bytes);
-  if (!page) {
-    throw new Error("no page");
-  }
+  const { appearanceId, objects, rect, bbox, matrix } = readStamp(bytes);
   // Draw the appearance where a viewer does, its transformed BBox moved onto
   // the widget Rect (ISO 32000-1, 12.5.5). At the page origin part of it
   // would sit outside the CropBox, outside the visible area.
-  const numbers = (array: PdfArray | undefined) =>
-    (array?.toArray() ?? []).map((entry) =>
-      entry instanceof PdfNumber ? entry.value : Number.NaN,
-    );
-  const rect = numbers(widget?.getArray("Rect"));
-  const [a = 1, b = 0, c = 0, d = 1] = numbers(appearance.getArray("Matrix"));
-  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = numbers(appearance.getArray("BBox"));
+  const [a = 1, b = 0, c = 0, d = 1] = matrix;
+  const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = bbox;
   const corners = (
     [
       [x1, y1],
@@ -669,23 +659,18 @@ const stampWords = async (bytes: Uint8Array) => {
   const shiftY =
     Math.min(rect.at(1) ?? 0, rect.at(3) ?? 0) -
     Math.min(...corners.map(({ y }) => y));
-  page.dict.set(
-    "Resources",
-    PdfDict.of({ XObject: PdfDict.of({ Stamp: appearanceRef }) }),
+  const visible = Array.from(
+    { length: Math.max(...objects.keys()) },
+    (_, i) => objects.get(i + 1) ?? "null",
   );
-  page.dict.set(
-    "Contents",
-    pdf.context.registry.register(
-      new PdfStream(
-        new PdfDict(),
-        new TextEncoder().encode(
-          `q 1 0 0 1 ${shiftX.toFixed(3)} ${shiftY.toFixed(3)} cm /Stamp Do Q`,
-        ),
-      ),
+  const commands = visible.push(
+    pdfStream(
+      `q 1 0 0 1 ${shiftX.toFixed(3)} ${shiftY.toFixed(3)} cm /Stamp Do Q`,
     ),
   );
-  page.dict.delete("Annots");
-  const document = (await openDarklineDocument(await pdf.save())).unwrap();
+  visible[0] = "<< /Type /Catalog /Pages 2 0 R >>";
+  visible[2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 620 840] /CropBox [10 20 610 820] /Resources << /XObject << /Stamp ${appearanceId} 0 R >> >> /Contents ${commands} 0 R >>`;
+  const document = (await openDarklineDocument(pdfObjects(visible))).unwrap();
   let text: string;
   try {
     text = document.text(0).unwrap();
@@ -727,14 +712,7 @@ describe("signing with a visible stamp", () => {
     "lands the stamp where it was placed on a page turned by %d",
     async (rotation) => {
       const { applied, placed } = await signWithStamp(rotation);
-      const { widget } = await readStamp(applied.bytes);
-
-      const rect = widget
-        ?.getArray("Rect")
-        ?.toArray()
-        .map((entry) =>
-          entry instanceof PdfNumber ? entry.value : Number.NaN,
-        );
+      const { rect } = readStamp(applied.bytes);
       expect(rect).toEqual([...placed.rect]);
     },
   );
@@ -755,10 +733,8 @@ describe("signing with a visible stamp", () => {
     "draws the rule and the mark before the text on a page turned by %d",
     async (rotation) => {
       const { applied } = await signWithStamp(rotation);
-      const { appearance, resolve } = await readStamp(applied.bytes);
-      const operators = new TextDecoder()
-        .decode(appearance.getDecodedData())
-        .split("\n");
+      const { appearance, content, bbox } = readStamp(applied.bytes);
+      const operators = content.split("\n");
       const text = operators.indexOf("BT");
       const before = operators.slice(0, text);
 
@@ -781,10 +757,7 @@ describe("signing with a visible stamp", () => {
       ).toBe(false);
       // Opaque, so no transparency group or soft mask is involved; and no
       // other colour than the brand blue, the name and the details grey.
-      expect(appearance.getDict("Resources", resolve)?.has("ExtGState")).toBe(
-        false,
-      );
-      expect(appearance.has("Group")).toBe(false);
+      expect(appearance).not.toMatch(/\/(?:ExtGState|Group)\b/u);
       expect(
         new Set(operators.filter((line) => / (?:rg|RG)$/u.test(line))),
       ).toEqual(
@@ -827,9 +800,6 @@ describe("signing with a visible stamp", () => {
       expect(STELLA_MARK_HEIGHT * scale).toBeGreaterThan(
         0.6 * (lead?.size ?? 0),
       );
-      const bbox = (appearance.getArray("BBox")?.toArray() ?? []).map(
-        (entry) => (entry instanceof PdfNumber ? entry.value : Number.NaN),
-      );
       expect(right).toBeLessThanOrEqual(bbox.at(2) ?? 0);
       expect(bottom + STELLA_MARK_HEIGHT * scale).toBeLessThanOrEqual(
         bbox.at(3) ?? 0,
@@ -849,17 +819,15 @@ describe("signing with a visible stamp", () => {
       location,
       reason,
     });
-    const { appearance } = await readStamp(applied.bytes);
-    const text = withoutInvisibles(
-      (await readStampRows(applied.bytes)).join(" "),
-    );
+    const { content } = readStamp(applied.bytes);
+    const text = withoutInvisibles(readStampRows(applied.bytes).join(" "));
 
     // Every word is there, wrapped over rows, none clipped away.
     expect(text.replaceAll(/\s+/gu, " ")).toContain(name);
     expect(text.replaceAll(/\s+/gu, "")).toContain(
       reason.replaceAll(/\s+/gu, ""),
     );
-    const content = new TextDecoder().decode(appearance.getDecodedData());
+
     const fontSize = Number(/\/F1 ([\d.]+) Tf/u.exec(content)?.[1]);
     expect(fontSize).toBeGreaterThanOrEqual(6);
   });
@@ -892,36 +860,27 @@ describe("signing with a visible stamp", () => {
 
   test("the stamp's text is the signer's name in an embedded Unicode font", async () => {
     const { applied } = await signWithStamp(0);
-    const { appearance, resolve } = await readStamp(applied.bytes);
-    const font = appearance
-      .getDict("Resources", resolve)
-      ?.getDict("Font", resolve)
-      ?.getDict("F1", resolve);
-    // Never a Standard-14 font: a Type0 font with its own glyphs.
-    expect(font?.getName("Subtype", resolve)?.value).toBe("Type0");
-    const descriptor = font
-      ?.getArray("DescendantFonts", resolve)
-      ?.at(0, resolve);
-    expect(
-      descriptor instanceof PdfDict &&
-        descriptor.getDict("FontDescriptor", resolve)?.has("FontFile2"),
-    ).toBe(true);
+    const { content, fonts, object } = readStamp(applied.bytes);
+    const font = fonts.get("F1") ?? "";
+    expect(font).toMatch(/\/Subtype\s*\/Type0\b/u);
+    const descendant = object(
+      Number(/\/DescendantFonts\s*\[\s*(\d+) 0 R/u.exec(font)?.[1]),
+    );
+    const descriptor = object(
+      Number(/\/FontDescriptor\s+(\d+) 0 R/u.exec(descendant)?.[1]),
+    );
+    expect(descriptor).toMatch(/\/FontFile2\s+\d+ 0 R/u);
 
-    const rows = (await readStampRows(applied.bytes)).map(withoutInvisibles);
-    const operators = new TextDecoder()
-      .decode(appearance.getDecodedData())
-      .split("\n");
+    const rows = readStampRows(applied.bytes).map(withoutInvisibles);
+    const operators = content.split("\n");
     // No border, background or image: the one stroke is the rule, and the
     // only fills are the mark, both before the text.
     expect(operators.filter((line) => line === "S")).toHaveLength(1);
     expect(operators.some((line) => /(?:re|Do)$/u.test(line))).toBe(false);
     // The name is set in DejaVu Sans Bold, both in its own column and in
     // the details.
-    const fonts = appearance
-      .getDict("Resources", resolve)
-      ?.getDict("Font", resolve);
     const baseFontOf = (resource: string) =>
-      fonts?.getDict(resource, resolve)?.getName("BaseFont", resolve)?.value;
+      /\/BaseFont\s*\/([^\s/<>]+)/u.exec(fonts.get(resource) ?? "")?.[1];
     const resourceOfRow: string[] = [];
     let resource = "";
     for (const line of operators) {
@@ -955,7 +914,7 @@ describe("signing with a visible stamp", () => {
       reason: "Приложение Ελληνικά",
     });
 
-    const rows = (await readStampRows(applied.bytes)).map(withoutInvisibles);
+    const rows = readStampRows(applied.bytes).map(withoutInvisibles);
     expect(rows).toEqual([
       "Jiří",
       "Čermák",

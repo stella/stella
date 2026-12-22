@@ -1046,6 +1046,19 @@ describe("a Work held only as promulgated", () => {
         promulgatedOnly,
         "promulgated",
       ]);
+      // Neither address may present the promulgated text as a dated wording.
+      for (const read of [byEli, bySlug]) {
+        expect(read).toMatchObject({ wordingCheck: "original_wording" });
+      }
+    }
+  });
+
+  test("an undated read of an act no stored wording covers today does not claim today's wording", async () => {
+    for (const read of [
+      await readEli(BESIDE_ENDED_ELI),
+      await readSlug(BESIDE_ENDED_SLUG),
+    ]) {
+      expect(read).not.toMatchObject({ wordingCheck: "dated_wording" });
     }
   });
 

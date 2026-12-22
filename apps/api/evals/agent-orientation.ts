@@ -60,6 +60,7 @@ import {
 } from "@stll/api-contract/decision-query-intent";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { pushEach } from "@stll/collections";
 
 import {
   decisionConstraints,
@@ -2681,7 +2682,7 @@ const scoreCliRun = async ({
       }
     }
   }
-  issues.push(...(await composedCliInputIssues(expected.path, parsed)));
+  pushEach(issues, await composedCliInputIssues(expected.path, parsed));
   for (const [flagName, minimum] of Object.entries(
     expected.repeatedAtLeast ?? {},
   )) {

@@ -8,6 +8,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./payment-amounts": "./src/invoice-payment-amounts.ts",
     "./pay-by-square": "./src/pay-by-square.ts",
     "./ksef": "./src/ksef/client.ts"
   },
@@ -22,6 +23,7 @@
   "dependencies": {
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/money": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",

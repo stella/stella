@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -7,6 +7,7 @@ import { numberFromString } from "@stll/api-contract/http-input";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import { servedStatuteVersionChanges } from "@stll/api-contract/statute-version-changes";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments } from "@/api/db/schema";
 import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
 import { readerOwnedLegislationSlug } from "@/api/handlers/legislation/reader-address";
@@ -176,7 +177,7 @@ export const listStatuteVersionsHandler = async ({
       })
       .from(legislationDocuments)
       .leftJoinLateral(predecessor, sql`true`)
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(
         sql`${versionSortKey(legislationDocuments.versionValidFrom)} desc`,
         sql`${legislationDocuments.id} desc`,

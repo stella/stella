@@ -61,6 +61,8 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { allOf, anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -644,16 +646,16 @@ const replayBatchReadmissionPredicate = (
   target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
 ) => {
   const targetEpoch = sharedTextRuleEpoch(target);
-  return sql<boolean>`coalesce((${or(
-    ...REPLAY_READMISSION_DISPOSITIONS.filter(
+  return sql<boolean>`coalesce((${anyOf(
+    REPLAY_READMISSION_DISPOSITIONS.filter(
       (rule) =>
         rule.result !== "older-shared-rule" ||
         targetEpoch > SHARED_TEXT_RULE_BASELINE_EPOCH,
     ).map((rule) =>
       and(
         eq(caseLawReplayBatches.status, rule.status),
-        or(
-          ...rule.outcomes.map((outcome) =>
+        anyOf(
+          rule.outcomes.map((outcome) =>
             outcome === null
               ? isNull(caseLawReplayBatches.outcome)
               : eq(caseLawReplayBatches.outcome, outcome),
@@ -833,8 +835,8 @@ export const replaySelectionPredicate = (
       return undefined;
     case "background":
       return and(
-        or(
-          ...backgroundReplayArms(selection.targetSharedTextRuleVersions).map(
+        anyOf(
+          backgroundReplayArms(selection.targetSharedTextRuleVersions).map(
             (arm) =>
               backgroundReplayArmPredicate(
                 arm,
@@ -869,8 +871,8 @@ const parserScopePredicate = (
     scope,
     PARSER_REPARSE_FEATURES,
   );
-  return or(
-    ...selectors.map((feature) => {
+  return anyOf(
+    selectors.map((feature) => {
       const column = sql.identifier(feature.column);
       if (feature.jsonbPath === undefined) {
         return isNotNull(column);
@@ -915,11 +917,11 @@ export const buildReplayScopeEndQuery = (
         replaySelectionPredicate(selection, tx),
       ),
     )
-    .orderBy(
+    .orderBy(() => [
       ...(selection.type === "background"
         ? [desc(caseLawDecisions.id)]
         : [desc(caseLawDecisions.createdAt), desc(caseLawDecisions.id)]),
-    )
+    ])
     .limit(1);
 
 export const selectScopeEnd = async ({
@@ -997,11 +999,11 @@ export const buildReplayPageQuery = (
           : sql`(${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) <= (select e.created_at, e.id from case_law_decisions e where e.id = ${until})`,
       ),
     )
-    .orderBy(
+    .orderBy(() => [
       ...(selection.type === "background"
         ? [asc(caseLawDecisions.id)]
         : [asc(caseLawDecisions.createdAt), asc(caseLawDecisions.id)]),
-    )
+    ])
     .limit(limit);
 };
 
@@ -1098,7 +1100,7 @@ export const buildBackgroundReplayProbe = (
           backgroundReplayExclusions(selection, tx),
         ),
       )
-      .orderBy(
+      .orderBy(() => [
         asc(caseLawDecisions.sourceId),
         ...(arm === "older-shared-text-rule"
           ? [
@@ -1113,13 +1115,17 @@ export const buildBackgroundReplayProbe = (
               asc(caseLawDecisions.parsedInputState),
             ]),
         asc(caseLawDecisions.id),
-      )
+      ])
       .limit(1),
   );
   if (first === undefined || second === undefined) {
     return panic("The background replay probe reads at least two arms");
   }
-  return unionAll(first, second, ...rest).limit(1);
+  let merged = unionAll(first, second);
+  for (const arm of rest) {
+    merged = unionAll(first, arm);
+  }
+  return merged.limit(1);
 };
 
 export type ReplayabilitySplit = {
@@ -3172,7 +3178,7 @@ const replayInputProof = async ({
 }): Promise<ReplayInputProof> => {
   const { sourceFingerprintVersion } = await resolveSourceContract(sourceId);
   const parserVersion = result.parserVersion ?? 0;
-  const derivationCurrent = and(...derivedOutputCurrent(derives)) ?? sql`true`;
+  const derivationCurrent = allOf(derivedOutputCurrent(derives)) ?? sql`true`;
   const [proof] = await scopedDb(async (tx) => {
     if (locks) {
       await lockCaseLawDecisionRows({ tx, decisionIds: [row.id] });

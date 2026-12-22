@@ -22,6 +22,8 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   REVIEW_PARTIES_MAX,
@@ -579,7 +581,7 @@ export const createPartialProposalReader = (
         cursors.skipped += 1;
       }
       if (parsed.success) {
-        events.push(...accept(parsed.output));
+        pushEach(events, accept(parsed.output));
       }
     }
     return events;
@@ -602,12 +604,13 @@ export const createPartialProposalReader = (
           sides.push(side.output);
         }
       }
-      events.push(...normalizer.parties(sides));
+      pushEach(events, normalizer.parties(sides));
     }
 
     const rawPositions = readArray(positions);
-    events.push(
-      ...drain({
+    pushEach(
+      events,
+      drain({
         raw: rawPositions,
         closed:
           final || skipped !== undefined
@@ -620,8 +623,9 @@ export const createPartialProposalReader = (
     );
 
     const rawSkipped = readArray(skipped);
-    events.push(
-      ...drain({
+    pushEach(
+      events,
+      drain({
         raw: rawSkipped,
         closed: final ? rawSkipped.length : rawSkipped.length - 1,
         cursor: "skipped",

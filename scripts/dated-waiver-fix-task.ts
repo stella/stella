@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { waiverKey } from "./dated-waiver-core";
@@ -280,7 +281,7 @@ const listTasks = async ({
         `page=${page}`,
       ]),
     );
-    tasks.push(...issues);
+    pushEach(tasks, issues);
     if (issues.length < 100) {
       return tasks;
     }

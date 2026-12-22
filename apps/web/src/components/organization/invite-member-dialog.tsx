@@ -42,7 +42,7 @@ import { useAsyncOwner } from "@/hooks/use-async-owner";
 import type { Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
-import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import { AuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { roleTranslationKeys } from "@/lib/organization/consts";
 import { useInviteMember } from "@/lib/organization/mutations";
@@ -153,14 +153,14 @@ const InviteMemberForm = ({
 
         const current = visit.isCurrent() && formApi.state.values === submitted;
         if (Result.isError(inviteResult)) {
-          if (!current) {
+          const { cause } = inviteResult.error;
+          // A transport failure says nothing about the address. A field error
+          // would prevent retrying until the user changed a valid address.
+          if (!current || !AuthClientError.is(cause)) {
             notifyUserError(inviteResult.error, t("errors.actionFailed"));
             return;
           }
-          const message = userErrorFromThrown(
-            inviteResult.error,
-            t("errors.actionFailed"),
-          );
+          const { message } = cause;
           formApi.setErrorMap({
             onSubmit: { fields: { email: message } },
           });

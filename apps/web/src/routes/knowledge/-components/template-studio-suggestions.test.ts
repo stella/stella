@@ -436,7 +436,7 @@ test("completed streamed operations and final placements both require the sent d
   const live = createFolioAIEditSnapshot(studioDoc("Silverbrook"));
   const stale = {
     ...studioReplacement,
-    precondition: { blockTextHash: "hwrong" },
+    precondition: { blockContentHash: "0123456789abcdef0123456789abcdef" },
   };
   const streamed = extractCompletedStreamingOperations({
     operations: [stale, {}],
@@ -494,7 +494,10 @@ test("a refused preview frees its span for a valid sibling in the final batch", 
   const final = placeStudioOperations({
     ...options,
     operations: [
-      { ...studioReplacement, precondition: { blockTextHash: "hwrong" } },
+      {
+        ...studioReplacement,
+        precondition: { blockContentHash: "0123456789abcdef0123456789abcdef" },
+      },
       sibling,
     ],
     decorations: prior.decorations,
@@ -604,7 +607,11 @@ test("streamed call prefixes never overlap and a shifted paragraph is reprojecte
           ...studioReplacement,
           id: String(index),
           blockId: "B2",
-          ...(stale && { precondition: { blockTextHash: "hwrong" } }),
+          ...(stale && {
+            precondition: {
+              blockContentHash: "0123456789abcdef0123456789abcdef",
+            },
+          }),
         }));
         const options = {
           sent,

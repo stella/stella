@@ -10,7 +10,8 @@
  * - A line printed at the same edge of most pages (`6 | Adopted`) is running
  *   furniture, not text.
  * - Footnotes sit at a page's foot after an empty line, each a lone mark line
- *   followed by an indented first line. Further notes need a body reference
+ *   followed by an indented first line. On a flattened page the first lone
+ *   label must match a glued body mark. Further notes need a body reference
  *   and a blank separator. Ambiguous numbers stay text. The marks ascend
  *   through the document.
  * - A footnote reference is the next mark the document has not referenced
@@ -29,6 +30,7 @@
 import { panic } from "better-result";
 import type { Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import type {
   DocumentAst,
   DocumentAstMetadata,
@@ -273,15 +275,16 @@ const readNotes = ({
 const splitFootnotes = (lines: readonly string[], after: number): PageSplit => {
   for (let start = 0; start < lines.length; start += 1) {
     const mark = lines[start] ?? "";
-    const due = FOOTNOTE_MARK_LINE.test(mark) && Number(mark) === after + 1;
+    if (!FOOTNOTE_MARK_LINE.test(mark)) {
+      continue;
+    }
+    const label = Number(mark);
+    const due = label === after + 1;
     // An unindented first line is only trusted after an empty line, for the
     // note due next; a lone mark at the top of a page is a body reference.
     const opensAfterBlank =
       isBlank(lines[start - 1]) && (isNoteStart(lines, start) || due);
-    if (
-      Number(mark) <= after ||
-      (!opensAfterBlank && !isNoteStart(lines, start))
-    ) {
+    if (label <= after || (!opensAfterBlank && !isNoteStart(lines, start))) {
       continue;
     }
     let bodyEnd: number;
@@ -303,6 +306,29 @@ const splitFootnotes = (lines: readonly string[], after: number): PageSplit => {
     const notes = readNotes({ lines, start, after, bodyEnd });
     if (notes !== null) {
       return { body: lines.slice(0, bodyEnd), carried, notes };
+    }
+  }
+  // Darkline can emit a page without blank lines or indentation. Only the
+  // first standalone label can open that zone. A second number may be a
+  // fact inside the note, even when the body also references that number.
+  const start = lines.findIndex((line) => FOOTNOTE_MARK_LINE.test(line));
+  if (
+    start > 0 &&
+    start + 1 < lines.length &&
+    !lines.some((line) => isBlank(line) || INDENTED.test(line))
+  ) {
+    const label = Number(lines[start]);
+    const body = lines.slice(0, start);
+    const cursor = new ReferenceCursor([label]);
+    if (
+      label > after &&
+      body.some((line) => liftGluedMarks(line, cursor).marks.length > 0)
+    ) {
+      return {
+        body,
+        carried: [],
+        notes: [{ label, lines: lines.slice(start + 1) }],
+      };
     }
   }
   return { body: [...lines], carried: [], notes: [] };
@@ -351,13 +377,14 @@ const bodyLines = (
       MARK_RUN_LINE.test(trimmed) &&
       cursor.takeRun(trimmed.split(" ").map(Number))
     ) {
-      pending.push(...trimmed.split(" "));
+      pushEach(pending, trimmed.split(" "));
       continue;
     }
     const line = liftGluedMarks(trimmed, cursor);
     if (pending.length > 0 && trimmed !== "") {
-      line.marks.push(
-        ...pending.map((label) => ({ offset: line.text.length, label })),
+      pushEach(
+        line.marks,
+        pending.map((label) => ({ offset: line.text.length, label })),
       );
       pending = [];
     }
@@ -365,8 +392,9 @@ const bodyLines = (
   }
   const last = out.findLast((line) => line.text !== "");
   if (pending.length > 0 && last !== undefined) {
-    last.marks.push(
-      ...pending.map((label) => ({ offset: last.text.length, label })),
+    pushEach(
+      last.marks,
+      pending.map((label) => ({ offset: last.text.length, label })),
     );
   }
   return out;
@@ -384,8 +412,9 @@ const joinLines = (lines: readonly Line[]): Line => {
     const separator = text === "" || HYPHENATED_END.test(text) ? "" : " ";
     const base = text.length + separator.length;
     text += separator + line.text;
-    marks.push(
-      ...line.marks.map(({ label, offset }) => ({
+    pushEach(
+      marks,
+      line.marks.map(({ label, offset }) => ({
         label,
         offset: base + offset,
       })),
@@ -699,8 +728,11 @@ export const buildPdfTextDocumentAst = ({
       withoutFurniture(page, furniture),
       notes.at(-1)?.label ?? 0,
     );
-    notes.at(-1)?.lines.push(...split.carried);
-    notes.push(...split.notes);
+    const previousNote = notes.at(-1);
+    if (previousNote !== undefined) {
+      pushEach(previousNote.lines, split.carried);
+    }
+    pushEach(notes, split.notes);
     return split;
   });
   const lines = pageBodies.flatMap(({ body, notes: pageNotes }) =>

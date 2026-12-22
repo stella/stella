@@ -1,3 +1,4 @@
+import { maxOf } from "@stll/collections";
 import { drainFanOut } from "@stll/concurrency";
 
 import type { RouteNetworkMetrics } from "./network";
@@ -104,8 +105,8 @@ export const compareRouteScale = ({
     }
   }
   const growthAllowance = renderCommitAllowance(
-    Math.max(
-      ...[small, large].map((world) =>
+    maxOf(
+      [small, large].map((world) =>
         Object.values(world.requestCounts).reduce(
           (sum, count) => sum + count,
           0,

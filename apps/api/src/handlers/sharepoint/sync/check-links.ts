@@ -1,9 +1,3 @@
-/**
- * One member's check of their synced links: reads each item through the
- * member's own connection while their access to the matter holds, records
- * what SharePoint reported on the link, then pulls each newer file as a
- * document version written on the member's behalf.
- */
 import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -12,6 +6,13 @@ import {
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_REFUSAL_CODE,
 } from "@stll/api-contract/sharepoint";
+/**
+ * One member's check of their synced links: reads each item through the
+ * member's own connection while their access to the matter holds, records
+ * what SharePoint reported on the link, then pulls each newer file as a
+ * document version written on the member's behalf.
+ */
+import { pushEach } from "@stll/collections";
 import type { PermissionInput } from "@stll/permissions";
 
 import { sharepointFileLinks } from "@/api/db/schema";
@@ -387,7 +388,7 @@ export const checkMemberLinks = async ({
   const read = await readHeldLinks(actor, linkIds);
   if (read.type === "access-lost") {
     tally.paused += linkIds.length;
-    results.paused.push(...linkIds);
+    pushEach(results.paused, linkIds);
     logger.warn("sharepoint.link_check_member_access_lost", {
       "organization.id": actor.organizationId,
       "workspace.id": actor.workspaceId,
@@ -401,7 +402,7 @@ export const checkMemberLinks = async ({
   const readable = new Set(read.links.map(({ id }) => id));
   const unread = linkIds.filter((id) => !readable.has(id));
   tally.superseded += unread.length;
-  results.paused.push(...unread);
+  pushEach(results.paused, unread);
   if (read.links.length === 0) {
     return { tally, results, end: DONE };
   }
@@ -437,11 +438,11 @@ export const checkMemberLinks = async ({
   if (Result.isError(batch)) {
     if (isPausedConnection(batch.error)) {
       tally.paused += read.links.length;
-      results.paused.push(...readIds);
+      pushEach(results.paused, readIds);
       return { tally, results, end: DONE };
     }
     tally.failed += read.links.length;
-    results.failed.push(...readIds);
+    pushEach(results.failed, readIds);
     observeFailure(batch.error, {
       sink: checkFailed,
       ctx: { organizationId: actor.organizationId, phase: "read_batch" },

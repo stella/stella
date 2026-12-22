@@ -6,6 +6,7 @@ import { apiDateSchema } from "@stll/api-contract/api-date";
 import { numberFromString } from "@stll/api-contract/http-input";
 import type { WorkObligationStatus } from "@stll/api-contract/workflow-status";
 
+import { allOf } from "@/api/db/predicates";
 import {
   entities,
   WORK_OBLIGATION_STATUS,
@@ -213,7 +214,7 @@ const myWork = createSafeRootHandler(
                 workspaces,
                 eq(workspaces.id, workObligations.workspaceId),
               )
-              .where(and(...conditions))
+              .where(allOf(conditions))
               .orderBy(asc(sortDate), asc(workObligations.entityId))
               .limit(limit + 1),
           ),
