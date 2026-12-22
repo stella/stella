@@ -278,6 +278,35 @@ test("General holds the account as one row, the app settings and privacy", async
   ).toBeTruthy();
 });
 
+test("Disconnect asks before it takes this computer off the account", async () => {
+  const { commands, getAllByRole, getByRole } = await renderApp({});
+  const { settings, activity } = defaultMessages;
+  const press = async (button: HTMLElement | undefined) => {
+    if (!button) {
+      throw new TypeError("The button is not shown");
+    }
+    await act(async () => {
+      button.click();
+    });
+  };
+
+  await press(getAllByRole("button", { name: settings.disconnect }).at(0));
+  const question = getByRole("dialog", { name: settings.disconnectTitle });
+  await press(within(question).getByRole("button", { name: activity.cancel }));
+  expect(commands).not.toContain("account_disconnect");
+
+  await press(getAllByRole("button", { name: settings.disconnect }).at(0));
+  await press(
+    within(getByRole("dialog", { name: settings.disconnectTitle })).getByRole(
+      "button",
+      { name: settings.disconnect },
+    ),
+  );
+  await waitFor(() => {
+    expect(commands).toContain("account_disconnect");
+  });
+});
+
 test("the native side opens a page by its id", async () => {
   const { getByRole, nav } = await renderApp({});
 

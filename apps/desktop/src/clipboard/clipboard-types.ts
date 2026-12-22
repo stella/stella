@@ -121,6 +121,13 @@ export const isClipboardRetention = (
 ): value is ClipboardRetention =>
   CLIPBOARD_RETENTIONS.some((retention) => retention === value);
 
+/** Whether choosing `next` deletes clips `current` still keeps; the periods
+ *  above run from the shortest to the longest. */
+export const shortensClipboardRetention = (
+  next: ClipboardRetention,
+  current: ClipboardRetention,
+) => CLIPBOARD_RETENTIONS.indexOf(next) < CLIPBOARD_RETENTIONS.indexOf(current);
+
 /**
  * How history is kept and how its groups are named and ordered, never a clip
  * (`clipboard::ClipboardSettingsSnapshot`). The Settings window reads only

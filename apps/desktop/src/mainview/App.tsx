@@ -42,6 +42,7 @@ import {
 import type { SupportedLanguage } from "../i18n";
 import { NEVER_REQUESTED } from "../onboarding/onboarding-types";
 import { accountExpiryDelay } from "../shared/account-expiry";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { PERMISSIONS } from "../shared/permissions";
 import { isAppSnapshot } from "../shared/rpc";
@@ -1157,6 +1158,26 @@ const App = () => {
 
   const language = isSupportedLanguage(locale) ? locale : "en";
 
+  const [disconnecting, setDisconnecting] = useState<"idle" | "asking">("idle");
+  const disconnectAccount = () => {
+    setDisconnecting("idle");
+    if (accountState.status !== "connected") {
+      return;
+    }
+    const { server } = accountState;
+    void invoke("account_disconnect")
+      .then(() => {
+        setAccountState({ status: "disconnected", server });
+        setError(null);
+        return;
+      })
+      .catch((disconnectError: unknown) => {
+        setError(
+          commandErrorMessage(disconnectError, t("errorDisconnectAccount")),
+        );
+      });
+  };
+
   const handleAccountAction = () => {
     if (accountState.status === "unavailable") {
       setAccountState({ status: "loading" });
@@ -1164,20 +1185,7 @@ const App = () => {
       return;
     }
     if (accountState.status === "connected") {
-      void invoke("account_disconnect")
-        .then(() => {
-          setAccountState({
-            status: "disconnected",
-            server: accountState.server,
-          });
-          setError(null);
-          return;
-        })
-        .catch((disconnectError: unknown) => {
-          setError(
-            commandErrorMessage(disconnectError, t("errorDisconnectAccount")),
-          );
-        });
+      setDisconnecting("asking");
       return;
     }
     void handleOpenStellaWeb();
@@ -1314,6 +1322,15 @@ const App = () => {
             </div>
           </ScrollArea>
         </div>
+        {disconnecting === "asking" ? (
+          <ConfirmDialog
+            confirmLabel={t("disconnect")}
+            description={t("disconnectConfirmation")}
+            onClose={() => setDisconnecting("idle")}
+            onConfirm={disconnectAccount}
+            title={t("disconnectTitle")}
+          />
+        ) : null}
       </main>
     </NativeStatusMemoryProvider>
   );

@@ -46,6 +46,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { accountExpiryDelay } from "../shared/account-expiry";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import {
   describeError,
@@ -216,6 +217,10 @@ type RegistrySearchProps = {
   /** The query was typed to search clips: a registry gets it only once the
    *  user asks, with Enter, the search button or by choosing a registry. */
   queryHeld: boolean;
+  /** The window owns the question, so its shortcuts wait for the answer. */
+  disconnecting: "idle" | "asking";
+  onDisconnectingChange: (next: "idle" | "asking") => void;
+  onQueryReleased: () => void;
   onConnectAccount: () => Promise<unknown>;
   onConnectionFlowChange: (flow: "signIn" | "idle") => void;
   /** The shared search field; in registry scope Enter starts the search now and ArrowUp focuses the highlighted result. */
@@ -244,6 +249,8 @@ export const RegistrySearch = ({
   source,
   queryHeld,
   onQueryReleased,
+  disconnecting,
+  onDisconnectingChange,
   onConnectAccount,
   onConnectionFlowChange,
   searchInput,
@@ -499,6 +506,7 @@ export const RegistrySearch = ({
     });
   };
   const disconnect = () => {
+    onDisconnectingChange("idle");
     connectionGeneration.current += 1;
     generation.current += 1;
     setSearchState({ status: "idle" });
@@ -772,7 +780,7 @@ export const RegistrySearch = ({
             {connected ? (
               <>
                 <MenuSeparator />
-                <MenuItem onClick={disconnect}>
+                <MenuItem onClick={() => onDisconnectingChange("asking")}>
                   {t("registryDisconnect")}
                 </MenuItem>
               </>
@@ -1014,7 +1022,7 @@ export const RegistrySearch = ({
       ) : null}
     </div>
   );
-  return children({
+  const content = children({
     controls,
     results,
     feedback,
@@ -1032,6 +1040,20 @@ export const RegistrySearch = ({
     ),
     retryConnection,
   });
+  return (
+    <>
+      {content}
+      {disconnecting === "asking" ? (
+        <ConfirmDialog
+          confirmLabel={settingsT("disconnect")}
+          description={settingsT("disconnectConfirmation")}
+          onClose={() => onDisconnectingChange("idle")}
+          onConfirm={disconnect}
+          title={settingsT("disconnectTitle")}
+        />
+      ) : null}
+    </>
+  );
 };
 
 type DefaultFormatItemProps = DesktopRegistryDefaultFormat & {

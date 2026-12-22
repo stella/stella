@@ -6,15 +6,6 @@ import { panic } from "better-result";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-} from "@stll/ui/dialog";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ShieldAlertIcon } from "@stll/ui/icons";
 import {
@@ -50,6 +41,7 @@ import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import type { DesktopMessages } from "../i18n/index";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { useSettingChanges } from "../shared/use-setting-changes";
 import {
@@ -999,12 +991,19 @@ const ActivityDialogView = ({
               onClose,
             )
           }
-          onKeep={() =>
-            onCommand(
-              "activity_exclude_app",
-              { ...dialog.app, history: "keep" },
-              onClose,
-            )
+          alternative={
+            <Button
+              onClick={() =>
+                onCommand(
+                  "activity_exclude_app",
+                  { ...dialog.app, history: "keep" },
+                  onClose,
+                )
+              }
+              variant="outline"
+            >
+              {t("keepHistory")}
+            </Button>
           }
           title={
             <span className="flex items-center gap-2">
@@ -1094,56 +1093,6 @@ const ActivityDialogView = ({
       dialog satisfies never;
       return panic("Unhandled activity dialog");
   }
-};
-
-type ConfirmDialogProps = {
-  confirmLabel?: string;
-  onKeep?: () => void;
-  description: string;
-  onClose: () => void;
-  onConfirm: () => void;
-  title: ReactNode;
-};
-
-const ConfirmDialog = ({
-  confirmLabel,
-  onKeep,
-  description,
-  onClose,
-  onConfirm,
-  title,
-}: ConfirmDialogProps) => {
-  const t = useTranslations("activity");
-  return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      open
-    >
-      <DialogPopup className="max-w-sm" showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose render={<Button type="button" variant="ghost" />}>
-            {t("cancel")}
-          </DialogClose>
-          {onKeep ? (
-            <Button onClick={onKeep} variant="outline">
-              {t("keepHistory")}
-            </Button>
-          ) : null}
-          <Button onClick={onConfirm} variant="destructive">
-            {confirmLabel ?? t("delete")}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
 };
 
 /** Holds the Activity tab's shape while its access or settings load: the

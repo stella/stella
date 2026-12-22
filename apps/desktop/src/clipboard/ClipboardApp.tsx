@@ -219,6 +219,7 @@ import {
   isClipboardCopyError,
   isClipboardSnapshot,
   isClipboardWindowSession,
+  shortensClipboardRetention,
 } from "./clipboard-types";
 import type {
   ClipboardCaptureStatus,
@@ -228,6 +229,7 @@ import type {
   ClipboardGroup,
   ClipboardGroupColor,
   ClipboardItem,
+  ClipboardRetention,
   ClipboardSettingsSnapshot,
   ClipboardSnapshot,
   ClipboardSourceAppExclusion,
@@ -1058,6 +1060,8 @@ const ClipboardCard = ({
 type ClipboardDialogState =
   | { type: "closed" }
   | { type: "clearHistory" }
+  | { type: "shortenRetention"; retention: ClipboardRetention }
+  | { type: "disconnectAccount" }
   | PinAction
   | ClipboardGroupDialogState;
 
@@ -1176,6 +1180,7 @@ type ClipboardDialogProps = {
     dialog: ClipboardGroupDialogState,
     onSuccess: () => void,
   ) => void;
+  onRetention: (retention: ClipboardRetention, onSuccess: () => void) => void;
 };
 
 const ClipboardDialog = ({
@@ -1183,12 +1188,15 @@ const ClipboardDialog = ({
   onChange,
   onCommand,
   onGroupDialogSubmit,
+  onRetention,
 }: ClipboardDialogProps) => {
   const t = useTranslations("clipboard");
   const close = () => onChange({ type: "closed" });
 
   switch (dialog.type) {
     case "closed":
+    case "disconnectAccount":
+      // The registry search shows the question about disconnecting.
       return null;
     case "receivePins":
     case "publishPins":
@@ -1207,6 +1215,22 @@ const ClipboardDialog = ({
         >
           <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
             {t("clearConfirmation")}
+          </p>
+        </DialogShell>
+      );
+    case "shortenRetention":
+      return (
+        <DialogShell
+          destructive
+          onClose={close}
+          onSubmit={() => {
+            onRetention(dialog.retention, close);
+          }}
+          submitLabel={t("deleteOlderClips")}
+          title={t("deleteOlderClips")}
+        >
+          <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
+            {t("shorterRetentionConfirmation")}
           </p>
         </DialogShell>
       );
@@ -2424,6 +2448,16 @@ const ClipboardApp = () => {
     [t],
   );
 
+  const setRetention = (
+    retention: ClipboardRetention,
+    onSuccess?: () => void,
+  ) => {
+    applySettingsCommand(
+      clipboardSettingsCommands.setRetention(retention),
+      onSuccess,
+    );
+  };
+
   const closeWelcome = () => {
     setWelcomeDismissed(true);
     setWelcomeRequested(false);
@@ -3268,6 +3302,7 @@ const ClipboardApp = () => {
         dialog={dialog}
         onChange={setDialog}
         onCommand={applySnapshotCommand}
+        onRetention={setRetention}
         onGroupDialogSubmit={(submitted, close) => {
           applySettingsCommand(
             clipboardSettingsCommands.submitGroupDialog(submitted),
@@ -3320,6 +3355,12 @@ const ClipboardApp = () => {
         source={searchSource}
         queryHeld={registryQueryHeld}
         onQueryReleased={() => setRegistryQueryHeld(false)}
+        disconnecting={dialog.type === "disconnectAccount" ? "asking" : "idle"}
+        onDisconnectingChange={(next) =>
+          setDialog({
+            type: next === "asking" ? "disconnectAccount" : "closed",
+          })
+        }
         onConnectAccount={async () => await invoke("open_stella_account")}
         onConnectionFlowChange={(flow) => {
           connectionFlowRef.current = flow;
@@ -3994,11 +4035,19 @@ const ClipboardApp = () => {
                               className="min-h-11 rounded-xl"
                               key={retention}
                               onClick={() => {
-                                applySettingsCommand(
-                                  clipboardSettingsCommands.setRetention(
+                                if (
+                                  shortensClipboardRetention(
                                     retention,
-                                  ),
-                                );
+                                    snapshot.retention,
+                                  )
+                                ) {
+                                  setDialog({
+                                    retention,
+                                    type: "shortenRetention",
+                                  });
+                                  return;
+                                }
+                                setRetention(retention);
                               }}
                               value={retention}
                             >
