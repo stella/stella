@@ -27,7 +27,13 @@ import type { AcpClient } from "./acp/client";
 import { ACP_AGENT_NOTIFICATIONS } from "./acp/protocol";
 import { AcpTurnSession } from "./acp/turn";
 import type { HarnessTurn } from "./adapter";
-import { approvalPathNames, touchedPattern } from "./approval-paths";
+import {
+  approvalPathNames,
+  followedPath,
+  type PathSystem,
+  touchedPaths,
+  touchedPattern,
+} from "./approval-paths";
 import type { ClaudeCliClient } from "./claude-code/cli-client";
 import { ClaudeCodeTurnSession } from "./claude-code/turn";
 import type { AppServerClient } from "./codex/app-server-client";
@@ -448,6 +454,8 @@ const segment = fc.oneof(
     "back\\slash.md",
     "zero\u200Bwidth.md",
     "zerowidth.md",
+    "wide\u3000space.md",
+    "wide space.md",
     "child",
   ),
   fc.integer({ min: 100, max: 200 }).map((length) => "n".repeat(length)),
@@ -754,6 +762,170 @@ describe("a pattern", () => {
       expect(touched).toEqual({ type: "unplaced", path: unknown });
       expect(approvalPathNames([touched], WORKSPACE)).toEqual([`…/${unknown}`]);
     }
+  });
+});
+
+/**
+ * A disk held in memory, under either system's path rules: which folders and
+ * files exist below `root`, and where its links lead, each as the names on
+ * the way to it.
+ */
+type Disk = {
+  root: string;
+  pathApi: PathSystem["pathApi"];
+  entries: ReadonlyMap<string, readonly string[] | "real">;
+};
+const DISKS = [
+  { root: "/", pathApi: path.posix },
+  { root: "C:\\", pathApi: path.win32 },
+  { root: "\\\\server\\share\\", pathApi: path.win32 },
+] as const;
+const key = (names: readonly string[]) => names.join("/");
+
+/** Where `names` lead one after the other; `null` past what does not exist. */
+const walked = (
+  { entries }: Disk,
+  names: readonly string[],
+): { at: readonly string[]; missing: boolean } | null => {
+  let at: readonly string[] = [];
+  let missing = false;
+  for (const name of names) {
+    if (name === "..") {
+      if (missing) {
+        return null;
+      }
+      at = at.slice(0, -1);
+      continue;
+    }
+    if (name === ".") {
+      continue;
+    }
+    const next = [...at, name];
+    const entry: readonly string[] | "real" | undefined = missing
+      ? undefined
+      : entries.get(key(next));
+    missing = entry === undefined;
+    at = entry === undefined || entry === "real" ? next : entry;
+  }
+  return { at, missing };
+};
+
+/** The disk as the walk under test reads it, refusing a path of no disk. */
+const systemOf = (disk: Disk): PathSystem => ({
+  pathApi: disk.pathApi,
+  realPath: (given) => {
+    if (!given.startsWith(disk.root)) {
+      throw new Error(`${given} is not on ${disk.root}`);
+    }
+    const names = given
+      .slice(disk.root.length)
+      .split(disk.pathApi.sep)
+      .filter((name) => name !== "");
+    const found = walked(disk, names);
+    return found === null || found.missing
+      ? null
+      : `${disk.root}${found.at.join(disk.pathApi.sep)}`;
+  },
+});
+
+const diskOf = ({ root, pathApi }: (typeof DISKS)[number]): Disk => ({
+  root,
+  pathApi,
+  entries: new Map<string, readonly string[] | "real">([
+    ["run", "real"],
+    ["run/a", "real"],
+    ["run/a/b", "real"],
+    ["run/out", ["other", "b"]],
+    ["other", "real"],
+    ["other/b", "real"],
+    ["other/back", ["run"]],
+  ]),
+});
+
+describe("a path", () => {
+  test("leads where its system walks it, from any root", () => {
+    assertProperty(
+      "an approval path leads where its system walks it",
+      fc.property(
+        fc.constantFrom(...DISKS),
+        fc.array(
+          fc.constantFrom("run", "a", "b", "out", "other", "back", "..", "."),
+          { maxLength: 8 },
+        ),
+        fc.array(fc.nat(1), { minLength: 8, maxLength: 8 }),
+        fc.constantFrom("absolute", "relative"),
+        (kind, names, separators, spelled) => {
+          const disk = diskOf(kind);
+          const system = systemOf(disk);
+          const { root, pathApi } = disk;
+          // Windows takes either separator, each as often as it likes.
+          const written = names
+            .map((name, index) =>
+              index === 0
+                ? name
+                : `${separators[index] === 1 ? "/" : pathApi.sep}${name}`,
+            )
+            .join("");
+          const cwd = `${root}run`;
+          const given = spelled === "absolute" ? `${root}${written}` : written;
+          const from = spelled === "absolute" ? names : ["run", ...names];
+          const expected = walked(disk, from);
+          const place =
+            expected === null
+              ? null
+              : `${root}${expected.at.join(pathApi.sep)}`;
+          if (given === "") {
+            return;
+          }
+          expect(touchedPaths([given], cwd, system)).toEqual([
+            place === null
+              ? { type: "unplaced", path: given }
+              : { type: "located", path: place },
+          ]);
+          const pattern = given.endsWith("/") ? `${given}*` : `${given}/*`;
+          expect(touchedPattern(pattern, cwd, system)).toEqual(
+            place === null
+              ? { type: "unplaced", path: pattern }
+              : { type: "pattern", path: pathApi.join(place, "*") },
+          );
+        },
+      ),
+    );
+  });
+
+  test("on Windows is named by its place, or as asked where that is unknown", () => {
+    const system = systemOf(diskOf(DISKS[1]));
+    const names = (given: string) =>
+      approvalPathNames(
+        touchedPaths([given], "C:\\run", system),
+        "C:\\run",
+        system,
+      );
+    expect(followedPath("C:\\work\\a.md", system)).toBe("C:\\work\\a.md");
+    expect(names("C:\\run\\a\\x.md")).toEqual(["a/x.md"]);
+    expect(names("a/../x.md")).toEqual(["x.md"]);
+    expect(names("C:\\work\\a.md")).toEqual(["C:\\work\\a.md"]);
+    // Each depends on a drive's or the process's current folder.
+    expect(names("C:a.md")).toEqual(["C:a.md"]);
+    expect(names("\\work\\a.md")).toEqual(["\\work\\a.md"]);
+  });
+});
+
+describe("a name", () => {
+  test("spells out every space but the plain one", () => {
+    const spaces = Array.from({ length: 0x1_00_00 }, (_, code) =>
+      String.fromCodePoint(code),
+    ).filter((character) => /\p{Zs}/u.test(character) && character !== " ");
+    expect(spaces.length).toBeGreaterThan(10);
+    const named = approvalPathNames(
+      ["a b.md", ...spaces.map((space) => `a${space}b.md`)].map((name) => ({
+        type: "located",
+        path: path.join(WORKSPACE, name),
+      })),
+      WORKSPACE,
+    );
+    expect(new Set(named).size).toBe(spaces.length + 1);
+    expect(named.filter((name) => /\p{Zs}/u.test(name))).toHaveLength(1);
   });
 });
 

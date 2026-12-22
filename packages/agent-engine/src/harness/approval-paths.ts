@@ -26,29 +26,51 @@ export type TouchedPath =
   /** Every place `path` matches, a pattern read against the call's folder. */
   | { type: "pattern"; path: string };
 
-const existingRealPath = (file: string): string | null => {
-  const real = Result.try(() => realpathSync.native(file));
-  return Result.isOk(real) ? real.value : null;
+/** The path rules and the links a walk goes by: this computer's, by default. */
+export type PathSystem = {
+  pathApi: typeof path.posix;
+  /** The real path of what exists at `file`; `null` when nothing does. */
+  realPath: (file: string) => string | null;
+};
+
+const THIS_COMPUTER: PathSystem = {
+  pathApi: path,
+  realPath: (file) => {
+    const real = Result.try(() => realpathSync.native(file));
+    return Result.isOk(real) ? real.value : null;
+  },
 };
 
 /** A backslash separates folders on Windows only; elsewhere names hold it. */
-const SEPARATORS = path.sep === "\\" ? /[\\/]+/u : /\/+/u;
+const partsOf = (names: string, { sep }: PathSystem["pathApi"]) =>
+  names.split(sep === "\\" ? /[\\/]+/u : /\/+/u).filter((part) => part !== "");
+
+/**
+ * Whether `root` is one place whatever the current folder or drive: Windows
+ * also has roots that are not (`C:`, and a lone separator).
+ */
+const isWholeRoot = (root: string, { sep }: PathSystem["pathApi"]) =>
+  sep === "\\" ? /^(?:[A-Za-z]:|[\\/]{2}.+)[\\/]$/u.test(root) : root === sep;
 
 /**
  * `file` with every link resolved: the real path of its nearest existing
  * ancestor, then the rest as written, so a file not made yet resolves too.
  */
-export const followedPath = (file: string): string | null => {
-  if (!path.isAbsolute(file)) {
+export const followedPath = (
+  file: string,
+  system: PathSystem = THIS_COMPUTER,
+): string | null => {
+  const { pathApi, realPath } = system;
+  // The root is taken whole: a drive or a share is not a folder to walk.
+  const { root } = pathApi.parse(file);
+  if (!isWholeRoot(root, pathApi)) {
     return null;
   }
   // Each part is taken in the order the file system walks it: a link is
   // followed before a `..` after it climbs out of where the link leads.
-  const parts = file.split(SEPARATORS).filter((part) => part !== "");
-  let current =
-    existingRealPath(path.parse(file).root) ?? path.parse(file).root;
+  let current = realPath(root) ?? root;
   let missing = false;
-  for (const part of parts) {
+  for (const part of partsOf(file.slice(root.length), pathApi)) {
     if (part === ".") {
       continue;
     }
@@ -57,16 +79,27 @@ export const followedPath = (file: string): string | null => {
       if (missing) {
         return null;
       }
-      current = path.dirname(current);
+      current = pathApi.dirname(current);
       continue;
     }
-    const next = path.join(current, part);
-    const real: string | null = missing ? null : existingRealPath(next);
+    const next = pathApi.join(current, part);
+    const real: string | null = missing ? null : realPath(next);
     missing = real === null;
     current = real ?? next;
   }
   return current;
 };
+
+/**
+ * `given` read against `cwd`, joined as written: resolving `..` by name first
+ * could skip a link. One with a root of its own stays, whole or not.
+ */
+const readAgainst = (
+  given: string,
+  cwd: string | null,
+  { parse, sep }: PathSystem["pathApi"],
+) =>
+  cwd === null || parse(given).root !== "" ? given : `${cwd}${sep}${given}`;
 
 /**
  * `paths` as the places they lead to, each once. A relative one is read
@@ -76,18 +109,17 @@ export const followedPath = (file: string): string | null => {
 export const touchedPaths = (
   paths: readonly string[],
   cwd: string | null,
+  system: PathSystem = THIS_COMPUTER,
 ): TouchedPath[] => {
   const touched = new Map<string, TouchedPath>();
   for (const given of paths) {
     if (given === "") {
       continue;
     }
-    // Joined as written: resolving `..` by name first could skip a link.
-    const absolute =
-      path.isAbsolute(given) || cwd === null
-        ? given
-        : `${cwd}${path.sep}${given}`;
-    const located = followedPath(absolute);
+    const located = followedPath(
+      readAgainst(given, cwd, system.pathApi),
+      system,
+    );
     const entry: TouchedPath =
       located === null
         ? { type: "unplaced", path: given }
@@ -103,18 +135,25 @@ export const touchedPaths = (
  * `..` climbs out of a folder that is not there, or of whatever a wildcard
  * matched, the place is unknown and the pattern stays as asked.
  */
-export const touchedPattern = (pattern: string, cwd: string): TouchedPath => {
-  const absolute = path.isAbsolute(pattern)
-    ? pattern
-    : `${cwd}${path.sep}${pattern}`;
-  const parts = absolute.split(SEPARATORS);
+export const touchedPattern = (
+  pattern: string,
+  cwd: string,
+  system: PathSystem = THIS_COMPUTER,
+): TouchedPath => {
+  const { pathApi } = system;
+  const absolute = readAgainst(pattern, cwd, pathApi);
+  const { root } = pathApi.parse(absolute);
+  const parts = partsOf(absolute.slice(root.length), pathApi);
   const wild = parts.findIndex((part) => /[*?[{]/u.test(part));
   const fixed = wild === -1 ? parts.length : wild;
-  const folder = followedPath(parts.slice(0, fixed).join(path.sep) || path.sep);
+  const folder = followedPath(
+    `${root}${parts.slice(0, fixed).join(pathApi.sep)}`,
+    system,
+  );
   const rest = parts.slice(fixed);
   return folder === null || rest.includes("..")
     ? { type: "unplaced", path: pattern }
-    : { type: "pattern", path: path.join(folder, rest.join(path.sep)) };
+    : { type: "pattern", path: pathApi.join(folder, rest.join(pathApi.sep)) };
 };
 
 const PATH_FIELDS = [
@@ -169,14 +208,14 @@ export const withInputPaths = (
 };
 
 /**
- * Characters that would hide or reorder part of a name: controls, line breaks
- * and format marks, but for the joiners some scripts are written with. Each
- * is spelled out, and a backslash that would read as such a spelling is
+ * Characters that would hide or reorder part of a name, or pass for its plain
+ * space: controls, line breaks, format marks and every other space, but for
+ * the joiners some scripts are written with. Each is spelled out, and a backslash that would read as such a spelling is
  * doubled, so no two paths come out the same.
  */
-const UNSEEN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const UNSEEN = /(?![ \u200C\u200D])[\p{Cc}\p{Cf}\p{Z}]/gu;
 const AMBIGUOUS_BACKSLASHES =
-  /\\+(?=u\{|(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}])/gu;
+  /\\+(?=u\{|(?![ \u200C\u200D])[\p{Cc}\p{Cf}\p{Z}])/gu;
 
 const spelledOut = (name: string) =>
   name
@@ -203,18 +242,20 @@ const UNPLACED_PREFIX = "…/";
 export const approvalPathNames = (
   touched: readonly TouchedPath[],
   workspaceDir: string,
+  system: PathSystem = THIS_COMPUTER,
 ): string[] => {
-  const workspace = followedPath(workspaceDir) ?? workspaceDir;
+  const { pathApi } = system;
+  const workspace = followedPath(workspaceDir, system) ?? workspaceDir;
   return touched.map((entry) => {
     if (entry.type === "unplaced") {
-      // An absolute one already reads as outside the run's folder.
+      // One with a root already reads as outside the run's folder.
       return spelledOut(
-        path.isAbsolute(entry.path)
+        pathApi.parse(entry.path).root !== ""
           ? entry.path
           : `${UNPLACED_PREFIX}${entry.path}`,
       );
     }
-    const name = runRelativePath(entry.path, workspace);
+    const name = runRelativePath(entry.path, workspace, pathApi);
     return spelledOut(name.startsWith(UNPLACED_PREFIX) ? `./${name}` : name);
   });
 };
