@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { eq, getTableName } from "drizzle-orm";
 
 import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
 
@@ -18,6 +18,7 @@ import {
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
+import { getPgErrorCode } from "@/api/lib/pg-error";
 import {
   createTestHandlerContext,
   NO_DB,
@@ -43,6 +44,30 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
+const fileOf = ({
+  threadId,
+  userId,
+}: {
+  threadId: SafeId<"chatThread">;
+  userId: SafeId<"user">;
+}) => {
+  const id = createSafeId<"userFile">();
+  return {
+    id,
+    userId,
+    fileName: "exhibit.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 10,
+    sha256Hex: "e".repeat(64),
+    s3Key: createUserFileKey({
+      fileId: id,
+      mimeType: "application/pdf",
+      organizationId: ids.orgA,
+    }),
+    threadId,
+  };
+};
+
 /** The owner's thread with one file of theirs and one of a co-worker's. */
 const sharedThread = async (owner: SafeId<"user">) => {
   const threadId = createSafeId<"chatThread">();
@@ -60,23 +85,9 @@ const sharedThread = async (owner: SafeId<"user">) => {
     targetKind: "member",
     role: CHAT_THREAD_PARTICIPANT_ROLE.cowork,
   });
-  const files = [owner, ids.userA2].map((userId) => {
-    const id = createSafeId<"userFile">();
-    return {
-      id,
-      userId,
-      fileName: "exhibit.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 10,
-      sha256Hex: "e".repeat(64),
-      s3Key: createUserFileKey({
-        fileId: id,
-        mimeType: "application/pdf",
-        organizationId: ids.orgA,
-      }),
-      threadId,
-    };
-  });
+  const files = [owner, ids.userA2].map((userId) =>
+    fileOf({ threadId, userId }),
+  );
   await database.insert(userFiles).values(files);
   return { threadId, keys: files.map(({ s3Key }) => String(s3Key)).toSorted() };
 };
@@ -151,5 +162,70 @@ describe("a shared thread that holds a co-worker's file", () => {
     });
     expect(await leftOf(threadId)).toEqual(NOTHING_LEFT);
     expect(s3KeysToDelete).toEqual(expect.arrayContaining(keys));
+  });
+
+  test("queues the objects of a file uploaded just before the files are deleted", async () => {
+    const { threadId, keys } = await sharedThread(ids.userAdmin);
+    const thumbnailFileId = createSafeId<"userFile">();
+    const late = {
+      ...fileOf({ threadId, userId: ids.userA2 }),
+      thumbnailFileId,
+    };
+    const s3KeysToDelete: string[] = [];
+    await database.transaction(async (tx) => {
+      const erased = {
+        tx: testTransaction(tx),
+        currentUserId: ids.userAdmin,
+        retainedWorkspaceIds: [],
+      };
+      const deleteFrom = erased.tx.delete.bind(erased.tx);
+      // The upload lands after every read this step makes ahead of the
+      // delete, as one that commits there does at READ COMMITTED.
+      const deletes = spyOn(erased.tx, "delete").mockImplementation((table) => {
+        const query = deleteFrom(table);
+        if (getTableName(table) === getTableName(userFiles)) {
+          const run = query.execute.bind(query);
+          query.execute = async (...args) => {
+            await tx.insert(userFiles).values(late);
+            return await run(...args);
+          };
+        }
+        return query;
+      });
+      try {
+        await deleteUserFiles({ ...erased, s3KeysToDelete });
+      } finally {
+        deletes.mockRestore();
+      }
+      await deleteChatThreadsAndFileLinks(erased);
+    });
+    expect(await leftOf(threadId)).toEqual(NOTHING_LEFT);
+    expect(s3KeysToDelete).toEqual(
+      expect.arrayContaining([
+        ...keys,
+        late.s3Key,
+        `${ids.orgA}/${thumbnailFileId}.webp`,
+      ]),
+    );
+  });
+
+  test("keeps the account's threads and files when a file is uploaded after the files are deleted", async () => {
+    const { threadId } = await sharedThread(ids.userAdmin);
+    const before = await leftOf(threadId);
+    const erasure = database.transaction(async (tx) => {
+      const erased = {
+        tx: testTransaction(tx),
+        currentUserId: ids.userAdmin,
+        retainedWorkspaceIds: [],
+      };
+      await deleteUserFiles({ ...erased, s3KeysToDelete: [] });
+      await tx
+        .insert(userFiles)
+        .values(fileOf({ threadId, userId: ids.userA2 }));
+      await deleteChatThreadsAndFileLinks(erased);
+    });
+    // restrict_violation: the thread's file still names it.
+    expect(await erasure.then(() => null, getPgErrorCode)).toBe("23001");
+    expect(await leftOf(threadId)).toEqual(before);
   });
 });

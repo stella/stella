@@ -1391,7 +1391,8 @@ const accountUserFileIds = ({
 /**
  * 9. User files (S3 uploads) — must delete userFiles before chatThreads
  * because userFiles.threadId has onDelete: "restrict" reference to
- * chatThreads.id.
+ * chatThreads.id. A file uploaded to one of those threads after this step
+ * refuses the thread's deletion, which rolls the whole erasure back.
  */
 export const deleteUserFiles = async ({
   tx,
@@ -1427,47 +1428,45 @@ export const deleteUserFiles = async ({
   for (const { keys } of exportObjects) {
     pushEach(s3KeysToDelete, keys);
   }
-  const erasedIds = accountUserFileIds({
-    tx,
-    currentUserId,
-    retainedWorkspaceIds,
-  });
+  // One statement picks the files and reports their keys: others upload into
+  // the member's threads meanwhile, and no row may go without its objects.
   const files = await tx
-    .select({
-      id: userFiles.id,
+    .delete(userFiles)
+    .where(
+      inArray(
+        userFiles.id,
+        accountUserFileIds({ tx, currentUserId, retainedWorkspaceIds }),
+      ),
+    )
+    .returning({
       s3Key: userFiles.s3Key,
       thumbnailFileId: userFiles.thumbnailFileId,
-      organizationId: chatThreads.organizationId,
+      organizationId:
+        sql`(SELECT ${chatThreads.organizationId} FROM ${chatThreads} WHERE ${eq(chatThreads.id, userFiles.threadId)})`.mapWith(
+          chatThreads.organizationId,
+        ),
       userId: userFiles.userId,
-    })
-    .from(userFiles)
-    .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
-    .where(inArray(userFiles.id, erasedIds));
-
-  if (files.length > 0) {
-    pushEach(
-      s3KeysToDelete,
-      files
-        .flatMap((file) =>
-          file.thumbnailFileId
-            ? [
-                file.s3Key,
-                createUserFileThumbnailKey({
-                  sourceKey: file.s3Key,
-                  thumbnailFileId: file.thumbnailFileId,
-                  organizationId: brandPersistedOrganizationId(
-                    file.organizationId,
-                  ),
-                  uploaderUserId: brandPersistedUserId(file.userId),
-                }),
-              ]
-            : [file.s3Key],
-        )
-        .filter((key) => key !== null),
-    );
-  }
-
-  await tx.delete(userFiles).where(inArray(userFiles.id, erasedIds));
+    });
+  pushEach(
+    s3KeysToDelete,
+    files
+      .flatMap((file) =>
+        file.thumbnailFileId
+          ? [
+              file.s3Key,
+              createUserFileThumbnailKey({
+                sourceKey: file.s3Key,
+                thumbnailFileId: file.thumbnailFileId,
+                organizationId: brandPersistedOrganizationId(
+                  file.organizationId,
+                ),
+                uploaderUserId: brandPersistedUserId(file.userId),
+              }),
+            ]
+          : [file.s3Key],
+      )
+      .filter((key) => key !== null),
+  );
   return exportObjects.at(0)?.notBefore ?? null;
 };
 
