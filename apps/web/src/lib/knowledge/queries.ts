@@ -967,21 +967,28 @@ export const chatUnavailableSkillsOptions = (
   userId: string,
   chat?: ChatSkillAvailabilityQuery,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.chatUnavailable(
-      organizationId,
-      userId,
-      chat,
-    ),
-    queryFn: async ({ signal }) =>
-      await invokeAppOnlyWrite("chat.skill-availability.read", async () => {
-        const response = await api.chat["skill-availability"].post(chat ?? {}, {
-          fetch: { signal },
-        });
-        return unwrapApiResponse(response);
-      }),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.chatUnavailable(
+        organizationId,
+        userId,
+        chat,
+      ),
+      queryFn: async ({ signal }) =>
+        await invokeAppOnlyWrite("chat.skill-availability.read", async () => {
+          const response = await api.chat["skill-availability"].post(
+            chat ?? {},
+            { fetch: { signal } },
+          );
+          return unwrapApiResponse(response);
+        }),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.MCP_CONNECTOR],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 export const skillDetailOptions = (
   organizationId: string,

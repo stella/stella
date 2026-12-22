@@ -459,7 +459,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   saveSkillDraft: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
-  // A skill pack stored as a new private, disabled skill.
+  // An uploaded skill pack, stored as a new skill in the chosen scope.
   uploadSkillPack: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
