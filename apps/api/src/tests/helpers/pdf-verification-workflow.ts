@@ -1,8 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { spyOn } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { createTestState } from "@stll/test-state";
 
 import { legalListVerificationRuns } from "@/api/db/schema";
@@ -66,7 +66,7 @@ export const withVerificationPdf = async (
   });
 
   const fileId = Bun.randomUUIDv7();
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const lines = [
     "1. The buyer paid the deposit.",
     "2. The seller transferred the property.",
@@ -76,7 +76,7 @@ export const withVerificationPdf = async (
   for (const [index, text] of lines.entries()) {
     page.drawText(text, { x: 50, y: 700 - index * 45, size: 12 });
   }
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   const saved: unknown[] = [];
   const audits: string[] = [];
   const body = {

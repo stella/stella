@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 
@@ -10,6 +9,7 @@ import {
   imageToPdf,
 } from "@/api/lib/files/image-pdf";
 import { splitJpeg, splitPng } from "@/api/tests/helpers/image-fixtures";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 
 type Rendered = {
   pageWidth: number;
@@ -91,8 +91,8 @@ describe("image to PDF without a browser", () => {
     });
 
     expect(Buffer.from(pdf).includes(jpeg)).toBe(true);
-    const loaded = await PDF.load(pdf);
-    expect(loaded.getPages()).toHaveLength(1);
+    const loaded = await inspectPdfPages(pdf);
+    expect(loaded).toHaveLength(1);
     expect(new TextDecoder("latin1").decode(pdf)).toContain("/DCTDecode");
     const rendered = await renderOnlyPage(pdf);
     expect(rendered.pageWidth).toBeCloseTo(48, 3);
@@ -197,7 +197,7 @@ describe("image pages under a byte budget", () => {
     expect(pdf.type).toBe("pdf");
     expect(pulled.count).toBe(10);
     if (pdf.type === "pdf") {
-      expect((await PDF.load(pdf.bytes)).getPageCount()).toBe(10);
+      expect((await inspectPdfPages(pdf.bytes)).length).toBe(10);
     }
   });
 });

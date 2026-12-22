@@ -1,10 +1,12 @@
-import { PDF } from "@libpdf/core";
 import type { Page, Request, Response, Route } from "@playwright/test";
 import { panic } from "better-result";
+import { readFile } from "node:fs/promises";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { toSafeId } from "@stll/api-contract/safe-id";
+import init, { PdfDocument } from "@stll/pdf-engine";
 
+import { pageGeometry } from "../../src/lib/pdf/page-geometry.fixture";
 import { apiDownloadFileField, apiStatus, apiUploadDocx } from "../helpers/api";
 import {
   findFileFieldForProperty,
@@ -232,12 +234,17 @@ test.describe("PDF save and sign on the document route", () => {
         uploaded.fieldId,
       );
       expect(archived.equals(original)).toBe(true);
-      const pdf = await PDF.load(
+      await init({
+        module_or_path: await readFile(
+          new URL(import.meta.resolve("@stll/pdf-engine/darkline.wasm")),
+        ),
+      });
+      using pdf = new PdfDocument(
         await apiDownloadFileField(request, testWorkspace.id, fieldId),
       );
-      expect(pdf.getPageCount()).toBe(2);
-      expect(pdf.getPage(0)?.rotation).toBe(90);
-      expect(pdf.getPage(1)?.rotation).toBe(0);
+      expect(pdf.pageCount).toBe(2);
+      expect(pageGeometry(pdf, 0).rotation).toBe(90);
+      expect(pageGeometry(pdf, 1).rotation).toBe(0);
       return { entityId, fieldId, propertyId };
     };
     return { originalFieldId: uploaded.fieldId, expectSavedRotation };

@@ -1,13 +1,5 @@
-import {
-  PDF,
-  PdfDict,
-  PdfName,
-  PdfNumber,
-  rectsToQuadPoints,
-  rgb,
-} from "@libpdf/core";
 import { panic } from "better-result";
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 
 import { READER_ANNOTATION_STYLES } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderAnnotationStyle } from "@stll/api-contract/legal-reader-annotations";
@@ -15,7 +7,6 @@ import { MARKED_PDF_EXPORT_MODES } from "@stll/api-contract/marked-pdf-export";
 import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import {
   mergePdfTextBoxes,
-  readPdfPageAnchorText,
   unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 import {
@@ -23,6 +14,7 @@ import {
   PDF_OFFSET_VERSION,
 } from "@stll/api-contract/pdf-page-lines";
 import { DocumentEditor } from "@stll/pdf-engine/editor";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   MARKED_PDF_UNCHANGED,
@@ -43,13 +35,9 @@ import {
 } from "@/api/tests/helpers/recording-telemetry";
 import {
   createEncryptedPdf,
-  createSignedPdf,
   readSignatureIntegrity,
+  signedPdfFixture,
 } from "@/api/tests/helpers/signed-pdf";
-import { createTestRsaKeyPool } from "@/api/tests/helpers/test-pki";
-
-const keyPool = createTestRsaKeyPool();
-beforeEach(() => keyPool.reset());
 
 const FIELD = "field-of-this-version";
 const OTHER_FIELD = "field-of-another-version";
@@ -58,12 +46,12 @@ const LINE_TWO = "within thirty days of the order.";
 
 /** A two-page PDF with real text on its first page, as an upload would be. */
 const createTextPdf = async (): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ width: 600, height: 800 });
   page.drawText(LINE_ONE, { x: 50, y: 700, size: 14 });
   page.drawText(LINE_TWO, { x: 50, y: 680, size: 14 });
   pdf.addPage({ width: 600, height: 800 });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 /** Page one's text and glyph boxes, read the way the viewer reads them. */
@@ -97,6 +85,17 @@ const markOn = async (
   };
 };
 
+const rectsToQuadPoints = (rectangles: ReturnType<typeof mergePdfTextBoxes>) =>
+  rectangles.map(({ x, y, width, height }) => [
+    x,
+    y + height,
+    x + width,
+    y + height,
+    x,
+    y,
+    x + width,
+    y,
+  ]);
 /** The glyph boxes the viewer draws a mark over, as PDF QuadPoints. */
 const expectedQuads = async (bytes: Uint8Array, mark: PdfMark) => {
   const page = await readPageOne(bytes);
@@ -106,7 +105,7 @@ const expectedQuads = async (bytes: Uint8Array, mark: PdfMark) => {
   return rectsToQuadPoints(mergePdfTextBoxes(boxes));
 };
 
-/** QuadPoints as read back: LibPDF writes numbers to five decimals. */
+/** Compare at the precision of the serialized PDF coordinates. */
 const expectSameQuads = (
   actual: readonly (readonly number[])[],
   expected: readonly (readonly number[])[],
@@ -151,8 +150,27 @@ const markedBytes = async (
   return marked;
 };
 
-const pageOneAnnotations = async (bytes: Uint8Array) =>
-  (await PDF.load(bytes)).getPages().at(0)?.getAnnotations() ?? [];
+// Inspect the incremental writer's single-line annotation dictionaries.
+// These fixtures use plain ASCII strings without escapes.
+const pageOneAnnotations = (bytes: Uint8Array) =>
+  Buffer.from(bytes)
+    .toString("latin1")
+    .split("\n")
+    .filter((line) => line.includes("/Type/Annot/Subtype/"))
+    .map((line) => {
+      const numbers = (array: string | undefined) =>
+        array?.trim().split(/\s+/u).map(Number) ?? [];
+      const coordinates = numbers(/\/QuadPoints\[([^\]]+)\]/u.exec(line)?.[1]);
+      return {
+        type: /\/Subtype\/(\w+)/u.exec(line)?.[1],
+        contents: /\/Contents\(([^)]*)\)/u.exec(line)?.[1] ?? null,
+        title: /\/T\(([^)]*)\)/u.exec(line)?.[1] ?? null,
+        color: numbers(/\/C\[([^\]]+)\]/u.exec(line)?.[1]),
+        quadPoints: Array.from({ length: coordinates.length / 8 }, (_, index) =>
+          coordinates.slice(index * 8, index * 8 + 8),
+        ),
+      };
+    });
 
 describe("a downloaded PDF with the reader's marks", () => {
   test.each(["extraction", "incremental save"] as const)(
@@ -207,19 +225,15 @@ describe("a downloaded PDF with the reader's marks", () => {
     expect(marked.annotationCount).toBe(1);
     // An incremental update: the upload is a byte-for-byte prefix.
     expect(isPrefix(source, marked.bytes)).toBe(true);
-    const [annotation] = await pageOneAnnotations(marked.bytes);
+    const annotations = pageOneAnnotations(marked.bytes);
+    const [annotation] = annotations;
     expect(annotation?.type).toBe("Highlight");
     expect(annotation?.contents).toBe(null);
-    expect(annotation?.color).toEqual(rgb(1, 0.85, 0.2));
-    const highlights =
-      (await PDF.load(marked.bytes))
-        .getPages()
-        .at(0)
-        ?.getHighlightAnnotations() ?? [];
-    expect(highlights).toHaveLength(1);
-    expect(highlights[0]?.title).toBe("Alex Author");
+    expect(annotation?.color).toEqual([1, 0.85, 0.2]);
+    expect(annotations).toHaveLength(1);
+    expect(annotation?.title).toBe("Alex Author");
     expectSameQuads(
-      highlights[0]?.quadPoints ?? [],
+      annotation?.quadPoints ?? [],
       await expectedQuads(source, mark),
     );
   });
@@ -230,11 +244,9 @@ describe("a downloaded PDF with the reader's marks", () => {
 
     const marked = await markedBytes(source, [mark]);
 
-    const [highlight] =
-      (await PDF.load(marked.bytes))
-        .getPages()
-        .at(0)
-        ?.getHighlightAnnotations() ?? [];
+    const highlight = pageOneAnnotations(marked.bytes).find(
+      (annotation) => annotation.type === "Highlight",
+    );
     const quads = highlight?.quadPoints ?? [];
     expect(quads).toHaveLength(2);
     expectSameQuads(quads, await expectedQuads(source, mark));
@@ -259,12 +271,12 @@ describe("a downloaded PDF with the reader's marks", () => {
 
     const marked = await markedBytes(source, marks);
 
-    const annotations = await pageOneAnnotations(marked.bytes);
+    const annotations = pageOneAnnotations(marked.bytes);
     expect(annotations.map((annotation) => annotation.type)).toEqual(
       READER_ANNOTATION_STYLES.map((style) => subtypes[style]),
     );
     for (const annotation of annotations) {
-      expect(annotation.color).toEqual(rgb(0.49, 0.85, 0.4));
+      expect(annotation.color).toEqual([0.49, 0.85, 0.4]);
     }
   });
 
@@ -279,10 +291,10 @@ describe("a downloaded PDF with the reader's marks", () => {
 
     const marked = await markedBytes(source, [comment]);
 
-    const [annotation] = await pageOneAnnotations(marked.bytes);
+    const [annotation] = pageOneAnnotations(marked.bytes);
     expect(annotation?.type).toBe("Highlight");
     expect(annotation?.contents).toBe("Check against clause 7.");
-    expect(annotation?.color).toEqual(rgb(0.4, 0.75, 0.95));
+    expect(annotation?.color).toEqual([0.4, 0.75, 0.95]);
   });
 
   test("writes a mark from another version only where its page reads the same", async () => {
@@ -303,14 +315,12 @@ describe("a downloaded PDF with the reader's marks", () => {
 
     expect(marked.annotationCount).toBe(1);
     expect(
-      (await pageOneAnnotations(marked.bytes)).map(
-        (annotation) => annotation.rect.x,
-      ),
+      pageOneAnnotations(marked.bytes).map((annotation) => annotation.type),
     ).toHaveLength(1);
   });
 
   test("detaches an old mark spanning two unrelated columns", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ width: 600, height: 800 });
     const left = [
       "The seller shall deliver the goods",
@@ -328,17 +338,15 @@ describe("a downloaded PDF with the reader's marks", () => {
     for (const [row, text] of right.entries()) {
       page.drawText(text, { x: 310, y: 700 - row * 12, size: 10 });
     }
-    const source = await pdf.save();
-    const extracted =
-      (await PDF.load(source)).getPages().at(0)?.extractText() ??
-      panic("the fixture has no first page");
+    const source = pdf.bytes();
     const read = await readPageOne(source);
-    const anchorText = readPdfPageAnchorText(extracted);
-    // LibPDF's own text, which marks made before reading order index, joins
-    // the columns line by line; the quote runs from one column into the
-    // other and is nowhere in the page as it now reads.
-    const legacy = extracted.text;
-    expect(anchorText.lineOrder?.text).toBe(legacy);
+    // Historical anchors indexed each row across both columns.
+    const legacy = left
+      .map(
+        (text, index) =>
+          `${text} ${right[index] ?? panic("Missing right column")}`,
+      )
+      .join("\n");
     const quote = "goods The buyer";
     expect(legacy).toContain(quote);
     const startOffset = legacy.indexOf(quote);
@@ -371,8 +379,6 @@ describe("a downloaded PDF with the reader's marks", () => {
       reason: MARKED_PDF_UNCHANGED.noMarks,
     });
     const mark = await markOn(await createTextPdf(), "seller");
-    // LibPDF may refuse the bytes outright or recover them into a document
-    // it can only rewrite; either way nothing is appended to them.
     const garbled = await write(new TextEncoder().encode("not a pdf"), [mark]);
     if (garbled.status !== "unchanged") {
       panic("garbled bytes were given annotations");
@@ -407,27 +413,21 @@ describe("the plain Download's copy, with highlights only", () => {
     const full = await markedBytes(source, [highlight, comment]);
     expect(full.annotationCount).toBe(2);
     expect(
-      (await pageOneAnnotations(full.bytes)).map(
-        (annotation) => annotation.contents,
-      ),
+      pageOneAnnotations(full.bytes).map((annotation) => annotation.contents),
     ).toEqual([null, "Privileged: check against clause 7."]);
 
     const plain = await markedBytes(source, [highlight, comment], "highlights");
 
     expect(plain.annotationCount).toBe(1);
     expect(isPrefix(source, plain.bytes)).toBe(true);
-    const annotations = await pageOneAnnotations(plain.bytes);
+    const annotations = pageOneAnnotations(plain.bytes);
     expect(annotations.map((annotation) => annotation.type)).toEqual([
       "Highlight",
     ]);
     expect(annotations[0]?.contents).toBe(null);
-    const [written] =
-      (await PDF.load(plain.bytes))
-        .getPages()
-        .at(0)
-        ?.getHighlightAnnotations() ?? [];
+    const written = annotations.at(0);
     expect(written?.title).toBe(null);
-    expect(written?.color).toEqual(rgb(1, 0.85, 0.2));
+    expect(written?.color).toEqual([1, 0.85, 0.2]);
     expectSameQuads(
       written?.quadPoints ?? [],
       await expectedQuads(source, highlight),
@@ -448,12 +448,10 @@ describe("the plain Download's copy, with highlights only", () => {
 });
 
 describe("a signed PDF with the reader's marks", () => {
-  const signedTextPdf = async (certify?: number | null) =>
-    await createSignedPdf({
-      keyPool,
-      unsigned: await createTextPdf(),
-      ...(certify !== undefined && { certify }),
-    });
+  const signedTextPdf = async (certify?: 1 | 2 | 3 | null) =>
+    await signedPdfFixture(
+      certify === undefined ? "text" : `text-certify-${certify ?? "null"}`,
+    );
 
   const expectSignaturesIntact = async (
     signed: Uint8Array,
@@ -479,9 +477,7 @@ describe("a signed PDF with the reader's marks", () => {
       expect(isPrefix(signed, marked.bytes)).toBe(true);
       await expectSignaturesIntact(signed, marked.bytes);
       expect(
-        (await pageOneAnnotations(marked.bytes)).map(
-          (annotation) => annotation.type,
-        ),
+        pageOneAnnotations(marked.bytes).map((annotation) => annotation.type),
       ).toContain("Highlight");
     },
   );
@@ -503,29 +499,10 @@ describe("a signed PDF with the reader's marks", () => {
    * A signed file whose signature field locks the document at `level` in its
    * `/Lock` dictionary only, with no FieldMDP transform carrying the level.
    */
-  const lockedTextPdf = async (level: number) => {
-    const pdf = await PDF.load(await signedTextPdf());
-    const resolve = pdf.getObject.bind(pdf);
-    const field = pdf
-      .getCatalog()
-      .getDict("AcroForm", resolve)
-      ?.getArray("Fields", resolve)
-      ?.at(0, resolve);
-    if (!(field instanceof PdfDict)) {
-      throw new TypeError("the signed fixture has no signature field");
-    }
-    field.set(
-      "Lock",
-      PdfDict.of({
-        Type: PdfName.of("SigFieldLock"),
-        Action: PdfName.of("All"),
-        P: PdfNumber.of(level),
-      }),
-    );
-    return await pdf.save({ incremental: true });
-  };
+  const lockedTextPdf = async (level: 1 | 2 | 3) =>
+    await signedPdfFixture(`text-lock-${level}`);
 
-  test.each([1, 2])(
+  test.each([1, 2] as const)(
     "hands over the stored bytes of a file whose field lock forbids annotations (P = %d)",
     async (level) => {
       const locked = await lockedTextPdf(level);
@@ -593,27 +570,21 @@ test("exports legacy and Darkline marks together with the original geometry of e
     pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
     pageTextSha256: pdfPageTextSha256(page.text),
   };
-  const load = spyOn(PDF, "load");
-  try {
-    const modern = await markedBytes(source, [current, original]);
-    expect(load).not.toHaveBeenCalled();
-    expect(modern.annotationCount).toBe(2);
-    expect(isPrefix(source, modern.bytes)).toBe(true);
-  } finally {
-    load.mockRestore();
-  }
+  const modern = await markedBytes(source, [current, original]);
+  expect(modern.annotationCount).toBe(2);
+  expect(isPrefix(source, modern.bytes)).toBe(true);
   const marked = await markedBytes(source, [original, current]);
   expect(marked.annotationCount).toBe(2);
   expect(isPrefix(source, marked.bytes)).toBe(true);
-  const annotations = (await PDF.load(marked.bytes))
-    .getPages()[0]
-    ?.getHighlightAnnotations();
+  const annotations = pageOneAnnotations(marked.bytes).filter(
+    (annotation) => annotation.type === "Highlight",
+  );
   expectSameQuads(
-    annotations?.[0]?.quadPoints ?? [],
+    annotations[0]?.quadPoints ?? [],
     await expectedQuads(source, original),
   );
   expectSameQuads(
-    annotations?.[1]?.quadPoints ?? [],
+    annotations[1]?.quadPoints ?? [],
     rectsToQuadPoints(
       mergePdfTextBoxes(
         glyphs.boxesByOffset

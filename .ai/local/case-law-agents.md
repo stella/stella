@@ -60,12 +60,10 @@ hours of parsing heuristics later.
    - Hidden `<input type="hidden">` fields with data
    - Print/export views (`?format=pdf`, `?print=true`)
    - RSS/Atom feeds for recent decisions
-4. **Check PDF structure with `@libpdf/core`.** If the court
-   only serves PDFs, use `page.extractText()` which gives
-   per-line text with font name (bold detection) and font
-   size (title detection). This is far richer than `unpdf`'s
-   merged plaintext. Always extract without `mergePages` to
-   preserve line breaks.
+4. **Check PDF structure with Darkline.** Use `readPdfTextPages` from
+   `@stll/case-law-parsers/court-pdf-text` to preserve page and line
+   boundaries. Each span includes the font name and size for identifying
+   bold text and titles.
 5. **Test multiple decision types.** A Rozsudok (judgment)
    often has different structure than an Uznesenie
    (resolution) or Trestný rozkaz (criminal order). Download

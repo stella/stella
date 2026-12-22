@@ -2,7 +2,7 @@
  * Trusted time from the first configured authority that answers with a
  * valid token.
  *
- * LibPDF asks a single `TimestampAuthority` for one token per signature. The
+ * Each pass asks a single `TimestampAuthority` for one token per signature. The
  * authority built here walks the configured list in order, checks each
  * token (see `timestamp-token.ts`) and hands back the first valid one,
  * remembering which authority issued it and what it carried so the stored
@@ -14,17 +14,16 @@
  * elsewhere or stream an unbounded body into it.
  */
 
-import type { DigestAlgorithm, TimestampAuthority } from "@libpdf/core";
 import * as asn1js from "asn1js";
 import { Result, TaggedError } from "better-result";
 import * as pkijs from "pkijs";
 
 import { env } from "@/api/env";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { settleForLibpdf } from "@/api/lib/files/pdf-signing/libpdf-callbacks";
 import { safePkiFetch } from "@/api/lib/files/pdf-signing/pki-fetch";
 import type { PkiFetcher } from "@/api/lib/files/pdf-signing/pki-fetch";
 import { parseTimestampAuthorityUrls } from "@/api/lib/files/pdf-signing/timestamp-authority-urls";
+import { settleTimestamp } from "@/api/lib/files/pdf-signing/timestamp-callback";
 import {
   PdfSigningTimestampInvalidError,
   validateTimestampToken,
@@ -37,6 +36,14 @@ const SHA256_OID = "2.16.840.1.101.3.4.2.1";
 /** RFC 3161 PKIStatus granted and grantedWithMods. */
 const GRANTED_STATUSES = new Set([0, 1]);
 const NONCE_BYTES = 8;
+
+export type DigestAlgorithm = "SHA-256" | "SHA-384" | "SHA-512" | "SHA-1";
+export type TimestampAuthority = {
+  timestamp: (
+    digest: Uint8Array,
+    algorithm: DigestAlgorithm,
+  ) => Promise<Uint8Array>;
+};
 
 export type NamedTimestampAuthority = {
   authority: TimestampAuthority;
@@ -130,7 +137,7 @@ export const createFallbackTimestampAuthority = (
     usedToken: () => used?.token ?? null,
     usedUrl: () => used?.url ?? null,
     timestamp: async (digest: Uint8Array, algorithm: DigestAlgorithm) =>
-      await settleForLibpdf(firstValid(digest, algorithm)),
+      await settleTimestamp(firstValid(digest, algorithm)),
   };
 };
 
@@ -240,7 +247,7 @@ export const createHttpTimestampAuthority = ({
   now?: () => Date;
 }): TimestampAuthority => ({
   timestamp: async (digest: Uint8Array, algorithm: DigestAlgorithm) =>
-    await settleForLibpdf(
+    await settleTimestamp(
       requestTimestamp({ algorithm, digest, fetcher, now, permit, url }),
     ),
 });

@@ -1,4 +1,3 @@
-import { PDF, StandardFonts } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
@@ -6,6 +5,7 @@ import {
   SbirkaCompanyNotFoundError,
   type SbirkaFiling,
 } from "@stll/business-registries/sbirka";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -269,14 +269,14 @@ describe("Czech filing chat tools", () => {
   });
 
   test("fetch a PDF filing with its text window", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf.addPage({ width: 612, height: 792 }).drawText(PDF_TEXT, {
       x: 72,
       y: 740,
       size: 18,
-      font: StandardFonts.Helvetica,
+      font: "Helvetica",
     });
-    const bytes = new Uint8Array(await pdf.save());
+    const bytes = new Uint8Array(pdf.bytes());
     const delivered = await fetchFiling(
       reading(PDF_FILENAME, "application/pdf", bytes, {
         status: "available",

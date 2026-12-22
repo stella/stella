@@ -6,13 +6,13 @@
  * waited for it publishes nothing.
  */
 
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
@@ -170,9 +170,9 @@ describe.skipIf(!runPostgresTests)("pdf signing finalize authority", () => {
               .values({ workspaceId, userId });
 
             // The stored base PDF the exchange was opened on.
-            const created = PDF.create();
+            const created = new PdfFixture();
             created.addPage({ width: 300, height: 400 });
-            const basePdf = await created.save();
+            const basePdf = created.bytes();
             storage.put(
               BUCKET,
               createFileKey({

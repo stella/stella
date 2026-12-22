@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -12,6 +11,7 @@ import { eq } from "drizzle-orm";
 
 import { MBOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
@@ -604,9 +604,9 @@ describe("a searchable PDF the store does not take or give", () => {
   /** A run whose source is a real page, and the key of its derivative. */
   const seedRecognizedRun = async () => {
     const seeded = await seedRun("ocr");
-    const source = PDF.create();
+    const source = new PdfFixture();
     source.addPage({ width: 600, height: 800 });
-    store.put(envBase.S3_BUCKET, seeded.key, await source.save());
+    store.put(envBase.S3_BUCKET, seeded.key, source.bytes());
     return {
       ...seeded,
       derivativeKey: createOcrSearchablePdfKey({

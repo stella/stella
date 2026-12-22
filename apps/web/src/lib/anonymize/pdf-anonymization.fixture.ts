@@ -1,7 +1,6 @@
-import type { PDF } from "@libpdf/core";
-
 import init, { PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import type { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { collectAnonymizationText } from "./pdf-anonymization-geometry";
 
@@ -16,5 +15,5 @@ export const extractFixtureBytes = async (data: ArrayBuffer | Uint8Array) => {
   });
 };
 
-export const extractFixture = async (pdf: PDF) =>
-  await extractFixtureBytes(await pdf.save());
+export const extractFixture = async (pdf: PdfFixture) =>
+  await extractFixtureBytes(pdf.bytes());

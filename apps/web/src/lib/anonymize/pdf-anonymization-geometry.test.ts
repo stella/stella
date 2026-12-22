@@ -1,8 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { projectOverlayRects } from "@/lib/anonymize/overlay-rects";
@@ -218,7 +218,7 @@ describe("PDF anonymization geometry", () => {
   });
 
   test("covers exactly the term on a line with runs of spaces", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf
       .addPage({ size: "letter" })
       .drawText("Party     Jan  Novák      signs", {
@@ -246,7 +246,7 @@ describe("PDF anonymization geometry", () => {
   });
 
   test("the overlay and the export cover the same boxes on a real PDF", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const first = pdf.addPage({ size: "letter" });
     first.drawText("Contract between Jan Novák and Acme", {
       x: 50,

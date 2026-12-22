@@ -387,7 +387,6 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
-    "@libpdf/core": "catalog:",
     "@stll/folio-core": "catalog:",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",

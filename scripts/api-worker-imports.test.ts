@@ -151,7 +151,7 @@ launch(
   "lib/file-scan/signatures.ts",
 );
 launch(
-  "lib/files/pdf-utils.artifact.test.ts:94",
+  "lib/files/pdf-utils.artifact.test.ts:95",
   "Temporary bundled PDF caller",
   "lib/files/pdf-utils.ts",
   "lib/files/pdf-text-lines.ts",

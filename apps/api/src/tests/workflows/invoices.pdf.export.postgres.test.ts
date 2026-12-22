@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -11,6 +10,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withInvoiceWorkflow } from "@/api/tests/helpers/invoice-workflow";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
@@ -77,8 +77,7 @@ testPostgresWriteWorkflow(
             retry: request(invoiceId),
             delivery: {
               readContents: async (bytes) => {
-                const text = (await PDF.load(bytes))
-                  .extractText()
+                const text = (await inspectPdfPages(bytes))
                   .map((page) => page.text)
                   .join(" ");
                 return {

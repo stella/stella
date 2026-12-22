@@ -1,4 +1,3 @@
-import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -7,6 +6,7 @@ import {
   validateAst,
   type ValidationResult,
 } from "@stll/case-law-parsers/validate-ast";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { RETENTION_PROJECTION_FAILURE } from "@/api/handlers/case-law/ingestion/retention/retention-policy";
 import {
@@ -52,7 +52,7 @@ const PAGES: readonly (readonly { text: string; bold?: boolean }[])[] = [
 ];
 
 const decisionPdf = async (): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (const lines of PAGES) {
     const page = pdf.addPage({ size: "a4" });
     for (const [index, line] of lines.entries()) {
@@ -60,14 +60,11 @@ const decisionPdf = async (): Promise<Uint8Array> => {
         x: 56,
         y: 780 - index * 18,
         size: 10,
-        font:
-          line.bold === true
-            ? StandardFonts.HelveticaBold
-            : StandardFonts.Helvetica,
+        font: line.bold === true ? "Helvetica-Bold" : "Helvetica",
       });
     }
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const parsed = async (pdfBytes: Uint8Array) =>

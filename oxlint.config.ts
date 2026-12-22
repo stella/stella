@@ -1644,7 +1644,6 @@ const bunNativeFiles = [
   "apps/api/src/lib/files/pdf-signing/certificate-chain.ts",
   "apps/api/src/lib/files/pdf-signing/sign-pdf.test.ts",
   "apps/api/src/lib/files/pdf-signing/sign-pdf.ts",
-  "apps/api/src/lib/files/pdf-signing/stamp-glyphs.ts",
   "apps/api/src/lib/files/pdf-signing/timestamp-trust.test.ts",
   "apps/api/src/lib/folio-collab-rooms.test.ts",
   "apps/api/src/lib/folio-collab-rooms.ts",
@@ -7418,6 +7417,11 @@ const config = {
           },
         ],
         "security-guards/no-raw-filename-write": "error",
+      },
+    },
+    {
+      files: ["apps/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      rules: {
         "no-direct-pdf-save/no-direct-pdf-save": "error",
       },
     },

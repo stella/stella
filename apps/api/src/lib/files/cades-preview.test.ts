@@ -1,10 +1,10 @@
-import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import { FILE_PART_KINDS } from "@stll/api-contract/file-parts";
 import { CADES_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compareCodeUnit } from "@stll/collation";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { readCadesPreview } from "@/api/lib/files/cades-preview";
 import { readPartOfFile } from "@/api/lib/files/file-part";
@@ -23,14 +23,14 @@ const SIGNED_CONTENT = { kind: FILE_PART_KINDS.content, index: 0 } as const;
 
 describe("CAdES file reading", () => {
   test("extracts the deepest PDF and leaves its bytes unchanged", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf.addPage({ width: 300, height: 200 }).drawText("Signed filing text", {
       x: 20,
       y: 60,
       size: 14,
-      font: StandardFonts.Helvetica,
+      font: "Helvetica",
     });
-    const bytes = await pdf.save();
+    const bytes = pdf.bytes();
     const name = "filing.pdf.p7m.p7m";
     const signed = signedFile(
       await wrapP7m(await wrapP7m(bytes), { signers: ["issuer", "issuer"] }),

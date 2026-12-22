@@ -7,9 +7,13 @@
   "exports": {
     ".": "./generated/darkline.js",
     "./lines": "./lines.ts",
+    "./test-fixture": "./test-fixture.ts",
     "./editor": "./editor/generated/editor.js",
     "./editor.wasm": "./editor/generated/editor_bg.wasm",
     "./darkline.wasm": "./generated/darkline_bg.wasm"
+  },
+  "devDependencies": {
+    "better-result": "catalog:"
   },
   "scripts": {
     "build:editor": "bash editor/build.sh",
