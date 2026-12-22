@@ -1,7 +1,8 @@
-import { Result, TaggedError } from "better-result";
+import { Result } from "better-result";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
+import { classifyFailure } from "@stll/errors";
 import {
   euProvisionSourceUrl,
   parseEuProvisionAnchor,
@@ -168,11 +169,6 @@ const isLinked = ({
 >): boolean =>
   resolutionStatus === "resolved" || targetProvisionAnchor === null;
 
-class CitedActsReadError extends TaggedError("CitedActsReadError")<{
-  message: string;
-  cause: unknown;
-}> {}
-
 export const createListLibrarySectionCitations = (
   legislationDb: LegislationReadDb,
 ) =>
@@ -278,10 +274,14 @@ export const createListLibrarySectionCitations = (
       Result.tryPromise({
         try: async () => await readCorpusActLinks(linkedActs, legislationDb),
         catch: (cause) =>
-          new CitedActsReadError({
-            message: "Could not read the cited acts",
-            cause,
-          }),
+          classifyFailure(
+            new HandlerError({
+              status: 500,
+              message: "Could not read the cited acts",
+              cause,
+            }),
+            "upstream_unavailable",
+          ),
       }),
     );
 
