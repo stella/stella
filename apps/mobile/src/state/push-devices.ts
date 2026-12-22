@@ -197,7 +197,7 @@ export const createPushRegistration = ({
     /** The sign-in is ending: removes the phone, best effort. */
     end: async (): Promise<void> => {
       phase = "ended";
-      await withDeadline({
+      const removal = await withDeadline({
         timeoutMs: END_TIMEOUT_MS,
         timer,
         work: async (signal) => {
@@ -205,7 +205,8 @@ export const createPushRegistration = ({
             timeoutMs: END_SETTLE_TIMEOUT_MS,
             timer,
             work: async () => {
-              await writing;
+              // Either way it is settled; the token it sent is what counts.
+              (await writing)?.unwrapOr(undefined);
               return sentToken ?? (await findDevice(false))?.token;
             },
           });
@@ -213,10 +214,13 @@ export const createPushRegistration = ({
           cancelWriting.abort();
           const token = sentToken ?? found.unwrapOr(undefined);
           if (token !== undefined) {
-            await unregisterPushDevice({ fetch, signal, source, token });
+            (
+              await unregisterPushDevice({ fetch, signal, source, token })
+            ).unwrapOr(undefined);
           }
         },
       });
+      removal.unwrapOr(undefined);
       registeredLocale = null;
     },
     /** The sign-out did not go through, so the phone registers again. */

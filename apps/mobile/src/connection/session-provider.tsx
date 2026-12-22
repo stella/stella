@@ -186,11 +186,15 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
         );
         return Result.ok(undefined);
       };
-      endings.run(source, signOutAfterHandlers).catch((error: unknown) => {
+      const fail = (error: unknown) => {
         deviceSessionStore.commit(generation, () =>
           setEndFailure({ generation, error }),
         );
-      });
+      };
+      endings
+        .run(source, signOutAfterHandlers)
+        .then((outcome) => outcome.match({ err: fail, ok: () => undefined }))
+        .catch(fail);
     },
     registerBeforeSessionEnd: boundary.register,
   };
