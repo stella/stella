@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -176,9 +176,12 @@ test("two serving generations of one family break the activation invariant", asy
         .update(corpusIndexGenerations)
         .set({ status: "serving" })
         .where(eq(corpusIndexGenerations.family, "case_law"));
-      return await readServingCorpusIndexGenerationTx(
+      const unexpected = await readServingCorpusIndexGenerationTx(
         testTransaction(tx),
         "case_law",
+      );
+      return panic(
+        `Duplicate serving generations returned ${unexpected.status}`,
       );
     }),
   ]).then(([settlement]): unknown =>
@@ -325,6 +328,11 @@ test("activation waits for removed legislation copies and permits ongoing case-l
     await db.execute(
       sql`DELETE FROM legislation_sources WHERE adapter_key='fixture'`,
     );
+    // The document trigger appends on both insert and cascade delete.
+    await db.execute(sql`
+      DELETE FROM legislation_work_changes
+      WHERE country='USA' AND eli LIKE 'fixture/%'
+    `);
     await clearGenerations();
   }
 }, 60_000);
