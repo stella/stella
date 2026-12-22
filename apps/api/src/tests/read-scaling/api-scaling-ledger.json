@@ -5145,7 +5145,7 @@
       }
     },
     {
-      "id": "PUT /v1/organization-settings/anonymization-blacklist",
+      "id": "PATCH /v1/organization-settings/anonymization-blacklist",
       "reason": {
         "type": "awaits-write-harness"
       }
