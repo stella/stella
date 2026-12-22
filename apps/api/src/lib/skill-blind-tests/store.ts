@@ -453,11 +453,16 @@ export const completeBlindTest = async (
   return changed.type === "transitioned";
 };
 
+type ActiveStatus = (typeof SKILL_BLIND_TEST_ACTIVE_STATUSES)[number];
+
 export const failBlindTest = async (
   tx: Transaction,
   key: WorkerKey,
   errorCode: SkillBlindTestErrorCode,
-  from: readonly ("queued" | "running")[] = SKILL_BLIND_TEST_ACTIVE_STATUSES,
+  from: readonly [
+    ActiveStatus,
+    ...ActiveStatus[],
+  ] = SKILL_BLIND_TEST_ACTIVE_STATUSES,
 ): Promise<boolean> => {
   const changed = await transition({
     tx,

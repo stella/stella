@@ -214,7 +214,7 @@ const proposePoints = async ({
     const outcome = yield* Result.await(readStep(actor, "outcome"));
     const points = yield* Result.await(listOutcomePoints(outcome.text, deps));
     yield* Result.await(
-      actor.writeDb(async (tx) => {
+      actor.writeDb(async (tx): Promise<Result<void, BlindStepEnd>> => {
         const allowed = await checkRunning(tx, actor);
         if (Result.isError(allowed)) {
           return allowed;
@@ -266,7 +266,7 @@ const answerAndCompare = async ({
       ),
     );
     yield* Result.await(
-      actor.writeDb(async (tx) => {
+      actor.writeDb(async (tx): Promise<Result<void, BlindStepEnd>> => {
         const allowed = await checkRunning(tx, actor);
         if (Result.isError(allowed)) {
           return allowed;
@@ -421,23 +421,31 @@ const failStuckRuns = async ({
       await readActivePage(db, cursor, SKILL_BLIND_TEST_ACTIVE_STATUSES),
     handle: async (row) => {
       const now = Temporal.Now.instant().epochMilliseconds;
-      const isStuck = ({
+      /** The state a test is stuck in; null for one that is not. */
+      const stuckIn = ({
         startedAt,
         status,
         updatedAt,
       }: Pick<ActiveRow, "startedAt" | "status" | "updatedAt">) => {
         switch (status) {
           case "running":
-            return (
-              startedAt !== null && startedAt.getTime() < now - stuck.runningMs
-            );
+            return startedAt !== null &&
+              startedAt.getTime() < now - stuck.runningMs
+              ? status
+              : null;
           case "queued":
-            return updatedAt.getTime() < now - stuck.queuedMs;
+            return updatedAt.getTime() < now - stuck.queuedMs ? status : null;
+          case "awaiting_points":
+          case "completed":
+          case "failed":
+          case "stopped":
+            return null;
           default:
-            return false;
+            status satisfies never;
+            return panic("Unhandled blind test status");
         }
       };
-      if (isStuck(row)) {
+      if (stuckIn(row) !== null) {
         const closed = await withAggregateTransaction(db, async (tx) => {
           const current = (
             await tx
@@ -450,9 +458,9 @@ const failStuckRuns = async ({
               .where(eq(skillBlindTests.id, row.id))
               .limit(1)
           ).at(0);
+          const status = current === undefined ? null : stuckIn(current);
           return (
-            current !== undefined &&
-            isStuck(current) &&
+            status !== null &&
             (await failBlindTest(
               tx,
               {
@@ -462,7 +470,7 @@ const failStuckRuns = async ({
                 workspaceId: row.workspaceId,
               },
               "internal",
-              [current.status],
+              [status],
             ))
           );
         });
