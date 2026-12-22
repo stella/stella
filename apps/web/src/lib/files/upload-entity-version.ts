@@ -122,7 +122,7 @@ const sendEntityVersion = async ({
           headers,
           body: fileToUpload,
           signal,
-          timeoutMs: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
+          timeout: { type: "headers", ms: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS },
         }),
     });
     if (finalized.type !== "entity_version") {
