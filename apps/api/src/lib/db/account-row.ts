@@ -626,10 +626,10 @@ export const writeNotificationOverrides = async (
 
 /**
  * {@link writeNotificationOverrides} for one person's own change: their
- * session or the signed link they followed names the account. The request
- * carries no organization, so there is no scope to run it in, and the `user`
- * row admits no update from a scoped role; it goes through the owner
- * connection, bound to that account's id.
+ * sign-in or the signed link they followed names the account. The preference
+ * belongs to no organization, and the `user` row admits no update from a
+ * scoped role; it goes through the owner connection, bound to that account's
+ * id.
  */
 export const changeOwnNotificationOverrides = async (
   userId: SafeId<"user">,

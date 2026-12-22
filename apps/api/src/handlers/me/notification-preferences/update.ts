@@ -17,8 +17,9 @@ import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 const config = {
   effect: "write",
   contract: "patch",
-  // Every member sets their own preferences; nothing here is shared. A member
-  // route so the phone app's token reaches it as a browser session does.
+  // permissions-exempt: the write touches only the caller's own account row;
+  // workspace:read is the access floor every member has. A member route so
+  // the phone app's token reaches it as a browser session does.
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: noResourceSetUpdates(

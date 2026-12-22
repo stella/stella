@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { inArray } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -23,13 +30,9 @@ type UpdatePreferencesCtx = Parameters<UpdatePreferences["handler"]>[0];
 type OwnerDatabase = Parameters<typeof writeNotificationOverrides>[0];
 type ReadingDatabase = Parameters<typeof readNotificationOverrides>[0];
 
-const userId = toSafeId<"user">(`notification-prefs-${Bun.randomUUIDv7()}`);
-const otherUserId = toSafeId<"user">(
-  `notification-prefs-other-${Bun.randomUUIDv7()}`,
-);
-
 let testDb: TestDatabase;
 let updatePreferences: UpdatePreferences;
+let createdUserIds: SafeId<"user">[] = [];
 
 beforeAll(async () => {
   testDb = await getTestDb();
@@ -41,26 +44,32 @@ beforeAll(async () => {
         change,
       ),
   );
-  await testDb.insert(authUser).values([
-    { id: userId, email: `${userId}@example.test`, name: "Petra Harbrook" },
-    {
-      id: otherUserId,
-      email: `${otherUserId}@example.test`,
-      name: "Other preferences test user",
-    },
-  ]);
+});
+
+afterEach(async () => {
+  if (createdUserIds.length > 0) {
+    await testDb.delete(authUser).where(inArray(authUser.id, createdUserIds));
+    createdUserIds = [];
+  }
 });
 
 afterAll(async () => {
-  await testDb
-    .delete(authUser)
-    .where(inArray(authUser.id, [userId, otherUserId]));
   await releaseTestDb();
 });
 
+/** A person who has changed nothing yet; each test starts from its own. */
+const createUser = async (): Promise<SafeId<"user">> => {
+  const id = toSafeId<"user">(`notification-prefs-${Bun.randomUUIDv7()}`);
+  await testDb
+    .insert(authUser)
+    .values({ id, email: `${id}@example.test`, name: "Preferences test user" });
+  createdUserIds.push(id);
+  return id;
+};
+
 const update = async (
+  currentUserId: SafeId<"user">,
   body: UpdatePreferencesCtx["body"],
-  currentUserId: SafeId<"user"> = userId,
 ) =>
   await updatePreferences.handler(
     asTestRaw<UpdatePreferencesCtx>({
@@ -91,14 +100,20 @@ describe("notification preference updates", () => {
       { kind: "everything", channel: "email", enabled: false },
       { kind: "mention", channel: "fax", enabled: false },
       { kind: "mention", channel: "email", enabled: "no" },
-      { kind: "mention", channel: "email", enabled: false, userId },
+      {
+        kind: "mention",
+        channel: "email",
+        enabled: false,
+        userId: "someone-else",
+      },
     ]) {
       expect(v.is(schema, body), JSON.stringify(body)).toBe(false);
     }
   });
 
   test("a change returns the whole matrix and stores only what differs from the defaults", async () => {
-    const result = await update({
+    const userId = await createUser();
+    const result = await update(userId, {
       kind: "announcement",
       channel: "email",
       enabled: true,
@@ -112,15 +127,28 @@ describe("notification preference updates", () => {
     });
 
     // Back to the default: nothing is stored for the cell.
-    await update({ kind: "announcement", channel: "email", enabled: false });
+    await update(userId, {
+      kind: "announcement",
+      channel: "email",
+      enabled: false,
+    });
     expect(await overridesOf(userId)).toEqual({});
   });
 
   test("concurrent changes to different cells both stick", async () => {
+    const userId = await createUser();
     await Promise.all([
-      update({ kind: "mention", channel: "push", enabled: false }),
-      update({ kind: "task_assigned", channel: "email", enabled: false }),
-      update({ kind: "flow_run_completed", channel: "push", enabled: true }),
+      update(userId, { kind: "mention", channel: "push", enabled: false }),
+      update(userId, {
+        kind: "task_assigned",
+        channel: "email",
+        enabled: false,
+      }),
+      update(userId, {
+        kind: "flow_run_completed",
+        channel: "push",
+        enabled: true,
+      }),
     ]);
     expect(await overridesOf(userId)).toEqual({
       mention: { push: false },
@@ -130,14 +158,21 @@ describe("notification preference updates", () => {
   });
 
   test("a change touches only the caller's row", async () => {
-    await update({ kind: "mention", channel: "in_app", enabled: false });
+    const userId = await createUser();
+    const otherUserId = await createUser();
+    await update(userId, {
+      kind: "mention",
+      channel: "in_app",
+      enabled: false,
+    });
+    expect(await overridesOf(userId)).toEqual({ mention: { in_app: false } });
     expect(await overridesOf(otherUserId)).toEqual({});
   });
 
   test("an account that no longer exists is not found", async () => {
     const answer = await update(
-      { kind: "mention", channel: "email", enabled: false },
       toSafeId<"user">(`notification-prefs-gone-${Bun.randomUUIDv7()}`),
+      { kind: "mention", channel: "email", enabled: false },
     );
     expect(answer).toBeInstanceOf(HttpStatusResponse);
     expect(answer instanceof HttpStatusResponse ? answer.code : null).toBe(404);

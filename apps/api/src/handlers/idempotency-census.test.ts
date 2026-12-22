@@ -472,6 +472,13 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "credential",
   },
+  // Sets one cell to a named value under the account row lock and answers
+  // with the matrix as stored: a repeat changes nothing, and a retained
+  // answer would show cells another device has since changed.
+  "PATCH /v1/me/notification-preferences": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/memories/:memoryId": {
     type: "non-replay",
     reason: "current-state",
