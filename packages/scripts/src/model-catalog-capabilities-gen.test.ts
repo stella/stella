@@ -86,7 +86,7 @@ describe("tool-calling requirement", () => {
     );
   });
 
-  test("keeps a release day and drops a bare month", () => {
+  test("keeps a release day and drops a bare month or an impossible day", () => {
     const releaseDatesFor = (releaseDate: string) =>
       new Set(
         buildCapabilityRows({
@@ -100,7 +100,9 @@ describe("tool-calling requirement", () => {
         }).map((row) => row.releaseDate),
       );
     expect(releaseDatesFor("2026-12-21")).toEqual(new Set(["2026-12-21"]));
-    expect(releaseDatesFor("2026-12")).toEqual(new Set([null]));
+    for (const undated of ["2026-12", "2026-13-01", "2026-02-30"]) {
+      expect(releaseDatesFor(undated)).toEqual(new Set([null]));
+    }
   });
 
   test("rejects a record that does not publish tool support", () => {

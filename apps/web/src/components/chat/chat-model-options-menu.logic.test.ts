@@ -243,6 +243,7 @@ describe("model picker split", () => {
       releasedOn,
     });
     const result = view([
+      released("Tomorrow", "2026-12-23"),
       released("Today", "2026-12-22"),
       released("Day 60", "2026-10-23"),
       released("Day 61", "2026-10-22"),
@@ -250,6 +251,7 @@ describe("model picker split", () => {
       { cost: 0.01, maker: "openai", name: "Other", releasedOn: "2026-12-22" },
     ]);
     expect(result.type === "split" && names(result.recommended)).toEqual([
+      "openai::Tomorrow",
       "openai::Today (new)",
       "openai::Day 60 (new)",
       "openai::Day 61",

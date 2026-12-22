@@ -1,4 +1,4 @@
-import { panic, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 /**
  * Generates `packages/ai-catalog/src/capabilities.gen.ts` — the
  * per-model document-input, image-input, reasoning-effort, temperature policy and
@@ -50,6 +50,7 @@ import type {
   ReasoningEffort,
   TemperaturePolicy,
 } from "@stll/ai-catalog";
+import { Temporal } from "@stll/time";
 
 import {
   ISO_DATE_PATTERN,
@@ -130,6 +131,14 @@ export type BuildCapabilityRowsOptions = {
   /** `${modelsDevKey}:${modelId}` → upstream capability metadata. */
   upstream: ReadonlyMap<string, UpstreamCapabilities>;
 };
+
+/** Some records name only a month; without a real calendar day, no date. */
+const releaseDayOf = (releaseDate: string | null): string | null =>
+  releaseDate !== null &&
+  ISO_DATE_PATTERN.test(releaseDate) &&
+  Result.try(() => Temporal.PlainDate.from(releaseDate)).isOk()
+    ? releaseDate
+    : null;
 
 /**
  * Resolve every offered BYOK model to a capability row, in catalog
@@ -299,12 +308,7 @@ export const buildCapabilityRows = ({
         provider,
         efforts,
         outputTokens: record.outputTokens,
-        // Some records name only a month; no day means no date.
-        releaseDate:
-          record.releaseDate !== null &&
-          ISO_DATE_PATTERN.test(record.releaseDate)
-            ? record.releaseDate
-            : null,
+        releaseDate: releaseDayOf(record.releaseDate),
         temperaturePolicy: resolveTemperaturePolicy({
           modelId,
           provider,

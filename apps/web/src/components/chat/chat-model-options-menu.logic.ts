@@ -182,6 +182,7 @@ const getModelRecommendations = ({
 }): ReadonlyMap<string, Recommendation> => {
   // ISO days sort as text.
   const newSince = today.subtract({ days: NEW_MODEL_DAYS }).toString();
+  const newUntil = today.toString();
   const preferred = new Map<
     string,
     { option: ModelPickerOption; recommendation: Recommendation }
@@ -192,7 +193,9 @@ const getModelRecommendations = ({
       continue;
     }
     const recommendation: Recommendation =
-      lineage.releasedOn !== null && lineage.releasedOn >= newSince
+      lineage.releasedOn !== null &&
+      lineage.releasedOn >= newSince &&
+      lineage.releasedOn <= newUntil
         ? "new"
         : "current";
     const key = `${option.iconProvider}::${option.displayName}`;
