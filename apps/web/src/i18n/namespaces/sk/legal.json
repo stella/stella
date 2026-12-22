@@ -878,6 +878,8 @@
         "listingPoints": "stella číta, ako vec skončila. Body, ktoré nájde, potom skontrolujete.",
         "newTest": "Nový test",
         "noFilesOpened": "Zručnosť neotvorila žiadny zo svojich súborov.",
+        "noScore": "Dokumenty neobsahujú žiadny z týchto bodov, preto tu nie je skóre.",
+        "notInDocuments": "{count, plural, one {Ďalší # bod v dokumentoch nie je} few {Ďalšie # body v dokumentoch nie sú} many {Ďalšieho # bodu v dokumentoch niet} other {Ďalších # bodov v dokumentoch nie je}}",
         "outcome": "Ako vec skončila",
         "outcomeHint": "Napríklad rozsudok alebo konečná zmluva. Zručnosť tento dokument nikdy neuvidí.",
         "outcomeTooLong": "Dokument s výsledkom je na test príliš dlhý. Vyberte kratší.",

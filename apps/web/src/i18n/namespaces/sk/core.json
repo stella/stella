@@ -405,7 +405,7 @@
     "retrying": "Prebieha ďalší pokus…",
     "role": "Rola",
     "run": "Spustiť",
-    "runSizeConfirmDescription": "Odhad tohto behu je {estimated, plural, one {# jednotka využitia} few {# jednotky využitia} many {# jednotky využitia} other {# jednotiek využitia}}; k dispozícii {available, plural, one {je # jednotka} few {sú # jednotky} many {je # jednotky} other {je # jednotiek}}. Napriek tomu ho spustiť?",
+    "runSizeConfirmDescription": "Tento beh spotrebuje približne {estimated, number} z {available, plural, one {# dostupnej jednotky} few {# dostupných jednotiek} many {# dostupnej jednotky} other {# dostupných jednotiek}}.",
     "running": "Beží",
     "save": "Uložiť",
     "saveAndLeave": "Uložiť a odísť",

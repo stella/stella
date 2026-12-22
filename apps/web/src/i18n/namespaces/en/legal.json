@@ -878,6 +878,8 @@
         "listingPoints": "stella is reading how the matter ended. You will check the points it finds.",
         "newTest": "New test",
         "noFilesOpened": "The skill opened none of its files.",
+        "noScore": "The documents contain none of these points, so there is no score.",
+        "notInDocuments": "{count, plural, one {# more point cannot be found in the documents} other {# more points cannot be found in the documents}}",
         "outcome": "How the matter ended",
         "outcomeHint": "For example the judgment or the final contract. The skill never sees it.",
         "outcomeTooLong": "The document with the outcome is too long for a test. Choose a shorter one.",

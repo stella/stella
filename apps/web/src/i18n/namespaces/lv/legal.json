@@ -878,6 +878,8 @@
         "listingPoints": "stella lasa lietas iznākumu. Atrastos punktus pēc tam pārbaudīsiet jūs.",
         "newTest": "Jauns tests",
         "noFilesOpened": "Prasme neatvēra nevienu savu failu.",
+        "noScore": "Dokumentos nav neviena no šiem punktiem, tāpēc rezultāta nav.",
+        "notInDocuments": "{count, plural, zero {Vēl # punktu dokumentos nav} one {Vēl # punkta dokumentos nav} other {Vēl # punktu dokumentos nav}}",
         "outcome": "Lietas iznākums",
         "outcomeHint": "Piemēram, spriedums vai galīgais līgums. Prasme to nekad neredz.",
         "outcomeTooLong": "Dokuments ar iznākumu testam ir pārāk garš. Izvēlieties īsāku.",

@@ -878,6 +878,8 @@
         "listingPoints": "A stella az ügy kimenetelét olvassa. A talált pontokat ön ellenőrzi majd.",
         "newTest": "Új teszt",
         "noFilesOpened": "A készség egyik fájlját sem nyitotta meg.",
+        "noScore": "A dokumentumok egyik pontot sem tartalmazzák, ezért nincs pontszám.",
+        "notInDocuments": "{count, plural, one {További # pont nem található a dokumentumokban} other {További # pont nem található a dokumentumokban}}",
         "outcome": "Az ügy kimenetele",
         "outcomeHint": "Például az ítélet vagy a végleges szerződés. A készség ezt soha nem látja.",
         "outcomeTooLong": "Az ügy kimenetelét tartalmazó dokumentum túl hosszú a teszthez. Válasszon rövidebbet.",

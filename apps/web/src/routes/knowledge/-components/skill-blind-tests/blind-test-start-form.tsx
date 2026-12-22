@@ -154,13 +154,10 @@ export const BlindTestStartForm = ({
     }
   };
 
+  const submit = async () => await start();
   const ready = matter !== null && outcomeId !== null && documentIds.length > 0;
   return (
-    <BlockingForm
-      dirty={matter !== null}
-      onSubmit={async () => await start()}
-      width="full"
-    >
+    <BlockingForm dirty={matter !== null} onSubmit={submit} width="full">
       <div className="flex w-full max-w-xl flex-col gap-5">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={matterFieldId}>{t("common.matter")}</Label>

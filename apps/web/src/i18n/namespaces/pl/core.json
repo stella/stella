@@ -405,7 +405,7 @@
     "retrying": "Ponawianie próby…",
     "role": "Rola",
     "run": "Uruchom",
-    "runSizeConfirmDescription": "Szacowany rozmiar tego uruchomienia to {estimated, plural, one {# jednostka użycia} few {# jednostki użycia} many {# jednostek użycia} other {# jednostki użycia}}; {available, plural, one {dostępna jest # jednostka} few {dostępne są # jednostki} many {dostępnych jest # jednostek} other {dostępne jest # jednostki}}. Mimo to rozpocząć?",
+    "runSizeConfirmDescription": "To uruchomienie zużyje około {estimated, number} z {available, plural, one {# dostępnej jednostki} few {# dostępnych jednostek} many {# dostępnych jednostek} other {# dostępnej jednostki}}.",
     "running": "W toku",
     "save": "Zapisz",
     "saveAndLeave": "Zapisz i wyjdź",

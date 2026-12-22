@@ -100,7 +100,7 @@ export const readBlindTestDetail = async (
       documents: documents.map(documentName),
       outcome: documentName(outcome),
       skillPassage: outcome.skillPassage,
-      points: points ?? [],
+      points,
       results:
         comparison === null
           ? null

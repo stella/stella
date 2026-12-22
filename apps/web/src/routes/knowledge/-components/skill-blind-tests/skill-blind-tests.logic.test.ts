@@ -13,6 +13,7 @@ import {
   pointsToConfirm,
   resultsByUrgency,
   scoreOf,
+  splitByDocuments,
   withAddedPoint,
 } from "./skill-blind-tests.logic";
 
@@ -44,6 +45,26 @@ describe("the results of a blind test", () => {
         expect(ordered).toEqual(
           given.toSorted((left, right) => rank(left) - rank(right)),
         );
+      }),
+    );
+  });
+
+  test("a point no document holds is set apart and leaves the score alone", () => {
+    assertProperty(
+      "web.skill-blind-tests.points-outside-documents",
+      fc.property(results, results, (given, outside) => {
+        const absent = outside.map((result): SkillBlindTestResult => ({
+          ...result,
+          withSkill: { verdict: "missed", quote: null },
+          cause: { type: "fact_not_in_documents", path: null, quote: null },
+        }));
+        const { counted, notInDocuments } = splitByDocuments([
+          ...absent,
+          ...given,
+        ]);
+        expect(counted).toEqual(given);
+        expect(notInDocuments).toEqual(absent);
+        expect(scoreOf(counted)).toEqual(scoreOf(given));
       }),
     );
   });

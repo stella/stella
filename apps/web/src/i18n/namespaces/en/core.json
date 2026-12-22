@@ -405,7 +405,7 @@
     "retrying": "Retrying…",
     "role": "Role",
     "run": "Run",
-    "runSizeConfirmDescription": "This run is estimated at {estimated, plural, one {# usage unit} other {# usage units}}, with {available, plural, one {# unit} other {# units}} available. Start it anyway?",
+    "runSizeConfirmDescription": "This run uses about {estimated, number} of your {available, plural, one {# available unit} other {# available units}}.",
     "running": "Running",
     "save": "Save",
     "saveAndLeave": "Save and leave",

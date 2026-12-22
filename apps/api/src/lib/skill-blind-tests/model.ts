@@ -12,10 +12,10 @@ import {
 } from "@/api/handlers/chat/subagent-runner";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
-import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import {
@@ -65,6 +65,10 @@ import type { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
 const SERVICE_TIER = "standard" as const;
 const CALL_TIMEOUT_MS = 180_000;
 const FEATURE = "skill-blind-test";
+const ANSWER_FAILED = failureSink({
+  event: "skillblindtest.answer_failed",
+  expected: [],
+});
 
 export type BlindTestModelDeps = {
   abortSignal: AbortSignal;
@@ -178,13 +182,10 @@ export const answerBlind = async (
     return Result.err(reads.end);
   }
   if (Result.isError(run)) {
-    captureError(
-      run.error,
-      handlerErrorContext("skillblindtest.answer_failed", {
-        runId: deps.actor.runId,
-        workspaceId: deps.actor.workspaceId,
-      }),
-    );
+    observeFailure(run.error, {
+      sink: ANSWER_FAILED,
+      ctx: { runId: deps.actor.runId, workspaceId: deps.actor.workspaceId },
+    });
     return Result.err("answer_failed");
   }
   return run.value.outcome === "completed" && run.value.text.trim().length > 0

@@ -12,7 +12,6 @@ import type {
   SkillBlindTestStatus,
   SkillBlindTestVerdict,
 } from "@stll/api-contract/skill-blind-test";
-import { maxOf } from "@stll/collections";
 import type { StatusTone } from "@stll/ui/list";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
@@ -129,6 +128,23 @@ export const resultsByUrgency = (
     results.filter(({ withSkill }) => withSkill.verdict === verdict),
   );
 
+/**
+ * A point whose fact no document holds says nothing about the skill, so it
+ * stays out of the score. A point the skill found has no such cause.
+ */
+export const splitByDocuments = (results: readonly SkillBlindTestResult[]) => {
+  const { counted = [], notInDocuments = [] } = Object.groupBy(
+    results,
+    ({ cause }) =>
+      cause?.type === "fact_not_in_documents" ? "notInDocuments" : "counted",
+  );
+  return { counted, notInDocuments };
+};
+
+/** Whether a quotation only repeats the point it stands under. */
+export const repeatsPoint = (text: string, quote: string) =>
+  text.trim() === quote.trim();
+
 /** Points each run found; null for a run the test did not have. */
 export const scoreOf = (results: readonly SkillBlindTestResult[]) => {
   const plain = results.flatMap(({ withoutSkill }) =>
@@ -145,19 +161,19 @@ export const scoreOf = (results: readonly SkillBlindTestResult[]) => {
   };
 };
 
-const POINT_NUMBER = /^p(\d+)$/u;
-
 /** The author's own point, under an id no other point has. */
 export const withAddedPoint = (
   points: readonly SkillBlindTestPoint[],
 ): SkillBlindTestPoint[] => {
-  const numbers = points.map(({ id }) =>
-    Number(POINT_NUMBER.exec(id)?.at(1) ?? 0),
-  );
+  const taken = new Set(points.map(({ id }) => id));
+  let number = points.length + 1;
+  while (taken.has(`p${String(number)}`)) {
+    number += 1;
+  }
   return [
     ...points,
     {
-      id: `p${String(maxOf([0, ...numbers]) + 1)}`,
+      id: `p${String(number)}`,
       kind: "conclusion",
       text: "",
       quote: null,

@@ -405,7 +405,7 @@
     "retrying": "Nuovo tentativo in corso…",
     "role": "Ruolo",
     "run": "Esegui",
-    "runSizeConfirmDescription": "Questa esecuzione è stimata in {estimated, plural, one {# unità di utilizzo} many {# unità di utilizzo} other {# unità di utilizzo}}, con {available, plural, one {# unità disponibile} many {# unità disponibili} other {# unità disponibili}}. Avviarla comunque?",
+    "runSizeConfirmDescription": "Questa esecuzione usa circa {estimated, number} di {available, plural, one {# unità disponibile} many {# unità disponibili} other {# unità disponibili}}.",
     "running": "In esecuzione",
     "save": "Salva",
     "saveAndLeave": "Salva ed esci",

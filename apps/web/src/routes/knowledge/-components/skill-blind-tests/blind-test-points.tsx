@@ -15,6 +15,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import {
   KIND_KEY,
   pointsToConfirm,
+  repeatsPoint,
   withAddedPoint,
 } from "./skill-blind-tests.logic";
 
@@ -33,12 +34,9 @@ export const BlindTestPoints = ({
   const format = useFormatter();
   const [draft, setDraft] = useState<readonly SkillBlindTestPoint[]>(points);
   const confirmed = pointsToConfirm(draft);
+  const submit = async () => await onConfirm(confirmed);
   return (
-    <BlockingForm
-      dirty={draft !== points}
-      onSubmit={async () => await onConfirm(confirmed)}
-      width="full"
-    >
+    <BlockingForm dirty={draft !== points} onSubmit={submit} width="full">
       <div className="flex w-full flex-col gap-4">
         <div className="flex flex-col gap-1">
           <h3 className="text-foreground text-base font-semibold">
@@ -74,7 +72,12 @@ export const BlindTestPoints = ({
                     className="text-muted-foreground text-xs text-pretty wrap-break-word"
                     dir="auto"
                   >
-                    {tTests("pointSource", { kind: t(KIND_KEY[kind]), quote })}
+                    {repeatsPoint(text, quote)
+                      ? t(KIND_KEY[kind])
+                      : tTests("pointSource", {
+                          kind: t(KIND_KEY[kind]),
+                          quote,
+                        })}
                   </p>
                 )}
               </div>

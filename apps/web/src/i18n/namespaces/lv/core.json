@@ -405,7 +405,7 @@
     "retrying": "Notiek atkārtots mēģinājums…",
     "role": "Loma",
     "run": "Palaist",
-    "runSizeConfirmDescription": "Šīs izpildes aplēse ir {estimated, plural, zero {# lietojuma vienību} one {# lietojuma vienība} other {# lietojuma vienības}}; {available, plural, zero {pieejams # vienību} one {pieejama # vienība} other {pieejamas # vienības}}. Vai tomēr sākt?",
+    "runSizeConfirmDescription": "Šī izpilde izmantos aptuveni {estimated, number} no {available, plural, zero {# pieejamām vienībām} one {# pieejamās vienības} other {# pieejamām vienībām}}.",
     "running": "Darbojas",
     "save": "Saglabāt",
     "saveAndLeave": "Saglabāt un iziet",

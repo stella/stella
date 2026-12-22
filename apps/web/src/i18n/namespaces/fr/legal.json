@@ -878,6 +878,8 @@
         "listingPoints": "stella lit l’issue du dossier. Vous vérifierez les points trouvés.",
         "newTest": "Nouveau test",
         "noFilesOpened": "La compétence n’a ouvert aucun de ses fichiers.",
+        "noScore": "Les documents ne contiennent aucun de ces points : il n’y a donc pas de score.",
+        "notInDocuments": "{count, plural, one {# autre point est absent des documents} many {# autres points sont absents des documents} other {# autres points sont absents des documents}}",
         "outcome": "Issue du dossier",
         "outcomeHint": "Par exemple le jugement ou le contrat définitif. La compétence ne le voit jamais.",
         "outcomeTooLong": "Le document sur l’issue est trop long pour un test. Choisissez-en un plus court.",

@@ -31,8 +31,10 @@ import type { OpenSkillBlindTest } from "@/lib/knowledge/skill-blind-test-querie
 import {
   CAUSE_KEY,
   DECISION_KEY,
+  repeatsPoint,
   resultsByUrgency,
   scoreOf,
+  splitByDocuments,
   VERDICT_VIEW,
 } from "./skill-blind-tests.logic";
 import type { BlindTestActions } from "./use-blind-test-actions";
@@ -51,35 +53,55 @@ export const BlindTestResults = ({
 }: BlindTestResultsProps) => {
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
   const format = useFormatter();
-  const score = scoreOf(results);
+  const { counted, notInDocuments } = splitByDocuments(results);
+  const score = scoreOf(counted);
+  const rows = (shown: readonly SkillBlindTestResult[]) => (
+    <ul className="divide-y rounded-xl border">
+      {resultsByUrgency(shown).map((result) => (
+        <ResultRow
+          decide={decide}
+          decision={decisions[result.point.id] ?? null}
+          key={result.point.id}
+          result={result}
+        />
+      ))}
+    </ul>
+  );
   return (
     <div className="flex w-full flex-col gap-6">
-      <div className="flex flex-col gap-1">
+      {score.total === 0 ? (
         <h3 className="text-foreground text-base font-semibold">
-          {tTests("scoreWithSkill", {
-            found: format.number(score.withSkill),
-            total: format.number(score.total),
-          })}
+          {tTests("noScore")}
         </h3>
-        {score.withoutSkill !== null && (
-          <p className="text-muted-foreground text-sm">
-            {tTests("scoreWithoutSkill", {
-              found: format.number(score.withoutSkill),
+      ) : (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-foreground text-base font-semibold">
+            {tTests("scoreWithSkill", {
+              found: format.number(score.withSkill),
               total: format.number(score.total),
             })}
-          </p>
-        )}
-      </div>
-      <ul className="divide-y rounded-xl border">
-        {resultsByUrgency(results).map((result) => (
-          <ResultRow
-            decide={decide}
-            decision={decisions[result.point.id] ?? null}
-            key={result.point.id}
-            result={result}
-          />
-        ))}
-      </ul>
+          </h3>
+          {score.withoutSkill !== null && (
+            <p className="text-muted-foreground text-sm">
+              {tTests("scoreWithoutSkill", {
+                found: format.number(score.withoutSkill),
+                total: format.number(score.total),
+              })}
+            </p>
+          )}
+        </div>
+      )}
+      {counted.length > 0 && rows(counted)}
+      {notInDocuments.length > 0 && (
+        <section className="flex flex-col gap-2">
+          {counted.length > 0 && (
+            <h4 className="text-foreground text-sm font-medium">
+              {tTests("notInDocuments", { count: notInDocuments.length })}
+            </h4>
+          )}
+          {rows(notInDocuments)}
+        </section>
+      )}
       {extras.length > 0 && (
         <section className="flex flex-col gap-2">
           <h4 className="text-foreground text-sm font-medium">
@@ -94,7 +116,7 @@ export const BlindTestResults = ({
                 <span className="text-sm text-pretty" dir="auto">
                   {text}
                 </span>
-                <Quote>{quote}</Quote>
+                {!repeatsPoint(text, quote) && <Quote>{quote}</Quote>}
               </li>
             ))}
           </ul>
@@ -146,6 +168,8 @@ const ResultRow = ({
 }: ResultRowProps) => {
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  // The heading over the group already says why the others do not count.
+  const isCounted = cause?.type !== "fact_not_in_documents";
   const isSaving = decide.isPending && decide.variables.pointId === point.id;
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
@@ -156,9 +180,9 @@ const ResultRow = ({
         >
           {point.text}
         </span>
-        <Verdict match={withSkill} />
+        {isCounted && <Verdict match={withSkill} />}
       </div>
-      {cause !== null && (
+      {isCounted && cause !== null && (
         <p className="text-muted-foreground text-sm">
           {t(CAUSE_KEY[cause.type], { path: cause.path ?? "" })}
         </p>

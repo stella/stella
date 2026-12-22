@@ -405,7 +405,7 @@
     "retrying": "Uus katse…",
     "role": "Roll",
     "run": "Käivita",
-    "runSizeConfirmDescription": "Selle käivituse hinnanguline maht on {estimated, plural, one {# kasutusühik} other {# kasutusühikut}}; saadaval on {available, plural, one {# ühik} other {# ühikut}}. Kas alustada siiski?",
+    "runSizeConfirmDescription": "See käivitus kasutab umbes {estimated, number} ühikut; saadaval on {available, plural, one {# ühik} other {# ühikut}}.",
     "running": "Käib",
     "save": "Salvesta",
     "saveAndLeave": "Salvesta ja lahku",

@@ -878,6 +878,8 @@
         "listingPoints": "stella loeb asja tulemust. Seejärel kontrollite leitud punkte.",
         "newTest": "Uus test",
         "noFilesOpened": "Oskus ei avanud ühtegi oma faili.",
+        "noScore": "Dokumentides pole ühtegi neist punktidest, seega tulemust ei arvutata.",
+        "notInDocuments": "{count, plural, one {Veel # punkti dokumentides ei ole} other {Veel # punkti dokumentides ei ole}}",
         "outcome": "Asja tulemus",
         "outcomeHint": "Näiteks kohtuotsus või lõplik leping. Oskus seda kunagi ei näe.",
         "outcomeTooLong": "Tulemuse dokument on testi jaoks liiga pikk. Valige lühem.",

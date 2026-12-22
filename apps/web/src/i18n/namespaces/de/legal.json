@@ -878,6 +878,8 @@
         "listingPoints": "stella liest den Ausgang der Sache. Die gefundenen Punkte prüfen Sie danach.",
         "newTest": "Neuer Test",
         "noFilesOpened": "Der Skill hat keine seiner Dateien geöffnet.",
+        "noScore": "Die Dokumente enthalten keinen dieser Punkte, daher gibt es kein Ergebnis in Zahlen.",
+        "notInDocuments": "{count, plural, one {# weiterer Punkt steht nicht in den Dokumenten} other {# weitere Punkte stehen nicht in den Dokumenten}}",
         "outcome": "Ausgang der Sache",
         "outcomeHint": "Zum Beispiel das Urteil oder der endgültige Vertrag. Der Skill bekommt es nie zu sehen.",
         "outcomeTooLong": "Das Dokument mit dem Ausgang ist für einen Test zu lang. Wählen Sie ein kürzeres.",

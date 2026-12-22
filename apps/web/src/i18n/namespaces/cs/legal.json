@@ -878,6 +878,8 @@
         "listingPoints": "stella čte, jak věc skončila. Body, které najde, pak zkontrolujete.",
         "newTest": "Nový test",
         "noFilesOpened": "Dovednost neotevřela žádný ze svých souborů.",
+        "noScore": "Dokumenty neobsahují žádný z těchto bodů, proto tu není skóre.",
+        "notInDocuments": "{count, plural, one {Další # bod v dokumentech není} few {Další # body v dokumentech nejsou} many {Dalšího # bodu v dokumentech není} other {Dalších # bodů v dokumentech není}}",
         "outcome": "Jak věc skončila",
         "outcomeHint": "Například rozsudek nebo konečná smlouva. Dovednost tento dokument nikdy neuvidí.",
         "outcomeTooLong": "Dokument s výsledkem je pro test příliš dlouhý. Vyberte kratší.",

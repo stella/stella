@@ -405,7 +405,7 @@
     "retrying": "Újrapróbálkozás folyamatban…",
     "role": "Szerepkör",
     "run": "Futtatás",
-    "runSizeConfirmDescription": "A futtatás becsült mérete {estimated, plural, one {# használati egység} other {# használati egység}}; {available, plural, one {# egység} other {# egység}} érhető el. Mégis elindítja?",
+    "runSizeConfirmDescription": "Ez a futtatás körülbelül {estimated, number} egységet használ fel az elérhető {available, plural, one {# egységből} other {# egységből}}.",
     "running": "Fut",
     "save": "Mentés",
     "saveAndLeave": "Mentés és kilépés",

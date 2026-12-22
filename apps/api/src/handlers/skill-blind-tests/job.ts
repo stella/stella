@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { classifyFailure } from "@stll/errors";
+
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -47,10 +49,14 @@ export const startBlindTestJob = async (
   return Result.isError(closed)
     ? Result.err(closed.error)
     : Result.err(
-        new HandlerError({
-          status: 500,
-          message: "The blind test could not be started.",
-          cause: enqueued.error,
-        }),
+        classifyFailure(
+          new HandlerError({
+            status: 503,
+            code: "service_unavailable",
+            message: "The blind test could not be started. Try again.",
+            cause: enqueued.error,
+          }),
+          "skill_blind_test_enqueue_failed",
+        ),
       );
 };

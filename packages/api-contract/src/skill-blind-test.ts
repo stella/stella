@@ -150,30 +150,37 @@ export const skillBlindTestPointsSchema = v.pipe(
   ),
 );
 
-export type SkillBlindTestMatch = {
-  verdict: SkillBlindTestVerdict;
+const matchSchema = v.strictObject({
+  verdict: v.picklist(SKILL_BLIND_TEST_VERDICTS),
   /** The answer's own words; null unless the point was found or differs. */
-  quote: string | null;
-};
+  quote: v.nullable(v.string()),
+});
 
-export type SkillBlindTestResult = {
-  point: SkillBlindTestPoint;
-  withSkill: SkillBlindTestMatch;
+const resultSchema = v.strictObject({
+  point: skillBlindTestPointSchema,
+  withSkill: matchSchema,
   /** Null when the run without the skill was not part of the test. */
-  withoutSkill: SkillBlindTestMatch | null;
+  withoutSkill: v.nullable(matchSchema),
   /** Only for a point the skill missed or answered differently. */
-  cause: {
-    type: SkillBlindTestCause;
-    /** The skill file the point is in; null when it is in none. */
-    path: string | null;
-    quote: string | null;
-  } | null;
-};
+  cause: v.nullable(
+    v.strictObject({
+      type: v.picklist(SKILL_BLIND_TEST_CAUSES),
+      /** The skill file the point is in; null when it is in none. */
+      path: v.nullable(v.string()),
+      quote: v.nullable(v.string()),
+    }),
+  ),
+});
+export type SkillBlindTestResult = v.InferOutput<typeof resultSchema>;
 
 /** What the answer with the skill says and the outcome does not. */
-export type SkillBlindTestExtra = { text: string; quote: string };
+const extraSchema = v.strictObject({ text: v.string(), quote: v.string() });
+export type SkillBlindTestExtra = v.InferOutput<typeof extraSchema>;
 
-export type SkillBlindTestComparison = {
-  results: SkillBlindTestResult[];
-  extras: SkillBlindTestExtra[];
-};
+export const skillBlindTestComparisonSchema = v.strictObject({
+  results: v.array(resultSchema),
+  extras: v.array(extraSchema),
+});
+export type SkillBlindTestComparison = v.InferOutput<
+  typeof skillBlindTestComparisonSchema
+>;

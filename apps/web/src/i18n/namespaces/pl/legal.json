@@ -878,6 +878,8 @@
         "listingPoints": "stella czyta, jak sprawa się zakończyła. Znalezione punkty sprawdzisz później.",
         "newTest": "Nowy test",
         "noFilesOpened": "Umiejętność nie otworzyła żadnego ze swoich plików.",
+        "noScore": "Dokumenty nie zawierają żadnego z tych punktów, dlatego nie ma wyniku.",
+        "notInDocuments": "{count, plural, one {Jeszcze # punktu nie ma w dokumentach} few {Jeszcze # punktów nie ma w dokumentach} many {Jeszcze # punktów nie ma w dokumentach} other {Jeszcze # punktu nie ma w dokumentach}}",
         "outcome": "Jak sprawa się zakończyła",
         "outcomeHint": "Na przykład wyrok lub ostateczna umowa. Umiejętność nigdy nie widzi tego dokumentu.",
         "outcomeTooLong": "Dokument z wynikiem jest zbyt długi na test. Wybierz krótszy.",

@@ -1,11 +1,14 @@
 import { panic } from "better-result";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import * as v from "valibot";
 
 import {
   SKILL_BLIND_TEST_ACTIVE_STATUSES,
   SKILL_BLIND_TEST_LIMITS,
   SKILL_BLIND_TEST_RETENTION_DAYS,
+  skillBlindTestComparisonSchema,
+  skillBlindTestPointSchema,
 } from "@stll/api-contract/skill-blind-test";
 import type {
   SkillBlindTestComparison,
@@ -28,7 +31,12 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import { transition } from "@/api/lib/db/transitions";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
-import { BLIND_TEST_PROMPT_VERSION } from "@/api/lib/skill-blind-tests/contract";
+import {
+  BLIND_TEST_PROMPT_VERSION,
+  storedAnswerSchema,
+  storedOutcomeSchema,
+  storedPacketSchema,
+} from "@/api/lib/skill-blind-tests/contract";
 import type {
   StoredAnswer,
   StoredOutcome,
@@ -74,7 +82,7 @@ const open = async (
     ? null
     : JSON.parse(await decryptContent(organizationId, ciphertext, iv));
 
-/** The stored steps and the shape each was sealed with by this module. */
+/** The stored steps and the shape each is sealed with. */
 export type StepValue = {
   packet: StoredPacket;
   outcome: StoredOutcome;
@@ -84,6 +92,17 @@ export type StepValue = {
   comparison: SkillBlindTestComparison;
 };
 export type BlindTestStep = keyof StepValue;
+
+const STEP_SCHEMAS: {
+  readonly [Step in BlindTestStep]: v.GenericSchema<unknown, StepValue[Step]>;
+} = {
+  packet: storedPacketSchema,
+  outcome: storedOutcomeSchema,
+  points: v.array(skillBlindTestPointSchema),
+  skillAnswer: storedAnswerSchema,
+  plainAnswer: storedAnswerSchema,
+  comparison: skillBlindTestComparisonSchema,
+};
 
 const STEP_COLUMNS = {
   packet: {
@@ -128,9 +147,8 @@ export const readBlindTestStep = async <Step extends BlindTestStep>(
   if (row === undefined) {
     return null;
   }
-  // SAFETY: only this module writes these columns, each with `StepValue`'s shape for the same step.
-  return (await open(key.organizationId, row.ciphertext, row.iv)) as
-    StepValue[Step] | null;
+  const value = await open(key.organizationId, row.ciphertext, row.iv);
+  return value === null ? null : v.parse(STEP_SCHEMAS[step], value);
 };
 
 export type NewBlindTest = BlindTestKey & {

@@ -1,6 +1,11 @@
 import { Result } from "better-result";
 
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import {
   SKILL_BLIND_TEST_LIMITS,
   type SkillBlindTestDocumentProblem,
@@ -30,8 +35,8 @@ import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspac
 const TEXT_MIME_TYPES: ReadonlySet<string> = new Set([
   DOCX_MIME_TYPE,
   PDF_MIME_TYPE,
-  "text/plain",
-  "text/markdown",
+  PLAIN_TEXT_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
 ]);
 const FILE_READ_TIMEOUT_MS = 30_000;
 

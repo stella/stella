@@ -247,6 +247,40 @@ describe("why a point was missed", () => {
     ).toBe("file_not_opened");
   });
 
+  test("a point the other run found is not missing from the documents", () => {
+    const foundWithoutSkill = settle(
+      answersFor(0),
+      [POINT],
+      [{ id: "p1", answers: [reading("B")] }],
+    );
+    const [result] = foundWithoutSkill.results;
+    const contradicted = {
+      ...foundWithoutSkill,
+      results: result
+        ? [
+            {
+              ...result,
+              withSkill: { verdict: "missed" as const, quote: null },
+              withoutSkill: { verdict: "found" as const, quote: null },
+            },
+          ]
+        : [],
+    };
+    expect(
+      settleCauses({
+        causes: {
+          points: [
+            { id: "p1", skill: null, fact: { needed: true, quote: null } },
+          ],
+        },
+        comparison: contradicted,
+        documents: [],
+        filesOpened: [],
+        skill: { files: [FILE], complete: true },
+      }).results.map((settled) => settled.cause?.type),
+    ).toEqual(["undecided"]);
+  });
+
   test("a found point has no cause", () => {
     const found = settle(
       answersFor(0),

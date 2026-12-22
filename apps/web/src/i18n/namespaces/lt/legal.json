@@ -878,6 +878,8 @@
         "listingPoints": "stella skaito bylos baigtį. Rastus punktus paskui patikrinsite jūs.",
         "newTest": "Naujas testas",
         "noFilesOpened": "Įgūdis neatidarė nė vieno savo failo.",
+        "noScore": "Dokumentuose nėra nė vieno iš šių punktų, todėl rezultato nėra.",
+        "notInDocuments": "{count, plural, one {Dar # punkto dokumentuose nėra} few {Dar # punktų dokumentuose nėra} many {Dar # punkto dokumentuose nėra} other {Dar # punktų dokumentuose nėra}}",
         "outcome": "Bylos baigtis",
         "outcomeHint": "Pavyzdžiui, teismo sprendimas ar galutinė sutartis. Įgūdis jo niekada nemato.",
         "outcomeTooLong": "Dokumentas su baigtimi testui per ilgas. Pasirinkite trumpesnį.",

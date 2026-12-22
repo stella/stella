@@ -1,6 +1,12 @@
+import * as v from "valibot";
+
 import type { SkillBlindTestErrorCode } from "@stll/api-contract/skill-blind-test";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  brandPersistedEntityId,
+  brandPersistedEntityVersionId,
+} from "@/api/lib/safe-id-boundaries";
 import type { SkillFileText } from "@/api/lib/skill-blind-tests/comparison";
 
 /** One prompt set; an answer is comparable only with one of its own version. */
@@ -27,28 +33,39 @@ export const tokensForChars = (chars: number): number =>
 /** Characters of a skill's files read when looking for the cause of a miss. */
 export const SKILL_READING_CHARS = 300_000;
 
-type StoredDocument = {
-  entityId: SafeId<"entity">;
-  entityVersionId: SafeId<"entityVersion">;
+const storedDocumentEntries = {
+  entityId: v.pipe(v.string(), v.transform(brandPersistedEntityId)),
+  entityVersionId: v.pipe(
+    v.string(),
+    v.transform(brandPersistedEntityVersionId),
+  ),
   /** Of the text the test used. */
-  sha256: string;
-  name: string;
-  text: string;
+  sha256: v.string(),
+  name: v.string(),
+  text: v.string(),
 };
 
 /** The documents of the packet, in the order the run sees them. */
-export type StoredPacket = { documents: StoredDocument[] };
+export const storedPacketSchema = v.strictObject({
+  documents: v.array(v.strictObject(storedDocumentEntries)),
+});
+export type StoredPacket = v.InferOutput<typeof storedPacketSchema>;
 
-export type StoredOutcome = StoredDocument & {
+export const storedOutcomeSchema = v.strictObject({
+  ...storedDocumentEntries,
   /** Where the skill repeats the outcome, for the author to judge. */
-  skillPassage: { path: string; excerpt: string } | null;
-};
+  skillPassage: v.nullable(
+    v.strictObject({ path: v.string(), excerpt: v.string() }),
+  ),
+});
+export type StoredOutcome = v.InferOutput<typeof storedOutcomeSchema>;
 
-export type StoredAnswer = {
-  text: string;
+export const storedAnswerSchema = v.strictObject({
+  text: v.string(),
   /** The skill's files the run opened; empty for the run without it. */
-  filesOpened: string[];
-};
+  filesOpened: v.array(v.string()),
+});
+export type StoredAnswer = v.InferOutput<typeof storedAnswerSchema>;
 
 /** The skill as it stood when the test read it. */
 export type FrozenSkill = {

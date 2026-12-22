@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 4,
+  "reason": "Account deletion and the scheduled expiry each remove the author's own tests under an audit record that already covers them. The other two mark writes inside one run, whose start and end are both audited: a finished step and the run's own token counter."
+}

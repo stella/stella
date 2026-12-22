@@ -137,7 +137,7 @@ export const MatterDocumentPicker = ({
         onValueChange={setSearch}
       />
       <div className="rounded-lg border">
-        <ScrollArea className="h-36">
+        <ScrollArea className="max-h-36">
           <div className="flex flex-col gap-1 p-2">
             {documents.map((doc) => {
               const checked = pickedEntityIds.includes(doc.entityId);

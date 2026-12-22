@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SkillBlindTestPoint } from "@stll/api-contract/skill-blind-test";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -83,6 +84,16 @@ const LoadedTest = ({ actions, onDeleted, test }: LoadedTestProps) => {
   const { access } = test;
   const matterName = test.workspaceName ?? t("common.matter");
   const { labelKey, tone } = STATUS_VIEW[test.status];
+  const remove = async () => {
+    const removed = await Result.tryPromise(
+      async () => await actions.remove.mutateAsync(),
+    );
+    if (Result.isError(removed)) {
+      return "keep-open";
+    }
+    onDeleted();
+    return undefined;
+  };
   return (
     <>
       <div className="flex w-full items-start gap-3">
@@ -117,16 +128,7 @@ const LoadedTest = ({ actions, onDeleted, test }: LoadedTestProps) => {
         description={tTests("deleteDescription")}
         inputLabel={tTests("deleteConfirmation")}
         loading={actions.remove.isPending}
-        onConfirm={async () => {
-          const removed = await Result.tryPromise(
-            async () => await actions.remove.mutateAsync(),
-          );
-          if (Result.isError(removed)) {
-            return "keep-open";
-          }
-          onDeleted();
-          return undefined;
-        }}
+        onConfirm={remove}
         onOpenChange={setIsDeleting}
         open={isDeleting}
         title={tTests("deleteTitle")}
@@ -183,6 +185,10 @@ const Materials = ({ access }: { access: OpenSkillBlindTest }) => {
 const TestState = ({ access, actions, test }: OpenTestProps) => {
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  const confirmPoints = async (points: SkillBlindTestPoint[]) =>
+    await Result.tryPromise(
+      async () => await actions.confirmPoints.mutateAsync(points),
+    );
   const runAgain = (
     <Button
       disabled={actions.runAgain.isPending}
@@ -216,14 +222,12 @@ const TestState = ({ access, actions, test }: OpenTestProps) => {
         </StateLine>
       );
     case "awaiting_points":
-      return (
+      return access.points === null ? (
+        panic("A blind test waits for points it does not have")
+      ) : (
         <BlindTestPoints
           key={test.id}
-          onConfirm={async (points) =>
-            await Result.tryPromise(
-              async () => await actions.confirmPoints.mutateAsync(points),
-            )
-          }
+          onConfirm={confirmPoints}
           points={access.points}
         />
       );

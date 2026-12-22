@@ -326,18 +326,22 @@ export const settleCauses = ({
   const opened = new Set(filesOpened);
   return {
     ...comparison,
-    results: comparison.results.map((result) =>
-      needed.has(result.point.id)
-        ? {
-            ...result,
-            cause: settleCause({
-              documents,
-              filesOpened: opened,
-              reading: readings.get(result.point.id),
-              skill,
-            }),
-          }
-        : result,
-    ),
+    results: comparison.results.map((result) => {
+      if (!needed.has(result.point.id)) {
+        return result;
+      }
+      const cause = settleCause({
+        documents,
+        filesOpened: opened,
+        reading: readings.get(result.point.id),
+        skill,
+      });
+      // The run without the skill had the same documents, so a point it found
+      // is in them.
+      const isContradicted =
+        cause.type === "fact_not_in_documents" &&
+        result.withoutSkill?.verdict === "found";
+      return { ...result, cause: isContradicted ? undecidedCause : cause };
+    }),
   };
 };
