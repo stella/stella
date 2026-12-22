@@ -30,7 +30,8 @@ type FetchAtPublisherPaceOptions = {
   body?: string | undefined;
   /** Bounds each request, apart from its wait for a slot. */
   timeoutMs: number;
-  fetchPage?: FetchPage | undefined;
+  /** The recorder's own transport, sent one request at a time. */
+  fetchPage: FetchPage;
 };
 
 export const fetchAtPublisherPace = async ({
@@ -38,7 +39,7 @@ export const fetchAtPublisherPace = async ({
   headers,
   body: firstBody,
   timeoutMs,
-  fetchPage = fetch,
+  fetchPage,
 }: FetchAtPublisherPaceOptions): Promise<Response> => {
   let target = url;
   let body = firstBody;

@@ -100,7 +100,7 @@ type CaptureParserFixtureOptions = {
 export const captureParserFixture = async ({
   argv,
   apiRoot = API_ROOT,
-  fetchPage,
+  fetchPage = fetch,
 }: CaptureParserFixtureOptions): Promise<void> => {
   const rawUrl = argv.find((argument) => !argument.startsWith("--"));
   if (rawUrl === undefined) {

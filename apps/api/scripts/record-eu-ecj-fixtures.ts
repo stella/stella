@@ -342,6 +342,7 @@ const fetchPortalPage = async (
     url: new URL(url),
     headers: { "User-Agent": INGESTION_USER_AGENT },
     timeoutMs: FETCH_TIMEOUT_MS,
+    fetchPage: fetch,
   });
   // The portal answers an automated request with a challenge page under
   // a success status, so the container, not the status, is what says a
