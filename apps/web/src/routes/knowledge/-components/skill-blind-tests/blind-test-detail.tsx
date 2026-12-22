@@ -25,14 +25,10 @@ import {
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
+import { BlindTestContaminations } from "./blind-test-contaminations";
 import { BlindTestPoints } from "./blind-test-points";
 import { BlindTestResults } from "./blind-test-results";
-import {
-  CONTAMINATION_KEY,
-  ERROR_KEY,
-  REFUSAL_KEY,
-  STATUS_VIEW,
-} from "./skill-blind-tests.logic";
+import { ERROR_KEY, REFUSAL_KEY, STATUS_VIEW } from "./skill-blind-tests.logic";
 import { useBlindTestActions } from "./use-blind-test-actions";
 import type { BlindTestActions } from "./use-blind-test-actions";
 
@@ -143,21 +139,16 @@ type OpenTestProps = {
   test: SkillBlindTest;
 };
 
-const OpenTest = ({ access, actions, test }: OpenTestProps) => {
-  const t = useTranslations();
-  return (
-    <>
-      <Materials access={access} />
-      {test.contaminations.map((sign) => (
-        <div className="flex items-baseline gap-2" key={sign}>
-          <ListItemStatus tone="warning" />
-          <Prose size="sm">{t(CONTAMINATION_KEY[sign])}</Prose>
-        </div>
-      ))}
-      <TestState access={access} actions={actions} test={test} />
-    </>
-  );
-};
+const OpenTest = ({ access, actions, test }: OpenTestProps) => (
+  <>
+    <Materials access={access} />
+    {/* A finished test says it beside its score. */}
+    {test.status !== "completed" && (
+      <BlindTestContaminations contaminations={test.contaminations} />
+    )}
+    <TestState access={access} actions={actions} test={test} />
+  </>
+);
 
 /** What the skill worked from and what it was held to. */
 const Materials = ({ access }: { access: OpenSkillBlindTest }) => {
@@ -236,6 +227,7 @@ const TestState = ({ access, actions, test }: OpenTestProps) => {
         panic("A finished blind test has no results")
       ) : (
         <BlindTestResults
+          contaminations={test.contaminations}
           decide={actions.decide}
           decisions={test.decisions}
           results={access.results}

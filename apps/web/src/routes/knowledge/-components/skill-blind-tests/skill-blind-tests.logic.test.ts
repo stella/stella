@@ -13,6 +13,7 @@ import {
   pointsToConfirm,
   resultsByUrgency,
   splitByDocuments,
+  viewsAgainst,
   withAddedPoint,
 } from "./skill-blind-tests.logic";
 
@@ -34,6 +35,14 @@ const results = fc
   );
 
 describe("the results of a blind test", () => {
+  test("a point can be corrected against its verdict, whatever that is", () => {
+    for (const given of SKILL_BLIND_TEST_VERDICTS) {
+      const views: readonly string[] = viewsAgainst(given);
+      expect(views.includes("found")).toBe(given !== "found");
+      expect(views.includes("missed")).toBe(given !== "missed");
+    }
+  });
+
   test("web.skill-blind-tests.results-by-urgency", () => {
     assertProperty(
       "web.skill-blind-tests.results-by-urgency",
@@ -91,7 +100,10 @@ describe("the points an author confirms", () => {
   test("keep their own ids whatever was removed before one was added", () => {
     const three = withAddedPoint(withAddedPoint(withAddedPoint([])));
     const added = withAddedPoint(three.filter(({ id }) => id !== "p1")).map(
-      (point) => ({ ...point, text: ` ${point.id} ` }),
+      (point) => ({
+        ...point,
+        text: ` ${point.id} `,
+      }),
     );
     const confirmed = pointsToConfirm(added);
     expect(confirmed.map(({ text }) => text)).toEqual(["p2", "p3", "p4"]);

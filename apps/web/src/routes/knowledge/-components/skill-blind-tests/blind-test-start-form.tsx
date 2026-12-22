@@ -30,7 +30,11 @@ import { knowledgeKeys } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { workspaceFilesOptions } from "@/lib/workspaces/queries/entities";
 
-import { PROBLEM_KEY, REFUSAL_KEY } from "./skill-blind-tests.logic";
+import {
+  documentsBesideOutcome,
+  PROBLEM_KEY,
+  REFUSAL_KEY,
+} from "./skill-blind-tests.logic";
 
 type DocumentProblem = {
   entityId: string;
@@ -69,6 +73,10 @@ export const BlindTestStartForm = ({
   const [problem, setProblem] = useState<StartProblem | null>(null);
   const [confirmation, setConfirmation] =
     useState<RunSizeConfirmationDetail | null>(null);
+
+  /** The files the pickers loaded; none before they did. */
+  const filesOfMatter = (workspaceId: string) =>
+    queryClient.getQueryData(workspaceFilesOptions(workspaceId).queryKey) ?? [];
 
   const start = async (confirmedUnits?: number) => {
     if (matter === null || outcomeId === null) {
@@ -129,11 +137,8 @@ export const BlindTestStartForm = ({
         });
         return;
       case "documents": {
-        const files =
-          queryClient.getQueryData(workspaceFilesOptions(matter.id).queryKey) ??
-          [];
         const names = new Map(
-          files.map(({ entityId, fileName, name }) => [
+          filesOfMatter(matter.id).map(({ entityId, fileName, name }) => [
             entityId,
             name ?? fileName,
           ]),
@@ -186,7 +191,11 @@ export const BlindTestStartForm = ({
                   const picked = ids.at(0) ?? null;
                   setOutcomeId(picked);
                   setDocumentIds((current) =>
-                    current.filter((id) => id !== picked),
+                    documentsBesideOutcome({
+                      documentIds: current,
+                      files: filesOfMatter(matter.id),
+                      outcomeId: picked,
+                    }),
                   );
                 }}
                 pickedEntityIds={outcomeId === null ? [] : [outcomeId]}
@@ -200,6 +209,10 @@ export const BlindTestStartForm = ({
               excludedEntityId={outcomeId}
               key={`documents:${matter.id}`}
               label={tTests("documents")}
+              later={{
+                thanEntityId: outcomeId,
+                note: tTests("laterDocuments"),
+              }}
               maxPicked={SKILL_BLIND_TEST_LIMITS.documents}
               onChange={setDocumentIds}
               pickedEntityIds={documentIds}

@@ -1,4 +1,7 @@
-import { SKILL_BLIND_TEST_VERDICTS } from "@stll/api-contract/skill-blind-test";
+import {
+  SKILL_BLIND_TEST_DECISIONS,
+  SKILL_BLIND_TEST_VERDICTS,
+} from "@stll/api-contract/skill-blind-test";
 import type {
   SkillBlindTestCause,
   SkillBlindTestContamination,
@@ -23,6 +26,7 @@ import type {
 import type { StatusTone } from "@stll/ui/list";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
+import { documentsAddedAfter } from "@/components/workspaces/matter-document-picker.logic";
 import type { TranslationKey } from "@/i18n/types";
 
 export const STATUS_VIEW = {
@@ -139,13 +143,21 @@ export const CAUSE_KEY = {
   opened_not_applied: "knowledge.agentSkills.blindTests.causeNotApplied",
   fact_not_in_documents: "knowledge.agentSkills.blindTests.causeFactMissing",
   undecided: "knowledge.agentSkills.blindTests.causeUndecided",
+  not_examined: "knowledge.agentSkills.blindTests.causeNotExamined",
 } as const satisfies Record<SkillBlindTestCause, TranslationKey>;
 
 export const DECISION_KEY = {
   found: "knowledge.agentSkills.blindTests.decisionFound",
+  missed: "knowledge.agentSkills.blindTests.decisionMissed",
   outcome_wrong: "knowledge.agentSkills.blindTests.decisionOutcomeWrong",
   only_this_case: "knowledge.agentSkills.blindTests.decisionOnlyThisCase",
 } as const satisfies Record<SkillBlindTestDecision, TranslationKey>;
+
+/** The views an author can take: every one but what stella already says. */
+export const viewsAgainst = (
+  verdict: SkillBlindTestVerdict,
+): SkillBlindTestDecision[] =>
+  SKILL_BLIND_TEST_DECISIONS.filter((view) => view !== verdict);
 
 /** What needs the author's eye first; the outcome's own order within each. */
 export const resultsByUrgency = (
@@ -207,3 +219,21 @@ export const pointsToConfirm = (
     const text = point.text.trim();
     return text === "" ? [] : [{ ...point, text }];
   });
+
+/**
+ * The documents that stay ticked once an outcome is chosen. What was added
+ * after it may tell how the matter ended, so the author ticks it on purpose or
+ * not at all.
+ */
+export const documentsBesideOutcome = ({
+  documentIds,
+  files,
+  outcomeId,
+}: {
+  documentIds: readonly string[];
+  files: Parameters<typeof documentsAddedAfter>[0];
+  outcomeId: string | null;
+}): string[] => {
+  const later = documentsAddedAfter(files, outcomeId);
+  return documentIds.filter((id) => id !== outcomeId && !later.has(id));
+};

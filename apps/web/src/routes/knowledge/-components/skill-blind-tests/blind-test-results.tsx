@@ -2,8 +2,8 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { SKILL_BLIND_TEST_DECISIONS } from "@stll/api-contract/skill-blind-test";
 import type {
+  SkillBlindTestContamination,
   SkillBlindTestDecision,
   SkillBlindTestMatch,
   SkillBlindTestResult,
@@ -38,6 +38,7 @@ import { MarkdownPreview } from "@/components/markdown-preview";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { OpenSkillBlindTest } from "@/lib/knowledge/skill-blind-test-queries";
 
+import { BlindTestContaminations } from "./blind-test-contaminations";
 import {
   CAUSE_KEY,
   CORRECTED_VIEW,
@@ -46,10 +47,12 @@ import {
   resultsByUrgency,
   splitByDocuments,
   VERDICT_VIEW,
+  viewsAgainst,
 } from "./skill-blind-tests.logic";
 import type { BlindTestActions } from "./use-blind-test-actions";
 
 type BlindTestResultsProps = {
+  contaminations: readonly SkillBlindTestContamination[];
   decide: BlindTestActions["decide"];
   decisions: SkillBlindTestDecisions;
   results: NonNullable<OpenSkillBlindTest["results"]>;
@@ -57,6 +60,7 @@ type BlindTestResultsProps = {
 
 /** What the skill got, what it missed and why, the misses first. */
 export const BlindTestResults = ({
+  contaminations,
   decide,
   decisions,
   results: { extras, plainAnswer, results, skillAnswer },
@@ -79,28 +83,31 @@ export const BlindTestResults = ({
   );
   return (
     <div className="flex w-full flex-col gap-6">
-      {score.total === 0 ? (
-        <h3 className="text-foreground text-base font-semibold">
-          {tTests("noScore")}
-        </h3>
-      ) : (
-        <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-2">
+        {score.total === 0 ? (
           <h3 className="text-foreground text-base font-semibold">
-            {tTests("scoreWithSkill", {
-              found: format.number(score.withSkill),
-              total: format.number(score.total),
-            })}
+            {tTests("noScore")}
           </h3>
-          {score.withoutSkill !== null && (
-            <p className="text-muted-foreground text-sm">
-              {tTests("scoreWithoutSkill", {
-                found: format.number(score.withoutSkill),
+        ) : (
+          <div className="flex flex-col gap-1">
+            <h3 className="text-foreground text-base font-semibold">
+              {tTests("scoreWithSkill", {
+                found: format.number(score.withSkill),
                 total: format.number(score.total),
               })}
-            </p>
-          )}
-        </div>
-      )}
+            </h3>
+            {score.withoutSkill !== null && (
+              <p className="text-muted-foreground text-sm">
+                {tTests("scoreWithoutSkill", {
+                  found: format.number(score.withoutSkill),
+                  total: format.number(score.total),
+                })}
+              </p>
+            )}
+          </div>
+        )}
+        <BlindTestContaminations contaminations={contaminations} />
+      </div>
       {inDocuments.length > 0 && rows(inDocuments)}
       {notInDocuments.length > 0 && (
         <section className="flex flex-col gap-2">
@@ -220,9 +227,7 @@ const ResultRow = ({ decide, decision, result }: ResultRowProps) => {
                 : tTests("yourView", { view: t(DECISION_KEY[decision]) })}
             </MenuTrigger>
             <MenuPopup>
-              {SKILL_BLIND_TEST_DECISIONS.filter(
-                (option) => option !== withSkill.verdict,
-              ).map((option) => (
+              {viewsAgainst(withSkill.verdict).map((option) => (
                 <MenuItem
                   key={option}
                   onClick={() =>

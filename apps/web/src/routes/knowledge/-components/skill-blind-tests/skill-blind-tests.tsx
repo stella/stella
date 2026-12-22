@@ -26,7 +26,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 
 import { BlindTestDetail } from "./blind-test-detail";
 import { BlindTestStartForm } from "./blind-test-start-form";
-import { STATUS_VIEW } from "./skill-blind-tests.logic";
+import { CONTAMINATION_KEY, STATUS_VIEW } from "./skill-blind-tests.logic";
 
 type SkillBlindTestsProps = {
   organizationId: string;
@@ -123,7 +123,7 @@ const TestList = ({
   );
 };
 
-const TestRow = ({
+export const TestRow = ({
   onOpen,
   test,
 }: {
@@ -158,6 +158,11 @@ const TestRow = ({
             })}
           </ListItemDescription>
         )}
+        {test.contaminations.map((sign) => (
+          <ListItemDescription key={sign}>
+            {t(CONTAMINATION_KEY[sign])}
+          </ListItemDescription>
+        ))}
       </ListItemContent>
       <ListItemActions>
         <ListItemStatus tone={tone}>{t(labelKey)}</ListItemStatus>
