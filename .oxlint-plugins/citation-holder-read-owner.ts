@@ -44,7 +44,7 @@ const ROLE_BINDINGS: ReadonlyMap<string, readonly RegExp[]> = new Map([
   [
     "citing",
     [
-      /\bciting\.id\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.citing_decision_id\b|@@(\d+)@@(?:::uuid)?)/gu,
+      /\bciting\.id\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.citing_decision_id\b|@@(?<marker>\d+)@@(?:::uuid)?)/gu,
     ],
   ],
   // The decision an arrival came from, read for its own source.
@@ -57,7 +57,7 @@ const ROLE_BINDINGS: ReadonlyMap<string, readonly RegExp[]> = new Map([
   [
     "linked",
     [
-      /\blinked\.id\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.cited_decision_id\b|\bcited_decision_id\s*=\s*@@(\d+)@@/gu,
+      /\blinked\.id\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.cited_decision_id\b|\bcited_decision_id\s*=\s*@@(?<marker>\d+)@@/gu,
     ],
   ],
   // The row a key is stated on, which may be a retired copy: the decision
@@ -65,7 +65,7 @@ const ROLE_BINDINGS: ReadonlyMap<string, readonly RegExp[]> = new Map([
   [
     "stating",
     [
-      /(?:@@\d+@@|\b[A-Za-z_][A-Za-z0-9_]*)\.id\s*=\s*@@(\d+)@@/gu,
+      /(?<holder>@@\d+@@|\b[A-Za-z_][A-Za-z0-9_]*)\.id\s*=\s*@@(?<marker>\d+)@@/gu,
       /\bstating\.redacted_at\s+IS\s+NULL\b/gu,
     ],
   ],
@@ -254,6 +254,25 @@ const quasiText = (quasi: unknown): string | null =>
     ? quasi.value.raw
     : null;
 
+/** The alias a relation interpolated at `index` is read under. */
+const aliasAfter = (
+  quasis: readonly unknown[],
+  expressions: readonly unknown[],
+  index: number,
+): Alias | null => {
+  const after = quasiText(quasis.at(index + 1));
+  if (after === null) {
+    return null;
+  }
+  if (/^\s+$/u.test(after)) {
+    return aliasOfExpression(expressions.at(index + 1));
+  }
+  const name = /^\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*)\b/iu.exec(after)?.[1];
+  return name === undefined || SQL_KEYWORDS.has(name.toLowerCase())
+    ? null
+    : { kind: "literal", name };
+};
+
 /**
  * Whether a reference to the table can read its rows outside a SQL template:
  * anything but an import, a type position, a tagged template's own
@@ -343,26 +362,6 @@ export default {
                 : null;
             return alias === null ? [] : [alias];
           });
-        /** The alias a relation interpolated at `index` is read under. */
-        const aliasAfter = (
-          quasis: readonly unknown[],
-          expressions: readonly unknown[],
-          index: number,
-        ): Alias | null => {
-          const after = quasiText(quasis.at(index + 1));
-          if (after === null) {
-            return null;
-          }
-          if (/^\s+$/u.test(after)) {
-            return aliasOfExpression(expressions.at(index + 1));
-          }
-          const name = /^\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*)\b/iu.exec(
-            after,
-          )?.[1];
-          return name === undefined || SQL_KEYWORDS.has(name.toLowerCase())
-            ? null
-            : { kind: "literal", name };
-        };
         return {
           before() {
             return !isTestFile(filenameForContext(context));
@@ -413,6 +412,23 @@ export default {
                 });
               }
             }
+            const owned = ownerAliases(expressions);
+            const ownsDecision = (left: string): boolean => {
+              const alias = left.startsWith("@@")
+                ? aliasOfExpression(expressions.at(Number(left.slice(2, -2))))
+                : ({ kind: "literal", name: left } as const);
+              return (
+                alias !== null &&
+                owned.some((candidate) => sameAlias(candidate, alias)) &&
+                expressions.some((expression, index) => {
+                  if (!isTable(expression)) {
+                    return false;
+                  }
+                  const read = aliasAfter(quasis, expressions, index);
+                  return read !== null && sameAlias(read, alias);
+                })
+              );
+            };
             /** Whether the template binds `alias` to its role, in conjuncts. */
             const bound = (alias: string): boolean => {
               const conditions = ROLE_BINDINGS.get(alias);
@@ -421,7 +437,11 @@ export default {
               }
               return conditions.every((condition) =>
                 [...text.matchAll(condition)].some((match) => {
-                  const marker = match[1];
+                  const holder = match.groups?.holder;
+                  if (holder !== undefined && !ownsDecision(holder)) {
+                    return false;
+                  }
+                  const marker = match.groups?.marker;
                   if (
                     marker !== undefined &&
                     !bindsRole(context, alias, expressions.at(Number(marker)))
@@ -438,7 +458,6 @@ export default {
               );
             };
             // An owner that is no conjunct is reported above, once.
-            const owned = ownerAliases(expressions);
             for (const [index, expression] of expressions.entries()) {
               if (!isTable(expression) || !isAstNode(expression)) {
                 continue;

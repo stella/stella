@@ -1,7 +1,7 @@
 import { getColumns, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { caseLawDecisions } from "@/api/db/schema";
+import { caseLawCitations, caseLawDecisions } from "@/api/db/schema";
 import { resolvableHolderSql } from "@/api/lib/case-law/citation-resolution";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 
@@ -18,6 +18,10 @@ export const statingBoundElsewhere = (holder: SQL): SQL =>
 export const statingRemoved = (holder: SQL): SQL =>
   // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: a removed row still states its key
   sql`SELECT ${holder}.id FROM ${caseLawDecisions} stating JOIN ${caseLawDecisions} ${holder} ON ${holder}.id = ${canonicalDecisionIdSql(sql.raw("stating.id"))} WHERE ${resolvableHolderSql(holder)}`;
+
+export const statingJoinsCiting = (): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: a citing role alone does not establish a resolvable holder
+  sql`SELECT stating.id FROM ${caseLawDecisions} stating JOIN ${caseLawCitations} c ON c.cited_decision_id = stating.id JOIN ${caseLawDecisions} citing ON citing.id = c.citing_decision_id AND citing.id = ${canonicalDecisionIdSql(sql.raw("stating.id"))} WHERE stating.redacted_at IS NULL`;
 
 export const statingOwned = (holder: SQL): SQL =>
   // expect-clean: citation-holder-read-owner/citation-holder-read-owner

@@ -10,7 +10,6 @@ import { CASE_LAW_DECISION_ALIAS_PAIR_KIND } from "@/api/db/schema";
 import type { CaseLawDecisionAliasPairKind } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { republishedRulingCourtPredicate } from "@/api/lib/case-law/ruling-identity-match";
 import { lockCaseLawRepublication } from "@/api/lib/db/aggregate-lock";
@@ -607,7 +606,6 @@ const checkAliasPage = async (
       CROSS JOIN LATERAL (
         SELECT 1 FROM case_law_citations c
          WHERE c.cited_decision_id = t.id
-           AND c.resolution_status IN (${CITATION_RESOLUTION_STATUS.RESOLVED}, ${CITATION_RESOLUTION_STATUS.PENDING})
          LIMIT ${ALIAS_PAGE_EDGE_LIMIT + 1}
       ) incoming
       LIMIT ${ALIAS_PAGE_EDGE_LIMIT + 1}
