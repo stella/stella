@@ -1,4 +1,5 @@
 import type { SkillBlindTestRefusal } from "@stll/api-contract/skill-blind-test";
+import { blindTestScore } from "@stll/api-contract/skill-blind-test-score";
 
 import type { Transaction } from "@/api/db/types";
 import { matterRefusal } from "@/api/lib/skill-blind-tests/eligibility";
@@ -9,12 +10,13 @@ import {
 } from "@/api/lib/skill-blind-tests/store";
 import type {
   BlindTestKey,
+  BlindTestState,
   listSkillBlindTests,
 } from "@/api/lib/skill-blind-tests/store";
 
-type SummaryRow = Awaited<ReturnType<typeof listSkillBlindTests>>[number];
+type ListedRow = Awaited<ReturnType<typeof listSkillBlindTests>>[number];
 
-export const toBlindTestSummary = (row: SummaryRow) => ({
+const toBlindTestSummary = (row: ListedRow | BlindTestState) => ({
   id: row.id,
   skillId: row.skillId,
   workspaceId: row.workspaceId,
@@ -29,11 +31,17 @@ export const toBlindTestSummary = (row: SummaryRow) => ({
   expiresAt: row.expiresAt.toISOString(),
 });
 
-/** A closed matter takes no new test, but its finished ones stay readable. */
-const refusalForReading = (
-  refusal: SkillBlindTestRefusal | null,
-): SkillBlindTestRefusal | null =>
-  refusal === "matter_closed" ? null : refusal;
+/**
+ * A test in the list. Its score stands only where the results could be
+ * opened: a refused matter shows none.
+ */
+export const toListedBlindTest = (row: ListedRow) => ({
+  ...toBlindTestSummary(row),
+  score:
+    row.comparison === null
+      ? null
+      : blindTestScore(row.comparison.results, row.decisions),
+});
 
 /** Why the results may not be opened now; null when they may, or when there
  *  is no such test, which the next read then finds. */
@@ -44,9 +52,7 @@ export const readResultRefusal = async (
   const state = await readBlindTestState(tx, key);
   return state === null
     ? null
-    : refusalForReading(
-        await matterRefusal(tx, { ...key, workspaceId: state.workspaceId }),
-      );
+    : await matterRefusal(tx, { ...key, workspaceId: state.workspaceId });
 };
 
 const documentName = ({
@@ -75,9 +81,10 @@ export const readBlindTestDetail = async (
     decisions: state.decisions,
     pointsConfirmedAt: state.pointsConfirmedAt?.toISOString() ?? null,
   };
-  const refusal = refusalForReading(
-    await matterRefusal(tx, { ...key, workspaceId: state.workspaceId }),
-  );
+  const refusal = await matterRefusal(tx, {
+    ...key,
+    workspaceId: state.workspaceId,
+  });
   if (refusal !== null) {
     return { ...base, access: { type: "refused", reason: refusal } } as const;
   }

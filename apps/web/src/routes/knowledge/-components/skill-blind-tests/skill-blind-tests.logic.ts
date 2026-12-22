@@ -12,6 +12,14 @@ import type {
   SkillBlindTestStatus,
   SkillBlindTestVerdict,
 } from "@stll/api-contract/skill-blind-test";
+import {
+  blindTestDecisionOn,
+  blindTestStanding,
+} from "@stll/api-contract/skill-blind-test-score";
+import type {
+  SkillBlindTestDecisions,
+  SkillBlindTestStanding,
+} from "@stll/api-contract/skill-blind-test-score";
 import type { StatusTone } from "@stll/ui/list";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
@@ -44,7 +52,7 @@ export const STATUS_VIEW = {
 export const REFUSAL_KEY = {
   not_matter_member: "knowledge.agentSkills.blindTests.refusedNotMember",
   legal_hold: "knowledge.agentSkills.blindTests.refusedLegalHold",
-  matter_closed: "knowledge.agentSkills.blindTests.refusedMatterClosed",
+  matter_deleting: "knowledge.agentSkills.blindTests.refusedMatterDeleting",
   skill_unavailable: "knowledge.agentSkills.blindTests.refusedSkillUnavailable",
   skill_bound_elsewhere:
     "knowledge.agentSkills.blindTests.refusedSkillElsewhere",
@@ -105,6 +113,25 @@ export const VERDICT_VIEW = {
   { labelKey: TranslationKey; tone: ReviewStatusTone }
 >;
 
+/** How a point stands once the author's view replaced the verdict. */
+export const CORRECTED_VIEW = {
+  found: {
+    labelKey: "knowledge.agentSkills.blindTests.countsAsFound",
+    tone: "success",
+  },
+  not_found: {
+    labelKey: "knowledge.agentSkills.blindTests.countsAsNotFound",
+    tone: "destructive",
+  },
+  not_counted: {
+    labelKey: "knowledge.agentSkills.blindTests.notScored",
+    tone: "neutral",
+  },
+} as const satisfies Record<
+  SkillBlindTestStanding,
+  { labelKey: TranslationKey; tone: ReviewStatusTone }
+>;
+
 /** The causes that name a file take its `path`. */
 export const CAUSE_KEY = {
   not_in_skill: "knowledge.agentSkills.blindTests.causeNotInSkill",
@@ -129,37 +156,28 @@ export const resultsByUrgency = (
   );
 
 /**
- * A point whose fact no document holds says nothing about the skill, so it
- * stays out of the score. A point the skill found has no such cause.
+ * Points whose fact no document holds are listed apart, until the author says
+ * the answer has one after all and it counts.
  */
-export const splitByDocuments = (results: readonly SkillBlindTestResult[]) => {
-  const { counted = [], notInDocuments = [] } = Object.groupBy(
+export const splitByDocuments = (
+  results: readonly SkillBlindTestResult[],
+  decisions: SkillBlindTestDecisions,
+) => {
+  const { inDocuments = [], notInDocuments = [] } = Object.groupBy(
     results,
-    ({ cause }) =>
-      cause?.type === "fact_not_in_documents" ? "notInDocuments" : "counted",
+    (result) =>
+      result.cause?.type === "fact_not_in_documents" &&
+      blindTestStanding(result, blindTestDecisionOn(result, decisions)) ===
+        "not_counted"
+        ? "notInDocuments"
+        : "inDocuments",
   );
-  return { counted, notInDocuments };
+  return { inDocuments, notInDocuments };
 };
 
 /** Whether a quotation only repeats the point it stands under. */
 export const repeatsPoint = (text: string, quote: string) =>
   text.trim() === quote.trim();
-
-/** Points each run found; null for a run the test did not have. */
-export const scoreOf = (results: readonly SkillBlindTestResult[]) => {
-  const plain = results.flatMap(({ withoutSkill }) =>
-    withoutSkill === null ? [] : [withoutSkill],
-  );
-  return {
-    total: results.length,
-    withSkill: results.filter(({ withSkill }) => withSkill.verdict === "found")
-      .length,
-    withoutSkill:
-      plain.length === 0
-        ? null
-        : plain.filter(({ verdict }) => verdict === "found").length,
-  };
-};
 
 /** The author's own point, under an id no other point has. */
 export const withAddedPoint = (

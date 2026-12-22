@@ -155,6 +155,7 @@ const matchSchema = v.strictObject({
   /** The answer's own words; null unless the point was found or differs. */
   quote: v.nullable(v.string()),
 });
+export type SkillBlindTestMatch = v.InferOutput<typeof matchSchema>;
 
 const resultSchema = v.strictObject({
   point: skillBlindTestPointSchema,

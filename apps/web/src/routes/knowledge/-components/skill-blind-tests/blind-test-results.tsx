@@ -7,7 +7,17 @@ import type {
   SkillBlindTestDecision,
   SkillBlindTestMatch,
   SkillBlindTestResult,
+  SkillBlindTestVerdict,
 } from "@stll/api-contract/skill-blind-test";
+import {
+  blindTestDecisionOn,
+  blindTestScore,
+  blindTestStanding,
+} from "@stll/api-contract/skill-blind-test-score";
+import type {
+  SkillBlindTestDecisions,
+  SkillBlindTestStanding,
+} from "@stll/api-contract/skill-blind-test-score";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
@@ -30,10 +40,10 @@ import type { OpenSkillBlindTest } from "@/lib/knowledge/skill-blind-test-querie
 
 import {
   CAUSE_KEY,
+  CORRECTED_VIEW,
   DECISION_KEY,
   repeatsPoint,
   resultsByUrgency,
-  scoreOf,
   splitByDocuments,
   VERDICT_VIEW,
 } from "./skill-blind-tests.logic";
@@ -41,7 +51,7 @@ import type { BlindTestActions } from "./use-blind-test-actions";
 
 type BlindTestResultsProps = {
   decide: BlindTestActions["decide"];
-  decisions: Readonly<Record<string, SkillBlindTestDecision>>;
+  decisions: SkillBlindTestDecisions;
   results: NonNullable<OpenSkillBlindTest["results"]>;
 };
 
@@ -53,14 +63,14 @@ export const BlindTestResults = ({
 }: BlindTestResultsProps) => {
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
   const format = useFormatter();
-  const { counted, notInDocuments } = splitByDocuments(results);
-  const score = scoreOf(counted);
+  const { inDocuments, notInDocuments } = splitByDocuments(results, decisions);
+  const score = blindTestScore(results, decisions);
   const rows = (shown: readonly SkillBlindTestResult[]) => (
     <ul className="divide-y rounded-xl border">
       {resultsByUrgency(shown).map((result) => (
         <ResultRow
           decide={decide}
-          decision={decisions[result.point.id] ?? null}
+          decision={blindTestDecisionOn(result, decisions)}
           key={result.point.id}
           result={result}
         />
@@ -91,10 +101,10 @@ export const BlindTestResults = ({
           )}
         </div>
       )}
-      {counted.length > 0 && rows(counted)}
+      {inDocuments.length > 0 && rows(inDocuments)}
       {notInDocuments.length > 0 && (
         <section className="flex flex-col gap-2">
-          {counted.length > 0 && (
+          {inDocuments.length > 0 && (
             <h4 className="text-foreground text-sm font-medium">
               {tTests("notInDocuments", { count: notInDocuments.length })}
             </h4>
@@ -161,15 +171,17 @@ type ResultRowProps = {
   result: SkillBlindTestResult;
 };
 
-const ResultRow = ({
-  decide,
-  decision,
-  result: { cause, point, withoutSkill, withSkill },
-}: ResultRowProps) => {
+const ResultRow = ({ decide, decision, result }: ResultRowProps) => {
+  const { cause, point, withoutSkill, withSkill } = result;
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
   // The heading over the group already says why the others do not count.
-  const isCounted = cause?.type !== "fact_not_in_documents";
+  const standing = blindTestStanding(result, decision);
+  const isApart =
+    cause?.type === "fact_not_in_documents" && standing === "not_counted";
+  // Why the skill missed the point, while the point still counts as missed.
+  const shownCause =
+    isApart || (decision !== null && standing !== "not_found") ? null : cause;
   const isSaving = decide.isPending && decide.variables.pointId === point.id;
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
@@ -180,11 +192,17 @@ const ResultRow = ({
         >
           {point.text}
         </span>
-        {isCounted && <Verdict match={withSkill} />}
+        {!isApart && (
+          <PointState
+            decision={decision}
+            standing={standing}
+            verdict={withSkill.verdict}
+          />
+        )}
       </div>
-      {isCounted && cause !== null && (
+      {shownCause !== null && (
         <p className="text-muted-foreground text-sm">
-          {t(CAUSE_KEY[cause.type], { path: cause.path ?? "" })}
+          {t(CAUSE_KEY[shownCause.type], { path: shownCause.path ?? "" })}
         </p>
       )}
       <Collapsible>
@@ -255,13 +273,30 @@ const ResultRow = ({
   );
 };
 
-const Verdict = ({ match: { verdict } }: { match: SkillBlindTestMatch }) => {
+type PointStateProps = {
+  decision: SkillBlindTestDecision | null;
+  standing: SkillBlindTestStanding;
+  verdict: SkillBlindTestVerdict;
+};
+
+/** The state that counts: the author's, with stella's own verdict beside it. */
+const PointState = ({ decision, standing, verdict }: PointStateProps) => {
   const t = useTranslations();
-  const { labelKey, tone } = VERDICT_VIEW[verdict];
+  const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  const verdictLabel = t(VERDICT_VIEW[verdict].labelKey);
+  const { labelKey, tone } =
+    decision === null ? VERDICT_VIEW[verdict] : CORRECTED_VIEW[standing];
   return (
-    <ReviewStatusBadge size="sm" tone={tone} variant="solid">
-      {t(labelKey)}
-    </ReviewStatusBadge>
+    <span className="flex max-w-1/2 shrink-0 flex-col items-end gap-1">
+      <ReviewStatusBadge size="sm" tone={tone} variant="solid">
+        {t(labelKey)}
+      </ReviewStatusBadge>
+      {decision !== null && (
+        <span className="text-muted-foreground text-xs">
+          {tTests("stellaVerdict", { verdict: verdictLabel })}
+        </span>
+      )}
+    </span>
   );
 };
 

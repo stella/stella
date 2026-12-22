@@ -12,7 +12,6 @@ import { assertProperty } from "@stll/property-testing";
 import {
   pointsToConfirm,
   resultsByUrgency,
-  scoreOf,
   splitByDocuments,
   withAddedPoint,
 } from "./skill-blind-tests.logic";
@@ -35,7 +34,7 @@ const results = fc
   );
 
 describe("the results of a blind test", () => {
-  test("all stay, the missed ones first and each group in its own order", () => {
+  test("web.skill-blind-tests.results-by-urgency", () => {
     assertProperty(
       "web.skill-blind-tests.results-by-urgency",
       fc.property(results, (given) => {
@@ -49,40 +48,42 @@ describe("the results of a blind test", () => {
     );
   });
 
-  test("a point no document holds is set apart and leaves the score alone", () => {
+  test("web.skill-blind-tests.points-outside-documents", () => {
     assertProperty(
       "web.skill-blind-tests.points-outside-documents",
-      fc.property(results, results, (given, outside) => {
-        const absent = outside.map((result): SkillBlindTestResult => ({
-          ...result,
-          withSkill: { verdict: "missed", quote: null },
-          cause: { type: "fact_not_in_documents", path: null, quote: null },
-        }));
-        const { counted, notInDocuments } = splitByDocuments([
-          ...absent,
-          ...given,
-        ]);
-        expect(counted).toEqual(given);
-        expect(notInDocuments).toEqual(absent);
-        expect(scoreOf(counted)).toEqual(scoreOf(given));
-      }),
+      fc.property(
+        results,
+        fc.array(fc.boolean(), { maxLength: 20 }),
+        (given, claims) => {
+          const absent = claims.map(
+            (_claimed, index): SkillBlindTestResult => ({
+              point: {
+                id: `p${String(index + 101)}`,
+                kind: "deadline",
+                text: "Point",
+                quote: null,
+              },
+              withSkill: { verdict: "missed", quote: null },
+              withoutSkill: null,
+              cause: { type: "fact_not_in_documents", path: null, quote: null },
+            }),
+          );
+          const isClaimed = (_result: unknown, index: number) =>
+            claims[index] === true;
+          const claimed = absent.filter(isClaimed);
+          const { inDocuments, notInDocuments } = splitByDocuments(
+            [...absent, ...given],
+            Object.fromEntries(
+              claimed.map(({ point }) => [point.id, "found"] as const),
+            ),
+          );
+          expect(inDocuments).toEqual([...claimed, ...given]);
+          expect(notInDocuments).toEqual(
+            absent.filter((result) => !claimed.includes(result)),
+          );
+        },
+      ),
     );
-  });
-
-  test("a test without the plain run has no score for it", () => {
-    const [point] = [
-      {
-        point: { id: "p1", kind: "deadline", text: "Point", quote: null },
-        withSkill: { verdict: "found", quote: "Point" },
-        withoutSkill: null,
-        cause: null,
-      } as const,
-    ];
-    expect(scoreOf([point])).toEqual({
-      total: 1,
-      withSkill: 1,
-      withoutSkill: null,
-    });
   });
 });
 

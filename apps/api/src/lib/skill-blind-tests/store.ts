@@ -42,7 +42,9 @@ import type {
   StoredOutcome,
   StoredPacket,
 } from "@/api/lib/skill-blind-tests/contract";
+import { isNamedMatterMember } from "@/api/lib/skill-blind-tests/eligibility";
 import { SKILL_BLIND_TEST_TRANSITIONS } from "@/api/lib/skill-blind-tests/transitions";
+import { skillBlindTestHeld } from "@/api/lib/workspaces/legal-holds/holds";
 
 /**
  * The one owner of `skill_blind_tests`. Every read names the columns it needs:
@@ -131,6 +133,15 @@ const STEP_COLUMNS = {
   },
 } as const satisfies Record<BlindTestStep, unknown>;
 
+const openStep = async <Step extends BlindTestStep>(
+  organizationId: SafeId<"organization">,
+  step: Step,
+  { ciphertext, iv }: { ciphertext: Buffer | null; iv: Buffer | null },
+): Promise<StepValue[Step] | null> => {
+  const value = await open(organizationId, ciphertext, iv);
+  return value === null ? null : v.parse(STEP_SCHEMAS[step], value);
+};
+
 /** One step's value, or null while the test has not reached it. */
 export const readBlindTestStep = async <Step extends BlindTestStep>(
   tx: Transaction,
@@ -144,11 +155,9 @@ export const readBlindTestStep = async <Step extends BlindTestStep>(
       .where(ownBlindTest(key))
       .limit(1)
   ).at(0);
-  if (row === undefined) {
-    return null;
-  }
-  const value = await open(key.organizationId, row.ciphertext, row.iv);
-  return value === null ? null : v.parse(STEP_SCHEMAS[step], value);
+  return row === undefined
+    ? null
+    : await openStep(key.organizationId, step, row);
 };
 
 export type NewBlindTest = BlindTestKey & {
@@ -237,9 +246,14 @@ export const listSkillBlindTests = async (
     skillId,
     userId,
   }: BlindTestOwner & { skillId: SafeId<"agentSkill"> },
-) =>
-  await tx
-    .select(SUMMARY)
+) => {
+  const rows = await tx
+    .select({
+      ...SUMMARY,
+      decisions: skillBlindTests.decisions,
+      comparison: STEP_COLUMNS.comparison,
+      mayOpen: sql<boolean>`${isNamedMatterMember({ userId, workspaceId: skillBlindTests.workspaceId })} AND NOT ${skillBlindTestHeld}`,
+    })
     .from(skillBlindTests)
     .leftJoin(workspaces, MATTER_OF_TEST)
     .where(
@@ -251,6 +265,16 @@ export const listSkillBlindTests = async (
     )
     .orderBy(desc(skillBlindTests.id))
     .limit(SKILL_BLIND_TEST_LIMITS.listed);
+  return await Promise.all(
+    rows.map(async ({ comparison, mayOpen, ...row }) => ({
+      ...row,
+      comparison:
+        row.workspaceName !== null && mayOpen
+          ? await openStep(organizationId, "comparison", comparison)
+          : null,
+    })),
+  );
+};
 
 const HAS_STEP = {
   points: sql<boolean>`${skillBlindTests.pointsCiphertext} IS NOT NULL`,

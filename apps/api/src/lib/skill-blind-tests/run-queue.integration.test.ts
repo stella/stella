@@ -250,6 +250,15 @@ afterAll(async () => {
 type Fields = { body?: unknown; params?: unknown };
 type Caller = "author" | "colleague";
 
+/** What the session finds the matter in, as its access check reports it. */
+const matterStatus = async () =>
+  (
+    await testDb
+      .select({ status: workspaces.status })
+      .from(workspaces)
+      .where(eq(workspaces.id, ids.wsA1))
+  ).at(0)?.status ?? panic("Missing matter");
+
 const contextFor = <TContext>(
   request: Fields,
   caller: Caller = "author",
@@ -267,7 +276,7 @@ const contextFor = <TContext>(
       createSafeDb(testDb, [ids.wsA1], ids.orgA, userId),
     ),
     getWorkspaceAccess: async (id: SafeId<"workspace">) =>
-      await Promise.resolve(id === ids.wsA1 ? { id, status: "active" } : null),
+      id === ids.wsA1 ? { id, status: await matterStatus() } : null,
     getOrgAISettings: async () =>
       await Promise.resolve({ orgAIConfig: null, orgAIConfigStatus: "ok" }),
     modelAdmission: testModelAdmission(ids.orgA, "skill-blind-tests.start"),
@@ -466,6 +475,12 @@ const rowOf = async (id: string) =>
       .from(skillBlindTests)
       .where(eq(skillBlindTests.id, brandPersistedSkillBlindTestId(id)))
   ).at(0) ?? panic("Missing blind test row");
+
+/** The scores the list of the skill's tests shows, newest first. */
+const scoresInList = async () =>
+  succeeded(
+    await listTests.handler(contextFor({ params: { skillId } })),
+  ).tests.map(({ score }) => score);
 
 const placeHold = async () => {
   await testDb.insert(legalHolds).values({
@@ -723,6 +738,105 @@ describe("who may use a matter and see a test", () => {
   });
 });
 
+describe("a test on an archived matter", () => {
+  const setStatus = async (status: "active" | "archived" | "deleting") =>
+    await testDb
+      .update(workspaces)
+      .set({ status })
+      .where(eq(workspaces.id, ids.wsA1));
+
+  afterEach(async () => {
+    await setStatus("active");
+  });
+
+  test("runs from the start to a decision for its member", async () => {
+    await setStatus("archived");
+    const id = await startedId();
+    await work(id);
+    await confirmPoints(id);
+    await work(id);
+    expect((await rowOf(id)).status).toBe("completed");
+    expect(succeeded(await open(id)).access).toMatchObject({ type: "open" });
+    expect(
+      succeeded(
+        await decidePoint.handler(
+          contextFor({
+            params: { testId: id },
+            body: { pointId: "p1", decision: "outcome_wrong" },
+          }),
+        ),
+      ).decisions,
+    ).toEqual({ p1: "outcome_wrong" });
+  });
+
+  test("goes on when the matter is archived between its steps", async () => {
+    const id = await startedId();
+    await work(id);
+    await setStatus("archived");
+    await confirmPoints(id);
+    await work(id);
+    expect((await rowOf(id)).status).toBe("completed");
+  });
+
+  test("is refused to a person who is not on the matter", async () => {
+    await setStatus("archived");
+    await testDb
+      .delete(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, ids.wsA1),
+          eq(workspaceMembers.userId, ids.userA2),
+        ),
+      );
+    expect(await startTest({ caller: "colleague" })).toEqual({
+      type: "refused",
+      reason: "not_matter_member",
+    });
+    expect(await testDb.select().from(skillBlindTests)).toEqual([]);
+  });
+
+  test("is refused to a member who lost access, and shows no result", async () => {
+    await setStatus("archived");
+    const id = await startedId();
+    await work(id);
+    await confirmPoints(id);
+    await work(id);
+    const memberships = await testDb
+      .delete(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, ids.wsA1),
+          eq(workspaceMembers.userId, ids.userA1),
+        ),
+      )
+      .returning();
+    expect(succeeded(await open(id)).access).toEqual({
+      type: "refused",
+      reason: "not_matter_member",
+    });
+    expect(await scoresInList()).toEqual([null]);
+    await testDb.insert(workspaceMembers).values(memberships);
+  });
+
+  test("is refused under a legal hold", async () => {
+    await setStatus("archived");
+    await placeHold();
+    expect(await startTest()).toEqual({
+      type: "refused",
+      reason: "legal_hold",
+    });
+  });
+
+  test("ends once the matter is being deleted", async () => {
+    const id = await startedId();
+    await work(id);
+    await confirmPoints(id);
+    await setStatus("deleting");
+    expect(await work(id)).toHaveLength(0);
+    expect(await rowOf(id)).not.toMatchObject({ status: "completed" });
+  });
+});
+
 describe("reading blind tests", () => {
   test("a list and a detail cost the same whatever they hold", async () => {
     const measure = async (testId: string) => ({
@@ -765,11 +879,23 @@ describe("a finished test", () => {
           }),
         ),
       ).decisions;
+    const found = { total: 1, withSkill: 1, withoutSkill: 0 };
+    expect(await scoresInList()).toEqual([found]);
+    expect(await decide("outcome_wrong")).toEqual({ p1: "outcome_wrong" });
+    // The list takes the author's word, and nothing of it is stored.
+    expect(await scoresInList()).toEqual([{ ...found, withSkill: 0 }]);
+    expect(await decide("only_this_case")).toEqual({ p1: "only_this_case" });
+    expect(await scoresInList()).toEqual([
+      { total: 0, withSkill: 0, withoutSkill: 0 },
+    ]);
     expect(await decide("outcome_wrong")).toEqual({ p1: "outcome_wrong" });
     expect(succeeded(await open(id)).access).toMatchObject({
       results: { results: [{ withSkill: { verdict: "found" } }] },
     });
     expect(await decide(null)).toEqual({});
+    expect(await scoresInList()).toEqual([found]);
+    await placeHold();
+    expect(await scoresInList()).toEqual([null]);
   });
 
   test("says when the chat that built the skill read the matter", async () => {

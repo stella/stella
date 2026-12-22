@@ -18,6 +18,7 @@ import { Prose } from "@stll/ui/prose";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { Timestamp } from "@/components/timestamp";
+import { useFormatter } from "@/i18n/formatting-context";
 import { skillBlindTestsOptions } from "@/lib/knowledge/skill-blind-test-queries";
 import type { SkillBlindTestSummary } from "@/lib/knowledge/skill-blind-test-queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -131,6 +132,7 @@ const TestRow = ({
 }) => {
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  const format = useFormatter();
   const { labelKey, tone } = STATUS_VIEW[test.status];
   return (
     <ListItem
@@ -148,6 +150,14 @@ const TestRow = ({
             value={test.createdAt}
           />
         </ListItemDescription>
+        {test.score !== null && test.score.total > 0 && (
+          <ListItemDescription>
+            {tTests("scoreWithSkill", {
+              found: format.number(test.score.withSkill),
+              total: format.number(test.score.total),
+            })}
+          </ListItemDescription>
+        )}
       </ListItemContent>
       <ListItemActions>
         <ListItemStatus tone={tone}>{t(labelKey)}</ListItemStatus>

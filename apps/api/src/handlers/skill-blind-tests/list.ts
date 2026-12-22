@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { toBlindTestSummary } from "@/api/lib/skill-blind-tests/response";
+import { toListedBlindTest } from "@/api/lib/skill-blind-tests/response";
 import { listSkillBlindTests } from "@/api/lib/skill-blind-tests/store";
 
 import { skillBlindTestSkillParamsSchema } from "./schema";
@@ -31,7 +31,7 @@ const listTests = createSafeRootHandler(
           }),
       ),
     );
-    return Result.ok({ tests: tests.map(toBlindTestSummary) });
+    return Result.ok({ tests: tests.map(toListedBlindTest) });
   },
 );
 
