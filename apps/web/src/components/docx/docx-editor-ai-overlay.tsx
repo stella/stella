@@ -62,6 +62,16 @@ export const DocxEditorAiOverlay = ({
       docxEditable={isUnlocked}
       docxEditSafety={getDocxEditSafety({ canSafelyEdit })}
       docxEditorRef={editorRef}
+      fileReviewBar={
+        <ReviewBar
+          applyBlockReason={getDocxEditBlockReason({ canSafelyEdit })}
+          docxEditable={isUnlocked}
+          docxEditorRef={editorRef}
+          entityId={entityId}
+          persistence={{ type: "workspace", workspaceId, fileFieldId: fieldId }}
+          requestDocxEditMode={requestEditMode}
+        />
+      }
       onDocxCommentsChange={onDocxCommentsChange}
       requestDocxEditMode={requestEditMode}
       workspaceId={workspaceId}
@@ -74,19 +84,6 @@ export const DocxEditorAiOverlay = ({
         {children}
       </DocxEditSurface>
       {citationCheckCard}
-      {/* Floating bottom-center review stepper for the AI's pending
-        DOCX suggestions. Rendered inside the FileViewerWithAI
-        positioned container so it shares the chat composer's
-        coordinate space (it clears the composer at `bottom-24`).
-        Returns null unless this entity has pending suggestions. */}
-      <ReviewBar
-        applyBlockReason={getDocxEditBlockReason({ canSafelyEdit })}
-        docxEditable={isUnlocked}
-        docxEditorRef={editorRef}
-        entityId={entityId}
-        persistence={{ type: "workspace", workspaceId }}
-        requestDocxEditMode={requestEditMode}
-      />
     </FileViewerWithAI>
   </div>
 );

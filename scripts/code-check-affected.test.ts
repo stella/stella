@@ -19,9 +19,14 @@ import {
   ownsCodeCheckPath,
 } from "../packages/scripts/src/code-quality-partition";
 import {
+  repositoryGitEnv,
+  trackedPaths,
+} from "../packages/scripts/src/git-tracked-paths";
+import {
   ALL_WORKSPACE_CACHE_INPUTS,
   cgroupMemoryLimitFiles,
   cgroupMounts,
+  changedPathArguments,
   CODE_CHECK_EXECUTION_BUDGET_MS,
   codeCheckConcurrency,
   CommandFailedError,
@@ -30,6 +35,7 @@ import {
   discoverAffectedWorkspaces,
   executeCheckCommands,
   failureExitCode,
+  formatCheckCommand,
   formatCheckFailure,
   greenBaseScope,
   greenBaseScopeMessage,
@@ -202,10 +208,11 @@ describe("changed-file result boundary lint", () => {
       ),
     ).toEqual([
       "bun",
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
-      "oxlint.result-boundary.config.ts",
+      "lint/result-boundary/oxlint.config.ts",
       "--deny-warnings",
       "apps/api/src/lib/new-client.ts",
       "packages/boe/src/new-client.ts",
@@ -238,10 +245,11 @@ describe("changed-file result boundary lint", () => {
       ),
     ).toEqual([
       "bun",
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
-      "oxlint.result-boundary.config.ts",
+      "lint/result-boundary/oxlint.config.ts",
       "--deny-warnings",
       "apps/api/src/lib/new-client.ts",
       "apps/web/src/lib/example.ts",
@@ -350,12 +358,14 @@ describe("affected code-check planning", () => {
       "scripts/ci-generated-sources.ts",
       "prepare",
     ]);
-    const oxc = commands.find((command) => command.includes("oxlint"));
-    expect(oxc).toContain("--type-aware");
-    expect(oxc).toContain("--type-check");
-    expect(oxc?.at(-1)).toBe("scripts/guard.ts");
+    expect(commands).toContainEqual([
+      "bun",
+      "scripts/lint.ts",
+      "scripts/guard.ts",
+    ]);
   });
 
+  // timeout: starts the real type-aware Oxlint on a fixture; 5.3 s measured on CI.
   test("runs the real type-aware lint only for changed root scripts", () => {
     const fixture = "scripts/code-check-affected-type-aware.fixture.ts";
     const unchanged = "scripts/generate-cloud-setup.test.ts";
@@ -377,7 +387,7 @@ describe("affected code-check planning", () => {
         throw new Error("Expected a scoped code-check plan");
       }
       const command = scopedCommands(planned).find((candidate) =>
-        candidate.includes("oxlint"),
+        candidate.includes("scripts/lint.ts"),
       );
       expect(command).toBeDefined();
       expect(command).toContain(fixture);
@@ -794,7 +804,7 @@ describe("plugin fixture selection", () => {
         writeFileSync(path.join(directory, file), text);
       };
       write("oxlint.config.ts", "export default {};\n");
-      write("oxlint.result-boundary.config.ts", "export default {};\n");
+      write("lint/result-boundary/oxlint.config.ts", "export default {};\n");
       write(
         ".oxlint-plugins/rule.ts",
         'import { owned } from "../apps/api/src/lib/owned.ts";\nexport default owned;\n',
@@ -899,6 +909,11 @@ describe("Turbo cache input contract", () => {
 });
 
 describe("full and affected code-check parity", () => {
+  // The tracked tree and its full plan are the same for every case here; a
+  // full plan is the slowest step, so the cases share one.
+  let trackedTree: ReturnType<typeof planTrackedTree> | undefined;
+  const trackedTreeCheck = () => (trackedTree ??= planTrackedTree());
+
   test("a stale Bun fingerprint fails before planning or replaying any cached checks", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "code-check-toolchain-"));
     writeFileSync(
@@ -941,8 +956,9 @@ exec "$CHECK_REAL_BUN" "$@"
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 
+  // timeout: starts the full code-check CLI through a git wrapper that runs Bun per call; 5.2 s measured on CI.
   test("an unexpected merge-base failure is surfaced, not read as no base", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "code-check-git-"));
     const git = Bun.which("git");
@@ -985,6 +1001,7 @@ process.exit(childExitStatus(result));
     }
   }, 30_000);
 
+  // timeout: starts the full code-check CLI through a git wrapper that runs Bun per call; 5.4 s measured on CI.
   test("a missing origin/main with exit 1 and no signal uses the full-check fallback", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "code-check-git-"));
     const git = Bun.which("git");
@@ -1035,13 +1052,14 @@ process.exit(childExitStatus(result));
       expect(output).toContain("code-check: lint all; typecheck all");
       expect(output).toContain("turbo run lint typecheck");
       expect(output).not.toContain(
-        "oxlint -c oxlint.result-boundary.config.ts",
+        "--flavor=oxlint -c lint/result-boundary/oxlint.config.ts",
       );
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   }, 30_000);
 
+  // timeout: starts the full code-check CLI, which exports the merge-base tree to measure result-boundary debt; 13.5 s measured on CI.
   test("the full check lints untracked root source files", () => {
     const file = `.claude/mcp/code-check-untracked-${process.pid}.ts`;
     expect(existsSync(file)).toBe(false);
@@ -1088,15 +1106,7 @@ process.exit(childExitStatus(result));
   });
 
   test("the full check schedules every root check from the tracked tree", () => {
-    const tracked = trackedFiles();
-    const workspaces = new Set(
-      workspaceManifests().map(({ workspace }) => workspace),
-    );
-
-    const planned = planFullCheck({
-      files: tracked,
-      workspacePaths: workspaces,
-    });
+    const { full: planned } = trackedTreeCheck();
 
     expect(planned.rootLintPaths).toContain(".claude/mcp/server.ts");
     expect(scopedCommands(planned)).toContainEqual([
@@ -1117,6 +1127,7 @@ process.exit(childExitStatus(result));
   // A lint-wide input changes what the root lint reports for root sources the
   // pull request leaves untouched, so the affected check must lint the same
   // root paths as the full check, or the change passes and main goes red.
+  // Every case compares with the same plan of the tracked tree, built once.
   test.each([
     "oxlint.config.ts",
     ".oxlint-plugins/test-timing.ts",
@@ -1125,11 +1136,7 @@ process.exit(childExitStatus(result));
     "bun.lock",
     "types/svg.d.ts",
   ])("a change to %s lints every root path the full check lints", (input) => {
-    const tracked = trackedFiles();
-    const workspaces = new Set(
-      workspaceManifests().map(({ workspace }) => workspace),
-    );
-    const full = planFullCheck({ files: tracked, workspacePaths: workspaces });
+    const { tracked, workspaces, full } = trackedTreeCheck();
     const affected = planCheck({
       changedPaths: [input],
       presentChangedPaths: [input],
@@ -1326,7 +1333,7 @@ process.exit(childExitStatus(result));
   });
 });
 
-const BUN_TYPECHECK_COMMAND = "bun check --no-pretty --all --project=";
+const BUN_TYPECHECK_COMMAND = "bun check -i --no-pretty --all --project=";
 
 type TurboTask = Record<string, unknown>;
 
@@ -1368,11 +1375,19 @@ const taskInputs = (tasks: Record<string, TurboTask>, name: string) =>
 
 const isRootInput = (input: string) => input.startsWith("$TURBO_ROOT$/");
 
-const trackedFiles = (): string[] =>
-  Bun.spawnSync(["git", "ls-files", "-z"])
-    .stdout.toString()
-    .split("\0")
-    .filter(Boolean);
+const trackedFiles = () => trackedPaths(process.cwd());
+
+const planTrackedTree = () => {
+  const tracked = trackedFiles();
+  const workspaces = new Set(
+    workspaceManifests().map(({ workspace }) => workspace),
+  );
+  return {
+    tracked,
+    workspaces,
+    full: planFullCheck({ files: tracked, workspacePaths: workspaces }),
+  };
+};
 
 type WorkspaceManifest = {
   workspace: string;
@@ -1583,6 +1598,7 @@ describe("parallel code-quality legs", () => {
     ).toBe(48 * GiB);
   });
 
+  // timeout: starts the full code-check CLI, which exports the merge-base tree to measure result-boundary debt; 13.2 s measured on CI.
   test("a 16 GiB machine plans the full check with typecheck before lint", () => {
     const result = Bun.spawnSync(
       ["bun", "scripts/code-check-affected.ts", "--all", "--dry-run"],
@@ -1595,6 +1611,7 @@ describe("parallel code-quality legs", () => {
     );
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     const output = result.stdout.toString();
+    expect(output).toContain("bun fmt --check");
     expect(output).not.toContain("turbo run lint typecheck");
     const typecheckAt = output.indexOf("turbo run typecheck --concurrency");
     const lintAt = output.indexOf("turbo run lint --concurrency");
@@ -2250,6 +2267,7 @@ test("the CLI stops after failure, reports it, and propagates its exit code", ()
     "result-boundary-globs.ts",
     "root-script-lint.ts",
     "rust-source-mask.ts",
+    "source-line-number.ts",
     "rust-test-determinism-scan.ts",
   ]) {
     symlinkSync(
@@ -2257,7 +2275,11 @@ test("the CLI stops after failure, reports it, and propagates its exit code", ()
       path.join(fixtureScripts, helper),
     );
   }
-  for (const helper of ["child-exit-status.ts", "code-quality-partition.ts"]) {
+  for (const helper of [
+    "child-exit-status.ts",
+    "code-quality-partition.ts",
+    "git-tracked-paths.ts",
+  ]) {
     symlinkSync(
       path.resolve(import.meta.dir, `../packages/scripts/src/${helper}`),
       path.join(fixturePackagesScripts, helper),
@@ -2424,7 +2446,7 @@ describe("check failure summary", () => {
     const summary = summarizeCheckFailure(
       failure(TURBO_LINT_TYPECHECK, [
         "@stll/errors:lint: cache miss, executing c50df39634620efa",
-        "@stll/errors:typecheck: $ bun check --no-pretty --all --project=tsconfig.json",
+        "@stll/errors:typecheck: $ bun check -i --no-pretty --all --project=tsconfig.json",
         "@stll/errors:typecheck: src/zz-broken.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.",
         '@stll/errors:typecheck: error: script "typecheck" exited with code 1',
         ...turboRunSummary("@stll/errors#typecheck"),
@@ -2541,11 +2563,96 @@ describe("main's code check compares with the last green commit", () => {
         "commit.gpgsign=false",
         ...args,
       ],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
+      { cwd: root, env: repositoryGitEnv(), stdout: "pipe", stderr: "pipe" },
     );
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     return result.stdout.toString().trim();
   };
+
+  test("formatting uses the merge base and leaves unrelated files alone", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "format-base-"));
+    try {
+      repository(root, "init", "--quiet", "--template=");
+      const changed = "changed file.ts";
+      const file = path.join(root, changed);
+      const clean = "const value = 1;\n";
+      const dirty = "const value=2";
+      writeFileSync(path.join(root, "unrelated.ts"), dirty);
+      writeFileSync(path.join(root, ".prettierignore"), "ignored.ts\n");
+      writeFileSync(file, clean);
+      repository(root, "add", ".");
+      repository(root, "commit", "--quiet", "-m", "base");
+      const mergeBase = repository(root, "rev-parse", "HEAD");
+      const command = formatCheckCommand({
+        changedPaths: [changed],
+        mergeBase,
+        leg: undefined,
+      });
+      if (command === null) {
+        panic("Missing format check");
+      }
+      const run = () =>
+        Bun.spawnSync(command, { cwd: root, env: repositoryGitEnv() });
+      writeFileSync(file, dirty);
+      repository(root, "commit", "--quiet", "-am", "change");
+      const result = run();
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString() + result.stderr.toString()).toContain(
+        changed,
+      );
+      expect(readFileSync(file, "utf-8")).toBe(dirty);
+      writeFileSync(file, "const value = 2;\n");
+      repository(root, "commit", "--quiet", "-am", "format");
+      const formatted = run();
+      expect(formatted.exitCode, formatted.stderr.toString()).toBe(0);
+
+      repository(root, "mv", ".prettierignore", "previous-ignore");
+      repository(root, "commit", "--quiet", "-m", "move config");
+      const paths = repository(root, ...changedPathArguments(mergeBase))
+        .split("\0")
+        .filter(Boolean);
+      expect(
+        formatCheckCommand({ changedPaths: paths, mergeBase, leg: undefined }),
+      ).toEqual(["bun", "fmt", "--check"]);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("formatter inputs and full plans check the entire tree exactly once", () => {
+    const full = ["bun", "fmt", "--check"];
+    for (const file of [
+      "bunfig.toml",
+      "bun.lock",
+      "patches/example.patch",
+      ".editorconfig",
+      ".gitignore",
+      ".prettierignore",
+      "apps/web/package.json",
+      "packages/ui/.prettierrc.yml",
+      "oxfmt.config.ts",
+    ]) {
+      expect(
+        formatCheckCommand({
+          changedPaths: [file],
+          mergeBase: "base",
+          leg: undefined,
+        }),
+      ).toEqual(full);
+    }
+    expect(
+      formatCheckCommand({ changedPaths: [], mergeBase: null, leg: undefined }),
+    ).toEqual(full);
+    for (const leg of CODE_CHECK_LEGS) {
+      expect(
+        formatCheckCommand({
+          changedPaths: ["README.md"],
+          mergeBase: "base",
+          leg,
+        }),
+      ).toBeNull();
+    }
+  });
 
   test("a base option never takes the next flag as its value", () => {
     for (const flag of ["--base", "--green-base"]) {

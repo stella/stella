@@ -1,0 +1,7 @@
+# Reading files of a commit from Git's object database
+
+Generated from `scripts/ownership/git-objects.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                           | Owner                                 | Enforcement                                                                                                                        | Summary                                                                                                                                                                                     |
+| -------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `git-objects` — Reading files of a commit from Git's object database | `packages/scripts/src/git-objects.ts` | literal pattern `^--batch(?:-command)?(?:=\|$)\|\bcat-file\s+(?:[^\n]*?\s)?--batch(?:-command)?(?:[=\s]\|$)` (plus 1 allowed file) | Scripts read another commit's files in one batch that fetches or refuses the objects a partial clone lacks, and reports a path the commit does not have apart from one that cannot be read. |

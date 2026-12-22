@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -175,7 +175,7 @@ const isRenderedProjection = (
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-rendered-error-translation" },
   rules: {
     "no-rendered-error-translation": {
@@ -245,4 +245,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

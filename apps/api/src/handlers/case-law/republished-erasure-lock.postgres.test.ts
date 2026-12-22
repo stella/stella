@@ -129,6 +129,7 @@ if (!databaseUrl || !enabled) {
           async (tx) => {
             await applyRepublishedDecisionBatch(
               tx,
+              { type: "republished" },
               [candidate],
               async () => undefined,
             );
@@ -217,8 +218,11 @@ if (!databaseUrl || !enabled) {
         const linkingAfterErasure = runExclusiveCitationGraphTransaction(
           linker.db.transaction.bind(linker.db),
           async (tx) =>
-            await applyRepublishedDecisionBatch(tx, [candidate], async () =>
-              panic("An erased pair must not be reconciled"),
+            await applyRepublishedDecisionBatch(
+              tx,
+              { type: "republished" },
+              [candidate],
+              async () => panic("An erased pair must not be reconciled"),
             ),
         );
         expect(

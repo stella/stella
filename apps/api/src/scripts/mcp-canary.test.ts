@@ -13,12 +13,18 @@ import {
   DESKTOP_ACCOUNT_POLICY,
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
 } from "@stll/api-contract/desktop-registry";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Base64Url as legacySha256Base64Url } from "@stll/sha256/node";
 
 import { apiRoutes } from "@/api/api-routes";
 import { VerifiedDesktopDeviceProof } from "@/api/lib/business-registries/desktop/proof";
 import { bridgeOauthUiRedirect } from "@/api/lib/oauth-ui-fragment";
+import {
+  getRequestId,
+  openRequestContext,
+} from "@/api/lib/observability/request-context";
+import { runWithRequestScope } from "@/api/lib/observability/request-scope";
 import { SAMPLE_MATTERS } from "@/api/lib/review-organization/sample-data";
 import {
   readCourtFilter,
@@ -1598,13 +1604,6 @@ describe("court-filtered search probe", () => {
     ).toMatchObject({ status: "passed" });
     expect(
       answer({
-        status: "running",
-        continuationToken: "work",
-        retryAfterMs: 3000,
-      }),
-    ).toMatchObject({ status: "failed" });
-    expect(
-      answer({
         searches: args.queries.map((query, index) =>
           search(query, index === 1 ? "time_budget" : undefined),
         ),
@@ -1660,13 +1659,13 @@ describe("tool latency budgets", () => {
     expect(
       judgeToolCallProbe(answered, {
         toolName: "search_legislation",
-        elapsedMs: 10_512.4,
+        elapsedMs: 20_512.4,
       }),
     ).toEqual({
       name: "POST /mcp (search_legislation)",
       status: "failed",
       detail:
-        "search_legislation answered in 10512 ms, over its 8000 ms latency budget",
+        "search_legislation answered in 20512 ms, over its 20000 ms latency budget",
     });
   });
 
@@ -1688,10 +1687,10 @@ describe("tool latency budgets", () => {
     expect(
       judgeToolCallProbe(wrong, {
         toolName: "search_case_law",
-        elapsedMs: 9000,
+        elapsedMs: 21_000,
       }).detail,
     ).toBe(
-      `${wrong.detail}; search_case_law answered in 9000 ms, over its 8000 ms latency budget`,
+      `${wrong.detail}; search_case_law answered in 21000 ms, over its 20000 ms latency budget`,
     );
   });
 
@@ -2009,6 +2008,29 @@ describe("OAuth client journeys", () => {
       status: "upstream",
       detail: "client metadata unavailable upstream (unreachable)",
     });
+  });
+
+  test("authorize diagnostics include only a server receipt on failure", () => {
+    const receipt = runWithRequestScope(() => {
+      openRequestContext();
+      return getRequestId() ?? panic("Missing request receipt");
+    });
+    const detail = "500 without the application sign-in redirect";
+    for (const header of [receipt, "unrelated", `${receipt}-suffix`, ""]) {
+      const result = evaluateAuthorize({
+        name: "authorize test",
+        endpoint: oauthMetadata.authorization_endpoint,
+        response: new Response("response body", {
+          status: 500,
+          headers: { [REQUEST_ID_HEADER]: header, location: "/other" },
+        }),
+      });
+      expect(result).toEqual({
+        name: "authorize test",
+        status: "failed",
+        detail: header === receipt ? `${detail} (request ${receipt})` : detail,
+      });
+    }
   });
 
   test("stops a client's authorize variants after its first failure", async () => {

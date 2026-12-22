@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { TransformStream } from "node:stream/web";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
+
 export type ReadWork = {
   storageReadBytes: number;
   decryptedBytes: number;
@@ -37,7 +39,9 @@ export const emptyReadWork = (): ReadWork => ({
   cacheHits: 0,
 });
 
-const queryCounterStore = new AsyncLocalStorage<QueryCounter>();
+const queryCounterStore = contextStore<QueryCounter>(
+  "observability.request-work",
+);
 
 /** The request boundary opens one store; SQL and payload telemetry share it. */
 export const withRequestWork = <TResult>(

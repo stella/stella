@@ -1,7 +1,7 @@
 import { clientVisibleStoredContent } from "@/api/handlers/chat/chat-message-parts";
 import type { PersistedChatMessageContent } from "@/api/handlers/chat/types";
 
-type RevisionSnapshot = Pick<
+export type RevisionSnapshot = Pick<
   PersistedChatMessageContent,
   "version" | "data" | "metadata"
 >;

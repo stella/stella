@@ -8,27 +8,18 @@
  * `highlightsWithComments` adds comments, their words and author names.
  *
  * Each mark is placed with `placeMark`, the rule the web viewer draws it by,
- * on the page text LibPDF extracts, so the copy carries exactly the marks
+ * on the current Darkline page text, so the copy carries exactly the marks
  * the viewer shows on this file and at the same glyphs. The annotations are
  * appended as one incremental update: the stored bytes are a byte-for-byte
  * prefix of the copy, so a signature keeps covering its revision.
  *
  * Anything that cannot take the annotations without harm keeps the stored
  * bytes unchanged: a certification whose permission forbids annotations
- * (ISO 32000-1 12.8.2.2, P = 1 or 2), an encrypted file, a file LibPDF
- * cannot read or can only rewrite. The download never fails over its marks.
+ * (ISO 32000-1 12.8.2.2, P = 1 or 2), an encrypted file, a file that cannot be
+ * read or can only be rewritten. The download never fails over its marks.
  */
 
-import { PDF, PdfDict, rgb } from "@libpdf/core";
-import type {
-  Color,
-  PdfArray,
-  PdfObject,
-  PDFPage,
-  PdfRef,
-  TextMarkupAnnotationOptions,
-} from "@libpdf/core";
-import { panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import type {
   ReaderAnnotationColor,
@@ -39,19 +30,19 @@ import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import {
   PDF_COMMENT_MARK,
   placeMark,
-  readPdfPageAnchorText,
+  unpackPageGlyphs,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
   MarkAnchor,
   MarkPageText,
 } from "@stll/api-contract/pdf-mark-placement";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 
-import { pdfPageTextSha256 } from "@/api/lib/files/pdf-page-text";
+import { openSigningEditor } from "@/api/lib/files/darkline-page-editor";
 import {
-  appendAnnotationRevision,
-  PdfRevisionAppendError,
-} from "@/api/lib/files/pdf-signatures";
-import { readDocMdpPermission } from "@/api/lib/files/pdf-signing/doc-mdp";
+  pdfPageTextSha256,
+  readIsolatedMarkPages,
+} from "@/api/lib/files/pdf-page-text";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -106,12 +97,6 @@ const MARK_SRGB = {
   readonly [red: number, green: number, blue: number]
 >;
 
-/** A stored swatch as the colour of its PDF annotation. */
-export const pdfMarkColor = (color: ReaderAnnotationColor): Color => {
-  const [red, green, blue] = MARK_SRGB[color];
-  return rgb(red, green, blue);
-};
-
 type MarkupSubtype = "Highlight" | "Underline" | "Squiggly" | "StrikeOut";
 
 const STYLE_SUBTYPE = {
@@ -120,35 +105,6 @@ const STYLE_SUBTYPE = {
   squiggly: "Squiggly",
   strikethrough: "StrikeOut",
 } as const satisfies Record<ReaderAnnotationStyle, MarkupSubtype>;
-
-const addMarkup = (
-  page: PDFPage,
-  subtype: MarkupSubtype,
-  options: TextMarkupAnnotationOptions,
-): void => {
-  switch (subtype) {
-    case "Highlight": {
-      page.addHighlightAnnotation(options);
-      return;
-    }
-    case "Underline": {
-      page.addUnderlineAnnotation(options);
-      return;
-    }
-    case "Squiggly": {
-      page.addSquigglyAnnotation(options);
-      return;
-    }
-    case "StrikeOut": {
-      page.addStrikeOutAnnotation(options);
-      return;
-    }
-    default: {
-      subtype satisfies never;
-      panic(`Unhandled markup subtype: ${String(subtype)}`);
-    }
-  }
-};
 
 /** What one mark is written as: its subtype, colour and words. */
 type MarkAnnotation = {
@@ -187,94 +143,6 @@ const MARK_ANNOTATION_BY_MODE = {
   (mark: PdfMark) => MarkAnnotation | null
 >;
 
-/** Field trees deeper than this are malformed; the walk stops there. */
-const MAX_FIELD_DEPTH = 32;
-
-/** The `P` of a FieldMDP transform in a signature's `/Reference`, if any. */
-const fieldMdpTransformPermission = (
-  signature: PdfDict | undefined,
-  resolve: (ref: PdfRef) => PdfObject | null,
-): number | undefined => {
-  const references = signature?.getArray("Reference", resolve);
-  for (let index = 0; index < (references?.length ?? 0); index += 1) {
-    const reference = references?.at(index, resolve);
-    const permission =
-      reference instanceof PdfDict &&
-      reference.getName("TransformMethod", resolve)?.value === "FieldMDP"
-        ? reference.getDict("TransformParams", resolve)?.getNumber("P", resolve)
-            ?.value
-        : undefined;
-    if (permission !== undefined) {
-      return permission;
-    }
-  }
-  return undefined;
-};
-
-/**
- * The strictest modification permission a signed field's lock grants, on the
- * same scale as DocMDP's (ISO 32000-2: `P` in the field's `/Lock` dictionary,
- * Table 236, and in the FieldMDP transform its signature carries, Table
- * 257); null when no signed field carries one. The field tree is read from
- * the catalog itself, so a lock set only in `/Lock` is seen too; a field is
- * signed when it, or a parent it inherits from, has a `/V`.
- */
-const fieldLockPermission = (pdf: PDF): number | null => {
-  const resolve = (ref: PdfRef): PdfObject | null => pdf.getObject(ref);
-  let strictest: number | null = null;
-  const consider = (permission: number | undefined) => {
-    if (permission !== undefined) {
-      strictest =
-        strictest === null ? permission : Math.min(strictest, permission);
-    }
-  };
-  const visit = (
-    fields: PdfArray | undefined,
-    inheritedValue: PdfDict | undefined,
-    depth: number,
-  ): void => {
-    if (depth > MAX_FIELD_DEPTH) {
-      return;
-    }
-    for (let index = 0; index < (fields?.length ?? 0); index += 1) {
-      const field = fields?.at(index, resolve);
-      if (!(field instanceof PdfDict)) {
-        continue;
-      }
-      const value = field.getDict("V", resolve) ?? inheritedValue;
-      if (value !== undefined) {
-        consider(
-          field.getDict("Lock", resolve)?.getNumber("P", resolve)?.value,
-        );
-        consider(fieldMdpTransformPermission(value, resolve));
-      }
-      visit(field.getArray("Kids", resolve), value, depth + 1);
-    }
-  };
-  visit(
-    pdf.getCatalog().getDict("AcroForm", resolve)?.getArray("Fields", resolve),
-    undefined,
-    0,
-  );
-  return strictest;
-};
-
-/** The annotation permission level; anything below it forbids annotations. */
-const ANNOTATIONS_ALLOWED = 3;
-
-/**
- * Whether a signature in the file forbids adding annotations: a
- * certification at P = 1 or 2, or a field lock at either.
- */
-const signaturesForbidAnnotations = (pdf: PDF, source: Uint8Array) => {
-  const certification = readDocMdpPermission({ pdf, source });
-  const lock = fieldLockPermission(pdf);
-  return (
-    (certification !== null && certification < ANNOTATIONS_ALLOWED) ||
-    (lock !== null && lock < ANNOTATIONS_ALLOWED)
-  );
-};
-
 type WriteMarksOptions = {
   /** The marks the caller may see on this document, in any order. */
   marks: readonly PdfMark[];
@@ -286,34 +154,26 @@ type WriteMarksOptions = {
   viewedFieldId: string;
 };
 
-/** The page texts the marks need, read once per page. */
-const readMarkPages = (
-  pdf: PDF,
-  pageNumbers: ReadonlySet<number>,
-): Map<number, { page: PDFPage; text: MarkPageText }> => {
-  const pages = pdf.getPages();
-  const read = new Map<number, { page: PDFPage; text: MarkPageText }>();
-  for (const pageNumber of pageNumbers) {
-    const page = pages.at(pageNumber - 1);
-    if (pageNumber < 1 || page === undefined) {
-      continue;
+const readExportPages = async (
+  source: Uint8Array,
+  current: ReadonlySet<number>,
+) => {
+  const currentPages = new Map<number, MarkPageText>();
+  if (current.size > 0) {
+    const extracted = await readIsolatedMarkPages(source, current);
+    if (extracted.isErr()) {
+      return Result.err(MARKED_PDF_UNCHANGED.unreadable);
     }
-    const { lineOrder, ...glyphText } = readPdfPageAnchorText(
-      page.extractText(),
-    );
-    read.set(pageNumber, {
-      page,
-      text: {
-        ...glyphText,
-        sha256: pdfPageTextSha256(glyphText.text),
-        lineOrder:
-          lineOrder === null
-            ? null
-            : { ...lineOrder, sha256: pdfPageTextSha256(lineOrder.text) },
-      },
-    });
+    for (const glyphs of extracted.value) {
+      currentPages.set(glyphs.pageNumber, {
+        ...unpackPageGlyphs(glyphs),
+        sha256: pdfPageTextSha256(glyphs.text),
+        lineOrder: null,
+        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+      });
+    }
   }
-  return read;
+  return Result.ok(currentPages);
 };
 
 /**
@@ -326,43 +186,53 @@ export const writeMarksIntoPdf = async ({
   source,
   viewedFieldId,
 }: WriteMarksOptions): Promise<MarkedPdf> => {
-  const marked = await Result.tryPromise({
-    try: async (): Promise<Result<MarkedPdf, PdfRevisionAppendError>> => {
+  const result = await Result.tryPromise({
+    try: async (): Promise<MarkedPdf> => {
       const annotationFor = MARK_ANNOTATION_BY_MODE[mode];
       const written = marks.flatMap((mark) => {
         const annotation = annotationFor(mark);
         return annotation === null ? [] : [{ mark, annotation }];
       });
       if (written.length === 0) {
-        return Result.ok({
+        return {
           status: "unchanged",
           reason: MARKED_PDF_UNCHANGED.noMarks,
-        });
+        };
       }
-      const pdf = await PDF.load(source);
-      if (pdf.isEncrypted || pdf.canSaveIncrementally() !== null) {
-        return Result.ok({
+      const current = new Set(written.map(({ mark }) => mark.pageNumber));
+      const writable = await Result.tryPromise(
+        async () => await openSigningEditor(source),
+      );
+      if (writable.isErr()) {
+        return {
           status: "unchanged",
           reason: MARKED_PDF_UNCHANGED.cannotAppend,
-        });
+        };
       }
-      if (signaturesForbidAnnotations(pdf, source)) {
-        return Result.ok({
+      using editor = writable.value;
+      if (!editor.annotationsAllowed()) {
+        return {
           status: "unchanged",
           reason: MARKED_PDF_UNCHANGED.certified,
-        });
+        };
       }
-
-      const pages = readMarkPages(
-        pdf,
-        new Set(written.map(({ mark }) => mark.pageNumber)),
-      );
+      if (!editor.canAppend()) {
+        return {
+          status: "unchanged",
+          reason: MARKED_PDF_UNCHANGED.cannotAppend,
+        };
+      }
+      const pages = await readExportPages(source, current);
+      if (pages.isErr()) {
+        return { status: "unchanged", reason: pages.error };
+      }
+      const currentPages = pages.value;
       let annotationCount = 0;
       for (const { mark, annotation } of written) {
-        const read = pages.get(mark.pageNumber);
+        const read = currentPages.get(mark.pageNumber);
         const placement = placeMark({
           anchor: mark,
-          page: read?.text,
+          page: read,
           pagesRead: true,
           viewedFieldId,
         });
@@ -370,27 +240,44 @@ export const writeMarksIntoPdf = async ({
           continue;
         }
         const { color, contents, subtype, title } = annotation;
-        addMarkup(read.page, subtype, {
-          rects: placement.boxes,
-          color: pdfMarkColor(color),
-          ...(contents.length > 0 && { contents }),
-          ...(title.length > 0 && { title }),
-        });
+
+        editor.mark(
+          mark.pageNumber - 1,
+          subtype,
+          new Float64Array(
+            placement.boxes.flatMap(({ x, y, width, height }) => [
+              x,
+              y,
+              width,
+              height,
+            ]),
+          ),
+          new Float64Array(MARK_SRGB[color]),
+          contents || undefined,
+          title || undefined,
+        );
         annotationCount += 1;
       }
       if (annotationCount === 0) {
-        return Result.ok({
+        return {
           status: "unchanged",
           reason: MARKED_PDF_UNCHANGED.noMarks,
-        });
+        };
       }
 
-      const appended = await appendAnnotationRevision(pdf);
-      return appended.map((bytes) => ({
-        status: "marked",
-        bytes,
-        annotationCount,
-      }));
+      const bytes = editor.protected ? editor.appendMarks() : editor.append();
+      if (
+        bytes.length <= source.length ||
+        !Buffer.from(bytes.buffer, bytes.byteOffset, source.length).equals(
+          source,
+        )
+      ) {
+        return {
+          status: "unchanged",
+          reason: MARKED_PDF_UNCHANGED.cannotAppend,
+        };
+      }
+      return { status: "marked", bytes, annotationCount };
     },
     catch: (cause) =>
       new MarkedPdfWriteError({
@@ -398,7 +285,6 @@ export const writeMarksIntoPdf = async ({
         cause,
       }),
   });
-  const result = marked.andThen((value) => value);
   if (result.isOk()) {
     return result.value;
   }
@@ -408,8 +294,6 @@ export const writeMarksIntoPdf = async ({
   });
   return {
     status: "unchanged",
-    reason: PdfRevisionAppendError.is(result.error)
-      ? MARKED_PDF_UNCHANGED.cannotAppend
-      : MARKED_PDF_UNCHANGED.unreadable,
+    reason: MARKED_PDF_UNCHANGED.unreadable,
   };
 };

@@ -24,7 +24,7 @@
     "name": "rustfs"
   },
   {
-    "source": "docker.io/amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd",
+    "source": "docker.io/amazon/aws-cli:2.44.1@sha256:376715c9991e3370ee6580edaf4eaf488a4d9a04274b35bd9db76771f9e0d959",
     "name": "aws-cli"
   },
   {
@@ -32,7 +32,7 @@
     "name": "gotenberg"
   },
   {
-    "source": "docker.io/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643",
+    "source": "docker.io/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d",
     "name": "bun"
   },
   {
@@ -40,7 +40,7 @@
     "name": "node"
   },
   {
-    "source": "mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5",
+    "source": "mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe",
     "name": "playwright"
   },
   {

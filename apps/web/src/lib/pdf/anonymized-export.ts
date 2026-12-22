@@ -3,8 +3,11 @@ import { Result } from "better-result";
 import { NEUTRAL_COLORS } from "@stll/brand";
 
 import { ClientOperationError } from "@/lib/errors/client";
-import { hasUnsupportedAnonymizationContent } from "@/lib/pdf/anonymized-export-content.logic";
-import { UnsupportedAnonymizedExportError } from "@/lib/pdf/anonymized-export-errors";
+import {
+  AnonymizedExportPagesChangedError,
+  type BlockedExportPages,
+  UnsupportedAnonymizedExportError,
+} from "@/lib/pdf/anonymized-export-errors";
 import {
   manualRedactionAreaToPdfBox,
   manualRedactionPageMatches,
@@ -16,7 +19,8 @@ import type {
 } from "@/lib/pdf/manual-redaction.logic";
 import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
 import { toPDFSearchViewportBox } from "@/lib/pdf/pdf-search";
-import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
+import { createRasterWriter } from "@/lib/pdf/raster-pdf";
+import { loadViewer } from "@/lib/pdf/viewer-loader";
 
 const EXPORT_SCALE = 2;
 const MASK_PADDING_PT = 1;
@@ -28,10 +32,20 @@ const NO_AREAS: readonly ManualRedactionArea[] = [];
 
 type RasterizeAnonymizedPdfOptions = {
   buffer: ArrayBuffer;
+  confirmedBlackout?: BlockedExportPages | undefined;
   masks: ReadonlyMap<number, readonly PDFSearchBox[]>;
   /** Areas drawn in the reader; honoured only on the PDF they were drawn on. */
   manualRedaction: ManualRedactionExport | null;
 };
+
+const confirmsSamePages = (
+  shown: BlockedExportPages,
+  scanned: BlockedExportPages,
+) =>
+  shown.pageCount === scanned.pageCount &&
+  scanned.pageNumbers.length > 0 &&
+  scanned.pageNumbers.length === shown.pageNumbers.length &&
+  scanned.pageNumbers.every((page, index) => shown.pageNumbers[index] === page);
 
 const manualRedactionMismatch = () =>
   new ClientOperationError({
@@ -41,20 +55,19 @@ const manualRedactionMismatch = () =>
 
 export const rasterizeAnonymizedPdf = async ({
   buffer,
+  confirmedBlackout,
   masks,
   manualRedaction,
 }: RasterizeAnonymizedPdfOptions) =>
   await Result.tryPromise({
     try: async () => {
-      const [{ PDF }, loaded] = await Promise.all([
-        import("@libpdf/core"),
-        loadPdfjs(),
-      ]);
+      const loaded = await loadViewer();
       if (loaded.isErr()) {
         return Result.err(loaded.error);
       }
-      const pdfjs = loaded.value;
-      const loadingTask = pdfjs.getDocument({ data: buffer.slice(0) });
+      const getDocument = loaded.value.createReader();
+      const loadingTask = getDocument({ data: buffer.slice(0) });
+      let output: ReturnType<typeof createRasterWriter> | undefined;
       try {
         const pdfDocument = await loadingTask.promise;
         const areas = manualRedaction?.areas ?? NO_AREAS;
@@ -68,6 +81,7 @@ export const rasterizeAnonymizedPdf = async ({
         ) {
           return Result.err(manualRedactionMismatch());
         }
+        const unsupportedPages: number[] = [];
         let documentPixels = 0;
         // Check the complete document before allocating any raster canvases.
         for (
@@ -110,8 +124,41 @@ export const rasterizeAnonymizedPdf = async ({
               }),
             );
           }
+          if (!(await page.canMask())) {
+            unsupportedPages.push(pageNumber);
+          }
         }
-        const output = PDF.create();
+        // Confirmation belongs to the exact pages shown in the previous scan.
+        // Never use the caller's list to decide which pages may be rendered.
+        const scanned = {
+          pageNumbers: unsupportedPages,
+          pageCount: pdfDocument.numPages,
+        };
+        if (
+          confirmedBlackout !== undefined &&
+          !confirmsSamePages(confirmedBlackout, scanned)
+        ) {
+          return Result.err(
+            new AnonymizedExportPagesChangedError({
+              message: "The pages requiring a blackout have changed",
+            }),
+          );
+        }
+        if (
+          unsupportedPages.length > 0 &&
+          (confirmedBlackout === undefined ||
+            unsupportedPages.length === pdfDocument.numPages)
+        ) {
+          return Result.err(
+            new UnsupportedAnonymizedExportError({
+              message:
+                "The file contains visual content that cannot be checked for sensitive text",
+              ...scanned,
+            }),
+          );
+        }
+        const blackouts = new Set(unsupportedPages);
+        output = createRasterWriter();
         // Rebuild from masked pixels only: copying source pages would preserve
         // covered text, annotations, attachments, and hidden document metadata.
         for (
@@ -120,19 +167,6 @@ export const rasterizeAnonymizedPdf = async ({
           pageNumber += 1
         ) {
           const page = await pdfDocument.getPage(pageNumber);
-          const operators = await page.getOperatorList({
-            annotationMode: pdfjs.AnnotationMode.DISABLE,
-          });
-          if (
-            hasUnsupportedAnonymizationContent(operators.fnArray, pdfjs.OPS)
-          ) {
-            return Result.err(
-              new UnsupportedAnonymizedExportError({
-                message:
-                  "The file contains visual content that cannot be checked for sensitive text",
-              }),
-            );
-          }
           const viewport = page.getViewport({ scale: EXPORT_SCALE });
           const canvas = document.createElement("canvas");
           canvas.width = Math.ceil(viewport.width);
@@ -146,12 +180,16 @@ export const rasterizeAnonymizedPdf = async ({
               }),
             );
           }
-          await page.render({
-            canvas,
-            canvasContext: context,
-            viewport,
-            annotationMode: pdfjs.AnnotationMode.DISABLE,
-          }).promise;
+          if (blackouts.has(pageNumber)) {
+            context.fillStyle = NEUTRAL_COLORS.black;
+            context.fillRect(0, 0, canvas.width, canvas.height);
+          } else {
+            await page.render({
+              canvas,
+              viewport,
+              annotations: false,
+            }).promise;
+          }
           const pageMasks = [...(masks.get(pageNumber - 1) ?? NO_MASKS)];
           for (const area of areas) {
             if (area.pageIndex !== pageNumber - 1) {
@@ -190,34 +228,17 @@ export const rasterizeAnonymizedPdf = async ({
             }
             context.fillRect(rect.left, rect.top, rect.width, rect.height);
           }
-          const pixels = await new Promise<Blob>((resolve, reject) => {
-            canvas.toBlob((blob) => {
-              if (blob) {
-                resolve(blob);
-              } else {
-                reject(
-                  new ClientOperationError({
-                    action: "anonymized-export",
-                    message: "The browser could not encode an export page",
-                  }),
-                );
-              }
-            }, "image/png");
+          await output.append({
+            pixels: context.getImageData(0, 0, canvas.width, canvas.height),
+            width: viewport.width / EXPORT_SCALE,
+            height: viewport.height / EXPORT_SCALE,
           });
-          const image = output.embedPng(
-            new Uint8Array(await pixels.arrayBuffer()),
-          );
-          const width = viewport.width / EXPORT_SCALE;
-          const height = viewport.height / EXPORT_SCALE;
-          output
-            .addPage({ width, height })
-            .drawImage(image, { x: 0, y: 0, width, height });
           canvas.width = 0;
           canvas.height = 0;
-          page.cleanup();
         }
-        return Result.ok(await output.save());
+        return Result.ok(await output.finish());
       } finally {
+        output?.close();
         await loadingTask.destroy();
       }
     },

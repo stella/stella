@@ -1,6 +1,7 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 
 import { EntityDetailSheet } from "@/components/entity-detail-sheet";
+import { useLinkedScreen } from "@/components/linked-screen-header";
 import { useSession } from "@/connection/session-provider";
 
 /**
@@ -13,17 +14,21 @@ const EntityScreen = () => {
     entityId: string;
   }>();
   const { state } = useSession();
-  const router = useRouter();
+  const screen = useLinkedScreen({
+    fallback: "/tasks",
+    presentation: "detail",
+  });
 
   return state.status === "signed-in" ? (
-    <EntityDetailSheet
-      entityId={entityId}
-      onDeleted={() => {
-        router.back();
-      }}
-      source={state.source}
-      workspaceId={workspaceId}
-    />
+    <>
+      <Stack.Screen options={{ ...screen.options, title: "" }} />
+      <EntityDetailSheet
+        entityId={entityId}
+        onDeleted={screen.completed}
+        source={state.source}
+        workspaceId={workspaceId}
+      />
+    </>
   ) : null;
 };
 

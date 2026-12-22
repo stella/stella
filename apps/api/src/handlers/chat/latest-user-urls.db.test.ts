@@ -141,6 +141,7 @@ const rewrite = async ({
 }) => {
   const written = await dbOf(editor)(async (tx) => {
     await keepChatMessageRewriteOnTx({
+      keeping: { type: "edit-history", held: false },
       editorUserId: editor,
       kind,
       recordAuditEvent: NO_AUDIT,

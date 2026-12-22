@@ -1,5 +1,39 @@
 # @stll/ai-catalog
 
+## 0.30.0
+
+### Minor Changes
+
+- [#11989](https://github.com/stella/stella/pull/11989) [`e99d459`](https://github.com/stella/stella/commit/e99d4593f9c334ef5c14898ab98ae5aba6e37041) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Derive Gemini thinking levels from the supported efforts of the offered Google models, including XHIGH.
+
+- [#12016](https://github.com/stella/stella/pull/12016) [`e3ad295`](https://github.com/stella/stella/commit/e3ad2951d940dd1748154db41c6b4187af426143) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh Text Arena ratings, rank, vote counts and confidence bounds for the published model catalog.
+
+## 0.29.0
+
+### Minor Changes
+
+- [#11944](https://github.com/stella/stella/pull/11944) [`7047de6`](https://github.com/stella/stella/commit/7047de6e58a32461f731aaf2fe6f5b9abd31da7a) Thanks [@stella-provenance-updater](https://github.com/apps/stella-provenance-updater)! - Refresh upstream model rates and request capabilities.
+
+## 0.28.0
+
+### Minor Changes
+
+- [#11665](https://github.com/stella/stella/pull/11665) [`599cbc5`](https://github.com/stella/stella/commit/599cbc5f0be826fe540e2878d84b16c0db2c4d04) Thanks [@stella-provenance-updater](https://github.com/apps/stella-provenance-updater)! - Offer Gemini Helium through Google and OpenRouter. Refresh upstream model rates and request capabilities.
+
+## 0.27.1
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+
+## 0.27.0
+
+### Minor Changes
+
+- [#11574](https://github.com/stella/stella/pull/11574) [`27c7b0b`](https://github.com/stella/stella/commit/27c7b0b615b8f0f5be7ff7550a727e91d607faab) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `openai_compatible` runs as a deployment provider: an organization's own OpenAI-compatible server, whose models it lists itself. It leaves `AI_PROVIDERS_WITHOUT_RUNTIME`, joins `TANSTACK_DEPLOYMENT_AI_PROVIDERS`, and its task defaults become `organization-deployment`. `OPENAI_COMPATIBLE_MODEL_ID_PATTERN`, `OPENAI_COMPATIBLE_MAX_MODELS` and `OPENAI_COMPATIBLE_CONTEXT_WINDOW_TOKENS` hold the limits the settings form and the API share.
+
+  In `@stll/ai-catalog/deployment-capabilities`, `DeploymentModel` is a union discriminated by `provider`: `AzureFoundryDeploymentModel` gains `provider: "azure_foundry"`, and `OpenAICompatibleDeploymentModel` carries the admin's declaration (`OPENAI_COMPATIBLE_TOOL_CALLING`, `OPENAI_COMPATIBLE_REPLY_STARTS`, context window) read against `OPENAI_COMPATIBLE_CAPABILITIES`. `resolveAzureFoundryCapability` becomes `resolveDeploymentCapability` and `azureFoundryDeploymentServesRole` becomes `deploymentServesRole`, both taking any `DeploymentModel`; `deploymentWireProvider` names the provider whose request shape a deployment speaks.
+
 ## 0.26.0
 
 ### Minor Changes

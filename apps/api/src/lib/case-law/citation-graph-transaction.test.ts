@@ -1,3 +1,4 @@
+import { Result, TaggedError } from "better-result";
 import { expect, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -6,10 +7,16 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
 import type { TransactionRunner } from "@/api/lib/db/fenced-transaction";
+import {
+  afterCommit,
+  openTransactionCommitEffects,
+} from "@/api/lib/idempotency/commit-effects";
 
 import {
   queueCitationGraphTransaction,
+  runCitationGraphResultTransaction,
   runCitationGraphTransaction,
+  runExclusiveCitationGraphResultTransaction,
   runExclusiveCitationGraphTransaction,
   setCitationGraphGateModeForTesting,
   tryCitationGraphTransaction,
@@ -285,6 +292,83 @@ test("ordinary admission follows the test gate mode; exclusive admission never d
   expect(restored.statements).toEqual([
     "SELECT pg_advisory_xact_lock(hashtext('case_law'), hashtext('citation_resolution_walk'))",
   ]);
+});
+
+class GraphWriteRefused extends TaggedError("GraphWriteRefused")<{
+  message: string;
+}> {}
+
+/**
+ * The harness's runner with the commit-effect scope every production
+ * transaction opens (`scopeTransactions`): effects wait for its commit and
+ * drop with its rollback.
+ */
+const withCommitEffects =
+  (db: ReturnType<typeof harness>): TransactionRunner<typeof db.tx> =>
+  async (run) => {
+    const effects = openTransactionCommitEffects({ independent: true });
+    let durable = false;
+    try {
+      const value = await effects.run(async () => await db.transact(run));
+      durable = true;
+      return value;
+    } finally {
+      effects.settle(durable);
+    }
+  };
+
+test.each([
+  ["ordinary", runCitationGraphResultTransaction],
+  ["exclusive", runExclusiveCitationGraphResultTransaction],
+] as const)(
+  "a typed refusal after writes rolls the %s admission back and keeps the refusal",
+  async (_admission, admit) => {
+    const db = harness();
+    const ran: string[] = [];
+    const refusal = new GraphWriteRefused({ message: "No slug left" });
+    const outcome = await admit(withCommitEffects(db), async (tx) => {
+      await tx.domainWrite();
+      afterCommit(() => {
+        ran.push("refused effect");
+      });
+      return Result.err(refusal);
+    });
+    expect(outcome.isErr() && outcome.error).toBe(refusal);
+    expect(db.statements).toEqual([GATE_LOCK, "domain-write"]);
+    expect(db.outcome()).toEqual({ committed: false, rolledBack: true });
+    expect(ran).toEqual([]);
+
+    const committed = harness();
+    const value = await admit(withCommitEffects(committed), async (tx) => {
+      await tx.domainWrite();
+      afterCommit(() => {
+        ran.push("committed effect");
+      });
+      return Result.ok("written");
+    });
+    expect(value).toEqual(Result.ok("written"));
+    expect(committed.outcome()).toEqual({ committed: true, rolledBack: false });
+    expect(ran).toEqual(["committed effect"]);
+  },
+);
+
+test("a typed admission still rejects with what its transaction failed on", async () => {
+  const failure = new Error("graph acquisition failed");
+  for (const admit of [
+    runCitationGraphResultTransaction,
+    runExclusiveCitationGraphResultTransaction,
+  ]) {
+    const db = harness({ failure });
+    expect(
+      await rejectionOf(
+        admit(db.transact, async (tx) => {
+          await tx.domainWrite();
+          return Result.ok("written");
+        }),
+      ),
+    ).toBe(failure);
+    expect(db.outcome()).toEqual({ committed: false, rolledBack: true });
+  }
 });
 
 test("a callback failure rolls its admitted transaction back", async () => {

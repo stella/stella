@@ -46,6 +46,9 @@ import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
  *   consumers in the same change: REST has no listed clients to wait for;
  * - drops the chat's replay of earlier input names and output keys
  *   (`withCurrentOutputNames`) with the rows they read;
+ * - deletes `MCP_RETIRED_KEYS`: search_case_law and search_legislation
+ *   stop declaring `continuation_token` and the running answer's
+ *   `continuationToken`, `partial`, `phase` and `retryAfterMs`;
  * - renames `document_id` to `consolidation_id` in the provision anchors
  *   read_case_law_decision_blocks serves and preview_cited_provision takes
  *   back: an open reader parses each page strictly and the page is packed
@@ -373,6 +376,82 @@ export const mcpDeprecatedSingleReadFor = (
 ): McpDeprecatedSingleRead | undefined =>
   MCP_DEPRECATED_SINGLE_READS.find((row) => row.tool === toolName);
 
+/**
+ * A key a release removed with nothing in its place. A client that listed the
+ * tools before keeps a schema naming it, so for one stable release the
+ * listing still declares it, as the earlier release listed it: an input is
+ * accepted and dropped before the handler, and an output key is declared and
+ * never served. Removing one is deleting its row, after the first stable
+ * release that no longer declares the key (MCP_SURFACE_FOLLOW_UP).
+ */
+export type McpRetiredKey = {
+  tool: AliasedTool;
+  side: McpDeprecatedAlias["side"];
+  /** A top-level key of the arguments or the payload. */
+  key: string;
+  /** The key's JSON Schema on the listing. */
+  schema: Readonly<Record<string, unknown>>;
+  removeAfter: "next stable release";
+};
+
+const retiredKey = (
+  tool: AliasedTool,
+  side: McpRetiredKey["side"],
+  key: string,
+  schema: McpRetiredKey["schema"],
+): McpRetiredKey => ({
+  tool,
+  side,
+  key,
+  schema,
+  removeAfter: "next stable release",
+});
+
+/**
+ * The keys of an answer that outlived its call, retired once every public
+ * search answers within it. A client of the earlier release repeats a running
+ * call with its token; that call now runs the search, so the token is ignored.
+ */
+const retiredSearchContinuation = (
+  tool: AliasedTool,
+  partial: McpRetiredKey["schema"],
+): McpRetiredKey[] => [
+  retiredKey(tool, "input", "continuation_token", {
+    type: "string",
+    description: "Ignored; the search answers in this call.",
+  }),
+  retiredKey(tool, "output", "continuationToken", { type: "string" }),
+  retiredKey(tool, "output", "partial", partial),
+  retiredKey(tool, "output", "phase", {
+    examples: ["queued", "running", "not_started"],
+    type: "string",
+  }),
+  retiredKey(tool, "output", "retryAfterMs", { type: "number" }),
+];
+
+export const MCP_RETIRED_KEYS: readonly McpRetiredKey[] = [
+  ...retiredSearchContinuation("search_case_law", {
+    type: ["object", "null"],
+    properties: {
+      finishedQueries: { type: "array", items: { type: "string" } },
+      pendingQueries: { type: "array", items: { type: "string" } },
+      decisions: {
+        type: "array",
+        items: { type: "object", additionalProperties: true },
+      },
+    },
+    required: ["finishedQueries", "pendingQueries", "decisions"],
+  }),
+  ...retiredSearchContinuation("search_legislation", { type: "null" }),
+];
+
+/** One tool's retired keys for one side of the wire. */
+export const mcpRetiredKeysFor = (
+  toolName: string,
+  side: McpRetiredKey["side"],
+): readonly McpRetiredKey[] =>
+  MCP_RETIRED_KEYS.filter((row) => row.tool === toolName && row.side === side);
+
 /** One tool's rows for one side of the wire. */
 export const mcpDeprecatedAliasesFor = (
   toolName: string,
@@ -503,8 +582,8 @@ export const withCurrentOutputNames = (
 };
 
 /**
- * Arguments with every deprecated input name moved to the name that replaced
- * it. A call carrying both names of one input with different values is
+ * Arguments with every retired input dropped and every deprecated input name
+ * moved to the name that replaced it. A call carrying both names of one input with different values is
  * refused: choosing one would hide which the caller meant. Inside an array
  * item the refusal is that item's alone (see below).
  */
@@ -519,12 +598,20 @@ export const resolveDeprecatedInputAliases = (
       singleRead?: McpDeprecatedSingleRead;
     }
   | { ok: false; issues: McpAliasIssue[] } => {
+  const retired = mcpRetiredKeysFor(toolName, "input");
+  const sent = retired.some(({ key }) => key in args)
+    ? Object.fromEntries(
+        Object.entries(args).filter(
+          ([key]) => !retired.some((row) => row.key === key),
+        ),
+      )
+    : args;
   const aliases = mcpDeprecatedAliasesFor(toolName, "input");
   const single = mcpDeprecatedSingleReadFor(toolName);
-  if (aliases.length === 0 && (single === undefined || !(single.old in args))) {
-    return { ok: true, value: args };
+  if (aliases.length === 0 && (single === undefined || !(single.old in sent))) {
+    return { ok: true, value: sent };
   }
-  let value: Record<string, unknown> = structuredClone(args);
+  let value: Record<string, unknown> = structuredClone(sent);
   const issues: McpAliasIssue[] = [];
   let readOne: McpDeprecatedSingleRead | undefined;
   if (single !== undefined && single.old in value) {

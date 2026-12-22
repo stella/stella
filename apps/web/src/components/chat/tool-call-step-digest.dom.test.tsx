@@ -430,7 +430,7 @@ describe("what a lookup found, as its own answer says it", () => {
     sourceUrl: null,
   } as const;
 
-  test("a decision read without its details, the passages a search inside it matched and a search still running each show what they found", async () => {
+  test("a decision read without its details, the passages a search inside it matched and a search each show what they found", async () => {
     const view = await renderCard({
       locale: "cs",
       card: (
@@ -461,7 +461,7 @@ describe("what a lookup found, as its own answer says it", () => {
                 tool: "search_case_law",
                 queries: ["zmatečnostní žaloba"],
                 filters: [],
-                outcome: "running",
+                outcome: "ok",
                 found: [decisionRef(1)],
                 foundOmitted: 0,
               },
@@ -477,9 +477,6 @@ describe("what a lookup found, as its own answer says it", () => {
     expect(screen.getAllByText("III.ÚS 2429/24")).toHaveLength(2);
     expect(screen.getByText("3 odpovídající pasáže")).toBeDefined();
     expect(screen.getByText("I.ÚS 1/26 · 15. 4. 2026")).toBeDefined();
-    expect(
-      screen.getByText(csMessages.chat.stepDigest.stillRunning),
-    ).toBeDefined();
     // The decision a search inside it matched counts once with its read.
     expect(screen.getByText("2 rozhodnutí nalezena")).toBeDefined();
     expect(text).not.toContain(csMessages.chat.stepDigest.nothingFound);

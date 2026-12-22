@@ -356,6 +356,14 @@ const NON_DRAFT_OWNERS = new Map<
     },
   ],
   [
+    "components/ai-provider-openai-compatible-fields.tsx#OpenAICompatibleModels",
+    {
+      type: "parent-owned",
+      reason:
+        "Added, edited and removed models go to the enclosing provider draft; the add field holds only the next model's id.",
+    },
+  ],
+  [
     "components/workspaces/properties/inline-option-editor.tsx#OptionRow",
     {
       type: "parent-owned",

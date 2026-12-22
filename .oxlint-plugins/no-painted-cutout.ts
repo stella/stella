@@ -24,7 +24,7 @@
 
 // Extension is required, not stylistic: plugin sources load under Node's ESM
 // resolver as well as Bun's, and Node does not infer one.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 const SPLIT = /[\s"'`{}()]+/u;
 
@@ -51,7 +51,7 @@ const paintsCutout = (value: string): boolean =>
     .split(SPLIT)
     .some((token) => token !== "" && PAINTED_CUTOUT.test(utilityOf(token)));
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-painted-cutout" },
   rules: {
     "no-painted-cutout": {
@@ -83,4 +83,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

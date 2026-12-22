@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -7,7 +7,7 @@ import { DOCUMENT_PROPERTIES_MAX_BYTES } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { rejectionOf } from "@stll/property-testing/rejection";
-import { deferred, settledWithin, withFakeTimers } from "@stll/test-kit";
+import { deferred, settledWithin, useFakeTimers } from "@stll/test-kit";
 
 import { rootDb } from "@/api/db/root";
 import { auditLogs, entities, entityVersions, fields } from "@/api/db/schema";
@@ -102,14 +102,13 @@ describe.skipIf(!enabled)("document property writes bound source reads", () => {
             expect(response.code).toBe(422);
           }
         } else if (hold !== null) {
-          await withFakeTimers(async (timers) => {
-            const failure = rejectionOf(updateDocumentProperties(input));
-            await hold.reached;
-            await timers.advance(30_000);
-            expect(await failure).toMatchObject({
-              _tag: "TimeoutError",
-              timeoutMs: 30_000,
-            });
+          using _timers = useFakeTimers();
+          const failure = rejectionOf(updateDocumentProperties(input));
+          await hold.reached;
+          await jest.advanceTimersByTimeAsync(30_000);
+          expect(await failure).toMatchObject({
+            _tag: "TimeoutError",
+            timeoutMs: 30_000,
           });
         } else {
           const error = await rejectionOf(updateDocumentProperties(input));
@@ -200,7 +199,8 @@ describe.skipIf(!enabled)("document property writes bound source reads", () => {
       { step: "deserialize", priority: "high", name: middlewareName },
     );
     try {
-      await withFakeTimers(async (timers) => {
+      {
+        using _timers = useFakeTimers();
         const state = { settled: false };
         const failure = rejectionOf(
           updateDocumentProperties({
@@ -221,15 +221,15 @@ describe.skipIf(!enabled)("document property writes bound source reads", () => {
           status: 200,
           length: 13,
         });
-        await timers.advance(29_999);
+        await jest.advanceTimersByTimeAsync(29_999);
         expect(state.settled).toBe(false);
         expect(bodyCancelled.settled()).toBe(false);
-        await timers.advance(1);
+        await jest.advanceTimersByTimeAsync(1);
         expect(await failure).toMatchObject({
           _tag: "TimeoutError",
           timeoutMs: 30_000,
         });
-      });
+      }
       await settledWithin(bodyCancelled.promise, {
         description: "the SDK closing the unfinished response body",
         timeoutMs: HAPPY_PATH_TIMEOUT_MS,

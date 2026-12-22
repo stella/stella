@@ -23,7 +23,10 @@ import {
   isKnownModelSelection,
   isKnownModelSelectionForRole,
   isProviderRoleSupported,
+  isStoredProviderDraft,
   missingRequiredRolePicks,
+  OPENAI_COMPATIBLE_MODEL_LIMIT,
+  openAICompatibleModelIdIssue,
   projectDefaultRoleModels,
   projectProviderDefaultRoleModels,
   PROVIDER_KEYS,
@@ -41,6 +44,7 @@ import {
 import type {
   AzureFoundryProviderDraft,
   CatalogProviderValue,
+  OpenAICompatibleProviderDraft,
   RoleModelSelections,
   StoredDecisionModel,
 } from "@/components/ai-config-role-models.logic";
@@ -788,7 +792,6 @@ describe("OpenAI decision settings", () => {
       provider: "openai",
       modelId: "gpt-6-luna",
       region: "global",
-      apiKeyMasked: undefined,
     } as const satisfies StoredDecisionModel;
     expect(
       decisionModelDraft({ state: { kind: "untouched" }, stored }),
@@ -1208,5 +1211,245 @@ describe("Azure AI Foundry deployments", () => {
     expect(
       hasProviderCredentialChanges({ draft: azure(), stored: undefined }),
     ).toBe(true);
+  });
+});
+
+describe("OpenAI-compatible server", () => {
+  const ENDPOINT = "https://llm.internal.test/v1";
+  const QWEN = {
+    id: "qwen3:32b",
+    toolCalling: "supported",
+    replyStart: "reasoning",
+    contextWindowTokens: 40_960,
+  } as const;
+  const LLAMA = {
+    id: "meta-llama/Llama-3.1-8B-Instruct",
+    toolCalling: "unsupported",
+    replyStart: "answer",
+    contextWindowTokens: 131_072,
+  } as const;
+  const server = (
+    overrides: Partial<Omit<OpenAICompatibleProviderDraft, "provider">> = {},
+  ): OpenAICompatibleProviderDraft => ({
+    provider: "openai_compatible",
+    apiKey: "",
+    apiKeyMasked: "sk-l****9f2c",
+    endpoint: ENDPOINT,
+    models: [QWEN, LLAMA],
+    savedModels: "validated",
+    region: "global",
+    replacingKey: false,
+    ...overrides,
+  });
+
+  test("projects a stored server with its models, with or without a key", () => {
+    const stored = {
+      provider: "openai_compatible",
+      endpoint: ENDPOINT,
+      openAICompatibleModels: { status: "validated", models: [QWEN, LLAMA] },
+      region: "global",
+    } as const;
+    expect(
+      providerDraftsFromStoredProviders([
+        { ...stored, apiKeyMasked: "sk-l****9f2c" },
+      ]),
+    ).toEqual([server()]);
+    const keyless = providerDraftsFromStoredProviders([stored]);
+    expect(keyless).toEqual([server({ apiKeyMasked: undefined })]);
+    // A server saved without a key is still a saved provider.
+    expect(keyless.every(isStoredProviderDraft)).toBe(true);
+    expect(
+      isStoredProviderDraft(createProviderCredentialDraft("openai_compatible")),
+    ).toBe(false);
+    expect(
+      providerDraftsFromStoredProviders([
+        {
+          ...stored,
+          openAICompatibleModels: {
+            status: "needs-validation",
+            models: [QWEN],
+          },
+        },
+      ]),
+    ).toEqual([
+      server({
+        apiKeyMasked: undefined,
+        models: [QWEN],
+        savedModels: "needs-validation",
+      }),
+    ]);
+  });
+
+  test("a new server needs an address and a complete model, never a key", () => {
+    const draft = createProviderCredentialDraft("openai_compatible");
+    expect(draft).toEqual({
+      provider: "openai_compatible",
+      apiKey: "",
+      endpoint: "",
+      models: [],
+      savedModels: "unsaved",
+      region: "global",
+      replacingKey: true,
+    });
+    expect(hasUsableProviderDrafts([draft])).toBe(false);
+    expect(hasUsableProviderDrafts([{ ...draft, endpoint: ENDPOINT }])).toBe(
+      false,
+    );
+    const withModel = { ...draft, endpoint: ENDPOINT, models: [QWEN] };
+    expect(hasUsableProviderDrafts([withModel])).toBe(true);
+    // A model whose context window is still blank, or out of bounds, blocks.
+    expect(
+      hasUsableProviderDrafts([
+        { ...withModel, models: [{ ...QWEN, contextWindowTokens: null }] },
+      ]),
+    ).toBe(false);
+    expect(
+      hasUsableProviderDrafts([
+        { ...withModel, models: [{ ...QWEN, contextWindowTokens: 1024 }] },
+      ]),
+    ).toBe(false);
+  });
+
+  test("checks a typed model id before it is listed", () => {
+    const models = [QWEN];
+    expect(
+      openAICompatibleModelIdIssue({ id: "hf.co/org/model:Q4_K_M", models }),
+    ).toBeNull();
+    expect(openAICompatibleModelIdIssue({ id: "-leading", models })).toBe(
+      "invalid",
+    );
+    expect(openAICompatibleModelIdIssue({ id: "with space", models })).toBe(
+      "invalid",
+    );
+    expect(openAICompatibleModelIdIssue({ id: "qwen3:32b", models })).toBe(
+      "duplicate",
+    );
+    expect(
+      openAICompatibleModelIdIssue({
+        id: "one-more",
+        models: Array.from(
+          { length: OPENAI_COMPATIBLE_MODEL_LIMIT },
+          (_, index) => ({ ...QWEN, id: `model-${String(index)}` }),
+        ),
+      }),
+    ).toBe("limit");
+  });
+
+  test("serializes the address, models and key change, never a region", () => {
+    expect(
+      serializeProviderDrafts([server({ endpoint: `  ${ENDPOINT}  ` })]),
+    ).toEqual([
+      {
+        provider: "openai_compatible",
+        endpoint: ENDPOINT,
+        models: [QWEN, LLAMA],
+      },
+    ]);
+    // A typed key replaces the stored one.
+    expect(
+      serializeProviderDrafts([
+        server({ apiKey: " sk-local-2 ", replacingKey: true }),
+      ]).at(0),
+    ).toMatchObject({ apiKey: "sk-local-2" });
+    // Replacing the stored key with nothing removes it.
+    expect(
+      serializeProviderDrafts([server({ replacingKey: true })]).at(0),
+    ).toMatchObject({ apiKey: null });
+    // A new server saved without a key sends no key at all.
+    expect(
+      serializeProviderDrafts([
+        server({ apiKeyMasked: undefined, replacingKey: true }),
+      ]).at(0),
+    ).not.toHaveProperty("apiKey");
+  });
+
+  test("removing the stored key, the address and model declarations are unsaved changes", () => {
+    const stored = server();
+    expect(hasProviderCredentialChanges({ draft: server(), stored })).toBe(
+      false,
+    );
+    expect(
+      hasProviderCredentialChanges({
+        draft: server({ replacingKey: true }),
+        stored,
+      }),
+    ).toBe(true);
+    expect(
+      hasProviderCredentialChanges({
+        draft: server({ endpoint: `${ENDPOINT} ` }),
+        stored,
+      }),
+    ).toBe(false);
+    expect(
+      hasProviderCredentialChanges({
+        draft: server({ models: [{ ...QWEN, replyStart: "answer" }, LLAMA] }),
+        stored,
+      }),
+    ).toBe(true);
+    expect(
+      hasProviderCredentialChanges({
+        draft: server({
+          models: [QWEN, { ...LLAMA, contextWindowTokens: 65_536 }],
+        }),
+        stored,
+      }),
+    ).toBe(true);
+  });
+
+  test("offers every listed model for each mode but PDF", () => {
+    const source = server();
+    for (const role of ROLE_KEYS) {
+      const served = role !== "pdf";
+      expect(isProviderRoleSupported("openai_compatible", role)).toBe(served);
+      expect(getModelOptionsForRole({ source, role })).toEqual(
+        served ? [QWEN.id, LLAMA.id] : [],
+      );
+    }
+    // A model whose window is being retyped keeps its place in the modes.
+    expect(
+      getModelOptionsForRole({
+        source: server({ models: [{ ...QWEN, contextWindowTokens: null }] }),
+        role: "chat",
+      }),
+    ).toEqual([QWEN.id]);
+    expect(
+      isKnownModelSelection({
+        provider: "openai_compatible",
+        modelId: QWEN.id,
+      }),
+    ).toBe(false);
+  });
+
+  test("an organization on its own server alone picks a model for each mode that owns its task, and PDF stays unassigned", () => {
+    const providers = [server()];
+    const picks = {
+      chat: { provider: "openai_compatible", modelId: QWEN.id },
+      fast: { provider: "openai_compatible", modelId: LLAMA.id },
+      reasoning: { provider: "openai_compatible", modelId: QWEN.id },
+    } as const;
+    expect(rolesRequiringPick(providers)).toEqual([
+      "chat",
+      "fast",
+      "reasoning",
+    ]);
+    expect(serializeRoleOverrides({ providers, overrides: picks })).toEqual({
+      kind: "valid",
+      overrides: picks,
+    });
+    expect(
+      serializeRoleOverrides({
+        providers,
+        overrides: {
+          ...picks,
+          pdf: { provider: "openai_compatible", modelId: QWEN.id },
+        },
+      }).kind,
+    ).toBe("invalid");
+    expect(
+      retainRoleOverridesForProviders({
+        providers: [server({ models: [QWEN] })],
+        overrides: picks,
+      }),
+    ).toEqual({ chat: picks.chat, reasoning: picks.reasoning });
   });
 });

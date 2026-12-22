@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { workspaceViewTemplates } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -96,7 +96,7 @@ const createViewTemplate = createSafeHandler(
     }
 
     const insertResult = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
+      resultTx(safeDb, async (tx) => {
         await withAggregateLock({
           aggregate: "personalCatalog",
           id: { organizationId: session.activeOrganizationId, userId: user.id },
@@ -115,10 +115,12 @@ const createViewTemplate = createSafeHandler(
         );
 
         if (existingCount >= LIMITS.viewTemplatesPerUser) {
-          throw new HandlerError({
-            status: 400,
-            message: "View template limit reached",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "View template limit reached",
+            }),
+          );
         }
 
         const workspaceProperties = await tx.query.properties.findMany({
@@ -180,10 +182,12 @@ const createViewTemplate = createSafeHandler(
 
         const row = rows.at(0);
         if (!row) {
-          throw new HandlerError({
-            status: 409,
-            message: "A view template with this name already exists",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              message: "A view template with this name already exists",
+            }),
+          );
         }
 
         await recordAuditEvent(tx, {
@@ -202,7 +206,7 @@ const createViewTemplate = createSafeHandler(
           },
         });
 
-        return { id: row.id };
+        return Result.ok({ id: row.id });
       }),
     );
 

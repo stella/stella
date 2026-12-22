@@ -473,7 +473,7 @@ describe("public case-law route boundary", () => {
       source.indexOf("const publicLawReadGuards"),
     );
     const validation = source.slice(
-      source.indexOf("const startRoleValidation"),
+      source.indexOf("const validateRole"),
       source.indexOf("const ensureRoleValidated"),
     );
     const publicRead = source.slice(
@@ -509,6 +509,13 @@ describe("public case-law route boundary", () => {
       "set_config('transaction_read_only', 'on', true)",
     );
     expect(sharedReadGuards).toContain("set_config('statement_timeout',");
+    // The reader role is taken in the guard statement, transaction-local; a
+    // second spelling of the downgrade would be a path the guards skip.
+    expect(sharedReadGuards).toContain("set_config('role', ");
+    expect(guards).toContain("export const PUBLIC_LAW_READER_ROLE_GUARD = [");
+    expect(guards).toContain("stellaPublicLawReader.name,");
+    expect(source).not.toMatch(/SET\s+(?:LOCAL\s+)?ROLE/iu);
+    expect(publicRead).toContain("publicLawReadGuards(),");
     expect(sharedReadGuards).toContain("set_config('lock_timeout',");
     expect(sharedReadGuards).toContain(
       "set_config('idle_in_transaction_session_timeout',",
@@ -536,8 +543,14 @@ describe("public case-law route boundary", () => {
     expect(publicRead.indexOf("configureReadTransaction(")).toBeLessThan(
       publicRead.indexOf("return await fn(tx)"),
     );
-    expect(validation).toContain(
-      'external.roleValidation = { status: "idle" }',
+    // Only a validation that succeeded is kept, and only once it settled:
+    // a failed one leaves the state unvalidated, so the next caller retries.
+    const validated = 'external.roleValidation = { status: "validated" }';
+    expect(validation.indexOf(validated)).toBeGreaterThan(
+      validation.indexOf('await withPublicReadIo("database"'),
+    );
+    expect(source).toContain(
+      'roleValidation: { status: "unvalidated" } | { status: "validated" };',
     );
   });
 

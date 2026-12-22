@@ -15,6 +15,8 @@ import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { readBudgetPages } from "@/api/lib/db/read-budgets";
+import { LIMITS } from "@/api/lib/limits";
+import { previewCaseLawResultsArgs } from "@/api/mcp/stella-tools";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
@@ -26,7 +28,11 @@ import { withQueryPerfFixture } from "./fixture";
 import { QUERY_PERF_OWNER_DEADLINES } from "./owner-deadlines";
 import { READ_BUDGET_PROFILES } from "./registry";
 import { requestSurfaceIds } from "./request-surface-definition";
-import { measuredRequests, REQUEST_SURFACES } from "./request-surfaces";
+import {
+  measuredRequests,
+  previewCaseLawToolSurface,
+  REQUEST_SURFACES,
+} from "./request-surfaces";
 import { measureRequestWork } from "./request-work";
 import allowanceLedger from "./request-work-allowances.json";
 import { installRequestWorkEngine } from "./request-work-engine";
@@ -138,6 +144,16 @@ test("every list is measured at length one and at its schema's maximum", () => {
         panic(`${key}: the schema states no maximum`),
     });
   }
+});
+
+test("the largest panel exercises a full batch of distinct decisions per topic", () => {
+  const input = v.parse(previewCaseLawResultsArgs, {
+    groups: previewCaseLawToolSurface.dimensions.groups.max,
+  });
+  const ids = input.groups.flatMap((group) => group.decision_ids);
+  expect(new Set(ids).size).toBe(
+    LIMITS.caseLawSearchQueriesMax * LIMITS.caseLawDecisionBatchMax,
+  );
 });
 
 const SURFACE_DEFINITION =
@@ -718,7 +734,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
         },
       });
     },
-    REQUEST_WORK_TIMEOUT_MS + 60_000, // timeout: seeds two corpus sizes and measures 96 requests twice at each, inside the fixture's own deadline.
+    REQUEST_WORK_TIMEOUT_MS + 60_000, // timeout: seeds two corpus sizes and measures every request twice at each, inside the fixture's own deadline.
   );
 
   test(

@@ -39,7 +39,7 @@
 // property. A cap set from a CSS stylesheet, or from a style object imported
 // from another file, is not seen.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   classBaseName,
@@ -319,7 +319,7 @@ const FIX =
   "@stll/ui/composer-frame, which caps and scrolls it; a form field uses " +
   "Textarea's maxRows and fieldSizing.";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-adhoc-textbox-growth" },
   rules: {
     "no-adhoc-textbox-growth": {
@@ -373,4 +373,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

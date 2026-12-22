@@ -7,7 +7,7 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { documentTranslationRuns } from "@/api/db/schema";
 import { createDocumentTranslationRunBodySchema } from "@/api/handlers/document-translations/schemas";
 import { memberAIAccessError } from "@/api/lib/ai-config-response";
-import { captureError } from "@/api/lib/analytics/capture";
+import { captureError, detached } from "@/api/lib/analytics/capture";
 import {
   ACCOUNT_ACCESS,
   authorizeHandlerUsage,
@@ -31,7 +31,9 @@ import {
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import type { EntityVersionFile } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
   effect: "write",
@@ -50,6 +52,15 @@ const config = {
   permissions: { entity: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "write",
+  idempotency: { type: "replay" },
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Creates a translation run. Only the worker creates the output document.",
+  },
+  realtime: noResourceSetUpdates(
+    "Translation clients poll the run. The worker creates the output document after translation completes.",
+  ),
   mcp: {
     type: "capability",
     reason: "document_processing",
@@ -280,11 +291,17 @@ export const createDocumentTranslationRunHandler = ({
               );
             }
 
-            await checked.handoff({
-              runId,
-              organizationId: checked.organizationId,
-              workspaceId: checked.workspaceId,
-              userId: checked.userId,
+            afterCommit(() => {
+              detached(
+                async () =>
+                  await checked.handoff({
+                    runId,
+                    organizationId: checked.organizationId,
+                    workspaceId: checked.workspaceId,
+                    userId: checked.userId,
+                  }),
+                "document-translation.handoff",
+              );
             });
             return Result.ok({ type: "started" as const, runId });
           }),

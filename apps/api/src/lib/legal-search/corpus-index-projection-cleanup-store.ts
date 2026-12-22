@@ -17,8 +17,10 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
@@ -461,14 +463,17 @@ const lockCleanupCandidatesTx = async (
       limit: wanted,
       excludedIntentIds: seen,
     });
-    seen.push(...rows.map(({ id }) => id));
+    pushEach(
+      seen,
+      rows.map(({ id }) => id),
+    );
     // db-await-in-loop: locks follow the page they decide
     const locked = await lockDecidableCleanupPageTx(tx, {
       family: options.family,
       generation: options.generation,
       page: rows,
     });
-    decidable.push(...locked.decidable);
+    pushEach(decidable, locked.decidable);
     skippedLocked += locked.skippedLocked;
     if (rows.length < wanted || decidable.length >= options.limit) {
       break;
@@ -2476,8 +2481,8 @@ export const reopenCorpusProjectionCleanupTx = async (
   if (identities.length !== intentIds.length) {
     return panic("Corpus projection cleanup reopen identities changed");
   }
-  const statePredicate = or(
-    ...identities.map(({ family, generation, entityId }) =>
+  const statePredicate = anyOf(
+    identities.map(({ family, generation, entityId }) =>
       and(
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.generation, generation),
@@ -2638,8 +2643,8 @@ type ChargeExpiredAppendStatesOptions = {
 };
 
 const expiredAppendTargets = (targets: readonly ExpiredAppendStateTarget[]) =>
-  or(
-    ...targets.map((row) =>
+  anyOf(
+    targets.map((row) =>
       and(
         eq(corpusIndexProjectionStates.entityId, row.entityId),
         eq(corpusIndexProjectionStates.desiredEpoch, row.epoch),

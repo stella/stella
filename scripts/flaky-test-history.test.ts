@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import { digestFile, type FailureRecord } from "./ci-failure-digest";
@@ -36,6 +37,7 @@ import {
   type Registry,
   serializeRegistry,
 } from "./flaky-test-quarantine";
+import { workflowJobSteps, workflowStepByName } from "./workflow-steps";
 
 const NOW = new Date("2026-10-17T12:00:00.000Z");
 const FILE = "apps/web/src/widget.test.ts";
@@ -558,13 +560,19 @@ describe("evidence collection", () => {
     }
   });
 
-  const artifacts = (runIds: readonly number[]) =>
+  const artifacts = (
+    runIds: readonly number[],
+    dates: (id: number) => { created_at: string; expires_at: string } = () => ({
+      created_at: at(2),
+      expires_at: at(-5),
+    }),
+  ) =>
     JSON.stringify([
       {
         total_count: runIds.length,
         artifacts: runIds.map((id) => ({
           expired: false,
-          created_at: at(2),
+          ...dates(id),
           workflow_run: { id, head_sha: sha(id) },
         })),
       },
@@ -689,6 +697,90 @@ describe("evidence collection", () => {
     expect(
       buildHistory({ evidence: collected.value.evidence, exists })[ID],
     ).toHaveLength(1);
+  });
+
+  test("uploads cover the full history window without admitting older or expiring evidence", async () => {
+    const workflow = Bun.YAML.parse(
+      await Bun.file(
+        path.join(import.meta.dir, "../.github/workflows/ci.yml"),
+      ).text(),
+    );
+    const retention = (
+      [
+        ["ci-result", "Upload failure digest"],
+        ["ci-tests", "Upload quarantined test outcomes"],
+      ] as const
+    ).map(([job, name]) => {
+      const inputs = workflowStepByName(workflowJobSteps(workflow, job), name)[
+        "with"
+      ];
+      return v.parse(v.object({ "retention-days": v.number() }), inputs)[
+        "retention-days"
+      ];
+    });
+    const first = NOW.getTime() - HISTORY_WINDOW_DAYS * DAY_MS;
+    const createdAt = (id: number) =>
+      new Date(id === 3 ? first - 1000 : first).toISOString();
+    const retentionMs = Math.min(...retention) * DAY_MS;
+    const workdir = mkdtempSync(path.join(tmpdir(), "flaky-history-"));
+    roots.push(workdir);
+    const downloads: string[] = [];
+    const gh: Gh = async (args) => {
+      const [command, ...rest] = args;
+      if (command === "run") {
+        downloads.push(rest.at(1) ?? "");
+        return Result.ok("");
+      }
+      const url = rest.at(-1) ?? "";
+      if (
+        url.includes("/workflows/ci.yml/runs") &&
+        url.includes(`created=${at(HISTORY_WINDOW_DAYS).slice(0, 10)}`)
+      ) {
+        return Result.ok(
+          JSON.stringify([
+            {
+              total_count: 3,
+              workflow_runs: [1, 2, 3].map((id) => ({
+                id,
+                head_sha: sha(id),
+                head_branch: "main",
+                conclusion: "failure",
+                run_started_at: createdAt(id),
+              })),
+            },
+          ]),
+        );
+      }
+      if (url.includes("/workflows/") || url.includes("/jobs?")) {
+        return Result.ok(
+          JSON.stringify(
+            url.includes("/jobs?")
+              ? [{ jobs: [] }]
+              : [{ total_count: 0, workflow_runs: [] }],
+          ),
+        );
+      }
+      return Result.ok(
+        url.includes("name=ci-failures")
+          ? artifacts([1, 2, 3], (id) => ({
+              created_at: createdAt(id),
+              expires_at: new Date(
+                id === 2
+                  ? NOW.getTime() + 60 * 1000
+                  : Date.parse(createdAt(id)) + retentionMs,
+              ).toISOString(),
+            }))
+          : artifacts([]),
+      );
+    };
+    const collected = await collectEvidence({
+      gh,
+      repository: "stella/stella",
+      now: NOW,
+      workdir,
+    });
+    expect(collected.isOk()).toBe(true);
+    expect(downloads).toEqual(["1"]);
   });
 
   test("a week of digests downloads eight at a time and keeps the listing's order", async () => {
@@ -826,7 +918,7 @@ describe("evidence collection", () => {
     });
 
     expect(collected.isErr() ? collected.error.message : "").toBe(
-      "artifact gone",
+      "Failed to download ci-failures for run 1: artifact gone",
     );
     // Only the downloads already in flight when the first one failed.
     expect(downloaded).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
@@ -1027,6 +1119,7 @@ describe("evidence collection", () => {
             artifacts: page.createdAt.map((createdAt) => ({
               expired: false,
               created_at: createdAt,
+              expires_at: at(-5),
               workflow_run: null,
             })),
           })),

@@ -13,14 +13,14 @@ import type { CSSProperties } from "react";
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { panic } from "better-result";
-import { cva } from "class-variance-authority";
-import type { VariantProps } from "class-variance-authority";
 
 import { useIsMobile } from "../hooks/use-mobile";
 import { PanelLeftIcon, PanelRightIcon } from "../icons";
 import { Slot } from "../lib/slot";
 import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
+import { cva } from "../lib/variants";
+import type { VariantProps } from "../lib/variants";
 import { Button } from "./button";
 import { Input } from "./input";
 import { Separator } from "./separator";

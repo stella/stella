@@ -1,11 +1,17 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
+import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
 import {
   CONTACT_IMPORT_FIELDS,
   CONTACT_IMPORT_SCHEMA_VERSION,
 } from "@stll/api-contract";
+import {
+  CONTACT_EXPORT_MEDIA_TYPES,
+  matchesContactExportVariant,
+  resolveContactExportVariant,
+} from "@stll/api-contract/contact-export";
 
 import { contactToPortableImport } from "@/api/handlers/contacts/contact-import-export";
 import {
@@ -13,10 +19,54 @@ import {
   parseContactImportDocument,
   previewContactImport,
 } from "@/api/handlers/contacts/contact-import-file";
+import exportDirectory from "@/api/handlers/contacts/export";
 import { selectedContactsSchema } from "@/api/handlers/contacts/selection/export";
 import { createSafeId } from "@/api/lib/branded-types";
 import { escapeCSV } from "@/api/lib/csv";
 import { LIMITS } from "@/api/lib/limits";
+
+test("the directory accepts only its advertised download formats or the default", () => {
+  const { query, transport } = exportDirectory.config;
+  expect(v.parse(query, {})).toEqual({});
+  expect(transport.type).toBe("file-response");
+  expect(transport.response.mediaTypes).toEqual([
+    "text/csv; charset=utf-8",
+    "application/json",
+  ]);
+  for (const [format, mediaType] of Object.entries(
+    CONTACT_EXPORT_MEDIA_TYPES,
+  )) {
+    deepStrictEqual(v.parse(query, { format }), { format });
+    expect(transport.response.mediaTypes).toContain(mediaType);
+  }
+  for (const format of ["", "pdf", "CSV", ["csv", "json"], null]) {
+    expect(v.safeParse(query, { format }).success).toBe(false);
+  }
+});
+
+test("the other advertised file type cannot satisfy a directory download", () => {
+  for (const query of [{}, { format: "csv" }, { format: "json" }] as const) {
+    const variant = resolveContactExportVariant(query);
+    const json = "format" in query && query.format === "json";
+    const expected = json ? "Application/JSON; charset=utf-8" : "Text/CSV";
+    const swapped = json ? "text/csv" : "application/json";
+    const file = (contentType: string) =>
+      new Response("payload", { headers: { "content-type": contentType } });
+    expect(matchesContactExportVariant(variant, file(expected))).toBe(true);
+    for (const wrong of [
+      file(swapped),
+      file("application/octet-stream"),
+      new Response(new Uint8Array([0])),
+      new Response(null, { headers: { "content-type": expected } }),
+      new Response("payload", {
+        status: 201,
+        headers: { "content-type": expected },
+      }),
+    ]) {
+      expect(matchesContactExportVariant(variant, wrong)).toBe(false);
+    }
+  }
+});
 
 test("the portable export roundtrips through the mapping import suggests", () => {
   const portable = contactToPortableImport({

@@ -1,6 +1,7 @@
-import { createEnv } from "@t3-oss/env-core";
 import { panic } from "better-result";
 import { existsSync, statSync } from "node:fs";
+
+import { createServerEnv } from "@stll/env";
 
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { envFeatureAccess } from "@/api/env-feature-access";
@@ -34,7 +35,7 @@ if (apiRuntimeEnv.violation !== null) {
  * API server boots. The side-effect-free schema lives in env-schema.ts so
  * repository tooling can inspect it without initializing the application.
  */
-const envApi = createEnv({
+const envApi = createServerEnv({
   server: envApiServerSchema,
   emptyStringAsUndefined: true,
   runtimeEnv: apiRuntimeEnv.runtimeEnv,

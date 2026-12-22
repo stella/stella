@@ -725,7 +725,7 @@ describe("workspace hygiene", () => {
           scripts: {
             typecheck,
             "typecheck:src":
-              "bun check --no-pretty --all --project=tsconfig.src.json",
+              "bun check -i --no-pretty --all --project=tsconfig.src.json",
           },
         }),
       );
@@ -739,7 +739,7 @@ describe("workspace hygiene", () => {
     expect(await validateWorkspaceRoot(rootDir, LOCAL)).toContainEqual({
       path: "apps/api/package.json",
       message:
-        "scripts.typecheck must use bun check --no-pretty --all --project=<tsconfig>; found bun scripts/unchecked-wrapper.ts",
+        "scripts.typecheck must use bun check -i --no-pretty --all --project=<tsconfig>; found bun scripts/unchecked-wrapper.ts",
     });
   });
 
@@ -750,7 +750,7 @@ describe("workspace hygiene", () => {
         name: "@stll/web",
         scripts: {
           check: "echo success",
-          typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+          typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
         },
       },
     });
@@ -822,7 +822,7 @@ describe("workspace hygiene", () => {
         scripts: {
           "check:docs": "bun scripts/lint.ts --no-type-aware docs.ts",
           "typecheck:plugins":
-            "bun check --no-pretty --all --project=tsconfig.oxlint-plugins.json",
+            "bun check -i --no-pretty --all --project=tsconfig.oxlint-plugins.json",
         },
       },
       webPackageJson: {
@@ -870,7 +870,6 @@ describe("workspace hygiene", () => {
       rootPackageJson: {
         devDependencies: {
           "@stll/oxlint-config": "5.0.0",
-          "oxlint-tsgolint": "8.1.0",
           turbo: "2.10.3",
         },
       },
@@ -927,11 +926,10 @@ describe("workspace hygiene", () => {
     );
   });
 
-  test("rejects deprecated Oxc and non-Bun typecheck scripts", async () => {
+  test("rejects extra TypeScript installs and non-Bun typecheck scripts", async () => {
     const rootDir = createWorkspaceRoot({
       rootPackageJson: {
         devDependencies: {
-          "oxlint-tsgolint": "0.25.0",
           turbo: "2.10.3",
         },
       },
@@ -950,12 +948,7 @@ describe("workspace hygiene", () => {
       expect.arrayContaining([
         {
           message:
-            "devDependencies.oxlint-tsgolint must be an exact version of major 7 or later; found 0.25.0",
-          path: "package.json",
-        },
-        {
-          message:
-            "scripts.typecheck must use bun check --no-pretty --all --project=<tsconfig>; found tsc --noEmit",
+            "scripts.typecheck must use bun check -i --no-pretty --all --project=<tsconfig>; found tsc --noEmit",
           path: "apps/web/package.json",
         },
         {
@@ -1017,7 +1010,7 @@ describe("workspace hygiene", () => {
         dependencies: { typescript6: "catalog:" },
         name: "@stll/scripts",
         scripts: {
-          typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+          typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
         },
       }),
     );
@@ -1043,7 +1036,7 @@ describe("workspace hygiene", () => {
         dependencies: { compiler: "npm:typescript@6.0.3" },
         name: "@stll/scripts",
         scripts: {
-          typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+          typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
         },
       }),
     );
@@ -1084,14 +1077,12 @@ const createWorkspaceRoot = ({
       ...(isRecord(rootPackageJson["catalog"])
         ? rootPackageJson["catalog"]
         : {}),
-      oxlint: repositoryPackage.catalog.oxlint,
       tsrs: repositoryPackage.catalog.tsrs,
     },
     catalogs: { ts6: { typescript: "6.0.3" } },
     devDependencies: {
       "@stll/oxlint-config":
         repositoryPackage.devDependencies["@stll/oxlint-config"],
-      "oxlint-tsgolint": repositoryPackage.devDependencies["oxlint-tsgolint"],
       tsrs: "catalog:",
       ...rootDevDependencies,
     },
@@ -1107,7 +1098,7 @@ const createWorkspaceRoot = ({
       devDependencies: { tsrs: "catalog:" },
       name: "@stll/api",
       scripts: {
-        typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+        typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
       },
     }),
   );
@@ -1137,7 +1128,7 @@ const createWorkspaceRoot = ({
     JSON.stringify({
       name: "@stll/scripts",
       scripts: {
-        typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+        typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
       },
     }),
   );

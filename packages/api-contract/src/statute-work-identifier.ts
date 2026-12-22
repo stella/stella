@@ -1,6 +1,9 @@
+import { panic } from "better-result";
+
 import { MAGYAR_KOZLONY_WORK_URN_PREFIX } from "./magyar-kozlony-designation";
 import {
   isPublicCountry,
+  PUBLIC_COUNTRIES,
   type PublicCountry,
 } from "./public-country-capability";
 
@@ -14,6 +17,9 @@ import {
  *   act designation folded under a URN prefix
  *   (`urn:hu:magyar-kozlony:2013-evi-v-torveny`), read by
  *   `magyar-kozlony-designation`.
+ * - `codified`: each section of a code is a Work under its publisher's own
+ *   address, one prefix per code (`/us/usc/t42/s1983`). It carries no act
+ *   number or year.
  * - `undeclared`: no statute of the country is public yet.
  *
  * Total over the public country list, so no country reaches the statute
@@ -22,6 +28,7 @@ import {
 export type StatuteWorkIdentifierForm =
   | { type: "eli"; jurisdiction: string; origin: string }
   | { type: "magyar_kozlony"; prefix: string }
+  | { type: "codified"; prefixes: readonly string[] }
   | { type: "undeclared"; reason: string };
 
 const UNDECLARED = {
@@ -32,14 +39,19 @@ const UNDECLARED = {
 export const STATUTE_WORK_IDENTIFIERS = {
   AUT: UNDECLARED,
   BRA: UNDECLARED,
+  ESP: UNDECLARED,
   COE: UNDECLARED,
   CZE: { type: "eli", jurisdiction: "cz", origin: "https://www.e-sbirka.cz" },
   EU: UNDECLARED,
   GBR: UNDECLARED,
   HUN: { type: "magyar_kozlony", prefix: MAGYAR_KOZLONY_WORK_URN_PREFIX },
+  ITA: UNDECLARED,
   POL: UNDECLARED,
   SVK: { type: "eli", jurisdiction: "sk", origin: "https://www.slov-lex.sk" },
-  USA: UNDECLARED,
+  USA: {
+    type: "codified",
+    prefixes: ["/us/usc/t", "https://www.ecfr.gov/current/title-"],
+  },
 } as const satisfies Record<PublicCountry, StatuteWorkIdentifierForm>;
 
 const FORMS: readonly StatuteWorkIdentifierForm[] = Object.values(
@@ -71,3 +83,30 @@ export const statuteWorkIdentifierForm = (
     ? STATUTE_WORK_IDENTIFIERS[canonical]
     : UNDECLARED;
 };
+
+const formNames = (
+  form: StatuteWorkIdentifierForm,
+  identifier: string,
+): boolean => {
+  switch (form.type) {
+    case "eli":
+      return identifier.startsWith(`${form.origin}/eli/${form.jurisdiction}/`);
+    case "magyar_kozlony":
+      return identifier.startsWith(form.prefix);
+    case "codified":
+      return form.prefixes.some((prefix) => identifier.startsWith(prefix));
+    case "undeclared":
+      return false;
+    default:
+      form satisfies never;
+      return panic("Unknown statute work identifier form");
+  }
+};
+
+/** The country whose publisher names its Works the way a stored identifier is written, or null. */
+export const statuteIdentifierCountry = (
+  identifier: string,
+): PublicCountry | null =>
+  PUBLIC_COUNTRIES.find((country) =>
+    formNames(STATUTE_WORK_IDENTIFIERS[country], identifier),
+  ) ?? null;

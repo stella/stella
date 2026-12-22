@@ -8,6 +8,7 @@ import {
   runCheckedScopedHandler,
 } from "@/api/lib/api-handlers";
 import { toSafeId } from "@/api/lib/branded-types";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { copyOrganizationFiles } from "@/api/lib/files/copy-organization-files";
 import {
   copyOrganizationFile,
@@ -21,6 +22,7 @@ import {
 } from "@/api/lib/proofs/checked-transaction";
 import { runCheckedAction } from "@/api/lib/rate-limit/action-admission";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { createRunStoreDouble } from "@/api/tests/helpers/subagent-run-store-double";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const organizationId = toSafeId<"organization">("checked_org");
@@ -387,22 +389,44 @@ test("checked subagent batches use checked dispatcher and organization", async (
       managedAIResidency: "eu",
       thirdPartyBoundary: { type: "direct" },
       buildSubagentToolset: () => ({}),
+      refRegistry: createChatRefRegistry(),
+      toolWorkspaceIds: [],
     },
-    subagents: [{ task: "checked", expectedOutput: "checked answer" }],
-    fastModelInfo: {
-      availability: "available",
-      keySource: "instance",
-      provider: "anthropic",
-      modelId: "claude-sonnet-4-6",
+    subagents: [
+      {
+        entry: { task: "checked", expectedOutput: "checked answer" },
+        price: { type: "unmetered" },
+      },
+    ],
+    usage: { type: "unmetered" },
+    roleModels: {
+      fast: {
+        availability: "available",
+        keySource: "instance",
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+      },
+      turn: {
+        availability: "available",
+        keySource: "instance",
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+      },
     },
     dependencies: {
+      runs: createRunStoreDouble().store,
       runSubagent: async ({
         organizationId: seen,
       }: {
         organizationId: string;
       }) => {
         calls.push(seen);
-        return { outcome: "completed", text: "checked", usage: undefined };
+        return {
+          outcome: "completed",
+          text: "checked",
+          transcript: [],
+          usage: undefined,
+        };
       },
     },
   });
@@ -420,10 +444,15 @@ test("checked subagent batches use checked dispatcher and organization", async (
     const subagent =
       context.scratch.subagents.at(0) ??
       panic("Checked batch fixture has no subagent");
-    subagent.task = "other";
+    const { entry } = subagent;
+    if (entry.action === "continue") {
+      panic("Checked batch fixture starts its subagent");
+    }
+    entry.task = "other";
     context.scratch.dependencies.runSubagent = async () => ({
       outcome: "completed",
       text: "other",
+      transcript: [],
       usage: undefined,
     });
     const result = await runCheckedSubagentBatch({

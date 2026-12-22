@@ -1,12 +1,17 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import {
+  DOCUMENT_PROPERTY_MIME_TYPES,
+  hasDocumentProperties,
+} from "@stll/api-contract";
 import type { AUTHORED_DOCUMENT_PROPERTY_KEYS } from "@stll/api-contract";
 import {
   filePartIdSchema,
   parseFilePartId,
 } from "@stll/api-contract/file-parts";
 import { MARKED_PDF_EXPORT_MODES } from "@stll/api-contract/marked-pdf-export";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { readDocumentProperties } from "@/api/handlers/files/document-properties";
 import {
@@ -162,6 +167,7 @@ export const readEmailHtmlPreviewEndpoint = createSafeHandler(
 
 export const printPdfEndpoint = createSafeHandler(
   {
+    responseMediaType: PDF_MIME_TYPE,
     effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
@@ -197,6 +203,15 @@ export const printPdfEndpoint = createSafeHandler(
 
 export const stampedDownloadEndpoint = createSafeHandler(
   {
+    transport: {
+      type: "file-response",
+      response: { mediaTypes: [DOCX_MIME_TYPE] as const },
+      alternative: {
+        type: "none",
+        reason:
+          "Only the stamped download renders the document with its stamp.",
+      },
+    },
     effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
@@ -352,6 +367,19 @@ export const updateDocumentPropertiesEndpoint = createSafeHandler(
 
 export const scrubbedDownloadEndpoint = createSafeHandler(
   {
+    transport: {
+      type: "file-response",
+      response: {
+        mediaTypes: Object.keys(DOCUMENT_PROPERTY_MIME_TYPES).filter(
+          hasDocumentProperties,
+        ),
+      },
+      alternative: {
+        type: "none",
+        reason:
+          "Only the scrubbed download removes embedded properties from the returned file.",
+      },
+    },
     effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
@@ -393,6 +421,7 @@ export const scrubbedDownloadEndpoint = createSafeHandler(
  */
 export const markedDownloadEndpoint = createSafeHandler(
   {
+    responseMediaType: PDF_MIME_TYPE,
     effect: "write",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,

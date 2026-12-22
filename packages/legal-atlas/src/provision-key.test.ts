@@ -78,8 +78,8 @@ describe("provision identity construction", () => {
           expect(provision.reference).toEqual(ref);
           expect(provision.workEli).toBe(work.eli);
           const decoded = parseProvisionKey(formatProvisionKey(provision));
-          expect(decoded).not.toBeNull();
-          if (decoded === null) {
+          expect(decoded?.type).toBe("section");
+          if (decoded?.type !== "section") {
             return;
           }
           expect(decoded.jurisdiction).toBe(provision.jurisdiction);
@@ -276,6 +276,9 @@ describe("provision identity construction", () => {
     '["CZE","89/2012 Sb."]',
     '["CZE","89/2012 Sb.","par_5","2026-01-01"]',
     '["XXX","89/2012 Sb.","par_5"]',
+    '["USA","26 C.F.R. 1.401(k)-1(T)","s1.401(k)-1(T)"]',
+    '["USA","26 C.F.R. 1.401(k)-1","s1.401(k)-1(T)"]',
+    '["USA","26 C.F.R. 240.11a1-1(T)","s240.11a1-1(T)"]',
     '["SVK","89/2012 Sb.","par_5"]',
     '["CZE","","par_5"]',
     '["CZE","89/2012 Sb.",""]',

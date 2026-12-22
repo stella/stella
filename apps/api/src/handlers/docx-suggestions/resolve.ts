@@ -26,6 +26,7 @@ const resolveDocxSuggestion = createSafeHandler(
   {
     effect: "write",
     contract: "patch",
+    idempotency: { type: "replay" },
     description:
       "Record a decision on one pending redline suggestion: accepted (with " +
       "the mode the change was applied in) or rejected. This records the " +

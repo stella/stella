@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Sustituirá la clave guardada al guardar los cambios.",
       "noModelResults": "No hay modelos ofrecidos que coincidan",
       "noProviders": "Aún no hay claves de proveedores.",
+      "openAICompatible": {
+        "addModel": "Añadir modelo",
+        "checkFailed": "El servidor no superó la comprobación. Revisa su URL base, su clave y sus modelos.",
+        "contextWindowFor": "Ventana de contexto de {model}, en tokens",
+        "contextWindowInvalid": "Indica la ventana de contexto de {model}, de {min} a {max} tokens.",
+        "endpointHint": "La raíz de la API del servidor, terminada en /v1. Un servidor en una red privada solo es accesible en una instancia autoalojada cuyo operador permita su dirección.",
+        "keyOptional": "La clave de API es opcional. Déjala vacía si el servidor no la requiere.",
+        "keyRemovedOnSave": "Al guardar con el campo de la clave vacío, se elimina la clave guardada.",
+        "modelDuplicate": "{model} ya está en la lista.",
+        "modelIdPlaceholder": "ID del modelo",
+        "modelInvalid": "Un ID de modelo empieza por una letra o un dígito y solo contiene letras, dígitos y los caracteres . _ : / @ + -, hasta 256 caracteres.",
+        "modelLimit": "La lista está llena. Quita un modelo para añadir otro.",
+        "models": "Modelos en este servidor",
+        "modelsHint": "Indica el ID de cada modelo exactamente como lo muestra el servidor.",
+        "needsValidation": "La dirección de este servidor ya no está permitida. Indica una URL base permitida y guarda para validarla. Hasta entonces, las solicitudes de IA a este servidor fallarán.",
+        "noModels": "Todavía no hay modelos.",
+        "provider": "Servidor compatible con OpenAI",
+        "replyStart": {
+          "answer": "Empieza con la respuesta",
+          "reasoning": "Empieza con razonamiento"
+        },
+        "replyStartFor": "Dónde empieza {model} su respuesta",
+        "replyStartHint": "Algunos modelos de razonamiento abren el bloque de razonamiento ya en el propio prompt, por lo que sus respuestas empiezan con razonamiento.",
+        "toolCalling": {
+          "supported": "Llama a herramientas",
+          "unsupported": "Sin llamadas a herramientas"
+        },
+        "toolCallingFor": "Llamadas a herramientas de {model}"
+      },
       "openaiInsufficientQuota": "Revisa el presupuesto de tu proyecto de OpenAI y la facturación de la API. Añade saldo o aumenta el límite correspondiente y vuelve a intentarlo.",
       "openaiProjectOrganizationMismatch": "Usa una clave de API del proyecto y la organización de OpenAI que corresponden. Revisa sus ajustes de acceso y vuelve a intentarlo.",
       "openrouterNoCredits": "Añade saldo en la sección de facturación de OpenRouter y vuelve a intentarlo.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Solo credencial privada",
       "searchPlaceholder": "Buscar conexiones",
       "title": "Conexiones",
-      "turnedOff": "Desactivada"
+      "turnedOff": "Desactivada",
+      "writePolicyAllowWrites": "Permitir escritura",
+      "writePolicyAskBeforeWriting": "Preguntar antes de escribir",
+      "writePolicyLabel": "Acceso de escritura para {name}",
+      "writePolicyReadOnly": "Solo lectura",
+      "writePolicyUpdateError": "No se pudo actualizar el acceso de escritura"
     },
     "organization": {
       "activeMembers": "Miembros activos",
@@ -987,7 +1021,6 @@
           "certificateLoaded": "Cargado",
           "clientIdLabel": "ID de cliente",
           "clientSecretLabel": "Secreto de cliente",
-          "importPhotos": "Importar fotos de perfil en el primer inicio de sesión (User.Read)",
           "connectionCheck": "Tu proveedor de identidad debe tener exactamente estos valores. Contienen el ID de esta conexión, que una configuración continuada desde el enlace de otro administrador conserva.",
           "connectionIdLabel": "ID de conexión",
           "discoveryEndpointLabel": "Punto de conexión de descubrimiento (opcional)",
@@ -1002,6 +1035,7 @@
           "idpCertLabel": "Certificado de firma X.509 (PEM)",
           "idpEntityIdLabel": "Entity ID del proveedor de identidad",
           "idpSignInUrlLabel": "URL de inicio de sesión del proveedor de identidad",
+          "importPhotos": "Importar fotos de perfil en el primer inicio de sesión (User.Read)",
           "issuerLabel": "URL del emisor (Issuer)",
           "keepPrevious": "Conservar los datos anteriores",
           "load": "Cargar",

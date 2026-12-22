@@ -17,9 +17,12 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 
 import {
+  abortTransaction,
   type SafeDb,
   type SafeDbError,
+  type SafeDbOrTx,
   transactionAbortError,
+  withScopedResultTx,
 } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -76,8 +79,8 @@ import type { CheckpointRestore } from "@/api/handlers/chat/resumed-answers";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
 import { lockedChatThreadContextModeOnTx } from "@/api/handlers/chat/thread-shares/access";
 import {
+  chatRewriteKeepingOnTx,
   keepChatMessageRewriteOnTx,
-  rewriteKeepsHistoryOnTx,
   rewriteTooLongError,
   rewriteWhileOthersQueuedError,
   sharedRewriteWaitsForOnTx,
@@ -131,7 +134,7 @@ type InsertMessagesProps = {
   messages: PersistableChatMessage[];
   pings: ChatRunPings;
   recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
+  database: SafeDbOrTx;
   threadId: SafeId<"chatThread">;
   turnAcceptance?: ChatTurnAcceptance | undefined;
   turnSettlement?: ChatTurnSettlement | undefined;
@@ -232,7 +235,9 @@ const applyChatTurnWritesOnTx = async ({
   pings: ChatRunPings;
   settlement: ChatTurnSettlement | undefined;
   tx: Transaction;
-}): Promise<ChatTurnWrites> => {
+}): Promise<
+  Result<ChatTurnWrites, ChatTurnStopRequestedError | ChatTurnNotOwnedError>
+> => {
   const accepted =
     acceptance === undefined
       ? undefined
@@ -242,7 +247,7 @@ const applyChatTurnWritesOnTx = async ({
   }
   const writes = { superseded: accepted?.superseded };
   if (settlement === undefined) {
-    return writes;
+    return Result.ok(writes);
   }
   const { result: settled, released } = await settleOrReleaseOnTx({
     pings,
@@ -251,15 +256,19 @@ const applyChatTurnWritesOnTx = async ({
   });
   switch (settled) {
     case "settled":
-      return { ...writes, released };
+      return Result.ok({ ...writes, released });
     case "stop-requested":
-      throw new ChatTurnStopRequestedError({
-        message: "The user stopped the chat turn before it settled",
-      });
+      return Result.err(
+        new ChatTurnStopRequestedError({
+          message: "The user stopped the chat turn before it settled",
+        }),
+      );
     case "not-owned":
-      throw new ChatTurnNotOwnedError({
-        message: "Another execution settled the chat turn first",
-      });
+      return Result.err(
+        new ChatTurnNotOwnedError({
+          message: "Another execution settled the chat turn first",
+        }),
+      );
     default:
       settled satisfies never;
       return panic(`Unhandled settlement: ${String(settled)}`);
@@ -333,7 +342,7 @@ const applyThreadNamesOnTx = async ({
 };
 
 const applyChatDataScopeReplacementOnTx = async ({
-  keepsHistory,
+  keepsMatters,
   recordAuditEvent,
   replacement,
   threadId,
@@ -341,10 +350,10 @@ const applyChatDataScopeReplacementOnTx = async ({
   workspaceId,
 }: {
   /**
-   * The rewrite keeps what it replaces (`chat_message_rewrites`), so the
-   * scope only widens: the kept content still draws on every matter it did.
+   * The thread holds kept messages (`chat_message_rewrites`), so the scope
+   * only widens: the kept content still draws on every matter it did.
    */
-  keepsHistory: boolean;
+  keepsMatters: boolean;
   recordAuditEvent: AuditRecorder;
   replacement: ChatDataScopeReplacement | undefined;
   threadId: SafeId<"chatThread">;
@@ -354,7 +363,7 @@ const applyChatDataScopeReplacementOnTx = async ({
   if (replacement === undefined) {
     return;
   }
-  if (keepsHistory) {
+  if (keepsMatters) {
     await expandThreadDataScopeOnTx({
       newWorkspaceIds: replacement.newDataWorkspaceIds,
       recordAuditEvent,
@@ -380,15 +389,13 @@ const insertMessages = async ({
   messages,
   pings,
   recordAuditEvent,
-  safeDb,
+  database,
   threadId,
   turnAcceptance,
   turnSettlement,
   userId,
   workspaceId,
-}: InsertMessagesProps): Promise<
-  Result<ChatTurnWrites, HandlerError<409> | SafeDbError>
-> => {
+}: InsertMessagesProps) => {
   if (messages.length === 0) {
     return Result.ok(NO_TURN_WRITES);
   }
@@ -398,7 +405,7 @@ const insertMessages = async ({
     sendMode: acceptedSendMode,
   });
 
-  const insertResult = await safeDb(async (tx) => {
+  return await withScopedResultTx(database, async (tx) => {
     if (marksUsedAnonymization) {
       await lockThreadStoredContentTransitionOnTx(tx, threadId);
     }
@@ -409,7 +416,12 @@ const insertMessages = async ({
         tx,
       }))
     ) {
-      return false;
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          message: "A chat turn is already running",
+        }),
+      );
     }
     await applyChatDataScopeExpansionOnTx({
       expansion: dataScopeExpansion,
@@ -456,17 +468,6 @@ const insertMessages = async ({
       tx,
     });
   });
-
-  return insertResult.andThen((inserted) =>
-    inserted !== false
-      ? Result.ok(inserted)
-      : Result.err(
-          new HandlerError({
-            status: 409,
-            message: "A chat turn is already running",
-          }),
-        ),
-  );
 };
 
 export type PersistMessageProps = {
@@ -482,15 +483,18 @@ export type PersistMessageProps = {
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace"> | null;
   persistencePlan: MessagePersistencePlan;
-  deleteMessageIds?: SafeId<"chatMessage">[];
-  dataScopeReplacement?: ChatDataScopeReplacement | undefined;
   /** Refreshes the thread's search document once its messages changed. */
   indexThread: typeof upsertChatThreadSearchDocument;
 };
 
 export const persistMessage = async (props: PersistMessageProps) => {
   const result = await withChatRunPings(
-    async (pings) => await runPersistMessage({ ...props, pings }),
+    async (pings) =>
+      await runPersistMessage({
+        ...props,
+        database: { safeDb: props.safeDb },
+        pings,
+      }),
   );
   // Refresh the thread's global-search document whenever its messages
   // actually changed. Fire-and-forget: indexing must never block or
@@ -594,12 +598,6 @@ type TerminalSettlement = {
   outcome: ChatTurnOutcome;
 };
 
-/** A finished turn as stored: how its message was written, and as what. */
-type FinalizedTurn = {
-  persistencePlan: Exclude<MessagePersistencePlan, { type: "none" }>;
-  settlement: TerminalSettlement;
-};
-
 /**
  * The terminal message as its outcome stores it. A stopped turn closes every
  * call that can no longer run or be answered (`stoppedAssistantMessage`),
@@ -645,19 +643,16 @@ const terminalSettlement = ({
   };
 };
 
-const isStopRequested = (error: { cause?: unknown }): boolean =>
-  ChatTurnStopRequestedError.is(error.cause);
-
 /**
  * Settle once as `outcome`; if the user's stop committed first, settle again
  * as the stop. The stop request never disappears once recorded, so the
  * second attempt cannot be refused for the same reason.
  */
-const settleHonouringStop = async <T, E extends { cause?: unknown }>(
+const settleHonouringStop = async <T, E>(
   settle: (stopped: boolean) => Promise<Result<T, E>>,
 ): Promise<Result<T, E>> => {
   const settled = await settle(false);
-  return Result.isError(settled) && isStopRequested(settled.error)
+  return Result.isError(settled) && ChatTurnStopRequestedError.is(settled.error)
     ? await settle(true)
     : settled;
 };
@@ -749,55 +744,51 @@ export const finalizeAssistantTurn = async ({
   workspaceId: SafeId<"workspace"> | null;
   indexThread: typeof upsertChatThreadSearchDocument;
 }) => {
-  const persistResult = await settleHonouringStop(
-    async (
+  const persistResult = await settleHonouringStop(async (stopped) => {
+    // The run streamed: it may have started any approved call.
+    const settlement = terminalSettlement({
+      outcome,
+      owningAssistantMessage,
+      responseMessage,
       stopped,
-    ): Promise<Result<FinalizedTurn, HandlerError<409> | SafeDbError>> => {
-      // The run streamed: it may have started any approved call.
-      const settlement = terminalSettlement({
-        outcome,
-        owningAssistantMessage,
-        responseMessage,
-        stopped,
-        unstarted: NO_UNSTARTED_APPROVALS,
-      });
-      const persistencePlan = planAssistantFinishPersistence({
-        existingIds,
-        finishOutcome: settlement.outcome,
-        message: settlement.message,
-      });
+      unstarted: NO_UNSTARTED_APPROVALS,
+    });
+    const persistencePlan = planAssistantFinishPersistence({
+      existingIds,
+      finishOutcome: settlement.outcome,
+      message: settlement.message,
+    });
 
-      // A terminal stream always supplies an assistant message. Silently
-      // accepting `none` would acknowledge the stream while leaving its durable
-      // turn running forever.
-      if (persistencePlan.type === "none") {
-        panic("Assistant turn produced no persistence plan");
-      }
+    // A terminal stream always supplies an assistant message. Silently
+    // accepting `none` would acknowledge the stream while leaving its durable
+    // turn running forever.
+    if (persistencePlan.type === "none") {
+      panic("Assistant turn produced no persistence plan");
+    }
 
-      const persisted = await persistMessage({
-        acceptedSendMode,
-        dataScopeExpansion,
-        threadNames,
-        persistencePlan,
-        recordAuditEvent,
-        safeDb,
-        threadId,
-        turnSettlement: {
-          kind: "outcome",
-          assistantMessageId: settlement.message.id,
-          execution,
-          outcome: settlement.outcome,
-        },
-        userId,
-        workspaceId,
-        indexThread,
-      });
-      if (Result.isError(persisted)) {
-        return Result.err(persisted.error);
-      }
-      return Result.ok({ persistencePlan, settlement });
-    },
-  );
+    const persisted = await persistMessage({
+      acceptedSendMode,
+      dataScopeExpansion,
+      threadNames,
+      persistencePlan,
+      recordAuditEvent,
+      safeDb,
+      threadId,
+      turnSettlement: {
+        kind: "outcome",
+        assistantMessageId: settlement.message.id,
+        execution,
+        outcome: settlement.outcome,
+      },
+      userId,
+      workspaceId,
+      indexThread,
+    });
+    if (Result.isError(persisted)) {
+      return Result.err(persisted.error);
+    }
+    return Result.ok({ persistencePlan, settlement });
+  });
   if (Result.isError(persistResult)) {
     return Result.err(persistResult.error);
   }
@@ -1002,7 +993,7 @@ export const persistHandedOverChatTurn = async ({
 > & {
   /** The released run's message as it stands. */
   responseMessage: PersistableChatMessage;
-}): Promise<Result<HandedOverChatTurn, HandlerError<409> | SafeDbError>> => {
+}) => {
   const planOf = (message: PersistableChatMessage) =>
     owningAssistantMessage === undefined
       ? ({ type: "insert", message } as const)
@@ -1186,26 +1177,38 @@ export const persistStoppedChatTurn = async (
 ) =>
   await persistTerminalAssistantTurn({ ...props, outcome: USER_STOP_OUTCOME });
 
+/** What a rewrite does to the thread's history beside the message it stores. */
+type HistoryRewrite = {
+  dataScopeReplacement: ChatDataScopeReplacement | undefined;
+  /** Whether the thread holds kept messages once this rewrite is stored. */
+  holdsCopies: boolean;
+  /** Keeps what has to be kept, then removes the messages. */
+  removeMessages: () => Promise<void>;
+  removedMessageIds: readonly SafeId<"chatMessage">[];
+};
+
 const runPersistMessage = async ({
   acceptedSendMode = null,
   dataScopeExpansion,
   threadNames,
   pings,
   recordAuditEvent,
-  safeDb,
+  database,
   threadId,
   turnAcceptance,
   turnSettlement,
   userId,
   workspaceId,
   persistencePlan,
-  deleteMessageIds = [],
-  dataScopeReplacement,
-  keptRewrite,
-}: PersistMessageProps & {
+  historyRewrite,
+}: Omit<PersistMessageProps, "safeDb"> & {
+  /**
+   * Its own transaction, or the caller's: there a refusal comes back as the
+   * Result and the caller's transaction decides what it rolls back.
+   */
+  database: SafeDbOrTx;
   pings: ChatRunPings;
-  /** A rewrite that keeps what it replaces and removes. */
-  keptRewrite?: { kind: ChatMessageRewriteKind } | undefined;
+  historyRewrite?: HistoryRewrite | undefined;
 }) => {
   if (persistencePlan.type === "insert") {
     return await insertMessages({
@@ -1215,7 +1218,7 @@ const runPersistMessage = async ({
       messages: [persistencePlan.message],
       pings,
       recordAuditEvent,
-      safeDb,
+      database,
       threadId,
       turnAcceptance,
       turnSettlement,
@@ -1229,7 +1232,7 @@ const runPersistMessage = async ({
       messages: [persistencePlan.message],
       sendMode: acceptedSendMode,
     });
-    const updateResult = await safeDb(async (tx) => {
+    return await withScopedResultTx(database, async (tx) => {
       if (marksUsedAnonymization) {
         await lockThreadStoredContentTransitionOnTx(tx, threadId);
       }
@@ -1240,7 +1243,12 @@ const runPersistMessage = async ({
           tx,
         }))
       ) {
-        return false;
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            message: "A chat turn is already running",
+          }),
+        );
       }
       await applyChatDataScopeExpansionOnTx({
         expansion: dataScopeExpansion,
@@ -1250,53 +1258,19 @@ const runPersistMessage = async ({
         workspaceId,
       });
       await applyChatDataScopeReplacementOnTx({
-        keepsHistory: keptRewrite !== undefined,
+        keepsMatters: historyRewrite?.holdsCopies === true,
         recordAuditEvent,
-        replacement: dataScopeReplacement,
+        replacement: historyRewrite?.dataScopeReplacement,
         threadId,
         tx,
         workspaceId,
       });
       await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
-      // Before anything is replaced or removed, so it is kept as it stood.
-      if (keptRewrite !== undefined) {
-        await keepChatMessageRewriteOnTx({
-          editorUserId: userId,
-          kind: keptRewrite.kind,
-          recordAuditEvent,
-          removedMessageIds: deleteMessageIds,
-          replacedMessageId: persistencePlan.messageId,
-          threadId,
-          tx,
-          workspaceId,
-        });
-      }
-      if (deleteMessageIds.length > 0) {
-        await tx
-          .delete(chatMessages)
-          .where(
-            and(
-              eq(chatMessages.threadId, threadId),
-              inArray(chatMessages.id, deleteMessageIds),
-            ),
-          );
-
-        // One truncation is one audit group: the deletions are recorded
-        // together so they share a single groupId.
-        await recordAuditEvent(
-          tx,
-          deleteMessageIds.map((deletedMessageId) => ({
-            action: AUDIT_ACTION.DELETE,
-            resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-            resourceId: deletedMessageId,
-            workspaceId,
-            metadata: { threadId, reason: "truncate_for_replay" },
-          })),
-        );
-      }
+      await historyRewrite?.removeMessages();
 
       await reconcileChatCompactionChainOnTx({
-        deletedMessageIds: deleteMessageIds,
+        deletedMessageIds:
+          historyRewrite === undefined ? [] : historyRewrite.removedMessageIds,
         persistencePlan,
         threadId,
         tx,
@@ -1335,88 +1309,26 @@ const runPersistMessage = async ({
         tx,
       });
     });
-
-    return updateResult.andThen((updated) =>
-      updated !== false
-        ? Result.ok(updated)
-        : Result.err(
-            new HandlerError({
-              status: 409,
-              message: "A chat turn is already running",
-            }),
-          ),
-    );
   }
 
-  if (persistencePlan.type === "none") {
-    // A turn accepted in anonymized send mode marks the thread even when it
-    // writes no message (a resend of an already-persisted user message):
-    // readers gate raw-content reuse on that mark, so it must not depend on
-    // which persistence plan the turn happened to take.
-    const marksUsedAnonymization = shouldMarkThreadUsedAnonymization({
-      messages: [],
-      sendMode: acceptedSendMode,
-    });
-    if (
-      turnAcceptance === undefined &&
-      turnSettlement === undefined &&
-      !marksUsedAnonymization
-    ) {
-      return Result.ok(NO_TURN_WRITES);
-    }
-    const turnResult = await safeDb(async (tx) => {
-      if (marksUsedAnonymization) {
-        await lockThreadStoredContentTransitionOnTx(tx, threadId);
-      }
-      if (
-        !(await reserveChatTurnAcceptanceOnTx({
-          acceptance: turnAcceptance,
-          pings,
-          tx,
-        }))
-      ) {
-        return false;
-      }
-      await applyChatDataScopeExpansionOnTx({
-        expansion: dataScopeExpansion,
-        recordAuditEvent,
-        threadId,
-        tx,
-        workspaceId,
-      });
-      if (marksUsedAnonymization) {
-        // audit: skip — thread-level turn bookkeeping. The sibling plans
-        // leave the same chat_threads mark unaudited and audit the message
-        // rows they write; this plan writes no message row.
-        await tx
-          .update(chatThreads)
-          .set({ usedAnonymization: true })
-          .where(eq(chatThreads.id, threadId));
-      }
-      return await applyChatTurnWritesOnTx({
-        acceptance: turnAcceptance,
-        pings,
-        settlement: turnSettlement,
-        tx,
-      });
-    });
-    return turnResult.andThen((written) =>
-      written !== false
-        ? Result.ok(written)
-        : Result.err(
-            new HandlerError({
-              status: 409,
-              message: "A chat turn is already running",
-            }),
-          ),
-    );
-  }
+  persistencePlan satisfies { type: "none" };
 
+  // A turn accepted in anonymized send mode marks the thread even when it
+  // writes no message (a resend of an already-persisted user message):
+  // readers gate raw-content reuse on that mark, so it must not depend on
+  // which persistence plan the turn happened to take.
   const marksUsedAnonymization = shouldMarkThreadUsedAnonymization({
-    messages: [persistencePlan.insertMessage],
+    messages: [],
     sendMode: acceptedSendMode,
   });
-  const replaceResult = await safeDb(async (tx) => {
+  if (
+    turnAcceptance === undefined &&
+    turnSettlement === undefined &&
+    !marksUsedAnonymization
+  ) {
+    return Result.ok(NO_TURN_WRITES);
+  }
+  return await withScopedResultTx(database, async (tx) => {
     if (marksUsedAnonymization) {
       await lockThreadStoredContentTransitionOnTx(tx, threadId);
     }
@@ -1427,7 +1339,12 @@ const runPersistMessage = async ({
         tx,
       }))
     ) {
-      return false;
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          message: "A chat turn is already running",
+        }),
+      );
     }
     await applyChatDataScopeExpansionOnTx({
       expansion: dataScopeExpansion,
@@ -1436,60 +1353,15 @@ const runPersistMessage = async ({
       tx,
       workspaceId,
     });
-    await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
-    const deletedMessageId = persistencePlan.deleteMessageId;
-    await tx
-      .delete(chatMessages)
-      .where(
-        and(
-          eq(chatMessages.id, deletedMessageId),
-          eq(chatMessages.threadId, threadId),
-        ),
-      );
-
-    await reconcileChatCompactionChainOnTx({
-      deletedMessageIds: [deletedMessageId],
-      persistencePlan,
-      threadId,
-      tx,
-    });
-
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.DELETE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-      resourceId: deletedMessageId,
-      workspaceId,
-      metadata: { threadId, reason: "delete_and_reinsert" },
-    });
-
-    const insertedMessage = persistencePlan.insertMessage;
-    await tx.insert(chatMessages).values({
-      content: chatMessageContentFromMessage(insertedMessage),
-      id: insertedMessage.id,
-      role: insertedMessage.role,
-      threadId,
-      userId,
-      workspaceId,
-      memoryExtractionEligible: await isThreadMemoryEnabled({
-        tx,
-        threadId,
-        userId,
-      }),
-    });
-    await tx
-      .update(chatThreads)
-      .set({
-        updatedAt: new Date(),
-        ...(marksUsedAnonymization ? { usedAnonymization: true } : {}),
-      })
-      .where(eq(chatThreads.id, threadId));
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.CREATE,
-      resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-      resourceId: insertedMessage.id,
-      workspaceId,
-      metadata: { threadId, role: insertedMessage.role },
-    });
+    if (marksUsedAnonymization) {
+      // audit: skip — thread-level turn bookkeeping. The sibling plans
+      // leave the same chat_threads mark unaudited and audit the message
+      // rows they write; this plan writes no message row.
+      await tx
+        .update(chatThreads)
+        .set({ usedAnonymization: true })
+        .where(eq(chatThreads.id, threadId));
+    }
     return await applyChatTurnWritesOnTx({
       acceptance: turnAcceptance,
       pings,
@@ -1497,20 +1369,23 @@ const runPersistMessage = async ({
       tx,
     });
   });
-
-  return replaceResult.andThen((replaced) =>
-    replaced !== false
-      ? Result.ok(replaced)
-      : Result.err(
-          new HandlerError({
-            status: 409,
-            message: "A chat turn is already running",
-          }),
-        ),
-  );
 };
 
-type PersistClaimedReplayMessageProps = PersistMessageProps & {
+/**
+ * A write that settles no turn meets no settlement refusal: only
+ * `applyChatTurnWritesOnTx` given a settlement answers with one.
+ */
+export const withoutSettlementRefusal = <E>(
+  error: E | ChatTurnStopRequestedError | ChatTurnNotOwnedError,
+) =>
+  ChatTurnStopRequestedError.is(error) || ChatTurnNotOwnedError.is(error)
+    ? panic("A write that settles no turn was refused as a settlement")
+    : error;
+
+type PersistClaimedReplayMessageProps = Omit<
+  PersistMessageProps,
+  "turnSettlement"
+> & {
   claim: ChatTurnExecutionClaim;
   /** The member's answer under their client's id, receipted on the claim. */
   command?: ChatCommand | undefined;
@@ -1546,11 +1421,6 @@ type ClaimedReplay =
 
 const NOT_CLAIMED = { answers: undefined, execution: null } as const;
 
-const safeDbOnTransaction = (tx: Transaction): SafeDb =>
-  async function transactionSafeDb(operation) {
-    return Result.ok(await operation(tx));
-  };
-
 /**
  * What a member's message does to the thread's history: `append` a new
  * message, which waits behind a turn waiting on the member and behind
@@ -1576,7 +1446,14 @@ type ChatMemberMessagePlacementOf =
       kind: ChatMessageRewriteKind;
     };
 
-type PersistAcceptedMessageWithClaimProps = PersistMessageProps & {
+type PersistAcceptedMessageWithClaimProps = Omit<
+  PersistMessageProps,
+  "turnSettlement"
+> & {
+  /** What a rewrite removes: every message after the one it replaces. */
+  deleteMessageIds?: SafeId<"chatMessage">[];
+  /** What a rewrite's history draws on, read before the thread lock. */
+  dataScopeReplacement?: ChatDataScopeReplacement | undefined;
   /** Where the message goes in the thread; read for a member's own turn. */
   placement: ChatMemberMessagePlacementOf;
   /** The history the message's plan read: its persistence plan, deletions,
@@ -1703,6 +1580,8 @@ const takeTurnSourceOnTx = async ({
  */
 export const persistAcceptedMessageWithClaim = async ({
   command,
+  dataScopeReplacement,
+  deleteMessageIds = [],
   placement,
   plannedContextMode,
   plannedOnHistory,
@@ -1730,28 +1609,28 @@ export const persistAcceptedMessageWithClaim = async ({
                 threadId: turnAcceptance.threadId,
                 tx,
               });
-        // A rewrite that keeps what it replaces (in a shared thread, or one
-        // that already keeps rewrites) is decided under the thread lock
-        // before the reservation, which supersedes a turn waiting on its
-        // sender: it waits for other people's unsettled turn and for their
+        // What a rewrite keeps is decided under the thread lock before the
+        // reservation, which supersedes a turn waiting on its sender. One
+        // that keeps an edit history (in a shared thread, or one that already
+        // has it) waits for other people's unsettled turn and for their
         // queued messages, which were written after the history it replaces.
-        const keptRewrite =
-          placement.type === CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite &&
-          (await rewriteKeepsHistoryOnTx({
-            contextMode: plannedContextMode,
-            threadId: turnAcceptance.threadId,
-            tx,
-          }))
-            ? { kind: placement.kind }
+        // Copies for a legal hold never refuse the send.
+        const rewrite =
+          placement.type === CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite
+            ? {
+                kind: placement.kind,
+                keeping: await chatRewriteKeepingOnTx({
+                  contextMode: plannedContextMode,
+                  organizationId: turnAcceptance.organizationId,
+                  threadId: turnAcceptance.threadId,
+                  tx,
+                }),
+              }
             : undefined;
-        if (
-          keptRewrite !== undefined &&
-          (persistenceProps.deleteMessageIds?.length ?? 0) >
-            CHAT_MESSAGE_REWRITE_REMOVED_MAX
-        ) {
-          return Result.err((await receipted()) ?? rewriteTooLongError());
-        }
-        if (keptRewrite !== undefined) {
+        if (rewrite?.keeping.type === "edit-history") {
+          if (deleteMessageIds.length > CHAT_MESSAGE_REWRITE_REMOVED_MAX) {
+            return Result.err((await receipted()) ?? rewriteTooLongError());
+          }
           const waitsFor = await sharedRewriteWaitsForOnTx({
             threadId: turnAcceptance.threadId,
             tx,
@@ -1823,20 +1702,72 @@ export const persistAcceptedMessageWithClaim = async ({
             taken satisfies never;
             return panic("Unhandled turn source");
         }
+        const { recordAuditEvent, threadId, userId, workspaceId } =
+          persistenceProps;
         const persistenceResult = await runPersistMessage({
           ...persistenceProps,
           pings,
-          safeDb: safeDbOnTransaction(tx),
-          keptRewrite,
+          database: { tx },
+          historyRewrite:
+            rewrite === undefined
+              ? undefined
+              : {
+                  dataScopeReplacement,
+                  holdsCopies:
+                    rewrite.keeping.type !== "nothing" ||
+                    rewrite.keeping.holdsCopies,
+                  removedMessageIds: deleteMessageIds,
+                  // Kept before anything is replaced or removed, as it stood.
+                  removeMessages: async () => {
+                    await keepChatMessageRewriteOnTx({
+                      editorUserId: userId,
+                      keeping: rewrite.keeping,
+                      kind: rewrite.kind,
+                      recordAuditEvent,
+                      removedMessageIds: deleteMessageIds,
+                      replacedMessageId: turnAcceptance.userMessageId,
+                      threadId,
+                      tx,
+                      workspaceId,
+                    });
+                    if (deleteMessageIds.length === 0) {
+                      return;
+                    }
+                    await tx
+                      .delete(chatMessages)
+                      .where(
+                        and(
+                          eq(chatMessages.threadId, threadId),
+                          inArray(chatMessages.id, deleteMessageIds),
+                        ),
+                      );
+                    // One truncation is one audit group: the deletions are
+                    // recorded together so they share a single groupId.
+                    await recordAuditEvent(
+                      tx,
+                      deleteMessageIds.map((deletedMessageId) => ({
+                        action: AUDIT_ACTION.DELETE,
+                        resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
+                        resourceId: deletedMessageId,
+                        workspaceId,
+                        metadata: { threadId, reason: "truncate_for_replay" },
+                      })),
+                    );
+                  },
+                },
           turnAcceptance,
         });
         if (Result.isError(persistenceResult)) {
           // Its only refusal is the turn acceptance the reservation above
           // already holds: a turn that runs.
-          return Result.err(
-            persistenceResult.error instanceof HandlerError
+          const persistenceError = withoutSettlementRefusal(
+            persistenceResult.error,
+          );
+          // Nothing this send wrote may stay behind it.
+          return abortTransaction(
+            persistenceError instanceof HandlerError
               ? refuseTurn("turn-running")
-              : persistenceResult.error,
+              : persistenceError,
           );
         }
 
@@ -1914,10 +1845,10 @@ export const persistClaimedReplayMessage = async ({
       const persistenceResult = await runPersistMessage({
         ...persistenceProps,
         pings,
-        safeDb: safeDbOnTransaction(tx),
+        database: { tx },
       });
       if (Result.isError(persistenceResult)) {
-        throw persistenceResult.error;
+        return Result.err(withoutSettlementRefusal(persistenceResult.error));
       }
       if (command !== undefined) {
         await insertChatCommandReceiptOnTx({
@@ -1929,10 +1860,11 @@ export const persistClaimedReplayMessage = async ({
           userId: claim.userId,
         });
       }
+      return Result.ok();
     },
   });
   if (Result.isError(result)) {
-    return Result.err(transactionAbortError(result.error));
+    return Result.err(result.error);
   }
   if (result.value === null) {
     // The turn no longer waits: when this answer's own first attempt took

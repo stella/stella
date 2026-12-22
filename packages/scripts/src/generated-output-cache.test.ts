@@ -16,6 +16,10 @@ import { pathToFileURL } from "node:url";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import {
+  CAPABILITY_CACHE_EXCLUSIONS,
+  CAPABILITY_RUNTIME_INPUTS,
+} from "./generated-files";
 import { withGeneratedOutputCache } from "./generated-output-cache";
 import { withGenerationLock } from "./generation-lock";
 
@@ -107,6 +111,60 @@ test("generation restores exact outputs and invalidates on source changes", asyn
       await Bun.file(path.join(root, "generated/obsolete.txt")).exists(),
     ).toBe(false);
     expect(generations).toBe(2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("capability caches ignore test modules in sources and API scripts", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "capability-cache-"));
+  let runs = 0;
+  const run = async () =>
+    withGeneratedOutputCache({
+      root,
+      name: "capability-runtime",
+      environment: "test",
+      inputs: [...CAPABILITY_RUNTIME_INPUTS, ...CAPABILITY_CACHE_EXCLUSIONS],
+      outputs: ["result.txt"],
+      generate: async () => {
+        runs += 1;
+        await writeFile(path.join(root, "result.txt"), String(runs));
+      },
+    });
+  const put = async (file: string) => {
+    const target = path.join(root, file);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, "source");
+  };
+  try {
+    await run();
+    for (const file of [
+      "apps/api/scripts/example.test.ts",
+      "apps/api/scripts/lib/example.test.tsx",
+      "apps/api/src/handlers/example.test.ts",
+      "apps/api/src/example.test.tsx",
+      "packages/ui/src/components/example.test.tsx",
+      "packages/cli/src/example.test.ts",
+    ]) {
+      await put(file);
+    }
+    await run();
+    expect(runs).toBe(1);
+    for (const file of [
+      "apps/api/scripts/lib/example.ts",
+      "apps/api/scripts/example.spec.ts",
+      "apps/api/src/tests/setup-env.ts",
+      "apps/api/src/handlers/example.spec.ts",
+      "apps/api/src/handlers/example.ts",
+      "packages/ui/src/components/example.tsx",
+      "packages/api-contract/assets/example.test.ts",
+      "bun.lock",
+    ]) {
+      const before = runs;
+      await put(file);
+      await run();
+      expect(runs, file).toBe(before + 1);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

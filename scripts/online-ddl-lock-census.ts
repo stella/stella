@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import {
   type ArrowFunctionExpression,
   type CallExpression,
@@ -1461,9 +1463,9 @@ export const censusOnlineDdlSource = (sourceText: string): string[] => {
     }
   }
 
-  errors.push(...validateSessionCalls(context, sessionCalls));
+  pushEach(errors, validateSessionCalls(context, sessionCalls));
 
-  errors.push(...validateStatementBrand(context));
+  pushEach(errors, validateStatementBrand(context));
 
   return [...new Set(errors)];
 };

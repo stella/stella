@@ -67,7 +67,7 @@ const withAuthMetadataHeaders = (response: Response) => {
 
   headers.delete(CACHE_CONTROL_HEADER);
   return new Response(response.body, {
-    headers,
+    headers: [...headers],
     status: response.status,
     statusText: response.statusText,
   });
@@ -107,7 +107,7 @@ export const handleOAuthAuthorizationServerMetadataRequest = async (
   headers.delete("Content-Length");
 
   return new Response(body, {
-    headers,
+    headers: [...headers],
     status: upstream.status,
     statusText: upstream.statusText,
   });

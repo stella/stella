@@ -6,7 +6,7 @@ import { AI_FAILURE_CODES } from "@stll/api-contract";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import { classifyFailure } from "@stll/errors";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { abortableTx, resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillProposals, agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -179,13 +179,16 @@ export const createSuggestSkillImprovements = (
         task: "short-text",
       });
 
-      const sourceResult = yield* Result.await(
-        abortableTx(safeDb, async (tx) => {
+      const source = yield* Result.await(
+        resultTx(safeDb, async (tx) => {
           const skill = await loadVisibleSkill(tx, {
             skillId: params.skillId,
             organizationId: session.activeOrganizationId,
           });
-          const editableOrigin = requireEditableSkillOrigin(skill.origin);
+          if (skill.isErr()) {
+            return Result.err(skill.error);
+          }
+          const editableOrigin = requireEditableSkillOrigin(skill.value.origin);
           if (Result.isError(editableOrigin)) {
             return Result.err(editableOrigin.error);
           }
@@ -223,10 +226,6 @@ export const createSuggestSkillImprovements = (
           return Result.ok({ resources, revision });
         }),
       );
-      if (Result.isError(sourceResult)) {
-        return Result.err(sourceResult.error);
-      }
-      const source = sourceResult.value;
       const packageCheck = checkSkillPackage({
         resources: source.resources.map((entry) => ({
           content: entry.content,

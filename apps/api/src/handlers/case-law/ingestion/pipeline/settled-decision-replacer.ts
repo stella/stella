@@ -139,14 +139,12 @@ type ReplacedColumn =
 const documentOf = ({ corpus }: SettledDecisionReplacement) =>
   corpus.type === "staged" ? corpus.staged : corpus;
 
-/** What each replacement writes or is fenced by, as the column it is read as. */
-const REPLACEMENT_COLUMNS = {
-  id: caseLawDecisions.id,
-  sourceDocumentId: caseLawDecisions.sourceDocumentId,
-  /** The document the stored row must still hold. */
-  storedContentHash: caseLawDecisions.contentHash,
-  /** The shared text rules the replacement was read under. */
-  sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
+/**
+ * Every column a replacement writes from its record, in the write of its row.
+ * The saved state a restore writes back is read through these columns too, so
+ * one a replacement gains is saved and restored with it.
+ */
+export const REPLACED_ROW_COLUMNS = {
   caseNumber: caseLawDecisions.caseNumber,
   caseNumberType: caseLawDecisions.caseNumberType,
   citationKey: caseLawDecisions.citationKey,
@@ -182,6 +180,17 @@ const REPLACEMENT_COLUMNS = {
   astS3Key: caseLawDecisions.astS3Key,
   contentHash: caseLawDecisions.contentHash,
   fulltextBytes: caseLawDecisions.fulltextBytes,
+} as const;
+
+/** What each replacement writes or is fenced by, as the column it is read as. */
+const REPLACEMENT_COLUMNS = {
+  id: caseLawDecisions.id,
+  sourceDocumentId: caseLawDecisions.sourceDocumentId,
+  /** The document the stored row must still hold. */
+  storedContentHash: caseLawDecisions.contentHash,
+  /** The shared text rules the replacement was read under. */
+  sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
+  ...REPLACED_ROW_COLUMNS,
 } as const;
 
 /** A column the observation has no value for is null, never left out. */
@@ -313,7 +322,10 @@ const replaceRowsTx = async (
       // says changed, not when a newer parser read the same.
       updatedAt: sql`CASE WHEN ${inArray(caseLawDecisions.id, modified)}
         THEN now() ELSE ${caseLawDecisions.updatedAt} END`,
-    })
+    } satisfies Record<
+      keyof typeof REPLACED_ROW_COLUMNS | "sourceRaw" | "updatedAt",
+      SQL | null
+    >)
     .from(relation)
     .where(
       and(
@@ -366,14 +378,19 @@ const replaceJudgesTx = async (
   );
 };
 
-const PROOF_COLUMNS = {
-  id: caseLawDecisions.id,
+/** What a row was parsed from, which a replacement records in a second write. */
+export const REPLACED_PROOF_COLUMNS = {
   parsedSourceHash: caseLawDecisions.parsedSourceHash,
   parsedSourceHashVersion: caseLawDecisions.parsedSourceHashVersion,
   parsedSourceRawS3Key: caseLawDecisions.parsedSourceRawS3Key,
   sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
   sharedTextRuleVersions: caseLawDecisions.sharedTextRuleVersions,
   sharedTextRuleEvidence: caseLawDecisions.sharedTextRuleEvidence,
+} as const;
+
+const PROOF_COLUMNS = {
+  id: caseLawDecisions.id,
+  ...REPLACED_PROOF_COLUMNS,
 } as const;
 
 /**

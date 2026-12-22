@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 
 /**
  * The phases a tool may time for its call's log line, by the field each one
@@ -20,7 +20,7 @@ export type McpToolCallPhase =
 
 export type McpToolCallPhases = Partial<Record<McpToolCallPhase, number>>;
 
-const phaseSink = new AsyncLocalStorage<McpToolCallPhases>();
+const phaseSink = contextStore<McpToolCallPhases>("mcp.tool-call-phases");
 
 /**
  * Run a tool call with the phases it times collected into `phases`. A phase

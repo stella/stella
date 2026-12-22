@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 
 import { PRODUCTION_SESSION_COOKIE_NAME } from "@stll/api-contract/session-cookie";
-import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
+import {
+  WEB_ROOT_SIGNED_IN_PATH,
+  WEB_ROOT_SIGNED_OUT_PATH,
+} from "@stll/api-contract/web-root";
 
 /**
  * Who answers `/`, which only sends a visitor on:
@@ -35,7 +38,7 @@ export const rootRedirectPolicyFor = ({
 
 const ROOT_REDIRECT_TARGETS = {
   session: WEB_ROOT_SIGNED_IN_PATH,
-  signIn: "/auth",
+  signIn: WEB_ROOT_SIGNED_OUT_PATH,
 } as const;
 
 const hasCookie = (cookieHeader: string | null, name: string): boolean =>

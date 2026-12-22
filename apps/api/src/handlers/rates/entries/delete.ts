@@ -13,6 +13,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { RateTableOwner } from "@/api/lib/billing/rate-table-owner";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import {
   lockLegacyRateEntryTable,
@@ -56,30 +57,46 @@ export const deleteRateEntryInTx = async ({
   if (loaded.isErr()) {
     return Result.err(loaded.error);
   }
-  const existing = loaded.value;
 
   await lockLegacyRateEntryTable(tx, params.rateTableId);
-  await tx
+  const [removed] = await tx
     .delete(rateEntries)
     .where(
       and(
         eq(rateEntries.id, body.id),
         eq(rateEntries.rateTableId, params.rateTableId),
       ),
+    )
+    .returning({
+      id: rateEntries.id,
+      userId: rateEntries.userId,
+      role: rateEntries.role,
+      hourlyRate: rateEntries.hourlyRate,
+      effectiveFrom: rateEntries.effectiveFrom,
+      effectiveTo: rateEntries.effectiveTo,
+    });
+  if (!removed) {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        code: "not_found",
+        message: "Rate entry not found",
+      }),
     );
+  }
 
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.DELETE,
     resourceType: AUDIT_RESOURCE_TYPE.RATE_ENTRY,
-    resourceId: body.id,
+    resourceId: removed.id,
     changes: {
       deleted: {
         old: {
-          userId: existing.userId,
-          role: existing.role,
-          hourlyRate: existing.hourlyRate,
-          effectiveFrom: existing.effectiveFrom,
-          effectiveTo: existing.effectiveTo,
+          userId: removed.userId,
+          role: removed.role,
+          hourlyRate: removed.hourlyRate,
+          effectiveFrom: removed.effectiveFrom,
+          effectiveTo: removed.effectiveTo,
         },
         new: null,
       },

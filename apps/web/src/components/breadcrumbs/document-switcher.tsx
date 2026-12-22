@@ -6,7 +6,6 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
@@ -17,6 +16,7 @@ import {
   CommandItem,
   CommandList,
 } from "@stll/ui/command";
+import { useDebouncedValue } from "@stll/ui/effects";
 import { CheckIcon, ChevronDownIcon, DownloadIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
@@ -77,7 +77,7 @@ export const DocumentSwitcher = ({
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [search] = useDebounce(query, DOCUMENT_SEARCH_DEBOUNCE_MS);
+  const search = useDebouncedValue(query, DOCUMENT_SEARCH_DEBOUNCE_MS);
   const filesQuery = useInfiniteQuery({
     ...workspaceFileSearchOptions({ workspaceId, search }),
     enabled: open,

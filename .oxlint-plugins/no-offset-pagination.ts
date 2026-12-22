@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Disallow new request-level offset pagination in API handlers.
 // Large list endpoints should use cursor pagination and the standard Page<T>
 // envelope. Legacy offset endpoints must be listed explicitly in oxlint.config.ts
@@ -56,7 +56,7 @@ const containsRequestSchema = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-offset-pagination" },
   rules: {
     "no-offset-pagination": {
@@ -116,4 +116,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

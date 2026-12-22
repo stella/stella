@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import {
   contextWithPlanOutputs,
   definitelyFalse,
@@ -27,10 +29,16 @@ const policySchema = v.object({
   pushMain: v.optional(
     v.record(
       v.string(),
-      v.object({
-        role: v.picklist(["analysis", "publish"]),
-        cancelInProgress: v.boolean(),
-      }),
+      v.variant("role", [
+        v.object({
+          role: v.picklist(["analysis", "publish"]),
+          cancelInProgress: v.boolean(),
+        }),
+        v.object({
+          role: v.literal("per-run-analysis"),
+          cancelInProgress: v.literal(false),
+        }),
+      ]),
     ),
     {},
   ),
@@ -270,6 +278,13 @@ const checkMainConcurrency = ({
   if (workflow.concurrency === undefined) {
     problems.push(`${file}: main push needs a concurrency group`);
   } else {
+    const perRun = concurrencyPolicy?.role === "per-run-analysis";
+    const runId = "RunId";
+    const branchGroup =
+      file === "ci.yml"
+        ? "Workflow-ci-refs/heads/main"
+        : "Workflow-refs/heads/main";
+    const expectedGroup = perRun ? `Workflow-run-${runId}` : branchGroup;
     if (
       workflow.concurrency.group.replaceAll(
         /\$\{\{(.*?)\}\}/gu,
@@ -279,6 +294,7 @@ const checkMainConcurrency = ({
               "github.event_name": "push",
               "github.ref": "refs/heads/main",
               "github.workflow": "Workflow",
+              ...(perRun ? { "github.run_id": runId } : {}),
             },
           });
           if (typeof fragment !== "string") {
@@ -289,13 +305,10 @@ const checkMainConcurrency = ({
           }
           return fragment;
         },
-      ) !==
-      (file === "ci.yml"
-        ? "Workflow-ci-refs/heads/main"
-        : "Workflow-refs/heads/main")
+      ) !== expectedGroup
     ) {
       problems.push(
-        `${file}: main push group must identify workflow and branch`,
+        `${file}: main push group must identify workflow and ${perRun ? "run" : "branch"}`,
       );
     }
     const rawCancel = workflow.concurrency["cancel-in-progress"];
@@ -321,6 +334,9 @@ const checkMainConcurrency = ({
       Object.values(workflow.jobs).some((job) =>
         publishesWithToken(job.permissions ?? workflow.permissions),
       );
+    if (publishing && perRun) {
+      problems.push(`${file}: publishing must serialize main pushes`);
+    }
     if (publishing && cancel !== false) {
       problems.push(
         `${file}: publishing or deployment must finish its running job`,
@@ -589,10 +605,9 @@ const checkCodeqlWorkflow = (
   }
   const scope = workflow.jobs["scope"];
   const analyze = workflow.jobs["analyze"];
-  problems.push(
-    ...checkCodeqlEventPolicy(
-      typeof scope?.if === "string" ? scope.if : "true",
-    ),
+  pushEach(
+    problems,
+    checkCodeqlEventPolicy(typeof scope?.if === "string" ? scope.if : "true"),
   );
   if (
     analyze?.needs !== "scope" ||
@@ -688,21 +703,22 @@ export const checkCiEventPolicies = ({
       v.parse(workflowSchema, raw),
     ]),
   );
-  problems.push(...checkWholeContextEnvironment(parsedWorkflows));
+  pushEach(problems, checkWholeContextEnvironment(parsedWorkflows));
   for (const [file, workflow] of Object.entries(parsedWorkflows)) {
     if (Object.hasOwn(workflow.on, "pull_request_target")) {
       problems.push(`${file}: ${PULL_REQUEST_TARGET_BANNED}`);
     }
     if (file === "codeql.yml") {
-      problems.push(...checkCodeqlWorkflow(workflow));
+      pushEach(problems, checkCodeqlWorkflow(workflow));
     }
     if (
       pushesMain(workflow.on["push"]) ||
       (file === "ci.yml" && Object.hasOwn(workflow.on, "workflow_call"))
     ) {
       mainWorkflows.add(file);
-      problems.push(
-        ...checkMainConcurrency({
+      pushEach(
+        problems,
+        checkMainConcurrency({
           file,
           workflow,
           concurrencyPolicy: declared.pushMain[file],
@@ -717,7 +733,7 @@ export const checkCiEventPolicies = ({
         problems.push(`${key}: missing event policy`);
         continue;
       }
-      problems.push(
+      pushEach(problems, [
         ...checkCompilerProofPolicy({
           key,
           job,
@@ -739,7 +755,7 @@ export const checkCiEventPolicies = ({
           periodic: declared.periodicJobs.includes(key),
           planOutputs: workflow.jobs["ci-plan"]?.outputs ?? {},
         }),
-      );
+      ]);
     }
     if (file !== "ci.yml") {
       continue;

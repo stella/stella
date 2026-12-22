@@ -11,6 +11,7 @@ import {
   partitionResultProjects,
   scanResultConsumption,
 } from "./result-consumption";
+import { locator } from "./syntax-tree";
 import { createProgram } from "./typescript-program";
 
 test("generated modules link importers to a change but are not scanned", () => {
@@ -90,14 +91,14 @@ const sourceLocations = (
   source: string,
   producerSuffixes: string[],
 ): string[] => {
+  const locate = locator(source);
   let searchFrom = 0;
   return producerSuffixes.map((suffix) => {
     const index = source.indexOf(suffix, searchFrom);
     expect(index).toBeGreaterThanOrEqual(0);
     searchFrom = index + 1;
-    const line = source.slice(0, index).split("\n").length;
-    const previousNewline = source.lastIndexOf("\n", index - 1);
-    return `${line}:${index - previousNewline}`;
+    const { line, column } = locate(index);
+    return `${line}:${column}`;
   });
 };
 

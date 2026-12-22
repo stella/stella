@@ -222,7 +222,11 @@ const ascend = (build: Build, segment: Segment, carried: boolean): void => {
     build.units.push(applyToken(wider, segment.level, token));
     build.groups.push(build.group);
   }
-  for (const [position, unit] of build.units.slice(0, narrower).entries()) {
+  for (let position = 0; position < narrower; position += 1) {
+    const unit = build.units[position];
+    if (unit === undefined) {
+      continue;
+    }
     unit.annex ??= wider.annex;
     if (unit.kind === "article" || unit.kind === "annex") {
       continue;

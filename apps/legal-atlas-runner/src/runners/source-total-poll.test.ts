@@ -20,6 +20,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import {
   defineSourceAdapter,
   type SourceAdapter,
+  sourceTotalProbeFailed,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
 import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
@@ -110,6 +111,7 @@ const measuredAt = (
 
 type HarnessOptions = {
   adapters: readonly SourceAdapter[];
+  holdRefusedSource?: SourceTotalPollOptions["holdRefusedSource"];
   probeHeldTotal?: SourceTotalPollOptions["probeHeldTotal"];
   readTotals?: () => Promise<readonly SourceReportedTotal[]>;
   recordTotal?: (options: RecordSourceTotalOptions) => Promise<boolean>;
@@ -133,6 +135,9 @@ type HarnessResult = {
  */
 const runHarness = async ({
   adapters,
+  holdRefusedSource = async () => {
+    throw new Error("No hold expected");
+  },
   probeHeldTotal = async () => {
     throw new Error("No held probe expected");
   },
@@ -150,6 +155,7 @@ const runHarness = async ({
 
   await runSourceTotalPoll({
     adapters,
+    holdRefusedSource,
     isDraining: () => clock >= drainAt,
     now: () => clock,
     probeHeldTotal,
@@ -194,10 +200,9 @@ describe("runSourceTotalPoll", () => {
   test("a read that fails records since when, and leaves the total as it is", async () => {
     const { written, unreadable } = await runHarness({
       adapters: [
-        adapter(ADAPTER_KEYS.CZ_US, async () => ({
-          type: "probe-failed",
-          errorTag: "HttpStatus",
-        })),
+        adapter(ADAPTER_KEYS.CZ_US, async () =>
+          sourceTotalProbeFailed("HttpStatus", null),
+        ),
       ],
       sweeps: 1,
       totals: [unmeasured(ADAPTER_KEYS.CZ_US)],
@@ -299,11 +304,10 @@ describe("runSourceTotalPoll", () => {
       ],
       probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
         await probeSourceTotalUnderPublisherHold({
-          now: () => nowMs,
           probe,
           withLease: async (work) =>
             await work({
-              config: { reconciliationPublisherRefusedUntil: deadline },
+              publisherHeldUntilMs: nowMs < deadline ? deadline : undefined,
               beforeRemoteEffect: async (effect) => await effect(),
               extendHold: async () => {},
             }),
@@ -328,52 +332,119 @@ describe("runSourceTotalPoll", () => {
     expect(reports).toHaveLength(1);
   });
 
-  test("a typed count refusal extends the source hold before releasing the lease", async () => {
-    const refusal = await publisherSourceRefusalError({
-      adapterKey: ADAPTER_KEYS.COE_ECHR,
-      message: "Publisher request refused",
-      retryAfter: "864000",
-    });
-    const events: string[] = [];
-    const { reports, written } = await runHarness({
-      adapters: [
-        adapter(
-          ADAPTER_KEYS.COE_ECHR,
-          async () => {
-            events.push("ask");
-            throw refusal;
+  test.each(["thrown", "returned"] as const)(
+    "a typed count refusal %s extends the source hold before releasing the lease",
+    async (shape) => {
+      const refusal = await publisherSourceRefusalError({
+        adapterKey: ADAPTER_KEYS.COE_ECHR,
+        message: "Publisher request refused",
+        retryAfter: "864000",
+      });
+      const events: string[] = [];
+      const { reports, written } = await runHarness({
+        adapters: [
+          adapter(
+            ADAPTER_KEYS.COE_ECHR,
+            async () => {
+              events.push("ask");
+              if (shape === "thrown") {
+                throw refusal;
+              }
+              return sourceTotalProbeFailed("http-status", refusal);
+            },
+            MINIMUM_HOLD_MS,
+          ),
+        ],
+        probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
+          await probeSourceTotalUnderPublisherHold({
+            probe,
+            withLease: async (work) => {
+              events.push("leased");
+              try {
+                return await work({
+                  publisherHeldUntilMs: undefined,
+                  beforeRemoteEffect: async (effect) => await effect(),
+                  extendHold: async (error) => {
+                    expect(error).toBe(refusal);
+                    events.push("held");
+                  },
+                });
+              } finally {
+                events.push("released");
+              }
+            },
+          }),
+        sweeps: 2,
+      });
+
+      expect(events).toEqual(["leased", "ask", "held", "released"]);
+      expect(written).toEqual([]);
+      expect(reports).toHaveLength(1);
+      expect(reports.at(0)).toMatchObject({ polled: 1, failed: 1 });
+    },
+  );
+
+  test.each(["returned", "thrown"] as const)(
+    "a refusal its adapter has %s holds the source across a restart",
+    async (shape) => {
+      const key = ADAPTER_KEYS.CZ_US;
+      const refusal = await publisherSourceRefusalError({
+        adapterKey: key,
+        message: "Count refused",
+      });
+      let asked = 0;
+      let heldUntilMs: number | undefined;
+      const holds: Parameters<
+        SourceTotalPollOptions["holdRefusedSource"]
+      >[0][] = [];
+      // Each run is a new process: only the stored deadline is carried over.
+      const restart = async () =>
+        await runHarness({
+          adapters: [
+            adapter(key, async () => {
+              asked += 1;
+              if (shape === "thrown") {
+                throw refusal;
+              }
+              return sourceTotalProbeFailed("http-status", refusal);
+            }),
+          ],
+          holdRefusedSource: async (hold) => {
+            holds.push(hold);
+            heldUntilMs = NOW + TIMING.wakeIntervalMs;
           },
-          MINIMUM_HOLD_MS,
+          sweeps: 1,
+          totals: [{ ...unmeasured(key), publisherHeldUntilMs: heldUntilMs }],
+        });
+
+      const { unreadable } = await restart();
+      expect(unreadable).toHaveLength(1);
+      expect(holds).toEqual([{ adapterKey: key, error: refusal }]);
+
+      await restart();
+      expect(asked).toBe(1);
+    },
+  );
+
+  test("a hold that could not be stored is the failure recorded", async () => {
+    const refusal = await publisherSourceRefusalError({
+      adapterKey: ADAPTER_KEYS.CZ_US,
+      message: "Count refused",
+    });
+    const { unreadable } = await runHarness({
+      adapters: [
+        adapter(ADAPTER_KEYS.CZ_US, async () =>
+          sourceTotalProbeFailed("http-status", refusal),
         ),
       ],
-      probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
-        await probeSourceTotalUnderPublisherHold({
-          now: () => NOW,
-          probe,
-          withLease: async (work) => {
-            events.push("leased");
-            try {
-              return await work({
-                config: null,
-                beforeRemoteEffect: async (effect) => await effect(),
-                extendHold: async (error, nowMs) => {
-                  expect(error).toBe(refusal);
-                  expect(nowMs).toBe(NOW);
-                  events.push("held");
-                },
-              });
-            } finally {
-              events.push("released");
-            }
-          },
-        }),
-      sweeps: 2,
+      holdRefusedSource: async () => {
+        throw new ConcurrentModificationError({ message: "Not stored" });
+      },
+      sweeps: 1,
     });
-
-    expect(events).toEqual(["leased", "ask", "held", "released"]);
-    expect(written).toEqual([]);
-    expect(reports).toHaveLength(1);
-    expect(reports.at(0)).toMatchObject({ polled: 1, failed: 1 });
+    expect(unreadable.map(({ errorTag }) => errorTag)).toEqual([
+      "ConcurrentModificationError",
+    ]);
   });
 
   test("records what a publisher states, once, and stays quiet while it is fresh", async () => {
@@ -581,6 +652,7 @@ describe("runSourceTotalPoll", () => {
     let reads = 0;
 
     await runSourceTotalPoll({
+      holdRefusedSource: async () => undefined,
       adapters: [
         adapter(ADAPTER_KEYS.CZ_US, async () => ({
           type: "count",
@@ -614,10 +686,11 @@ describe("runSourceTotalPoll", () => {
     const written: RecordSourceTotalOptions[] = [];
     const unreadable: RecordUnreadableTotalOptions[] = [];
     await runSourceTotalPoll({
+      holdRefusedSource: async () => undefined,
       adapters: [
         adapter(ADAPTER_KEYS.CZ_NSS, async () => {
           fastAnswered = true;
-          return { type: "probe-failed", errorTag: "http-status" };
+          return sourceTotalProbeFailed("http-status", null);
         }),
         adapter(ADAPTER_KEYS.CZ_US, async () => {
           await fastDated.promise;

@@ -16,13 +16,9 @@ describe("computed column input owner census", () => {
       const url = new URL(relativePath, import.meta.url);
       const source = await Bun.file(url).text();
       const ownerCall = "requireComputedColumnInputs({";
-      const line = source
-        .slice(0, source.indexOf(ownerCall))
-        .split("\n").length;
-
       expect(
         source.includes(ownerCall),
-        `${fileURLToPath(url)}:${line}: property tool/dependency writer bypasses the computed-column input owner`,
+        `${fileURLToPath(url)}: property tool/dependency writer bypasses the computed-column input owner`,
       ).toBe(true);
     });
   }

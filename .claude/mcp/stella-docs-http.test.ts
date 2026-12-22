@@ -331,11 +331,22 @@ describe("shared documentation MCP HTTP server", () => {
       }
     };
     const socketClosed = new Promise<void>((resolve) => {
-      socket.once("end", () => {
-        if (uploading && socket.writable && !socket.destroyed) {
-          socket.write(Buffer.alloc(1024, 120));
+      // A FIN leaves this half-open client writable. The first write can
+      // succeed locally before the peer's reset reaches the next write.
+      const probe = Buffer.alloc(1024, 120);
+      const probePeer = (remaining: number) => {
+        if (
+          remaining > 0 &&
+          uploading &&
+          socket.writable &&
+          !socket.destroyed
+        ) {
+          socket.write(probe, () => {
+            setImmediate(() => probePeer(remaining - 1));
+          });
         }
-      });
+      };
+      socket.once("end", () => probePeer(8));
       socket.once("close", () => {
         stopUploading();
         resolve();

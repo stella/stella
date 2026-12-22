@@ -91,7 +91,9 @@ export const ProvisionHistory = ({
   // the server compared it on the full text.
   const groups = groupWordingRuns(data.pages.flatMap((page) => page.items));
 
-  if (groups.length === 0) {
+  // A page drops the consolidations that lack the provision, so an empty one
+  // with a page after it still has older wordings to offer.
+  if (groups.length === 0 && !hasNextPage) {
     return (
       <p className="text-muted-foreground text-xs">
         {t("statutes.provisionHistoryEmpty")}
@@ -138,72 +140,74 @@ export const ProvisionHistory = ({
 
   return (
     <div className="flex flex-col gap-1">
-      <ol aria-label={t("common.history")} className="m-0 list-none p-0">
-        {groups.map((group) => {
-          if (group.type === "unavailable") {
-            return (
-              <li key={group.item.documentId}>
-                <span className={HISTORY_ROW_CLASS}>
-                  <span className="text-muted-foreground">
-                    {versionLabel(group.item)}
-                    {" · "}
-                    {t("statutes.provisionTextUnavailable")}
+      {groups.length > 0 && (
+        <ol aria-label={t("common.history")} className="m-0 list-none p-0">
+          {groups.map((group) => {
+            if (group.type === "unavailable") {
+              return (
+                <li key={group.item.documentId}>
+                  <span className={HISTORY_ROW_CLASS}>
+                    <span className="text-muted-foreground">
+                      {versionLabel(group.item)}
+                      {" · "}
+                      {t("statutes.provisionTextUnavailable")}
+                    </span>
                   </span>
-                </span>
+                </li>
+              );
+            }
+            // The row of a wording is the consolidation that brought it in.
+            const version = group.members.at(-1);
+            if (version === undefined) {
+              return null;
+            }
+            const label = versionLabel(version, isRunStartKnown(group.start));
+            const onScreen = group.members.some(
+              (member) => member.documentId === documentId,
+            );
+            // As in the version menu, a wording that cannot apply offers no
+            // window to compare by.
+            const compareFrom =
+              onScreen || ineligibleExpressionLabelKey(version) !== null
+                ? null
+                : version.versionValidFrom;
+            return (
+              <li key={version.documentId}>
+                {compareFrom === null ? (
+                  <span
+                    aria-current={onScreen ? "true" : undefined}
+                    className={HISTORY_ROW_CLASS}
+                  >
+                    <span
+                      className={cn(
+                        onScreen ? "font-medium" : "text-muted-foreground",
+                      )}
+                    >
+                      {label}
+                    </span>
+                  </span>
+                ) : (
+                  <Link
+                    aria-label={t("statutes.compareWithVersion", {
+                      version: label,
+                    })}
+                    className={cn(
+                      HISTORY_ROW_CLASS,
+                      "text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring justify-between focus-visible:ring-2 focus-visible:outline-none",
+                    )}
+                    search={{ compare: compareFrom, provision }}
+                    title={t("statutes.compareSideBySide")}
+                    {...comparisonTarget}
+                  >
+                    <TruncatedText>{label}</TruncatedText>
+                    <Columns2Icon aria-hidden="true" className="size-3.5" />
+                  </Link>
+                )}
               </li>
             );
-          }
-          // The row of a wording is the consolidation that brought it in.
-          const version = group.members.at(-1);
-          if (version === undefined) {
-            return null;
-          }
-          const label = versionLabel(version, isRunStartKnown(group.start));
-          const onScreen = group.members.some(
-            (member) => member.documentId === documentId,
-          );
-          // As in the version menu, a wording that cannot apply offers no
-          // window to compare by.
-          const compareFrom =
-            onScreen || ineligibleExpressionLabelKey(version) !== null
-              ? null
-              : version.versionValidFrom;
-          return (
-            <li key={version.documentId}>
-              {compareFrom === null ? (
-                <span
-                  aria-current={onScreen ? "true" : undefined}
-                  className={HISTORY_ROW_CLASS}
-                >
-                  <span
-                    className={cn(
-                      onScreen ? "font-medium" : "text-muted-foreground",
-                    )}
-                  >
-                    {label}
-                  </span>
-                </span>
-              ) : (
-                <Link
-                  aria-label={t("statutes.compareWithVersion", {
-                    version: label,
-                  })}
-                  className={cn(
-                    HISTORY_ROW_CLASS,
-                    "text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring justify-between focus-visible:ring-2 focus-visible:outline-none",
-                  )}
-                  search={{ compare: compareFrom, provision }}
-                  title={t("statutes.compareSideBySide")}
-                  {...comparisonTarget}
-                >
-                  <TruncatedText>{label}</TruncatedText>
-                  <Columns2Icon aria-hidden="true" className="size-3.5" />
-                </Link>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+          })}
+        </ol>
+      )}
       {hasNextPage && (
         <Button
           className="self-start"

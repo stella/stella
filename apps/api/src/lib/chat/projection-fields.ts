@@ -29,16 +29,6 @@ const projectionBranchSources = new WeakMap<
  * strict parse; the annotation walk can then follow that branch without
  * validating it again.
  */
-/** The answer of a read that outlived its response deadline. */
-export const publicReadRunningFields = {
-  status: v.literal("running"),
-  // The opaque token to send back as `continuation_token`.
-  continuationToken: v.string(),
-  retryAfterMs: v.number(),
-  phase: v.picklist(["queued", "running", "not_started"]),
-  message: v.string(),
-} as const;
-
 export const projectionBranch = <TSchema extends ChatProjectionSchema>(
   schema: TSchema,
 ) => {
@@ -61,11 +51,12 @@ export const getSelectedProjectionBranch = (value: Record<string, unknown>) =>
  * A non-tenant handle (user/version/link/library id, opaque cursor) the model
  * may pass back verbatim; licensed to survive the runtime UUID backstop.
  */
+export const PASSTHROUGH_ID_METADATA = {
+  [CHAT_PROJECTION_METADATA_KEY]: { role: "passthroughId" },
+} as const;
+
 export const passthroughId = () =>
-  v.pipe(
-    v.string(),
-    v.metadata({ [CHAT_PROJECTION_METADATA_KEY]: { role: "passthroughId" } }),
-  );
+  v.pipe(v.string(), v.metadata(PASSTHROUGH_ID_METADATA));
 
 /**
  * A public URL assigned by an external publisher (a court's decision portal,

@@ -565,10 +565,10 @@ const foldStatement = (state: FoldState, sql: string, migration: number) => {
     case "other":
       break;
   }
-  for (const handler of STATEMENT_HANDLERS) {
-    const match = handler.pattern.exec(sql);
+  for (const { pattern: statementPattern, apply } of STATEMENT_HANDLERS) {
+    const match = statementPattern.exec(sql);
     if (match) {
-      handler.apply(state, match, sql);
+      apply(state, match, sql);
       return;
     }
   }

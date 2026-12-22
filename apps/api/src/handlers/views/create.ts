@@ -8,7 +8,7 @@ import {
   type ViewLayoutType,
 } from "@stll/api-contract";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import {
   WORKSPACE_VIEWS_CORRESPONDENCE_INDEX,
   workspaceViews,
@@ -106,7 +106,7 @@ const createView = createSafeHandler(
       );
     }
 
-    const txAttempt = await abortableTx(safeDb, async (tx) => {
+    const txAttempt = await resultTx(safeDb, async (tx) => {
       const existing = await tx
         .select({ id: workspaceViews.id, layout: workspaceViews.layout })
         .from(workspaceViews)
@@ -119,14 +119,16 @@ const createView = createSafeHandler(
           (view) => parseStoredViewLayout(view.layout).type === layout.type,
         )
       ) {
-        throw singleViewConflict(layout.type);
+        return Result.err(singleViewConflict(layout.type));
       }
 
       if (existing.length >= LIMITS.viewsCount) {
-        throw new HandlerError({
-          status: 400,
-          message: "Views limit reached",
-        });
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            message: "Views limit reached",
+          }),
+        );
       }
 
       const avtRejection = await rejectAvtLayout({
@@ -137,8 +139,7 @@ const createView = createSafeHandler(
         accessStatus: avtAccessStatus,
       });
       if (avtRejection !== null) {
-        // Nothing is written yet, so returning commits no partial view.
-        return { type: "rejected" as const, rejection: avtRejection };
+        return Result.err(new HandlerError(avtLayoutErrorDetail(avtRejection)));
       }
 
       const resolvedTemplateProperties = await resolveTemplateProperties({
@@ -151,10 +152,8 @@ const createView = createSafeHandler(
         }),
         recordAuditEvent,
       });
-      // Throwing aborts the transaction; `abortableTx` hands the HandlerError
-      // back as the failure.
       if (resolvedTemplateProperties.isErr()) {
-        throw resolvedTemplateProperties.error;
+        return Result.err(resolvedTemplateProperties.error);
       }
 
       cleanStalePropertyIds(
@@ -183,13 +182,12 @@ const createView = createSafeHandler(
         .returning();
 
       if (!inserted) {
-        // Resolving the template columns above may have created columns,
-        // dependency rows, and audit events; returning here would commit them
-        // without the view they belong to.
-        throw new HandlerError({
-          status: 500,
-          message: "Failed to create view",
-        });
+        return Result.err(
+          new HandlerError({
+            status: 500,
+            message: "Failed to create view",
+          }),
+        );
       }
 
       await recordAuditEvent(tx, {
@@ -208,17 +206,14 @@ const createView = createSafeHandler(
         },
       });
 
-      return {
-        type: "created" as const,
-        view: {
-          version: 1 as const,
-          id: inserted.id,
-          name: inserted.name,
-          layout: inserted.layout,
-          position: inserted.position,
-          createdAt: inserted.createdAt.toISOString(),
-        },
-      };
+      return Result.ok({
+        version: 1 as const,
+        id: inserted.id,
+        name: inserted.name,
+        layout: inserted.layout,
+        position: inserted.position,
+        createdAt: inserted.createdAt.toISOString(),
+      });
     });
     // The check above cannot see a view a concurrent create is inserting;
     // the unique index can, and its refusal reads as the same conflict.
@@ -232,19 +227,14 @@ const createView = createSafeHandler(
     ) {
       return Result.err(singleViewConflict(layout.type));
     }
-    const txResult = yield* txAttempt;
-    if (txResult.type === "rejected") {
-      return Result.err(
-        new HandlerError(avtLayoutErrorDetail(txResult.rejection)),
-      );
-    }
+    const view = yield* txAttempt;
 
     broadcastWorkspaceResourceUpdated(
       workspaceId,
       resourceRef({ type: RESOURCE_TYPE.WORKSPACE_VIEW, id: body.id }),
     );
 
-    return Result.ok(txResult.view);
+    return Result.ok(view);
   },
 );
 

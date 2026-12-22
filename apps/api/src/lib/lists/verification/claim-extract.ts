@@ -25,6 +25,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
+import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { sleep } from "@stll/concurrency/sleep";
@@ -216,6 +218,7 @@ const ground = (
         }
       : {
           type: "pdf-page",
+          pdfOffsetVersion: block.source.pdfOffsetVersion ?? PDF_OFFSET_VERSION,
           pageNumber: block.source.pageNumber,
           start,
           end: start + text.length,
@@ -429,7 +432,7 @@ export const extractClaims = async ({
           }
           switch (outcome.value.type) {
             case "read": {
-              resolved.push(...outcome.value.claims);
+              pushEach(resolved, outcome.value.claims);
               break;
             }
             case "unread": {

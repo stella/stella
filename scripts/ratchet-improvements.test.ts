@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import path from "node:path";
 
+import { AI_PROVIDERS_WITHOUT_RUNTIME } from "../packages/ai-catalog/src/index.ts";
 import {
   assessMeasurements,
   measureUncheckedPublisherReaders,
@@ -205,5 +206,5 @@ test("providers without a runtime count the entries of their one list", async ()
       await Bun.file(path.resolve(import.meta.dir, "..", file)).text(),
       { file, role: "head" },
     ),
-  ).toBe(2);
+  ).toBe(AI_PROVIDERS_WITHOUT_RUNTIME.length);
 });

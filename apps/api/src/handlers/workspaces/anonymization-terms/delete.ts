@@ -1,12 +1,14 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { resultTx } from "@/api/db/safe-db";
 import { anonymizationBlacklistEntries } from "@/api/db/schema";
 import { workspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
   effect: "write",
@@ -29,26 +31,25 @@ const config = {
   }),
 } satisfies WorkspaceHandlerConfig;
 
-/**
- * Delete a single workspace-scoped term. The WHERE clause
- * scopes the delete to the request's workspace so an org-wide
- * row with the same ID (impossible by design but cheap to
- * guard) can never be removed via this endpoint.
- */
 const deleteWorkspaceAnonymizationTerm = createSafeHandler(
   config,
   async function* ({
     params: { entryId },
     safeDb,
+    session,
     workspaceId,
     recordAuditEvent,
   }) {
     yield* Result.await(
-      safeDb(async (tx) => {
-        const deleted = await tx
+      resultTx(safeDb, async (tx) => {
+        const [deleted] = await tx
           .delete(anonymizationBlacklistEntries)
           .where(
             and(
+              eq(
+                anonymizationBlacklistEntries.organizationId,
+                session.activeOrganizationId,
+              ),
               eq(anonymizationBlacklistEntries.id, entryId),
               eq(anonymizationBlacklistEntries.workspaceId, workspaceId),
             ),
@@ -59,19 +60,27 @@ const deleteWorkspaceAnonymizationTerm = createSafeHandler(
             label: anonymizationBlacklistEntries.label,
           });
 
-        if (deleted.length > 0) {
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.UPDATE,
-            resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-            resourceId: workspaceId,
-            changes: {
-              anonymizationTerms: {
-                old: { removed: deleted.at(0) },
-                new: null,
-              },
-            },
-          });
+        if (!deleted) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: "not_found",
+              message: "Anonymization entry not found",
+            }),
+          );
         }
+        await recordAuditEvent(tx, {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+          resourceId: workspaceId,
+          changes: {
+            anonymizationTerms: {
+              old: { removed: deleted },
+              new: null,
+            },
+          },
+        });
+        return Result.ok();
       }),
     );
     return Result.ok({ success: true as const });

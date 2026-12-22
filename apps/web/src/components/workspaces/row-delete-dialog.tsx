@@ -39,11 +39,13 @@ export const RowDeleteDialog = ({
               : t("workspaces.deleteItem")}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {isBulk
-              ? t("workspaces.deleteItemsDescription", {
-                  count: selectedCount,
-                })
-              : t("common.deleteConfirmDescription", { name })}
+            {!isBulk && (
+              <>
+                <bdi>{name}</bdi>
+                <br />
+              </>
+            )}
+            {t("workspaces.deleteUndoHint")}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

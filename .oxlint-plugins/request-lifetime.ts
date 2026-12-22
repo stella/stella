@@ -25,8 +25,7 @@
 // request inside the probe's initializer is out of reach, which is why that
 // initializer is the only place the request may be read.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context, ESTree, Scope, Variable } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin, Scope, Variable } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -250,7 +249,7 @@ const isMemberRead = (node: AstNode): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "request-lifetime" },
   rules: {
     "confine-request-reads": {
@@ -316,4 +315,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

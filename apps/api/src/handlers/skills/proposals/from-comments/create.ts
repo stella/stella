@@ -4,7 +4,7 @@ import * as v from "valibot";
 
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillComments, agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -190,10 +190,13 @@ const loadCommentSource = async (
     skillId,
     organizationId,
   });
+  if (skill.isErr()) {
+    return Result.err(skill.error);
+  }
 
-  const editableOrigin = requireEditableSkillOrigin(skill.origin);
+  const editableOrigin = requireEditableSkillOrigin(skill.value.origin);
   if (Result.isError(editableOrigin)) {
-    throw editableOrigin.error;
+    return Result.err(editableOrigin.error);
   }
 
   await lockSkillForAnchor(tx, skillId);
@@ -237,11 +240,11 @@ const loadCommentSource = async (
   );
   const refusal = commentBatchRefusal(read, commentIds);
   if (refusal !== null) {
-    throw refusal;
+    return Result.err(refusal);
   }
   const comments = read.type === "complete" ? read.rows : [];
 
-  return { comments, revision };
+  return Result.ok({ comments, revision });
 };
 
 /** Applying comments' usage metering and analytics, billed at the flex tier. */
@@ -318,7 +321,7 @@ export const createCreateProposalFromComments = (
       });
 
       const source = yield* Result.await(
-        abortableTx(
+        resultTx(
           safeDb,
           async (tx) =>
             await loadCommentSource(tx, {
@@ -428,7 +431,7 @@ export const createCreateProposalFromComments = (
       const commentIds = source.comments.map((comment) => comment.id);
 
       const created = yield* Result.await(
-        abortableTx(safeDb, async (tx) => {
+        resultTx(safeDb, async (tx) => {
           const rows = await tx
             .insert(agentSkillProposals)
             .values({
@@ -444,10 +447,12 @@ export const createCreateProposalFromComments = (
 
           const row = rows.at(0);
           if (!row) {
-            throw new HandlerError({
-              status: 500,
-              message: "Could not create proposal",
-            });
+            return Result.err(
+              new HandlerError({
+                status: 500,
+                message: "Could not create proposal",
+              }),
+            );
           }
 
           // The proposal keeps where it was written.
@@ -470,7 +475,7 @@ export const createCreateProposalFromComments = (
             },
           });
 
-          return row;
+          return Result.ok(row);
         }),
       );
 

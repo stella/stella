@@ -1,6 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
-import { produce } from "immer";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -153,13 +152,13 @@ const PdfChip = ({ workspaceId, justification, citation }: PdfChipProps) => {
             }
             await navigate({
               replace: true,
-              search: (prev) =>
-                produce(prev, (s) => {
-                  s.field = citation.fileFieldId;
-                  s.justification = justification.id;
-                  s.justificationPage = citation.pageNumber;
-                  s.pdfPage = citation.pageNumber;
-                }),
+              search: (prev) => ({
+                ...prev,
+                field: citation.fileFieldId,
+                justification: justification.id,
+                justificationPage: citation.pageNumber,
+                pdfPage: citation.pageNumber,
+              }),
             });
           })(),
           "justification.create-bounding-boxes",

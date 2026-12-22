@@ -6,6 +6,8 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import { pushEach } from "@stll/collections";
+
 import { mapWithConcurrency } from "../packages/concurrency/src/index";
 import { failCheck } from "../packages/scripts/src/check-failure";
 import { checkWorkflowPrivileges } from "./check-workflow-pr-write-token";
@@ -640,8 +642,9 @@ export const checkWorkflowYaml = async (
       root,
       file,
     });
-    artifactDownloads.push(
-      ...validateArtifactDownloads({
+    pushEach(
+      artifactDownloads,
+      validateArtifactDownloads({
         value,
         file: `${WORKFLOW_DIRECTORY}/${name}`,
         exceptions: artifactDownloadExceptions,
@@ -673,8 +676,9 @@ export const checkWorkflowYaml = async (
     validateNoRubyShell(action, file);
     validateActionMetadata(action, file);
     validateLocalActionReferences({ value: action, root, file });
-    artifactDownloads.push(
-      ...validateArtifactDownloads({
+    pushEach(
+      artifactDownloads,
+      validateArtifactDownloads({
         value: action,
         file: `${ACTION_DIRECTORY}/${name}/${metadataName}`,
         exceptions: artifactDownloadExceptions,

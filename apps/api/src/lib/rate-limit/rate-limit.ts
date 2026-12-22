@@ -16,7 +16,10 @@ import {
   type AnswerCause,
   observedStatus,
 } from "@/api/lib/observability/server-error-answer";
-import { recordBudgetRejection } from "@/api/lib/rate-limit/budget-observability";
+import {
+  type BudgetName,
+  recordBudgetRejection,
+} from "@/api/lib/rate-limit/budget-observability";
 import type {
   RateLimitBudget,
   RateLimitContext,
@@ -183,7 +186,16 @@ export const capacityRefusalCause = (message: string): AnswerCause => ({
  * Middleware `rateLimit` built. The composed-route census asserts every `/v1`
  * route carries one, which a function's name cannot guarantee.
  */
-const rateLimitMiddleware = new WeakSet<Middleware>();
+type RateLimitWindow = {
+  readonly name: BudgetName | undefined;
+  readonly max: number | undefined;
+  readonly duration: number;
+};
+const rateLimitMiddleware = new WeakMap<Middleware, RateLimitWindow>();
+
+/** Static configuration only, without invoking request-specific keys or counters. */
+export const rateLimitWindowOf = (middleware: Middleware) =>
+  rateLimitMiddleware.get(middleware);
 
 /** Whether a route middleware came out of `rateLimit`. */
 export const isRateLimitMiddleware = (middleware: Middleware): boolean =>
@@ -381,6 +393,10 @@ export const rateLimit = ({
       );
     }
   };
-  rateLimitMiddleware.add(middleware);
+  rateLimitMiddleware.set(middleware, {
+    name: typeof observeBudget === "function" ? undefined : observeBudget?.name,
+    max: typeof max === "number" ? max : undefined,
+    duration,
+  });
   return asRouteBudget(middleware);
 };

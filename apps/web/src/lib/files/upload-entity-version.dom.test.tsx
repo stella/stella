@@ -1,8 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { resolveSavedPdfSignTarget } from "@/components/inspector/pdf-signing.logic";
@@ -64,9 +64,9 @@ afterEach(() => {
 afterAll(async () => await unregisterDomEnvironment());
 
 test("a signing handoff targets the saved PDF even when another version becomes current", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 200, height: 300 });
-  const savedBytes = new Uint8Array(await pdf.save());
+  const savedBytes = new Uint8Array(pdf.bytes());
   const file = new File([savedBytes], "saved.pdf", { type: "application/pdf" });
   let currentVersionId = SAVED_VERSION_ID;
   const field = ({

@@ -15,13 +15,14 @@ const cost = CITATION_CONTEXT_HEAP_COST;
 const contextFixture = (index: number) => {
   const paragraph = `Ve věci § 12, ${String(index)}. záznam 🧾\n`;
   if (index % 2 === 0) {
-    const fulltext = `Výrok:\n${paragraph}`.repeat(800);
+    const copies = 800;
+    const fulltext = `Výrok:\n${paragraph}`.repeat(copies);
     return {
       wire: JSON.stringify({ sections: null, fulltext }),
       charge:
         cost.citationRow +
         Buffer.byteLength(fulltext) * cost.fulltextWireByte +
-        fulltext.split("\n").length * cost.fulltextLine,
+        (2 * copies + 1) * cost.fulltextLine,
     };
   }
   const sections = Array.from({ length: 60 }, (_, section) => ({
@@ -68,6 +69,9 @@ test("citation context page near its charge limit fits the section cache heap li
   });
 
   // Both the original decoded page and the segmented output stay live.
+  // Sample retained memory after a collection, just as for the baseline.
+  Bun.gc(true);
+  peak = Math.max(peak, process.memoryUsage().heapUsed);
   expect(rows.some(({ fulltext }) => typeof fulltext === "string")).toBe(true);
   expect(rows.some(({ sections }) => Array.isArray(sections))).toBe(true);
   expect(contexts.at(0)).toHaveLength(800);

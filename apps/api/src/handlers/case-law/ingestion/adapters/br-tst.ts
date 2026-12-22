@@ -1,3 +1,4 @@
+// parser-output-unchanged: [br-tst] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [br-tst] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -2041,6 +2042,7 @@ const brTstTotalCount = async (
         counted.error.httpStatus === undefined
           ? SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD
           : SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+        counted.error,
       );
 };
 

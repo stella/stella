@@ -16,6 +16,10 @@ import {
   validateOcrResult,
 } from "@/api/lib/document-processing-ocr-result";
 import { assignedCipher } from "@/api/lib/document-understanding/assignment-cipher";
+import {
+  activeAssignment,
+  type AssignmentTarget,
+} from "@/api/lib/document-understanding/assignment-dispatch";
 import { LIMITS } from "@/api/lib/limits";
 
 type Run = typeof documentProcessingRuns.$inferSelect;
@@ -83,18 +87,22 @@ export const stageAssignedReading = async ({
   generation,
   claim,
   reading,
+  signal,
 }: {
+  signal: AbortSignal;
   database: Pick<RootDatabase, "execute">;
   run: Run;
   generation: string;
   claim: string;
   reading: Reading;
 }) => {
+  signal.throwIfAborted();
   const { ciphertext, iv } = await assignedCipher(
     run,
     generation,
     "reading",
   ).encrypt(JSON.stringify({ generation, claim, runId: run.id, reading }));
+  signal.throwIfAborted();
   // audit: skip - ephemeral encrypted assignment state consumed by the dispatcher
   await database.execute(sql`
  INSERT INTO extraction_dispatch.results (run_id, generation, claim_token, ciphertext, iv)
@@ -169,32 +177,31 @@ export const takeAssignedReading = async (
   return { run, reading, assignment: undefined };
 };
 
-/** The trusted dispatcher bounds each pass to one live assignment. Selection
- * is advisory. Only the atomic transfer can award a publication claim. */
-export const nextAssignedReading = async (
+/** Selection is advisory. Only the atomic transfer awards the publication claim. */
+export const assignedReadingStatus = async (
   database: Pick<RootDatabase, "select">,
+  target: AssignmentTarget,
 ) =>
   (
     await database
       .select({
         runId: documentProcessingRuns.id,
-        generation: sql<string>`r.generation`,
+        ready: sql<boolean>`r.run_id IS NOT NULL AND ${documentProcessingRuns.status} = 'running'`,
       })
       .from(documentProcessingRuns)
       .innerJoin(
-        sql`extraction_dispatch.results r`,
-        sql`r.run_id = ${documentProcessingRuns.id} AND r.claim_token = ${documentProcessingRuns.claimedBy}`,
-      )
-      .innerJoin(
         sql`extraction_dispatch.leases l`,
-        sql`l.run_id = r.run_id AND l.lease_id = r.generation`,
+        sql`l.run_id = ${documentProcessingRuns.id}`,
+      )
+      .leftJoin(
+        sql`extraction_dispatch.results r`,
+        sql`r.run_id = l.run_id AND r.generation = l.lease_id AND r.claim_token = ${documentProcessingRuns.claimedBy}`,
       )
       .where(
         and(
-          eq(documentProcessingRuns.status, "running"),
-          sql`l.expires_at > statement_timestamp()`,
+          activeAssignment(target),
+          sql`${documentProcessingRuns.status} IN ('queued', 'running')`,
         ),
       )
-      .orderBy(sql`l.expires_at`, documentProcessingRuns.id)
       .limit(1)
   ).at(0);

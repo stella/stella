@@ -8,6 +8,10 @@ import { plCourtsAdapter } from "@stll/case-law-adapters/pl-courts";
 import { plSnAdapter } from "@stll/case-law-adapters/pl-sn";
 import { markPublisherGateTestRunner } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import {
+  ADAPTER_KEYS,
+  IMPORT_SOURCE_KEYS,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
   type DecisionSupplement,
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
@@ -315,8 +319,12 @@ const collectSeeds = async ({
   add,
   seeds,
 }: CollectorContext) => {
-  for (const [key, fixture] of Object.entries(CASE_LAW_CONFORMANCE_FIXTURES)) {
-    const evidence = fixture();
+  // Both runtimes receive the head fixtures. Only run sources present in this tree.
+  for (const key of [
+    ...Object.values(IMPORT_SOURCE_KEYS),
+    ...Object.values(ADAPTER_KEYS),
+  ]) {
+    const evidence = CASE_LAW_CONFORMANCE_FIXTURES[key]();
     const originalFetch = globalThis.fetch;
     try {
       const decision = await evidence.buildDecision();

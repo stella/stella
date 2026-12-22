@@ -2,9 +2,12 @@ import { useRef, useState } from "react";
 
 import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import {
+  useDebouncedCallback,
+  useExternalSyncEffect,
+  useLatestCallback,
+} from "@stll/ui/effects";
 
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { getAnalytics } from "@/lib/analytics/provider";

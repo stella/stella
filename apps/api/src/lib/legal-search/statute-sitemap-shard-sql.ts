@@ -1,9 +1,10 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { eq, isNotNull, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 
 import { STATUTE_SITEMAP_BODY_MAX_AGE_MS } from "@stll/api-contract/public-sitemap-budget";
 
+import { allOf } from "@/api/db/predicates";
 import {
   legislationDocuments,
   legislationSources,
@@ -56,14 +57,14 @@ export const statuteWorksQuery = (conditions: readonly SQL[]) =>
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
     .where(
-      and(
+      allOf([
         ...conditions,
         isNotNull(legislationDocuments.slug),
         // A withdrawn version is a tombstone: it neither lists its Work nor
         // owns the Work's canonical slug.
         notWithdrawn(legislationVersionRef(legislationDocuments)),
         publishedLegislationDocumentFor("pages"),
-      ),
+      ]),
     )
     .groupBy(
       legislationDocuments.country,

@@ -1,8 +1,10 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { CORE_WORKFLOW } from "../core/workflows";
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
-import { savedQuestions } from "../helpers/chat-history";
+import { expectSavedTextTurns } from "../helpers/chat-history";
+import { apiJson, respond } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -108,6 +110,55 @@ test("model picker keeps its help and workspace chrome aligned", async ({
   expect(popoverPaintsAboveMenu).toBe(true);
 });
 
+test("prompt improvement keeps a line break added while the suggestion was pending", async ({
+  page,
+}) => {
+  const release = Promise.withResolvers<undefined>();
+  const suggestion = "Identify the main risks and recommend mitigations.";
+  await page.route("**/v1/chat/improve-prompt*", async (route) => {
+    await release.promise;
+    await respond(
+      route,
+      apiJson("v1/chat/improve-prompt", "post", {
+        prompt: suggestion,
+        ranOn: { target: "cloud" },
+      }),
+    );
+  });
+
+  await page.goto("/chat", { waitUntil: "commit" });
+  const composer = page.getByRole("textbox", { name: /type your question/iu });
+  await expect(composer).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+  const prompt = "Review this agreement.";
+  await composer.fill(prompt);
+  const improve = page.getByRole("button", {
+    name: messages.chat.improvePrompt,
+    exact: true,
+  });
+  try {
+    await improve.click();
+    await expect(
+      page.getByRole("button", { name: messages.chat.improvingPrompt }),
+    ).toBeVisible();
+    await composer.press("End");
+    await composer.press("Shift+Enter");
+    await expect(composer.locator("br").first()).toBeAttached();
+  } finally {
+    release.resolve(undefined);
+  }
+  await expect(
+    page.getByText(messages.chat.improvePromptDraftChanged),
+  ).toBeVisible();
+  await expect(composer).toHaveText(prompt);
+  await expect(composer.locator("br").first()).toBeAttached();
+
+  // With the draft untouched, the same provider result must still apply.
+  await improve.click();
+  await expect(composer).toHaveText(suggestion);
+});
+
 test("prompt improvement menu uses task strategies", async ({ page }) => {
   await page.goto("/chat", { waitUntil: "commit" });
 
@@ -172,10 +223,8 @@ test(
     await expect(finished).toBeVisible(ready);
 
     // Optimistic rendering can show the right text even on a failed handoff.
-    await expect
-      .poll(async () => await savedQuestions(page.request, secondThread), ready)
-      .toEqual([question]);
-    expect(await savedQuestions(page.request, firstThread)).toEqual([original]);
+    await expectSavedTextTurns(page.request, secondThread, [question]);
+    await expectSavedTextTurns(page.request, firstThread, [original]);
     await page.reload({ waitUntil: "commit" });
     await expect(sent).toBeVisible(ready);
     await expect(finished).toBeVisible(ready);
@@ -223,9 +272,9 @@ test("chat composer sends a message and renders the assistant reply", async ({
   });
 
   const messageText =
-    "Hello from the stella e2e chat spec. This deliberately long prompt wraps across several lines so the sticky user header has a different natural and compact height. ".repeat(
-      4,
-    );
+    "Hello from the stella e2e chat spec. This deliberately long prompt wraps across several lines so the sticky user header has a different natural and compact height. "
+      .repeat(4)
+      .trimEnd();
   await composer.fill(messageText);
 
   await page.getByRole("button", { name: "Send message" }).click();
@@ -401,6 +450,10 @@ test("chat composer sends a message and renders the assistant reply", async ({
   expect(new Set(geometrySamples.map(({ scrollTop }) => scrollTop)).size).toBe(
     1,
   );
+
+  await expectSavedTextTurns(page.request, new URL(page.url()).pathname, [
+    messageText,
+  ]);
 });
 
 // The mock model answers this marker with a `create-document` tool call (see

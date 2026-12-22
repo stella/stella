@@ -19,6 +19,10 @@ import {
 } from "@/api/env-apple-sign-in";
 import { envBaseServerSchema, featureFlagSchema } from "@/api/env-base-schema";
 import { providerKeySchema } from "@/api/env-provider-key";
+import {
+  type WebSessionEnvironment,
+  webSessionSchema,
+} from "@/api/env-session";
 import { softLawFullTextPermittedSourcesSchema } from "@/api/env-soft-law";
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
@@ -180,7 +184,36 @@ export const envApiServerSchema = {
       "huggingface",
     ]),
   ),
-  AI_PROVIDER_BASE_URL: v.optional(v.pipe(v.string(), v.url())),
+  /**
+   * Self-hosted deployments only. Comma-separated origins
+   * (`http://ollama:11434`, `https://llm.example.internal:8443`) of model
+   * servers on the deployment's own network that organizations may configure
+   * as their OpenAI-compatible provider. Requests to a listed origin may use
+   * HTTP and reach a private or loopback address; link-local and reserved
+   * addresses stay refused, and every other origin is held to public HTTPS.
+   * Unset (the default) admits no private destination.
+   */
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((value) =>
+        value
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter((entry) => entry.length > 0),
+      ),
+      v.array(
+        v.pipe(
+          v.string(),
+          v.check(
+            (entry) => URL.parse(entry)?.origin === entry,
+            "Each OPENAI_COMPATIBLE_PRIVATE_ORIGINS entry must be an origin: scheme, host and optional port, no path or trailing slash",
+          ),
+          v.regex(/^https?:\/\//u, "Origins must use HTTP or HTTPS"),
+        ),
+      ),
+    ),
+  ),
   HUGGINGFACE_API_KEY: v.optional(v.string()),
   HUGGINGFACE_BASE_URL: v.optional(v.pipe(v.string(), v.url())),
   AI_MODEL_FAST: v.optional(v.string()),
@@ -300,6 +333,7 @@ export const envApiServerSchema = {
   DEV_PUBLIC_LAW_CONNECT_COMMAND: v.optional(
     v.pipe(v.string(), v.minLength(1)),
   ),
+  ...webSessionSchema.entries,
   BETTER_AUTH_SECRET: v.pipe(v.string(), v.minLength(32)),
   BETTER_AUTH_URL: v.pipe(v.string(), v.url()),
   BETTER_AUTH_COOKIE_PREFIX: v.optional(
@@ -1112,7 +1146,8 @@ export const envApiServerSchema = {
   ),
 };
 
-type EnvApiInvariantInput = InboundMailReceivingInput &
+type EnvApiInvariantInput = WebSessionEnvironment &
+  InboundMailReceivingInput &
   EmailEventsInput &
   AppleSignInInput & {
     APP_REVIEW_ACCOUNT_EMAIL?: string | undefined;
@@ -1125,6 +1160,10 @@ type EnvApiInvariantInput = InboundMailReceivingInput &
     >;
     SMOKE_SESSION_SECRET?: string | undefined;
     AI_PROVIDER?: v.InferOutput<typeof envApiServerSchema.AI_PROVIDER>;
+    HOSTED_USAGE_PROVIDER?:
+      | v.InferOutput<typeof envApiServerSchema.HOSTED_USAGE_PROVIDER>
+      | undefined;
+    OPENAI_COMPATIBLE_PRIVATE_ORIGINS?: readonly string[] | undefined;
     FEATURE_MANAGED_PROVIDER_CHECKS?: boolean | undefined;
     MANAGED_PROVIDER_CHECK_INTERVAL_MS?: number | undefined;
     MANAGED_PROVIDER_CHECK_TIMEOUT_MS?: number | undefined;
@@ -1336,9 +1375,30 @@ const smokeSessionInvariantViolation = ({
     ? "SMOKE_SESSION_SECRET is for non-production deployments; unset it when DEPLOY_ENVIRONMENT=production."
     : null;
 
+type PrivateModelOriginsInvariantInput = Pick<
+  EnvApiInvariantInput,
+  "HOSTED_USAGE_PROVIDER" | "OPENAI_COMPATIBLE_PRIVATE_ORIGINS"
+>;
+
+/**
+ * A deployment that bills hosted usage serves many organizations on
+ * infrastructure they do not run, so none may reach its private network.
+ */
+const privateModelOriginsInvariantViolation = ({
+  HOSTED_USAGE_PROVIDER,
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS,
+}: PrivateModelOriginsInvariantInput): string | null =>
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS !== undefined &&
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS.length > 0 &&
+  HOSTED_USAGE_PROVIDER !== undefined &&
+  HOSTED_USAGE_PROVIDER !== "neutral"
+    ? "OPENAI_COMPATIBLE_PRIVATE_ORIGINS is for self-hosted deployments; unset it where HOSTED_USAGE_PROVIDER bills hosted usage."
+    : null;
+
 // Feature-owned invariants, kept out of the top-level check's branch budget.
 const delegatedInvariantViolation = (
-  input: ManagedProviderCheckInvariantInput &
+  input: PrivateModelOriginsInvariantInput &
+    ManagedProviderCheckInvariantInput &
     InboundMailReceivingInput &
     EmailEventsInput &
     FreeTierInvariantInput &
@@ -1346,8 +1406,16 @@ const delegatedInvariantViolation = (
     AppleSignInInput &
     ApnsInvariantInput &
     SmokeSessionInvariantInput &
+    WebSessionEnvironment &
     Pick<EnvApiInvariantInput, "runtimeMode">,
 ): string | null => {
+  const privateOriginsViolation = privateModelOriginsInvariantViolation(input);
+  if (privateOriginsViolation !== null) {
+    return privateOriginsViolation;
+  }
+  if (input.SESSION_UPDATE_AGE_SECONDS >= input.SESSION_LIFETIME_SECONDS) {
+    return "SESSION_UPDATE_AGE_SECONDS must be shorter than SESSION_LIFETIME_SECONDS.";
+  }
   const smokeSessionViolation = smokeSessionInvariantViolation(input);
   if (smokeSessionViolation !== null) {
     return smokeSessionViolation;
@@ -1381,6 +1449,8 @@ const delegatedInvariantViolation = (
 };
 
 export const envApiInvariantViolation = ({
+  SESSION_LIFETIME_SECONDS,
+  SESSION_UPDATE_AGE_SECONDS,
   DEPLOY_ENVIRONMENT,
   SMOKE_SESSION_SECRET,
   APP_REVIEW_ACCOUNT_EMAIL,
@@ -1438,6 +1508,8 @@ export const envApiInvariantViolation = ({
   APPLE_AUTH_TEAM_ID,
   APPLE_AUTH_KEY_ID,
   APPLE_AUTH_PRIVATE_KEY,
+  HOSTED_USAGE_PROVIDER,
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS,
 }: EnvApiInvariantInput): string | null => {
   if (
     FEATURE_CONFIGURED_ACCESS &&
@@ -1451,6 +1523,10 @@ export const envApiInvariantViolation = ({
     return "FEATURE_CONFIGURED_ACCESS requires FEATURE_ORG_ACCESS_STATE, FEATURE_ORG_SERVICE_BUDGETS, FEATURE_USAGE and PAYMENT_RETRY_WINDOW_MS.";
   }
   const delegatedViolation = delegatedInvariantViolation({
+    SESSION_UPDATE_AGE_SECONDS,
+    SESSION_LIFETIME_SECONDS,
+    HOSTED_USAGE_PROVIDER,
+    OPENAI_COMPATIBLE_PRIVATE_ORIGINS,
     DEPLOY_ENVIRONMENT,
     SMOKE_SESSION_SECRET,
     APP_REVIEW_ACCOUNT_EMAIL,

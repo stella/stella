@@ -20,6 +20,31 @@ type ReadSectionIndexOptions = {
   onVersionChanged?: () => void;
 };
 
+const indexSections = (sections: DecisionSection[], ast: DocumentAst) => {
+  const matches = sections.map(({ text, ...section }) => {
+    const blockIndices: number[] = [];
+    return { text, entry: { ...section, blockIndices } };
+  });
+  if (matches.length === 0) {
+    return [];
+  }
+  for (const [index, block] of ast.blocks.entries()) {
+    if (!hasBlockInlines(block)) {
+      continue;
+    }
+    const blockText = plainTextOf(block.inlines);
+    if (blockText.length === 0) {
+      continue;
+    }
+    for (const { text, entry } of matches) {
+      if (text.includes(blockText)) {
+        entry.blockIndices.push(index);
+      }
+    }
+  }
+  return matches.map(({ entry }) => entry);
+};
+
 /** Section membership travels as block references; the AST carries the text. */
 export const createDecisionSectionCache = ({
   maxBytes,
@@ -46,20 +71,7 @@ export const createDecisionSectionCache = ({
       onVersionChanged?.();
       return null;
     }
-    const blocks = ast.blocks.flatMap((block, index) =>
-      hasBlockInlines(block)
-        ? [{ index, text: plainTextOf(block.inlines) }]
-        : [],
-    );
-    const index =
-      sections?.map(({ text, ...section }) => ({
-        ...section,
-        blockIndices: blocks.flatMap((block) =>
-          block.text.length > 0 && text.includes(block.text)
-            ? [block.index]
-            : [],
-        ),
-      })) ?? null;
+    const index = sections === null ? null : indexSections(sections, ast);
     deepFreeze(index);
     cache.set(key, index);
     return index;

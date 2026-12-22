@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext } from "./utils.ts";
 
@@ -19,7 +19,7 @@ const templateText = (quasi: {
   value: { raw: string; cooked?: string | null };
 }): string => quasi.value.cooked ?? quasi.value.raw;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "public-site-links" },
   rules: {
     "no-public-site-literal": {
@@ -103,4 +103,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

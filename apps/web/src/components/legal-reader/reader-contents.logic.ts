@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { ReaderAiDisclosureContext } from "@stll/api-contract/ai-disclosure";
+import { minOf } from "@stll/collections";
 import { headingTitlesNameSamePart } from "@stll/legal-ast/source-contents";
 
 import type { ReaderBreadcrumbModel } from "./reader-breadcrumb-paths";
@@ -232,7 +233,7 @@ export const readerContents = ({
       }
     }
   }
-  const shallowest = Math.min(...nesting.values());
+  const shallowest = minOf(nesting.values());
   const depths = new Map(
     [...nesting].map(([anchorId, depth]) => [anchorId, depth - shallowest]),
   );

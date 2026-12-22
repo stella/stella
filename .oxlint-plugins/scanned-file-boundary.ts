@@ -39,7 +39,7 @@
 // from a third module is not resolved; `typescript/no-unsafe-type-assertion`
 // still reports that cast.
 
-import { eslintCompatPlugin, type Node } from "@oxlint/plugins";
+import type { Node, Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -159,7 +159,7 @@ const RESTRICTED_IMPORTS = new Map([
 
 type PendingCast = { node: Node; typeAnnotation: unknown };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "scanned-file-boundary" },
   rules: {
     "scanned-file-boundary": {
@@ -430,4 +430,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

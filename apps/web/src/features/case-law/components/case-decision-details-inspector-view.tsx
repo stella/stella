@@ -89,6 +89,7 @@ export const CaseDecisionDetailsInspectorView = ({
                   facts={DECISION_FACT_KINDS}
                   judges={decision.judges}
                   metadata={decision.metadata}
+                  metadataOmitted={decision.metadataOmitted}
                   source={decision.source}
                   sourceUrl={decision.sourceUrl}
                 >

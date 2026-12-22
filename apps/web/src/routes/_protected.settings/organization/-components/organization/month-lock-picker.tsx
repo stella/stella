@@ -21,6 +21,8 @@ type MonthLockPickerProps = {
   disabled: boolean;
   value: string;
   today: Temporal.PlainDate;
+  popup: { open: boolean; onOpenChange: (open: boolean) => void };
+  onEdit: () => void;
   onChange: (value: string) => void;
 };
 
@@ -31,6 +33,8 @@ export const MonthLockPicker = ({
   value,
   today,
   onChange,
+  onEdit,
+  popup,
 }: MonthLockPickerProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -45,12 +49,14 @@ export const MonthLockPicker = ({
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       <Select
+        {...popup}
         disabled={disabled}
         value={month}
         onValueChange={(next) => {
-          if (next === null) {
+          if (disabled || next === null) {
             return;
           }
+          onEdit();
           const resolvedYear =
             yearValue !== null && yearValue >= 1
               ? yearValue
@@ -110,6 +116,7 @@ export const MonthLockPicker = ({
         max={previousMonth.year}
         min={1}
         onValueChange={(next) => {
+          onEdit();
           const nextYear = next === null ? "" : String(next);
           setYear(nextYear);
           if (month !== null) {

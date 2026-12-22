@@ -296,6 +296,7 @@ const resolution = corpusIndexReadTarget({
 });
 
 type Page = {
+  courts?: string[];
   limit: number;
   strict: boolean;
   cursor?: string | undefined;
@@ -387,6 +388,7 @@ const runSearch = async (
       query,
       limit: page.limit,
       strict: page.strict,
+      ...(page.courts === undefined ? {} : { courts: page.courts }),
       ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
       ...(page.offset === undefined ? {} : { offset: page.offset }),
       ...(projection === undefined ? {} : { projection }),
@@ -774,12 +776,17 @@ test("phrasings of one call admitting lazily through one call scope answer as ea
       fc.asyncProperty(
         fc.uniqueArray(fc.integer({ min: 1, max: 1_000_000 }), {
           minLength: 2,
-          maxLength: 4,
+          maxLength: 5,
         }),
         fc.integer({ min: 1, max: 12 }),
         fc.boolean(),
-        async (seeds, limit, failFirstRead) => {
-          const page: Page = { limit, strict: true };
+        fc.subarray([...COURTS]),
+        async (seeds, limit, failFirstRead, courts) => {
+          const page: Page = {
+            limit,
+            strict: true,
+            ...(courts.length === 0 ? {} : { courts }),
+          };
           // Oracle: every phrasing alone, probing every candidate.
           const alone: Awaited<ReturnType<typeof searchUnder>>[] = [];
           for (const seed of seeds) {
@@ -803,7 +810,7 @@ test("phrasings of one call admitting lazily through one call scope answer as ea
           const callScope = createCaseLawSearchCallScope();
           const base = callScope.servableCopies;
           const failedKeys = new Set<string>();
-          const injection = { failed: false };
+          let failingRead: Parameters<typeof base>[0]["read"] | undefined;
           callScope.servableCopies = async (request) =>
             await base({
               ...request,
@@ -811,8 +818,12 @@ test("phrasings of one call admitting lazily through one call scope answer as ea
                 if (keys.some((key) => failedKeys.has(key))) {
                   rereadAfterFailure += 1;
                 }
-                if (failFirstRead && !injection.failed) {
-                  injection.failed = true;
+                // A persistent failure of one participant also affects
+                // its separate retry after a combined probe fails.
+                if (failFirstRead) {
+                  failingRead ??= request.read;
+                }
+                if (request.read === failingRead) {
                   for (const key of keys) {
                     failedKeys.add(key);
                   }
@@ -857,7 +868,7 @@ test("phrasings of one call admitting lazily through one call scope answer as ea
               settled.status !== "fulfilled" ||
               !Bun.deepEquals(settled.value, alone[index]?.result),
           );
-          expect(differing.length).toBe(injection.failed ? 1 : 0);
+          expect(differing.length).toBe(failingRead === undefined ? 0 : 1);
           for (const settled of differing) {
             const failure =
               settled.status === "rejected"

@@ -181,7 +181,9 @@ for (const mode of DISPLAY_MODES) {
           await tail.click();
           await page.keyboard.press("z");
           await expect(
-            page.getByText("Switch to All Markup to edit", { exact: true }),
+            page
+              .locator('[data-slot="toast-title"]')
+              .filter({ hasText: /^Switch to All Markup to edit$/u }),
           ).toBeVisible();
           await checkText(mode, "");
           await choose(mode, "all-markup");

@@ -10,7 +10,7 @@ import {
 } from "./read-db";
 
 describe("anonymous sanctions role preflight", () => {
-  test("shares concurrent probes and retains a successful validation", async () => {
+  test("each concurrent caller probes, and a success is kept", async () => {
     let probes = 0;
     const tx = asTestRaw<SanctionsReadTransaction>({
       execute: async () => [],
@@ -27,8 +27,36 @@ describe("anonymous sanctions role preflight", () => {
     );
 
     await Promise.all([db.validateRole(), db.validateRole()]);
+    expect(probes).toBe(2);
     expect((await db.validateRole()).isOk()).toBe(true);
-    expect(probes).toBe(1);
+    expect(probes).toBe(2);
+  });
+
+  test("a caller never waits on another caller's probe", async () => {
+    const held = Promise.withResolvers<undefined>();
+    let probes = 0;
+    const tx = asTestRaw<SanctionsReadTransaction>({
+      execute: async () => [],
+    });
+    const db = createSanctionsPublicReadDb(
+      markRlsDatabase({
+        transaction: async <T>(
+          fn: (transaction: SanctionsReadTransaction) => Promise<T>,
+        ) => {
+          probes += 1;
+          if (probes === 1) {
+            await held.promise;
+          }
+          return await fn(tx);
+        },
+      }),
+    );
+
+    const first = db.validateRole();
+    expect((await db.validateRole()).isOk()).toBe(true);
+    held.resolve(undefined);
+    expect((await first).isOk()).toBe(true);
+    expect(probes).toBe(2);
   });
 
   test("rejects an unavailable role without leaking driver context and retries after repair", async () => {
@@ -63,11 +91,11 @@ describe("anonymous sanctions role preflight", () => {
         );
       }
     }
-    expect(probes).toBe(1);
+    expect(probes).toBe(2);
 
     availability = "available";
     expect((await db.validateRole()).isOk()).toBe(true);
     expect((await db.validateRole()).isOk()).toBe(true);
-    expect(probes).toBe(2);
+    expect(probes).toBe(3);
   });
 });

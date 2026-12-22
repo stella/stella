@@ -10,6 +10,8 @@
 
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -26,7 +28,7 @@ const readDependencyNames = (manifest: unknown): string[] => {
   for (const field of ["dependencies", "optionalDependencies"]) {
     const value = manifest[field];
     if (isRecord(value)) {
-      names.push(...Object.keys(value));
+      pushEach(names, Object.keys(value));
     }
   }
   return names;

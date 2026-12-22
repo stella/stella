@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 // One owner decides what an empty collection says:
 // `CollectionEmpty` (`apps/web/src/components/collection-empty.tsx`). A page
 // hands it its search and filters and its first-use copy, and it shows the
@@ -274,7 +273,7 @@ const isClearSearchText = (node: unknown): boolean => {
 const OWNER_HINT =
   "Render `CollectionEmpty` from '@/components/collection-empty' with the list's search and filters";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "collection-empty-owner" },
   rules: {
     "collection-empty-owner": {
@@ -361,4 +360,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

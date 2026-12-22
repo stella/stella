@@ -8,7 +8,7 @@ import {
   type SkillRunnerInput,
   type SkillRunnerResult,
 } from "@stll/api-contract/skill-runner";
-import { sha256Hex } from "@stll/sha256/node";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   extractArchive,

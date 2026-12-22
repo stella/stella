@@ -24,7 +24,7 @@
 // and reads the table in another is not seen; `scripts/queue-authority.ts`
 // still requires every worker to be registered.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { canonicalModuleId } from "./module-id.ts";
 import {
@@ -82,7 +82,7 @@ const specifiersOf = (node: unknown): readonly unknown[] =>
 const isTypeOnly = (node: unknown): boolean =>
   isAstNode(node) && node.importKind === "type";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -190,4 +190,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

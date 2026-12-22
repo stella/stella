@@ -18,6 +18,7 @@ describe("automatic tool approval", () => {
     expect(
       hasAutomaticApproval({
         alwaysApprovedTools: noGrants,
+        canAllowInConversation: true,
         canAlwaysAllow: true,
         conversationApprovedTools: new Set(["mcp__connector__read"]),
         name: "mcp__connector__read",
@@ -49,6 +50,7 @@ describe("automatic tool approval", () => {
         expect(
           hasAutomaticApproval({
             ...grants,
+            canAllowInConversation: true,
             canAlwaysAllow: true,
             name,
           }),

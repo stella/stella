@@ -96,6 +96,7 @@ import {
 } from "tsrs/async";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -1922,7 +1923,7 @@ export const scanDbAwaitInLoop = async ({
       parseSource(file, sourceFile.text),
       file,
     );
-    directiveProblems.push(...directives.problems);
+    pushEach(directiveProblems, directives.problems);
     const directiveCount = countParsedDirectives(directives);
     if (directiveCount > 0) {
       directiveCounts.set(file, directiveCount);

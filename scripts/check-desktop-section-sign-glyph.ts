@@ -4,6 +4,7 @@ import {
   PLACEHOLDER_STELLA_MARK_MESSAGE,
 } from "../.oxlint-plugins/no-placeholder-stella-mark.ts";
 import { isLoneSectionSign } from "../.oxlint-plugins/no-section-sign-glyph.ts";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const STATIC_MARKUP_GLOB = "{apps,packages}/*/**/*.{html,astro}";
 // Keep the tag name disjoint from attributes to prevent super-linear backtracking.
@@ -28,7 +29,7 @@ export const findLoneSectionSignLines = (html: string) => {
   for (const match of source.matchAll(ELEMENT_TEXT)) {
     const text = match[1];
     if (text !== undefined && isLoneSectionSign(text)) {
-      lines.push(source.slice(0, match.index + 1).split("\n").length);
+      lines.push(sourceLineNumber(source, match.index + 1));
     }
   }
 
@@ -85,7 +86,7 @@ export const findPlaceholderStellaMarkLines = (markup: string) => {
           )),
     );
     if (isStellaBrandIdentifier(tag) || brandAttribute) {
-      lines.push(source.slice(0, match.index).split("\n").length);
+      lines.push(sourceLineNumber(source, match.index));
     }
   }
 

@@ -3,6 +3,10 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
+import {
+  keyboardTimerAction,
+  keyboardTimerActionSchemaFor,
+} from "@stll/api-contract/timer-activity";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -16,6 +20,8 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
@@ -25,6 +31,9 @@ import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queu
 import { hasCurrentTimerMatterAccess } from "@/api/lib/time-entry-timer-access";
 
 export const timerParams = v.object({ id: resourceIdSchema("timeTimer") });
+export const keyboardTimerBody = keyboardTimerActionSchemaFor(
+  timerParams.entries.id,
+);
 export const timerDetails = v.object({
   matterId: v.optional(v.nullable(resourceIdSchema("workspace"))),
   description: v.optional(
@@ -55,12 +64,6 @@ export const timerNotFound = (caller: "owner" | "admin" = "owner") =>
         ? "List organization running timers with time-timers.admin.list before choosing a timer ID."
         : "List your timers before choosing a timer ID.",
   });
-
-export const lockTimerOwner = async (tx: Transaction, owner: TimerOwner) => {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext(${`timer:${owner.organizationId}:${owner.userId}`}))`,
-  );
-};
 
 type ReadOwnedTimerOptions = {
   tx: Transaction;
@@ -176,14 +179,13 @@ type ChangeTimerStateOptions = {
   state: (typeof timeTimers.$inferSelect)["state"];
   recordAuditEvent: AuditRecorder;
 };
-const changeTimerState = async ({
+const changeLockedTimerState = async ({
   tx,
   owner,
   id,
   state,
   recordAuditEvent,
 }: ChangeTimerStateOptions) => {
-  await lockTimerOwner(tx, owner);
   const timer = await readOwnedTimer({ tx, owner, id });
   if (!timer) {
     return Result.err(timerNotFound());
@@ -303,7 +305,7 @@ export const deleteLegacyTimerDraft = async ({
   ) {
     return;
   }
-  await tx
+  const [deleted] = await tx
     .delete(timeEntries)
     .where(
       and(
@@ -313,12 +315,16 @@ export const deleteLegacyTimerDraft = async ({
         eq(timeEntries.status, BILLING_STATUS.DRAFT),
         eq(timeEntries.source, TIME_ENTRY_SOURCE.TIMER),
       ),
-    );
+    )
+    .returning({ id: timeEntries.id, workspaceId: timeEntries.workspaceId });
+  if (!deleted) {
+    panic("Locked timer draft was not deleted");
+  }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.DELETE,
     resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
-    resourceId: entry.id,
-    workspaceId: entry.workspaceId,
+    resourceId: deleted.id,
+    workspaceId: deleted.workspaceId,
     changes: { migratedTimerId: { old: timerId, new: null } },
   });
 };
@@ -330,6 +336,177 @@ type TimerStateTransitionContext = {
   params: { id: SafeId<"timeTimer"> };
   recordAuditEvent: AuditRecorder;
 };
+const createLockedTimer = async ({
+  tx,
+  owner,
+  body,
+  now,
+  recordAuditEvent,
+}: PauseRunningTimersOptions & {
+  body: v.InferOutput<typeof timerDetails>;
+}) => {
+  const [timer] = await tx
+    .insert(timeTimers)
+    .values({
+      ...owner,
+      workspaceId: body.matterId ?? null,
+      description: body.description ?? null,
+      state: "running",
+      startedAt: now,
+      lastResumedAt: now,
+    })
+    .returning();
+  if (!timer) {
+    return panic("Timer insert returned no row");
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.CREATE,
+    resourceType: AUDIT_RESOURCE_TYPE.TIME_TIMER,
+    resourceId: timer.id,
+    workspaceId: timer.workspaceId,
+    changes: { state: { old: null, new: timer.state } },
+  });
+  return Result.ok(timerItem(timer));
+};
+
+/** Select and apply a shortcut under the same lock as explicit timer changes. */
+export async function* quickOwnedTimer({
+  safeDb,
+  session,
+  user,
+  recordAuditEvent,
+  body,
+  canStart,
+}: Omit<TimerStateTransitionContext, "params"> & {
+  body: v.InferOutput<typeof keyboardTimerBody>;
+  canStart: boolean;
+}) {
+  const owner = {
+    organizationId: session.activeOrganizationId,
+    userId: user.id,
+  };
+  const outcome = yield* Result.await(
+    safeDb(async (tx) => {
+      await lockTimerOwner(tx, owner);
+      // One running timer, then the keyboard's previous timer. A second
+      // paused row is sufficient to detect an ambiguous choice.
+      const { rows } = await readCapped(
+        tx
+          .select({ id: timeTimers.id, state: timeTimers.state })
+          .from(timeTimers)
+          .where(ownedTimers(owner))
+          .orderBy(
+            sql`case when ${timeTimers.state} = 'running' then 0 when ${timeTimers.id} = ${body.action === "quick" ? null : body.timerId} then 1 else 2 end`,
+            timeTimers.id,
+          ),
+        2,
+      );
+      const target = keyboardTimerAction(rows, body);
+      switch (target.action) {
+        case "choose":
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: "conflict",
+              message: "Choose a timer in Timers",
+            }),
+          );
+        case "start": {
+          if (!canStart) {
+            return Result.err(
+              new HandlerError({
+                status: 403,
+                code: "permission_denied",
+                message: "Timer creation is unavailable to this account",
+              }),
+            );
+          }
+          const created = await createLockedTimer({
+            tx,
+            owner,
+            recordAuditEvent,
+            body: {},
+            now: new Date(),
+          });
+          const { id, state } = created.value;
+          return Result.ok({ id, state, action: target.action });
+        }
+        case "pause":
+        case "resume": {
+          const changed = await changeLockedTimerState({
+            tx,
+            owner,
+            id: target.timer.id,
+            state: target.action === "pause" ? "paused" : "running",
+            recordAuditEvent,
+          });
+          if (changed.isErr()) {
+            return Result.err(changed.error);
+          }
+          const { id, state } = changed.value;
+          return Result.ok({ id, state, action: target.action });
+        }
+        default:
+          target satisfies never;
+          return panic("Unhandled keyboard timer action");
+      }
+    }),
+  );
+  if (outcome.isOk()) {
+    scheduleTimerActivityUpdates([owner]);
+  }
+  return Result.ok(yield* outcome);
+}
+
+export async function* startOwnedTimer({
+  safeDb,
+  session,
+  user,
+  body,
+  recordAuditEvent,
+}: Omit<TimerStateTransitionContext, "params"> & {
+  body: v.InferOutput<typeof timerDetails>;
+}) {
+  const owner = {
+    organizationId: session.activeOrganizationId,
+    userId: user.id,
+  };
+  const outcome = yield* Result.await(
+    safeDb(async (tx) => {
+      await lockTimerOwner(tx, owner);
+      const now = new Date();
+      if (
+        body.matterId &&
+        !(await hasCurrentTimerMatterAccess({
+          tx,
+          ...owner,
+          workspaceId: body.matterId,
+        }))
+      ) {
+        return Result.err(
+          new HandlerError({
+            status: 404,
+            code: "not_found",
+            message: "Matter not found or not accessible",
+          }),
+        );
+      }
+      await pauseRunningTimers({ tx, owner, now, recordAuditEvent });
+      return await createLockedTimer({
+        tx,
+        owner,
+        body,
+        now,
+        recordAuditEvent,
+      });
+    }),
+  );
+  if (outcome.isOk()) {
+    scheduleTimerActivityUpdates([owner]);
+  }
+  return Result.ok(yield* outcome);
+}
+
 export const timerStateTransition = (state: "running" | "paused") =>
   async function* ({
     safeDb,
@@ -343,9 +520,16 @@ export const timerStateTransition = (state: "running" | "paused") =>
       userId: user.id,
     };
     const outcome = yield* Result.await(
-      safeDb(async (tx) =>
-        changeTimerState({ tx, owner, id: params.id, state, recordAuditEvent }),
-      ),
+      safeDb(async (tx) => {
+        await lockTimerOwner(tx, owner);
+        return await changeLockedTimerState({
+          tx,
+          owner,
+          id: params.id,
+          state,
+          recordAuditEvent,
+        });
+      }),
     );
     if (outcome.isOk()) {
       scheduleTimerActivityUpdates([owner]);

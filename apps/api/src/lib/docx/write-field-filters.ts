@@ -227,7 +227,7 @@ export const writeFieldFilters = async (
   let changed = false;
   // Headers and footers hold markers of their own, and a loop never spans two
   // parts, so each part walks with a stack of its own.
-  for (const path of templateContentPartPaths(zip.paths())) {
+  for (const path of await templateContentPartPaths(zip)) {
     const entry = zip.entry(path);
     if (!entry) {
       continue;

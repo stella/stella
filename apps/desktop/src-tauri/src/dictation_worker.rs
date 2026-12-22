@@ -244,6 +244,13 @@ mod engine {
 /// exit code; `None` for an ordinary launch.
 #[cfg(dictation)]
 pub fn run_if_requested(args: &[std::ffi::OsString]) -> Option<i32> {
+  #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+  if args
+    .get(1)
+    .is_some_and(|arg| arg == crate::dictation_gpu::PROBE_ARG)
+  {
+    return Some(i32::from(!stella_desktop_macos::vulkan_has_device()));
+  }
   if args.get(1).is_none_or(|arg| arg != WORKER_ARG) {
     return None;
   }

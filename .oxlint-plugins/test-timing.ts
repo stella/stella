@@ -105,7 +105,7 @@
 // beyond its budget is reported, and so is a budget the code no longer
 // reaches. Regenerate with `bun scripts/test-timing-ledger.ts --write`.
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 import { parseSync } from "oxc-parser";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
@@ -231,7 +231,7 @@ const hasTaggedComment = (lookup: TaggedLookup): boolean => {
     const commentLineStart = lineStartOf(text, comment.range[0]);
     if (
       gap.trim() !== "" ||
-      gap.split("\n").length > 2 ||
+      gap.indexOf("\n") !== gap.lastIndexOf("\n") ||
       text.slice(commentLineStart, comment.range[0]).trim() !== ""
     ) {
       return false;
@@ -274,7 +274,9 @@ const ownNodes = (root: unknown, includeFunctions = false): AstNode[] => {
   while (pending.length > 0) {
     const current = pending.pop();
     if (Array.isArray(current)) {
-      pending.push(...current);
+      for (const item of current) {
+        pending.push(item);
+      }
       continue;
     }
     if (!isAstNode(current)) {
@@ -1047,7 +1049,7 @@ const memberChainNames = (node: unknown): string[] => {
   if (isIdentifier(current)) {
     names.unshift(current.name);
   } else if (isAstNode(current) && current.type === "CallExpression") {
-    names.unshift(...memberChainNames(current.callee));
+    return [...memberChainNames(current.callee), ...names];
   }
   return names;
 };
@@ -1635,7 +1637,7 @@ const sqlText = (node: unknown): string | null => {
 const isUnpinnedLockWait = (text: string): boolean =>
   LOCKS_VIEW.test(text) && UNGRANTED_LOCK.test(text) && !SESSION_PIN.test(text);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "test-timing" },
   rules: {
     [CI_FIXTURE_DELAY_RULE]: {
@@ -2069,4 +2071,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

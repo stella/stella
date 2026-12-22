@@ -254,29 +254,11 @@ const CHAIN_CASES: readonly ChainCase[] = [
     }),
     expected: { checkpoint: "stale", epochAdvanced: true },
   },
-  {
-    name: "replacing the last assistant message retires the summary",
-    checkpoint: "boundary-row",
-    write: ({ m3 }) => ({
-      deletedMessageIds: [m3],
-      persistencePlan: {
-        deleteMessageId: m3,
-        insertMessage: toPersistableChatMessage({
-          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
-          parts: [{ content: "replacement", type: "text" }],
-          role: "assistant",
-        }),
-        type: "replace-last-assistant",
-      },
-    }),
-    expected: { checkpoint: "stale", epochAdvanced: true },
-  },
 ];
 
 const PLAN_TYPES = {
   insert: true,
   none: true,
-  "replace-last-assistant": true,
   update: true,
 } as const satisfies Record<MessagePersistencePlan["type"], true>;
 

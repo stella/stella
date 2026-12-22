@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   computeChangedFileScope,
   DEFAULT_DETECTORS,
@@ -79,12 +80,8 @@ test("CI determinism selectors cover the cached generators' input contracts", ()
 // timeout: measured p95 is 19.8 s; runs the real web catalog checker in that copy.
 test("web catalog checks pass without the derived message declarations", async () => {
   const repo = fileURLToPath(new URL("..", import.meta.url));
-  const tracked = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "-z",
-      "--",
+  const files = trackedPaths(repo, {
+    pathspecs: [
       "apps/web/package.json",
       "apps/web/src",
       "apps/web/scripts",
@@ -93,10 +90,8 @@ test("web catalog checks pass without the derived message declarations", async (
       "packages/ai-catalog/src",
       "packages/workspace-ui/src",
     ],
-    { cwd: repo, stdout: "pipe", stderr: "pipe" },
-  );
-  expect(tracked.exitCode).toBe(0);
-  const files = tracked.stdout.toString().split("\0").filter(Boolean);
+  });
+  expect(files).toContain("apps/web/package.json");
   expect(files).not.toContain("apps/web/src/i18n/langs/messages.gen.ts");
   const copy = await mkdtemp(nodePath.join(tmpdir(), "web-catalog-check-"));
   try {

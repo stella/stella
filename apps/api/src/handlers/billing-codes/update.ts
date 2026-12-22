@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -15,6 +15,7 @@ import { billingCodeOwnerCondition } from "@/api/lib/billing/rate-table-owner";
 import type { BillingCodeOwner } from "@/api/lib/billing/rate-table-owner";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockBillingCode } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
 
@@ -44,19 +45,7 @@ export const updateBillingCodeInTx = async ({
   recordAuditEvent,
 }: UpdateBillingCodeOptions) => {
   const ownerCondition = billingCodeOwnerCondition(organizationId, owner);
-  const [existing] = await tx
-    .select({
-      id: billingCodes.id,
-      type: billingCodes.type,
-      code: billingCodes.code,
-      label: billingCodes.label,
-      active: billingCodes.active,
-      sortOrder: billingCodes.sortOrder,
-    })
-    .from(billingCodes)
-    .where(and(eq(billingCodes.id, body.id), ownerCondition))
-    .limit(1);
-
+  const existing = await lockBillingCode(tx, { id: body.id, ownerCondition });
   if (!existing) {
     return Result.err(
       new HandlerError({
@@ -67,15 +56,27 @@ export const updateBillingCodeInTx = async ({
     );
   }
 
-  const updates = pickDefined(body, ["code", "label", "active", "sortOrder"]);
-
-  if (Object.keys(updates).length === 0) {
-    return Result.ok({ id: body.id });
+  const fields = ["code", "label", "active", "sortOrder"] as const;
+  const updates = pickDefined(body, fields);
+  const changeEntries = new Map<string, { old: unknown; new: unknown }>();
+  for (const field of fields) {
+    const next = updates[field];
+    if (next !== undefined && next !== existing[field]) {
+      changeEntries.set(field, { old: existing[field], new: next });
+    }
   }
+  if (changeEntries.size === 0) {
+    return Result.ok({ id: existing.id });
+  }
+  const changes = Object.fromEntries(changeEntries);
 
   // As on create: until the online firm code key exists, the rate-card lock
   // the caller holds and this read keep a firm literal unique per type.
-  if (owner.scope === "organization" && updates.code !== undefined) {
+  if (
+    owner.scope === "organization" &&
+    updates.code !== undefined &&
+    updates.code !== existing.code
+  ) {
     const duplicate = await tx
       .select({ id: billingCodes.id })
       .from(billingCodes)
@@ -99,28 +100,23 @@ export const updateBillingCodeInTx = async ({
     }
   }
 
-  await tx
+  const [saved] = await tx
     .update(billingCodes)
     .set(updates)
-    .where(and(eq(billingCodes.id, body.id), ownerCondition));
-
-  const changeEntries = new Map<string, { old: unknown; new: unknown }>();
-  for (const field of ["code", "label", "active", "sortOrder"] as const) {
-    const next = updates[field];
-    if (next !== undefined) {
-      changeEntries.set(field, { old: existing[field], new: next });
-    }
+    .where(and(eq(billingCodes.id, body.id), ownerCondition))
+    .returning({ id: billingCodes.id });
+  if (!saved) {
+    return panic("Locked billing code was not updated");
   }
-  const changes = Object.fromEntries(changeEntries);
 
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.BILLING_CODE,
-    resourceId: body.id,
+    resourceId: saved.id,
     changes,
   });
 
-  return Result.ok({ id: body.id });
+  return Result.ok(saved);
 };
 
 const config = {

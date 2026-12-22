@@ -13,7 +13,7 @@
 // modules; route/page content stays free to use `useQuery` with loader-backed
 // cache guarantees.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getImportedName, isFileIn, isIdentifier } from "./utils.ts";
 
@@ -22,7 +22,7 @@ const QUERY_MODULE = "@tanstack/react-query";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-bare-chrome-query" },
   rules: {
     "no-bare-chrome-query": {
@@ -102,4 +102,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -291,8 +291,8 @@ type SuggestionChange = {
   stale: string[];
 };
 
-// Folio's `applySuggestions` writes with a raw transaction, which the
-// editor refuses while the call still reports every suggestion as applied.
+// Resolve Studio fields against one document so overlapping suggestions
+// cannot replace the same range twice in the batch.
 export const suggestionChange = (
   doc: EditorState["doc"],
   suggestions: readonly StudioSuggestion[],

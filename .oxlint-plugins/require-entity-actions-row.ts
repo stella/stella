@@ -9,7 +9,7 @@
 //     <TableCell><EntityActionsButton /></TableCell>
 //   </EntityActions>
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { filenameForContext, isAstNode, jsxName } from "./utils.ts";
@@ -75,7 +75,7 @@ const containsEllipsisIcon = (node: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -118,4 +118,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

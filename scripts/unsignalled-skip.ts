@@ -531,7 +531,9 @@ function flowSequence(
       flow(child, { ...options, signalled: state }),
     );
     live = unique(next.flatMap((item) => item.live));
-    switchExits.push(...next.flatMap((item) => item.switchExits));
+    for (const entry of next.flatMap((item) => item.switchExits)) {
+      switchExits.push(entry);
+    }
     unsignalledExit ||= next.some((item) => item.unsignalledExit);
   }
   return { live, unsignalledExit, switchExits: unique(switchExits) };

@@ -207,6 +207,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "chat-command-receipt-retention.ts",
     "Retention sweep of chat command receipts; reads ids and times only.",
   ),
+  "chat.sweepSubagentRuns": platform(
+    "chat-subagent-run-retention.ts",
+    "Retention sweep of chat subagent runs; reads ids and times only.",
+  ),
   "chat.sweepRunLogs": platform(
     "chat-run-log-retention.ts",
     "Retention sweep of closed run logs.",
@@ -310,6 +314,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "legislation.refreshSitemapShards": platform(
     "statute-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",
+  ),
+  "legalHolds.finishMatterDeletions": platform(
+    "matter-deletion-finish.ts",
+    "Deletes the records of already deleted matters once no legal hold retains them; reads ids only.",
   ),
   "library.recountUsage": platform(
     "library-usage-recount.ts",

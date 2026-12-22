@@ -22,7 +22,7 @@ import {
   type LocalRunQuestionPause,
   localRunQuestionPauseOf,
 } from "@stll/api-contract/chat-local-run-question";
-import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
+import { memberWaitPartsOf } from "@stll/api-contract/chat-member-wait";
 import {
   REQUEST_SECRET_TOOL_NAME,
   requiresPerCallChatApproval,
@@ -31,6 +31,8 @@ import {
   isChatToolCoveredByGrantOn,
   isGrantableChatTool,
 } from "@stll/api-contract/chat-tool-grants";
+
+import { storedToolInput } from "@/state/chat-tool-input";
 
 /**
  * A tool call as the thread stores it. A continuation names each call it
@@ -43,6 +45,7 @@ const storedToolCallSchema = v.looseObject({
   name: v.string(),
   state: v.string(),
   input: v.optional(v.unknown()),
+  arguments: v.optional(v.string()),
   approval: v.optional(
     v.looseObject({
       id: v.pipe(v.string(), v.minLength(1)),
@@ -93,10 +96,12 @@ const pendingInterruptSchema = v.looseObject({
  */
 const awaitingMetadataSchema = v.looseObject({
   turnOutcome: v.looseObject({ type: v.literal("awaiting-user") }),
-  resumeSnapshot: v.looseObject({
-    resumeState: v.looseObject({ runId: v.pipe(v.string(), v.minLength(1)) }),
-    pendingInterrupts: v.array(pendingInterruptSchema),
-  }),
+  resumeSnapshot: v.optional(
+    v.looseObject({
+      resumeState: v.looseObject({ runId: v.pipe(v.string(), v.minLength(1)) }),
+      pendingInterrupts: v.array(pendingInterruptSchema),
+    }),
+  ),
 });
 
 const turnOutcomeSchema = v.looseObject({
@@ -135,8 +140,8 @@ type PendingOwner =
 type Resumable = {
   /** The paused assistant message the answer continues. */
   readonly messageId: string;
-  /** The run that paused, which the answering run continues. */
-  readonly parentRunId: string;
+  /** Older cloud conversations stored the paused calls without a run snapshot. */
+  readonly parentRunId: string | null;
   readonly owner: PendingOwner;
 };
 
@@ -158,7 +163,8 @@ export type PendingDocument = {
  * browser (`API_OAUTH_ROUTES` keeps keys and connections away from a phone
  * token); or anything else this build cannot read.
  */
-export type ElsewhereReason = "browser" | "secret" | "connector" | "other";
+export type ElsewhereReason =
+  "browser" | "secret" | "connector" | "review" | "other";
 
 /**
  * What a paused turn waits for: the steps of one model turn (approvals of
@@ -169,6 +175,7 @@ export type ElsewhereReason = "browser" | "secret" | "connector" | "other";
 export type PendingInput =
   | (Resumable & {
       readonly type: "steps";
+      readonly nestedInterrupts: ReadonlySet<string>;
       readonly approvals: readonly PendingApproval[];
       readonly asks: readonly PendingAsk[];
       readonly documents: readonly PendingDocument[];
@@ -192,6 +199,89 @@ const elsewhere = (reason: ElsewhereReason): PendingInput => ({
   type: "elsewhere",
   reason,
 });
+
+/** Pair each server wait with exactly one interrupt, independent of order. */
+const bindPendingCalls = (
+  message: StoredMessageView,
+  resumeSnapshot: v.InferOutput<
+    typeof awaitingMetadataSchema
+  >["resumeSnapshot"],
+) => {
+  const waits = memberWaitPartsOf(message);
+  const ownParts = new Set(message.parts);
+  const nestedCalls = new Set<string>();
+  const calls = new Map<string, StoredToolCall>();
+  for (const { part, wait } of waits) {
+    const call = v.safeParse(storedToolCallSchema, part);
+    if (!call.success || calls.has(wait.toolCallId)) {
+      return undefined;
+    }
+    calls.set(wait.toolCallId, call.output);
+    if (!ownParts.has(part)) {
+      nestedCalls.add(wait.toolCallId);
+    }
+  }
+  // Only top-level cloud calls can be answered by their stored message
+  // alone. A child or a desktop run needs its original interrupt binding.
+  if (
+    !resumeSnapshot &&
+    (nestedCalls.size > 0 || [...calls.values()].some(isHarnessChatToolCall))
+  ) {
+    return undefined;
+  }
+  const pendingInterrupts =
+    resumeSnapshot?.pendingInterrupts ??
+    [...calls.values()].map((call) => ({
+      id:
+        call.state === "approval-requested" && call.approval
+          ? call.approval.id
+          : call.id,
+      toolCallId: call.id,
+      reason: "tool_call",
+    }));
+  const nestedInterrupts = new Set<string>();
+  const seen = new Set<string>();
+  const bound: {
+    call: StoredToolCall;
+    interruptId: string;
+    pause: LocalRunQuestionPause | null;
+  }[] = [];
+  for (const interrupt of pendingInterrupts) {
+    if (seen.has(interrupt.id)) {
+      return undefined;
+    }
+    seen.add(interrupt.id);
+    // Approval interrupts are bound by approval id. Older snapshots omit
+    // toolCallId, while client calls and local questions name the call.
+    const call =
+      interrupt.toolCallId === undefined
+        ? [...calls.values()].find(
+            (candidate) =>
+              candidate.state === "approval-requested" &&
+              candidate.approval?.id === interrupt.id,
+          )
+        : calls.get(interrupt.toolCallId);
+    if (!call) {
+      return undefined;
+    }
+    calls.delete(call.id);
+    if (nestedCalls.has(call.id)) {
+      nestedInterrupts.add(interrupt.id);
+    }
+    const pause = localRunQuestionPauseOf([interrupt]);
+    if (
+      pause !== null &&
+      (call.state !== "input-complete" ||
+        !isHarnessChatToolCall(call) ||
+        nestedCalls.has(call.id))
+    ) {
+      return undefined;
+    }
+    bound.push({ call, interruptId: interrupt.id, pause });
+  }
+  // The server accepts only a complete answer to the whole turn.
+  return calls.size === 0 ? { bound, nestedInterrupts } : undefined;
+};
 
 /**
  * What the thread's latest message waits for, or null when its turn waits
@@ -219,44 +309,35 @@ export const pendingInputOf = ({
   if (!awaiting.success) {
     return elsewhere("other");
   }
-  const { pendingInterrupts, resumeState } = awaiting.output.resumeSnapshot;
-  const calls = message.parts.flatMap((part) => {
-    const call = v.safeParse(storedToolCallSchema, part);
-    return call.success ? [call.output] : [];
-  });
-
+  const { resumeSnapshot } = awaiting.output;
+  const bindings = bindPendingCalls(message, resumeSnapshot);
+  if (!bindings) {
+    return elsewhere("other");
+  }
+  const { bound, nestedInterrupts } = bindings;
   const approvals: PendingApproval[] = [];
   const asks: PendingAsk[] = [];
   const documents: PendingDocument[] = [];
   const questions: { pause: LocalRunQuestionPause; call: StoredToolCall }[] =
     [];
-  for (const interrupt of pendingInterrupts) {
-    const pause = localRunQuestionPauseOf([interrupt]);
+  for (const { call, interruptId, pause } of bound) {
     if (pause !== null) {
-      const call = calls.find(
-        ({ id, state }) =>
-          id === interrupt.toolCallId && state === "input-complete",
-      );
-      if (call === undefined) {
-        return elsewhere("other");
-      }
       questions.push({ pause, call });
       continue;
     }
-    const approved = calls.find(
-      ({ approval, state }) =>
-        state === "approval-requested" && approval?.id === interrupt.id,
-    );
-    if (approved !== undefined) {
+    if (call.state === "approval-requested") {
+      if (call.approval?.id !== interruptId) {
+        return elsewhere("other");
+      }
       approvals.push({
-        interruptId: interrupt.id,
-        toolName: approved.name,
-        input: approved.input,
-        call: approved,
+        interruptId,
+        toolName: call.name,
+        input: storedToolInput(call),
+        call,
       });
       continue;
     }
-    const step = clientStepOf(interrupt, calls);
+    const step = clientStepOf(interruptId, call);
     switch (step.type) {
       case "ask":
         asks.push(step.ask);
@@ -269,27 +350,17 @@ export const pendingInputOf = ({
     }
   }
 
-  const answered = [
-    ...approvals.map(({ call }) => call),
-    ...asks.map(({ call }) => call),
-    ...documents.map(({ call }) => call),
-    ...questions.map(({ call }) => call),
-  ];
-  // Every call the turn waits on must be among the answers: the server takes
-  // an answer to all of them at once. What waits is the definition the server
-  // stored the turn by (`memberWaitsOf`).
-  const answeredIds = new Set(answered.map(({ id }) => id));
-  const unanswered = memberWaitsOf(message).some(
-    ({ toolCallId }) => !answeredIds.has(toolCallId),
+  const owner = ownerOf(
+    bound.map(({ call }) => call),
+    runTarget,
   );
-  const owner = ownerOf(answered, runTarget);
   const [question, ...moreQuestions] = questions;
-  if (unanswered || owner === undefined || moreQuestions.length > 0) {
+  if (owner === undefined || moreQuestions.length > 0) {
     return elsewhere("other");
   }
   const resumable = {
     messageId: message.id,
-    parentRunId: resumeState.runId,
+    parentRunId: resumeSnapshot?.resumeState.runId ?? null,
     owner,
   };
   const steps = approvals.length + asks.length + documents.length;
@@ -300,7 +371,14 @@ export const pendingInputOf = ({
   }
   return steps === 0
     ? elsewhere("other")
-    : { ...resumable, type: "steps", approvals, asks, documents };
+    : {
+        ...resumable,
+        type: "steps",
+        approvals,
+        asks,
+        documents,
+        nestedInterrupts,
+      };
 };
 
 /** What a client-tool interrupt asks of the person, if the phone can give it. */
@@ -312,6 +390,7 @@ type ClientStep =
 /** The tools whose call only a place other than the phone resolves, and why. */
 const ELSEWHERE_TOOLS: Readonly<Record<string, ElsewhereReason>> = {
   [BROWSER_CONTROL_TOOL_NAME]: "browser",
+  suggest_changes: "review",
   [REQUEST_SECRET_TOOL_NAME]: "secret",
   [CONNECT_CONNECTOR_TOOL_NAME]: "connector",
 };
@@ -322,25 +401,19 @@ const ELSEWHERE_TOOLS: Readonly<Record<string, ElsewhereReason>> = {
  * parses (one that does not could only be answered with something the
  * server refuses), or a tool only another place resolves.
  */
-function clientStepOf(
-  interrupt: { readonly id: string; readonly toolCallId?: string | undefined },
-  calls: readonly StoredToolCall[],
-): ClientStep {
-  const call = calls.find(({ id }) => id === interrupt.toolCallId);
-  const reason: ElsewhereReason =
-    call !== undefined && Object.hasOwn(ELSEWHERE_TOOLS, call.name)
-      ? (ELSEWHERE_TOOLS[call.name] ?? "other")
-      : "other";
-  if (call?.state !== "input-complete") {
-    return { type: "elsewhere", reason };
-  }
+function clientStepOf(interruptId: string, call: StoredToolCall): ClientStep {
+  // memberWaitPartsOf already restricted this to unresolved client calls,
+  // including approved calls that still need their client result.
+  const reason = Object.hasOwn(ELSEWHERE_TOOLS, call.name)
+    ? (ELSEWHERE_TOOLS[call.name] ?? "other")
+    : "other";
   if (call.name === ASK_USER_TOOL_NAME) {
-    const input = v.safeParse(askUserInputSchema, call.input);
+    const input = v.safeParse(askUserInputSchema, storedToolInput(call));
     return input.success
       ? {
           type: "ask",
           ask: {
-            interruptId: interrupt.id,
+            interruptId,
             questions: input.output.questions,
             call,
           },
@@ -348,11 +421,11 @@ function clientStepOf(
       : { type: "elsewhere", reason };
   }
   if (call.name === CREATE_DOCUMENT_TOOL_NAME) {
-    const input = v.safeParse(createDocumentInputSchema, call.input);
+    const input = v.safeParse(createDocumentInputSchema, storedToolInput(call));
     return input.success
       ? {
           type: "document",
-          document: { interruptId: interrupt.id, input: input.output, call },
+          document: { interruptId, input: input.output, call },
         }
       : { type: "elsewhere", reason };
   }
@@ -537,12 +610,15 @@ export const continuationOf = (
   if (complete.length !== settled.length) {
     return undefined;
   }
+  // Child calls are server-owned. Their answers travel only in resume,
+  // never as new top-level calls or tool results authored by the phone.
+  const own = complete.filter(
+    ({ resume }) => !pending.nestedInterrupts.has(resume.interruptId),
+  );
   return {
     parts: [
-      ...complete.map(({ part }) => part),
-      ...complete.flatMap(({ result }) =>
-        result === undefined ? [] : [result],
-      ),
+      ...own.map(({ part }) => part),
+      ...own.flatMap(({ result }) => (result === undefined ? [] : [result])),
     ],
     resume: complete.map(({ resume }) => resume),
   };
@@ -591,7 +667,9 @@ export const isSamePendingInput = (
     return true;
   }
   return (
-    left.messageId === right.messageId && left.parentRunId === right.parentRunId
+    left.messageId === right.messageId &&
+    pendingInputKey(left) === pendingInputKey(right) &&
+    left.parentRunId === right.parentRunId
   );
 };
 
@@ -623,7 +701,7 @@ export const pendingInputKey = (
 ): string =>
   pending.type === "question"
     ? `question:${pending.pause.interruptId}`
-    : `steps:${pending.parentRunId}:${[
+    : `steps:${pending.parentRunId ?? pending.messageId}:${[
         ...pending.approvals,
         ...pending.asks,
         ...pending.documents,

@@ -16,13 +16,14 @@
     "./fake-timers": "./src/fake-timers.ts",
     "./loopback-certificate": "./src/loopback-certificate.ts",
     "./preload": "./src/preload.ts",
+    "./property-ids": "./src/property-ids.ts",
     "./rejection": "./src/rejection.ts",
     "./response-order": "./src/response-order.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test --isolate src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/property-testing",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/property-testing"
   },
@@ -33,12 +34,12 @@
     "@stll/test-policy": "workspace:*",
     "better-result": "catalog:",
     "fast-check": "catalog:",
+    "oxc-parser": "catalog:",
     "react-dom": "catalog:react19"
   },
   "devDependencies": {
     "@stll/test-state": "workspace:*",
     "@stll/typescript-config": "workspace:*",
-    "bun-types": "catalog:",
-    "oxc-parser": "catalog:"
+    "bun-types": "catalog:"
   }
 }

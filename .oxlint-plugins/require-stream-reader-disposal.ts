@@ -8,8 +8,7 @@
 // aliases of those values, and Response.body from a proven Response. An
 // arbitrary object that happens to expose getReader() is outside the rule.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree, Ranged } from "@oxlint/plugins";
+import type { ESTree, Plugin, Ranged } from "@oxlint/plugins";
 
 import {
   abruptCompletionTarget,
@@ -273,7 +272,7 @@ const breakExitsLoop = (node: AstNode, loop: AstNode): boolean => {
   return target !== null && isDescendantOf(loop, target);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -1072,7 +1071,10 @@ export default eslintCompatPlugin({
           if (readStatementIndexes.length === 0) {
             return false;
           }
-          const lastReadIndex = Math.max(...readStatementIndexes);
+          let lastReadIndex = -Infinity;
+          for (const index of readStatementIndexes) {
+            lastReadIndex = Math.max(lastReadIndex, index);
+          }
           return methodStatementIndexes(block, "cancel", binding).some(
             (index) => index === lastReadIndex + 1,
           );
@@ -1224,4 +1226,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

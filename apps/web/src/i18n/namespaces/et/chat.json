@@ -968,7 +968,6 @@
       "notRecorded": "See samm tehti enne, kui stella hakkas salvestama, mida iga samm otsib.",
       "nothingFound": "Vasteid ei leitud.",
       "passagesMatched": "{count, plural, one {# sobiv lõik} other {# sobivat lõiku}}",
-      "stillRunning": "Veel käib. Tulemused toob hilisem päring.",
       "technicalDetails": "Tehnilised üksikasjad",
       "usedInAnswer": "Kasutati vastuses",
       "versionFrom": "Redaktsioon alates {date}"
@@ -980,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Veebi sirvimine",
       "generic": "Alamülesande täitmine"
+    },
+    "subagentTask": {
+      "continued": "Jätk",
+      "effort": {
+        "deep": "Põhjalik",
+        "quick": "Kiire",
+        "standard": "Tavaline"
+      },
+      "question": "Küsimus assistendile",
+      "status": {
+        "budgetExhausted": "Lõpetamata",
+        "needsInput": "On küsimus"
+      }
     },
     "suggestTitle": "Paku pealkiri",
     "suggestTitleUnavailableAnonymized": "Anonüümitud vestluste puhul pole pealkirjasoovitused saadaval.",
@@ -1112,6 +1124,7 @@
       "show_app": "Interaktiivse vaate kuvamine",
       "show_in_document": "Dokumendis kuvamine",
       "spawn_subagents": "Delegeerimine alamagentidele",
+      "run_document_review": "Alusta dokumendi ülevaatust",
       "suggestChangesApplied": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}}",
       "suggestChangesAppliedWithSkipped": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}} (vahele jäetud {skipped, plural, one {# muudatus} other {# muudatust}})",
       "suggestChangesAuthorNameDialogDescription": "Automaatsed dokumendimuudatused omistatakse teile jälitatud muudatuste autorina. Jätkamiseks määrake eelistatud nimi.",

@@ -16,7 +16,10 @@ import { cn } from "@stll/ui/utils";
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import { StatuteVersionChanges } from "@/features/statutes/components/statute-version-changes";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
-import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expression";
+import {
+  ineligibleExpressionLabelKey,
+  isVersionInForce,
+} from "@/features/statutes/statute-expression";
 import {
   resolveStatuteDisplayStatus,
   STATUTE_STATUS_LABEL_KEYS,
@@ -42,7 +45,7 @@ type RowStatusLabelOptions = {
 
 /**
  * The in-force row and statuses its position cannot imply; nothing else.
- * "In force" is the API's default marker, not the stored status: an older
+ * "In force" is `isVersionInForce`, not the status alone: an older
  * consolidation can keep `current` with an overlapping open-ended window.
  */
 const rowStatusLabel = ({
@@ -197,7 +200,7 @@ export const StatuteVersionList = ({
         // as the default of a Work with nothing else, and its dates are
         // never offered as a window to compare by.
         const ineligibleLabel = ineligibleExpressionLabelKey(version);
-        const inForce = version.isDefault && ineligibleLabel === null;
+        const inForce = isVersionInForce(version);
         const compareFrom =
           selected || ineligibleLabel !== null
             ? null

@@ -136,7 +136,6 @@ type Scenario = {
   searchSlot?: string;
   probeSlot?: string;
   probeError?: string;
-  probeRunning?: "once" | "always";
   probeRunSeconds?: string;
   coverage?: { status: string; ageSeconds: number };
   nowEpoch?: number;
@@ -209,10 +208,9 @@ const mcpPayload = ({ name, rpc, coverage }: McpPayloadOptions) => {
 
 type ToolResultOptions = {
   scenario: Scenario;
-  args: unknown;
   payload: unknown;
 };
-const toolResult = ({ scenario, args, payload }: ToolResultOptions) => {
+const toolResult = ({ scenario, payload }: ToolResultOptions) => {
   if (scenario.probeError !== undefined) {
     return {
       isError: true,
@@ -224,22 +222,10 @@ const toolResult = ({ scenario, args, payload }: ToolResultOptions) => {
       ],
     };
   }
-  const continued =
-    typeof args === "object" && args !== null && "continuation_token" in args;
-  const running =
-    scenario.probeRunning === "always" ||
-    (scenario.probeRunning === "once" && !continued);
   const wrongShape = scenario.rpc === "wrong-shape";
   let text = JSON.stringify(payload);
   if (wrongShape) {
     text = JSON.stringify({ unrelated: SENTINEL });
-  }
-  if (running) {
-    text = JSON.stringify({
-      status: "running",
-      continuationToken: "fixture-continuation",
-      retryAfterMs: 1,
-    });
   }
   return {
     isError: scenario.rpc === "tool-error",
@@ -501,7 +487,6 @@ const run = async ({
         }
         result = toolResult({
           scenario,
-          args: body.params.arguments,
           payload: mcpPayload({
             name: body.params.name,
             rpc: scenario.rpc,
@@ -1532,8 +1517,7 @@ describe("case-law search probe", () => {
   test.each([
     ["upstream_unavailable", "timeout"],
     ["search_index_unavailable", "timeout"],
-    ["public_read_unfinished", "timeout"],
-    ["continuation_expired", "timeout"],
+    ["action_concurrency_busy", "timeout"],
     ["internal_error", "contract_error"],
   ])("counts tool error %s as %s", async (probeError, reason) => {
     const result = await run({
@@ -1542,33 +1526,6 @@ describe("case-law search probe", () => {
     });
     expect(result.exit).toBe(1);
     expect(result.stdout).toContain(`journey mcp_probe_pol failed ${reason}`);
-  });
-
-  test("follows a continuation once with the same arguments", async () => {
-    const result = await run({
-      mode: "search-probe",
-      scenario: { probeRunning: "once" },
-    });
-    expect(result.exit).toBe(0);
-    expect(result.calls).toHaveLength(14);
-    expect(result.calls.at(1)?.args).toEqual({
-      ...probeArgs(result.calls.at(0)?.args),
-      limit: 3,
-      continuation_token: "fixture-continuation",
-    });
-  });
-
-  test("treats a search still running after its continuations as a timeout", async () => {
-    const result = await run({
-      mode: "search-probe",
-      scenario: { probeRunning: "always" },
-    });
-    expect(result.exit).toBe(1);
-    expect(result.stdout).toContain("journey mcp_probe_cze failed timeout");
-    expect(result.stdout).toContain("still running after 3 continuations");
-    expect(
-      [...result.counts.values()].reduce((sum, value) => sum + value, 0),
-    ).toBeLessThanOrEqual(30);
   });
 
   test("fails on a client-side timeout", async () => {
@@ -1596,22 +1553,6 @@ describe("case-law search probe", () => {
     expect(result.calls).toHaveLength(0);
     expect(result.stdout.match(/ failed run_budget/gu)).toHaveLength(7);
   });
-
-  test("follows no continuation once the run budget is spent", async () => {
-    const result = await run({
-      mode: "search-probe",
-      scenario: { probeRunning: "always", probeRunSeconds: "0" },
-    });
-    expect(result.exit).toBe(1);
-    expect(
-      result.calls.every(
-        ({ args }) =>
-          typeof args === "object" &&
-          args !== null &&
-          !("continuation_token" in args),
-      ),
-    ).toBe(true);
-  });
 });
 
 test("schedules bounded journeys and routes alerts", async () => {
@@ -1633,7 +1574,14 @@ test("schedules bounded journeys and routes alerts", async () => {
   expect(workflow).toContain("bash scripts/check-journeys.sh --cli");
   expect(
     workflow.match(/github.event.schedule == '41 \*\/6 \* \* \*'/gu),
-  ).toHaveLength(4);
+  ).toHaveLength(5);
+  // The released CLI and published version checks read local objects only, so
+  // the fetch that brings them comes first.
+  const fetchAt = workflow.indexOf(
+    "bash scripts/retry.sh bun scripts/check-published-versions.ts --prefetch",
+  );
+  expect(fetchAt).toBeGreaterThan(0);
+  expect(workflow.indexOf("check-journeys.sh --cli")).toBeGreaterThan(fetchAt);
   for (const action of workflow.matchAll(/uses: (\S+)/gu)) {
     expect(action[1]).toMatch(/@[0-9a-f]{40}$/u);
   }

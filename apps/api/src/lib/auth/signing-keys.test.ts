@@ -29,7 +29,6 @@ import {
   checkFeedbackApproval,
   createFeedbackApproval,
 } from "@/api/mcp/feedback-approval";
-import { workCorrelation } from "@/api/mcp/public-read-continuation";
 import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -67,24 +66,10 @@ const approvalSubject = {
 
 const SERVICE_ASSERTION_ISSUER = "https://api.example.test";
 const SIGNUP_IDENTITY = "jana.novakova@example.test";
-const CONTINUATION_WORK_ID = "work-fixture-1";
 const FILE_DELIVERY_URL = "https://objects.example.test/file";
 
 /** What each purpose key signs, and the production check that verifies it. */
 const VERIFIERS = {
-  continuationCorrelation: {
-    sign: async (key) =>
-      await Promise.resolve(
-        new Bun.CryptoHasher("sha256", key)
-          .update(`public-read-continuation:${CONTINUATION_WORK_ID}`)
-          .digest("hex")
-          .slice(0, workCorrelation(CONTINUATION_WORK_ID).length),
-      ),
-    accepts: async (correlation) =>
-      await Promise.resolve(
-        workCorrelation(CONTINUATION_WORK_ID) === correlation,
-      ),
-  },
   fileContentGrant: {
     sign: async (key) =>
       await Promise.resolve(

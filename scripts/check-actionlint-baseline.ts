@@ -4,6 +4,8 @@ import { Result, TaggedError } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { actionlintWorkflowSource } from "./check-workflow-yaml";
 
 class ActionlintBaselineError extends TaggedError("ActionlintBaselineError")<{
@@ -72,7 +74,7 @@ const run = (): void => {
     // Exit 1 reports diagnostics; all other nonzero statuses are tool failures.
     if (result.exitCode !== 0 && result.exitCode !== 1) {
       throw new ActionlintBaselineError({
-        message: `actionlint exited with status ${result.exitCode}: ${result.stderr.toString().trim()}`,
+        message: `actionlint exited with status ${result.exitCode ?? result.signalCode ?? "unknown"}: ${result.stderr.toString().trim()}`,
       });
     }
     const reported: unknown = JSON.parse(result.stdout.toString());
@@ -82,7 +84,7 @@ const run = (): void => {
           "actionlint output must be an array of findings with filepath, kind, and message strings",
       });
     }
-    findings.push(...reported);
+    pushEach(findings, reported);
   }
   if (!findings.every(isFinding)) {
     throw new ActionlintBaselineError({

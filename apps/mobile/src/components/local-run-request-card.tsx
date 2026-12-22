@@ -67,10 +67,16 @@ export const LocalRunRequestCard = ({
   }
   const { requestId } = request;
   const busy = sent === requestId;
-  const answer = (reply: ChatLocalRunRequestAnswer) => {
+  const answer = (
+    reply: ChatLocalRunRequestAnswer,
+    onNotTaken?: () => void,
+  ) => {
     setSent(requestId);
     void (async () => {
       const outcome = await onAnswer(requestId, reply);
+      if (outcome?.type !== "answered") {
+        onNotTaken?.();
+      }
       // Not sent: the person can answer again. Any other outcome closes the
       // request on the stream. A later request's answer keeps its own mark.
       if (outcome === null || outcome.type === "refused") {
@@ -84,7 +90,7 @@ export const LocalRunRequestCard = ({
       <QuestionCard
         busy={busy}
         key={request.requestId}
-        onAnswer={(reply) => {
+        onAnswer={(reply, onNotTaken) => {
           if (reply.type !== "question") {
             return;
           }
@@ -92,6 +98,7 @@ export const LocalRunRequestCard = ({
             reply.answers === null
               ? { type: "dismiss" }
               : { type: "question", answers: reply.answers },
+            onNotTaken,
           );
         }}
         pause={{ interruptId: request.requestId, questions: ask.questions }}

@@ -40,15 +40,26 @@ describe("buildPrefillTargets", () => {
     ]);
   });
 
-  test("skips formula and array fields but keeps id sequence dense", () => {
+  test("only scalar form inputs consume ids, including AI-assisted inputs", () => {
     const targets = buildPrefillTargets([
       field({ path: "total", formula: "a + b" }),
+      field({ path: "summary", aiPrompt: "Summarize the agreement" }),
+      field({ path: "signed", kind: "boolean", condition: "signed_on" }),
+      field({
+        path: "paid",
+        kind: "boolean",
+        conditionAst: {
+          type: "predicate",
+          operand: { type: "path", path: "paid_on" },
+          op: "is_truthy",
+        },
+      }),
       field({
         path: "parties",
         kind: "array",
         itemFields: [field({ path: "name" })],
       }),
-      field({ path: "place" }),
+      field({ path: "place", aiAdapt: true }),
     ]);
 
     expect(targets).toHaveLength(1);
@@ -162,6 +173,18 @@ describe("mapPrefillResults", () => {
         { id: "f3", value: "maybe", sourceSnippet: null },
       ]),
     ).toEqual([]);
+  });
+
+  test("numeric prefill requests and retains signed fractional amounts", () => {
+    const amounts = buildPrefillTargets([
+      field({ path: "adjustment", inputType: "number" }),
+    ]);
+    expect(renderPrefillTargets(amounts)).toContain("sign and decimal point");
+    expect(
+      mapPrefillResults(amounts, [
+        { id: "f1", value: "-18,75", sourceSnippet: null },
+      ]),
+    ).toEqual([{ path: "adjustment", value: "-18.75", sourceSnippet: null }]);
   });
 
   test("a date is read in the locale the field renders it in", () => {

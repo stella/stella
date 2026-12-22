@@ -14,9 +14,8 @@
 // A rule named for a plugin no config enables stays declared: oxlint ignores
 // it, which is a mismatch this guard exists to report.
 //
-// The effective side is `oxlint --print-config`, which prints the resolved
-// base rules. Overrides are resolved per file at lint time and are not part
-// of that output; the override union and liveness guards model them.
+// Bun's Oxlint config reader prints the base rules and their extended layers.
+// The override union and liveness guards cover per-file overrides.
 
 import { compareCodeUnit } from "@stll/collation";
 
@@ -164,6 +163,9 @@ const categoryDefaults = ({
   }
   const rules = new Map<string, Declaration>();
   for (const rule of builtins) {
+    if (rule.category === null) {
+      continue;
+    }
     const severity = categories.get(rule.category);
     if (severity !== undefined && plugins.has(rule.scope)) {
       rules.set(builtinId(rule), {
@@ -239,7 +241,7 @@ export const declaredBaseRules = ({
 };
 
 /**
- * The base rules `oxlint --print-config` reports, keyed by canonical id. The
+ * The base rules `bun lint --print-config` reports, keyed by canonical id. The
  * printed config also lists JS plugin rules; those are not base rules, so they
  * are left out, as they are from the declared side.
  */
@@ -252,14 +254,18 @@ export const effectiveBaseRules = (
   }
   const builtinIds = new Set(builtins.map(builtinId));
   const rules = new Map<string, Severity>();
-  for (const [key, value] of Object.entries(printed["rules"])) {
-    const severity = severityOf(value);
-    if (severity === undefined) {
-      return undefined;
-    }
-    const id = canonical(key);
-    if (builtinIds.has(id)) {
-      rules.set(id, severity);
+  // Merge after canonicalization so a parent and child spelling of a rule
+  // cannot produce two entries for the same check.
+  for (const layer of flattenLayers(printed, "bun lint --print-config")) {
+    for (const [key, value] of Object.entries(layer.rules)) {
+      const severity = severityOf(value);
+      if (severity === undefined) {
+        return undefined;
+      }
+      const id = canonical(key);
+      if (builtinIds.has(id)) {
+        rules.set(id, severity);
+      }
     }
   }
   return rules;

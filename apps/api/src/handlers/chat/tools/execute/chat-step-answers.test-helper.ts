@@ -8,6 +8,7 @@ import type {
   READ_TOOL_REF_FIELD_MAP,
 } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import type { SafeId } from "@/api/lib/branded-types";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -129,30 +130,6 @@ export const caseLawSearchPage = (
   total: { type: "exact" as const, count: results.length },
 });
 
-const RUNNING_FIELDS = {
-  status: "running",
-  continuationToken: "ct_8f2a91",
-  retryAfterMs: 1500,
-  phase: "running",
-  message: "The search is still running; call again with continuation_token.",
-} as const;
-
-export const runningCaseLawSearch = {
-  ...RUNNING_FIELDS,
-  partial: {
-    finishedQueries: ["dovolání podané neoprávněnou osobou"],
-    pendingQueries: ["zmatečnostní žaloba"],
-    decisions: [
-      {
-        decisionId: DECISION_ID,
-        caseNumber: "III.ÚS 2429/24",
-        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-        decisionDate: "2024-11-12T00:00:00.000Z",
-      },
-    ],
-  },
-};
-
 const countryUnavailable = (domain: "caseLaw" | "legislation") =>
   ({
     code: "public_country_unavailable",
@@ -185,6 +162,7 @@ const statuteVersionLabel = {
 const foundProvision = {
   wordingCheck: "dated_wording" as const,
   status: "found" as const,
+  documentStatus: "current" as const,
   eli: ELI,
   anchor: "par_243f",
   citation: "§ 243f o. s. ř.",
@@ -218,7 +196,7 @@ const statute = {
   versionValidFrom: "2026-01-01",
   versionValidTo: null,
   ...statuteVersionLabel,
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
 };
 
 const documentHit = (
@@ -277,33 +255,6 @@ export const STEP_ANSWER_SHAPES = {
         queries: ["dovolání podané neoprávněnou osobou"],
         cursor: "c2NvcmU6MC40Mg",
       },
-      data: caseLawSearchPage([]),
-      inputMatterIds: NO_INPUT_MATTERS,
-      names: 0,
-      outcome: "ok",
-    },
-    {
-      shape: "a search still running, one phrasing finished",
-      args: {
-        queries: ["dovolání podané neoprávněnou osobou", "zmatečnostní žaloba"],
-      },
-      data: runningCaseLawSearch,
-      inputMatterIds: NO_INPUT_MATTERS,
-      names: 1,
-      outcome: "running",
-    },
-    {
-      shape: "a search still running, nothing finished yet",
-      args: { queries: ["zmatečnostní žaloba"] },
-      data: { ...RUNNING_FIELDS, partial: null },
-      inputMatterIds: NO_INPUT_MATTERS,
-      names: 0,
-      outcome: "running",
-    },
-    {
-      // The token's work may be a later page whatever this call states.
-      shape: "an empty page collected by a continuation token alone",
-      args: { continuation_token: RUNNING_FIELDS.continuationToken },
       data: caseLawSearchPage([]),
       inputMatterIds: NO_INPUT_MATTERS,
       names: 0,
@@ -559,14 +510,6 @@ export const STEP_ANSWER_SHAPES = {
       inputMatterIds: NO_INPUT_MATTERS,
       names: 0,
       outcome: "nothingFound",
-    },
-    {
-      shape: "a search still running",
-      args: { query: "dovolání" },
-      data: { ...RUNNING_FIELDS, partial: null },
-      inputMatterIds: NO_INPUT_MATTERS,
-      names: 0,
-      outcome: "running",
     },
     {
       shape: "a country whose legislation is not served",

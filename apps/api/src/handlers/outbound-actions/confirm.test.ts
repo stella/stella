@@ -257,18 +257,34 @@ test("an interrupted provider call stays sending with an unknown outcome, never 
   ]);
 });
 
-test("a confirm bound to another preview sends nothing", async () => {
-  const fixture = setup({
-    action: await storedAction(),
-    executor: sends,
-    confirmHash: "f".repeat(64),
-  });
-  expect(await fixture.handler.handler(fixture.context)).toMatchObject({
-    code: 409,
-    response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notConfirmable },
-  });
-  expect(fixture.executed).toEqual([]);
-  expect(fixture.updates).toEqual([]);
+test("approval of a different sender, audience, content or reply never dispatches the current draft", async () => {
+  const recipient = { address: "colleague@example.test" };
+  const reviewedFields = {
+    from: recipient,
+    to: [recipient],
+    cc: [recipient],
+    bcc: [recipient],
+    subject: "Revised agreement",
+    bodyText: "Please review the new draft.",
+    attachments: [
+      { fileName: "agreement.docx", byteLength: 1024, sha256: "a".repeat(64) },
+    ],
+    inReplyTo: "<thread@example.test>",
+  } satisfies Required<Omit<OutboundEmailPreview, "kind">>;
+  const action = await storedAction();
+  for (const [field, value] of Object.entries(reviewedFields)) {
+    const fixture = setup({
+      action,
+      executor: sends,
+      confirmHash: outboundPreviewHash({ ...preview, [field]: value }),
+    });
+    expect(await fixture.handler.handler(fixture.context)).toMatchObject({
+      code: 409,
+      response: { code: OUTBOUND_ACTION_REFUSAL_CODE.notConfirmable },
+    });
+    expect(fixture.executed).toEqual([]);
+    expect(fixture.updates).toEqual([]);
+  }
 });
 
 test("an action that is not pending is never sent again", async () => {

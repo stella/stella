@@ -1,8 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -40,9 +40,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       async (boundary) => {
         const fixture = storedDocumentConsumerFixture();
         const store = startFakeS3();
-        const pdf = PDF.create();
+        const pdf = new PdfFixture();
         pdf.addPage({ width: 612, height: 792 });
-        const converted = await pdf.save();
+        const converted = pdf.bytes();
         const originalDescriptor = Object.getOwnPropertyDescriptor(
           FILE_SIZE_LIMIT_BYTES,
           "document",

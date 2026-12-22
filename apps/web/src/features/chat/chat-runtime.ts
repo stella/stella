@@ -68,6 +68,7 @@ import {
   chatResumeSnapshotSchema,
   chatTurnResumeProbeSchema,
 } from "@stll/chat/resume-contract";
+import { pushEach } from "@stll/collections";
 import { sleep } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -82,6 +83,7 @@ import {
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
   isChatClientRequestActive,
+  openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
 import {
   browserTurnLevel,
@@ -539,6 +541,7 @@ type CreateChatRuntimeProps = {
   /** Hears each error the page shows; the runtime then reloads the thread. */
   onError: (error: Error) => void;
   onFinish: () => void;
+  onMemberWait?: () => void;
   /** Reload the thread from what the server stored: once a stop has settled,
    *  once the page has left a turn that was still running, or once a request
    *  failed. */
@@ -716,6 +719,7 @@ export const createChatRuntime = ({
   key,
   onError,
   onFinish,
+  onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
   storedRunTarget,
@@ -1486,6 +1490,9 @@ export const createChatRuntime = ({
         loadingGeneration += 1;
         requestAnswered = Promise.withResolvers<undefined>();
       } else {
+        if (snapshot.isLoading && openMemberWaitKeys(snapshot).length > 0) {
+          onMemberWait?.();
+        }
         requestAnswered.resolve(undefined);
         settleOpenSteers();
       }
@@ -1615,7 +1622,7 @@ export const createChatRuntime = ({
       };
       interruptSubmissionWaiter = waiter;
     }
-    waiter.resolutions.push(...resolutions);
+    pushEach(waiter.resolutions, resolutions);
     try {
       for (const resolution of resolutions) {
         resolution.apply();
@@ -2537,9 +2544,9 @@ const toChatSendDocxEditSnapshot = (
     id: block.id,
     kind: block.kind,
     text: block.text,
-    ...(block.blockTextHash === undefined
+    ...(block.blockContentHash === undefined
       ? {}
-      : { blockTextHash: block.blockTextHash }),
+      : { blockContentHash: block.blockContentHash }),
     ...(block.displayLabel === undefined
       ? {}
       : { displayLabel: block.displayLabel }),

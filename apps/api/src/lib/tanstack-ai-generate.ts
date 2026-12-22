@@ -24,6 +24,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   getModelDefaultReasoningEffort,
   getOutputTokenLimit,
+  REASONING_EFFORTS,
 } from "@stll/ai-catalog";
 import type {
   ModelOverrideGroup,
@@ -31,6 +32,7 @@ import type {
   OrganizationAIProvider,
   ReasoningEffort,
 } from "@stll/ai-catalog";
+import { deploymentWireProvider } from "@stll/ai-catalog/deployment-capabilities";
 import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
 import { sleep } from "@stll/concurrency/sleep";
 import { withTimeout } from "@stll/concurrency/with-timeout";
@@ -3022,6 +3024,7 @@ const anthropicThinking = (
     case "mistral":
     case "openai":
     case "openrouter":
+    case "openai_compatible":
       return undefined;
     default:
       model satisfies never;
@@ -3049,12 +3052,7 @@ const REASONING_RESERVATION_BY_EFFORT = {
   max: 32_768,
 } as const satisfies Record<ReasoningEffort, number>;
 
-const REASONING_EFFORT_BY_GOOGLE_LEVEL = {
-  MINIMAL: "minimal",
-  LOW: "low",
-  MEDIUM: "medium",
-  HIGH: "high",
-} as const satisfies Record<string, ReasoningEffort>;
+const reasoningEffortSchema = v.picklist(REASONING_EFFORTS);
 
 type ReasoningCeilingModel = Extract<
   GenerationOptionsModel,
@@ -3077,11 +3075,10 @@ const requestReasoningEffort = (
   if (model.provider !== "google") {
     return model.modelOptions.reasoning?.effort ?? fallback;
   }
-  const level: keyof typeof REASONING_EFFORT_BY_GOOGLE_LEVEL | undefined =
-    model.modelOptions.thinkingConfig?.thinkingLevel;
+  const level = model.modelOptions.thinkingConfig?.thinkingLevel;
   return level === undefined
     ? fallback
-    : REASONING_EFFORT_BY_GOOGLE_LEVEL[level];
+    : v.parse(reasoningEffortSchema, level.toLowerCase());
 };
 
 /**
@@ -3339,6 +3336,17 @@ export const mergeGenerationOptions = ({
           model satisfies never;
           return panic("Unhandled Azure AI Foundry model family");
       }
+    case "openai_compatible":
+      return {
+        ...model.modelOptions,
+        ...(maxOutputTokens === undefined
+          ? {}
+          : {
+              [OUTPUT_CEILING_OPTION[deploymentWireProvider(model.deployment)]]:
+                maxOutputTokens,
+            }),
+        ...temperatureOverride,
+      };
     default: {
       model satisfies never;
       return panic(`Unhandled model: ${String(model)}`);

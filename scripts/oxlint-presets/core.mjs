@@ -1,5 +1,4 @@
 // Vendored from ultracite 7.12.0 (MIT); preserve upstream preset behavior.
-import { defineConfig } from "oxlint";
 
 import { ignorePatterns } from "./ignores.mjs";
 
@@ -7,7 +6,7 @@ import { ignorePatterns } from "./ignores.mjs";
 // dropped. They check JSDoc comment formatting only, and Bun's built-in
 // linter, which reads this config, has no jsdoc rules.
 
-export default defineConfig({
+export default {
   env: {
     browser: true,
   },
@@ -594,4 +593,4 @@ export default defineConfig({
     "unicorn/text-encoding-identifier-case": ["error", { withDash: true }],
     "unicorn/throw-new-error": "error",
   },
-});
+};

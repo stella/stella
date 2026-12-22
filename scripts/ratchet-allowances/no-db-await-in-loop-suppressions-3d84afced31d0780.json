@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/handlers/legislation/ingestion.ts",
-  "delta": 1,
-  "reason": "A write closes one version, the one it replaces; a Work stored with several open versions closes each of them once, at most the 10000 versions one write reads. The batch projection sync serves repairs and leaves a version whose served copy is at risk unwritten, so each closed version is projected on its own."
-}

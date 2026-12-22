@@ -13,7 +13,7 @@
  * overrides, other interprocedural cwd forwarding and dynamically built argv
  * are outside this syntactic check.
  */
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import {
@@ -311,7 +311,9 @@ const descendantCalls = (root: AstNode): AstNode[] => {
   while (pending.length > 0) {
     const value = pending.pop();
     if (Array.isArray(value)) {
-      pending.push(...value);
+      for (const item of value) {
+        pending.push(item);
+      }
       continue;
     }
     if (!isAstNode(value)) {
@@ -462,7 +464,7 @@ const wrapperCheckout = ({
   return fn === null ? "checkout" : functionCheckout(context, fn);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-live-test-base" },
   rules: {
     "no-live-test-base": {
@@ -578,4 +580,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

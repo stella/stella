@@ -29,7 +29,7 @@
 // `sanitizeHtml`. Dynamic values therefore require explicit provenance at the
 // sink until the codebase has a branded SafeHtml boundary.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -185,7 +185,7 @@ const isDocumentReceiver = (node: unknown): boolean => {
   return name !== null && DOCUMENT_MEMBERS.has(name);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unsafe-inner-html" },
   rules: {
     "no-unsafe-inner-html": {
@@ -369,4 +369,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

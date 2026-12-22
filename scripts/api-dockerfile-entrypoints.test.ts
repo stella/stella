@@ -206,14 +206,39 @@ test("the outfile guard detects every script bundle when regressed individually"
   ).toEqual([]);
 });
 
-// The runner runs every entrypoint with the base image's Bun; a --compile
-// binary would embed another full copy of the runtime in the image.
-test("the image ships one Bun runtime: no builder bundle compiles", () => {
+test("API and collaboration share the image runtime without config autoloading", () => {
+  const compiled = bundleBuilds(stage("builder")).filter((bundle) =>
+    /--compile(?:\s|$)/u.test(bundle),
+  );
+  expect(compiled.map(buildOutput)).toEqual([
+    "/app/bundles/server.aot",
+    "/app/bundles/collab.aot",
+  ]);
+  expect(compiled.flatMap(buildEntries)).toEqual([
+    "apps/api/src/server.ts",
+    "apps/collab/src/index.ts",
+  ]);
+  for (const flag of [
+    "--aot",
+    "--no-compile-runtime",
+    "--no-compile-autoload-dotenv",
+    "--no-compile-autoload-bunfig",
+  ]) {
+    for (const command of compiled) {
+      expect(command.split(" ")).toContain(flag);
+    }
+  }
   expect(
-    bundleBuilds(stage("builder")).filter((bundle) =>
-      /--compile(?:\s|$)/u.test(bundle),
-    ),
-  ).toEqual([]);
+    compiled
+      .filter((command) => command.includes("--aot-allow-code-from-disk"))
+      .flatMap(buildEntries),
+  ).toEqual(["apps/api/src/server.ts"]);
+  for (const file of ["server.aot", "collab.aot"]) {
+    expect(runnerOutputs(`/app/bundles/${file}`)).toEqual([`/app/${file}`]);
+  }
+  expect(logicalInstructions(stage("runner"))).toContain(
+    'CMD ["bun", "--aot-program-file", "/app/server.aot"]',
+  );
 });
 
 // Bun emits a `with { type: "file" }` import as "./name-hash.ext" unless the
@@ -224,6 +249,9 @@ test("every bundle resolves its file assets from its runner directory", () => {
   const bundles = bundleBuilds(stage("builder"));
   expect(bundles.length).toBeGreaterThan(0);
   for (const bundle of bundles) {
+    if (bundle.includes("--compile ")) {
+      continue;
+    }
     const publicPath = /--public-path(?:=|\s+)(\S+)/u.exec(bundle)?.at(1);
     for (const output of buildOutputs(bundle)) {
       const runnerDirectories = runnerOutputs(output).map(
@@ -240,10 +268,8 @@ test("every bundle resolves its file assets from its runner directory", () => {
 // long-running services keep their own bundles; every other /app script joins
 // the one split build.
 const STANDALONE_BUNDLES = [
-  "/app/bundles/collab.js",
   "/app/bundles/document-processing-worker.js",
   "/app/bundles/file-derivative-worker.js",
-  "/app/bundles/server.js",
 ];
 
 test("the planning command ships through the existing split operator bundle", () => {
@@ -285,7 +311,6 @@ const STRIP_SOURCE_MAP = "bun apps/api/scripts/strip-source-map-content.ts";
 test("long-running API builds map frames to source without embedded source text", () => {
   const instructions = logicalInstructions(stage("builder"));
   for (const output of [
-    "/app/server.js",
     "/app/document-processing-worker.js",
     "/app/file-derivative-worker.js",
   ]) {

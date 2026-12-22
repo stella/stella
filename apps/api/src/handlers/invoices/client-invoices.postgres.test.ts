@@ -35,6 +35,10 @@ import deleteInvoiceLine from "@/api/handlers/invoices/lines/delete";
 import { createInvoicePdfExport } from "@/api/handlers/invoices/pdf/export";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import { HttpStatusResponse } from "@/api/http/status";
+import {
+  createDraftInvoice,
+  createInvoiceInput,
+} from "@/api/lib/billing/invoice-create-operation";
 import { loadInvoiceExport } from "@/api/lib/billing/invoice-export-records";
 import {
   insertInvoiceLines,
@@ -2100,6 +2104,90 @@ if (!databaseUrl || !runPostgres) {
       ).toEqual({
         lines: [{ id: scenario.firstLineId }],
         invoice: { totalAmount: cents(0) },
+      });
+    });
+
+    test("competing amount credits cannot overdraw one line of a client invoice", async () => {
+      const scenario = await seedScenario();
+      await db
+        .update(invoices)
+        .set({
+          status: INVOICE_STATUS.FINALIZED,
+          finalizedAt: new Date("2026-10-15T12:00:00Z"),
+          invoiceNumber: "ORIGINAL",
+          netAmount: cents(200),
+          vatAmount: cents(42),
+          totalAmount: cents(242),
+        })
+        .where(eq(invoices.id, scenario.invoiceId));
+
+      // Both credits together fit the invoice, but not its first 100-cent line.
+      const owner = scoped(scenario, scenario.actors.owner);
+      const credit = async (tx: Transaction) => {
+        const created = await createDraftInvoice(tx, {
+          actorUserId: scenario.actors.owner,
+          memberRole: sessionMemberRole("owner"),
+          organizationId: scenario.orgId,
+          workspaceId: scenario.firstMatterId,
+          now: new Date("2026-10-16T12:00:00Z"),
+          recordAuditEvent: async () => {},
+          body: createInvoiceInput({
+            documentType: "credit_note",
+            originalInvoiceId: scenario.invoiceId,
+            invoiceDate: "2026-10-16",
+            currency: "EUR",
+            timeEntryIds: [],
+            creditLines: [
+              {
+                type: "amount",
+                lineId: scenario.firstLineId,
+                netAmountMinor: 60,
+              },
+            ],
+          }),
+        });
+        if (created.isErr()) {
+          throw created.error;
+        }
+      };
+      await withInterleaving({
+        databaseUrl,
+        a: { transaction: owner, steps: [{ name: "credit", run: credit }] },
+        b: { transaction: owner, steps: [{ name: "credit", run: credit }] },
+        schedules: [["a.credit", "b.credit", "a.commit", "b.commit"]],
+        reset: async () => {},
+        readState: async () =>
+          await owner(
+            async (tx) =>
+              await tx
+                .select({
+                  status: invoices.status,
+                  amountCreditedLineId: invoiceLines.amountCreditedLineId,
+                  netAmount: invoiceLines.netAmount,
+                })
+                .from(invoices)
+                .leftJoin(invoiceLines, eq(invoiceLines.invoiceId, invoices.id))
+                .where(eq(invoices.originalInvoiceId, scenario.invoiceId)),
+          ),
+        invariant: ({ outcomes, blocked, sessions, state }) => {
+          expect(sessions.a.pid).not.toBe(sessions.b.pid);
+          expect(blocked).toContain("b.credit");
+          expect(outcomes.a.status).toBe("committed");
+          expect(outcomes.b.status).toBe("app-error");
+          if (outcomes.b.status === "app-error") {
+            expect(resolveHandlerError(outcomes.b.error)).toMatchObject({
+              status: 409,
+              code: "invoice_line_not_creditable",
+            });
+          }
+          expect(state).toEqual([
+            {
+              status: INVOICE_STATUS.DRAFT,
+              amountCreditedLineId: scenario.firstLineId,
+              netAmount: cents(-60),
+            },
+          ]);
+        },
       });
     });
 

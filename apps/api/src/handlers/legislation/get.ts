@@ -7,6 +7,7 @@ import {
   type PublicCountrySurface,
 } from "@stll/api-contract/public-country-capability";
 import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
+import { statuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import {
   DOCUMENT_WINDOW_KIND,
@@ -39,6 +40,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
+  AMENDMENTS_NOT_TRACKED,
   LEGISLATION_AMENDMENT_PAGE_MAX,
   readLegislationAmendments,
   readLegislationAmendmentSnapshot,
@@ -55,10 +57,12 @@ import {
   versionAstColumns,
   versionTextColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { runPublicRead } from "@/api/lib/legal-search/public-read-timeout";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
+import { PUBLIC_CORPUS_ROUTE_POLICY } from "@/api/public-corpus-policy";
 
 /**
  * Read one legislation document for display. Prefers canonical text/AST
@@ -149,7 +153,7 @@ export const readPublicLegislationHandler = async (
     };
     const snapshot = await readLegislationAmendmentSnapshot(tx, work);
     if (snapshot === null) {
-      return { document, pendingChanges: null };
+      return { document, pendingChanges: AMENDMENTS_NOT_TRACKED };
     }
     const page = await readLegislationAmendments(tx, {
       work,
@@ -180,8 +184,13 @@ export const readPublicLegislationHandler = async (
     textS3Key,
     documentAst: pgAst,
     fulltext: pgText,
-    ...rest
+    citationCaseCount,
+    ...stored
   } = document;
+  const rest = {
+    ...stored,
+    citedBy: statuteCitedBy(stored.country, citationCaseCount),
+  };
 
   const storedAst = await readVersionAst({
     surface,
@@ -250,21 +259,25 @@ const config = {
   params: v.object({ documentId: resourceIdSchema("legislationDocument") }),
 } satisfies HandlerConfig;
 
-const readLegislation = createSafeRootHandler(
-  config,
-  async function* ({ params: { documentId } }) {
+/** The member statute read; `read` is injectable for tests. */
+export const createCorpusStatuteRead = (read = readPublicLegislationHandler) =>
+  createSafeRootHandler(config, async function* ({ params: { documentId } }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
-          await readPublicLegislationHandler(
-            documentId,
-            legislationPublicReadDb,
-            "pages",
+          // The public statute read's work, under its budget.
+          await runPublicRead(
+            {
+              label: "GET /legislation/corpus/:documentId",
+              corpusClass:
+                PUBLIC_CORPUS_ROUTE_POLICY["GET /law/statutes/:documentId"],
+            },
+            async () =>
+              await read(documentId, legislationPublicReadDb, "pages"),
           ),
       ),
     );
     return Result.ok(response);
-  },
-);
+  });
 
-export default readLegislation;
+export default createCorpusStatuteRead();

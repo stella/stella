@@ -3,6 +3,8 @@ import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+
 const workflowFile = Bun.file(
   new URL("../.github/workflows/deploy-staging.yml", import.meta.url),
 );
@@ -108,7 +110,7 @@ const runPreflight = async ({
     },
   });
   return {
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     stdout: result.stdout.toString(),
     calls: await Bun.file(callsPath).text(),
     summary: await Bun.file(summaryPath).text(),

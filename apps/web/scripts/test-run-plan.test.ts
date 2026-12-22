@@ -412,9 +412,14 @@ describe("planTestRuns", () => {
     ]);
   });
 
-  test("runs every DOM test isolated and never in the shared unit run, whatever its extension", () => {
-    const domFiles = ["src/a.dom.test.ts", "src/b.dom.test.tsx"];
-    const files = [...domFiles, "src/c.test.ts", "src/d.test.tsx"];
+  test("isolates DOM tests and Start server mocks exactly once in every plan", () => {
+    const isolatedFiles = [
+      "src/a.dom.test.ts",
+      "src/b.dom.test.tsx",
+      "src/server-render-admission.test.ts",
+      "src/server.test.ts",
+    ];
+    const files = [...isolatedFiles, "src/c.test.ts", "src/d.test.tsx"];
     const planned = (argv: readonly string[], domShards: number) =>
       planTestRuns({
         argv,
@@ -441,7 +446,7 @@ describe("planTestRuns", () => {
       });
 
     for (const runs of [planned(files, 1), planned([], 1), planned([], 2)]) {
-      for (const file of domFiles) {
+      for (const file of isolatedFiles) {
         const fileRuns = runsOf(runs, file);
         expect(fileRuns).toHaveLength(1);
         expect(fileRuns[0]?.args).toContain("--isolate");

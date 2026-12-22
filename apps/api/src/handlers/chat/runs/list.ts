@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import type { SQL } from "drizzle-orm";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_ACTIVE_RUN_STATE } from "@stll/api-contract/chat-thread-state";
@@ -12,6 +12,7 @@ import type {
 import { numberFromString } from "@stll/api-contract/http-input";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { allOf } from "@/api/db/predicates";
 import { chatThreads, chatTurns, workspaces } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -248,7 +249,7 @@ export const createListActiveChatRuns = ({
             .from(chatTurns)
             .innerJoin(chatThreads, eq(chatThreads.id, chatTurns.threadId))
             .leftJoin(workspaces, eq(workspaces.id, chatTurns.workspaceId))
-            .where(and(...conditions))
+            .where(allOf(conditions))
             .orderBy(asc(stateRank), asc(runSince), asc(chatTurns.threadId))
             .limit(limit + 1),
         ),

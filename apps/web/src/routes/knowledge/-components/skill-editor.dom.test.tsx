@@ -6,10 +6,12 @@ import {
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 Object.defineProperties(document, {
@@ -191,6 +193,9 @@ type MountOptions = {
   ownerUserId?: string;
   /** HTTP status the PATCH answers with. */
   patchStatus?: number;
+  holdDescription?: Promise<undefined>;
+  holdDetailRead?: Promise<undefined>;
+  descriptionResponse?: "lost";
   resourceConflict?: boolean;
   /** What the skill is bound to. */
   binding?: Binding;
@@ -205,6 +210,9 @@ const mount = ({
   withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
+  holdDescription,
+  holdDetailRead,
+  descriptionResponse,
   resourceConflict = false,
   binding = UNBOUND,
   aiAvailability = AI_AVAILABLE,
@@ -307,17 +315,27 @@ const mount = ({
         if (pathname === `/v1/skills/${SKILL_ID}/resources/archive`) {
           const body: unknown = await request.json();
           requests.push({ method: request.method, pathname, body });
-          return new Response("PK", {
-            headers: {
-              "content-type": "application/zip",
-              "content-disposition": "attachment; filename=metody.zip",
+          const archive = new ZipArchive();
+          archive.set(resource.path, resource.content);
+          if (body && typeof body === "object" && "resourceIds" in body) {
+            archive.set(second.path, "Článek 2");
+          }
+          return new Response(
+            await archive.generate({ compression: "store" }),
+            {
+              headers: {
+                "content-type": "application/zip",
+                "content-disposition": "attachment; filename=metody.zip",
+              },
             },
-          });
+          );
         }
         if (pathname === `/v1/skills/${SKILL_ID}/export`) {
           downloads.push(new URL(request.url).searchParams.get("format") ?? "");
           return Response.json({
-            download: { downloadUrl: "/v1/exports/package.zip" },
+            download: {
+              downloadUrl: "http://localhost:3001/v1/exports/package.zip",
+            },
           });
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
@@ -415,9 +433,37 @@ const mount = ({
             ) {
               current = { ...current, invocation: body.invocation };
             }
+            if (
+              typeof body === "object" &&
+              body !== null &&
+              "description" in body &&
+              typeof body.description === "string"
+            ) {
+              current = {
+                ...current,
+                description: body.description,
+                updatedAt: new Date(
+                  Date.parse(current.updatedAt) + 1000,
+                ).toISOString(),
+              };
+              const saved = current;
+              if (holdDescription !== undefined) {
+                await holdDescription;
+              }
+              if (descriptionResponse === "lost") {
+                return Response.json(
+                  { message: "Gateway timeout" },
+                  { status: 504 },
+                );
+              }
+              return Response.json(saved);
+            }
             return Response.json(current);
           }
           if (request.method === "GET") {
+            if (holdDetailRead !== undefined) {
+              await holdDetailRead;
+            }
             return Response.json(current);
           }
         }
@@ -460,7 +506,10 @@ const mount = ({
       </FormattingProvider>
     </IntlProvider>,
   );
-  return { patches, posts, requests, downloads, client };
+  const editRemotely = (changes: Partial<SkillDetail>) => {
+    current = { ...current, ...changes };
+  };
+  return { patches, posts, requests, downloads, client, editRemotely };
 };
 
 const openViewSelect = async () => {
@@ -730,17 +779,22 @@ const openFileMenu = async () => {
   return await screen.findByRole("menuitem", { name: uploadLabel });
 };
 
-const watchDownloads = () => {
-  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-    () => undefined,
+const archiveContents = async (blob: Blob) => {
+  const zip = await ZipArchive.read(await blob.arrayBuffer());
+  return await Promise.all(
+    zip
+      .paths()
+      .toSorted()
+      .map(async (path) => ({
+        path,
+        content: await zip.entry(path)?.text(),
+      })),
   );
-  spies.push(click);
-  return click;
 };
 
 test("readers download a folder from its keyboard menu", async () => {
   const { requests } = mount({ withPair: true, ownerUserId: "other" });
-  const click = watchDownloads();
+  using saved = observeDownloads();
   fireEvent.keyDown(screen.getByRole("button", { name: "metody" }), {
     key: "F10",
     shiftKey: true,
@@ -748,7 +802,10 @@ test("readers download a folder from its keyboard menu", async () => {
   fireEvent.click(
     await screen.findByRole("menuitem", { name: messages.common.download }),
   );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  const file = await waitFor(() => saved.singleBlob("metody.zip"));
+  expect(await archiveContents(file)).toEqual([
+    { path: resource.path, content: resource.content },
+  ]);
   expect(requests).toEqual([
     {
       method: "POST",
@@ -760,7 +817,7 @@ test("readers download a folder from its keyboard menu", async () => {
 
 test("readers select files across folders and download a single archive", async () => {
   const { requests } = mount({ withPair: true, ownerUserId: "other" });
-  const click = watchDownloads();
+  using saved = observeDownloads();
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.download }),
   );
@@ -777,7 +834,11 @@ test("readers select files across folders and download a single archive", async 
       name: `${messages.knowledge.agentSkills.downloadSelected} (2)`,
     }),
   );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  const file = await waitFor(() => saved.singleBlob("metody.zip"));
+  expect(await archiveContents(file)).toEqual([
+    { path: resource.path, content: resource.content },
+    { path: second.path, content: "Článek 2" },
+  ]);
   expect(requests).toEqual([
     {
       method: "POST",
@@ -789,33 +850,35 @@ test("readers select files across folders and download a single archive", async 
 
 test("the Context menu exports the entire skill using the package endpoint", async () => {
   const { downloads } = mount({ withFile: true });
-  const click = watchDownloads();
-  fireEvent.click(
-    screen.getByRole("button", { name: messages.common.download }),
+  using saved = observeDownloads();
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.download }),
+    );
+  });
+  const action = await screen.findByRole("menuitem", {
+    name: messages.knowledge.agentSkills.downloadWholeSkill,
+  });
+  await act(async () => {
+    fireEvent.click(action);
+  });
+  await waitFor(() =>
+    expect(saved.clicks.map(({ href }) => href)).toEqual([
+      "http://localhost:3001/v1/exports/package.zip",
+    ]),
   );
-  fireEvent.click(
-    await screen.findByRole("menuitem", {
-      name: messages.knowledge.agentSkills.downloadWholeSkill,
-    }),
-  );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
   expect(downloads).toEqual(["zip"]);
 });
 
 test("right-click downloads the addressed resource under its UTF-8 name", async () => {
   const { downloads } = mount({ withFile: true });
-  const names: string[] = [];
-  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-    function (this: HTMLAnchorElement) {
-      names.push(this.download);
-    },
-  );
-  spies.push(click);
+  using saved = observeDownloads();
   await openFileMenu();
   fireEvent.click(
     screen.getByRole("menuitem", { name: messages.common.download }),
   );
-  await waitFor(() => expect(names).toEqual(["příloha.md"]));
+  const file = await waitFor(() => saved.singleBlob("příloha.md"));
+  expect(await file.text()).toBe(resource.content);
   expect(downloads).toEqual([resource.id]);
 });
 
@@ -1137,6 +1200,232 @@ test("dropping a file in its own folder does not offer a move", () => {
   drop();
   expect(requests).toEqual([]);
 });
+
+test("a refused edit can be reverted without resubmitting or pinning later reads", async () => {
+  const { patches, client } = mount({ patchStatus: 400 });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const original = skillDetail(user.id, "auto").description;
+  fireEvent.change(input, { target: { value: "Refused edit" } });
+  fireEvent.blur(input);
+  await waitFor(() => {
+    expect(patches).toHaveLength(1);
+    expect(client.isMutating() + client.isFetching()).toBe(0);
+  });
+  fireEvent.change(input, { target: { value: original } });
+  fireEvent.blur(input);
+  const remote = "Changed by another editor";
+  client.setQueryData(
+    skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
+    (current) =>
+      current && {
+        ...current,
+        description: remote,
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      },
+  );
+  expect(await screen.findByDisplayValue(remote)).toBe(input);
+  expect(patches).toHaveLength(1);
+});
+
+test.each([false, true])(
+  "a later server edit arrives before the save response (new local edit: %s)",
+  async (editedAgain) => {
+    const hold = Promise.withResolvers<undefined>();
+    const { client, patches, editRemotely } = mount({
+      holdDescription: hold.promise,
+    });
+    const input = screen.getByRole("textbox", {
+      name: messages.common.description,
+    });
+    const queryKey = skillDetailOptions(
+      user.activeOrganizationId,
+      user.id,
+      SKILL_ID,
+    ).queryKey;
+    const remote = "Updated remotely";
+    const local = "Still editing";
+    try {
+      fireEvent.change(input, { target: { value: "Submitted" } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(patches).toHaveLength(1));
+      await client.refetchQueries({ queryKey });
+      expect(client.getQueryData(queryKey)?.description).toBe("Submitted");
+      if (editedAgain) {
+        fireEvent.change(input, { target: { value: local } });
+      }
+      editRemotely({
+        name: "Remote title",
+        description: remote,
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      });
+      await client.refetchQueries({ queryKey });
+      await screen.findByDisplayValue("Remote title");
+      expect(screen.getByDisplayValue(editedAgain ? local : "Submitted")).toBe(
+        input,
+      );
+    } finally {
+      hold.resolve(undefined);
+    }
+    await waitFor(() =>
+      expect(client.isMutating() + client.isFetching()).toBe(0),
+    );
+    expect(await screen.findByDisplayValue(editedAgain ? local : remote)).toBe(
+      input,
+    );
+  },
+);
+
+test("a read before a lost response cannot release a revert while another field saves", async () => {
+  const write = Promise.withResolvers<undefined>();
+  const read = Promise.withResolvers<undefined>();
+  const { client, patches, editRemotely } = mount({
+    descriptionResponse: "lost",
+    holdDescription: write.promise,
+    holdDetailRead: read.promise,
+  });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const name = screen.getByRole("textbox", { name: messages.common.name });
+  const original = skillDetail(user.id, "auto").description;
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  try {
+    fireEvent.change(input, { target: { value: "Committed remotely" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    fireEvent.change(name, { target: { value: "New title" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(client.isMutating()).toBe(2));
+    // A background read still has the old description. The first mutation
+    // no longer receives the observer's updated callbacks.
+    client.setQueryData(key, (current) => current);
+    write.resolve(undefined);
+    await waitFor(() => {
+      expect(client.isFetching({ queryKey: key })).toBe(1);
+      expect(client.isMutating()).toBe(2);
+      expect(patches).toHaveLength(1);
+    });
+    // A cache-only update must not release the pending revert.
+    client.setQueryData(
+      key,
+      (current) => current && { ...current, enabled: false },
+    );
+    await screen.findByRole("button", {
+      name: messages.knowledge.agentSkills.enableSkill,
+    });
+    fireEvent.change(input, { target: { value: original } });
+    editRemotely({
+      body: "Another author's instructions",
+      updatedAt: "2026-01-01T00:00:02.000Z",
+    });
+  } finally {
+    write.resolve(undefined);
+    read.resolve(undefined);
+  }
+  await waitFor(() => {
+    expect(client.getQueryData(key)?.description).toBe("Committed remotely");
+    expect(client.isFetching()).toBe(0);
+  });
+  await waitFor(() => expect(patches).toHaveLength(2));
+  expect(patches.at(1)?.body).toEqual({
+    name: "New title",
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  expect(screen.getByDisplayValue(original)).toBe(input);
+});
+
+test("a lost response rereads the applied edit without replacing a newer revert", async () => {
+  const hold = Promise.withResolvers<undefined>();
+  const { client, patches } = mount({
+    holdDescription: hold.promise,
+    descriptionResponse: "lost",
+  });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const original = skillDetail(user.id, "auto").description;
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  try {
+    fireEvent.change(input, { target: { value: "Committed remotely" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    fireEvent.change(input, { target: { value: original } });
+  } finally {
+    hold.resolve(undefined);
+  }
+  await waitFor(() =>
+    expect(client.getQueryData(key)?.description).toBe("Committed remotely"),
+  );
+  expect(screen.getByDisplayValue(original)).toBe(input);
+  fireEvent.blur(input);
+  await waitFor(() => expect(patches).toHaveLength(2));
+  expect(patches.at(1)?.body).toEqual({
+    description: original,
+    expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+  });
+  await waitFor(() =>
+    expect(client.getQueryData(key)?.description).toBe(original),
+  );
+});
+
+test.each([true, false])(
+  "reverting the description persists (blur before acknowledgement: %s)",
+  async (beforeAck) => {
+    const hold = Promise.withResolvers<undefined>();
+    const { patches, client } = mount({ holdDescription: hold.promise });
+    const input = screen.getByRole("textbox", {
+      name: messages.common.description,
+    });
+    const original = skillDetail(user.id, "auto").description;
+    const changed = "Review the notice period.";
+    const key = skillDetailOptions(
+      user.activeOrganizationId,
+      user.id,
+      SKILL_ID,
+    ).queryKey;
+    try {
+      fireEvent.change(input, { target: { value: changed } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(patches).toHaveLength(1));
+      fireEvent.change(input, { target: { value: original } });
+      if (beforeAck) {
+        fireEvent.blur(input);
+        expect(patches).toHaveLength(1);
+      }
+    } finally {
+      hold.resolve(undefined);
+    }
+    if (!beforeAck) {
+      await waitFor(() =>
+        expect(client.getQueryData(key)?.description).toBe(changed),
+      );
+      expect(screen.getByDisplayValue(original)).toBe(input);
+      fireEvent.blur(input);
+    }
+    await waitFor(() => {
+      expect(patches).toHaveLength(2);
+      expect(client.getQueryData(key)?.updatedAt).toBe(
+        "2026-01-01T00:00:02.000Z",
+      );
+    });
+    expect(patches.at(1)?.body).toEqual({
+      description: original,
+      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+    });
+    expect(client.getQueryData(key)?.description).toBe(original);
+    expect(screen.getByDisplayValue(original)).toBe(input);
+  },
+);
 
 test("a stale save leaves the typed description available for reconciliation", async () => {
   const { patches } = mount({ patchStatus: 409 });

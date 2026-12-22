@@ -27,9 +27,9 @@ const consumingPhase = (backlog: number) => {
     maxBatches: 1000,
     signal: new AbortController().signal,
     selectBatch: async () => idsFor(Math.min(remaining, BATCH_SIZE)),
-    transitionBatch: async (ids: readonly SafeId<"aiMemory">[]) => {
-      remaining -= ids.length;
-      return ids.map((id) => ({ id }));
+    transitionBatch: async (batch: readonly { id: SafeId<"aiMemory"> }[]) => {
+      remaining -= batch.length;
+      return batch;
     },
   };
 };
@@ -88,7 +88,7 @@ describe("drainMemoryLifecyclePhase", () => {
         selects += 1;
         return idsFor(BATCH_SIZE);
       },
-      transitionBatch: async (ids) => ids.map((id) => ({ id })),
+      transitionBatch: async (batch) => batch,
     });
 
     expect(selects).toBe(5);
@@ -109,7 +109,7 @@ describe("drainMemoryLifecyclePhase", () => {
           controller.abort();
           return idsFor(BATCH_SIZE);
         },
-        transitionBatch: async (ids) => ids.map((id) => ({ id })),
+        transitionBatch: async (batch) => batch,
       }),
     ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,

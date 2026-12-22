@@ -1,4 +1,3 @@
-import { PDF, Standard14Font, StandardFonts } from "@libpdf/core";
 import { panic, Result } from "better-result";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -13,8 +12,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
-import { libpdfColor, PDF_NEUTRALS } from "@/api/lib/files/pdf-color";
-import { savePdfForModelInput } from "@/api/lib/files/pdf-signatures";
+import { labelPdfForModel } from "@/api/lib/files/darkline-page-editor";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { readS3BytesBounded } from "@/api/lib/s3";
@@ -61,55 +59,6 @@ import { batesStamp } from "@/api/lib/workflow/system-one-batch";
 // reuses the exact same file-preparation + citation-allow-list wiring the batch
 // workflow uses, instead of forking a parallel DOCX→blocks / PDF→bates path.
 export { isAISupportedFile };
-
-const addBatesNumbers = async (
-  pdfBuffer: Uint8Array,
-  simplifiedName: string,
-): Promise<{ content: Uint8Array; pageCount: number }> => {
-  const pdfDocument = await PDF.load(pdfBuffer);
-  const font = Standard14Font.of(StandardFonts.Helvetica);
-  const pages = pdfDocument.getPages();
-  const fontSize = 10;
-  const padding = 4;
-
-  for (const page of pages) {
-    const { width, height, index } = page;
-    const batesNumber = batesStamp(simplifiedName, index);
-    const textWidth = font.widthOfTextAtSize(batesNumber, fontSize);
-    const textHeight = font.heightAtSize(fontSize);
-    const rectangleWidth = textWidth + padding * 2;
-    const rectangleHeight = textHeight + padding * 2;
-
-    const positions = [
-      { x: 0, y: height - rectangleHeight }, // Top-left
-      { x: width - rectangleWidth, y: height - rectangleHeight }, // Top-right
-      { x: 0, y: 0 }, // Bottom-left
-      { x: width - rectangleWidth, y: 0 }, // Bottom-right
-    ];
-
-    for (const pos of positions) {
-      page.drawRectangle({
-        x: pos.x,
-        y: pos.y,
-        width: rectangleWidth,
-        height: rectangleHeight,
-        color: libpdfColor(PDF_NEUTRALS.black),
-      });
-
-      page.drawText(batesNumber, {
-        x: pos.x + padding,
-        y: pos.y + padding,
-        size: fontSize,
-        color: libpdfColor(PDF_NEUTRALS.white),
-      });
-    }
-  }
-
-  return {
-    content: await savePdfForModelInput(pdfDocument),
-    pageCount: pages.length,
-  };
-};
 
 export type PreparedPdfFile = {
   kind: "pdf";
@@ -214,7 +163,9 @@ export const fetchAndPrepareFiles = async (
         key: fileKey,
         maxBytes: FILE_SIZE_LIMIT_BYTES.document,
       });
-      const preparedPdf = await addBatesNumbers(fileBuffer, simplifiedName);
+      const preparedPdf = await labelPdfForModel(fileBuffer, (pageIndex) =>
+        batesStamp(simplifiedName, pageIndex),
+      );
       return {
         kind: "pdf",
         fileFieldId: meta.fileFieldId,

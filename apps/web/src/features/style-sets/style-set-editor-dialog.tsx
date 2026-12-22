@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { SubmitEvent } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -22,6 +21,10 @@ import { Input } from "@stll/ui/input";
 import { Skeleton } from "@stll/ui/skeleton";
 import { stellaToast } from "@stll/ui/toast";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { StyleSetEditorControls } from "@/features/style-sets/style-set-editor-controls";
 import type {
   StyleSetEditorSettings,
@@ -40,7 +43,9 @@ import { toAPIError } from "@/lib/errors/api";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { useQueryViewError } from "@/lib/use-query-view";
 
 type StyleSetEditorDialogProps = {
   target: StyleSetEditorTarget;
@@ -88,20 +93,25 @@ const StellaStyleEditorLoader = ({
   organizationId: string;
 }) => {
   const query = useQuery(stellaStyleEditorOptions(organizationId));
-  if (query.isLoading) {
+  const view = queryView(query);
+  useQueryViewError(view, "StellaStyleEditorLoader:editor");
+  if (view.type === "pending") {
     return <StyleSetEditorSkeleton />;
   }
-  if (query.isError || !query.data) {
+  if (view.type !== "items") {
     return <StyleSetEditorError />;
   }
   return (
     <LoadedStyleSetEditor
-      initialName=""
-      initialSettings={query.data.settings}
+      key={organizationId}
+      snapshot={{
+        name: "",
+        settings: view.items.settings,
+        saveTarget: { type: "stella" },
+      }}
       onOpenChange={onOpenChange}
       onSaved={onSaved}
       organizationId={organizationId}
-      saveTarget={{ type: "stella" }}
     />
   );
 };
@@ -116,25 +126,25 @@ const SavedStyleEditorLoader = ({
   styleSetId: string;
 }) => {
   const query = useQuery(styleSetEditorOptions({ organizationId, styleSetId }));
-  if (query.isLoading) {
+  const view = queryView(query);
+  useQueryViewError(view, "SavedStyleEditorLoader:editor");
+  if (view.type === "pending") {
     return <StyleSetEditorSkeleton />;
   }
-  if (query.isError || !query.data) {
+  if (view.type !== "items") {
     return <StyleSetEditorError />;
   }
-  const expectedUpdatedAt = new Date(query.data.updatedAt).toISOString();
+  const expectedUpdatedAt = new Date(view.items.updatedAt).toISOString();
   return (
     <LoadedStyleSetEditor
-      initialName={query.data.name}
-      initialSettings={query.data.settings}
-      key={expectedUpdatedAt}
+      key={JSON.stringify([organizationId, styleSetId])}
       onOpenChange={onOpenChange}
       onSaved={onSaved}
       organizationId={organizationId}
-      saveTarget={{
-        type: "saved",
-        styleSetId,
-        expectedUpdatedAt,
+      snapshot={{
+        name: view.items.name,
+        settings: view.items.settings,
+        saveTarget: { type: "saved", styleSetId, expectedUpdatedAt },
       }}
     />
   );
@@ -148,29 +158,30 @@ type EditorSaveTarget =
       expectedUpdatedAt: string;
     };
 
-type LoadedStyleSetEditorProps = {
-  initialName: string;
-  initialSettings: StyleSetEditorSettings;
-  organizationId: string;
+type StyleDraft = {
+  name: string;
+  settings: StyleSetEditorSettings;
   saveTarget: EditorSaveTarget;
-  onOpenChange: (open: boolean) => void;
-  onSaved: () => Promise<void>;
+};
+
+type LoadedStyleSetEditorProps = Omit<StyleSetEditorDialogProps, "target"> & {
+  snapshot: StyleDraft;
+  organizationId: string;
 };
 
 const LoadedStyleSetEditor = ({
-  initialName,
-  initialSettings,
+  snapshot,
   organizationId,
-  saveTarget,
   onOpenChange,
   onSaved,
 }: LoadedStyleSetEditorProps) => {
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const [name, setName] = useState(initialName);
-  const [settings, setSettings] = useState(initialSettings);
-  const [saving, setSaving] = useState(false);
+  // The first edit pins the whole snapshot, including its write precondition.
+  const [draft, setDraft] = useState<StyleDraft | null>(null);
+  const current = draft ?? snapshot;
+  const { name, settings, saveTarget } = current;
 
   const finishSave = async (error: ToAPIErrorProps | null) => {
     if (error) {
@@ -185,7 +196,6 @@ const LoadedStyleSetEditor = ({
           handlerId: "LoadedStyleSetEditor.finishSave:apiError",
         },
       });
-      setSaving(false);
       notifyUserError(apiError, t("styleSets.editor.saveFailed"));
       return;
     }
@@ -206,7 +216,6 @@ const LoadedStyleSetEditor = ({
     if (normalizedName === "") {
       return;
     }
-    setSaving(true);
     if (saveTarget.type === "stella") {
       const response = await idempotentSubmit.run({
         operation: 'api["style-sets"].editor',
@@ -230,88 +239,106 @@ const LoadedStyleSetEditor = ({
     await finishSave(response.error);
   };
 
-  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    save().catch((error: unknown) => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "LoadedStyleSetEditor.handleSubmit:failure",
-        scope: {
-          type: "handler",
-          handlerId: "LoadedStyleSetEditor.handleSubmit:failure",
-        },
-      });
-      setSaving(false);
-      notifyUserError(error, t("styleSets.editor.saveFailed"));
-    });
+  const { pending: saving, submit } = useBlockingSubmission({
+    onSubmit: async () =>
+      await save().catch((error: unknown) => {
+        getAnalytics().captureError(error, {
+          fingerprintKey: "LoadedStyleSetEditor.handleSubmit:failure",
+          scope: {
+            type: "handler",
+            handlerId: "LoadedStyleSetEditor.handleSubmit:failure",
+          },
+        });
+        notifyUserError(error, t("styleSets.editor.saveFailed"));
+      }),
+  });
+
+  const edit = (
+    change: Pick<StyleDraft, "name"> | Pick<StyleDraft, "settings">,
+  ) => {
+    if (saving) {
+      return;
+    }
+    const next = { ...current, ...change };
+    setDraft(
+      next.name === snapshot.name &&
+        JSON.stringify(next.settings) === JSON.stringify(snapshot.settings)
+        ? null
+        : next,
+    );
   };
 
   return (
     <Form
       className="flex-1"
       layout="sections"
-      dirty={
-        name !== initialName ||
-        JSON.stringify(settings) !== JSON.stringify(initialSettings)
-      }
-      onDiscard={() => {
-        setName(initialName);
-        setSettings(initialSettings);
-      }}
-      onSubmit={handleSubmit}
+      dirty={draft !== null}
+      onDiscard={() => setDraft(null)}
+      aria-busy={saving}
+      onSubmit={submit}
     >
-      <DialogHeader className="border-b pe-14">
-        <DialogTitle>
-          {saveTarget.type === "stella"
-            ? t("styleSets.editor.createTitle")
-            : t("styleSets.editor.editTitle")}
-        </DialogTitle>
-        <DialogDescription>
-          {t("styleSets.editor.description")}
-        </DialogDescription>
-      </DialogHeader>
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[24rem_minmax(0,1fr)]">
-        <div className="flex min-h-0 flex-col border-b lg:border-e lg:border-b-0">
-          <div className="border-b px-5 py-4">
-            <Field>
-              <FieldLabel htmlFor="style-set-editor-name">
-                {t("common.name")}
-              </FieldLabel>
-              <Input
-                autoFocus
-                id="style-set-editor-name"
-                maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-                onChange={(event) => setName(event.currentTarget.value)}
-                required
-                value={name}
-              />
-            </Field>
+      <BlockingFields pending={saving}>
+        <DialogHeader className="border-b pe-14">
+          <DialogTitle>
+            {saveTarget.type === "stella"
+              ? t("styleSets.editor.createTitle")
+              : t("styleSets.editor.editTitle")}
+          </DialogTitle>
+          <DialogDescription>
+            {t("styleSets.editor.description")}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[24rem_minmax(0,1fr)]">
+          <div className="flex min-h-0 flex-col border-b lg:border-e lg:border-b-0">
+            <div className="border-b px-5 py-4">
+              <Field>
+                <FieldLabel htmlFor="style-set-editor-name">
+                  {t("common.name")}
+                </FieldLabel>
+                <Input
+                  autoFocus
+                  id="style-set-editor-name"
+                  maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                  onChange={(event) =>
+                    edit({ name: event.currentTarget.value })
+                  }
+                  required
+                  value={name}
+                />
+              </Field>
+            </div>
+            <StyleSetEditorControls
+              onChange={(next) => edit({ settings: next })}
+              settings={settings}
+            />
           </div>
-          <StyleSetEditorControls onChange={setSettings} settings={settings} />
+          <StyleSetPreview
+            organizationId={organizationId}
+            settings={settings}
+            source={
+              saveTarget.type === "stella"
+                ? { type: "stella" }
+                : { type: "saved", styleSetId: saveTarget.styleSetId }
+            }
+          />
         </div>
-        <StyleSetPreview
-          organizationId={organizationId}
-          settings={settings}
-          source={
-            saveTarget.type === "stella"
-              ? { type: "stella" }
-              : { type: "saved", styleSetId: saveTarget.styleSetId }
-          }
-        />
-      </div>
-      <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={saving || name.trim() === ""}
-          disabledReason={
-            saving ? t("common.saving") : t("knowledge.playbooks.nameRequired")
-          }
-          type="submit"
-        >
-          {saving ? t("common.loading") : t("common.save")}
-        </Button>
-      </DialogFooter>
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />}>
+            {t("common.cancel")}
+          </DialogClose>
+          <Button
+            disabled={saving || name.trim() === ""}
+            disabledReason={
+              saving
+                ? t("common.saving")
+                : t("knowledge.playbooks.nameRequired")
+            }
+            type="submit"
+          >
+            {saving ? t("common.loading") : t("common.save")}
+          </Button>
+        </DialogFooter>
+      </BlockingFields>
     </Form>
   );
 };

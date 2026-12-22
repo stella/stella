@@ -39,7 +39,7 @@
 //
 // Known limit, shared with no-effect-state-write: a setter that arrives as a
 // prop or a store action is not recognised.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   calleeName,
@@ -368,7 +368,7 @@ const declaredSetter = (context, node) => {
 
 const isRefName = (name) => name !== null && REF_NAME.test(name);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ref-callback-state-write" },
   rules: {
     "no-ref-callback-state-write": {
@@ -457,4 +457,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

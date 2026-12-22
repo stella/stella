@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, use, useCallback, useMemo, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -43,10 +43,6 @@ import type {
   FolioAgentToolInputByName,
   FolioToolCallResultFor,
 } from "@stll/folio-agents/tool-contract";
-import {
-  getFolioDocumentOperationIssues,
-  getFolioDocumentOperationReceipts,
-} from "@stll/folio-core";
 import type {
   FolioDocumentOperationBatch,
   FolioDocumentOperationResult,
@@ -88,13 +84,16 @@ import {
   resolveFileReviewSessionId,
 } from "@/components/ai-suggestions/file-review-session";
 import type { PendingReviewChoice } from "@/components/ai-suggestions/file-review-session";
+import { FileReviewBarEntity } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { ChatThreadCard, PromptBar } from "@/components/ai-suggestions/host";
 import {
   PENDING_REVIEW_PROMPT_STATUS,
   PendingReviewNewThreadPrompt,
 } from "@/components/ai-suggestions/pending-review-new-thread-prompt";
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
+import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
+import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
 import {
   serializeSuggestionWrite,
   settleReviewSessionWrites,
@@ -112,8 +111,7 @@ import {
   folioOperationComment,
   summarizeOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
-import type { SnapshotBlock } from "@/components/ai-suggestions/review-suggestion-builder";
-import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import {
   CHAT_SEND_KEPT,
   CHAT_SEND_SENT,
@@ -160,7 +158,6 @@ import type { DocxComments } from "@/components/docx/app-docx-editor";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { getLiveEditor } from "@/components/live-editor";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -224,7 +221,7 @@ import {
 type ActiveFile = {
   docxEditSnapshot?:
     | {
-        blocks: ReturnType<typeof withBlockTextHashes>;
+        blocks: ReturnType<typeof withBlockContentHashes>;
         canApplyEdits?: boolean | undefined;
       }
     | undefined;
@@ -426,15 +423,9 @@ const inputOperationArea = (operation: { area?: string | undefined }): string =>
   operation.area ?? REVIEW_UNSPECIFIED_AREA;
 
 type QueueReviewSuggestionsOptions = {
+  barEntityId: string | null;
   entityId: string;
   prepared: readonly PreparedOperation[];
-  /**
-   * Editable blocks the AI saw at proposal time. We use them to
-   * build the panel's redline preview so the reviewer can read each
-   * suggestion in its surrounding context without leaving the
-   * panel. Pass the same array we sent the model.
-   */
-  snapshotBlocks: readonly SnapshotBlock[];
   /**
    * Full editor snapshot the AI generated these ops against. Stored
    * on each suggestion so Accept resolves block ids against the
@@ -453,11 +444,12 @@ type QueueReviewSuggestionsOptions = {
  * prompt) when the user explicitly chooses to apply each one.
  */
 const queueReviewSuggestions = ({
+  barEntityId,
   entityId,
   prepared,
-  snapshotBlocks,
   snapshot,
 }: QueueReviewSuggestionsOptions) => {
+  const snapshotBlocks = snapshot ? withBlockContentHashes(snapshot) : [];
   const blocksById = new Map(snapshotBlocks.map((b) => [b.id, b]));
   const labelsById = new Map<string, string>();
   for (const b of snapshotBlocks) {
@@ -470,7 +462,11 @@ const queueReviewSuggestions = ({
   const proposalBatchId = createUuid();
   const items: ReviewSuggestion[] = prepared.flatMap(
     ({ id, reportId, folio }) => {
-      const reason = reviewOperationSkipReason(folio, blocksById);
+      const reason = reviewOperationSkipReason(
+        folio,
+        blocksById,
+        snapshot?.anchors ?? {},
+      );
       if (reason !== null) {
         skipped.push({ id: reportId, reason });
         return [];
@@ -511,20 +507,7 @@ const queueReviewSuggestions = ({
     },
   );
 
-  useReviewStore.getState().appendSuggestions(entityId, items);
-
-  // Auto-switch the inspector's tab for this entity to the document-review
-  // facet with a teaching pulse, so the user immediately sees where the
-  // proposals landed — they list there under "From chat", beside whatever a
-  // review run found. Locating the tab by entityId rather than by tab id keeps
-  // the chat overlay ignorant of inspector internals.
-  const inspectorState = useInspectorTabsStore.getState();
-  const tab = inspectorState.tabs.find(
-    (candidate) => candidate.type === "pdf" && candidate.entityId === entityId,
-  );
-  if (tab) {
-    inspectorState.setFileFacet(tab.id, "playbook", { pulse: true });
-  }
+  queueChatReview({ entityId, items, barEntityId });
 
   // `items` are the suggestions actually appended to the store (client
   // ids, folio op, comment, severity, area). The caller uses them to
@@ -539,12 +522,6 @@ type PersistQueuedSuggestionsOptions = {
   entityId: string;
   chatThreadId: ChatThreadId | undefined;
   items: readonly ReviewSuggestion[];
-  /**
-   * Live editor ref. A failed persist-window replay (below) rolls the
-   * local accept/reject BACK to pending to match the still-pending server
-   * row; undoing an already-applied editor op needs this ref.
-   */
-  docxEditorRef: RefObject<DocxEditorRef | null>;
 };
 
 /**
@@ -552,9 +529,9 @@ type PersistQueuedSuggestionsOptions = {
  * server ids so a later accept / reject / revert writes the audit trail.
  *
  * Fire-and-forget and non-blocking: the in-memory review flow works
- * without this. On any failure it swallows (telemetry only) and leaves
- * the suggestions client-only with `persisted` false, so no resolve/
- * revert call ever fires for them — the graceful-degradation guarantee.
+ * without this. Only acknowledged server ids can be resolved or reverted.
+ * A lost acknowledgement triggers a bounded replay and a warning if
+ * the outcome remains unknown.
  * Client ids are echoed as `ref`; `reconcileServerIds` maps them back.
  */
 const persistQueuedSuggestions = async ({
@@ -563,7 +540,6 @@ const persistQueuedSuggestions = async ({
   entityId,
   chatThreadId,
   items,
-  docxEditorRef,
 }: PersistQueuedSuggestionsOptions): Promise<void> => {
   const result = await createDocxSuggestionsRequest({
     queryClient,
@@ -582,6 +558,12 @@ const persistQueuedSuggestions = async ({
         notifyUserError(
           result.error,
           getTranslator()("docxReview.pendingLimitReached"),
+        );
+        return;
+      case CREATE_DOCX_SUGGESTIONS_ERROR.uncertain:
+        notifyUserProblem(
+          "reported",
+          getTranslator()("docxReview.persistFailed"),
         );
         return;
       case CREATE_DOCX_SUGGESTIONS_ERROR.failed:
@@ -631,7 +613,6 @@ const persistQueuedSuggestions = async ({
   }
   const replayResults = await replayResolvedSuggestions({
     rows: replayTargets,
-    readEditor: () => docxEditorRef.current,
     resolve: async (row) =>
       await resolveDocxSuggestionRequest({
         queryClient,
@@ -747,7 +728,6 @@ const defaultFileChatContextMatterIds = (
   return workspaceId === undefined ? NO_CONTEXT_MATTER_IDS : [workspaceId];
 };
 const EMPTY_DOCX_COMMENTS: DocxComments = [];
-const EMPTY_SNAPSHOT_BLOCKS: FolioAIEditSnapshot["blocks"] = [];
 
 const normalizeDocxComments = (
   comments: DocxComments | null | undefined,
@@ -1290,6 +1270,7 @@ const FileChatOverlayInner = ({
     docxEditorRef !== undefined;
   // The review pill and the thread card both dock in the composer column
   // (DockedChatStack), so they stack without either measuring the other.
+  const barEntityId = use(FileReviewBarEntity);
   const { pendingReviewCount, reviewEntityId } = useFileChatReviewState({
     activeDraft,
     activeFile,
@@ -1378,7 +1359,7 @@ const FileChatOverlayInner = ({
     return {
       ...activeFile,
       docxEditSnapshot: {
-        blocks: withBlockTextHashes(snapshot),
+        blocks: withBlockContentHashes(snapshot),
         canApplyEdits: Boolean(docxEditable),
       },
       supportsDocxEdits: true,
@@ -1398,7 +1379,7 @@ const FileChatOverlayInner = ({
     return {
       ...activeDraft,
       docxEditSnapshot: {
-        blocks: withBlockTextHashes(snapshot),
+        blocks: withBlockContentHashes(snapshot),
         canApplyEdits: Boolean(docxEditable),
       },
     };
@@ -1418,21 +1399,9 @@ const FileChatOverlayInner = ({
    * unlock prompt only fires when the user actually clicks Accept.
    */
   const queueSuggestChangesBatch = useLatestCallback(
-    (batch: FolioDocumentOperationBatch): FolioDocumentOperationResult => {
+    (batch: FolioDocumentOperationBatch) => {
       if (reviewEntityId === undefined) {
-        const skipped = batch.operations.map(({ id }) => ({
-          id,
-          reason: "documentNotEditable" as const,
-        }));
-        return {
-          version: batch.version,
-          status: "rejected",
-          applied: [],
-          skipped,
-          issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-          receipts: [],
-          undoHandle: null,
-        };
+        return null;
       }
 
       const prepared = prepareOperations(batch.operations);
@@ -1447,11 +1416,9 @@ const FileChatOverlayInner = ({
       // preview + apply both handle that defensively.
       const lastSnapshot = lastSentDocxEditSnapshotRef.current;
       const { queuedIds, skipped, items } = queueReviewSuggestions({
+        barEntityId,
         entityId: reviewEntityId,
         prepared,
-        snapshotBlocks: lastSnapshot
-          ? withBlockTextHashes(lastSnapshot)
-          : EMPTY_SNAPSHOT_BLOCKS,
         snapshot: lastSnapshot,
       });
       // Persist the queued batch in the background so the suggestions
@@ -1474,23 +1441,13 @@ const FileChatOverlayInner = ({
               entityId: activeFile.entityId,
               chatThreadId,
               items,
-              docxEditorRef,
             }),
           ),
           "file-chat-overlay.persist-queued-suggestions",
         );
       }
       const queued = queuedIds.map((id) => ({ id }));
-      return {
-        version: batch.version,
-        status: "queued",
-        applied: [],
-        queued,
-        skipped,
-        issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-        receipts: getFolioDocumentOperationReceipts(batch.operations, queued),
-        undoHandle: null,
-      };
+      return { queued, skipped };
     },
   );
   const getEditApplyMode =
@@ -1843,7 +1800,7 @@ const FileChatOverlayInner = ({
         ...editorBridge,
         snapshot: () =>
           lastSentDocxEditSnapshotRef.current ?? editorBridge.snapshot(),
-        applyDocumentOperations: (batch) => queueSuggestChangesBatch(batch),
+        applyDocumentOperations: reviewQueueBridge(queueSuggestChangesBatch),
       };
     },
   );
@@ -1913,8 +1870,8 @@ const FileChatOverlayInner = ({
           tool: part.name,
           toolCallId: part.id,
         });
-      } catch (reportError) {
-        getAnalytics().captureError(reportError, {
+      } catch (toolResultError) {
+        getAnalytics().captureError(toolResultError, {
           fingerprintKey:
             "FileChatOverlayInner.runFolioAgentCommentMutationTool:reportError",
           scope: {
@@ -2082,8 +2039,8 @@ const FileChatOverlayInner = ({
                   : String(toolCallError),
             },
           });
-        } catch (reportError) {
-          getAnalytics().captureError(reportError, {
+        } catch (toolResultError) {
+          getAnalytics().captureError(toolResultError, {
             fingerprintKey: "FileChatOverlayInner:reportError",
             scope: {
               type: "handler",

@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import {
   type AdvanceDeductionAmounts,
   allocateAdvanceDeduction,
@@ -612,7 +613,7 @@ const insertAdvanceDeductions = async (
       if (parts.isErr()) {
         return Result.err(parts.error);
       }
-      rows.push(...parts.value);
+      pushEach(rows, parts.value);
     }
     // Each advance stores one row per VAT bucket; the totals read is
     // bounded by the same limit, so refuse here rather than after writing.

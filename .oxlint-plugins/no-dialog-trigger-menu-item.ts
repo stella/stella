@@ -13,7 +13,7 @@
 // Flags the menu-item element both as the trigger's `render` target and as a
 // direct JSX child of the trigger.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import { isAstNode } from "./utils.ts";
@@ -114,7 +114,7 @@ const mountsMenuItem = (triggerElement: unknown): boolean => {
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-dialog-trigger-menu-item" },
   rules: {
     "no-dialog-trigger-menu-item": {
@@ -143,4 +143,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

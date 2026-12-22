@@ -16,7 +16,7 @@
  * It never deletes what it wrote: objects under `exports/` are removed by
  * the bucket lifecycle (see `lib/data-export/queue.ts`).
  */
-import { panic, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import { organization } from "@/api/db/auth-schema";
@@ -65,6 +65,7 @@ import {
 import type { DataExportJobData } from "@/api/lib/data-export/queue";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { DATA_EXPORT_TRANSITIONS } from "@/api/lib/db/data-export-transition-spec";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { transition } from "@/api/lib/db/transitions";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
@@ -168,7 +169,9 @@ const ownRun = (ids: RunIds, attempt: number) =>
 /** The requester lost the export permission while the run was going. */
 class DataExportNotAuthorizedError extends TaggedError(
   "DataExportNotAuthorizedError",
-)<{ message: string }> {}
+)<{
+  message: string;
+}> {}
 
 /**
  * A newer attempt owns the run: a fenced write matched no row. The stale
@@ -176,12 +179,16 @@ class DataExportNotAuthorizedError extends TaggedError(
  */
 class DataExportSupersededError extends TaggedError(
   "DataExportSupersededError",
-)<{ message: string }> {}
+)<{
+  message: string;
+}> {}
 
 /** One part would exceed the largest object multipart upload can write. */
 class DataExportPartTooLargeError extends TaggedError(
   "DataExportPartTooLargeError",
-)<{ message: string }> {}
+)<{
+  message: string;
+}> {}
 
 type RunTransaction = Parameters<Parameters<ScopedDb>[0]>[0];
 
@@ -316,7 +323,8 @@ type MarkReadyArgs = {
 
 /**
  * Mark the export ready and audit it, only if `attempt` still owns the row.
- * Returns false when a newer attempt has taken over.
+ * Skipped when a newer attempt has taken over; err when the requester
+ * lost the export permission.
  */
 const markReady = async ({
   db,
@@ -324,28 +332,41 @@ const markReady = async ({
   attempt,
   values,
   audit,
-}: MarkReadyArgs): Promise<boolean> => {
-  const moved = await db(async (tx) => {
+}: MarkReadyArgs): Promise<
+  Result<DataExportRunOutcome, DataExportNotAuthorizedError>
+> => {
+  const moved = await transactionResult(db, async (tx) => {
     if (!(await readAuthorized(tx, ids))) {
-      throw new DataExportNotAuthorizedError({
-        message: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
-      });
+      return Result.err(
+        new DataExportNotAuthorizedError({
+          message: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
+        }),
+      );
     }
-    return await transition({
-      tx,
-      spec: DATA_EXPORT_TRANSITIONS,
-      id: ids.exportId,
-      options: {
-        from: ["running"],
-        to: "ready",
-        fence: attempt,
-        set: { heartbeatAt: values.completedAt, ...values },
-      },
-      recordTransitionAuditEvent: recordStatusChange(ids, audit),
-    });
+    return Result.ok(
+      await transition({
+        tx,
+        spec: DATA_EXPORT_TRANSITIONS,
+        id: ids.exportId,
+        options: {
+          from: ["running"],
+          to: "ready",
+          fence: attempt,
+          set: { heartbeatAt: values.completedAt, ...values },
+        },
+        recordTransitionAuditEvent: recordStatusChange(ids, audit),
+      }),
+    );
   });
+  if (moved.isErr()) {
+    return moved;
+  }
   // Stale: superseded by a newer attempt, which owns the row now.
-  return moved.type === "transitioned";
+  return Result.ok(
+    moved.value.type === "transitioned"
+      ? DATA_EXPORT_RUN_OUTCOME.READY
+      : DATA_EXPORT_RUN_OUTCOME.SKIPPED,
+  );
 };
 
 type ClaimedRun = {
@@ -528,6 +549,63 @@ const resumableParts = async (
   return current.map(({ attempt: _attempt, ...part }) => part);
 };
 
+type HandleAttemptErrorArgs = {
+  error: unknown;
+  ids: RunIds;
+  deps: Pick<DataExportRunDependencies, "db" | "signal">;
+  run: Pick<ClaimedRun, "attempt" | "failures">;
+};
+
+/**
+ * Boundary of a background job: every failure ends in a row state,
+ * except a superseded attempt, whose row the newer attempt owns.
+ */
+const handleExportAttemptError = async ({
+  error,
+  ids,
+  deps,
+  run,
+}: HandleAttemptErrorArgs): Promise<DataExportRunOutcome> => {
+  if (error instanceof DataExportSupersededError) {
+    return DATA_EXPORT_RUN_OUTCOME.SKIPPED;
+  }
+  if (error instanceof DataExportNotAuthorizedError) {
+    await markFailed(deps.db, ids, run.attempt, error.message);
+    return DATA_EXPORT_RUN_OUTCOME.FAILED;
+  }
+  if (error instanceof DataExportPartTooLargeError) {
+    await markFailed(deps.db, ids, run.attempt, error.message);
+    return DATA_EXPORT_RUN_OUTCOME.FAILED;
+  }
+
+  if (deps.signal.aborted) {
+    await markResumable(deps.db, ids, run.attempt, RESUME_REASON.GRACEFUL_STOP);
+    return DATA_EXPORT_RUN_OUTCOME.RESUMABLE;
+  }
+  observeFailure(error, {
+    sink: dataExportAttemptFailed,
+    ctx: {
+      entityId: ids.exportId,
+      organizationId: ids.organizationId,
+      operation: "data_export.attempt",
+      step: `attempt-${run.attempt}`,
+    },
+  });
+  if (run.failures + 1 < DATA_EXPORT_MAX_FAILURES) {
+    await markResumable(deps.db, ids, run.attempt, RESUME_REASON.FAILURE);
+    return DATA_EXPORT_RUN_OUTCOME.RESUMABLE;
+  }
+  // Parts already written stay until the bucket lifecycle expires them;
+  // a failed export never offers a download link for them.
+  await markFailed(
+    deps.db,
+    ids,
+    run.attempt,
+    DATA_EXPORT_FAILURE_MESSAGE.failed,
+  );
+  return DATA_EXPORT_RUN_OUTCOME.FAILED;
+};
+
 /**
  * Run one export attempt end to end. Exported for tests, which inject the
  * source, sink, storage and pacing; production wiring is in
@@ -588,169 +666,132 @@ export const runDataExport = async (
   });
 
   const storage = deps.storage(run.attempt);
+  let readyRefusal: DataExportNotAuthorizedError;
   try {
-    const scope = { versions: run.versionScope };
-    // A resumed attempt keeps its stored plan but measures the records
-    // again: they may have grown since the plan was made.
-    const storedPlan = run.plan;
-    const planned =
-      storedPlan === null
-        ? await planDataExport({
-            source: deps.source,
-            partTargetBytes: deps.partTargetBytes,
-            recordBytesCap: deps.recordBytesCap,
-            scope,
-            pace: deps.pace,
-          })
-        : (
-            await admitDataExportRecords({
+    try {
+      const scope = { versions: run.versionScope };
+      // A resumed attempt keeps its stored plan but measures the records
+      // again: they may have grown since the plan was made.
+      const storedPlan = run.plan;
+      const planned =
+        storedPlan === null
+          ? await planDataExport({
               source: deps.source,
-              matterIds: storedPlan.parts.flatMap((part) => part.matterIds),
+              partTargetBytes: deps.partTargetBytes,
               recordBytesCap: deps.recordBytesCap,
+              scope,
+              pace: deps.pace,
             })
-          ).map(() => storedPlan);
-    // Retrying cannot shrink the records, so the export fails at once.
-    if (planned.isErr()) {
-      await markFailed(
-        deps.db,
-        ids,
-        run.attempt,
-        DATA_EXPORT_FAILURE_MESSAGE.recordsTooLarge,
-      );
-      return DATA_EXPORT_RUN_OUTCOME.FAILED;
-    }
-    const plan = planned.value;
-    // Refuse before opening any upload: indivisible matters must fit the
-    // provider's part count without increasing the stream buffer budget.
-    if (
-      plan.parts.some(
-        (part) => multipartPartBytes(part.estimatedBytes) === null,
-      )
-    ) {
-      throw new DataExportPartTooLargeError({
-        message: DATA_EXPORT_FAILURE_MESSAGE.partTooLarge,
-      });
-    }
-    if (run.plan === null) {
-      await heartbeat({ plan });
-    }
-    const completedParts = await resumableParts(run.parts, heartbeat);
-    const built = await buildDataExport({
-      exportId,
-      organization: { id: organizationId, name: claimed.organizationName },
-      requestedBy: userId,
-      createdAt: run.createdAt,
-      scope,
-      plan,
-      completedParts,
-      source: deps.source,
-      sink: storage.sink,
-      pace: deps.pace,
-      signal: deps.signal,
-      // Each part re-checks the permission, so a requester demoted mid-run
-      // stops the export instead of silently narrowing what it reads.
-      beforePart: async () => {
-        const authorized = await deps.db(
-          async (tx) => await readAuthorized(tx, ids),
+          : (
+              await admitDataExportRecords({
+                source: deps.source,
+                matterIds: storedPlan.parts.flatMap((part) => part.matterIds),
+                recordBytesCap: deps.recordBytesCap,
+              })
+            ).map(() => storedPlan);
+      // Retrying cannot shrink the records, so the export fails at once.
+      if (planned.isErr()) {
+        await markFailed(
+          deps.db,
+          ids,
+          run.attempt,
+          DATA_EXPORT_FAILURE_MESSAGE.recordsTooLarge,
         );
-        if (!authorized) {
-          throw new DataExportNotAuthorizedError({
-            message: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
-          });
-        }
-      },
-      onProgress: async (progress: ExportProgress) => {
-        await heartbeat({ progress });
-      },
-      onPartComplete: async (part) => {
-        await heartbeat({
-          parts: { type: "append", part: { ...part, attempt: run.attempt } },
+        return DATA_EXPORT_RUN_OUTCOME.FAILED;
+      }
+      const plan = planned.value;
+      // Refuse before opening any upload: indivisible matters must fit the
+      // provider's part count without increasing the stream buffer budget.
+      if (
+        plan.parts.some(
+          (part) => multipartPartBytes(part.estimatedBytes) === null,
+        )
+      ) {
+        throw new DataExportPartTooLargeError({
+          message: DATA_EXPORT_FAILURE_MESSAGE.partTooLarge,
         });
-      },
-      now: deps.now,
-    });
-    if (built.isErr()) {
-      await markFailed(
-        deps.db,
-        ids,
-        run.attempt,
-        DATA_EXPORT_FAILURE_MESSAGE.failed,
+      }
+      if (run.plan === null) {
+        await heartbeat({ plan });
+      }
+      const completedParts = await resumableParts(run.parts, heartbeat);
+      const built = await buildDataExport({
+        exportId,
+        organization: { id: organizationId, name: claimed.organizationName },
+        requestedBy: userId,
+        createdAt: run.createdAt,
+        scope,
+        plan,
+        completedParts,
+        source: deps.source,
+        sink: storage.sink,
+        pace: deps.pace,
+        signal: deps.signal,
+        // Each part re-checks the permission, so a requester demoted mid-run
+        // stops the export instead of silently narrowing what it reads.
+        beforePart: async () => {
+          const authorized = await deps.db(
+            async (tx) => await readAuthorized(tx, ids),
+          );
+          if (!authorized) {
+            throw new DataExportNotAuthorizedError({
+              message: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
+            });
+          }
+        },
+        onProgress: async (progress: ExportProgress) => {
+          await heartbeat({ progress });
+        },
+        onPartComplete: async (part) => {
+          await heartbeat({
+            parts: { type: "append", part: { ...part, attempt: run.attempt } },
+          });
+        },
+        now: deps.now,
+      });
+      if (built.isErr()) {
+        await markFailed(
+          deps.db,
+          ids,
+          run.attempt,
+          DATA_EXPORT_FAILURE_MESSAGE.failed,
+        );
+        return DATA_EXPORT_RUN_OUTCOME.FAILED;
+      }
+      const manifest = built.value;
+      await storage.writeManifest(
+        new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`),
       );
-      return DATA_EXPORT_RUN_OUTCOME.FAILED;
-    }
-    const manifest = built.value;
-    await storage.writeManifest(
-      new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`),
-    );
-    const completedAt = deps.now();
-    // Counted from the first attempt: every object is younger than that, so
-    // the bucket's own expiry of the same age never removes a file still
-    // offered.
-    const firstStart = run.startedAt ?? now;
-    const finished = await markReady({
-      db: deps.db,
-      ids,
-      attempt: run.attempt,
-      values: {
-        problemCount: manifest.problems.length,
-        mattersDone: plan.mattersTotal,
-        bytesDone: plan.bytesTotal,
-        completedAt,
-        expiresAt: new Date(firstStart.getTime() + DATA_EXPORT_RETENTION_MS),
-      },
-      audit: {
-        parts: manifest.parts.length,
-        problems: manifest.problems.length,
-      },
-    });
-    return finished
-      ? DATA_EXPORT_RUN_OUTCOME.READY
-      : DATA_EXPORT_RUN_OUTCOME.SKIPPED;
-  } catch (error) {
-    // Boundary of a background job: every failure ends in a row state,
-    // except a superseded attempt, whose row the newer attempt owns.
-    if (error instanceof DataExportSupersededError) {
-      return DATA_EXPORT_RUN_OUTCOME.SKIPPED;
-    }
-    if (error instanceof DataExportNotAuthorizedError) {
-      await markFailed(deps.db, ids, run.attempt, error.message);
-      return DATA_EXPORT_RUN_OUTCOME.FAILED;
-    }
-    if (error instanceof DataExportPartTooLargeError) {
-      await markFailed(deps.db, ids, run.attempt, error.message);
-      return DATA_EXPORT_RUN_OUTCOME.FAILED;
-    }
-
-    if (deps.signal.aborted) {
-      await markResumable(
-        deps.db,
+      const completedAt = deps.now();
+      // Counted from the first attempt: every object is younger than that, so
+      // the bucket's own expiry of the same age never removes a file still
+      // offered.
+      const firstStart = run.startedAt ?? now;
+      const marked = await markReady({
+        db: deps.db,
         ids,
-        run.attempt,
-        RESUME_REASON.GRACEFUL_STOP,
-      );
-      return DATA_EXPORT_RUN_OUTCOME.RESUMABLE;
+        attempt: run.attempt,
+        values: {
+          problemCount: manifest.problems.length,
+          mattersDone: plan.mattersTotal,
+          bytesDone: plan.bytesTotal,
+          completedAt,
+          expiresAt: new Date(firstStart.getTime() + DATA_EXPORT_RETENTION_MS),
+        },
+        audit: {
+          parts: manifest.parts.length,
+          problems: manifest.problems.length,
+        },
+      });
+      if (marked.isOk()) {
+        return marked.value;
+      }
+      readyRefusal = marked.error;
+    } catch (error) {
+      return await handleExportAttemptError({ error, ids, deps, run });
     }
-    observeFailure(error, {
-      sink: dataExportAttemptFailed,
-      ctx: {
-        entityId: exportId,
-        organizationId,
-        operation: "data_export.attempt",
-        step: `attempt-${run.attempt}`,
-      },
-    });
-    if (run.failures + 1 < DATA_EXPORT_MAX_FAILURES) {
-      await markResumable(deps.db, ids, run.attempt, RESUME_REASON.FAILURE);
-      return DATA_EXPORT_RUN_OUTCOME.RESUMABLE;
-    }
-    // Parts already written stay until the bucket lifecycle expires them;
-    // a failed export never offers a download link for them.
-    await markFailed(
-      deps.db,
-      ids,
-      run.attempt,
-      DATA_EXPORT_FAILURE_MESSAGE.failed,
-    );
+    // Outside the retry catch so a failed refusal write reaches the worker boundary.
+    await markFailed(deps.db, ids, run.attempt, readyRefusal.message);
     return DATA_EXPORT_RUN_OUTCOME.FAILED;
   } finally {
     await closeHeartbeat();

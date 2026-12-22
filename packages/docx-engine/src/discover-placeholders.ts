@@ -61,8 +61,7 @@ const scanParagraphs = (
 /**
  * Discover all `{{ value }}` markers in a DOCX template.
  *
- * Scans `word/document.xml` plus all `word/header*.xml` and
- * `word/footer*.xml` entries. Value replacement mutates the
+ * Scans the main story and referenced headers and footers. Value replacement mutates the
  * same parts, so discovery matches fill coverage.
  *
  * @returns {Promise<DiscoveredPlaceholder[]>} Deduplicated list
@@ -74,7 +73,7 @@ export const discoverPlaceholders = async (
   const zip = await loadDocx(docxBuffer);
   const counts = new Map<string, number>();
 
-  for (const path of templateContentPartPaths(zip.paths())) {
+  for (const path of await templateContentPartPaths(zip)) {
     const entry = zip.entry(path);
     if (!entry) {
       continue;

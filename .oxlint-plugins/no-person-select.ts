@@ -17,7 +17,7 @@
 // The detection is syntactic: a person Select whose items carry ids under
 // another name and render plain text is outside what this rule can see.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   elementName,
@@ -144,7 +144,7 @@ const valueAttribute = (element: AstNode): unknown => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-person-select" },
   rules: {
     "no-person-select": {
@@ -198,4 +198,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

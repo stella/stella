@@ -1,7 +1,6 @@
-import { ops, PDF, PdfArray, PdfNumber, PdfString } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
-import { readPdfTextPages } from "@stll/case-law-parsers/libpdf-utils";
+import { readPdfTextPages } from "@stll/case-law-parsers/court-pdf-text";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {
   assemblePdfParagraphs,
@@ -15,6 +14,7 @@ import { parsePlSnDecisionPdf as uncheckedParsePlSnDecisionPdf } from "@stll/cas
 import { inlinesToPlainText } from "@stll/case-law-parsers/shared-inlines";
 import type { DocumentAst, Inline } from "@stll/legal-ast/document-ast";
 import { hasInlineChildren } from "@stll/legal-ast/inline";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
@@ -162,7 +162,7 @@ const readSupremeCourtPage = async (
   bodySize: number,
   extra: readonly Drawn[],
 ) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ size: "letter" });
   for (const index of [0, 1, 2]) {
     page.drawText("Running text sets the ordinary body type of the page.", {
@@ -175,7 +175,7 @@ const readSupremeCourtPage = async (
     page.drawText(text, { x, y, size });
   }
   const paragraphs = assemblePdfParagraphs(
-    await extractPdfLines(await pdf.save(), PDF_PARAGRAPH_START.INDENT, {
+    await extractPdfLines(pdf.bytes(), PDF_PARAGRAPH_START.INDENT, {
       supremeCourt: { docket: "I CSK 1/26" },
     }),
   );
@@ -193,7 +193,7 @@ const readLetterheadPage = async (
   footer: string,
   { x = 250, y = 36 }: { x?: number; y?: number } = {},
 ): Promise<string> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ size: "letter" });
   for (const [index, text] of [
     "Ordinary body text line one.",
@@ -204,7 +204,7 @@ const readLetterheadPage = async (
   }
   page.drawText(footer, { x, y, size: 12 });
   const content = await extractPdfBodyAndNotes(
-    await pdf.save(),
+    pdf.bytes(),
     PDF_PARAGRAPH_START.INDENT,
   );
   return plainText(assemblePdfParagraphs(content.body)).join("\n");
@@ -219,7 +219,7 @@ describe("page numbers on letterhead pages", () => {
   ] as const)(
     "repeated footnote citations stay with their labels beside running footers %j",
     async ({ opening, noteY, footerY }) => {
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       const citation = "Published commentary, volume 4, page 25.";
       const continuation = "Additional citation text.";
       const footer = "Office publication footer";
@@ -248,7 +248,7 @@ describe("page numbers on letterhead pages", () => {
           page.drawText(label, { x: 250, y: 5, size: 12 });
         }
       }
-      const bytes = await pdf.save();
+      const bytes = pdf.bytes();
       const pages = await readPdfTextPages(bytes);
       expect(pages).toHaveLength(2);
       const citationLines = pages.map(({ lines }) =>
@@ -618,31 +618,21 @@ type TypesetPiece = {
 const typesetPdf = async (
   lines: readonly (readonly TypesetPiece[])[],
 ): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage();
-  const regular = page.registerFont("Helvetica");
-  const bold = page.registerFont("Helvetica-Bold");
-  page.drawOperators(
-    lines.flatMap((pieces, index) => [
-      ops.beginText(),
-      ops.setTextMatrix(1, 0, 0, 1, 72, 700 - index * 2 * TYPESET_SIZE),
-      ...pieces.flatMap(({ bold: isBold, tracking = 0, show }) => [
-        ops.setFont(isBold === true ? bold : regular, TYPESET_SIZE),
-        ops.setCharSpacing(tracking * TYPESET_SIZE),
-        ops.showTextArray(
-          new PdfArray(
-            show.map((item) =>
-              typeof item === "string"
-                ? PdfString.fromString(item)
-                : PdfNumber.of(item),
-            ),
-          ),
-        ),
-      ]),
-      ops.endText(),
-    ]),
-  );
-  return await pdf.save();
+  for (const [index, pieces] of lines.entries()) {
+    page.operators(`BT 1 0 0 1 72 ${700 - index * 2 * TYPESET_SIZE} Tm`);
+    for (const { bold, tracking = 0, show } of pieces) {
+      const values = show.map((item) =>
+        typeof item === "string" ? pdf.encode(item) : item,
+      );
+      page.operators(
+        `/${bold ? "Helvetica-Bold" : "Helvetica"} ${TYPESET_SIZE} Tf ${tracking * TYPESET_SIZE} Tc [${values.join(" ")}] TJ`,
+      );
+    }
+    page.operators("ET");
+  }
+  return pdf.bytes();
 };
 
 /** The text of each line the Supreme Court reading extracts. */
@@ -750,7 +740,7 @@ test.each(
 )(
   "a sentence continuation with layout %j stays in its paragraph",
   async ({ gap, x }) => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     for (const index of [0, 1, 2, 3, 4]) {
       page.drawText(
@@ -773,7 +763,7 @@ test.each(
     });
     page.drawText("1. Pierwszy punkt.", { x: 72, y: 540 - gap, size: 12 });
     const content = await extractPdfBodyAndNotes(
-      await pdf.save(),
+      pdf.bytes(),
       PDF_PARAGRAPH_START.INDENT,
     );
     const paragraphs = plainText(assemblePdfParagraphs(content.body));
@@ -791,7 +781,7 @@ test.each([
 ] as const)(
   "mixed superscript layout %j retains reference attachments and order",
   async ({ inline, layout }) => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     const extraWidth = (inline.length - 1) * 4;
     page.drawText("art. 12", { x: 72, y: 700, size: 12 });
@@ -816,7 +806,7 @@ test.each([
         size: 12,
       });
     }
-    const bytes = await pdf.save();
+    const bytes = pdf.bytes();
     const extracted = (await readPdfTextPages(bytes)).at(0);
     if (extracted === undefined) {
       expect.unreachable("The fixture has one printed page");

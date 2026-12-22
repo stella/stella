@@ -5,9 +5,11 @@ import * as v from "valibot";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { READER_ANNOTATION_MAX_SPANS } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader-annotations";
+import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import { member, user } from "@/api/db/auth-schema";
-import { legalReaderAnnotations } from "@/api/db/schema";
+import { allOf } from "@/api/db/predicates";
+import { legalReaderAnnotations, librarySections } from "@/api/db/schema";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   paginationCursorSchema,
@@ -26,6 +28,10 @@ import type {
   LibrarySectionRef,
   VerificationClaimRef,
 } from "@/api/lib/legal-search/reader-annotations/target";
+import {
+  libraryAnnotationSections,
+  placeInheritedLibraryMarks,
+} from "@/api/lib/library/annotation-continuity";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import type {
@@ -94,6 +100,7 @@ const UNPROJECTED_ANNOTATION_COLUMNS = [
   // (`matter-document-list.ts`), never here.
   "entityId",
   "pageTextSha256",
+  "pdfOffsetVersion",
   // A library section's marks are queried through the section route, which
   // already names the edition, revision, and section.
   "libraryRevisionId",
@@ -186,13 +193,6 @@ export const listReaderAnnotationsHandler = async function* ({
       eq(legalReaderAnnotations.verificationRunId, verificationClaim.runId),
     );
   }
-  if (librarySection !== undefined) {
-    conditions.push(
-      eq(legalReaderAnnotations.libraryRevisionId, librarySection.revisionId),
-      eq(legalReaderAnnotations.librarySectionId, librarySection.sectionId),
-    );
-  }
-
   if (query.cursor) {
     const cursor = annotationCursor.decode(query.cursor);
     if (!cursor) {
@@ -210,11 +210,14 @@ export const listReaderAnnotationsHandler = async function* ({
     }
   }
 
-  const rows = yield* Result.await(
-    safeDb((tx) =>
-      tx
+  const { page: annotationPage, blocks } = yield* Result.await(
+    safeDb(async (tx) => {
+      const rows = await tx
         .select({
           ...ANNOTATION_PROJECTION,
+          inherited: librarySection
+            ? sql<boolean>`${legalReaderAnnotations.libraryRevisionId} <> ${librarySection.revisionId}`
+            : sql<boolean>`false`,
           authorId: legalReaderAnnotations.userId,
           authorName: user.name,
           authorImage: user.image,
@@ -230,23 +233,61 @@ export const listReaderAnnotationsHandler = async function* ({
           ),
         )
         .innerJoin(user, eq(user.id, member.userId))
-        .where(and(...conditions))
+        .where(
+          allOf([
+            ...conditions,
+            librarySection
+              ? libraryAnnotationSections(tx, organizationId, librarySection)
+              : undefined,
+          ]),
+        )
         .orderBy(
           asc(legalReaderAnnotations.createdAt),
           asc(legalReaderAnnotations.id),
         )
         // Room to finish the last mark on the page: a mark's rows are
         // contiguous in this order and number at most the span cap.
-        .limit(limit + READER_ANNOTATION_MAX_SPANS),
-    ),
+        .limit(limit + READER_ANNOTATION_MAX_SPANS);
+      const page = createCursorPage({
+        rows,
+        limit: pageLengthKeepingMarksWhole(rows, limit),
+        cursorForItem: (item) =>
+          annotationCursor.encode(item.createdAtCursor, item.id),
+      });
+
+      if (!librarySection || !page.items.some((row) => row.inherited)) {
+        return { page, blocks: null };
+      }
+      const [section] = await tx
+        .select({ blocks: librarySections.blocks })
+        .from(librarySections)
+        .where(
+          and(
+            eq(librarySections.organizationId, organizationId),
+            eq(librarySections.editionId, librarySection.editionId),
+            eq(librarySections.revisionId, librarySection.revisionId),
+            eq(librarySections.id, librarySection.sectionId),
+          ),
+        )
+        .limit(1);
+      return { page, blocks: section?.blocks };
+    }),
   );
 
-  const page = createCursorPage({
-    rows,
-    limit: pageLengthKeepingMarksWhole(rows, limit),
-    cursorForItem: (item) =>
-      annotationCursor.encode(item.createdAtCursor, item.id),
-  });
+  if (blocks === undefined) {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        code: LIBRARY_SECTION_NOT_FOUND_CODE,
+        message: "Library section not found",
+      }),
+    );
+  }
+  // Advance the cursor over the original rows even if a historical mark
+  // cannot be placed. Otherwise the same unplaceable mark stalls paging.
+  const items = blocks
+    ? placeInheritedLibraryMarks(annotationPage.items, blocks)
+    : annotationPage.items;
 
   const projection = yield* Result.await(
     Result.tryPromise(async () =>
@@ -257,9 +298,9 @@ export const listReaderAnnotationsHandler = async function* ({
     ),
   );
   return Result.ok({
-    ...page,
+    ...annotationPage,
     limit,
-    items: page.items.map(({ createdAtCursor: _, ...item }) =>
+    items: items.map(({ createdAtCursor: _, inherited: _inherited, ...item }) =>
       projection.annotation(
         item,
         targetType === "decision" ? query.targetId : null,

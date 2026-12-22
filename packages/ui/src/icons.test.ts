@@ -95,7 +95,8 @@ describe("icon module", () => {
     const names = parseSemanticEntries(ICONS_SOURCE).map((entry) => entry.name);
     expect(names).toContain("SkillIcon");
     expect(names).toContain("AiActionIcon");
-    expect(icons.SkillIcon).toBe(lucide.BookOpenIcon);
+    expect(icons.SkillIcon).toBe(lucide.GraduationCapIcon);
+    expect(icons.CaseLawIcon).toBe(lucide.BookOpenIcon);
     expect(icons.AiActionIcon).toBe(lucide.WandSparklesIcon);
     expect(icons.NewChatIcon).toBe(lucide.MessageSquarePlusIcon);
     expect(icons.AddCommentIcon).toBe(lucide.MessageSquareQuoteIcon);

@@ -10,6 +10,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const deleteClauseParamsSchema = v.object({
@@ -29,65 +30,44 @@ export const deleteClauseHandler = async function* ({
   clauseId,
   recordAuditEvent,
 }: DeleteClauseProps) {
-  const existing = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.clauses.findFirst({
-        where: {
-          id: { eq: clauseId },
-          organizationId: { eq: organizationId },
-        },
-        columns: {
-          id: true,
-          title: true,
-          categoryId: true,
-          currentVersion: true,
-        },
-      }),
-    ),
+  // The returned row owns the audit entry, even when two removals race.
+  const deleted = yield* Result.await(
+    safeDb(async (tx) => {
+      const removed = singleDeletedRow(
+        await tx
+          .delete(clauses)
+          .where(
+            and(
+              eq(clauses.id, clauseId),
+              eq(clauses.organizationId, organizationId),
+            ),
+          )
+          .returning({
+            id: clauses.id,
+            title: clauses.title,
+            categoryId: clauses.categoryId,
+            currentVersion: clauses.currentVersion,
+          }),
+        clauseId,
+      );
+      if (!removed) {
+        return false;
+      }
+      const { id, ...old } = removed;
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE,
+        resourceId: id,
+        changes: { deleted: { old, new: null } },
+      });
+      return true;
+    }),
   );
-
-  if (!existing) {
+  if (!deleted) {
     return Result.err(
       new HandlerError({ status: 404, message: "Clause not found" }),
     );
   }
-
-  // FK constraints handle templateClauses nullification:
-  //  - templateClauses.clauseId        → onDelete: "set null"
-  //  - templateClauses.clauseVariantId → onDelete: "set null"
-  //    (via cascade on clause_variants)
-  //  - templateClauses.clauseVersionId → onDelete: "set null"
-  //    (via cascade on clause_versions)
-  // Cascade deletes variants + versions via FK
-  yield* Result.await(
-    safeDb(async (tx) => {
-      await tx
-        .delete(clauses)
-        .where(
-          and(
-            eq(clauses.id, clauseId),
-            eq(clauses.organizationId, organizationId),
-          ),
-        );
-
-      await recordAuditEvent(tx, {
-        action: AUDIT_ACTION.DELETE,
-        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE,
-        resourceId: clauseId,
-        changes: {
-          deleted: {
-            old: {
-              title: existing.title,
-              categoryId: existing.categoryId,
-              currentVersion: existing.currentVersion,
-            },
-            new: null,
-          },
-        },
-      });
-    }),
-  );
-
   return Result.ok({});
 };
 

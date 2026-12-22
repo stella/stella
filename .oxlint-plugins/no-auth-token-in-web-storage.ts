@@ -14,8 +14,7 @@
 // each of its call sites. Dynamic keys, benign token vocabulary (CSRF, push,
 // design tokens), and locally shadowed globals stay unreported.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -157,7 +156,7 @@ type ForwardedSlots = { key: number | null; value: number | null };
 
 type StorageWrite = { key: unknown; value: unknown };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -499,4 +498,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

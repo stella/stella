@@ -45,7 +45,7 @@ export const notifyChatLimitResetOnTx = async (
         due.map(({ threadId }) => threadId),
       ),
     )
-    .orderBy(chatTurns.threadId, ...NEWEST_CHAT_TURN_FIRST)
+    .orderBy(() => [chatTurns.threadId, ...NEWEST_CHAT_TURN_FIRST])
     .limit(due.length);
   const latestTurnOf = new Map(
     latest.map(({ threadId, turnId }) => [threadId, turnId]),
@@ -187,7 +187,7 @@ export const endRefusedChatLimitResumeOnTx = async ({
     .select({ id: chatTurns.id, status: chatTurns.status })
     .from(chatTurns)
     .where(eq(chatTurns.threadId, threadId))
-    .orderBy(...NEWEST_CHAT_TURN_FIRST)
+    .orderBy(() => [...NEWEST_CHAT_TURN_FIRST])
     .limit(1);
   if (
     latest === undefined ||

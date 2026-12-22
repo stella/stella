@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, desc, eq, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 
 import {
   createStatuteSlug,
@@ -8,6 +8,7 @@ import {
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { anyOf } from "@/api/db/predicates";
 import { legislationDocuments } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -168,7 +169,7 @@ export const resolveLegislationAddressesTx = async (
     )
     .from(legislationDocuments)
     .where(
-      and(or(...works.map(workWhere)), isNotNull(legislationDocuments.slug)),
+      and(anyOf(works.map(workWhere)), isNotNull(legislationDocuments.slug)),
     )
     .orderBy(
       legislationDocuments.sourceId,
@@ -242,8 +243,8 @@ export const resolveLegislationAddressesTx = async (
           })
           .from(legislationDocuments)
           .where(
-            or(
-              ...distinct.map((address) =>
+            anyOf(
+              distinct.map((address) =>
                 and(
                   eq(legislationDocuments.country, address.country),
                   eq(legislationDocuments.slug, address.slug),

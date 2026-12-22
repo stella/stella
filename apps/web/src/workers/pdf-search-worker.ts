@@ -2,6 +2,9 @@
 
 import { panic } from "better-result";
 
+import init from "@stll/pdf-engine";
+import engineUrl from "@stll/pdf-engine/darkline.wasm?url";
+
 import { findPDFSearchResults } from "@/lib/pdf/pdf-search";
 import type {
   PDFSearchWorkerRequest,
@@ -18,6 +21,7 @@ if (!isDedicatedWorkerScope(globalThis)) {
 }
 
 const sendResponse = globalThis.postMessage.bind(globalThis);
+let engine: ReturnType<typeof init> | undefined;
 let activeController: AbortController | null = null;
 
 const handle = async (
@@ -25,6 +29,9 @@ const handle = async (
   signal: AbortSignal,
 ): Promise<PDFSearchWorkerResponse> => {
   try {
+    signal.throwIfAborted();
+    engine ??= init({ module_or_path: engineUrl });
+    await engine;
     const result = await findPDFSearchResults({
       bytes: new Uint8Array(request.bytes),
       password: request.password,

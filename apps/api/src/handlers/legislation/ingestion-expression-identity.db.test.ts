@@ -10,6 +10,7 @@ import {
   extractStatuteDocumentIdFromRouteParam,
   parseStatutePath,
 } from "@stll/api-contract/statute-route";
+import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -860,6 +861,7 @@ describe("legislation writer identity", () => {
             ],
             nextCursor: "durable-next",
             coverage: { slice: "durable", reported: 2, collected: 2 },
+            publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           }),
         getTotalCount: async () => ({
           type: "count",

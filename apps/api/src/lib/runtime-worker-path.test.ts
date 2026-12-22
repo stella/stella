@@ -6,36 +6,27 @@ import { createTestState } from "@stll/test-state";
 import {
   resolveRuntimeWorkerPath,
   RUNTIME_WORKER_FILES,
-  runtimeOcrPdfFontPath,
   runtimeWorkerDir,
-  runtimeYaraRulesDir,
 } from "@/api/lib/runtime-worker-path";
 
 const WORKER_DIR_ENV = "STELLA_WORKER_DIR";
 const state = createTestState({ file: import.meta.path, config: {} });
 
 describe("runtime worker paths", () => {
-  test.each([
-    { name: "STELLA_WORKER_DIR", read: runtimeWorkerDir },
-    { name: "STELLA_OCR_PDF_FONT_PATH", read: runtimeOcrPdfFontPath },
-    { name: "STELLA_YARA_RULES_DIR", read: runtimeYaraRulesDir },
-  ])(
-    "external asset paths reject Bun's virtual filesystem ($name)",
-    ({ name, read }) => {
-      for (const value of [
-        "/$bunfs",
-        "/$bunfs/root/workers",
-        "/app/../$bunfs/root",
-      ]) {
-        state.setEnv(name, value);
-        expect(read).toThrow(
-          "External runtime assets must use a physical filesystem path",
-        );
-      }
-      state.setEnv(name, "/app/runtime/workers");
-      expect(read()).toBe("/app/runtime/workers");
-    },
-  );
+  test("worker paths reject Bun's virtual filesystem", () => {
+    for (const value of [
+      "/$bunfs",
+      "/$bunfs/root/workers",
+      "/app/../$bunfs/root",
+    ]) {
+      state.setEnv(WORKER_DIR_ENV, value);
+      expect(runtimeWorkerDir).toThrow(
+        "External runtime assets must use a physical filesystem path",
+      );
+    }
+    state.setEnv(WORKER_DIR_ENV, "/app/runtime/workers");
+    expect(runtimeWorkerDir()).toBe("/app/runtime/workers");
+  });
   test("uses source worker path when no runtime worker directory is configured", () => {
     state.setEnv(WORKER_DIR_ENV, "");
 

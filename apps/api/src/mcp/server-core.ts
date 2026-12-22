@@ -20,7 +20,6 @@ import type {
   Tool as McpTool,
 } from "@modelcontextprotocol/server";
 import { isTaggedError, panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
@@ -32,6 +31,7 @@ import { hasRequestBody, reframeBoundedRequest } from "@/api/http/request-body";
 import type { BoundedRequest } from "@/api/http/request-body";
 import type { captureError as captureApiError } from "@/api/lib/analytics/capture";
 import { detached } from "@/api/lib/analytics/capture";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -164,7 +164,9 @@ import {
 import { omittedWriteToolResult } from "@/api/mcp/write-result-omission";
 import { mcpToolAuthorityRefusal } from "@/api/mcp/write-tool-authority";
 
-const responseDisposition = new AsyncLocalStorage<{ type: "read" | "tool" }>();
+const responseDisposition = contextStore<{ type: "read" | "tool" }>(
+  "mcp.response-disposition",
+);
 
 const mcpStructuredErrorResult = (
   args: Parameters<typeof structuredErrorResult>[0],
@@ -416,7 +418,7 @@ const withMcpCors = async (
     );
   }
   const answer = new Response(response.body, {
-    headers,
+    headers: [...headers],
     status: response.status,
     statusText: response.statusText,
   });
@@ -693,7 +695,7 @@ type McpFactoryState = {
   session: AdmittedMcpSession;
 };
 
-const factoryState = new AsyncLocalStorage<McpFactoryState>();
+const factoryState = contextStore<McpFactoryState>("mcp.factory-state");
 
 const readFactoryState = (): McpFactoryState => {
   const state = factoryState.getStore();
@@ -1723,7 +1725,7 @@ export const createMcpHttpRequestHandler = ({
       });
 
       return new Response(monitoredBody, {
-        headers: response.headers,
+        headers: [...response.headers],
         status: response.status,
         statusText: response.statusText,
       });
@@ -1778,7 +1780,7 @@ export const createMcpHttpRequestHandler = ({
           run: async () => {
             if (incomingRequest.method === "OPTIONS") {
               return new Response(null, {
-                headers: createMcpPreflightHeaders(),
+                headers: [...createMcpPreflightHeaders()],
                 status: 204,
               });
             }

@@ -104,7 +104,9 @@ export const valueImportClosure = ({
     }
     const cached = edges?.get(relative);
     if (cached) {
-      pending.push(...cached);
+      for (const item of cached) {
+        pending.push(item);
+      }
       continue;
     }
     const start = pending.length;
@@ -141,7 +143,9 @@ export const valueImportClosure = ({
               `${label} import in ${relative} must have a static module identity`,
             );
           }
-          pending.push(...targets);
+          for (const item of targets) {
+            pending.push(item);
+          }
         },
         CallExpression(node) {
           if (

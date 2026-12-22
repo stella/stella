@@ -1,5 +1,6 @@
-import { createEnv } from "@t3-oss/env-core";
 import { panic } from "better-result";
+
+import { createClientEnv } from "@stll/env";
 
 import {
   browserApiInvariantViolation,
@@ -7,7 +8,7 @@ import {
   envWebInvariantViolation,
 } from "@/env-schema";
 
-export const env = createEnv({
+export const env = createClientEnv({
   clientPrefix: "VITE_",
   client: envWebClientSchema,
   runtimeEnv: import.meta.env,

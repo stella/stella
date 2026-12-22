@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, ne } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
@@ -8,6 +8,7 @@ import type { CentsAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal, todayFor } from "@stll/time";
 
+import { allOf } from "@/api/db/predicates";
 import { BILLING_STATUS, timeEntries } from "@/api/db/schema";
 import {
   loadTimekeeperNames,
@@ -87,7 +88,7 @@ export const exportLedesHandler = async ({
         activityCode: timeEntries.activityCode,
       })
       .from(timeEntries)
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(timeEntries.dateWorked)
       .limit(LIMITS.exportRowLimit),
   }));

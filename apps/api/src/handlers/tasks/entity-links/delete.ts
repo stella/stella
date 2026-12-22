@@ -6,6 +6,7 @@ import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entityLinks } from "@/api/db/schema";
 import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { taskLinkAccess } from "@/api/handlers/tasks/entity-links/access";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -35,65 +36,57 @@ export const deleteEntityLinkHandler = async function* ({
 }: DeleteEntityLinkHandlerProps) {
   yield* Result.await(
     resultTx(safeDb, async (tx) => {
-      const link = await tx.query.entityLinks.findFirst({
-        where: {
-          id: { eq: body.linkId },
-          workspaceId: { eq: workspaceId },
-        },
-        with: {
-          sourceEntity: { columns: { kind: true, readOnly: true } },
-          targetEntity: { columns: { kind: true, readOnly: true } },
-        },
-      });
-      if (!link) {
-        return Result.err(
-          new HandlerError({ status: 404, message: "Link not found" }),
-        );
-      }
-      // Both endpoints are guaranteed by the notNull sourceEntityId/targetEntityId
-      // FKs, so a missing relation is a broken invariant, not an expected state.
-      const sourceEntity =
-        link.sourceEntity ?? panic("Entity link is missing its source entity");
-      const targetEntity =
-        link.targetEntity ?? panic("Entity link is missing its target entity");
-      if (sourceEntity.kind !== "task" && targetEntity.kind !== "task") {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "This endpoint only manages task links",
-          }),
-        );
-      }
-      if (
-        (sourceEntity.kind === "task" && sourceEntity.readOnly) ||
-        (targetEntity.kind === "task" && targetEntity.readOnly)
-      ) {
-        return Result.err(
-          new HandlerError({ status: 409, message: "Task is read-only" }),
-        );
-      }
-
-      await tx
+      // Validate the exact pair removed, including changes committed while
+      // waiting for this write. resultTx rolls the deletion back on refusal.
+      const rows = await tx
         .delete(entityLinks)
         .where(
           and(
             eq(entityLinks.id, body.linkId),
             eq(entityLinks.workspaceId, workspaceId),
           ),
+        )
+        .returning({
+          id: entityLinks.id,
+          sourceEntityId: entityLinks.sourceEntityId,
+          targetEntityId: entityLinks.targetEntityId,
+        });
+      const link = rows.at(0);
+      if (!link) {
+        return Result.err(
+          new HandlerError({ status: 404, message: "Link not found" }),
         );
+      }
+      const access = await taskLinkAccess(tx, { workspaceId, ...link });
+      switch (access.status) {
+        case "not-found":
+          return panic("Entity link is missing a linked entity");
+        case "no-task":
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "This endpoint only manages task links",
+            }),
+          );
+        case "read-only":
+          return Result.err(
+            new HandlerError({ status: 409, message: "Task is read-only" }),
+          );
+        case "writable":
+          break;
+        default:
+          access satisfies never;
+          return panic("Unknown task link access");
+      }
 
-      const taskEntityId =
-        sourceEntity.kind === "task"
-          ? link.sourceEntityId
-          : link.targetEntityId;
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-        resourceId: taskEntityId,
+        resourceId: access.taskEntityId,
         metadata: {
           kind: "task",
           change: TASK_LINK_AUDIT_CHANGE.REMOVED,
-          linkId: body.linkId,
+          linkId: link.id,
           sourceEntityId: link.sourceEntityId,
           targetEntityId: link.targetEntityId,
         },

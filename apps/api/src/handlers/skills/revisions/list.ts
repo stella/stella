@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillRevisions } from "@/api/db/schema";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -37,13 +37,16 @@ const listSkillRevisions = createSafeRootHandler(
   config,
   async function* ({ params, safeDb, session }) {
     const items = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx) => {
+        const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (skill.isErr()) {
+          return Result.err(skill.error);
+        }
 
-        return await tx
+        const rows = await tx
           .select({
             id: agentSkillRevisions.id,
             revisionNumber: agentSkillRevisions.revisionNumber,
@@ -64,6 +67,8 @@ const listSkillRevisions = createSafeRootHandler(
           )
           .orderBy(desc(agentSkillRevisions.revisionNumber))
           .limit(LIMITS.agentSkillRevisionsPageSizeMax);
+
+        return Result.ok(rows);
       }),
     );
 

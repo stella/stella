@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   AUTOFIX_PROTECTED_PATHS,
   isAutofixProtectedPath,
@@ -21,14 +22,9 @@ test("every committed baseline and decision ledger is protected", () => {
   expect(isAutofixProtectedPath("scripts/guard-rollouts/new-guard.json")).toBe(
     true,
   );
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(tracked.exitCode).toBe(0);
-  const candidates = tracked.stdout
-    .toString()
-    .split("\0")
+  const tracked = trackedPaths(process.cwd());
+  expect(tracked).toContain("package.json");
+  const candidates = tracked
     .filter(
       (file) =>
         /(?:baseline|backlog|ledger|waiver|bailouts)[^/]*\.(?:json|txt)$|[.-]allowlist\.json$/u.test(
@@ -135,6 +131,7 @@ test.each(workflowCases)(
         "scripts/bun-lock-text.ts",
         "scripts/generated-files.ts",
         "packages/scripts/src/generated-files.ts",
+        "packages/scripts/src/git-tracked-paths.ts",
       ]) {
         const destination = path.join(workflowTooling, file);
         mkdirSync(path.dirname(destination), { recursive: true });
@@ -164,12 +161,12 @@ test.each(workflowCases)(
       };
       let head = commit();
       let base = head;
-      const run = (file: string) => {
+      const run = (file: string, prelude = "") => {
         writeFileSync(
           path.join(runnerTemp, "autofix-changed-paths"),
           `${file}\0`,
         );
-        return Bun.spawnSync(["bash", "-c", command], {
+        return Bun.spawnSync(["bash", "-c", `${prelude}${command}`], {
           cwd: root,
           env: {
             ...process.env,
@@ -210,6 +207,16 @@ test.each(workflowCases)(
       write(added, "added\n");
       expect(run(added).exitCode).toBe(1);
       rmSync(path.join(root, added));
+
+      // A listing that fails is not one without protected changes.
+      for (const listing of ["ls-files --others", "diff --name-only"]) {
+        const failing = run(
+          "changed.ts",
+          // Only the protected paths' listings name the excluded README.
+          `git() { if [[ "$*" == "${listing}"*".changeset/README.md"* ]]; then return 128; fi; command git "$@"; }\n`,
+        );
+        expect(failing.exitCode, listing).toBe(128);
+      }
 
       // A shrink-only baseline may lose stale entries, never gain one.
       const baseline = BASELINE_PATHS.designLint;

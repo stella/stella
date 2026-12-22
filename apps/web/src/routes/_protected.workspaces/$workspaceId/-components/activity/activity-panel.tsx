@@ -13,7 +13,6 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
@@ -28,7 +27,7 @@ import {
   ComboboxPopup,
 } from "@stll/ui/combobox";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { useLatestCallback } from "@stll/ui/effects";
+import { useDebouncedCallback, useLatestCallback } from "@stll/ui/effects";
 import {
   AiActionIcon,
   ChevronDownIcon,
@@ -104,6 +103,7 @@ import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { exportBlob } from "@/lib/files/export-blob";
 import {
   formatFullTimestamp,
   FULL_DATE_LONG_TIME_FORMAT,
@@ -605,24 +605,7 @@ const ActivityExportMenu = ({
       return;
     }
 
-    const data = result.value;
-    const blob =
-      data instanceof Response
-        ? await data.blob()
-        : new Blob(
-            [
-              format === "json" && typeof data !== "string"
-                ? JSON.stringify(data)
-                : String(data),
-            ],
-            {
-              type:
-                format === "csv"
-                  ? "text/csv; charset=utf-8"
-                  : "application/json; charset=utf-8",
-            },
-          );
-    downloadFile(blob, `matter-activity.${format}`);
+    downloadFile(exportBlob(format, result.value), `matter-activity.${format}`);
   };
 
   const startExport = (format: "csv" | "json") => {

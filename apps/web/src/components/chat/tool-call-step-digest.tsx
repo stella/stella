@@ -6,7 +6,7 @@ import { useTranslations } from "use-intl";
 import type { ChatStepFilter } from "@stll/api-contract/chat-step-ledger";
 import { BidiText } from "@stll/ui/bidi-text";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
-import { CircleOffIcon, ClockIcon, SearchIcon } from "@stll/ui/icons";
+import { CircleOffIcon, SearchIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -94,7 +94,6 @@ const StepDigestCountsLine = ({ counts }: { counts: StepDigestCounts }) => {
 const QUIET_WHEN_EMPTY = {
   ok: true,
   nothingFound: false,
-  running: false,
   error: false,
 } as const satisfies Record<StepDigestCall["outcome"], boolean>;
 
@@ -179,16 +178,6 @@ const StepCallOutcomeLine = ({
       return (
         <p className="text-muted-foreground ps-4.5 text-xs">
           {t("nothingFound")}
-        </p>
-      );
-    case "running":
-      return (
-        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-          <ClockIcon
-            aria-hidden="true"
-            className="text-foreground-ghost size-3 shrink-0"
-          />
-          {t("stillRunning")}
         </p>
       );
     case "error":

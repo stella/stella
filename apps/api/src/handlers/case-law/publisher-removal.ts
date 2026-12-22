@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawCorpusUploadIntents,
@@ -108,14 +110,15 @@ export const removePublisherDecision = async ({
         .where(inArray(caseLawDecisionSourceIdentities.decisionId, ids));
       // A copy another source held as an attachment to this decision is
       // the same decision: its listed payloads go with it.
-      identities.push(
-        ...(await tx
+      pushEach(
+        identities,
+        await tx
           .select({
             sourceId: caseLawHeldDecisionAttachments.sourceId,
             sourceDocumentId: caseLawHeldDecisionAttachments.sourceDocumentId,
           })
           .from(caseLawHeldDecisionAttachments)
-          .where(inArray(caseLawHeldDecisionAttachments.hostDecisionId, ids))),
+          .where(inArray(caseLawHeldDecisionAttachments.hostDecisionId, ids)),
       );
       for (const row of rows) {
         if (row.redactedAt === null) {

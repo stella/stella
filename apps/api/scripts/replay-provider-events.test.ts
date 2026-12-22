@@ -313,7 +313,7 @@ test("builds and copies the standalone replay command into the API image", () =>
   expect(dockerfile).toContain('--entry-naming "[name].js"');
   expect(dockerfile).toContain("apps/api/scripts/replay-provider-events.ts");
   expect(dockerfile).toContain(
-    "COPY --chown=stella:stella --from=builder /app/bundles/ /app/",
+    "COPY --chown=0:0 --from=builder /app/bundles/ /app/",
   );
 });
 

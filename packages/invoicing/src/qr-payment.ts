@@ -16,6 +16,7 @@ export type CzechQrPaymentInput = {
   iban: string;
   amountMinor: CentsAmount;
   currency: string;
+  beneficiaryName?: string;
   variableSymbol?: string;
   constantSymbol?: string;
   specificSymbol?: string;
@@ -28,6 +29,7 @@ export type CzechQrPaymentResult =
   | { status: "not_payable"; reason: "credit_note" };
 
 const QR_PAYMENT_VERSION = "1.0";
+const MAX_RECIPIENT_LENGTH = 35;
 const MAX_MESSAGE_LENGTH = 60;
 
 export const buildCzechQrPaymentPayload = ({
@@ -35,6 +37,7 @@ export const buildCzechQrPaymentPayload = ({
   iban,
   amountMinor,
   currency,
+  beneficiaryName,
   variableSymbol,
   constantSymbol,
   specificSymbol,
@@ -57,6 +60,12 @@ export const buildCzechQrPaymentPayload = ({
     `CC:${account.value.currency}`,
   ];
 
+  if (beneficiaryName) {
+    const recipient = sanitizeFieldValue(beneficiaryName, MAX_RECIPIENT_LENGTH);
+    if (recipient) {
+      fields.push(`RN:${recipient}`);
+    }
+  }
   for (const [value, kind, field] of [
     [variableSymbol, "Variable", "X-VS"],
     [constantSymbol, "Constant", "X-KS"],
@@ -79,7 +88,7 @@ export const buildCzechQrPaymentPayload = ({
     fields.push(`DT:${date.value}`);
   }
   if (message) {
-    const sanitizedMessage = sanitizeFieldValue(message);
+    const sanitizedMessage = sanitizeFieldValue(message, MAX_MESSAGE_LENGTH);
     if (sanitizedMessage) {
       fields.push(`MSG:${sanitizedMessage}`);
     }
@@ -88,7 +97,7 @@ export const buildCzechQrPaymentPayload = ({
   return Result.ok({ status: "payable", payload: fields.join("*") });
 };
 
-const sanitizeFieldValue = (value: string): string => {
+const sanitizeFieldValue = (value: string, maxLength: number): string => {
   const normalized = normalizeUnicode(value, "NFKC")
     .replaceAll(/\s+/gu, " ")
     .trim();
@@ -101,7 +110,7 @@ const sanitizeFieldValue = (value: string): string => {
     } else if (character === "%") {
       token = "%25";
     }
-    if (length + token.length > MAX_MESSAGE_LENGTH) {
+    if (length + token.length > maxLength) {
       break;
     }
     encoded.push(token);

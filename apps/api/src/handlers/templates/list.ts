@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { numberFromString } from "@stll/api-contract/http-input";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { templates } from "@/api/db/schema";
@@ -128,26 +129,33 @@ const selectTemplateListRows = ({
 }: {
   tx: Transaction;
   organizationId: SafeId<"organization">;
-}) =>
-  tx
-    .select({
-      ...TEMPLATE_LIST_SELECTION,
-      cursorCreatedAt: templateCursorCreatedAt,
-    })
-    .from(templates)
-    // Author identity only for users still in the org: scope the
-    // user join through membership so departed users render as
-    // anonymous instead of leaking profile data.
-    .leftJoin(
-      member,
-      and(
-        eq(member.userId, templates.createdBy),
-        eq(member.organizationId, organizationId),
-      ),
-    )
-    .leftJoin(user, eq(user.id, member.userId))
-    .leftJoin(...libraryEditorJoins(templates.updatedBy, organizationId).member)
-    .leftJoin(...libraryEditorJoins(templates.updatedBy, organizationId).user);
+}) => {
+  const {
+    member: [editorMember, editorMemberCondition],
+    user: [editorUser, editorUserCondition],
+  } = libraryEditorJoins(templates.updatedBy, organizationId);
+  return (
+    tx
+      .select({
+        ...TEMPLATE_LIST_SELECTION,
+        cursorCreatedAt: templateCursorCreatedAt,
+      })
+      .from(templates)
+      // Author identity only for users still in the org: scope the
+      // user join through membership so departed users render as
+      // anonymous instead of leaking profile data.
+      .leftJoin(
+        member,
+        and(
+          eq(member.userId, templates.createdBy),
+          eq(member.organizationId, organizationId),
+        ),
+      )
+      .leftJoin(user, eq(user.id, member.userId))
+      .leftJoin(editorMember, editorMemberCondition)
+      .leftJoin(editorUser, editorUserCondition)
+  );
+};
 
 // The two author-identity fields come from the joined `user` row rather than
 // from `templates` itself, so they stay excluded from the reverse totality
@@ -216,7 +224,7 @@ export const listTemplatesHandler = async function* ({
   const { rows, usageOf } = yield* Result.await(
     safeDb(async (tx) => {
       const pageRows = await selectTemplateListRows({ tx, organizationId })
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(desc(templates.createdAt), desc(templates.id))
         .limit(limit + 1);
       return {

@@ -126,6 +126,39 @@ export const practisedCaseLawCountries = (
   return selected.length > 0 ? selected : ranked;
 };
 
+/** EU law binds every member state, so a practised country's search asks it too. */
+const EUROPEAN_UNION_CORPUS_COUNTRY = "EU";
+
+/**
+ * The countries a broad search asks first, and the ones it asks only when
+ * those answer thin. An organization practising in an admitted country asks
+ * its practised ones and the EU first, ranked as {@link rankCorpusCountries}
+ * ranks them; one that recorded none the corpus admits (or none at all) asks
+ * every admitted country at once, as {@link practisedCaseLawCountries} falls
+ * back for the same organization.
+ */
+export type CorpusCountryTiers<TCountry extends string> = {
+  first: readonly TCountry[];
+  rest: readonly TCountry[];
+};
+
+export const tierCorpusCountries = <TCountry extends string>(
+  admitted: readonly TCountry[],
+  practised: readonly PractisedCountry[],
+): CorpusCountryTiers<TCountry> => {
+  const ranked = rankCorpusCountries(admitted, practised);
+  const practisedSet = new Set(practised.map(({ alpha3 }) => alpha3));
+  if (!ranked.some((country) => practisedSet.has(country))) {
+    return { first: ranked, rest: [] };
+  }
+  const isFirst = (country: TCountry) =>
+    country === EUROPEAN_UNION_CORPUS_COUNTRY || practisedSet.has(country);
+  return {
+    first: ranked.filter(isFirst),
+    rest: ranked.filter((country) => !isFirst(country)),
+  };
+};
+
 /**
  * A page cap split across the countries it is asked of, summing to exactly
  * the cap: a floor share each, plus one extra hit to the first

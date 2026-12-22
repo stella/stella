@@ -1,11 +1,9 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
-import { extractPdfAnonymizationText } from "@/lib/anonymize/pdf-anonymization-geometry";
-import { buildAnonymizedExportMasks } from "@/lib/pdf/anonymized-export.logic";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
-const loadPages = async (pdf: PDF) =>
-  (await PDF.load(await pdf.save())).getPages();
+import { extractFixture } from "@/lib/anonymize/pdf-anonymization.fixture";
+import { buildAnonymizedExportMasks } from "@/lib/pdf/anonymized-export.logic";
 
 describe("anonymized PDF export masks", () => {
   test("rejects matched text whose coordinates cannot produce a valid mask", () => {
@@ -23,38 +21,33 @@ describe("anonymized PDF export masks", () => {
   });
 
   test("covers the exact glyphs of a proportional-width match", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("Wide narrow", { x: 50, y: 700, size: 18 });
-    const pages = await loadPages(pdf);
-    const extraction = extractPdfAnonymizationText(pages);
+    const extraction = await extractFixture(pdf);
     const masks = buildAnonymizedExportMasks({
       extraction,
       terms: ["narrow"],
     }).unwrap();
-    const source = pages.at(0)?.extractText().lines.at(0)?.spans.at(0);
+    const first = extraction.glyphs.at("Wide ".length)?.box;
+    const last = extraction.glyphs.at(-1)?.box;
     const mask = masks.get(0)?.at(0);
-
-    expect(mask).toBeDefined();
-    expect(source).toBeDefined();
-    if (!mask || !source) {
-      throw new Error("Expected a mask and source span");
+    if (!mask || !first || !last) {
+      throw new TypeError("Expected a mask and source glyphs");
     }
-    expect(mask.x).toBeGreaterThan(source.bbox.x);
-    expect(mask.x + mask.width).toBeLessThanOrEqual(
-      source.bbox.x + source.bbox.width,
-    );
+    expect(mask.x).toBeCloseTo(first.x);
+    expect(mask.x + mask.width).toBeCloseTo(last.x + last.width);
   });
 
   test("keeps repeated occurrences on separate lines and pages", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const first = pdf.addPage({ size: "letter" });
     first.drawText("needle", { x: 50, y: 700, size: 18 });
     first.drawText("needle", { x: 50, y: 650, size: 18 });
     const second = pdf.addPage({ size: "letter" });
     second.drawText("needle", { x: 50, y: 700, size: 18 });
 
-    const extraction = extractPdfAnonymizationText(await loadPages(pdf));
+    const extraction = await extractFixture(pdf);
     const masks = buildAnonymizedExportMasks({
       extraction,
       terms: ["needle", "needle"],
@@ -65,12 +58,12 @@ describe("anonymized PDF export masks", () => {
   });
 
   test("matches vocabulary terms across extracted line breaks", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("Acme", { x: 50, y: 700, size: 18 });
     page.drawText("Holdings", { x: 50, y: 675, size: 18 });
 
-    const extraction = extractPdfAnonymizationText(await loadPages(pdf));
+    const extraction = await extractFixture(pdf);
     const masks = buildAnonymizedExportMasks({
       extraction,
       terms: ["Acme Holdings"],
@@ -80,7 +73,7 @@ describe("anonymized PDF export masks", () => {
   });
 
   test("does not cap a large set of matches at the preview limit", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     for (let index = 0; index < 125; index += 1) {
       page.drawText("needle", {
@@ -90,7 +83,7 @@ describe("anonymized PDF export masks", () => {
       });
     }
 
-    const extraction = extractPdfAnonymizationText(await loadPages(pdf));
+    const extraction = await extractFixture(pdf);
     const masks = buildAnonymizedExportMasks({
       extraction,
       terms: ["needle"],
@@ -100,10 +93,10 @@ describe("anonymized PDF export masks", () => {
   });
 
   test("rejects a matched term without source glyph coordinates", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("source", { x: 50, y: 700, size: 18 });
-    const extraction = extractPdfAnonymizationText(await loadPages(pdf));
+    const extraction = await extractFixture(pdf);
     extraction.glyphs.fill(null);
 
     expect(
@@ -112,11 +105,11 @@ describe("anonymized PDF export masks", () => {
   });
 
   test("rejects zero-width matched glyphs", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf
       .addPage({ size: "letter" })
       .drawText("source", { x: 50, y: 700, size: 18 });
-    const extraction = extractPdfAnonymizationText(await loadPages(pdf));
+    const extraction = await extractFixture(pdf);
     for (const glyph of extraction.glyphs) {
       if (glyph !== null) {
         glyph.box.width = 0;
@@ -128,22 +121,22 @@ describe("anonymized PDF export masks", () => {
   });
 
   test("does not mutate the source PDF while building masks", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("keep this source", { x: 50, y: 700, size: 18 });
-    const before = page.extractText();
-    const extraction = extractPdfAnonymizationText([page]);
+    const before = pdf.bytes();
+    const extraction = await extractFixture(pdf);
 
     buildAnonymizedExportMasks({ extraction, terms: ["source"] }).unwrap();
 
-    expect(page.extractText()).toEqual(before);
+    expect(pdf.bytes()).toEqual(before);
   });
 
   test("maps a UTF-16 surrogate-pair match to both code-unit glyphs", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("A", { x: 50, y: 700, size: 18 });
-    const extraction = extractPdfAnonymizationText(await loadPages(pdf));
+    const extraction = await extractFixture(pdf);
     const glyph = extraction.glyphs.find((entry) => entry !== null);
     if (!glyph) {
       throw new Error("fixture did not produce a glyph");

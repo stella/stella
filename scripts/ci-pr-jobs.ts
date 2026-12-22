@@ -87,6 +87,8 @@ export const prHeavyJobs = (workflow: unknown) => {
     if (added.length === 0) {
       return heavy.slice(1).toSorted();
     }
-    heavy.push(...added);
+    for (const item of added) {
+      heavy.push(item);
+    }
   }
 };

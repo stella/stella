@@ -7,6 +7,8 @@
  */
 import path from "node:path";
 
+import { ENV_BUILDER_NAMES } from "@stll/env";
+
 import {
   type Node,
   parseSource,
@@ -319,7 +321,7 @@ const isRuntimeEnvObject = (node: Node) => {
 export const isCreateEnvCall = (node: Node) =>
   node.type === "CallExpression" &&
   node.callee.type === "Identifier" &&
-  node.callee.name === "createEnv";
+  ENV_BUILDER_NAMES.has(node.callee.name);
 
 type EnvObjectsOptions = {
   file: string;

@@ -180,19 +180,19 @@ test.describe("inspector layout journey", () => {
         .poll(async () => await paneWidth(dock))
         .toBe(Number(await handle.getAttribute("aria-valuemin")));
       const narrowWidth = await paneWidth(dock);
-      const box = await handle.boundingBox();
-      if (box === null) {
-        panic("The resize handle has no layout box");
-      }
-      const handleY = box.y + box.height / 2;
-      await page.mouse.move(box.x + box.width / 2, handleY);
-      await page.mouse.down();
-      await page.mouse.move(box.x - 200, handleY, { steps: 10 });
-      await page.mouse.up();
-      await expect
-        .poll(async () => await paneWidth(dock))
-        .toBeGreaterThan(narrowWidth);
-      const resizedWidth = await paneWidth(dock);
+      const viewport =
+        page.viewportSize() ?? panic("The journey needs a viewport");
+      const resizedWidth = narrowWidth + 200;
+      // A dialog can reopen after Home. Start the drag through the locator so
+      // Playwright dismisses it and checks the handle receives the pointer.
+      await handle.dragTo(page.locator("body"), {
+        targetPosition: {
+          x: viewport.width - resizedWidth,
+          y: viewport.height / 2,
+        },
+        steps: 10,
+      });
+      await expect.poll(async () => await paneWidth(dock)).toBe(resizedWidth);
       await expectInteractive(page);
 
       await paneToggle(dock, messages.inspector.hidePane).click();

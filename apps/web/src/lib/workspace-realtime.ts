@@ -26,6 +26,7 @@ import {
   type ResourceType,
   type WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import {
   captureSessionQueryOwner,
@@ -34,6 +35,11 @@ import {
 } from "@/lib/account/auth-query-owner";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
+import { isUnconfirmedWriteError } from "@/lib/errors/api";
+import {
+  queryResultWithExpectedRefusal,
+  readQueryResult,
+} from "@/lib/errors/query-result";
 import {
   fileContentByFieldQueryRoot,
   fileMetadataByFieldQueryRoot,
@@ -170,6 +176,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   createContact: {
     resources: [RESOURCE_TYPE.CONTACT],
   },
+  changeSellerProfile: {
+    resources: [RESOURCE_TYPE.SELLER_PROFILE],
+  },
   changeSellerLogo: {
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
@@ -224,6 +233,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   revokeInvoiceSend: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  updateInvoiceLine: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
+  deleteInvoiceLine: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   // A public invoice link's file: the server records the access and the
   // first view on the invoice's send, which no member session caches.
   openInvoiceLinkFile: {
@@ -240,6 +255,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // queries and every entity collection, the matter's tasks and its
     // overview included, refresh.
     changedEntity: "entityId",
+  },
+  transferEntities: {
+    resources: [RESOURCE_TYPE.ENTITY],
   },
   moveEntity: {
     resources: [RESOURCE_TYPE.ENTITY],
@@ -447,6 +465,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   saveMcpToken: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
+  updateMcpConnection: {
+    resources: [RESOURCE_TYPE.MCP_CONNECTOR],
+  },
   // The member removes research notes the agent kept about a website, one
   // by one or a whole website's; the Settings list refreshes.
   removeBrowserSiteNote: {
@@ -493,6 +514,14 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateOrganizationSettings: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  updatePracticeJurisdictions: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateLocalRunApprovalCeiling: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateBillingDraftSettings: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  changeOrganizationServiceKey: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateOrganizationLetterhead: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   // A reviewer's decision on a claim changes the verification as reviewers
   // see it: the run read (kept current in place by the decision's own cache
   // write), its review history and the list's graph.
@@ -522,6 +551,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   acceptRoutineClaims: {
     resources: [RESOURCE_TYPE.LEGAL_LIST_VERIFICATION],
   },
+  createSavedTimeNarrative: {
+    resources: [RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
+  },
+  deleteSavedTimeNarrative: {
+    resources: [RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
+  },
   createTimeEntry: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
@@ -534,6 +569,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   decideTimeSuggestion: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
+  createExpense: { resources: [RESOURCE_TYPE.EXPENSE] },
   updateExpense: {
     resources: [RESOURCE_TYPE.EXPENSE],
   },
@@ -654,9 +690,10 @@ const invalidateAfterResourceMutation = async ({
   if (scope.type === "workspace") {
     for (const resource of resources) {
       for (const policyScope of RESOURCE_REALTIME_QUERY_POLICY[resource]) {
-        invalidations.push(
-          ...(policyScope === RESOURCE_QUERY_SCOPE.ENTITIES &&
-          scope.changedEntityId !== undefined
+        pushEach(
+          invalidations,
+          policyScope === RESOURCE_QUERY_SCOPE.ENTITIES &&
+            scope.changedEntityId !== undefined
             ? getChangedEntityInvalidations(
                 scope.workspaceId,
                 scope.changedEntityId,
@@ -666,7 +703,7 @@ const invalidateAfterResourceMutation = async ({
                   queryKey,
                   match: "prefix",
                 }),
-              )),
+              ),
         );
       }
     }
@@ -703,7 +740,8 @@ const workspaceMutationScope = (
 };
 
 /**
- * A committed write marks every registered reader stale before it settles.
+ * A confirmed or unconfirmed write marks its registered readers stale.
+ * Reconcile a lost response without reporting success or repeating the write.
  * Workspace writes carry their workspace in the variables; organization
  * writes declare `scope: { type: "organization" }` and need none. A contract
  * naming a `changedEntity` variable refreshes only that entity's queries and
@@ -729,7 +767,10 @@ const wrapResourceMutation =
       return await mutationFn(variables, ...rest);
     }
     const owner = captureSessionQueryOwner(queryClient);
-    const data = await mutationFn(variables, ...rest);
+    const outcome = await queryResultWithExpectedRefusal({
+      run: async () => await mutationFn(variables, ...rest),
+      isExpectedRefusal: isUnconfirmedWriteError,
+    });
     if (scope?.type === "organization-projection") {
       if (
         scope.organizationId !== null &&
@@ -747,18 +788,18 @@ const wrapResourceMutation =
           }),
         );
       }
-      return data;
+    } else {
+      await invalidateAfterResourceMutation({
+        mutation,
+        queryClient,
+        scope:
+          scope?.type === "organization"
+            ? scope
+            : workspaceMutationScope(mutation, variables),
+        owner,
+      });
     }
-    await invalidateAfterResourceMutation({
-      mutation,
-      queryClient,
-      scope:
-        scope?.type === "organization"
-          ? scope
-          : workspaceMutationScope(mutation, variables),
-      owner,
-    });
-    return data;
+    return readQueryResult(outcome);
   };
 
 export function resourceMutation<
@@ -1559,8 +1600,9 @@ export const getWorkspaceReconnectQueryActions = ({
       });
     }
   }
-  actions.push(
-    ...registeredResourceQueryActions({
+  pushEach(
+    actions,
+    registeredResourceQueryActions({
       queryClient,
       resources: Object.values(RESOURCE_TYPE),
       scope: { type: "workspace", workspaceId },
@@ -1634,7 +1676,10 @@ export const getWorkspaceRealtimeQueryActions = (
       resources.push(event.resource.type);
       break;
     case REALTIME_EVENT_TYPE.RESOURCES_CHANGED:
-      resources.push(...event.changes.map(({ resource }) => resource.type));
+      pushEach(
+        resources,
+        event.changes.map(({ resource }) => resource.type),
+      );
       break;
     case REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED:
       resources.push(event.resourceType);

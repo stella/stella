@@ -122,7 +122,7 @@ const approvePlaybookDefinition = createSafeRootHandler(
           createdBy: user.id,
         });
 
-        await tx
+        const [published] = await tx
           .update(playbookDefinitions)
           .set({
             status: "approved",
@@ -135,7 +135,11 @@ const approvePlaybookDefinition = createSafeRootHandler(
               eq(playbookDefinitions.id, playbookId),
               eq(playbookDefinitions.organizationId, organizationId),
             ),
-          );
+          )
+          .returning({ updatedAt: playbookDefinitions.updatedAt });
+        if (!published) {
+          return panic("Locked playbook disappeared during approval");
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
@@ -151,6 +155,7 @@ const approvePlaybookDefinition = createSafeRootHandler(
           type: "approved" as const,
           version: nextVersion,
           approvedAt,
+          updatedAt: published.updatedAt,
         };
       }),
     );
@@ -160,10 +165,8 @@ const approvePlaybookDefinition = createSafeRootHandler(
         return Result.ok({
           status: "approved" as const,
           approvedAt: approved.approvedAt.toISOString(),
-          // The approval also bumps `updatedAt`, so hand the new value back
-          // for the caller's next concurrency token instead of leaving it to
-          // infer one from `approvedAt`.
-          updatedAt: approved.approvedAt.toISOString(),
+          // A same-millisecond edit advances the revision past the approval time.
+          updatedAt: approved.updatedAt.toISOString(),
           version: approved.version,
         });
       case "not-found":

@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the TST adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -6,6 +7,7 @@
 import { AT_RIS_HEADNOTE_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/at-courts.metadata-urls";
 import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-nss.metadata-urls";
 import { CZ_UOHS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-uohs.metadata-urls";
+import { ES_TC_BOE_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/es-tc-boe.metadata-urls";
 import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { PL_KIS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-kis.metadata-urls";
@@ -40,10 +42,16 @@ export const METADATA_URL_SCHEMAS = {
   },
   [ADAPTER_KEYS.PL_SN]: undefined,
   [ADAPTER_KEYS.PL_KIO]: undefined,
+  [ADAPTER_KEYS.ES_TC_BOE]: ES_TC_BOE_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.PL_TK]: PL_TK_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.PL_NSA]: PL_NSA_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.PL_NCOURT]: DOCUMENT_SUPPLEMENTS_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.AT_COURTS]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
+    italianArchive: {
+      source: { sourceUri: "url", licenceUrl: "url", publisherUrl: "url" },
+    },
+  },
   [ADAPTER_KEYS.AT_VFGH]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.AT_VWGH]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.AT_BVWG]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,

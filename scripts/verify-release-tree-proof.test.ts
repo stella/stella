@@ -659,7 +659,7 @@ describe("release proof trust boundary", () => {
         expect(verify(changedTarget).exitCode).not.toBe(0);
         const source = readFileSync(verifier, "utf-8");
         const mutant = source.replace(
-          '[[ "$tree" == "$(git rev-parse --verify "$proof^{tree}")" ]] || refuse \'trees differ\'',
+          '[[ "$tree" == "$proof_tree" ]] || refuse \'trees differ\'',
           "true",
         );
         expect(mutant).not.toBe(source);

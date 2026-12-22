@@ -12,6 +12,7 @@
  */
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { minOf, pushEach } from "@stll/collections";
 
 import type { UsCode } from "./us-code-citations";
 
@@ -427,7 +428,7 @@ export const continuePathList = (
     if (known === undefined || reading.strays < known.strays) {
       next.set(key, reading);
     } else if (reading.strays === known.strays) {
-      known.after.push(...reading.after);
+      pushEach(known.after, reading.after);
     }
   }
   const readings = [...next.values()].toSorted(
@@ -508,7 +509,7 @@ const placeOf = (readings: readonly Reading[]): ListedPlace => {
 };
 
 const leastStrays = (readings: readonly Reading[]): number =>
-  Math.min(...readings.map(({ strays }) => strays));
+  minOf(readings.map(({ strays }) => strays));
 
 /** The readings of each entry that some best reading of the whole list uses. */
 const bestReadings = (entries: readonly Reading[][]): Set<Reading>[] => {

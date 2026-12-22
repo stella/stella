@@ -9,13 +9,14 @@
   "exports": {
     "./document": "./src/document.ts",
     "./legal-source": "./src/legal-source.ts",
+    "./letterhead": "./src/letterhead.ts",
     "./markdown": "./src/markdown.ts",
     "./transcript": "./src/transcript.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/docx-authoring",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/docx-authoring"
   },

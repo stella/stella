@@ -1,0 +1,59 @@
+import type { OwnershipEntry } from "../ownership-types.ts";
+
+export default {
+  id: "darkline",
+  capability: "Opening Darkline WebAssembly documents",
+  owner: [
+    "apps/api/src/lib/files/darkline-document.ts",
+    "apps/api/src/lib/files/darkline-page-editor.ts",
+    "apps/mobile/src/components/document-viewer/pdf-pages.tsx",
+    "apps/web/src/lib/pdf/page-editor/page-editor-transform.ts",
+    "apps/web/src/lib/pdf/parse-attachments.ts",
+    "apps/web/src/lib/pdf/pdf-search.ts",
+    "apps/web/src/workers/pdf-page-editor-worker.ts",
+    "apps/web/src/workers/pdf-page-text-worker.ts",
+    "apps/web/src/workers/pdf-preview-worker.ts",
+    "apps/web/src/workers/pdf-search-worker.ts",
+    "apps/web/src/workers/pdf-viewer-worker.ts",
+    "apps/web/src/workers/raster-pdf-worker.ts",
+    "packages/case-law-parsers/src/court-pdf-text.ts",
+  ],
+  summary:
+    "The workers and mobile viewer initialize the engine once per runtime and release each document when its consumer finishes.",
+  enforcement: {
+    kind: "import",
+    specifiers: ["@stll/pdf-engine"],
+    allowed: [
+      {
+        path: "apps/web/e2e/anonymized-export/main.ts",
+        reason:
+          "The browser harness independently reads text, metadata and attachments from the masked export.",
+      },
+      {
+        path: "apps/web/e2e/specs/pdf-save-and-sign.spec.ts",
+        reason:
+          "Playwright reopens the downloaded version to verify page rotations before signing.",
+      },
+      {
+        path: "apps/web/e2e/specs/verification-review.spec.ts",
+        reason:
+          "Creates a deterministic text fixture for the claim navigation journey.",
+      },
+      {
+        path: "apps/web/src/lib/pdf/page-geometry.fixture.ts",
+        reason:
+          "Shares typed geometry readback between Bun and browser tests of emitted PDF pages.",
+      },
+      {
+        path: "apps/web/src/lib/anonymize/pdf-anonymization.fixture.ts",
+        reason:
+          "Bun geometry tests open the real reader directly to supply the same glyph buffers as the browser worker.",
+      },
+      {
+        path: "apps/mobile/src/native/pdf-engine.ts",
+        reason:
+          "Reads the bundled Wasm asset in native slices for the mobile viewer. Only the DOM viewer initializes the engine.",
+      },
+    ],
+  },
+} as const satisfies OwnershipEntry;

@@ -13,6 +13,7 @@ import { CASE_LAW_BULK_LOAD_RUN } from "../lib/db/case-law-bulk-load-run";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { withGatedTestClients } from "../tests/gated-test-database";
+import { CORPUS_SCHEMA_LANE_LOCK_SQL } from "./corpus-schema-lane";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
 import {
   openOnlineIndexObserver,
@@ -28,6 +29,7 @@ import {
   readRebuiltEstimate,
   requiredFreeBytes,
   SPACE_RECLAIM_INDEXES,
+  SPACE_RECLAIM_MAINTENANCE,
 } from "./space-reclaim-maintenance";
 import { forceClosePool } from "./sql-close";
 
@@ -360,6 +362,31 @@ const withFixture = async (
   });
   activeFixtures.delete(close);
 };
+
+test("only a readable receipt with every index rebuilt completes the unit", () => {
+  const recorded = (afterBytes: number | null) =>
+    JSON.stringify({
+      version: 1,
+      indexes: Object.fromEntries(
+        SPACE_RECLAIM_INDEXES.map(({ name }) => [
+          name,
+          { initialOid: 1, beforeBytes: 2, afterBytes },
+        ]),
+      ),
+    });
+  expect(SPACE_RECLAIM_MAINTENANCE.isComplete(recorded(1))).toBe(true);
+  for (const unfinished of [
+    null,
+    "",
+    "{",
+    "null",
+    '{"version":2}',
+    '{"version":1,"indexes":{}}',
+    recorded(null),
+  ]) {
+    expect(SPACE_RECLAIM_MAINTENANCE.isComplete(unfinished)).toBe(false);
+  }
+});
 
 test("the free-space floor covers the rebuilt index twice, the WAL reserve and the floor", () => {
   const gib = 1024 ** 3;
@@ -722,6 +749,50 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           await lateLoader`SELECT pg_advisory_unlock_all()`;
           await lateLoader.release();
         }
+      });
+    });
+
+    test("a running schema migration defers the unit before any rebuild", async () => {
+      await withFixture(async ({ owner, openClient, run }) => {
+        const before = await oids(owner);
+        await openClient().begin(async (tx) => {
+          await tx.unsafe(
+            CORPUS_SCHEMA_LANE_LOCK_SQL.replace(
+              "pg_advisory_lock(",
+              "pg_advisory_xact_lock(",
+            ),
+          );
+          expect(await run()).toMatchObject({
+            type: "deferred-busy",
+            step: "schema-lane",
+            completed: [],
+          });
+        });
+        expect(await oids(owner)).toEqual(before);
+      });
+    });
+
+    test("a rebuild that times out reports the index it stopped at", async () => {
+      await withFixture(async ({ openClient, run }) => {
+        const first = SPACE_RECLAIM_INDEXES.at(0) ?? panic("Empty list");
+        await openClient().begin(async (tx) => {
+          await tx.unsafe(
+            `LOCK TABLE public.${first.tableName} IN ROW EXCLUSIVE MODE`,
+          );
+          const outcome = await run({
+            beforeReindex: async (_statement, connection) => {
+              await connection.execute("SET statement_timeout = '25ms'");
+            },
+          });
+          expect(outcome).toMatchObject({
+            type: "failed-step",
+            step: first.name,
+          });
+          expect(
+            outcome.type === "failed-step" &&
+              isPgError(outcome.cause, PG_ERROR.QUERY_CANCELED),
+          ).toBe(true);
+        });
       });
     });
 

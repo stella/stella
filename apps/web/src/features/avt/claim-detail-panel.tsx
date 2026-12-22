@@ -113,6 +113,7 @@ import {
 } from "@/features/avt/verdict";
 import { verdictProvenanceLine } from "@/features/avt/verdict-provenance.logic";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useTextSubmission } from "@/hooks/use-text-submission";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
@@ -132,7 +133,7 @@ type ClaimDetailPanelProps = {
   /** The claim's place in the run's re-check of claims, which its own
    *  re-check goes through. */
   recheckRun: ClaimRecheckRun;
-  onReviewEvent: (event: ClaimReviewEvent) => void;
+  onReviewEvent: (event: ClaimReviewEvent) => Promise<boolean>;
 };
 
 export const ClaimDetailPanel = ({
@@ -171,8 +172,30 @@ export const ClaimDetailPanel = ({
   const isEscalated = review?.recordConflictResolution?.kind === "escalated";
   const override = review?.override ?? null;
 
+  const resolveConflict: RecordConflictBlockProps["onResolve"] = async (
+    resolution,
+    reason,
+  ) =>
+    await onReviewEvent({
+      kind: "record-conflict",
+      resolution,
+      reason,
+    });
+  const overrideVerdict: OverrideControlProps["onOverride"] = async (
+    overrideState,
+    reason,
+  ) =>
+    await onReviewEvent({
+      kind: "override",
+      state: overrideState,
+      reason,
+    });
+  const reopenClaim: ReopenControlProps["onReopen"] = async (reason) =>
+    await onReviewEvent({ kind: "reopen", reason });
+  const saveNote: NoteSectionProps["onSave"] = async (note) =>
+    await onReviewEvent({ kind: "note", note });
   const setStatus = (status: ClaimReviewStatus | null) => {
-    onReviewEvent({ kind: "status", status });
+    detached(onReviewEvent({ kind: "status", status }), "claim-review.status");
   };
   const factScope = { workspaceId, listId: run.evidence.listId, runId };
   // The facts the verdict cites, each shown once under it; a record
@@ -252,9 +275,7 @@ export const ClaimDetailPanel = ({
               conflict={verdict.recordConflict}
               disabled={!canReview}
               factsById={factsById}
-              onResolve={(resolution, reason) =>
-                onReviewEvent({ kind: "record-conflict", resolution, reason })
-              }
+              onResolve={resolveConflict}
               review={review}
               scope={factScope}
               suggestedFactId={claim.suggestedGoverningFactId}
@@ -314,13 +335,7 @@ export const ClaimDetailPanel = ({
                     ? "avt.review.escalated"
                     : "avt.review.permissionRequired",
                 )}
-                onOverride={(overrideState, reason) =>
-                  onReviewEvent({
-                    kind: "override",
-                    state: overrideState,
-                    reason,
-                  })
-                }
+                onOverride={overrideVerdict}
                 override={override}
                 toolState={verdict.state}
               />
@@ -334,7 +349,7 @@ export const ClaimDetailPanel = ({
                     ? "avt.review.alreadyReopened"
                     : "avt.review.permissionRequired",
                 )}
-                onReopen={(reason) => onReviewEvent({ kind: "reopen", reason })}
+                onReopen={reopenClaim}
               />
             )}
             {review?.reopened === true && (
@@ -347,7 +362,7 @@ export const ClaimDetailPanel = ({
 
             <NoteSection
               disabled={!canReview}
-              onSave={(note) => onReviewEvent({ kind: "note", note })}
+              onSave={saveNote}
               review={review}
             />
           </section>
@@ -464,7 +479,10 @@ type OverrideControlProps = {
   override: ClaimOverrideState | null;
   disabled: boolean;
   disabledReason: string;
-  onOverride: (state: ClaimOverrideState | null, reason: string) => void;
+  onOverride: (
+    state: ClaimOverrideState | null,
+    reason: string,
+  ) => Promise<boolean>;
 };
 
 /**
@@ -482,6 +500,8 @@ const OverrideControl = ({
   const t = useTranslations();
   const current = override ?? toolState;
   const [picked, setPicked] = React.useState<ClaimOverrideState | null>(null);
+  const submitOverride = async (reason: string) =>
+    await onOverride(picked === toolState ? null : picked, reason);
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
@@ -506,10 +526,8 @@ const OverrideControl = ({
                 })
           }
           onCancel={() => setPicked(null)}
-          onSubmit={(reason) => {
-            onOverride(picked === toolState ? null : picked, reason);
-            setPicked(null);
-          }}
+          key={picked}
+          onSubmit={submitOverride}
           submitLabel={t("common.save")}
         />
       )}
@@ -552,7 +570,7 @@ const OverrideSelect = ({ value, disabled, onPick }: OverrideSelectProps) => {
 type ReopenControlProps = {
   disabled: boolean;
   disabledReason: string;
-  onReopen: (reason: string) => void;
+  onReopen: (reason: string) => Promise<boolean>;
 };
 
 /** Reclassifying a set-aside claim as checkable, with the reviewer's reason. */
@@ -576,10 +594,7 @@ const ReopenControl = ({
           disabledReason={disabledReason}
           label={t("avt.reason.reopen")}
           onCancel={() => setAsking(false)}
-          onSubmit={(reason) => {
-            onReopen(reason);
-            setAsking(false);
-          }}
+          onSubmit={onReopen}
           submitLabel={t("avt.claimDetail.notVerifiable.reopen")}
         />
       ) : (
@@ -818,44 +833,72 @@ const DecisionStatus = ({ review }: { review: ClaimReview | null }) => {
 type NoteSectionProps = {
   disabled: boolean;
   review: ClaimReview | null;
-  onSave: (note: string) => void;
+  onSave: (note: string) => Promise<boolean>;
+};
+
+type NoteEditorProps = Omit<NoteSectionProps, "review"> & {
+  initial: string;
+  onClose: () => void;
+};
+
+const NoteEditor = ({
+  initial,
+  disabled,
+  onSave,
+  onClose,
+}: NoteEditorProps) => {
+  const t = useTranslations();
+  const draft = useTextSubmission({
+    initial,
+    onSubmit: onSave,
+    onAcknowledged: onClose,
+  });
+  return (
+    <div className="space-y-1.5">
+      <Textarea
+        aria-label={t("avt.claimDetail.note.add")}
+        autoFocus
+        onChange={(event) => draft.edit(event.target.value)}
+        placeholder={t("avt.claimDetail.note.placeholder")}
+        value={draft.text}
+      />
+      <div className="flex gap-1.5">
+        <Button
+          disabled={disabled || draft.saving}
+          disabledReason={
+            draft.saving
+              ? t("common.saving")
+              : t("avt.review.permissionRequired")
+          }
+          onClick={draft.save}
+          size="sm"
+        >
+          {t("avt.claimDetail.note.saveCorrection")}
+        </Button>
+        <Button onClick={onClose} size="sm" variant="ghost">
+          {t("common.cancel")}
+        </Button>
+      </div>
+    </div>
+  );
 };
 
 const NoteSection = ({ review, disabled, onSave }: NoteSectionProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const note = review?.note ?? "";
-  const [draft, setDraft] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState(false);
 
   // A note is orthogonal to confirm/dispute: saving one never changes the
   // claim's status.
-  if (draft !== null) {
+  if (editing) {
     return (
-      <div className="space-y-1.5">
-        <Textarea
-          aria-label={t("avt.claimDetail.note.add")}
-          autoFocus
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder={t("avt.claimDetail.note.placeholder")}
-          value={draft}
-        />
-        <div className="flex gap-1.5">
-          <Button
-            disabled={disabled}
-            disabledReason={t("avt.review.permissionRequired")}
-            onClick={() => {
-              onSave(draft.trim());
-              setDraft(null);
-            }}
-            size="sm"
-          >
-            {t("avt.claimDetail.note.saveCorrection")}
-          </Button>
-          <Button onClick={() => setDraft(null)} size="sm" variant="ghost">
-            {t("common.cancel")}
-          </Button>
-        </div>
-      </div>
+      <NoteEditor
+        initial={note}
+        disabled={disabled}
+        onSave={onSave}
+        onClose={() => setEditing(false)}
+      />
     );
   }
 
@@ -866,7 +909,7 @@ const NoteSection = ({ review, disabled, onSave }: NoteSectionProps) => {
       <Button
         disabled={disabled}
         disabledReason={t("avt.review.permissionRequired")}
-        onClick={() => setDraft("")}
+        onClick={() => setEditing(true)}
         size="sm"
         variant="ghost"
       >
@@ -896,7 +939,7 @@ const NoteSection = ({ review, disabled, onSave }: NoteSectionProps) => {
       <Button
         disabled={disabled}
         disabledReason={t("avt.review.permissionRequired")}
-        onClick={() => setDraft(note)}
+        onClick={() => setEditing(true)}
         size="sm"
         variant="ghost"
       >
@@ -1225,7 +1268,10 @@ type RecordConflictBlockProps = {
   conflict: RecordConflict;
   review: ClaimReview | null;
   factsById: ReadonlyMap<FactId, ShownFact>;
-  onResolve: (resolution: RecordConflictResolution, reason: string) => void;
+  onResolve: (
+    resolution: RecordConflictResolution,
+    reason: string,
+  ) => Promise<boolean>;
 };
 
 type RecordConflictResolution = Extract<
@@ -1276,6 +1322,8 @@ const RecordConflictBlock = ({
       return null;
     }
     const next = pending.resolution;
+    const submitResolution = async (reason: string) =>
+      await onResolve(next, reason);
     return (
       <ReasonField
         disabled={disabled}
@@ -1285,10 +1333,7 @@ const RecordConflictBlock = ({
             : RESOLUTION_REASON_LABEL_KEYS[next.kind],
         )}
         onCancel={() => setPending(null)}
-        onSubmit={(reason) => {
-          onResolve(next, reason);
-          setPending(null);
-        }}
+        onSubmit={submitResolution}
         submitLabel={t("common.save")}
       />
     );

@@ -17,6 +17,7 @@ const connectionId = toSafeId<"mcpUserConnection">("connection_1");
 const loadedConnection: LoadedMcpConnection = {
   type: "bearer",
   responseDisposition: "normal",
+  writePolicy: "ask_before_writing",
   allowedTools: null,
   connectorId,
   description: "",

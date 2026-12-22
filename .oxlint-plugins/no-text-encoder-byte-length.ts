@@ -10,8 +10,7 @@
  * `string` type annotation) and the expression has no interior comments.
  */
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Scope } from "@oxlint/plugins";
+import type { Plugin, Scope } from "@oxlint/plugins";
 
 import { isAstNode, isIdentifier, unwrapExpression } from "./utils.ts";
 import type { AstNode } from "./utils.ts";
@@ -97,7 +96,7 @@ const isSyntacticallyString = (arg: AstNode, scope: Scope): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-text-encoder-byte-length" },
   rules: {
     "no-text-encoder-byte-length": {
@@ -192,4 +191,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

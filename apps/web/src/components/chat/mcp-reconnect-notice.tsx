@@ -4,13 +4,12 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
 import { useEditorState } from "@tiptap/react";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedValue, useExternalSyncEffect } from "@stll/ui/effects";
 import { XIcon } from "@stll/ui/icons";
 
 import {
@@ -65,7 +64,7 @@ export const McpReconnectNotice = ({ editor }: { editor: Editor | null }) => {
       return current.getText();
     },
   });
-  const [debouncedText] = useDebounce(text ?? "", COMPOSER_MATCH_DELAY_MS);
+  const debouncedText = useDebouncedValue(text ?? "", COMPOSER_MATCH_DELAY_MS);
   // Opening a chat costs no integration requests; they load once the
   // composer holds enough text to name one.
   const enabled = canMentionMcpConnection(debouncedText);

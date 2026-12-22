@@ -10,7 +10,8 @@ const { act, cleanup, fireEvent, render, screen } =
 const { Dialog, DialogPopup, DialogTitle, DialogClose } =
   await import("@stll/ui/dialog");
 const { Input } = await import("@stll/ui/input");
-const { BlockingForm } = await import("@/components/blocking-form");
+const { BlockingForm, BlockingSubmissionGroup } =
+  await import("@/components/blocking-form");
 
 const title = "Add item";
 
@@ -123,4 +124,51 @@ test("a dialog keeps its dirty guard after submission settles", async () => {
   expect(changes).toEqual([]);
   fireEvent.click(cancel);
   expect(changes).toEqual([false]);
+});
+
+test("sibling forms share the lock before validation settles, independently of other groups", async () => {
+  const backLabel = "Back";
+  const validation = Promise.withResolvers<undefined>();
+  const attempts: string[] = [];
+  const editor = (name: string) => (
+    <BlockingForm
+      aria-label={name}
+      onSubmit={async () => {
+        attempts.push(name);
+        await validation.promise;
+      }}
+    >
+      <Input defaultValue={name} />
+    </BlockingForm>
+  );
+  render(
+    <>
+      <BlockingSubmissionGroup>
+        <button type="button">{backLabel}</button>
+        {editor("A")}
+        {editor("B")}
+      </BlockingSubmissionGroup>
+      <BlockingSubmissionGroup>{editor("C")}</BlockingSubmissionGroup>
+    </>,
+  );
+  const submit = (name: string) =>
+    fireEvent.submit(screen.getByRole("form", { name }));
+  const back = screen.getByRole("button", { name: backLabel });
+  act(() => {
+    submit("A");
+    submit("B");
+    submit("C");
+  });
+  expect(attempts).toEqual(["A", "C"]);
+  expect(back.closest("fieldset")?.disabled).toBe(true);
+  await act(async () => {
+    validation.resolve(undefined);
+    await validation.promise;
+  });
+  expect(back.closest("fieldset")?.disabled).toBe(false);
+  await act(async () => {
+    submit("B");
+    await validation.promise;
+  });
+  expect(attempts).toEqual(["A", "C", "B"]);
 });

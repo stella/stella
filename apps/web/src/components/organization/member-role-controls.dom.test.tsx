@@ -2,7 +2,15 @@ import type { ReactElement } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import * as v from "valibot";
 
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
@@ -15,12 +23,19 @@ import {
   defaultInviteRole,
   inviteMemberSchema,
 } from "@/lib/organization/role-assignment.logic";
+import type { MemberInvitation } from "@/routes/_protected.settings/organization/-components/members-invitations";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/members",
 });
 
 const originalFetch = globalThis.fetch;
+const inviteCases = [{ reply: "received" }, { reply: "lost" }] as const;
+const invitations: MemberInvitation[] = [];
+let inviteReply:
+  (typeof inviteCases)[number]["reply"] | "interrupted" | undefined;
+const NOW = new Date("2026-03-10T12:00:00Z");
+
 const requests: { path: string; body: unknown }[] = [];
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -29,8 +44,50 @@ globalThis.fetch = Object.assign(
     if (request.method === "GET" && path === "/api/auth/get-session") {
       return Response.json(null);
     }
+    if (
+      request.method === "GET" &&
+      path === "/api/auth/organization/get-full-organization"
+    ) {
+      return Response.json({ id: "organization", members: [], invitations });
+    }
     const body: unknown = await request.json();
     requests.push({ path, body });
+    if (path === "/api/auth/organization/cancel-invitation") {
+      const { invitationId } = v.parse(
+        v.object({ invitationId: v.string() }),
+        body,
+      );
+      const selected = invitations.find((item) => item.id === invitationId);
+      if (!selected) {
+        return Response.json({ code: "NOT_FOUND" }, { status: 404 });
+      }
+      selected.status = "canceled";
+      throw new DOMException(
+        "Connection lost after cancellation",
+        "TimeoutError",
+      );
+    }
+    if (inviteReply && path === "/api/auth/organization/invite-member") {
+      const invite = v.parse(
+        inviteMemberSchema("owner", messages.validation.invalidEmail),
+        body,
+      );
+      if (inviteReply === "interrupted") {
+        throw new TypeError("Failed to fetch");
+      }
+      const pending = {
+        ...invite,
+        id: "new-invite",
+        status: "pending",
+        createdAt: NOW,
+        expiresAt: "2026-03-12T12:00:00Z",
+      } satisfies MemberInvitation;
+      invitations.push(pending);
+      if (inviteReply === "lost") {
+        throw new TypeError("Failed to fetch");
+      }
+      return Response.json(pending);
+    }
     return Response.json({
       id: "membership-change",
       ...v.parse(v.record(v.string(), v.unknown()), body),
@@ -42,8 +99,15 @@ globalThis.fetch = Object.assign(
 const { act } = await import("react");
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
+const { stellaToast } = await import("@stll/ui/toast");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { MembersInvitations } =
+  await import("@/routes/_protected.settings/organization/-components/members-invitations");
+const { useCancelInvitation } = await import("@/lib/organization/mutations");
+const { organizationOptions } = await import("@/lib/organization/queries");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { IntlProvider } = await import("use-intl");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { InviteMemberDialog } = await import("./invite-member-dialog");
@@ -55,11 +119,15 @@ afterEach(async () => {
   await act(async () => {
     cleanup();
   });
+  await act(async () => stellaToast.dismiss());
+  mock.restore();
   for (const client of clients) {
     client.clear();
   }
   clients.length = 0;
   requests.length = 0;
+  invitations.length = 0;
+  inviteReply = undefined;
 });
 afterAll(async () => {
   await act(async () => {
@@ -129,7 +197,7 @@ const openInvite = async () => {
   });
 };
 
-const submitInvitation = async () => {
+const sendInvitation = async (attempt = 1) => {
   await act(async () => {
     fireEvent.click(
       screen.getByRole("button", {
@@ -137,10 +205,148 @@ const submitInvitation = async () => {
       }),
     );
   });
-  await waitFor(() => expect(requests).toHaveLength(1));
-  expect(requests.at(0)?.path).toBe("/api/auth/organization/invite-member");
+  await waitFor(() => expect(requests).toHaveLength(attempt));
+  expect(requests.at(-1)?.path).toBe("/api/auth/organization/invite-member");
+};
+const submitInvitation = async () => {
+  await sendInvitation();
   await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
 };
+
+const PendingInvitations = () => {
+  const { data } = useQuery(organizationOptions("organization"));
+  const cancel = useCancelInvitation();
+  if (!data) {
+    return null;
+  }
+  return (
+    <MembersInvitations
+      manageableRoles={assignableRoles("owner")}
+      invitations={data.invitations}
+      now={NOW}
+      onResend={() => {}}
+      onCancel={(id) => cancel.mutate(id)}
+      resendPending={false}
+      cancelPending={cancel.isPending}
+    />
+  );
+};
+
+const mountInvitations = async () => {
+  invitations.push({
+    id: "old-invite",
+    email: "another@example.com",
+    role: "member",
+    status: "pending",
+    createdAt: NOW,
+    expiresAt: "2026-03-12T12:00:00Z",
+  });
+  mount(
+    "owner",
+    <FormattingProvider locale="en" timeZone="UTC">
+      <TooltipProvider>
+        <InviteMemberDialog />
+        <PendingInvitations />
+      </TooltipProvider>
+    </FormattingProvider>,
+  );
+  await screen.findByText("another@example.com");
+};
+
+test("a cancelled invitation disappears from pending after a timeout", async () => {
+  await mountInvitations();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.organization.invitations.cancelInvitation,
+    }),
+  );
+  const confirmation = await screen.findByRole("alertdialog");
+  expect(confirmation.textContent).toContain("another@example.com");
+  fireEvent.click(
+    within(confirmation).getByRole("button", {
+      name: messages.organization.invitations.cancelInvitation,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("region", {
+        name: messages.settings.organization.pendingInvitations,
+      }) === null,
+    ).toBe(true),
+  );
+  const history = await screen.findByRole("region", {
+    name: messages.settings.organization.pastInvitations,
+  });
+  fireEvent.click(within(history).getByRole("button"));
+  expect(within(history).getByText("another@example.com")).toBeTruthy();
+  expect(requests).toEqual([
+    {
+      path: "/api/auth/organization/cancel-invitation",
+      body: { invitationId: "old-invite" },
+    },
+  ]);
+});
+
+test("an interrupted invite leaves the address and role available for an explicit retry", async () => {
+  const toast = spyOn(stellaToast, "add");
+  inviteReply = "interrupted";
+  await mountInvitations();
+  await openInvite();
+  await chooseRole(await openPicker(), "admin");
+  await sendInvitation();
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        title: messages.errors.actionFailed,
+      }),
+    ),
+  );
+  expect(screen.queryByText("member@example.com")).toBeNull();
+  expect(screen.getByText("another@example.com")).toBeTruthy();
+  await waitFor(() => {
+    const button = within(dialog).getByRole("button", {
+      name: messages.organization.invitations.sendInvitation,
+    });
+    expect(button.matches(":disabled, [aria-disabled=true]")).toBe(false);
+  });
+  inviteReply = "received";
+  await sendInvitation(2);
+  await screen.findByText("member@example.com");
+  expect(requests.at(1)?.body).toMatchObject({
+    email: "member@example.com",
+    role: "admin",
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+});
+
+test.each(inviteCases)(
+  "pending invitations show the chosen recipient and role (%j)",
+  async ({ reply }) => {
+    inviteReply = reply;
+    await mountInvitations();
+    await openInvite();
+    await chooseRole(await openPicker(), "admin");
+    await sendInvitation();
+    const recipient = await screen.findByText("member@example.com");
+    const row = recipient.closest("tr");
+    if (!row) {
+      panic("Expected pending invitation row");
+    }
+    expect(
+      within(row).getByText(messages.organization.roles.admin),
+    ).toBeTruthy();
+    expect(screen.getByText("another@example.com")).toBeTruthy();
+    expect(requests).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(reply === "received"),
+    );
+  },
+);
 
 describe("mounted membership role controls", () => {
   for (const actorRole of ORGANIZATION_ROLE_NAMES) {

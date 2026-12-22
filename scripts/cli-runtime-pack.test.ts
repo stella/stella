@@ -18,6 +18,7 @@ import * as v from "valibot";
 import { repoRelativePath } from "@stll/portable-path";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { borrowDependencies } from "./borrowed-dependencies";
 import {
   canonicalJson,
@@ -589,9 +590,7 @@ describe("generated imports", () => {
   });
 
   test("every package source imports only buildable generated modules", () => {
-    const trackedFiles = run(["git", "ls-files", "-z"], REPO_ROOT)
-      .split("\0")
-      .filter(Boolean);
+    const trackedFiles = trackedPaths(REPO_ROOT);
     const violations = findUnbuildableGeneratedImports({
       trackedFiles,
       readSource: (file) => readFileSync(path.join(REPO_ROOT, file), "utf-8"),

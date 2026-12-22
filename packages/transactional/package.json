@@ -13,7 +13,7 @@
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test emails map render",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "typegen": "bun ../scripts/src/i18n-typegen.ts i18n/langs",
     "i18n:accept": "bun ../scripts/src/i18n-check.ts i18n/langs --accept",
     "i18n:brief": "bun ../scripts/src/i18n-brief.ts i18n/langs --glossary=../../apps/web/src/i18n/glossary.json --usage-in=emails --usage-in=push --memory=../../apps/web/src/i18n/langs",
@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/locales": "workspace:*",
     "@stll/png-encode": "workspace:*",

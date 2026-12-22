@@ -1,6 +1,8 @@
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: the candidate check reads the same validateAst verdict; only the logging moved to the pipeline.
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time instead of spread into push; same elements, same order.
+// parser-output-unchanged: the candidate check reads the same validateAst verdict; only the logging moved to the pipeline.
+import { pushEach } from "@stll/collections";
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 // parser-output-unchanged: front matter is validated against its source paragraphs, the text its validation markup held.
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -11,6 +13,7 @@ import {
   type PublishedTextDefect,
   publishedTextDefects,
 } from "./source-defects";
+import { escapeStrayMarks } from "./stray-marks";
 import { courtListenerValidationPolicy } from "./validation-policy";
 
 export type CourtListenerFrontMatter = {
@@ -72,13 +75,17 @@ export const composeFrontMatter = ({
     if (value.trim() === "") {
       continue;
     }
-    // The snapshot mixes plain and HTML apparatus within each column.
-    const text =
-      field === "headmatter"
-        ? value
-        : `<${field}>${/<[a-z][^>]*>/iu.test(value) ? value : Bun.escapeHTML(value)}</${field}>`;
+    // The snapshot mixes plain and HTML apparatus within each column. A plain
+    // one may print a sign that only looks like a tag.
+    const escaped = escapeStrayMarks(value);
+    if (escaped.status === "unsettled") {
+      return { status: "held", reason: "no-usable-text" };
+    }
     const parsed = parseHeadmatter({
-      text,
+      text:
+        field === "headmatter"
+          ? value
+          : `<${field}>${escaped.hasTag ? value : Bun.escapeHTML(value)}</${field}>`,
       prefix: `cl-${field}`,
       rowType: "010combined",
       budget,
@@ -137,8 +144,8 @@ export const composeFrontMatter = ({
         continue;
       }
     }
-    sourceDefects.push(...defects);
-    blocks.push(...added);
+    pushEach(sourceDefects, defects);
+    pushEach(blocks, added);
     budget.blocks += added.length;
   }
   return { status: "parsed", blocks, textFields, sourceDefects };

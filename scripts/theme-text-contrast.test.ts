@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { contrastRatio } from "./contrast-ratio";
+import { contrastRatio } from "../apps/web/e2e/helpers/contrast-ratio";
 import { compositeOver, THEME_SCHEMES, themeColorOf } from "./theme-contrast";
 
 // Text needs 4.5:1 against what it sits on (WCAG 1.4.3, AA; placeholder text

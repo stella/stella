@@ -1,9 +1,20 @@
-import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import { panic } from "better-result";
 
-import type {
-  ChatUITools,
-  RegisteredChatUIToolCallPart,
-} from "@/components/chat/chat-ui-tools-types";
+import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import {
+  type SpawnSubagentsInput,
+  startEffortOf,
+  SUBAGENT_ACTION,
+  SUBAGENT_EFFORT,
+  type SubagentEffort,
+} from "@stll/api-contract/spawn-subagents";
+import {
+  UNTRUSTED_CONTENT_CLOSE,
+  UNTRUSTED_CONTENT_OPEN,
+} from "@stll/api-contract/untrusted-content-fence";
+
+import type { RegisteredChatUIToolCallPart } from "@/components/chat/chat-ui-tools-types";
+import type { TranslationKey } from "@/i18n/types";
 
 export type SpawnSubagentsToolCallState = Extract<
   RegisteredChatUIToolCallPart,
@@ -57,13 +68,41 @@ export const getSpawnSubagentsCallStatus = ({
     ? SPAWN_SUBAGENTS_CALL_STATUS.declined
     : SPAWN_SUBAGENTS_CALL_STATUS_BY_STATE[state];
 
-type SpawnSubagent =
-  ChatUITools["spawn_subagents"]["input"]["subagents"][number];
+/** A subagent as the contract parses it. */
+type SpawnSubagent = SpawnSubagentsInput["subagents"][number];
 
 export type KeyedSpawnSubagent<T extends SpawnSubagent> = {
   index: number;
   key: string;
   subagent: T;
+};
+
+/** What tells two rows of one call apart: what each was asked to do. */
+const subagentIdentity = (subagent: SpawnSubagent): string => {
+  switch (subagent.action) {
+    case undefined:
+    case SUBAGENT_ACTION.start:
+      return JSON.stringify([
+        SUBAGENT_ACTION.start,
+        subagent.title,
+        subagent.task,
+        subagent.context ?? null,
+        subagent.expectedOutput ?? null,
+        startEffortOf(subagent),
+        subagent.documentRefs ?? null,
+        subagent.model ?? null,
+      ]);
+    case SUBAGENT_ACTION.continue:
+      return JSON.stringify([
+        subagent.action,
+        subagent.runId,
+        subagent.title,
+        subagent.instruction,
+      ]);
+    default:
+      subagent satisfies never;
+      return panic(`Unhandled subagent action: ${String(subagent)}`);
+  }
 };
 
 export const keySpawnSubagents = <T extends SpawnSubagent>(
@@ -72,13 +111,7 @@ export const keySpawnSubagents = <T extends SpawnSubagent>(
   const occurrences = new Map<string, number>();
 
   return subagents.map((subagent, index) => {
-    const identity = JSON.stringify([
-      subagent.title,
-      subagent.task,
-      subagent.context ?? null,
-      subagent.expectedOutput ?? null,
-      subagent.model ?? null,
-    ]);
+    const identity = subagentIdentity(subagent);
     const occurrence = occurrences.get(identity) ?? 0;
     occurrences.set(identity, occurrence + 1);
 
@@ -89,6 +122,31 @@ export const keySpawnSubagents = <T extends SpawnSubagent>(
     };
   });
 };
+
+/** The instructions a row was given, as one block of text. */
+export const subagentPromptText = (subagent: SpawnSubagent): string => {
+  switch (subagent.action) {
+    case undefined:
+    case SUBAGENT_ACTION.start:
+      return [subagent.task, subagent.context, subagent.expectedOutput]
+        .filter(
+          (text): text is string =>
+            typeof text === "string" && text.trim() !== "",
+        )
+        .join("\n\n");
+    case SUBAGENT_ACTION.continue:
+      return subagent.instruction;
+    default:
+      subagent satisfies never;
+      return panic(`Unhandled subagent action: ${String(subagent)}`);
+  }
+};
+
+export const SUBAGENT_EFFORT_LABEL_KEY = {
+  [SUBAGENT_EFFORT.quick]: "chat.subagentTask.effort.quick",
+  [SUBAGENT_EFFORT.standard]: "chat.subagentTask.effort.standard",
+  [SUBAGENT_EFFORT.deep]: "chat.subagentTask.effort.deep",
+} as const satisfies Record<SubagentEffort, TranslationKey>;
 
 const MASKED_IDENTIFIER = "[…]";
 const UUID_IN_PROMPT =
@@ -105,6 +163,32 @@ export const maskSubagentIdentifiers = (text: string) =>
       LABELED_IDENTIFIER_IN_PROMPT,
       (_match, prefix: string) => `${prefix}${MASKED_IDENTIFIER}`,
     );
+
+/**
+ * A subagent's question as the member reads it: the question itself, without
+ * the untrusted-content fence and notice the parent model reads it in, then
+ * the notes the result carries after the fence (proposed writes, documents
+ * that left its scope). The fenced question holds no delimiter, so the first
+ * closing one ends it, whatever the notes after it repeat.
+ */
+export const subagentQuestionText = (question: string) => {
+  const open = question.indexOf(UNTRUSTED_CONTENT_OPEN);
+  const start = open + UNTRUSTED_CONTENT_OPEN.length;
+  const end =
+    open === -1 ? -1 : question.indexOf(UNTRUSTED_CONTENT_CLOSE, start);
+  if (end === -1) {
+    return maskSubagentIdentifiers(question);
+  }
+  return maskSubagentIdentifiers(
+    [
+      question.slice(start, end),
+      question.slice(end + UNTRUSTED_CONTENT_CLOSE.length),
+    ]
+      .map((text) => text.trim())
+      .filter((text) => text !== "")
+      .join("\n\n"),
+  );
+};
 
 // Start a numerical range only at the beginning of a number run: failed
 // matches must not retry the remaining suffix at every digit.

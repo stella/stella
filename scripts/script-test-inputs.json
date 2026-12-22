@@ -21,6 +21,7 @@
     "scripts/baseline-paths.test.ts": ["**"],
     "scripts/baseline-shrink.test.ts": ["**"],
     "scripts/bot-refresh-auto-merge.test.ts": ["**"],
+    "scripts/bun-lint-decisions.test.ts": ["**"],
     "scripts/bun-package-path.test.ts": [],
     "scripts/bundle-startup-gates.test.ts": [
       "packages/property-testing/property-seeds.json"
@@ -72,6 +73,7 @@
     "scripts/check-desktop-rust-inputs.test.ts": ["**"],
     "scripts/check-desktop-support-floor.test.ts": ["**"],
     "scripts/check-dev-runner-config-guard.test.ts": ["**"],
+    "scripts/check-discarded-git-status.test.ts": ["**"],
     "scripts/check-docker-host-mounts.test.ts": ["**"],
     "scripts/check-duplicate-raster-assets.test.ts": [
       "apps/**/*.{png,jpg,jpeg,webp,gif}"
@@ -341,6 +343,7 @@
     "scripts/gitleaks.test.ts": ["**"],
     "scripts/global-rule-inputs.test.ts": ["**"],
     "scripts/guard-rollouts.test.ts": ["**"],
+    "scripts/history-reads-fail-closed.test.ts": ["**"],
     "scripts/hook-dependencies.test.ts": ["**"],
     "scripts/hooks-no-type-aware.test.ts": ["**"],
     "scripts/hosted-buildx-cleanup.test.ts": ["**"],
@@ -418,13 +421,18 @@
     "scripts/plan-output-codec.test.ts": ["**"],
     "scripts/post-staging-verification.test.ts": ["**"],
     "scripts/postgres-test-maintenance-workflow.test.ts": ["**"],
+    "scripts/pr-lint-workflow.test.ts": [
+      ".github/ci-job-classification-sources.json",
+      ".github/workflows/pr-lint.yml"
+    ],
     "scripts/pr-regeneration.test.ts": ["**"],
     "scripts/pre-push-affected.test.ts": ["**"],
+    "scripts/pre-push-job-classification.test.ts": ["**"],
     "scripts/pre-push-policy.test.ts": ["**"],
-    "scripts/pre-push-typecheck.test.ts": ["**"],
     "scripts/precommit-i18n.test.ts": ["**"],
     "scripts/precommit-lint.test.ts": ["**"],
     "scripts/precommit-paths.test.ts": ["**"],
+    "scripts/prefetch-comparison-objects.test.ts": ["**"],
     "scripts/prepare-maintenance-release-gates.test.ts": ["**"],
     "scripts/prepare-maintenance-release.property.test.ts": ["**"],
     "scripts/prepare-release-tag.test.sh": ["**"],
@@ -509,6 +517,7 @@
     "scripts/resolution-ranges.test.ts": ["**"],
     "scripts/resolve-promoted-release.test.ts": ["**"],
     "scripts/retention-projection-imports.test.ts": ["**"],
+    "scripts/retry-attempt-deadline.test.ts": ["scripts/retry.sh"],
     "scripts/retry-step-deadline.test.ts": ["**"],
     "scripts/retry.test.sh": ["**"],
     "scripts/root-connection-shapes.test.ts": ["**"],
@@ -569,7 +578,6 @@
     "scripts/toast-error-census.test.ts": ["**"],
     "scripts/transfer-read-guard.test.ts": ["**"],
     "scripts/trigger-advisory-locks.test.ts": ["**"],
-    "scripts/tsdown-declaration-tools.test.ts": ["**"],
     "scripts/type-cost-measurement.test.ts": ["**"],
     "scripts/typecheck-baseline.test.ts": ["**"],
     "scripts/typecheck-cache.test.ts": ["**"],
@@ -591,6 +599,8 @@
     "scripts/valkey-acl-reachability.test.ts": ["apps/**", "packages/**"],
     "scripts/valkey-commands.test.ts": ["apps/**", "packages/**", "bun.lock"],
     "scripts/verify-fast.test.ts": [
+      "packages/scripts/src/generated-files.ts",
+      "scripts/generated-files.ts",
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"
     ],
@@ -605,19 +615,17 @@
       "apps/web/src/i18n/namespaces/**",
       "apps/web/src/lib/browser-support/floor-probes.gen.json",
       "apps/web/src/lib/browser-support/newer-builtins.gen.json",
-      "apps/web/src/lib/pdf/pdfjs-loader.ts"
+      "apps/web/src/lib/pdf/viewer-loader.ts"
     ],
     "scripts/web-raw-json-api-census.test.ts": ["**"],
-    "scripts/workflow-api-probes.test.ts": [
-      "**",
-      "apps/api/src/lib/file-scan/yara/**"
-    ],
+    "scripts/workflow-api-probes.test.ts": ["**"],
     "scripts/workflow-app-token-permissions.test.ts": ["**"],
     "scripts/workflow-cache-policy.test.ts": ["**"],
     "scripts/workflow-call-permissions.test.ts": ["**"],
     "scripts/workflow-concurrency.test.ts": ["**"],
     "scripts/workflow-dispatch-run.test.ts": ["**"],
     "scripts/workflow-event-conditions.test.ts": ["**"],
+    "scripts/workflow-evidence.test.ts": ["**"],
     "scripts/workflow-git-environment.test.ts": ["**"],
     "scripts/workflow-helper-checkout.test.ts": ["**"],
     "scripts/workflow-install-baseline.test.ts": [".github/workflows/**"],

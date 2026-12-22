@@ -7,6 +7,7 @@ import {
   hasCompoundFileSignature,
 } from "@/api/lib/files/compound-file";
 import { DOCUMENT_METADATA_ENTRY_MAX_BYTES } from "@/api/lib/files/document-properties";
+import { readImageTag } from "@/api/lib/files/image-header";
 import type { ConvertibleMime } from "@/api/lib/files/pdf-derivative-policy";
 
 /**
@@ -132,10 +133,13 @@ const HEIF_MAJOR_BRANDS: ReadonlySet<string> = new Set([
 ]);
 
 /** An ISO base media file whose first box is `ftyp` with a HEIF major brand. */
-const isHeif = (bytes: Uint8Array): boolean =>
-  startsWithBytes(bytes, ascii("ftyp"), 4) &&
-  bytes.byteLength >= 12 &&
-  HEIF_MAJOR_BRANDS.has(String.fromCodePoint(...bytes.subarray(8, 12)));
+const isHeif = (bytes: Uint8Array): boolean => {
+  if (!startsWithBytes(bytes, ascii("ftyp"), 4)) {
+    return false;
+  }
+  const brand = readImageTag(bytes, 8);
+  return brand !== null && HEIF_MAJOR_BRANDS.has(brand);
+};
 
 const isImage = (bytes: Uint8Array): boolean =>
   IMAGE_SIGNATURES.some((signature) => startsWithBytes(bytes, signature)) ||

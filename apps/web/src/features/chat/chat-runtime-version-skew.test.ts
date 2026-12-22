@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
-import { createFakeTimers } from "@stll/test-kit";
 
 import {
   createChatRuntime,
@@ -13,6 +12,7 @@ import {
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { createManualScheduler } from "@/features/chat/chat-runtime-scheduler.test-support";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -161,7 +161,7 @@ const readTurn = async (events: readonly StreamEvent[]): Promise<Turn> => {
   resetChatRequestStateForTests();
   serve(events);
   const errors: Error[] = [];
-  const timers = createFakeTimers();
+  const scheduler = createManualScheduler();
   const runtime = createChatRuntime({
     activeTurnId: null,
     context: undefined,
@@ -172,10 +172,7 @@ const readTurn = async (events: readonly StreamEvent[]): Promise<Turn> => {
     },
     onFinish: () => {},
     reloadThread: () => {},
-    scheduleEmit: (callback) => {
-      const timer = timers.setTimeout(callback, 0);
-      return () => timers.clearTimeout(timer);
-    },
+    scheduleEmit: scheduler.schedule,
   });
   const sent = await Result.tryPromise(
     async () =>
@@ -184,10 +181,10 @@ const readTurn = async (events: readonly StreamEvent[]): Promise<Turn> => {
         id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-000000000011"),
       }),
   );
-  await timers.advance(0);
+  scheduler.run();
   const snapshot = runtime.getSnapshot();
   runtime.leave();
-  expect(timers.pendingTimers()).toBe(0);
+  expect(scheduler.pending()).toBe(0);
   return { errors, sent, snapshot };
 };
 

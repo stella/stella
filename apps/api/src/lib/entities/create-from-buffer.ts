@@ -32,13 +32,12 @@ import {
   settleObjectCleanupIntentsAfterWriter,
   startBufferIntentHeartbeat,
 } from "@/api/lib/buffer-intent-reconciliation";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamp } from "@/api/lib/document-counter";
 import type { DocumentSource } from "@/api/lib/document-source";
-import {
-  documentWriteRefusal,
-  DocumentWriteRefusedError,
-} from "@/api/lib/entities/authorize-document-write";
+import { documentWriteRefusal } from "@/api/lib/entities/authorize-document-write";
+import type { DocumentWriteRefusedError } from "@/api/lib/entities/authorize-document-write";
 import { authorizeBufferWrite } from "@/api/lib/entities/buffer-write-authority";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
 import {
@@ -423,258 +422,266 @@ const createDocument = async ({
     // may already reference. A real rollback leaves a stale scanning intent for
     // the bounded reconciler.
     const transactionState = { durableReferencePrepared: false };
-    try {
-      await scopedDb(async (tx) => {
-        // Delayed actors must lock their current authority before the
-        // workspace cap/lifecycle row. This preserves the canonical member →
-        // assignment → workspace lock order used by role and access changes.
-        await authorizeBufferWrite(authority, tx);
-        // See `lockWorkspacesForEntityCap` for the canonical lock
-        // order every entity-creating path follows (issue #1139).
-        const workspaceStatus = await lockWorkspaceForEntityCreate(
-          tx,
-          workspaceId,
-        );
-        // Callers authorize the matter before producing the bytes; the status
-        // is read again under the lock so a matter archived or scheduled for
-        // deletion in between receives nothing.
-        if (!workspaceAcceptsWrites(workspaceStatus)) {
-          throw documentWriteRefusal(
+    const releaseUnreferencedObject = async () => {
+      if (transactionState.durableReferencePrepared) {
+        return;
+      }
+      const cleanupSucceeded = (await cleanupObject()).status === "deleted";
+      if (publication.type === "service") {
+        const settled = await settleObjectCleanupIntentsAfterWriter({
+          safeDb,
+          intentIds: [publication.id],
+          objectState: objectWriterSettlementAfterCleanup({
+            cleanupSucceeded,
+            writeState,
+          }),
+        });
+        if (settled.isErr()) {
+          observeFailure(settled.error, {
+            sink: cleanupSettlementFailure,
+            ctx: { entityId },
+          });
+        }
+      } else if (cleanupSucceeded) {
+        await abandonBufferIntent({
+          safeDb,
+          intent: publication.intent,
+          reason: "Server-generated entity transaction failed",
+          telemetry: BUFFER_INTENT_TELEMETRY.entity_create,
+        });
+      }
+    };
+    const creating = transactionResult(scopedDb, async (tx) => {
+      // Delayed actors must lock their current authority before the
+      // workspace cap/lifecycle row. This preserves the canonical member →
+      // assignment → workspace lock order used by role and access changes.
+      await authorizeBufferWrite(authority, tx);
+      // See `lockWorkspacesForEntityCap` for the canonical lock
+      // order every entity-creating path follows (issue #1139).
+      const workspaceStatus = await lockWorkspaceForEntityCreate(
+        tx,
+        workspaceId,
+      );
+      // Callers authorize the matter before producing the bytes; the status
+      // is read again under the lock so a matter archived or scheduled for
+      // deletion in between receives nothing.
+      if (!workspaceAcceptsWrites(workspaceStatus)) {
+        return Result.err(
+          documentWriteRefusal(
             workspaceStatus === undefined
               ? "workspace-not-found"
               : "workspace-not-active",
-          );
-        }
-        if (publication.type === "service") {
-          await lockObjectCleanupIntentsForWriter(tx, [publication.id]);
-        }
-
-        // The authoritative limit check must stay in the same
-        // transaction as the insert, behind the lock above, to avoid
-        // TOCTOU races.
-        const entityCount = await tx.$count(
-          entities,
-          eq(entities.workspaceId, workspaceId),
+          ),
         );
-        if (entityCount >= LIMITS.entitiesCount) {
-          throw new EntityLimitError({
+      }
+      if (publication.type === "service") {
+        await lockObjectCleanupIntentsForWriter(tx, [publication.id]);
+      }
+
+      // The authoritative limit check must stay in the same
+      // transaction as the insert, behind the lock above, to avoid
+      // TOCTOU races.
+      const entityCount = await tx.$count(
+        entities,
+        eq(entities.workspaceId, workspaceId),
+      );
+      if (entityCount >= LIMITS.entitiesCount) {
+        return Result.err(
+          new EntityLimitError({
             message: "Entities limit reached",
-          });
-        }
-
-        // The earlier parent lookup is only a fail-fast preflight. Recheck and
-        // lock the row here so it cannot disappear between validation and insert.
-        if (parentId) {
-          const parentError = await validateParentIdForInsert({
-            tx,
-            parentId,
-            workspaceId,
-          });
-          if (parentError) {
-            throw new InvalidParentError({ message: parentError });
-          }
-        }
-
-        const entityStamp = await allocateEntityStamp(tx, workspaceId);
-
-        const resolvedName = await resolveSiblingNameForInsert({
-          tx,
-          workspaceId,
-          parentId: parentId ?? null,
-          name: requestedFileName,
-          kind: "document",
-        });
-        fileName = resolvedName.fileName;
-
-        await insertNamedEntity(tx, {
-          id: entityId,
-          workspaceId,
-          name: resolvedName.name,
-          parentId: parentId ?? null,
-          createdBy: userId,
-          docSequence: entityStamp.docSequence,
-        });
-
-        await insertEntityVersion(tx, {
-          id: entityVersionId,
-          workspaceId,
-          entityId,
-          versionNumber: 1,
-          stamp: entityStamp.stamp,
-          ...(source !== undefined && { source }),
-        });
-
-        await tx
-          .update(entities)
-          .set({ currentVersionId: entityVersionId })
-          .where(eq(entities.id, entityId));
-
-        await tx.insert(fields).values({
-          id: fieldId,
-          workspaceId,
-          propertyId: fileProperty.id,
-          entityVersionId,
-          content: fileContentWithMintedObject({
-            type: "file",
-            version: 1,
-            id: fileId,
-            fileName,
-            mimeType,
-            sizeBytes: bytes.byteLength,
-            encryption,
-            sha256Hex,
-            pdfFileId: null,
-            pdfDerivative: pdfDerivativeStateForFile({
-              encrypted: encryption.encrypted,
-              mimeType,
-            }),
-            thumbnailFileId: null,
-            thumbnailDerivative: thumbnailDerivativeStateForFile({
-              encrypted: encryption.encrypted,
-              mimeType,
-            }),
-            ...(scanWarnings !== undefined && { scanWarnings }),
           }),
+        );
+      }
+
+      // The earlier parent lookup is only a fail-fast preflight. Recheck and
+      // lock the row here so it cannot disappear between validation and insert.
+      if (parentId) {
+        const parentError = await validateParentIdForInsert({
+          tx,
+          parentId,
+          workspaceId,
         });
+        if (parentError) {
+          return Result.err(new InvalidParentError({ message: parentError }));
+        }
+      }
 
-        await tx
-          .update(workspaces)
-          .set({ lastActivityAt: new Date() })
-          .where(eq(workspaces.id, workspaceId));
+      const entityStamp = await allocateEntityStamp(tx, workspaceId);
 
-        // Durable extraction request, committed with the file it reads. The
-        // post-commit call below only accelerates the queue handoff.
-        await dependencies.requestNativeExtractionRun({ entityId, tx });
-        await dependencies.enqueueEntitySearchRepairs(tx, [entityId]);
+      const resolvedName = await resolveSiblingNameForInsert({
+        tx,
+        workspaceId,
+        parentId: parentId ?? null,
+        name: requestedFileName,
+        kind: "document",
+      });
+      fileName = resolvedName.fileName;
 
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-          resourceId: entityId,
-          changes: {
-            created: {
-              old: null,
-              new: {
-                kind: "document",
-                fileName,
-                mimeType,
-                sizeBytes: bytes.byteLength,
-                propertyId: fileProperty.id,
-                parentId: parentId ?? null,
-              },
+      await insertNamedEntity(tx, {
+        id: entityId,
+        workspaceId,
+        name: resolvedName.name,
+        parentId: parentId ?? null,
+        createdBy: userId,
+        docSequence: entityStamp.docSequence,
+      });
+
+      await insertEntityVersion(tx, {
+        id: entityVersionId,
+        workspaceId,
+        entityId,
+        versionNumber: 1,
+        stamp: entityStamp.stamp,
+        ...(source !== undefined && { source }),
+      });
+
+      await tx
+        .update(entities)
+        .set({ currentVersionId: entityVersionId })
+        .where(eq(entities.id, entityId));
+
+      await tx.insert(fields).values({
+        id: fieldId,
+        workspaceId,
+        propertyId: fileProperty.id,
+        entityVersionId,
+        content: fileContentWithMintedObject({
+          type: "file",
+          version: 1,
+          id: fileId,
+          fileName,
+          mimeType,
+          sizeBytes: bytes.byteLength,
+          encryption,
+          sha256Hex,
+          pdfFileId: null,
+          pdfDerivative: pdfDerivativeStateForFile({
+            encrypted: encryption.encrypted,
+            mimeType,
+          }),
+          thumbnailFileId: null,
+          thumbnailDerivative: thumbnailDerivativeStateForFile({
+            encrypted: encryption.encrypted,
+            mimeType,
+          }),
+          ...(scanWarnings !== undefined && { scanWarnings }),
+        }),
+      });
+
+      await tx
+        .update(workspaces)
+        .set({ lastActivityAt: new Date() })
+        .where(eq(workspaces.id, workspaceId));
+
+      // Durable extraction request, committed with the file it reads. The
+      // post-commit call below only accelerates the queue handoff.
+      await dependencies.requestNativeExtractionRun({ entityId, tx });
+      await dependencies.enqueueEntitySearchRepairs(tx, [entityId]);
+
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+        resourceId: entityId,
+        changes: {
+          created: {
+            old: null,
+            new: {
+              kind: "document",
+              fileName,
+              mimeType,
+              sizeBytes: bytes.byteLength,
+              propertyId: fileProperty.id,
+              parentId: parentId ?? null,
             },
           },
-          ...((provenance !== undefined || source !== undefined) && {
-            metadata: {
-              ...(provenance !== undefined && { provenance }),
-              ...(source !== undefined && { source }),
-            },
-          }),
-        });
+        },
+        ...((provenance !== undefined || source !== undefined) && {
+          metadata: {
+            ...(provenance !== undefined && { provenance }),
+            ...(source !== undefined && { source }),
+          },
+        }),
+      });
 
-        if (oneCopyPerMatter) {
-          const [copy] = await findExactDuplicates({
-            tx,
-            workspaceId,
-            sha256Hexes: [sha256Hex],
-            exceptEntityId: entityId,
-          });
-          if (copy !== undefined) {
-            throw new SameBytesFiledError({
+      if (oneCopyPerMatter) {
+        const [copy] = await findExactDuplicates({
+          tx,
+          workspaceId,
+          sha256Hexes: [sha256Hex],
+          exceptEntityId: entityId,
+        });
+        if (copy !== undefined) {
+          return Result.err(
+            new SameBytesFiledError({
               message: "The matter already holds this file",
               entityId: copy.entityId,
               name: copy.entityName,
-            });
-          }
+            }),
+          );
         }
+      }
 
-        await afterCreate?.(tx, {
+      await afterCreate?.(tx, {
+        entityId,
+        entityVersionId,
+        fieldId,
+        fileName,
+        renamed: fileName !== requestedFileName,
+      });
+
+      if (publication.type === "service") {
+        await retirePublishedObjectCleanupIntentsInTransaction({
+          tx,
+          intentIds: [publication.id],
+        });
+      } else {
+        const finalizedResult: Extract<
+          PendingUploadFinalizedResult,
+          { type: "entity_create" }
+        > = {
+          type: "entity_create",
           entityId,
-          entityVersionId,
-          fieldId,
+          fileId,
           fileName,
           renamed: fileName !== requestedFileName,
-        });
-
-        if (publication.type === "service") {
-          await retirePublishedObjectCleanupIntentsInTransaction({
-            tx,
-            intentIds: [publication.id],
-          });
-        } else {
-          const finalizedResult: Extract<
-            PendingUploadFinalizedResult,
-            { type: "entity_create" }
-          > = {
-            type: "entity_create",
-            entityId,
-            fileId,
-            fileName,
-            renamed: fileName !== requestedFileName,
-          };
-          // audit: skip — intent bookkeeping is atomic with the audited entity.
-          const finalizedRows = await tx
-            .update(pendingUploads)
-            .set({
-              status: "finalized",
-              finalizedResult,
-              finalizedAt: new Date(),
-            })
-            .where(
-              and(
-                eq(pendingUploads.id, publication.intent.id),
-                eq(pendingUploads.status, "scanning"),
-                eq(
-                  pendingUploads.claimedByRequestId,
-                  publication.intent.claimRequestId,
-                ),
+        };
+        // audit: skip — intent bookkeeping is atomic with the audited entity.
+        const finalizedRows = await tx
+          .update(pendingUploads)
+          .set({
+            status: "finalized",
+            finalizedResult,
+            finalizedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(pendingUploads.id, publication.intent.id),
+              eq(pendingUploads.status, "scanning"),
+              eq(
+                pendingUploads.claimedByRequestId,
+                publication.intent.claimRequestId,
               ),
-            )
-            .returning({ id: pendingUploads.id });
-          if (!finalizedRows.at(0)) {
-            panic("Entity buffer intent finalize returned no row");
-          }
-        }
-        transactionState.durableReferencePrepared = true;
-      });
-    } catch (error) {
-      if (!transactionState.durableReferencePrepared) {
-        const cleanupSucceeded = (await cleanupObject()).status === "deleted";
-        if (publication.type === "service") {
-          const settled = await settleObjectCleanupIntentsAfterWriter({
-            safeDb,
-            intentIds: [publication.id],
-            objectState: objectWriterSettlementAfterCleanup({
-              cleanupSucceeded,
-              writeState,
-            }),
-          });
-          if (settled.isErr()) {
-            observeFailure(settled.error, {
-              sink: cleanupSettlementFailure,
-              ctx: { entityId },
-            });
-          }
-        } else if (cleanupSucceeded) {
-          await abandonBufferIntent({
-            safeDb,
-            intent: publication.intent,
-            reason: "Server-generated entity transaction failed",
-            telemetry: BUFFER_INTENT_TELEMETRY.entity_create,
-          });
+            ),
+          )
+          .returning({ id: pendingUploads.id });
+        if (!finalizedRows.at(0)) {
+          panic("Entity buffer intent finalize returned no row");
         }
       }
-
-      if (
-        EntityLimitError.is(error) ||
-        InvalidParentError.is(error) ||
-        DocumentWriteRefusedError.is(error) ||
-        SameBytesFiledError.is(error)
-      ) {
-        return Result.err(error);
+      transactionState.durableReferencePrepared = true;
+      return Result.ok();
+    });
+    // A refusal or a rejection leaves the object unreferenced; once the rows
+    // that reference it are prepared, the release does nothing.
+    const created = await (async () => {
+      try {
+        return await creating;
+      } finally {
+        await releaseUnreferencedObject();
       }
-
-      throw error;
+    })();
+    if (created.isErr()) {
+      return Result.err(created.error);
     }
   } finally {
     if (publication.type === "user") {
@@ -687,19 +694,21 @@ const createDocument = async ({
   // must NOT invoke `maybeStartUploadTriggeredFlows` — only genuine USER uploads
   // fire the file-upload trigger, so a flow-created document can never spawn
   // another flow run. Keep the upload trigger out of this call site.
-  detached(
-    async () =>
-      dependencies
-        .processExtraction(entityId)
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createEntityFromBuffer.dependencies_processExtraction",
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .processExtraction(entityId)
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "createEntityFromBuffer.dependencies_processExtraction",
+              ),
             ),
           ),
-        ),
-    "create-from-buffer.process-extraction",
-  );
+      "create-from-buffer.process-extraction",
+    );
+  });
   afterCommit(() => {
     detached(
       async () =>

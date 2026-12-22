@@ -1,9 +1,8 @@
 import type * as React from "react";
 
-import { cva } from "class-variance-authority";
-import type { VariantProps } from "class-variance-authority";
-
 import { cn } from "../lib/utils";
+import { cva } from "../lib/variants";
+import type { VariantProps } from "../lib/variants";
 
 const stepsVariants = cva("list-decimal ps-6 marker:font-medium", {
   variants: {

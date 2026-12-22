@@ -64,11 +64,13 @@ const EU_OFFICIAL_LANGUAGES = [
 const CORPUS_DOCUMENT_LANGUAGES = {
   AUT: { primary: "de", languages: ["de", "en"] },
   BRA: { primary: "pt", languages: ["pt", "en"] },
+  ESP: { primary: "es", languages: ["es"] },
   COE: { primary: null, languages: ["en", "fr"] },
   CZE: { primary: "cs", languages: ["cs", "en"] },
   EU: { primary: null, languages: EU_OFFICIAL_LANGUAGES },
   GBR: { primary: "en", languages: ["en"] },
   HUN: { primary: "hu", languages: ["hu", "en"] },
+  ITA: { primary: "it", languages: ["it", "en"] },
   POL: { primary: "pl", languages: ["pl", "en"] },
   SVK: { primary: "sk", languages: ["sk", "cs", "en"] },
   USA: { primary: "en", languages: ["en"] },

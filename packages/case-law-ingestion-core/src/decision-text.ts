@@ -361,6 +361,13 @@ export const storeDecisionTextFields = ({
       "Text fidelity must carry a status, character counts and its first difference",
     );
   }
+  // parser-output-unchanged: only the new Italian archive declares documentUrlStatus separately from its source URL.
+  if (metadata["documentUrlStatus"] === "not-published-by-source") {
+    absent.push({
+      field: "documentUrl",
+      reason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+    });
+  }
   const sourceUrlStatus = metadata["sourceUrlStatus"];
   if (sourceUrlStatus !== undefined) {
     if (!isSourceUrlStatus(sourceUrlStatus)) {

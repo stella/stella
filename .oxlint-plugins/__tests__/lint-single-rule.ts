@@ -3,9 +3,10 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { OxlintConfig } from "oxlint";
 
 import { repoRelativePath } from "@stll/portable-path";
+
+import type { LintConfig } from "../../scripts/lint-config.ts";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 
@@ -47,7 +48,7 @@ type LintSingleRuleOptions = {
   /** Test-only wrapper for a plugin factory; production config is unchanged. */
   pluginPath?: string;
   /** Repository overrides projected onto the rule being exercised. */
-  overrides?: OxlintConfig["overrides"];
+  overrides?: LintConfig["overrides"];
   /** Use an oxlint built-in plugin instead of a local JavaScript plugin. */
   builtin?: boolean;
   /** The plugin that carries the rule, when it is not named after it. */
@@ -71,9 +72,9 @@ type LintSingleRuleOptions = {
   onSharedBatchTakenForTest?: () => void;
 };
 
-type OxlintRun = { stdout: string; stderr: string; exitCode: number };
+type LintRun = { stdout: string; stderr: string; exitCode: number };
 
-type LintRunner = (args: readonly string[], cwd: string) => Promise<OxlintRun>;
+type LintRunner = (args: readonly string[], cwd: string) => Promise<LintRun>;
 
 type LintRunTrace = {
   readonly id: number;
@@ -106,17 +107,12 @@ const traceLintRun = (run: LintRunTrace | undefined, event: LintRunEvent) => {
   );
 };
 
-const spawnOxlint = async (
+const spawnLint = async (
   args: readonly string[],
   cwd: string,
-): Promise<OxlintRun> => {
+): Promise<LintRun> => {
   const spawned = Bun.spawn(
-    [
-      process.execPath,
-      "--bun",
-      path.join(REPOSITORY_ROOT, "node_modules/.bin/oxlint"),
-      ...args,
-    ],
+    [process.execPath, "lint", "--no-script", "--flavor=oxlint", ...args],
     { cwd, stderr: "pipe", stdout: "pipe" },
   );
   const run = activeLintRun;
@@ -158,7 +154,7 @@ export const setLintRunnerForTest = (code: string, runner: LintRunner) => {
 };
 
 const lintRunner = (code: string): LintRunner =>
-  lintRunnersForTest.get(code) ?? spawnOxlint;
+  lintRunnersForTest.get(code) ?? spawnLint;
 
 // A test process owns at most one oxlint subprocess at a time; concurrent
 // tests queue here, and cases that share a configuration join one run.
@@ -211,7 +207,7 @@ type LintCase = {
   readonly sourcePath: string;
 };
 
-type AloneRun = OxlintRun & { source: string };
+type AloneRun = LintRun & { source: string };
 
 /** Lint one case in a run of its own, exactly as a lone rule test always did. */
 const lintAlone = async (
@@ -265,7 +261,7 @@ const settlePreparation = async (
  * reruns alone so its own report decides the outcome.
  */
 export const sharedLines = (
-  { stdout, stderr, exitCode }: OxlintRun,
+  { stdout, stderr, exitCode }: LintRun,
   sourceFiles: readonly string[],
   code: string,
 ): number[][] | null => {
@@ -696,9 +692,10 @@ export const lintRuleAcrossFiles = async (
     plugin = ruleName,
     ruleOptions,
     ruleOptionsForRoot,
+    overrides,
   }: Pick<
     LintSingleRuleOptions,
-    "plugin" | "ruleOptions" | "ruleOptionsForRoot"
+    "plugin" | "ruleOptions" | "ruleOptionsForRoot" | "overrides"
   > = {},
 ): Promise<Record<string, number[]>> => {
   const directory = await mkdtemp(path.join(tmpdir(), `stella-${ruleName}-`));
@@ -719,6 +716,7 @@ export const lintRuleAcrossFiles = async (
               ? "error"
               : ["error", configuredRuleOptions],
         },
+        overrides,
       })}\n`,
     );
     for (const name of names) {
@@ -726,7 +724,7 @@ export const lintRuleAcrossFiles = async (
     }
     const { stdout, exitCode } = await withOxlintSlot(
       async () =>
-        spawnOxlint(
+        spawnLint(
           [
             "-c",
             configPath,

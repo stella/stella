@@ -12,7 +12,7 @@ export const SANCTIONS_SOURCE_CONFIG = {
     issuer: "European Union",
     // The Commission's feed of its published list files names the current
     // XML download; the edition itself is the stamp at the start of that XML.
-    markerUrl: "https://webgate.ec.europa.eu/fsd/fsf/public/rss",
+    markerUrl: SANCTIONS_SOURCES.eu.access.feedUrl,
     freshnessMs: 48 * HOUR_MS,
   },
   un: {

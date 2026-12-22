@@ -182,18 +182,6 @@ const chatComposerDisabledReasons = ({
   };
 };
 
-const dictationThreadKey = (
-  context: Pick<ComposerContextMenuProps, "threadRef"> | undefined,
-) => {
-  if (context === undefined) {
-    return "no-thread";
-  }
-  if (context.threadRef.scope === "workspace") {
-    return `workspace:${context.threadRef.workspaceId}:${context.threadRef.threadId}`;
-  }
-  return `global:${context.threadRef.threadId}`;
-};
-
 export const ChatInputSurface = ({
   autoFocus,
   className,
@@ -443,6 +431,7 @@ export const ChatInputSurface = ({
             <>
               <span className={COMPOSER_IMPROVE_SEAT_CLASS}>
                 <ChatPromptImproveButton
+                  key={controller.threadKey}
                   anonymized={anonymized}
                   controller={controller}
                   disabled={inputDisabled || isBlank}
@@ -463,7 +452,7 @@ export const ChatInputSurface = ({
                   resolves send vs. stop from the state it is fed. The send
                   above joins it only while a turn runs. */}
               <ChatComposerDictation
-                key={dictationThreadKey(context)}
+                key={controller.threadKey}
                 blank={isBlank}
                 context={context}
                 controller={controller}

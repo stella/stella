@@ -12,6 +12,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organizationTwoFactorPolicy } from "@/api/db/auth-schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import { changeAccountAccess } from "@/api/lib/db/account-row";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
@@ -20,6 +21,7 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // timeout: real Better Auth sessions and PGlite queries run in-process.
@@ -82,6 +84,35 @@ describe("resolveMcpSessionContext database admission", () => {
     );
     expect(admitted.userId).toBe(toSafeId<"user">(ownerA.userId));
     expect(admitted.memberRole).toBe("owner");
+
+    const caseId = Bun.randomUUIDv7();
+    const userId = admitted.userId;
+    const pause = await db.transaction(
+      async (tx) =>
+        await changeAccountAccess(testTransaction(tx), {
+          action: "pause",
+          userId,
+          caseId,
+        }),
+    );
+    if (pause.status !== "paused") {
+      expect.unreachable("Expected an account pause");
+    }
+    expect(
+      await rejectionOf(resolveMcpSessionContext(ownerASession, { request })),
+    ).toBeInstanceOf(Error);
+    await db.transaction(
+      async (tx) =>
+        await changeAccountAccess(testTransaction(tx), {
+          action: "resume",
+          userId,
+          caseId,
+          pauseId: pause.pauseId,
+        }),
+    );
+    expect(
+      (await resolveMcpSessionContext(ownerASession, { request })).userId,
+    ).toBe(userId);
 
     // 2. Non-member (Org B user presenting Org A's organizationId) is refused.
     const nonMemberSession = await authenticateSession({

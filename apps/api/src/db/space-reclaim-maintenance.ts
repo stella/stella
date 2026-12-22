@@ -10,6 +10,7 @@ import {
   tryFenceCaseLawBulkLoads,
 } from "../lib/db/aggregate-lock";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
+import { readMaintenanceReceipt } from "./online-maintenance-receipt";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,
@@ -56,6 +57,13 @@ export const SPACE_RECLAIM_INDEXES: readonly RequiredMigrationIndex[] = [
     tableName: "case_law_decisions",
     isUnique: false,
     definitionBody: `ON public.case_law_decisions USING btree (id, country, source_id, court, decision_date, decision_type, language, citation_authority, language_group_key) WHERE ${PUBLISHED_PREDICATE}`,
+  },
+  {
+    name: "case_law_citations_identifier_match_key_pending_idx",
+    tableName: "case_law_citations",
+    isUnique: false,
+    definitionBody:
+      "ON public.case_law_citations USING btree (id) WHERE ((identifier_match_key IS NULL) AND (COALESCE(normalized_identifier_value, citation_key) IS NOT NULL))",
   },
   {
     name: "case_law_provision_citations_work_idx",
@@ -238,6 +246,7 @@ const receiptSchema = v.object({
   version: v.literal(1),
   indexes: v.record(v.string(), indexReceiptSchema),
 });
+const recordedReceiptSchema = v.pipe(v.string(), v.parseJson(), receiptSchema);
 type Receipt = v.InferOutput<typeof receiptSchema>;
 type IndexReceipt = v.InferOutput<typeof indexReceiptSchema>;
 
@@ -392,25 +401,9 @@ export const requiredFreeBytes = ({
   walReserveBytes: number;
 }) => 2 * rebuiltBytes + walReserveBytes + STORAGE_FLOOR_BYTES;
 
-const readReceipt = async (
-  connection: Pick<OnlineMigrationConnection, "query">,
-): Promise<Receipt | undefined> => {
-  const row = (
-    await connection.query(
-      "SELECT cursor AS receipt_cursor FROM public.database_backfill_states WHERE name = $1",
-      [NAME],
-    )
-  ).at(0);
-  if (row === undefined) {
-    return undefined;
-  }
-  const { receipt_cursor: receiptCursor } = v.parse(
-    v.object({ receipt_cursor: v.string() }),
-    row,
-  );
-  const value: unknown = JSON.parse(receiptCursor);
-  return v.parse(receiptSchema, value);
-};
+/** Throws on a receipt it cannot read: a repair never starts over one. */
+const parseReceipt = (receipt: string | null): Receipt | undefined =>
+  receipt === null ? undefined : v.parse(recordedReceiptSchema, receipt);
 
 const saveReceipt = async (
   connection: OnlineMigrationConnection,
@@ -452,23 +445,25 @@ export const SPACE_RECLAIM_MAINTENANCE: OnlineMaintenanceUnit = {
     type: "code",
     owner: "src/db/space-reclaim-maintenance.ts",
   },
-  // A large table's rebuild outlasts any wall-clock budget, and waits for its
-  // writers' open transactions rather than failing on them.
-  rebuildBudget: "unbounded",
-  readCompletion: async (connection) => {
-    const receipt = await readReceipt(connection);
-    return SPACE_RECLAIM_INDEXES.every(
-      ({ name }) => (receipt?.indexes[name]?.afterBytes ?? null) !== null,
-    )
-      ? { type: "complete" }
-      : { type: "incomplete", reason: "Space reclaim is unfinished" };
+  isComplete: (recorded) => {
+    // An unreadable receipt proves nothing, so the unit is not complete.
+    const receipt = v.safeParse(recordedReceiptSchema, recorded);
+    return (
+      receipt.success &&
+      SPACE_RECLAIM_INDEXES.every(
+        ({ name }) =>
+          (receipt.output.indexes[name]?.afterBytes ?? null) !== null,
+      )
+    );
   },
   repair: async (
     connection,
     { reindex, hasIndexArtifacts, markStep, markCompleted, readFreeStorage },
   ) => {
     markStep("baseline");
-    const previous = await readReceipt(connection);
+    const previous = parseReceipt(
+      await readMaintenanceReceipt(connection, NAME),
+    );
     const receipt: Receipt = {
       version: 1,
       indexes: { ...previous?.indexes },

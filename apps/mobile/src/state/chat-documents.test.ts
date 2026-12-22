@@ -92,3 +92,18 @@ describe("a draft the model wrote", () => {
     ]);
   });
 });
+
+test("a completed draft remains readable when the thread stores only its JSON arguments", () => {
+  const part = {
+    type: "tool-call",
+    name: "create-document",
+    id: "draft",
+    arguments: JSON.stringify(storedCall.input),
+    output: { success: true, destination: "draft", fileName: "Agreement.docx" },
+  };
+  expect(draftDocumentsOf([part])).toEqual(
+    draftDocumentsOf([{ ...part, input: storedCall.input }]),
+  );
+  expect(draftDocumentsOf([part]).at(0)?.source).toBe(storedCall.input.source);
+  expect(draftDocumentsOf([{ ...part, arguments: "{" }])).toEqual([]);
+});

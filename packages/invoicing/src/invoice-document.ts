@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { cents, type CentsAmount } from "@stll/money";
 
 import { invalidInput, type InvoicingResult } from "./errors";
+import { calculateLineNetAmount } from "./line-amount";
 import type {
   AdvanceDeductionAmounts,
   InvoiceDocument,
@@ -54,6 +55,22 @@ export const calculateDocumentTotals = ({
       return invalidInput("VAT rate must be non-negative integer basis points");
     }
 
+    const { measurement } = line;
+    if (measurement !== undefined) {
+      if (!measurement.unit.trim()) {
+        return invalidInput("A measured line requires a unit");
+      }
+      const net = calculateLineNetAmount(measurement);
+      if (net.isErr()) {
+        return Result.err(net.error);
+      }
+      if (net.value !== line.netAmountMinor) {
+        return invalidInput(
+          "Quantity and unit price must match the line net amount",
+        );
+      }
+    }
+
     const sign = documentType === "credit_note" ? -1 : 1;
     const lineVat =
       line.vatTreatment === "domestic_vat"
@@ -64,6 +81,7 @@ export const calculateDocumentTotals = ({
     const signedGross = cents(signedNet + signedVat);
     calculatedLines.push({
       ...line,
+      ...(measurement && { measurement: { ...measurement } }),
       netAmountMinor: signedNet,
       vatAmountMinor: signedVat,
       grossAmountMinor: signedGross,
@@ -145,7 +163,9 @@ export const vatBucketKey = ({
 }: Pick<VatBreakdownLine, "vatTreatment" | "vatRateBps">): string =>
   `${vatTreatment}:${String(vatRateBps)}`;
 
-const isDeductionAmount = (deduction: AdvanceDeductionAmounts): boolean =>
+export const isDeductionAmount = (
+  deduction: AdvanceDeductionAmounts,
+): boolean =>
   [
     deduction.netAmountMinor,
     deduction.vatAmountMinor,
@@ -164,12 +184,18 @@ export const createInvoiceDocument = (
   const calculated = calculateDocumentTotals({
     documentType: input.documentType,
     lines: input.lines,
-    advanceDeductions: [],
+    advanceDeductions: input.advanceDeductions ?? [],
   });
   if (calculated.isErr()) {
     return Result.err(calculated.error);
   }
-  return Result.ok({ ...input, ...calculated.value });
+  return Result.ok({
+    ...input,
+    ...calculated.value,
+    ...(input.advanceDeductions && {
+      advanceDeductions: input.advanceDeductions.map((row) => ({ ...row })),
+    }),
+  });
 };
 
 export type CreateSingleLineDocumentInput = Omit<

@@ -96,6 +96,10 @@ type ScreeningWorkBoundOptions = {
   identifierCount: number;
 };
 
+/** Initials also take preparation work when no lookup reaches a posting. */
+export const queryPreparationWork = (reading: NameReading) =>
+  reading.tokens.length + reading.adjacent.length;
+
 /** Complete traversal bound from edition dimensions and validated input.
  * Both forms, every posting (including repeated join endpoints), every alias
  * alignment and final identity/ranking pass fit even when pruning saves no work.
@@ -108,7 +112,7 @@ export const screeningWorkBound = ({
   let bound = 1;
   for (const reading of readings) {
     const tokens = reading.tokens.length;
-    const units = tokens + reading.adjacent.length;
+    const units = queryPreparationWork(reading);
     const pairs = units * stats.maxAliasUnits + tokens * stats.maxAliasTokens;
     bound += units;
     // Sorted posting accesses and random bound evaluation, including both

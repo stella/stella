@@ -65,12 +65,13 @@ test.each([403, 404, 409, 500])(
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     try {
       await act(async () => {
-        await result.current.addComment({
+        const comment = await result.current.addComment({
           revisionId: "revision",
           start: 0,
           end: 3,
           body: "Comment",
         });
+        expect(comment.isErr()).toBe(true);
         await result.current.deleteComment("comment");
         await result.current.createProposal();
         await result.current.reviewProposal({

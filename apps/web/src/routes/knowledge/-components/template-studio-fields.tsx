@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -13,7 +14,6 @@ import {
   Dialog,
   DialogClose,
   DialogFooter,
-  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -21,6 +21,7 @@ import {
 } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { Form } from "@stll/ui/form";
 import {
   AiActionIcon,
   AlertTriangleIcon,
@@ -52,6 +53,10 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { AIPromptInput } from "@/components/ai-prompt-input/ai-prompt-input";
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { SKILL_CHIP_CATALOG } from "@/components/chat-editor-slash-items";
 import { FormulaEditor } from "@/components/conditions/formula-editor";
 import Tooltip from "@/components/tooltip";
@@ -61,7 +66,7 @@ import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -1586,100 +1591,100 @@ const SaveRecipeDialog = ({
   const outline = useTemplateStudioStore((s) => s.outline);
   const fields = useTemplateStudioStore((s) => s.fields);
   const [name, setName] = useState("");
-  const [saving, setSaving] = useState(false);
-
   const definition = buildRecipeDefinition(fieldPath, outline, fields);
-
-  const save = async () => {
-    const trimmed = name.trim();
-    if (trimmed === "") {
-      return;
-    }
-    setSaving(true);
-    const response = await idempotentSubmit.run({
-      operation: "template-recipes.create",
-      body: { name: trimmed, definition },
-      send: async (body, request) => api["template-recipes"].put(body, request),
-    });
-    setSaving(false);
-    if (response.error) {
-      notifyUserError(
-        toAPIError(response.error),
-        t("templates.studio.recipeSaveFailed"),
+  const trimmed = name.trim();
+  const { pending: saving, submit } = useBlockingSubmission({
+    validate: () => trimmed !== "",
+    onSubmit: async () => {
+      const result = await Result.tryPromise(async () =>
+        unwrapApiResponse(
+          await idempotentSubmit.run({
+            operation: "template-recipes.create",
+            body: { name: trimmed, definition },
+            send: async (body, request) =>
+              api["template-recipes"].put(body, request),
+          }),
+        ),
       );
-      return;
-    }
-    stellaToast.add({
-      type: "success",
-      title: t("templates.studio.recipeSaved"),
-    });
-    detached(
-      queryClient.invalidateQueries({
+      if (result.isErr()) {
+        notifyUserError(
+          result.error.cause,
+          t("templates.studio.recipeSaveFailed"),
+        );
+        return;
+      }
+      await queryClient.invalidateQueries({
         queryKey: knowledgeKeys.templateRecipes.all(activeOrganizationId),
-      }),
-      "template-studio-fields.invalidate",
-    );
-    setName("");
-    onOpenChange(false);
-  };
+      });
+      stellaToast.add({
+        type: "success",
+        title: t("templates.studio.recipeSaved"),
+      });
+      setName("");
+      onOpenChange(false);
+    },
+  });
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="sm:max-w-sm">
-        <DialogFormState
+        <Form
+          layout="sections"
+          aria-busy={saving}
+          onSubmit={submit}
           dirty={name !== ""}
-          onDiscard={() => {
-            setName("");
-          }}
-        />
-        <DialogHeader>
-          <DialogTitle>{t("templates.studio.saveAsRecipe")}</DialogTitle>
-        </DialogHeader>
-        <DialogPanel className="flex flex-col gap-3">
-          <div className="text-muted-foreground flex items-center gap-2 text-xs">
-            {definition.loop === undefined ? null : (
-              <span className="flex items-center gap-1">
-                <RepeatIcon className="size-3.5 shrink-0" />
-                <code>{definition.loop.path}</code>
-              </span>
-            )}
-            <span>
-              {t("templates.fieldCount", { count: definition.fields.length })}
-            </span>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="recipe-name">{t("common.name")}</Label>
-            <Input
-              autoFocus
-              id="recipe-name"
-              maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-              onChange={(e) => setName(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  detached(save(), "template-studio-fields.save");
+          onDiscard={() => setName("")}
+        >
+          <BlockingFields pending={saving}>
+            <DialogHeader>
+              <DialogTitle>{t("templates.studio.saveAsRecipe")}</DialogTitle>
+            </DialogHeader>
+            <DialogPanel className="flex flex-col gap-3">
+              <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                {definition.loop === undefined ? null : (
+                  <span className="flex items-center gap-1">
+                    <RepeatIcon className="size-3.5 shrink-0" />
+                    <code>{definition.loop.path}</code>
+                  </span>
+                )}
+                <span>
+                  {t("templates.fieldCount", {
+                    count: definition.fields.length,
+                  })}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="recipe-name">{t("common.name")}</Label>
+                <Input
+                  autoFocus
+                  id="recipe-name"
+                  maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                  onChange={(e) => setName(e.currentTarget.value)}
+                  value={name}
+                />
+              </div>
+            </DialogPanel>
+            <DialogFooter>
+              <DialogClose render={<Button type="button" variant="ghost" />}>
+                {t("common.cancel")}
+              </DialogClose>
+              <Button
+                disabled={trimmed === "" || saving}
+                disabledReason={
+                  saving ? t("common.saving") : t("common.enterName")
                 }
-              }}
-              value={name}
-            />
-          </div>
-        </DialogPanel>
-        <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={name.trim() === "" || saving}
-            disabledReason={saving ? t("common.saving") : t("common.enterName")}
-            onClick={() => detached(save(), "template-studio-fields.save")}
-          >
-            {saving ? (
-              <Loader label={t("common.loading")} size="sm" />
-            ) : (
-              <BookmarkPlusIcon />
-            )}
-            {t("common.save")}
-          </Button>
-        </DialogFooter>
+                type="submit"
+              >
+                {saving ? (
+                  <Loader label={t("common.loading")} size="sm" />
+                ) : (
+                  <BookmarkPlusIcon />
+                )}
+                {t("common.save")}
+              </Button>
+            </DialogFooter>
+          </BlockingFields>
+        </Form>
       </DialogPopup>
     </Dialog>
   );

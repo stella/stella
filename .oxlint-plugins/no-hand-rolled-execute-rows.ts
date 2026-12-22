@@ -37,8 +37,7 @@
 // result, which is always an array. The owner module is excluded in
 // `oxlint.config.ts`.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged, Variable } from "@oxlint/plugins";
+import type { Plugin, Ranged, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -176,7 +175,7 @@ const isTestedAsArray = (variable: Variable): boolean =>
     return arrayTestArgument(parent) === current;
   });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-rolled-execute-rows" },
   rules: {
     "no-hand-rolled-execute-rows": {
@@ -351,4 +350,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

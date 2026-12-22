@@ -40,7 +40,19 @@ const runSandboxScript = (hash: string) => {
   };
   let messageHandler: ((event: SandboxMessageEvent) => void) | undefined;
 
+  const channels: TestChannel[] = [];
+  class TestChannel {
+    port1: {
+      onmessage?: (event: { data: unknown }) => void;
+      postMessage: (data: unknown) => void;
+    } = { postMessage: mock(() => undefined) };
+    port2 = { id: channels.length };
+    constructor() {
+      channels.push(this);
+    }
+  }
   runInNewContext(sandboxScript(), {
+    MessageChannel: TestChannel,
     URL,
     URLSearchParams,
     document: {
@@ -67,6 +79,7 @@ const runSandboxScript = (hash: string) => {
   }
 
   return {
+    channels,
     hostOrigin,
     innerFrame,
     innerWindow,
@@ -156,6 +169,40 @@ describe("MCP App sandbox", () => {
     const guestMessage = { jsonrpc: "2.0", method: "ui/initialize" };
     messageHandler({ data: guestMessage, origin: "null", source: innerWindow });
     expect(parentPostMessage).toHaveBeenCalledWith(guestMessage, hostOrigin);
+  });
+
+  test("routes app messages through the port transferred to the host", () => {
+    const {
+      channels,
+      innerFrame,
+      innerWindow,
+      messageHandler,
+      parentPostMessage,
+    } = runSandboxScript("#channel=frame");
+    const channel = channels.at(0);
+    if (!channel) {
+      throw new Error("Missing frame channel");
+    }
+    expect(parentPostMessage).toHaveBeenCalledWith(
+      "frame",
+      expect.any(String),
+      [channel.port2],
+    );
+    expect(channel.port1.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "ui/notifications/sandbox-proxy-ready",
+      }),
+    );
+    channel.port1.onmessage?.({
+      data: {
+        method: "ui/notifications/sandbox-resource-ready",
+        params: { html: "<p>Results</p>" },
+      },
+    });
+    expect(innerFrame.srcdoc).toBe("<p>Results</p>");
+    const data = { jsonrpc: "2.0", method: "ui/initialize" };
+    messageHandler({ data, origin: "null", source: innerWindow });
+    expect(channel.port1.postMessage).toHaveBeenCalledWith(data);
   });
 
   test("falls back to a bounded frame title", () => {

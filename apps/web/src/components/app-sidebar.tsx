@@ -10,7 +10,6 @@ import {
 } from "@tanstack/react-query";
 import { getRouteApi, Link, useMatch, useRouter } from "@tanstack/react-router";
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
 
@@ -29,6 +28,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
+  useDebouncedCallback,
   useExternalSyncEffect,
   useHasMounted,
   useLatestCallback,
@@ -1956,9 +1956,9 @@ export const MatterActivityList = ({
           <AlertDialogHeader>
             <AlertDialogTitle>{t("workspaces.deleteItem")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("common.deleteConfirmDescription", {
-                name: contextTarget?.title ?? "",
-              })}
+              <bdi>{contextTarget?.title}</bdi>
+              <br />
+              {t("workspaces.deleteUndoHint")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1970,9 +1970,10 @@ export const MatterActivityList = ({
                 <Button
                   onClick={() => {
                     if (contextTarget) {
-                      deleteEntities.mutate({
+                      deleteEntities({
                         workspaceId,
                         entityIds: [contextTarget.id],
+                        name: contextTarget.title,
                       });
                     }
                   }}

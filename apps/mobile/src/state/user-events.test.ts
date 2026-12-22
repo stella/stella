@@ -105,6 +105,48 @@ describe("the person's event stream", () => {
     ]);
   });
 
+  test("an already retired subscription never connects", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let requests = 0;
+    const result = await readUserEvents({
+      fetch: async () => {
+        requests += 1;
+        return new Response(bodyOf([]));
+      },
+      onOpen: () => {},
+      onEvent: () => {},
+      signal: controller.signal,
+      source: sourceFor(),
+    });
+    expect(result.isOk()).toBe(true);
+    expect(requests).toBe(0);
+  });
+
+  test("retiring a subscription discards buffered events, even within a single chunk", async () => {
+    const controller = new AbortController();
+    const seen: string[] = [];
+    const result = await readUserEvents({
+      fetch: async () =>
+        new Response(
+          bodyOf([
+            frame(chatRunsChangedRealtimeEvent()) +
+              frame(newNotificationRealtimeEvent()),
+            frame(chatRunsChangedRealtimeEvent()),
+          ]),
+        ),
+      onOpen: () => {},
+      onEvent: ({ type }) => {
+        seen.push(type);
+        controller.abort();
+      },
+      signal: controller.signal,
+      source: sourceFor(),
+    });
+    expect(result.isOk()).toBe(true);
+    expect(seen).toEqual(["chat-runs.changed"]);
+  });
+
   test("a refused stream is a failure carrying the status, and never opens", async () => {
     let opened = false;
     const fetch: StreamFetch = async () =>

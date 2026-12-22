@@ -12,6 +12,7 @@ import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
 import { MAX_EXCEPTION_CAUSE_DEPTH } from "@stll/errors/exception-cause-chain";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { assertProperty } from "@stll/property-testing";
+import { createTestState } from "@stll/test-state";
 
 import { env } from "@/env";
 import { createDeferredAnalytics } from "@/lib/analytics/deferred-analytics";
@@ -27,6 +28,11 @@ import { WEB_ANALYTICS_EVENTS } from "@/lib/analytics/types";
 import { APIError } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
+
+// Production capture is disabled in development. Bun test defaults DEV to
+// true and reads an empty environment override as the boolean false.
+const testState = createTestState({ file: import.meta.path, config: {} });
+testState.setEnv("DEV", "");
 
 beforeEach(() => {
   captureExceptionMock.mockReset();

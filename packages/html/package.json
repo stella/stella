@@ -1,6 +1,6 @@
 {
   "name": "@stll/html",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "String-only HTML parsing with Cheerio traversal",
   "keywords": [
     "cheerio",
@@ -30,17 +30,18 @@
     ".": "./src/load.ts",
     "./nodes": "./src/nodes.ts",
     "./bounded": "./src/bounded.ts",
-    "./email": "./src/email.ts"
+    "./email": "./src/email.ts",
+    "./stray-marks": "./src/stray-marks.ts"
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/load.ts src/nodes.ts src/bounded.ts src/email.ts src/stray-marks.ts --outdir=dist --target=node --packages=external --dts --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/html",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/html",
     "prepack": "bun run build"
@@ -48,8 +49,7 @@
   "devDependencies": {
     "@stll/sha256": "workspace:*",
     "@stll/typescript-config": "workspace:*",
-    "bun-types": "catalog:",
-    "tsdown": "catalog:"
+    "bun-types": "catalog:"
   },
   "dependencies": {
     "better-result": "catalog:",

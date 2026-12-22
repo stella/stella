@@ -37,6 +37,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { printError } from "@stll/errors";
 
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
@@ -679,14 +680,14 @@ export const diffMcpSurfaceBaseline = (
       drifts.push({ type: "missing_row", mode });
       continue;
     }
-    drifts.push(
+    pushEach(drifts, [
       ...diffToolSet({ mode, current, baseline }),
       ...diffSurface({
         mode,
         current: measurement,
         baseline: deriveSurface(baseline, mode),
       }),
-    );
+    ]);
   }
   return drifts;
 };

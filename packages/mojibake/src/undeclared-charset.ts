@@ -128,7 +128,10 @@ const nonAsciiWords = (bytes: Uint8Array): ScoredWord[] => {
     if (word.every((byte) => byte <= 0x7f)) {
       return;
     }
-    const key = String.fromCodePoint(...word);
+    let key = "";
+    for (const byte of word) {
+      key += String.fromCodePoint(byte);
+    }
     const seen = words.get(key);
     if (seen !== undefined) {
       seen.occurrences += 1;
@@ -202,7 +205,11 @@ const score = (
       }
     }
   }
-  return Math.max(validUtf8, ...explained) - cost;
+  let best = validUtf8;
+  for (const explanation of explained) {
+    best = Math.max(best, explanation);
+  }
+  return best - cost;
 };
 
 /**

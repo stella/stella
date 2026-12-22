@@ -4,6 +4,7 @@ import { parseUserRealtimeEvent } from "@stll/api-contract";
 import type { UserRealtimeEvent } from "@stll/api-contract";
 
 import { SignedOutError } from "@/connection/errors";
+import { isAborted, readBeforeAbort } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { ApiRequestError, withAccessToken } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
@@ -51,6 +52,9 @@ export const readUserEvents = async ({
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
 }): Promise<Result<void, ApiError>> => {
+  if (isAborted(signal)) {
+    return Result.ok(undefined);
+  }
   const session = source.session();
   if (session === undefined) {
     return Result.err(
@@ -59,6 +63,9 @@ export const readUserEvents = async ({
   }
   const url = `${session.serverUrl}${USER_EVENTS_PATH}`;
   return await withAccessToken(source, async (token) => {
+    if (isAborted(signal)) {
+      return Result.ok(undefined);
+    }
     const controller = new AbortController();
     const abort = () => {
       controller.abort();
@@ -71,15 +78,22 @@ export const readUserEvents = async ({
     };
     const read = await Result.tryPromise({
       try: async () => {
-        const response = await fetch(url, {
-          method: "GET",
-          headers: {
-            Accept: "text/event-stream",
-            Authorization: `Bearer ${token}`,
-          },
-          signal: controller.signal,
-        });
-        if (!response.ok || response.body === null) {
+        const response = await readBeforeAbort(
+          fetch(url, {
+            method: "GET",
+            headers: {
+              Accept: "text/event-stream",
+              Authorization: `Bearer ${token}`,
+            },
+            signal: controller.signal,
+          }),
+          controller.signal,
+        );
+        if (
+          isAborted(controller.signal) ||
+          !response.ok ||
+          response.body === null
+        ) {
           return response.status;
         }
         heard();
@@ -87,15 +101,18 @@ export const readUserEvents = async ({
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         const parse = createSseParser();
-        for (;;) {
-          const chunk = await reader.read();
-          if (chunk.done) {
+        while (!isAborted(controller.signal)) {
+          const chunk = await readBeforeAbort(reader.read(), controller.signal);
+          if (chunk.done || isAborted(controller.signal)) {
             break;
           }
           heard();
           for (const { data } of parse(
             decoder.decode(chunk.value, { stream: true }),
           )) {
+            if (isAborted(controller.signal)) {
+              break;
+            }
             const event = parseUserRealtimeEvent(parseJson(data));
             if (event !== null) {
               onEvent(event);
@@ -109,8 +126,11 @@ export const readUserEvents = async ({
     });
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
+    if (isAborted(signal)) {
+      return Result.ok(undefined);
+    }
     if (Result.isError(read)) {
-      return signal.aborted ? Result.ok(undefined) : Result.err(read.error);
+      return Result.err(read.error);
     }
     const status = read.value;
     return status >= 200 && status < 300

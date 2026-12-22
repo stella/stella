@@ -156,6 +156,10 @@ export const MODEL_VISIBLE_MCP_TOOL_DEFINITIONS =
 const PURPOSE_BUILT_MCP_TOOL_DEFINITIONS = DEFAULT_MCP_TOOL_DEFINITIONS.filter(
   ({ name, scope }) =>
     MCP_DEFAULT_RESOURCE_SCOPES.some((candidate) => candidate === scope) &&
+    // Chat and advanced clients can poll individual runs. The default
+    // audience keeps the existing matter-wide playbook operation.
+    name !== "run_document_review" &&
+    name !== "read_document_review" &&
     name !== "list_capabilities" &&
     name !== "describe_capability" &&
     name !== MCP_CAPABILITY_EXECUTORS.read &&
@@ -403,6 +407,7 @@ export const LAW_MCP_TOOL_DISPOSITION = {
   search: "corpus",
   fetch: "corpus",
   search_case_law: "corpus",
+  preview_case_law_results: "corpus",
   resolve_case_law_decision: "corpus",
   resolve_law_citation: "corpus",
   case_law_coverage: "corpus",
@@ -442,6 +447,7 @@ export const MCP_PUBLIC_CORPUS_CLASS = {
   search: "search",
   fetch: "browse",
   search_case_law: "search",
+  preview_case_law_results: "browse",
   resolve_case_law_decision: "browse",
   resolve_law_citation: "browse",
   case_law_coverage: "browse",
@@ -500,7 +506,7 @@ const MCP_TOOL_DEFINITIONS_BY_MODE: Readonly<
   Record<McpMode, readonly McpToolDefinition[]>
 > = {
   advanced: DEFAULT_MCP_TOOL_DEFINITIONS,
-  default: PURPOSE_BUILT_MCP_TOOL_DEFINITIONS,
+  default: scopeDefinitionsToSurface(PURPOSE_BUILT_MCP_TOOL_DEFINITIONS),
   anonymized: ANONYMIZED_MCP_TOOL_DEFINITIONS,
   documents: DOCUMENTS_MCP_TOOL_DEFINITIONS,
   law: LAW_MCP_TOOL_DEFINITIONS,
@@ -618,6 +624,10 @@ export const getStaticMcpToolDefinition = (
   toolName: string,
   mode: McpMode = "default",
 ) => MCP_TOOL_DEFINITION_MAPS[mode].get(toolName);
+
+/** Chat chooses its tools through its own projection and permission checks. */
+export const getChatRegistryToolDefinition = (name: string) =>
+  MCP_TOOL_DEFINITION_MAPS.advanced.get(name);
 
 export const getStaticMcpToolOutputContract = (
   toolName: string,

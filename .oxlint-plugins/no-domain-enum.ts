@@ -2,7 +2,7 @@
 // literal unions or `as const` lookup tables. TypeScript enums emit runtime
 // objects and create a second representation of the same domain vocabulary.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -14,7 +14,7 @@ import {
 
 const PG_CORE = "drizzle-orm/pg-core";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-domain-enum" },
   rules: {
     "no-domain-enum": {
@@ -85,4 +85,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -87,6 +87,7 @@
       "passed": "Pārbaudīts pēc avotiem",
       "revised": "Pārbaudīts pēc avotiem. Tālāk seko labotā versija."
     },
+    "draftStorageFailed": "Šajā ierīcē nevar atjaunot melnrakstus.",
     "edit": {
       "action": "Rediģēt",
       "cancel": "Atcelt",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Šis solis darbojas jūsu datora pārlūkā, ar stella paplašinājumu. Lai to pabeigtu, atveriet šo sarunu tur, stella.",
     "elsewhereConnector": "Šis solis pievieno lietotni. Drošības dēļ lietotnes pievieno stella datorā, nevis lietotnē.",
-    "elsewhereOther": "Uz šo soli šajā lietotnes versijā nevar atbildēt. Pabeidziet to stella datorā.",
+    "elsewhereReview": "Pārskatiet ierosinātās izmaiņas dokumentu redaktorā. Pēc tam atgriezieties šeit un atsvaidziniet sarunu.",
     "elsewhereSecret": "Šim solim nepieciešama atslēga. Drošības dēļ atslēgas pievieno stella datorā, nevis lietotnē.",
+    "elsewhereUnreadable": "Lietotnei neizdevās ielādēt nākamo darbību. Lai turpinātu, atsvaidziniet sarunu vai atveriet to pārlūkā.",
     "emptyDescription": "Šeit tiks parādītas jaunās sarunas un nesenie pavedieni.",
     "emptyTitle": "Sarunu vēl nav",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Jauna saruna",
     "noMatchesDescription": "Neviens tērzēšanas nosaukums vai lieta nesatur “{search}”.",
     "noMatchesTitle": "Nav atbilstošu tērzēšanu",
+    "openChatWeb": "Atvērt sarunu pārlūkā",
     "pickDescription": "Izvēlieties pavedienu no saraksta vai sāciet jaunu ar +.",
     "pickFailed": "Neizdevās atvērt failu atlasītāju. Mēģiniet vēlreiz.",
     "pickTitle": "Izvēlieties sarunu",
@@ -302,6 +305,7 @@
       "sendNow": "Sūtīt tūlīt"
     },
     "reasoning": "Argumentācija",
+    "refreshChat": "Atsvaidzināt sarunu",
     "removeAttachment": "Noņemt {name}",
     "resend": "Nosūtīt vēlreiz",
     "retry": "Mēģināt vēlreiz",
@@ -485,6 +489,7 @@
       "resolve_comment": "Komentāra atrisināšana",
       "review_folder_consistency": "Mapes konsekvences pārbaude",
       "run-stella-query": "Lietas datu lasīšana",
+      "run_document_review": "Sākt dokumenta pārbaudi",
       "run_playbook": "Palaist pārbaudes ceļvedi",
       "save_clause": "Saglabāt klauzulu",
       "save_contact": "Saglabāt kontaktu",
@@ -556,27 +561,43 @@
     },
     "details": "Detalizēta informācija",
     "edit": {
+      "cancel": "Saglabāt pašreizējo režīmu",
+      "closeUnconfirmed": "Nav izmaiņu, ko saglabāt. Neizdevās apstiprināt, ka rediģēšanas sesija ir beigusies.",
       "done": "Gatavs",
-      "finishFailed": "Jūsu izmaiņas ir saglabātas, bet no tām vēl nav izveidota jauna versija. Vēlreiz pieskarieties Gatavs vai izejiet: nākamā rediģēšana turpināsies no tām.",
+      "finishFailed": "Jūsu izmaiņas ir saglabātas. Neizdevās apstiprināt, vai ir izveidota jauna versija. Pieskarieties pogai “Gatavs”, lai mēģinātu vēlreiz, vai atveriet dokumentu no jauna, lai to pārbaudītu.",
+      "leaseLost": "Rediģēšana ir apturēta. Lai turpinātu, vēlreiz atveriet dokumentu. Izejot zaudēsiet nesaglabātās izmaiņas.",
       "leave": "Iziet",
+      "mode": "Rediģēšanas režīms",
       "newerVersion": "Pa to laiku tika saglabāta jaunāka šī dokumenta versija, tāpēc labošana turpinās no tās. Tikko ierakstītais netika saglabāts.",
       "notSaved": "Vēl nav saglabāts",
       "notStored": "Pēdējās izmaiņas neizdevās saglabāt. Palieciet, lai mēģinātu vēlreiz, vai aizejiet bez tām.",
       "openFailed": "Šo dokumentu pašlaik nevar rediģēt",
+      "read": "Tikai lasīšanai",
+      "releaseRequest": "Kāds cits vēlas rediģēt šo dokumentu. Vai pabeigt rediģēšanu, lai šī persona varētu sākt?",
       "resumed": "Šim dokumentam ir nepabeigts labojums, tāpēc tas turpinās no turienes. Tikko ierakstītais netika saglabāts.",
       "saved": "Saglabāts",
       "saving": "Saglabā…",
+      "start": "Rediģēt tieši",
       "stay": "Palikt",
-      "takenOver": "Šo dokumentu tagad rediģē kāds cits. Jūsu izmaiņas kopš pēdējās saglabāšanas netika saglabātas."
+      "takenOver": "Šo dokumentu tagad rediģē kāds cits. Ja aiziesiet, nesaglabātās izmaiņas tiks zaudētas.",
+      "track": "Izsekot izmaiņas"
     },
     "failedTitle": "Šo dokumentu neizdevās atvērt",
     "failure": {
-      "android": "Android lietotnē dokumentus vēl nevar atvērt.",
+      "android": "Šim failam sistēmā Android nav priekšskatījuma.",
       "dataBoxUnreadable": "Failu neizdevās nolasīt ne kā datu pastkastes ziņojumu, ne kā piegādes apliecinājumu.",
       "failed": "Atverot radās kļūda. Pēc brīža mēģiniet vēlreiz.",
       "noFile": "Šim dokumentam vēl nav faila.",
       "offline": "Jūs esat bezsaistē. Izveidojiet savienojumu ar internetu un mēģiniet vēlreiz.",
-      "unsupported": "Lai atvērtu dokumentus, atjauniniet lietotni."
+      "unsupported": "Atjauniniet lietotni stella, lai šajā ierīcē atvērtu failus."
+    },
+    "find": {
+      "close": "Aizvērt meklēšanu",
+      "failed": "Meklēšana neizdevās",
+      "next": "Nākamā atbilstība",
+      "noMatches": "Nav atbilstību",
+      "previous": "Iepriekšējā atbilstība",
+      "title": "Meklēt dokumentā"
     },
     "fit": "Platums",
     "openOriginal": "Atvērt oriģinālu",
@@ -585,7 +606,7 @@
     "previewDescription": "Šis fails tiek atvērts sistēmas priekšskatījumā.",
     "retry": "Mēģināt vēlreiz",
     "title": "Dokuments",
-    "unrendered": "Šo dokumentu šeit nevar parādīt, taču sistēmas priekšskatījums, iespējams, to atvērs.",
+    "unrendered": "Dokumentu neizdevās parādīt. Mēģiniet to atvērt vēlreiz.",
     "unscannedContent": {
       "encrypted": "Daži iekšā esošie faili ir aizsargāti ar paroli, tāpēc tie netika pārbaudīti, vai tajos nav apdraudējumu.",
       "unsupportedCompression": "Daži iekšā esošie faili ir saspiesti formātā, ko stella nevar nolasīt, tāpēc tie netika pārbaudīti, vai tajos nav apdraudējumu."
@@ -710,10 +731,14 @@
     "moreSymbols": "Vairāk simbolu",
     "newLine": "Jauna rinda",
     "nextKeyboard": "Nākamā tastatūra",
-    "openToDictate": "Pieskarieties, lai diktētu. Atvērsies lietotne stella un ieslēgs mikrofonu.",
+    "noEmoji": "Nav atbilstošu emocijzīmju",
+    "openToDictate": "Diktēt lietotnē stella",
     "paste": "Ielīmēt diktēto",
+    "pins": "Sinhronizētie piespraustie vienumi",
+    "pinsExpired": "stella → Vairāk → Sinhronizētie piespraustie vienumi → Lietot tastatūrā 5 minūtes",
     "ready": "Pieskarieties, lai diktētu, vai turiet un runājiet",
     "recording": "Klausos… pieskarieties, lai apturētu",
+    "searchEmoji": "Meklēt emocijzīmes",
     "shift": "Pārslēgšanas taustiņš",
     "silent": "Nekas netika sadzirdēts.",
     "space": "atstarpe",
@@ -721,6 +746,15 @@
     "starting": "Palaiž…",
     "stop": "Apturēt",
     "symbols": "Cipari un simboli",
+    "timerChoose": "Izvēlieties taimeri lietotnē stella",
+    "timerDenied": "Piekļuve taimeriem liegta",
+    "timerFailed": "Darbība ar taimeri neizdevās",
+    "timerOffline": "Pārbaudiet savienojumu",
+    "timerPaused": "Taimeris apturēts",
+    "timerResumed": "Taimeris atsācis darboties",
+    "timerSetup": "Lai iespējotu taimerus, atveriet stella",
+    "timerStarted": "Taimeris palaists",
+    "timerUnknown": "Pirms mēģināt vēlreiz, pārbaudiet taimerus",
     "transcribing": "Pārvērš tekstā…",
     "undo": "Atsaukt"
   },
@@ -728,27 +762,24 @@
     "androidSetupEnable": "Pieskarieties Atvērt tastatūras iestatījumus un ieslēdziet stella.",
     "androidSetupMic": "Atļaujiet piekļuvi mikrofonam, lai tastatūra varētu ierakstīt tieši.",
     "androidSetupSwitch": "Pieskarieties Pārslēgt tastatūru vai tastatūras ikonai jebkurā lietotnē un izvēlieties stella.",
-    "fullAccessBody": "Tastatūra nedrīkst izmantot mikrofonu, tāpēc tās vietā ieraksta un tekstā pārvērš lietotne stella, tāpat kā sarunā. Pilna piekļuve ļauj šī iPhone tastatūrai un lietotnei nodot viena otrai diktēšanas sākumu, beigas un tās tekstu. Tastatūra nesaglabā neko no tā, ko rakstāt, un pati neveido tīkla savienojumu.",
+    "fullAccessBody": "Pilna piekļuve ļauj tastatūrai nosūtīt taimeru komandas lietotnei stella, izmantot jūsu atļautos piespraustos vienumus un sazināties ar lietotni diktēšanas laikā. Ja mikrofons ir gatavības režīmā vai diktējat lietotnē, audio tiek nosūtīts uz serveri transkripcijai. Ja mikrofons ir izslēgts, izvēlieties “Diktēt lietotnē stella”, lai sāktu diktēt lietotnē. Tastatūra nesaglabā ievadīto tekstu.",
     "fullAccessNotSeen": "Tastatūra vēl nav darbojusies ar pilnu piekļuvi.",
     "fullAccessOn": "Tastatūra darbojas ar pilnu piekļuvi.",
     "fullAccessTitle": "Kāpēc pilna piekļuve",
+    "handoffFailed": "Atveriet tastatūru un vēlreiz pieskarieties mikrofonam.",
     "hapticsHint": "Taustiņu un diktēšanas vibrācijas. Izslēgts atspējo visu haptisko atgriezenisko saiti.",
     "hapticsLight": "Viegla",
     "hapticsMedium": "Vidēja",
     "hapticsOff": "Izslēgts",
     "hapticsStrong": "Spēcīga",
     "hapticsTitle": "Haptiskā atgriezeniskā saite",
-    "layoutHint": "Burti, ko raksta stella tastatūra. Turiet burtu, lai izvēlētos tā variantu ar diakritisko zīmi: ě š č ř ž ý á í é ú ů ď ť ň un slovāku ä ô ľ ĺ ŕ. Bez pilnas piekļuves burti joprojām rakstās; tā vajadzīga tikai diktēšanai, un tastatūra tad izmanto jūsu iPhone valodas izkārtojumu.",
+    "layoutHint": "Turiet nospiestu burtu, lai izvēlētos diakritisko zīmi. Bez pilnas piekļuves varat rakstīt, izmantojot iPhone valodai atbilstošo tastatūras izkārtojumu.",
     "layoutQwerty": "Angļu (QWERTY)",
     "layoutQwertz": "Čehu (QWERTZ)",
     "layoutTitle": "Tastatūras izkārtojums",
     "micDenied": "Lietotnei stella nav atļauts izmantot mikrofonu. Atļaujiet to iestatījumos.",
     "micFailed": "Mikrofonu neizdevās ieslēgt. Mēģiniet vēlreiz.",
     "micOff": "Mikrofons ir izslēgts. Lai diktētu, pieskarieties tastatūras mikrofonam.",
-    "modeDictationBar": "Diktēšanas josla",
-    "modeFull": "Pilna tastatūra",
-    "modeHint": "Izvēlieties pilnu tastatūru ar diktēšanu augšā vai kompaktu diktēšanas joslu.",
-    "modeTitle": "Tastatūras režīms",
     "openKeyboardSettings": "Atvērt tastatūras iestatījumus",
     "openSettings": "Atvērt iestatījumus",
     "recordingHere": "Ieraksta stella tastatūrai. Atgriezieties lietotnē, kurā rakstījāt, ar atpakaļ saiti augšējā kreisajā stūrī vai pavelkot gar apakšējo malu, un apturiet diktēšanu tastatūrā.",
@@ -760,7 +791,7 @@
     "switchKeyboard": "Pārslēgt tastatūru",
     "title": "stella tastatūra",
     "warmActive": "Mikrofons paliek gatavs līdz {time}.",
-    "warmHint": "Izvēlēto laiku pēc diktēšanas stella tur mikrofonu atvērtu fonā, tāpēc nākamā diktēšana sākas uzreiz no tastatūras. Tikmēr iOS rāda mikrofona indikatoru. Nekas netiek ierakstīts vai nosūtīts, kamēr nepieskaraties tastatūras mikrofonam. Ja iespēja ir izslēgta, tastatūra katrai diktēšanai atver stella.",
+    "warmHint": "Izvēlēto laiku pēc diktēšanas stella tur mikrofonu atvērtu fonā, tāpēc nākamā diktēšana sākas uzreiz no tastatūras. Tikmēr iOS rāda mikrofona indikatoru. Nekas netiek ierakstīts vai nosūtīts, kamēr nepieskaraties tastatūras mikrofonam. Ja mikrofons ir izslēgts, izvēlieties “Diktēt lietotnē stella”, lai sāktu diktēt lietotnē.",
     "warmHours": "{hours, plural, zero {# stundu} one {# stunda} other {# stundas}}",
     "warmMinutes": "{minutes, plural, zero {# minūšu} one {# minūte} other {# minūtes}}",
     "warmOff": "Izslēgts",
@@ -817,6 +848,20 @@
     "documents": "Dokumenti",
     "emptyDescription": "Šeit būs redzami šīs lietas dokumenti un uzdevumi.",
     "emptyTitle": "Šeit vēl nekā nav",
+    "fileActions": {
+      "current": "Pašreizējā atrašanās vieta",
+      "loadFailed": "Neizdevās ielādēt mapes.",
+      "move": "Pārvietot…",
+      "moveHere": "Pārvietot šeit",
+      "name": "Faila nosaukums",
+      "rename": "Pārdēvēt",
+      "root": "Augstākais līmenis"
+    },
+    "filters": {
+      "all": "Visi",
+      "empty": "Nav atbilstošu vienumu",
+      "reset": "Rādīt visus"
+    },
     "kind": {
       "document": "Dokuments",
       "folder": "Mape",
@@ -946,6 +991,9 @@
   "more": {
     "timers": "Taimeri"
   },
+  "network": {
+    "offline": "Bezsaistē · izmaiņas sinhronizēsies, kad būs savienojums"
+  },
   "palette": {
     "noResults": "Nekas neatbilst “{query}”",
     "placeholder": "Meklējiet lietas un sarunas vai izpildiet komandu"
@@ -954,18 +1002,37 @@
     "hideList": "Paslēpt sarakstu",
     "showList": "Rādīt sarakstu"
   },
+  "pinSync": {
+    "disable": "Noņemt no tastatūras",
+    "enable": "Lietot tastatūrā 5 minūtes",
+    "enabled": "Šie piespraustie vienumi ir pieejami stella tastatūrā līdz 5 minūtēm.",
+    "failed": "Neizdevās ielādēt sinhronizētos piespraustos vienumus. Mēģiniet vēlreiz kopīgot grupas no datora lietotnes.",
+    "keyboardFailed": "Neizdevās mainīt tastatūras piekļuvi.",
+    "unavailable": "Neviena grupa nav sinhronizēta."
+  },
   "quickDictation": {
     "activityReady": "Diktāts ir gatavs",
     "activityReadyDetail": "Pieskarieties, lai pārskatītu tekstu stella",
     "activityRecording": "Notiek diktēšana",
     "activityRecordingDetail": "Pieskarieties Gatavs, lai pārskatītu tekstu",
+    "cleanupFailed": "Neizdevās uzlabot tekstu. Melnraksts palika nemainīts.",
     "copied": "Nokopēts",
     "copy": "Kopēt",
+    "copyFailed": "Neizdevās nokopēt tekstu.",
+    "discardFailed": "Neizdevās izdzēst ierakstu. Mēģiniet vēlreiz.",
     "documentName": "Diktāts {when}",
+    "export": "Eksportēt",
+    "exportMarkdown": "Markdown fails (.md)",
+    "exportText": "Teksta fails (.txt)",
     "none": "Neviens diktāts negaida. Sāciet ar darbības pogu, Siri vai vadības centrā.",
     "noneTitle": "Nav ko pārskatīt",
+    "openFailed": "Neizdevās atvērt ierakstu. Mēģiniet vēlreiz.",
+    "raw": "Nerediģēts",
+    "record": "Ierakstīt diktātu",
+    "saveDocx": "Word dokuments (.docx)",
     "saveFailed": "Tekstu neizdevās sagatavot saglabāšanai. Mēģiniet vēlreiz.",
     "sendToChat": "Sūtīt uz tērzēšanu",
+    "shareFailed": "Neizdevās kopīgot tekstu.",
     "text": "Diktētais teksts"
   },
   "role": {
@@ -1186,6 +1253,7 @@
     "loadMoreFailed": "Vairāk uzdevumu neizdevās ielādēt.",
     "loadOneFailed": "Šo uzdevumu neizdevās ielādēt.",
     "markDone": "Atzīmēt kā izpildītu",
+    "markedDone": "Uzdevums pabeigts",
     "matterTitle": "Lieta",
     "mattersFailed": "Jūsu lietas neizdevās ielādēt.",
     "membersFailed": "Neizdevās ielādēt lietas dalībniekus.",
@@ -1205,6 +1273,7 @@
     "priorityTitle": "Prioritāte",
     "readOnly": "Šis uzdevums ir no pievienota kalendāra, un to šeit nevar mainīt.",
     "reopen": "Atvērt atkārtoti",
+    "reopened": "Uzdevums atvērts no jauna",
     "retry": "Mēģināt vēlreiz",
     "saveFailed": "Izmaiņas neizdevās saglabāt. Mēģiniet vēlreiz.",
     "show": {
@@ -1241,6 +1310,10 @@
     "startTimer": "Sākt taimeri",
     "title": "Taimeri",
     "unavailable": "Jūsu organizācijā laika uzskaite nav ieslēgta."
+  },
+  "updates": {
+    "ready": "Atjauninājums ir gatavs",
+    "restart": "Restartēt"
   },
   "writes": {
     "consentNeeded": "Lai lietotnē veiktu izmaiņas, stella nepieciešama jūsu atļauja. Piesakieties vēlreiz, lai to piešķirtu.",

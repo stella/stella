@@ -289,6 +289,7 @@
         "refundDue": "Erstattung fällig",
         "summary": "Bezahlt {paid}, offen {outstanding}",
         "title": "Zahlungen",
+        "unconfirmed": "Die Zahlung wurde möglicherweise bereits erfasst. Prüfen Sie die Zahlungen zu dieser Rechnung, bevor Sie es erneut versuchen.",
         "void": "Zahlung stornieren",
         "voided": "Storniert"
       },
@@ -656,7 +657,7 @@
       "value": "Feldwert"
     },
     "datePrecision": "Datumsgenauigkeit",
-    "deleteBlockedByMattersCount": "Dieser Kontakt ist noch als Klient in Akten zugeordnet. Weisen Sie diese Akten neu zu oder löschen Sie sie, bevor Sie den Kontakt löschen.",
+    "deleteBlockedByMattersCount": "Kontakte, die in Akten oder auf Rechnungen als Klient eingetragen sind, können nicht gelöscht werden. Weisen Sie diese Akten zuerst neu zu oder löschen Sie sie, und löschen Sie diese Rechnungen. Kann eine Rechnung nicht gelöscht werden, bleibt auch ihr Klient erhalten.",
     "deleteBlockedCount": "Nicht entfernte Kontakte: {count}",
     "deleteContact": "Kontakt löschen",
     "deleteContactBlockedByMatters": "Dieser Kontakt ist noch als Klient in Akten zugeordnet. Weisen Sie diese Akten neu zu oder löschen Sie sie, bevor Sie den Kontakt löschen.",

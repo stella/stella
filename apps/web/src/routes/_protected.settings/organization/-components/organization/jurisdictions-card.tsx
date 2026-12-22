@@ -1,6 +1,6 @@
 import { useOptimistic, useRef, useState, useTransition } from "react";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -16,6 +16,7 @@ import {
   organizationSettingsOptions,
 } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   OrganizationJurisdictionsCardFrame,
   OrganizationJurisdictionsCardPending,
@@ -25,6 +26,7 @@ import { useSettingsMutation } from "@/routes/_protected.settings/organization/-
 export const OrganizationJurisdictionsCard = () => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const queryClient = useQueryClient();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const settingsQuery = useQuery(
     organizationSettingsOptions({
@@ -53,18 +55,24 @@ export const OrganizationJurisdictionsCard = () => {
   const selected = immediateSelected ?? optimisticSelected;
   const [, startSelectionTransition] = useTransition();
 
-  const updateMutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId:
-        "OrganizationJurisdictionsCard.updateMutation.useSettingsMutation",
-    },
+  const saveJurisdictions = resourceMutation({
+    mutation: "updatePracticeJurisdictions",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (next: PracticeJurisdiction[]) =>
       unwrapApiResponse(
         await api["organization-settings"]["practice-jurisdictions"].post({
           practiceJurisdictions: next,
         }),
       ),
+  });
+  const updateMutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId:
+        "OrganizationJurisdictionsCard.updateMutation.useSettingsMutation",
+    },
+    mutationFn: saveJurisdictions,
     invalidate: organizationSettingsKeys.all,
     errorToast: { title: t("errors.actionFailed") },
   });

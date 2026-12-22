@@ -153,8 +153,9 @@ const termMatches = (
 ): TermMatch[] => {
   const matches: TermMatch[] = [];
   for (let start = 0; start < words.length; start += 1) {
-    for (const [termIndex, term] of terms.entries()) {
-      if (term.length > words.length - start) {
+    for (let termIndex = 0; termIndex < terms.length; termIndex += 1) {
+      const term = terms.at(termIndex);
+      if (term === undefined || term.length > words.length - start) {
         continue;
       }
       const matched = term.every((queryWord, offset) => {
@@ -201,6 +202,9 @@ const bestWindow = (
       : endWord.end - startWord.start;
   };
 
+  // Mark each term with the window that last counted it. Repeated matches
+  // still count toward the tie-breaker without a new Set for each word.
+  const seenAt: number[] = [];
   let best: Window | null = null;
   let budgetEnd = 0;
   // Matches are produced in start order, so a cursor over them is enough to
@@ -231,7 +235,7 @@ const bestWindow = (
       end = Math.max(end, match.end);
     }
 
-    const seen = new Set<number>();
+    let distinct = 0;
     let held = 0;
     for (let index = cursor; index < matches.length; index += 1) {
       const match = matches.at(index);
@@ -241,15 +245,18 @@ const bestWindow = (
       if (match.end > end) {
         continue;
       }
-      seen.add(match.termIndex);
+      if (seenAt[match.termIndex] !== start) {
+        seenAt[match.termIndex] = start;
+        distinct += 1;
+      }
       held += 1;
     }
     if (
       best === null ||
-      seen.size > best.terms ||
-      (seen.size === best.terms && held > best.matches)
+      distinct > best.terms ||
+      (distinct === best.terms && held > best.matches)
     ) {
-      best = { start, end, terms: seen.size, matches: held };
+      best = { start, end, terms: distinct, matches: held };
     }
   }
   return best;

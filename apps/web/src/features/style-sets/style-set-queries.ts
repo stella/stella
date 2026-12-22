@@ -60,7 +60,7 @@ export const styleSetsKeys = {
   ],
 };
 
-const requirePreviewBuffer = (data: unknown): ArrayBuffer => {
+export const requirePreviewBuffer = (data: unknown): ArrayBuffer => {
   if (data instanceof ArrayBuffer) {
     return data;
   }

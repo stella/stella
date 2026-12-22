@@ -185,7 +185,13 @@ const turnOutcomeTypeOf = (metadata: unknown): unknown => {
  */
 export const memberWaitsOf = (
   message: MemberWaitMessage | null | undefined,
-): ChatMemberWait[] => {
+): ChatMemberWait[] => memberWaitPartsOf(message).map(({ wait }) => wait);
+
+/** Clients need the original call to show the input and answer its interrupt.
+ * Return the exact stored part, including calls inside suspended children. */
+export const memberWaitPartsOf = (
+  message: MemberWaitMessage | null | undefined,
+) => {
   if (message?.role !== "assistant") {
     return [];
   }
@@ -195,7 +201,7 @@ export const memberWaitsOf = (
   }
   return waitingParts(message.parts).flatMap((part) => {
     const wait = memberWaitOfPart(part);
-    return wait === null ? [] : [wait];
+    return wait === null ? [] : [{ wait, part }];
   });
 };
 

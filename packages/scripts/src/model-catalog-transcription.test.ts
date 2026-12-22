@@ -86,6 +86,19 @@ test("a dropped model, a moved price, a new region, lost retention and an unrevi
   ]);
 });
 
+test("reviewing a transcription route leaves other variants discoverable", () => {
+  const listings = matchingListings();
+  const zeroRetention = zeroRetentionOfOffered();
+  const variant = "elevenlabs/scribe-v3-example";
+  for (const modelId of ["elevenlabs/scribe-v3", variant]) {
+    listings.global.set(modelId, 0.00001);
+    zeroRetention.add(modelId);
+  }
+  expect(checkTranscriptionCatalog({ listings, zeroRetention })).toEqual([
+    expect.objectContaining({ kind: "new", modelId: variant }),
+  ]);
+});
+
 test("a model without a zero-retention endpoint is never proposed", () => {
   const listings = matchingListings();
   listings.global.set("openai/gpt-transcribe", 0.000075);

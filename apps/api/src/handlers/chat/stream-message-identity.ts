@@ -16,6 +16,7 @@ import {
   CHAT_TOOL_DECLINED_ERROR,
   isDeclinedChatToolCall,
 } from "@stll/api-contract/chat-declined-call";
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
@@ -573,7 +574,7 @@ const mergeSnapshotAssistantMessages = ({
       continue;
     }
     if (message.role !== "assistant") {
-      order.push(...reasoning, message);
+      pushEach(order, [...reasoning, message]);
       reasoning = [];
       continue;
     }
@@ -591,11 +592,11 @@ const mergeSnapshotAssistantMessages = ({
       order.push(message);
     } else {
       group.copies.push(message);
-      group.reasoning.push(...reasoning);
+      pushEach(group.reasoning, reasoning);
     }
     reasoning = [];
   }
-  order.push(...reasoning);
+  pushEach(order, reasoning);
   const result: SnapshotMessage[] = [];
   for (const message of order) {
     const group = groupsByFirstCopy.get(message);
@@ -603,7 +604,7 @@ const mergeSnapshotAssistantMessages = ({
       result.push(message);
       continue;
     }
-    result.push(...group.reasoning, mergeCopies(group));
+    pushEach(result, [...group.reasoning, mergeCopies(group)]);
   }
   return result;
 };
@@ -631,7 +632,7 @@ const mergeCopies = ({
       contents.push(copy.content);
     }
     if (copy.toolCalls !== undefined) {
-      toolCalls.push(...copy.toolCalls);
+      pushEach(toolCalls, copy.toolCalls);
     }
     for (const [k, v] of Object.entries(readToolCallMetadata(copy) ?? {})) {
       toolCallMetadataEntries.set(k, v);

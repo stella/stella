@@ -6,7 +6,10 @@ import { createCaseLawDecisionRouteParams } from "@stll/api-contract/case-law-de
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
 import { annotationTextAnchors } from "@stll/decision-reader/annotation-anchors";
 import { isPlainPrimaryClick } from "@stll/decision-reader/citation-click";
-import { LEGAL_CITATION_LINK_CLASS_NAME } from "@stll/decision-reader/citation-link";
+import {
+  ExternalCitationLink,
+  LEGAL_CITATION_LINK_CLASS_NAME,
+} from "@stll/decision-reader/citation-link";
 import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -15,37 +18,16 @@ import { createCaseDecisionViewTab } from "@/components/inspector/case-decision-
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
 
-export type LibraryStatuteTarget = {
-  documentId: string;
-  country: string;
-  eli: string;
-  slug: string | null;
-  title: string;
-  versionValidFrom: string | null;
-};
+import type { LibrarySectionCitations } from "./library-queries";
 
-export type LibraryDecisionTarget = {
-  id: string;
-  caseNumber: string;
-  court: string;
-  country: string;
-  language: string | null;
-  slug: string | null;
-};
-
-export type LibraryCitationOccurrenceItem = {
-  id: string;
-  targetKind: string;
-  targetEli: string | null;
-  targetProvisionAnchor: string | null;
-  targetDecisionId: string | null;
-  rawText: string;
-  blockAnchorId: string;
-  startOffset: number;
-  endOffset: number;
-  statuteTarget?: LibraryStatuteTarget | null;
-  decisionTarget?: LibraryDecisionTarget | null;
-};
+type LibraryCitationOccurrenceItem =
+  LibrarySectionCitations["occurrences"][number];
+type LibraryStatuteTarget = NonNullable<
+  LibraryCitationOccurrenceItem["statuteTarget"]
+>;
+type LibraryDecisionTarget = NonNullable<
+  LibraryCitationOccurrenceItem["decisionTarget"]
+>;
 
 export const useOpenLibraryCitation = () => {
   const openView = useInspectorTabsStore((s) => s.openView);
@@ -241,7 +223,11 @@ const renderInlineCitationLink = ({
     );
   }
 
-  return children;
+  return occ.sourceUrl ? (
+    <ExternalCitationLink href={occ.sourceUrl}>{children}</ExternalCitationLink>
+  ) : (
+    children
+  );
 };
 
 const buildPieceCitationAnchors = ({
@@ -264,7 +250,9 @@ const buildPieceCitationAnchors = ({
         occ.startOffset >= 0 &&
         occ.endOffset > occ.startOffset &&
         occ.endOffset <= textLength &&
-        (Boolean(occ.statuteTarget) || Boolean(occ.decisionTarget)),
+        (Boolean(occ.statuteTarget) ||
+          Boolean(occ.decisionTarget) ||
+          Boolean(occ.sourceUrl)),
     )
     .toSorted(
       (a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset,

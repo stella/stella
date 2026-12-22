@@ -463,11 +463,19 @@ const resolveFilePropertyId = async ({
     versionIds,
     workspaceId,
   });
-  const only = candidates.length === 1 ? candidates.at(0) : undefined;
-  if (only !== undefined) {
-    return { status: "ok", filePropertyId: only.propertyId };
+  const [first, ...others] = candidates;
+  const asCandidateIssue = ({
+    name,
+    propertyId,
+  }: (typeof candidates)[number]) => ({
+    path: "source.file_property_id",
+    message: `${propertyId} is the "${name}" file property`,
+    reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
+  });
+  if (first !== undefined && others.length === 0) {
+    return { status: "ok", filePropertyId: first.propertyId };
   }
-  if (candidates.length === 0) {
+  if (first === undefined) {
     return {
       status: "error",
       response: notFoundResult(
@@ -484,11 +492,7 @@ const resolveFilePropertyId = async ({
       hint: `Call ${toolName} again with source.file_property_id set to one of: ${candidates
         .map(({ name, propertyId }) => `${propertyId} (${name})`)
         .join(", ")}.`,
-      issues: candidates.map(({ name, propertyId }) => ({
-        path: "source.file_property_id",
-        message: `${propertyId} is the "${name}" file property`,
-        reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
-      })),
+      issues: [asCandidateIssue(first), ...others.map(asCandidateIssue)],
     }),
   };
 };

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { guardEnforcesLine } from "../../../scripts/guard-rollouts.ts";
+import { sourceLineNumber } from "../../../scripts/source-line-number.ts";
 
 const GUARD = "settings-button-size";
 const MAINVIEW_DIRECTORY = "apps/desktop/src/mainview";
@@ -25,7 +26,13 @@ const sizedButtons = (file: string, source: string): SizedButton[] =>
     if (tag !== "Button") {
       return [];
     }
-    return [{ file, line: before.split("\n").length, size: match[1] ?? "" }];
+    return [
+      {
+        file,
+        line: sourceLineNumber(source, match.index),
+        size: match[1] ?? "",
+      },
+    ];
   });
 
 // A row's action sits beside the other rows' actions on one page: Sign

@@ -24,7 +24,7 @@ type OutlookApiRequestOptions<TResponse> = {
 type OutlookApiClientDependencies = {
   readonly auth: Pick<
     OutlookAuth,
-    "forget" | "getAccessToken" | "refreshAfterUnauthorized"
+    "forgetIfCurrent" | "getAccessToken" | "refreshAfterUnauthorized"
   >;
   readonly baseUrl: string;
   readonly fetch: (input: string, init: RequestInit) => Promise<Response>;
@@ -74,20 +74,24 @@ export const createOutlookApiClient =
     if (token === null) {
       throw signedOut();
     }
-    let response = await send(token);
-    if (response.status === UNAUTHORIZED) {
-      // One refresh, then one retry; a second refusal ends the session.
+    const sendWithRefresh = async () => {
+      const first = await send(token);
+      if (first.status !== UNAUTHORIZED) {
+        return first;
+      }
       const refreshed = await auth.refreshAfterUnauthorized(token);
       if (refreshed === null) {
         throw signedOut();
       }
-      response = await send(refreshed);
-      if (response.status === UNAUTHORIZED) {
-        auth.forget();
+      const retry = await send(refreshed);
+      if (retry.status === UNAUTHORIZED) {
+        auth.forgetIfCurrent(refreshed);
         throw signedOut();
       }
-    }
+      return retry;
+    };
 
+    const response = await sendWithRefresh();
     const decoded = await Result.tryPromise(
       async (): Promise<unknown> => await response.json(),
     );

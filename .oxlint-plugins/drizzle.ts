@@ -1,5 +1,4 @@
-import type { CreateOnceRule } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { CreateOnceRule, Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -136,7 +135,7 @@ const rule = (mutation: "delete" | "update"): CreateOnceRule => ({
   },
 });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "drizzle" },
   rules: {
     "no-direct-entity-reparent": {
@@ -215,4 +214,4 @@ export default eslintCompatPlugin({
       ...rule("update"),
     },
   },
-});
+} satisfies Plugin;

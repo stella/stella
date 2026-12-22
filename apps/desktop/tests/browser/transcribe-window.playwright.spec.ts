@@ -417,6 +417,7 @@ const open = async (
         transcribe_pause: () => null,
         transcribe_resume: () => null,
         transcribe_stop: () => null,
+        transcribe_teach_fix: () => null,
       };
     },
   });
@@ -1496,6 +1497,72 @@ test("sidebar footer shows the signed-in user and opens settings", async ({
 
   await accountButton.click();
   expect(await lastCall(page, "transcribe_open_settings")).toBeTruthy();
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("editing a misspelled word in the cleaned-up editor suggests saving a learned fix", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", {
+    history: [
+      {
+        ...KEPT[0],
+        cleaned: {
+          ...KEPT[0].cleaned,
+          markdown: "The client accepts the settlement.",
+          parts: [
+            { markdown: "The client accepts the settlement.", cleaned: true },
+          ],
+        },
+      },
+    ],
+  });
+  await historyRow(page, "Porada s klientem").click();
+  const editor = cleanedEditor(page);
+  const line = editor.getByText("the settlement.", { exact: false });
+  await expect(line).toBeVisible();
+
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("ant.");
+
+  const saveFix = cleanedPane(page).getByRole("button", {
+    name: en.dictation.fixPanel.save,
+  });
+  await expect(saveFix).toBeVisible();
+  await expect(cleanedPane(page)).toContainText("settlement");
+  await saveFix.click();
+  await expect(saveFix).toHaveCount(0);
+  expect(await lastCall(page, "transcribe_teach_fix")).toMatchObject({
+    from: "settlement",
+    to: "settlemant",
+  });
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("switching cleanup style in the Cleaned up pane re-runs cleanup with the selected style", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light");
+  await transcribeAll(page);
+  await expect(cleanedEditor(page)).toBeVisible();
+
+  await cleanedPane(page)
+    .getByRole("button", { name: en.dictation.cleanupStyle.title })
+    .click();
+  await page
+    .getByRole("menuitemradio", { name: en.dictation.cleanupStyle.notes.title })
+    .click();
+  await expect(cleanedEditor(page)).toBeVisible();
+  expect(requestOf(await lastCall(page, "transcribe_clean_up"))).toMatchObject({
+    style: "notes",
+  });
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });

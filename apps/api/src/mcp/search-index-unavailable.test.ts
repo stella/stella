@@ -6,7 +6,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import {
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
 import { createTestState } from "@stll/test-state";
@@ -31,10 +30,7 @@ import {
 import { corpusSearchGroupToken } from "@/api/lib/legal-search/corpus-search-cursor";
 import { RELEVANCE_ORDER } from "@/api/lib/legal-search/corpus-search-order";
 import { PublicLawStatementError } from "@/api/lib/legal-search/public-law-statement-error";
-import {
-  PUBLIC_READ_TIMEOUT_HINT,
-  publicReadTimeoutResponse,
-} from "@/api/lib/legal-search/public-read-timeout";
+import { publicReadTimeoutResponse } from "@/api/lib/legal-search/public-read-timeout";
 import {
   getPublicReadSignal,
   getPublicReadStatementTimeoutMs,
@@ -48,7 +44,6 @@ import {
 } from "@/api/lib/legal-search/search-index-unavailable";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import {
-  remainingRequestBudgetMs,
   requestBudgetExpiry,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
@@ -60,21 +55,12 @@ import {
 import { RELEASE_SCRIPT } from "@/api/lib/rate-limit/concurrency-lease";
 import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
-import { createCompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import type { McpMode } from "@/api/mcp/constants";
 import { MCP_ERROR_CODES } from "@/api/mcp/error-codes";
-import { createLegislationContinuation } from "@/api/mcp/legislation-tools";
-import {
-  combinedSearchSlotWait,
-  CONTINUABLE_PUBLIC_READ_TOOLS,
-  PUBLIC_READ_RESPONSE_DEADLINE_MS,
-  runAfterSlotWait,
-} from "@/api/mcp/public-read-continuation";
 import {
   LAW_MCP_TOOL_DISPOSITION,
   MCP_PUBLIC_CORPUS_CLASS,
 } from "@/api/mcp/static-tool-definitions";
-import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import type { McpToolResponse } from "@/api/mcp/tool-types";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import {
@@ -89,7 +75,6 @@ import {
 } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import {
   createFakePublicReadSlots,
   createManualTiming,
@@ -198,11 +183,6 @@ const scanUnreachableIndex = async (): Promise<never> => {
   throw new Error("the scan succeeded against an unreachable index");
 };
 
-/**
- * A context with continuations of its own. The default continuation is one
- * per process and joins a call to a run with the same caller and arguments,
- * so a run one test leaves behind would answer the next test's call.
- */
 const createContext = (): AuthorizedMcpRequestContext => {
   const { safeDb, scopedDb } = createScopedDbMock({
     query: {
@@ -233,15 +213,6 @@ const createContext = (): AuthorizedMcpRequestContext => {
       readCaseLawCourtNames: async () => await Promise.resolve([]),
       searchDecisionsHandler: asTestRaw(scanUnreachableIndex),
       searchLegislationHandler: asTestRaw(scanUnreachableIndex),
-      compatCorpusContinuation: createCompatCorpusContinuation({
-        store: createFakeContinuationStore().store,
-      }),
-      caseLawSearchContinuation: createCaseLawContinuation({
-        store: createFakeContinuationStore().store,
-      }),
-      legislationSearchContinuation: createLegislationContinuation({
-        store: createFakeContinuationStore().store,
-      }),
     },
     userId: toSafeId<"user">("user_1"),
     userEmail: "standard@example.test",
@@ -278,8 +249,6 @@ type IndexBackedTool = {
   file: string;
   toolName: string;
   mode: McpMode;
-  /** What the surface answers when its latency budget cuts the read. */
-  deadline: DeadlineAnswer;
   /** The tool's call in its mode, with a context and query the case picks. */
   call: (
     context: McpToolCall["context"],
@@ -288,34 +257,14 @@ type IndexBackedTool = {
 };
 
 /**
- * What a read its latency budget cut answers, per kind, and how its call is
- * logged. A cut corpus read is never a finished result: every kind but the
- * explicit timeout logs `still_running`, never `ok`.
+ * What a search its latency budget cut answers, and how its call is logged:
+ * the narrowing timeout, never a page or a promise to finish later.
  */
-const DEADLINE_ANSWERS = {
-  /** A page without the corpus hits yet, whose cursor reads it again. */
-  "cut-page": {
-    isError: false,
-    payload: {
-      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-      nextCursor: expect.any(String),
-    },
-    outcome: "still_running",
-  },
-  /** A continuation the caller polls. */
-  running: {
-    isError: false,
-    payload: { status: "running" },
-    outcome: "still_running",
-  },
-  /** A surface with no continuation: a retryable timeout. */
-  timeout: {
-    isError: true,
-    payload: { error: { code: "public_read_timeout", retryable: true } },
-    outcome: "tool_error",
-  },
+const DEADLINE_ANSWER = {
+  isError: true,
+  payload: { error: { code: "public_read_timeout", retryable: false } },
+  outcome: "tool_error",
 } as const;
-type DeadlineAnswer = keyof typeof DEADLINE_ANSWERS;
 
 /** A row whose arguments are typed by the tool it names. */
 const indexBacked = <
@@ -325,13 +274,11 @@ const indexBacked = <
   file: string;
   toolName: TName;
   mode: McpMode;
-  deadline: DeadlineAnswer;
   args: (query: string) => McpToolCall<TName, TArgs>["args"];
 }): IndexBackedTool => ({
   file: row.file,
   toolName: row.toolName,
   mode: row.mode,
-  deadline: row.deadline,
   call: async (context, query = "smlouva") =>
     await handleMcpToolCall<TName, TArgs>({
       args: row.args(query),
@@ -346,28 +293,24 @@ const INDEX_BACKED_TOOLS: readonly IndexBackedTool[] = [
     file: "stella-tools.ts",
     toolName: "search_case_law",
     mode: "default",
-    deadline: "running",
     args: (query) => ({ country: "CZE", queries: [query] }),
   }),
   indexBacked({
     file: "legislation-tools.ts",
     toolName: "search_legislation",
     mode: "default",
-    deadline: "running",
     args: (query) => ({ country: "CZE", query }),
   }),
   indexBacked({
     file: "compat-corpus.ts",
     toolName: "search",
     mode: "default",
-    deadline: "cut-page",
     args: (query) => ({ query }),
   }),
   indexBacked({
     file: "compat-corpus.ts",
     toolName: "search",
     mode: "law",
-    deadline: "cut-page",
     args: (query) => ({ query }),
   }),
 ];
@@ -380,13 +323,6 @@ const INDEX_SEAMS = [
 
 /** Where the seams are defined rather than used. */
 const SEAM_OWNER = "public-law-handlers.ts";
-
-/**
- * The response deadline for a read whose handler answers at once. The call
- * must end on the handler's answer, never on this deadline: a deadline the
- * runner's scheduling can outlast turns the answer into a continuation.
- */
-const ANSWERED_READ_DEADLINE_MS = 10_000;
 
 describe("search_index_unavailable", () => {
   test("is one of the closed envelope codes", () => {
@@ -413,20 +349,6 @@ describe("search_index_unavailable", () => {
       expect(payloadOf(result)).toEqual(EXPECTED_ENVELOPE);
     });
   }
-
-  test("a surface answers a cut read with a continuation exactly when it is continuable", () => {
-    expect(
-      INDEX_BACKED_TOOLS.map(({ toolName, mode, deadline }) => ({
-        surface: `${toolName} (${mode})`,
-        running: deadline === "running",
-      })),
-    ).toEqual(
-      INDEX_BACKED_TOOLS.map(({ toolName, mode }) => ({
-        surface: `${toolName} (${mode})`,
-        running: CONTINUABLE_PUBLIC_READ_TOOLS.has(toolName),
-      })),
-    );
-  });
 
   describe("with no serving generation", () => {
     const absent = (family: CorpusFamily) =>
@@ -723,7 +645,7 @@ describe("a search the tool's latency budget ends is a timeout", () => {
       })();
       // The surface's own row says what it answers; "ask again" is never
       // logged as a result.
-      const expected = DEADLINE_ANSWERS[tool.deadline];
+      const expected = DEADLINE_ANSWER;
       expect(result.isError === true).toBe(expected.isError);
       expect(payloadOf(result)).toMatchObject(expected.payload);
       expect(outcomes).toEqual([expected.outcome]);
@@ -739,15 +661,8 @@ describe("a search the tool's latency budget ends is a timeout", () => {
   }
 
   for (const tool of INDEX_BACKED_TOOLS) {
-    test(`${tool.toolName} (${tool.mode}) maps a returned timeout envelope to a retryable timeout`, async () => {
-      const base = createContext();
-      const context = {
-        ...base,
-        testDependencies: {
-          ...base.testDependencies,
-          publicReadResponseDeadlineMs: ANSWERED_READ_DEADLINE_MS,
-        },
-      };
+    test(`${tool.toolName} (${tool.mode}) maps a returned timeout envelope to the narrowing timeout`, async () => {
+      const context = createContext();
       const timedOut = async () =>
         await Promise.resolve(
           publicReadTimeoutResponse({
@@ -765,18 +680,8 @@ describe("a search the tool's latency budget ends is a timeout", () => {
       });
 
       expect(result.isError).toBe(true);
-      // A continued read and search_case_law answer their own timeouts with
-      // a hint of their own: the one repeat, then the narrowing.
       expect(payloadOf(result)).toMatchObject({
-        error:
-          tool.toolName === "search_case_law" ||
-          CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)
-            ? { code: "public_read_timeout", retryable: true }
-            : {
-                code: "public_read_timeout",
-                hint: PUBLIC_READ_TIMEOUT_HINT,
-                retryable: true,
-              },
+        error: { code: "public_read_timeout", retryable: false },
       });
     });
   }
@@ -893,9 +798,6 @@ describe("public corpus statement budgets", () => {
     expect(classes.has("search_boe_legislation")).toBe(false);
     const exercised: string[] = [];
     const admitted: string[] = [];
-    // Compatibility search leases its corpus and matter reads within the tool.
-    const leasesAtDispatch = (name: string) =>
-      name !== "search" && !CONTINUABLE_PUBLIC_READ_TOOLS.has(name);
     const success = {
       content: [{ type: "text", text: "read complete" }],
     } satisfies CallToolResult;
@@ -920,9 +822,7 @@ describe("public corpus statement budgets", () => {
           },
           dispatchGatewayToolCall: async () => {
             exercised.push(toolName);
-            if (leasesAtDispatch(toolName)) {
-              expect(admitted.at(-1)).toBe(toolName);
-            }
+            expect(admitted.at(-1)).toBe(toolName);
             expect(getPublicReadSignal()).toBeDefined();
             expect(getPublicReadStatementTimeoutMs()).toBe(
               PUBLIC_READ_STATEMENT_TIMEOUT_MS[corpusClass],
@@ -939,9 +839,7 @@ describe("public corpus statement budgets", () => {
       expect(getPublicReadStatementTimeoutMs()).toBeUndefined();
     }
     expect(exercised.toSorted()).toEqual([...classes.keys()].toSorted());
-    expect(admitted.toSorted()).toEqual(
-      exercised.filter(leasesAtDispatch).toSorted(),
-    );
+    expect(admitted.toSorted()).toEqual(exercised.toSorted());
   });
 
   test("upstream-only dispatch does not acquire a public-read budget", async () => {
@@ -1104,10 +1002,10 @@ describe("public corpus statement budgets", () => {
     { spentMs: 0, budgetMs: 2000, waitMs: 1000 },
     { spentMs: 400, budgetMs: 2000, waitMs: 600 },
     { spentMs: 1200, budgetMs: 2000, waitMs: 0 },
-    { spentMs: 400, budgetMs: 8000, waitMs: 2500 },
-    // A longer budget does not move the answer past the response deadline.
-    { spentMs: 4000, budgetMs: 8000, waitMs: 1000 },
-    { spentMs: 5500, budgetMs: 8000, waitMs: 0 },
+    // A longer budget waits up to half of what is left.
+    { spentMs: 400, budgetMs: 8000, waitMs: 3800 },
+    { spentMs: 4000, budgetMs: 8000, waitMs: 2000 },
+    { spentMs: 0, budgetMs: 20_000, waitMs: 10_000 },
   ])(
     "a wait comes out of the call's own budget: $spentMs of $budgetMs ms spent leaves $waitMs",
     async ({ spentMs, budgetMs, waitMs }) => {
@@ -1170,99 +1068,7 @@ describe("public corpus statement budgets", () => {
     },
   );
 
-  test("a read that waited runs under the deadline a continued read answers by", async () => {
-    const startedAt = 10_000;
-    let requestNow = startedAt;
-    const now = spyOn(performance, "now").mockImplementation(() => requestNow);
-    const clock = createManualTiming();
-    const slots = createFakePublicReadSlots(clock.timing.now);
-    const admission = {
-      limit: 1,
-      timing: clock.timing,
-      random: () => 0.5,
-      redis: slots.redis,
-    };
-    const context = createContext();
-    const finish = Promise.withResolvers<undefined>();
-    const remainingAtWork: (number | undefined)[] = [];
-    const read = async () =>
-      await runWithinRequestLatencyBudget(
-        { label: "read_statute", budgetMs: 8000, startedAtMs: startedAt },
-        async () =>
-          await handleMcpToolCall({
-            toolName: "read_statute",
-            args: { eli: "eli/cz/sb/2006/262" },
-            context,
-            dependencies: {
-              admitPublicRead: async (options) =>
-                await withMcpPublicReadAdmission({ ...options, ...admission }),
-              dispatchGatewayToolCall: async () => {
-                remainingAtWork.push(remainingRequestBudgetMs());
-                await finish.promise;
-                return {
-                  type: "external_mcp",
-                  result: { content: [{ type: "text", text: "complete" }] },
-                };
-              },
-            },
-          }),
-      );
-    try {
-      const unwaited = read();
-      await clock.advance(0);
-      // A read that did not wait keeps its tool's budget.
-      expect(remainingAtWork).toEqual([8000]);
-      const waited = read();
-      await clock.advance(1000);
-      requestNow = startedAt + 1000;
-      finish.resolve(undefined);
-      await clock.advance(100);
-      await Promise.all([unwaited, waited]);
-      expect(remainingAtWork).toEqual([
-        8000,
-        PUBLIC_READ_RESPONSE_DEADLINE_MS - 1000,
-      ]);
-    } finally {
-      finish.resolve(undefined);
-      now.mockRestore();
-    }
-  });
-
-  test("a waited read keeps a tool budget shorter than that deadline", () => {
-    const now = spyOn(performance, "now").mockReturnValue(10_000);
-    try {
-      expect(
-        runWithinRequestLatencyBudget(
-          { label: "read", budgetMs: 2500, startedAtMs: 10_000 - 2000 },
-          () =>
-            runAfterSlotWait({ label: "read", waitedMs: 500 }, () =>
-              remainingRequestBudgetMs(),
-            ),
-        ),
-      ).toBe(500);
-    } finally {
-      now.mockRestore();
-    }
-  });
-
-  test("the matter read of a combined search waits until the response deadline, from the call's start", () => {
-    const now = spyOn(performance, "now").mockReturnValue(10_000);
-    try {
-      expect(
-        runWithinRequestLatencyBudget(
-          { label: "search", budgetMs: 30_000, startedAtMs: 10_000 - 1500 },
-          combinedSearchSlotWait,
-        ),
-      ).toEqual({
-        type: "bounded",
-        maxMs: PUBLIC_READ_RESPONSE_DEADLINE_MS - 1500,
-      });
-    } finally {
-      now.mockRestore();
-    }
-  });
-
-  test("the matter read of a combined search waits as long as a continued read answers in", async () => {
+  test("a combined search waits for its caller slot up to half its time left, then answers busy", async () => {
     const logs = installRecordingLogger();
     const now = spyOn(performance, "now").mockReturnValue(10_000);
     const clock = createManualTiming();
@@ -1285,26 +1091,33 @@ describe("public corpus statement budgets", () => {
     try {
       await clock.advance(0);
       let answered = false;
-      const call = handleMcpToolCall({
-        toolName: "search",
-        args: { query: "smlouva" },
-        context: {
-          ...context,
-          testDependencies: {
-            ...context.testDependencies,
-            admitPublicRead: async (options) =>
-              await withMcpPublicReadAdmission({ ...options, ...admission }),
-            getSearchReader: () => {
-              searched = true;
-              return panic("A refused search must not read matters");
+      const call = runWithinRequestLatencyBudget(
+        { label: "search", budgetMs: 30_000, startedAtMs: 10_000 },
+        async () =>
+          await handleMcpToolCall({
+            toolName: "search",
+            args: { query: "smlouva" },
+            context: {
+              ...context,
+              testDependencies: {
+                ...context.testDependencies,
+                admitPublicRead: async (options) =>
+                  await withMcpPublicReadAdmission({
+                    ...options,
+                    ...admission,
+                  }),
+                getSearchReader: () => {
+                  searched = true;
+                  return panic("A refused search must not read matters");
+                },
+              },
             },
-          },
-        },
-      }).then((result) => {
+          }),
+      ).then((result) => {
         answered = true;
         return result;
       });
-      await clock.advance(PUBLIC_READ_RESPONSE_DEADLINE_MS - 1);
+      await clock.advance(15_000 - 1);
       expect(answered).toBe(false);
       await clock.advance(1);
       expect(answered).toBe(true);
@@ -1316,7 +1129,7 @@ describe("public corpus statement budgets", () => {
         logs.records
           .filter(({ message }) => message === "mcp.tool_call.completed")
           .map(({ attributes }) => attributes?.["slot_wait_ms"]),
-      ).toEqual([PUBLIC_READ_RESPONSE_DEADLINE_MS]);
+      ).toEqual([15_000]);
     } finally {
       finish.resolve(undefined);
       await holder;
@@ -1350,7 +1163,7 @@ describe("public corpus statement budgets", () => {
     });
   });
 
-  test("one case-law search with several queries takes no per-caller lease", async () => {
+  test("one case-law search with several queries takes one per-caller lease", async () => {
     let slots = 0;
     const queries = ["smlouva", "nájem", "škoda"];
     const searched: string[] = [];
@@ -1362,9 +1175,6 @@ describe("public corpus statement budgets", () => {
         ...context,
         testDependencies: {
           ...context.testDependencies,
-          caseLawSearchContinuation: createCaseLawContinuation({
-            store: createFakeContinuationStore().store,
-          }),
           searchDecisionsHandler: async ({ body }) => {
             searched.push(body.query);
             return {
@@ -1394,8 +1204,7 @@ describe("public corpus statement budgets", () => {
         dispatchGatewayToolCall: async () => null,
       },
     });
-    // The continuation holds the caller to its concurrency, per run.
-    expect(slots).toBe(0);
+    expect(slots).toBe(1);
     expect(searched.toSorted()).toEqual(queries.toSorted());
     expect(result.isError).not.toBe(true);
   });
@@ -1405,14 +1214,7 @@ describe("public corpus statement budgets", () => {
     const logs = installRecordingLogger();
     resetFailureObservationsForTesting();
     try {
-      const base = createContext();
-      const context = {
-        ...base,
-        testDependencies: {
-          ...base.testDependencies,
-          publicReadResponseDeadlineMs: ANSWERED_READ_DEADLINE_MS,
-        },
-      };
+      const context = createContext();
       const result = await handleMcpToolCall({
         toolName: "search",
         args: { query: "smlouva" },
@@ -1437,7 +1239,7 @@ describe("public corpus statement budgets", () => {
       // Every read ran out of time: the typed timeout, never an empty page.
       expect(result.isError).toBe(true);
       expect(payloadOf(result)).toMatchObject({
-        error: { code: "public_read_timeout", retryable: true },
+        error: { code: "public_read_timeout", retryable: false },
       });
       expect(analytics.exceptions()).toEqual([]);
       flushFailureObservations();

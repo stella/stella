@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -186,7 +187,7 @@ const createConfigReader = (tree: Program) => {
       if (!parsed) {
         return undefined;
       }
-      predicates.push(...parsed);
+      pushEach(predicates, parsed);
     }
     return predicates;
   };

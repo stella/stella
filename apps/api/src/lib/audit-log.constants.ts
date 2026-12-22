@@ -19,6 +19,8 @@ export const ACCOUNT_AUDIT_EVENT_TYPES = [
   "account.sign_in.review_requested",
   "account.sign_in.confirmed",
   "account.sign_in.confirmation_undone",
+  "account.access.paused",
+  "account.access.resumed",
   "organization.created",
   ORGANIZATION_EVALUATION_STARTED_EVENT_TYPE,
 ] as const;

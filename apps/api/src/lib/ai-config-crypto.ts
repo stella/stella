@@ -25,6 +25,7 @@ import { providerSettingsCipher } from "@/api/lib/content-encryption";
 import type { EncryptedContent } from "@/api/lib/content-encryption";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
+import { openAICompatibleModelsSchema } from "@/api/lib/openai-compatible/config";
 
 let settingsCipher: ReturnType<typeof providerSettingsCipher> | undefined;
 const getSettingsCipher = () => (settingsCipher ??= providerSettingsCipher());
@@ -134,6 +135,12 @@ const providerSchema = v.variant("provider", [
     deployments: v.optional(
       v.pipe(v.array(storedAzureDeploymentSchema), v.minLength(1)),
     ),
+  }),
+  v.strictObject({
+    provider: v.literal("openai_compatible"),
+    apiKey: v.optional(v.pipe(v.string(), v.minLength(1))),
+    baseURL: v.pipe(v.string(), v.url()),
+    models: openAICompatibleModelsSchema,
   }),
   v.strictObject({
     provider: v.literal("huggingface"),

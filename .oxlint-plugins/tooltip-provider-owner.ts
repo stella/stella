@@ -1,14 +1,14 @@
 // Entry point that keeps the `tooltip-provider-owner/tooltip-provider-owner`
 // rule id; the table row and detector live in ./restricted-import.ts.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   restrictedImportMeta,
   restrictedImportVisitors,
 } from "./restricted-import.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "tooltip-provider-owner" },
   rules: {
     "tooltip-provider-owner": {
@@ -18,4 +18,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

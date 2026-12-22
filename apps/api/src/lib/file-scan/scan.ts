@@ -12,7 +12,7 @@ import {
   isExactEncryptedOoxmlLayout,
 } from "@/api/lib/files/encrypted-ooxml";
 
-/** `yara/office-macros.yar`: any CFB container warns. */
+/** `signatures.ts`: any CFB container warns. */
 const OLE2_CONTAINER_RULE = "ole2_container";
 
 class FileScanError extends TaggedError("FileScanError")<{

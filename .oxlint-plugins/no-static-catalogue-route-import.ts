@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isFileIn } from "./utils.ts";
 
@@ -35,7 +35,7 @@ const isTypeOnlyImport = (node) => {
   return node.specifiers.every((specifier) => specifier.importKind === "type");
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-static-catalogue-route-import" },
   rules: {
     "no-static-catalogue-route-import": {
@@ -79,4 +79,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

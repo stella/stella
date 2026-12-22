@@ -2,11 +2,12 @@ import * as v from "valibot";
 
 import {
   APP_COURT_CATALOG_SCHEMA,
+  APP_PANEL_SCHEMA,
   APP_RESOLVE_SCHEMA,
   APP_SEARCH_SCHEMA,
 } from "../shared/generated/contracts";
 import type { CourtCatalog } from "../shared/generated/contracts";
-import { resolveView, searchView } from "./model";
+import { panelView, resolveView, searchView } from "./model";
 import type { CaseLawView } from "./model";
 
 type CourtFacets = Extract<CaseLawView, { type: "search" }>["facets"];
@@ -17,6 +18,10 @@ export const createCaseLawParser = () => {
     payload: unknown,
     input: Record<string, unknown>,
   ): CaseLawView | undefined => {
+    const panel = v.safeParse(APP_PANEL_SCHEMA, payload);
+    if (panel.success) {
+      return panelView(panel.output);
+    }
     const resolution = v.safeParse(APP_RESOLVE_SCHEMA, payload);
     if (resolution.success) {
       return resolveView(resolution.output);

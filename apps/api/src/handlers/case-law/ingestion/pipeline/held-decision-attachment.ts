@@ -871,10 +871,11 @@ const settleAttachmentConflictTx = async (
   const previousHostId = stored?.hostDecisionId ?? null;
   const previousHost =
     previousHostId === null ? undefined : await readHostTx(tx, previousHostId);
+  const previousHostAvailable = previousHost?.redactedAt === null;
   if (
     stored !== undefined &&
-    stored.hostDecisionId !== null &&
-    (previousHost === undefined || previousHost.redactedAt !== null)
+    previousHostId !== null &&
+    !previousHostAvailable
   ) {
     return {
       type: "settled",
@@ -1217,11 +1218,8 @@ const writeAttachmentTx = async (
       .limit(1)
   ).at(0);
   const current = await readAttachmentTx(tx, sourceId, sourceDocumentId);
-  if (
-    liveHost === undefined ||
-    liveHost.redactedAt !== null ||
-    !attachmentMatchesPlan({ current, planned })
-  ) {
+  const hostAvailable = liveHost?.redactedAt === null;
+  if (!hostAvailable || !attachmentMatchesPlan({ current, planned })) {
     return { type: "contention" };
   }
   // Read again under the write, which decides what is stored: callers pass

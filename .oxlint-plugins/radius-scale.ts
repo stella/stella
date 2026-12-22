@@ -26,7 +26,7 @@
 // one written on the element, and a string that merely spells `rounded` as a
 // word is read as the utility.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { classBaseName, classTokens } from "./utils.ts";
 
@@ -77,7 +77,7 @@ const findingFor = (value: string): Finding | undefined => {
   return undefined;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "radius-scale" },
   rules: {
     "radius-scale": {
@@ -120,4 +120,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

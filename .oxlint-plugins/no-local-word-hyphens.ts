@@ -24,7 +24,7 @@
 // hashing, the dangerous-character class) are out of scope in
 // `oxlint.config.ts`, as are tests and fixtures.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -109,7 +109,7 @@ const regexPattern = (node: unknown): string | null => {
   return typeof pattern === "string" ? pattern : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -185,4 +185,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

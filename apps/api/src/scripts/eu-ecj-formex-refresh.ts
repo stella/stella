@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingestion-types";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -197,8 +198,9 @@ const resolveRows = async ({
     const documents = chunk.flatMap((identity) =>
       identity.type === "document" ? [identity.value] : [],
     );
-    rows.push(
-      ...(await ingestionDb(
+    pushEach(
+      rows,
+      await ingestionDb(
         async (tx) =>
           await tx
             .select({
@@ -222,7 +224,7 @@ const resolveRows = async ({
               ),
             )
             .limit(chunk.length),
-      )),
+      ),
     );
   }
   const byId = new Map<string, RefreshRow>(rows.map((row) => [row.id, row]));
@@ -280,9 +282,9 @@ const readPriorResults = async ({
   path,
   journal,
   repair = false,
-}: ReadJournalOptions): Promise<ResultJournal> => {
+}: ReadJournalOptions): Promise<void> => {
   if (!(await Bun.file(path).exists())) {
-    return journal;
+    return;
   }
   const text = await Bun.file(path).slice(journal.offset).text();
   // A torn last line cannot be acknowledged. Truncate it before appending.
@@ -339,7 +341,7 @@ const readPriorResults = async ({
       attempt: record.attempt,
     });
   }
-  return { prior, offset: journal.offset + Buffer.byteLength(complete) };
+  journal.offset += Buffer.byteLength(complete);
 };
 
 const REFRESH_OUTCOMES = {
@@ -845,10 +847,8 @@ export const runEcjFormexRefresh = async ({
   });
   const requested = parseEcjFormexRefreshIds(await Bun.file(idsFile).text());
   const rows = await resolveRows({ ingestionDb, sourceId, requested });
-  let journal = await readPriorResults({
-    path: resultsOut,
-    journal: { prior: new Map(), offset: 0 },
-  });
+  const journal: ResultJournal = { prior: new Map(), offset: 0 };
+  await readPriorResults({ path: resultsOut, journal });
   const intentPath = `${resultsOut}.pending.json`;
   const intentState = { pending: await readIntent(intentPath) };
   const writePending = async (intent: RefreshIntent) => {
@@ -904,7 +904,7 @@ export const runEcjFormexRefresh = async ({
     });
     let prepared = false;
     try {
-      journal = await readPriorResults({
+      await readPriorResults({
         path: resultsOut,
         journal,
         repair: true,

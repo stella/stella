@@ -38,6 +38,7 @@ import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/i
 import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  AMENDMENTS_NOT_TRACKED,
   LEGISLATION_AMENDMENT_PAGE_MAX,
   LEGISLATION_AMENDMENT_SNAPSHOT_MAX,
   readLegislationAmendments,
@@ -663,7 +664,7 @@ describe("publisher amendment snapshots", () => {
       if ("code" in response) {
         throw new Error("Expected public amendment fixture");
       }
-      expect(response.pendingChanges?.items.at(0)).toMatchObject({
+      expect(response.pendingChanges.items.at(0)).toMatchObject({
         effectiveDate: null,
         effective: conditional.effective,
         observations: [
@@ -1057,7 +1058,7 @@ describe("publisher amendment snapshots", () => {
     if ("code" in response) {
       throw new Error("Expected public conditional evidence fixture");
     }
-    expect(response.pendingChanges?.items.at(0)).toMatchObject({
+    expect(response.pendingChanges.items.at(0)).toMatchObject({
       effectiveDate: null,
       effective: { type: "conflicting" },
       observations: [
@@ -1251,13 +1252,12 @@ describe("publisher amendment snapshots", () => {
         throw new Error("Expected amendment reader fixtures to exist");
       }
       return {
-        pending: statute.pendingChanges?.items
+        pending: statute.pendingChanges.items
           .map(({ publisherId }) => publisherId)
           .toSorted(),
         amendedBy: versions.items
-          .flatMap(
-            ({ amendedBy }) =>
-              amendedBy?.items.map(({ publisherId }) => publisherId) ?? [],
+          .flatMap(({ amendedBy }) =>
+            amendedBy.items.map(({ publisherId }) => publisherId),
           )
           .toSorted(),
       };
@@ -1344,7 +1344,7 @@ describe("publisher amendment snapshots", () => {
           // These links restate one instruction, so a read shows it once and
           // names every link: each stored link is still reachable.
           const projected = versions.items.flatMap(({ id, amendedBy }) =>
-            (amendedBy?.items ?? []).flatMap((effect) =>
+            amendedBy.items.flatMap((effect) =>
               [effect.publisherId, ...effect.duplicatePublisherIds].map(
                 (publisherId) => ({ ownerId: id, publisherId }),
               ),
@@ -1413,7 +1413,7 @@ describe("publisher amendment snapshots", () => {
     expect(
       versions.items.map(({ id, amendedBy }) => ({
         id,
-        effects: amendedBy?.items.map(({ publisherId }) => publisherId),
+        effects: amendedBy.items.map(({ publisherId }) => publisherId),
       })),
     ).toEqual([{ id: documentId, effects: [opening.publisherId] }]);
   });
@@ -1471,9 +1471,11 @@ describe("publisher amendment snapshots", () => {
     try {
       await setAmendmentGrants("REVOKE");
       const beforeGrant = await readBoth();
-      expect(beforeGrant.statute).toMatchObject({ pendingChanges: null });
+      expect(beforeGrant.statute).toMatchObject({
+        pendingChanges: AMENDMENTS_NOT_TRACKED,
+      });
       expect(beforeGrant.versions).toMatchObject({
-        items: [{ amendedBy: null }],
+        items: [{ amendedBy: AMENDMENTS_NOT_TRACKED }],
       });
 
       await setAmendmentGrants("GRANT");

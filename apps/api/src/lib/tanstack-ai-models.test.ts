@@ -16,6 +16,8 @@ import {
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_TASKS,
   PROVIDER_SAMPLING_FIELDS,
+  REASONING_EFFORTS,
+  resolveReasoningEffort,
   shouldEmitTemperature,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
@@ -112,7 +114,6 @@ describe("resolveTanStackAIProviderSupport", () => {
     }
     expect([...AI_PROVIDERS_WITHOUT_RUNTIME].toSorted()).toEqual([
       "huggingface",
-      "openai_compatible",
     ]);
   });
 
@@ -884,17 +885,36 @@ describe("TanStack text model resolution", () => {
       }).isOk(),
     ).toBe(true);
 
-    const unavailable = requireTanStackAIAvailableForTask({
+    const unlisted = requireTanStackAIAvailableForTask({
       configStatus: ORG_AI_CONFIG_STATUS.ok,
       dataClass: "customer",
-      orgConfig: orgConfigForProvider("openai_compatible"),
+      orgConfig: {
+        providers: [
+          {
+            provider: "openai_compatible",
+            baseURL: "https://models.example.com/v1",
+            models: [
+              {
+                id: "listed-model",
+                toolCalling: "supported",
+                replyStart: "answer",
+                contextWindowTokens: 32_768,
+              },
+            ],
+          },
+        ],
+        overrideModels: {
+          chat: { provider: "openai_compatible", modelId: "unlisted-model" },
+        },
+        decision: null,
+      },
       task: "chat",
     });
 
-    expect(unavailable.isErr()).toBe(true);
-    if (unavailable.isErr()) {
-      expect(unavailable.error.status).toBe(400);
-      expect(unavailable.error.message).toContain("OpenAI-compatible");
+    expect(unlisted.isErr()).toBe(true);
+    if (unlisted.isErr()) {
+      expect(unlisted.error.status).toBe(403);
+      expect(unlisted.error.message).toContain("OpenAI-compatible");
     }
 
     const unsupportedRole = requireTanStackAIAvailableForTask({
@@ -1169,6 +1189,25 @@ describe("tanStackModelOptionsForTask", () => {
       reasoning: { effort: "high" },
       temperature: 0,
     });
+  });
+
+  test("Gemini sends the resolved effort for every offered model and request", () => {
+    for (const modelId of BYOK_MODEL_OPTIONS.google) {
+      for (const requested of REASONING_EFFORTS) {
+        const resolved = resolveReasoningEffort({ modelId, requested });
+        const options = tanStackModelOptionsForTask({
+          task: "chat",
+          provider: "google",
+          modelId,
+          organizationId: null,
+          reasoningEffort: requested,
+        });
+        expect(
+          options.thinkingConfig?.thinkingLevel.toLowerCase() ?? null,
+          `${modelId} / ${requested}`,
+        ).toBe(resolved);
+      }
+    }
   });
 
   test("manual chat effort reaches each supported provider adapter", () => {
@@ -1643,13 +1682,7 @@ describe("who answers while the local mock is on", () => {
 
 const orgConfigForProvider = (
   provider:
-    | "anthropic"
-    | "bedrock"
-    | "google"
-    | "mistral"
-    | "openai"
-    | "openai_compatible"
-    | "openrouter",
+    "anthropic" | "bedrock" | "google" | "mistral" | "openai" | "openrouter",
   region?: "eu" | "global" | "ch",
 ) =>
   ({

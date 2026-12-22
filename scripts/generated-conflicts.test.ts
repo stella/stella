@@ -13,6 +13,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  unmergedEntries,
+  untrackedPaths,
+} from "../packages/scripts/src/git-tracked-paths";
+import {
   apply,
   assertFinalAutofixLockfile,
   assertFrozenLockfile,
@@ -1192,7 +1196,7 @@ describe("resolution across runs", () => {
     expect(output).toBe(readFileSync(path.join(origin, NOTES), "utf-8"));
     expect(output).toContain("branch\n");
     expect(output).toContain("main\n");
-    expect(git(origin, "ls-files", "-u")).toBe("");
+    expect(unmergedEntries(origin)).toEqual([]);
     expect(readFileSync(attributes, "utf-8")).toBe("sentinel merge=text\n");
     git(origin, "merge", "--abort");
     expect(git(origin, "rev-parse", "HEAD")).toBe(head);
@@ -1317,9 +1321,7 @@ describe("resolution across runs", () => {
     expect(
       git(origin, "status", "--porcelain", "--untracked-files=all"),
     ).not.toContain(cache);
-    expect(
-      git(origin, "ls-files", "--others", "--ignored", "--exclude-standard"),
-    ).not.toContain(cache);
+    expect(untrackedPaths(origin, { ignored: true })).not.toContain(cache);
     expect(git(origin, "rev-parse", "MERGE_HEAD")).toBe(main);
     expect(git(origin, "rev-parse", "HEAD")).toBe(head);
     git(origin, "merge", "--abort");

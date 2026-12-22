@@ -1,3 +1,9 @@
+import { panic } from "better-result";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { pushEach } from "@stll/collections";
+
 /**
  * Every JavaScript process the repository starts runs on Bun, the runtime
  * the service images run (`CMD ["bun", …]` in apps/web/Dockerfile and
@@ -11,10 +17,7 @@
  * a command starts in, and the dev runner and turbo start package scripts
  * from the package directory.
  */
-import { panic } from "better-result";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { guardEnforcesLine } from "./guard-rollouts";
 import { lexShell, programWords } from "./install-free-ci";
 
@@ -60,12 +63,10 @@ export const NODE_RUNTIME_EXCEPTIONS: Readonly<Record<string, string>> = {
     "npm's own pack and registry view: the published package as npm and its consumers see it.",
   "scripts/check-npm-publish-lag.ts: spawn: npm":
     "npm's own pack and registry view: the published package as npm and its consumers see it.",
-  "scripts/check-oxlint-node-loader.sh: script: oxlint":
-    "Proves the oxlint configs load through oxlint's Node launcher, the one editor integrations start.",
   "scripts/check-published-exports.ts: spawn: node":
     "Loads each published package on Node, the runtime of its npm consumers.",
   "scripts/ci-static-checks.ts: spawn: node":
-    "Records the runner's Node version in the static-check toolchain key: the RuleTester and loader checks still run on it.",
+    "Records the runner's Node version in the static-check toolchain key: the loader checks still run on it.",
   "scripts/cli-runtime-pack.test.ts: spawn: node":
     "The packed CLI is checked on Node, the runtime of its npm consumers.",
   "scripts/cli-runtime-pack.test.ts: spawn: npm":
@@ -74,8 +75,6 @@ export const NODE_RUNTIME_EXCEPTIONS: Readonly<Record<string, string>> = {
     "Fixture text for the hook dependency scanner; never run.",
   "scripts/install-packed-cli.test.ts: spawn: node":
     "The packed CLI is checked on Node, the runtime of its npm consumers.",
-  "scripts/lint-oxlint-fixtures.sh: script: node":
-    "oxlint's RuleTester refuses Bun (\"`RuleTester` is not supported on ... other runtimes\"): it needs Node's raw AST transfer.",
 };
 
 const SCRIPT = "script";
@@ -313,7 +312,13 @@ export const launches = (command: string, context: LaunchContext): Launch[] => {
               ? undefined
               : literalDirectory(directory, words.at(1));
         } else {
-          found.push(...commandLaunches(words, { ...context, directory }));
+          pushEach(
+            found,
+            commandLaunches(words, {
+              ...context,
+              directory,
+            }),
+          );
         }
         break;
       }
@@ -333,8 +338,18 @@ export type Finding = {
   where: string;
 } & Launch;
 
-const lineAt = (source: string, index: number): number =>
-  source.slice(0, index).split("\n").length;
+// Git diff hunks count LF, including in files with other JS line separators.
+const lineAt = (source: string, index: number): number => {
+  let line = 1;
+  for (
+    let offset = source.indexOf("\n");
+    offset !== -1 && offset < index;
+    offset = source.indexOf("\n", offset + 1)
+  ) {
+    line += 1;
+  }
+  return line;
+};
 
 const scriptLine = (source: string, name: string): number => {
   const scripts = source.indexOf('"scripts"');
@@ -725,13 +740,6 @@ const shebangFindings = (scan: ScanContext): Finding[] =>
         : [];
     });
 
-const trackedFiles = (root: string): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  return result.exitCode === 0
-    ? result.stdout.toString().split("\0").filter(Boolean)
-    : panic(`git ls-files failed: ${result.stderr.toString()}`);
-};
-
 /**
  * Exception key: the file, the script, step or call, and the program it
  * starts on Node, so an exception never covers a launch added beside it.
@@ -747,7 +755,7 @@ type ScanResult = { findings: Finding[]; unusedExceptions: string[] };
 
 type ScanOptions = {
   exceptions?: Readonly<Record<string, string>>;
-  /** Tracked files; defaults to `git ls-files` in `root`. */
+  /** Defaults to the tracked files in `root`. */
   files?: readonly string[];
 };
 
@@ -756,7 +764,7 @@ export const scanRepository = (
   root: string,
   {
     exceptions = NODE_RUNTIME_EXCEPTIONS,
-    files = trackedFiles(root),
+    files = trackedPaths(root),
   }: ScanOptions = {},
 ): ScanResult => {
   const scan: ScanContext = {

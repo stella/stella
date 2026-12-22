@@ -94,7 +94,7 @@ const rekeysOf = (plan: StalePatchPlan): PatchRekey[] => {
 describe("planStalePatches", () => {
   test("re-keys exactly the bumped packages, and a re-keyed tree plans nothing", () => {
     assertProperty(
-      "patch re-key plan covers exactly the bumped packages",
+      "re-keys exactly the bumped packages, and a re-keyed tree plans nothing",
       fc.property(PATCHED_TREE, (packages) => {
         const inputs = treeInputs(packages);
         const plan = planStalePatches(inputs);
@@ -119,7 +119,7 @@ describe("planStalePatches", () => {
 describe("inspectPatchRekeys", () => {
   test("replays every generated re-key byte for byte", () => {
     assertProperty(
-      "patch re-key replay reproduces the moved manifest",
+      "replays every generated re-key byte for byte",
       fc.property(PATCHED_TREE, (packages) => {
         const { manifestText } = treeInputs(packages);
         const rekeys = expectedRekeys(packages);

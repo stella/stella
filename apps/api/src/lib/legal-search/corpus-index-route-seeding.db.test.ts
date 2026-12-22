@@ -65,9 +65,11 @@ const CASE_LAW_V5_ROUTES = [
   "case_law_v5_bra",
   "case_law_v5_coe",
   "case_law_v5_cs_sk",
+  "case_law_v5_esp",
   "case_law_v5_eu",
   "case_law_v5_gbr",
   "case_law_v5_hun",
+  "case_law_v5_ita",
   "case_law_v5_pol",
   "case_law_v5_usa",
 ];

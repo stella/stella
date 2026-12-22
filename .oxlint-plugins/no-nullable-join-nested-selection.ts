@@ -50,8 +50,7 @@
 // nested objects assembled by spreading other objects or by helper calls such
 // as `getTableColumns(...)` are outside this syntactic check.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -363,7 +362,7 @@ const nullableColumnTable = (
 export const createNullableJoinNestedSelectionPlugin = (
   enforcesLine = guardEnforcesLine,
 ) =>
-  eslintCompatPlugin({
+  ({
     meta: { name: "no-nullable-join-nested-selection" },
     rules: {
       "no-nullable-join-nested-selection": {
@@ -456,6 +455,6 @@ export const createNullableJoinNestedSelectionPlugin = (
         },
       },
     },
-  });
+  }) satisfies Plugin;
 
 export default createNullableJoinNestedSelectionPlugin();

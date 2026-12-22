@@ -10,6 +10,7 @@ import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { amendmentsNotTracked } from "@/__fixtures__/statute-amendments";
 import { fixtureWordingCheck } from "@/__fixtures__/wording-check";
 import {
   publicStatuteOptions,
@@ -29,6 +30,8 @@ import {
   loadPublicStatuteRoute,
   statuteVersionRouteParams,
 } from "@/routes/law/-statute-detail.logic";
+
+const AMENDMENTS_NOT_TRACKED = amendmentsNotTracked();
 
 const SLUG = "89-2012-sb-obcansky-zakonik";
 const COUNTRY_SEGMENT = "cze";
@@ -78,7 +81,7 @@ const statute = (
   windowDisposition,
   windowDispositionBasis: windowDispositionBasis ?? null,
   allowsDerivedAi: true,
-  citationCaseCount: null,
+  citedBy: { status: "counting" },
   country: "CZE",
   createdAt: "2026-01-01T00:00:00.000Z",
   documentAst: null,
@@ -90,7 +93,7 @@ const statute = (
   fulltext: null,
   id,
   language: "cs",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   sections: null,
   slug: SLUG,
   sourceUrl: null,
@@ -106,7 +109,7 @@ const version = (
   isDefault: boolean,
 ): PublicStatuteVersion => {
   const {
-    citationCaseCount: _citationCaseCount,
+    citedBy: _citedBy,
     documentAst: _documentAst,
     documentWindow: _documentWindow,
     fulltext: _fulltext,
@@ -116,7 +119,12 @@ const version = (
     ...rest
   } = statute(seed);
 
-  return { ...rest, amendedBy: null, changes: null, isDefault };
+  return {
+    ...rest,
+    amendedBy: AMENDMENTS_NOT_TRACKED,
+    changes: null,
+    isDefault,
+  };
 };
 
 /**

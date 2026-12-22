@@ -210,21 +210,21 @@ export const runWindow = <V extends DatedVersion>(
 
 /**
  * The version a row opens: the one on screen when the row holds it, else the
- * version in force, else the newest one that took effect, else the newest.
+ * act's default version, else the newest one that took effect, else the newest.
  */
 export const runOpenTarget = <V extends ActVersion>(
   members: readonly V[],
   {
-    inForceId,
+    defaultId,
     isFuture,
     selectedId,
   }: {
-    inForceId: string | null;
+    defaultId: string | null;
     isFuture: (version: V) => boolean;
     selectedId: string;
   },
 ): V | undefined =>
   members.find((member) => member.id === selectedId) ??
-  members.find((member) => member.id === inForceId) ??
+  members.find((member) => member.id === defaultId) ??
   members.find((member) => !isFuture(member)) ??
   members.at(0);

@@ -6,6 +6,7 @@ import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { parseSource } from "../packages/scripts/src/syntax-tree";
 import { runLedgerMembershipGuard } from "./ledger-membership.ts";
 
@@ -30,8 +31,9 @@ export const rawSha256Files = (root: string): string[] => {
   const result = Bun.spawnSync(
     [
       process.execPath,
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
       config,
       "-f",
@@ -46,28 +48,13 @@ export const rawSha256Files = (root: string): string[] => {
   rmSync(temporary, { recursive: true, force: true });
   if (result.exitCode !== 0 && result.exitCode !== 1) {
     panic(
-      `SHA-256 census failed (${result.exitCode}): ${result.stderr.toString()}`,
+      `SHA-256 census failed (${result.exitCode ?? result.signalCode ?? "unknown"}): ${result.stderr.toString()}`,
     );
   }
   const output = v.parse(outputSchema, JSON.parse(result.stdout.toString()));
   // Only files this repository tracks count: a checked-out submodule holds
   // another repository's files and exists in some checkouts but not others.
-  const listed = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: root,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (listed.exitCode !== 0) {
-    panic(
-      `SHA-256 census could not list tracked files: ${listed.stderr.toString()}`,
-    );
-  }
-  const tracked = new Set(
-    listed.stdout
-      .toString()
-      .split("\0")
-      .filter((file) => file !== ""),
-  );
+  const tracked = new Set(trackedPaths(root));
   return [
     ...new Set(
       output.diagnostics

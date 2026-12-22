@@ -41,7 +41,7 @@ const config = {
   },
   transport: {
     type: "file-response",
-    response: { mediaTypes: [SKILL_PACKAGE_FILE_TYPES.zip.mediaType] },
+    response: { mediaTypes: [SKILL_PACKAGE_FILE_TYPES.zip.mediaType] as const },
     alternative: {
       type: "partial",
       via: ["skills.get", "skills.export"],

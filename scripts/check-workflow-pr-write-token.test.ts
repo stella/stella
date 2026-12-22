@@ -580,6 +580,22 @@ describe("checkout locations", () => {
     ).not.toHaveLength(0);
     expect(checkout("main", "Actions/Checkout")).toHaveLength(0);
   });
+  test("reads the retrying checkout like the action it wraps", () => {
+    const wrapper = "stella/.github/actions/partial-clone-checkout";
+    const head = `\${{ github.event.pull_request.head.sha }}`;
+    for (const action of [wrapper, wrapper.toUpperCase()]) {
+      expect(checkout(head, action)).toEqual(checkout(head));
+      expect(checkout(head, action)).not.toHaveLength(0);
+      expect(checkout("main", action)).toHaveLength(0);
+    }
+    const job = (action: string) =>
+      ciJob(
+        "example",
+        `    steps:\n      - uses: ${action}@pin\n      - run: bash scripts/x.sh`,
+      );
+    expect(job(wrapper)).toEqual(job("actions/checkout"));
+    expect(job(wrapper)).not.toHaveLength(0);
+  });
   test("refuses literal pull-request refs", () => {
     expect(checkout("refs/pull/1/head")).not.toHaveLength(0);
     expect(checkout("refs/heads/main")).toHaveLength(0);

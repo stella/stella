@@ -140,6 +140,7 @@
     "currency": "Moneda",
     "currentPage": "Página actual",
     "custom": "Personalizado",
+    "customize": "Personalizar",
     "date": "Fecha",
     "datePicker": {
       "label": "Selector de fecha",
@@ -304,6 +305,14 @@
     "lastUpdated": "Última actualización",
     "layoutResetAfterProblem": "Se ha restablecido la disposición tras un problema.",
     "legalDatabase": "Base de datos jurídica",
+    "letterhead": {
+      "description": "Elige un archivo DOCX con encabezados o pies de página, incluidos los de la primera página. Los documentos existentes no se modificarán.",
+      "remove": "¿Quitar el membrete de los futuros documentos y plantillas?",
+      "replace": "Sustituir DOCX",
+      "template": "Añadir el membrete si la plantilla no tiene encabezados ni pies de página",
+      "title": "Membrete de la organización",
+      "use": "Usar el membrete de la organización"
+    },
     "loadFailed": "No se ha podido cargar.",
     "loadMore": "Cargar más",
     "loading": "Cargando",
@@ -601,6 +610,7 @@
       "legalHoldActive": "La eliminación está bloqueada porque estos registros deben conservarse.",
       "legalSourceEntityLimitReached": "Este asunto ha alcanzado el límite de elementos, por lo que no se pudo crear el documento.",
       "legalSourceFilePropertyMissing": "A este asunto le falta una propiedad de archivo, por lo que no se pudo crear el documento.",
+      "letterheadNotApplied": "No se pudo añadir el membrete. Revisa los encabezados y pies de página o desactiva el membrete y vuelve a intentarlo.",
       "localRunAnonymizedRefusal": "El agente de programación de tu ordenador lee tus documentos tal como están, así que un mensaje para él no se puede anonimizar. Envíalo sin anonimización.",
       "matterContactCapacityExceeded": "Este asunto contiene más contactos de los que se pueden mostrar. Elimine vínculos visibles con contactos para mostrar los contactos restantes.",
       "matterContactCapacityReached": "Este asunto ha alcanzado el límite de contactos. Elimine un vínculo con un contacto antes de añadir otro.",
@@ -666,6 +676,7 @@
       "skillFromChatLocalRunThread": "Esta conversación se ejecuta en tu ordenador, así que no se crea una habilidad a partir de ella en la nube.",
       "skillFromChatThreadNotFound": "No se encontró esta conversación.",
       "skillFromChatWithdrawn": "El contenido de esta conversación se retiró, por lo que no se puede crear una habilidad a partir de ella.",
+      "skillProposalNotFound": "Esta propuesta se eliminó o ya no tienes acceso a su habilidad.",
       "skillSourceUnreachable": "No se pudo cargar la fuente de la habilidad. Comprueba que el enlace apunte a un repositorio público de GitHub o inténtalo de nuevo más tarde.",
       "ssoAlreadyReviewed": "Esta solicitud ya se ha aprobado o rechazado.",
       "ssoDomainAlreadyExists": "Este dominio ya está añadido.",

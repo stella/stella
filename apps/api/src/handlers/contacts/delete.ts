@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -110,23 +110,27 @@ export const deleteContactHandler = async function* ({
         ),
       );
 
-    await tx
+    const [deleted] = await tx
       .delete(contacts)
       .where(
         and(
           eq(contacts.id, contactId),
           eq(contacts.organizationId, organizationId),
         ),
-      );
+      )
+      .returning({ id: contacts.id, displayName: contacts.displayName });
+    if (!deleted) {
+      return panic("Locked contact delete returned no row");
+    }
 
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.DELETE,
       resourceType: AUDIT_RESOURCE_TYPE.CONTACT,
-      resourceId: contactId,
+      resourceId: deleted.id,
       workspaceId: null,
       changes: {
         deleted: {
-          old: { displayName: contact.displayName },
+          old: { displayName: deleted.displayName },
           new: null,
         },
       },
@@ -148,7 +152,8 @@ export const deleteContactHandler = async function* ({
       return yield* Result.err(
         new HandlerError({
           status: 409,
-          message: "Reassign or delete matters before deleting this contact",
+          message:
+            "Reassign or delete this contact's matters and delete its invoices before deleting it. If an invoice cannot be deleted, the contact stays on record too.",
         }),
       );
     }

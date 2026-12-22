@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawRemovalReconciliationItems,
@@ -332,9 +333,11 @@ if (!databaseUrl || !runPostgresTests) {
       const { sourceId, id } = await seed();
       await queueAbsence(sourceId);
       const canonicalId = await insertDecision(sourceId, "uksc/2024/canonical");
-      await db
-        .insert(caseLawDecisionAliases)
-        .values({ retiredDecisionId: id, canonicalDecisionId: canonicalId });
+      await db.insert(caseLawDecisionAliases).values({
+        retiredDecisionId: id,
+        canonicalDecisionId: canonicalId,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+      });
       const erased: string[] = [];
       try {
         await run({

@@ -3,6 +3,7 @@ import { and, count, eq, ilike, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { member } from "@/api/db/auth-schema";
@@ -363,7 +364,7 @@ const orderEntitiesForDuplicate = <
     ordered.push(entity);
     const children = childrenByParentId.get(entity.id);
     if (children) {
-      queue.push(...children);
+      pushEach(queue, children);
     }
   }
 
@@ -423,7 +424,7 @@ const copyWorkspaceFiles = async ({
   };
   const prepared: Awaited<ReturnType<typeof prepareFile>>[] = [];
   for (const itemBatch of chunkItems(copies, FILE_COPY_CONCURRENCY)) {
-    prepared.push(...(await Promise.all(itemBatch.map(prepareFile))));
+    pushEach(prepared, await Promise.all(itemBatch.map(prepareFile)));
   }
   const inputs = Result.all(prepared);
   if (Result.isError(inputs)) {
@@ -537,8 +538,9 @@ const wireDuplicatedComputedInputs = ({
       return Result.err(computedColumnInputHandlerError(inputs.error));
     }
     if (existingInputs.length === 0) {
-      wired.push(
-        ...inputs.value.map(({ dependsOnPropertyId, condition }) => ({
+      pushEach(
+        wired,
+        inputs.value.map(({ dependsOnPropertyId, condition }) => ({
           id: createSafeId<"propertyDependency">(),
           workspaceId,
           propertyId,
@@ -730,10 +732,9 @@ export const createDuplicateWorkspace = (
         copyCleanupIntentIds = copyResult.value;
       }
 
-      // Every rejection below throws rather than returning: returning from a
-      // transaction callback commits whatever it has already written, so a
-      // rejection raised part-way through would persist half a matter and then
-      // have the caller delete the objects those committed rows point at.
+      // Every rejection below is an err, which `resultTx` rolls back: a
+      // committed partial matter would leave rows pointing at the objects the
+      // caller deletes on failure.
       const txResult = await resultTx(safeDb, async (tx) => {
         abortCopyPublicationTransaction(
           await lockCopyPublicationIntentsInTransaction({
@@ -792,17 +793,21 @@ export const createDuplicateWorkspace = (
 
         const activeCount = countResult.at(0)?.total ?? 0;
         if (activeCount >= LIMITS.workspacesCount) {
-          throw new HandlerError({
-            status: 400,
-            message: "Workspaces limit reached",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Workspaces limit reached",
+            }),
+          );
         }
 
         if (orgMembers.length !== snapshot.members.length) {
-          throw new HandlerError({
-            status: 400,
-            message: "Some users are not members of this organization",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Some users are not members of this organization",
+            }),
+          );
         }
 
         const newName = duplicatedMatterName(
@@ -982,10 +987,12 @@ export const createDuplicateWorkspace = (
 
           for (const source of entitiesToDuplicate) {
             if (!source.currentVersion) {
-              throw new HandlerError({
-                status: 400,
-                message: "Entity has no current version",
-              });
+              return Result.err(
+                new HandlerError({
+                  status: 400,
+                  message: "Entity has no current version",
+                }),
+              );
             }
 
             const newEntityId = createSafeId<"entity">();
@@ -1082,7 +1089,7 @@ export const createDuplicateWorkspace = (
                 },
               ];
             });
-            fieldRows.push(...newFields);
+            pushEach(fieldRows, newFields);
 
             entityIdMap.set(source.id, newEntityId);
             // IDs are minted in source field order, so the transactional run

@@ -279,8 +279,9 @@ export const runPluginBudgetLedger = ({
       const result = Bun.spawnSync(
         [
           "bun",
-          "--bun",
-          "oxlint",
+          "lint",
+          "--no-script",
+          "--flavor=oxlint",
           "-c",
           configPath,
           "--format=json",
@@ -290,7 +291,7 @@ export const runPluginBudgetLedger = ({
       );
       if (result.exitCode !== 0 && result.exitCode !== 1) {
         panic(
-          `oxlint exited with ${result.exitCode}: ${result.stderr.toString()}`,
+          `oxlint exited with ${result.exitCode ?? result.signalCode ?? "unknown"}: ${result.stderr.toString()}`,
         );
       }
       const output = v.parse(

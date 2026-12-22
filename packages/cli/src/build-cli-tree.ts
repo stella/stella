@@ -288,8 +288,10 @@ const fullDescription = ({
   lines.push(
     "",
     "--input JSON fields (explicit value flags override matching JSON paths):",
-    ...contract.fields.map((line) => `  ${line}`),
   );
+  for (const line of contract.fields) {
+    lines.push(`  ${line}`);
+  }
   if (contract.example.status === "complete") {
     const example =
       discriminatorInject === undefined

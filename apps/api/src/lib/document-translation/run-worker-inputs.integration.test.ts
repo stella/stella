@@ -21,7 +21,7 @@ import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { member } from "@/api/db/auth-schema";
+import { member, user } from "@/api/db/auth-schema";
 import {
   documentTranslationRuns,
   documentTranslationUnits,
@@ -185,6 +185,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await testDb
+    .update(user)
+    .set({ accessPauseId: null })
+    .where(eq(user.id, ids.userA1));
   mock.restore();
   await testDb
     .delete(documentTranslationUnits)
@@ -232,26 +236,6 @@ const expectStoppedBeforeReading = async () => {
 };
 
 describe("document translation run", () => {
-  test("a run stops when its requester no longer has access to the matter", async () => {
-    await testDb
-      .delete(workspaceMembers)
-      .where(eq(workspaceMembers.id, ids.memberA1wsA1));
-    await expectStoppedBeforeReading();
-  });
-
-  test("a run stops when its requester has left the organization", async () => {
-    await testDb.delete(member).where(eq(member.id, ids.memberA1org));
-    await expectStoppedBeforeReading();
-  });
-
-  test("a run stops before model work after a permission-losing role downgrade", async () => {
-    await testDb
-      .update(member)
-      .set({ role: "external" })
-      .where(eq(member.id, ids.memberA1org));
-    await expectStoppedBeforeReading();
-  });
-
   test("a run completes while its requester keeps access", async () => {
     await processDocumentTranslationRun(
       actor,
@@ -265,5 +249,113 @@ describe("document translation run", () => {
     expect(sourceReads()).toHaveLength(1);
     expect(translateSpy).toHaveBeenCalled();
     expect(writeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  const expectLateReplyDiscarded = async (revoke: () => Promise<void>) => {
+    const dispatched = Promise.withResolvers<undefined>();
+    const reply = Promise.withResolvers<undefined>();
+    translateSpy.mockImplementationOnce(async ({ segments }) => {
+      dispatched.resolve(undefined);
+      await reply.promise;
+      return new Map(
+        segments.map((segment) => [segment.id, segment.taggedText]),
+      );
+    });
+    const work = processDocumentTranslationRun(
+      actor,
+      testModelAdmission(actor.organizationId),
+    );
+    try {
+      await Promise.race([dispatched.promise, work]);
+      expect(translateSpy).toHaveBeenCalledTimes(1);
+      await revoke();
+    } finally {
+      reply.resolve(undefined);
+      await work;
+    }
+
+    expect(translateSpy).toHaveBeenCalledTimes(1);
+    expect(writeSpy).not.toHaveBeenCalled();
+    const run = await readRun();
+    expect(run).toMatchObject({
+      status: "failed",
+      completed: 0,
+      outputEntityId: null,
+      outputFieldId: null,
+      outputFileName: null,
+    });
+    expect(run?.finishedAt).not.toBeNull();
+    const units = await testDb
+      .select({
+        status: documentTranslationUnits.status,
+        targetText: documentTranslationUnits.targetText,
+      })
+      .from(documentTranslationUnits)
+      .where(eq(documentTranslationUnits.runId, runId));
+    expect(units.length).toBeGreaterThan(0);
+    expect(run?.total).toBe(units.length);
+    for (const unit of units) {
+      expect(unit).toEqual({ status: "pending", targetText: null });
+    }
+  };
+
+  const pauseAccount = async () => {
+    await testDb
+      .update(user)
+      .set({ accessPauseId: Bun.randomUUIDv7() })
+      .where(eq(user.id, ids.userA1));
+  };
+
+  test("a paused requester stops before reading the source", async () => {
+    await pauseAccount();
+    await expectStoppedBeforeReading();
+  });
+
+  test("a late model reply is discarded after an account pause", async () => {
+    await expectLateReplyDiscarded(pauseAccount);
+  });
+
+  const removeAssignment = async () => {
+    await testDb
+      .delete(workspaceMembers)
+      .where(eq(workspaceMembers.id, ids.memberA1wsA1));
+  };
+
+  test("a run stops when its requester no longer has access to the matter", async () => {
+    await removeAssignment();
+    await expectStoppedBeforeReading();
+  });
+
+  test("a late model reply is discarded after matter reassignment", async () => {
+    await expectLateReplyDiscarded(removeAssignment);
+  });
+
+  const removeMembership = async () => {
+    await testDb.delete(member).where(eq(member.id, ids.memberA1org));
+  };
+
+  test("a run stops when its requester has left the organization", async () => {
+    await removeMembership();
+    await expectStoppedBeforeReading();
+  });
+
+  test("a late model reply is discarded after organization removal", async () => {
+    await expectLateReplyDiscarded(removeMembership);
+  });
+
+  const downgradeRole = async () => {
+    await testDb
+      .update(member)
+      .set({ role: "external" })
+      .where(eq(member.id, ids.memberA1org));
+  };
+
+  test("a run stops before model work after a permission-losing role downgrade", async () => {
+    await downgradeRole();
+    await expectStoppedBeforeReading();
+  });
+
+  test("a late model reply is discarded after a role downgrade", async () => {
+    await expectLateReplyDiscarded(downgradeRole);
   });
 });

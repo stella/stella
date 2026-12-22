@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { repoRelativePath } from "@stll/portable-path";
+import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
 const WEB_ROOT_PATH = fileURLToPath(new URL("../", import.meta.url));
 const DIST_PATH = path.join(WEB_ROOT_PATH, "dist");
@@ -238,7 +239,7 @@ const publish = async (
       });
       const stderr = result.stderr.toString();
       process.stderr.write(stderr);
-      return { exitCode: result.exitCode, stderr };
+      return { exitCode: childExitStatus(result), stderr };
     },
     sleep: Bun.sleep,
     random: Math.random,

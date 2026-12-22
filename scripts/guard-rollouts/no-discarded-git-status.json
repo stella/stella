@@ -1,0 +1,5 @@
+{
+  "id": "no-discarded-git-status",
+  "type": "full",
+  "check": ["bun", "scripts/check-discarded-git-status.ts"]
+}

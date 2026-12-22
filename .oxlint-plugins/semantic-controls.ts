@@ -4,7 +4,7 @@
 // label; direct common.add/common.edit translations and labels.add/labels.edit
 // are ambiguous. This syntactic guard also checks inline labels at SortChips
 // call sites. It does not resolve arbitrary translation helpers or data flow.
-import { type Context, eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -129,14 +129,16 @@ const checksContextMenuTarget = (context: Context, handler: unknown) => {
     if (isIdentifierReference(node)) {
       const variable = resolveVariable(context, node);
       if (variable !== null) {
-        pending.push(...everyNode(stableInitializer(variable)));
+        for (const item of everyNode(stableInitializer(variable))) {
+          pending.push(item);
+        }
       }
     }
   }
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "semantic-controls" },
   rules: {
     "require-context-menu-target": {
@@ -276,4 +278,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

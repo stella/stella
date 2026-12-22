@@ -2,6 +2,8 @@ import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
+
 type GeneratorCommand = {
   command: readonly string[];
   environment: Readonly<Record<string, string>>;
@@ -628,12 +630,12 @@ export const assertGeneratedTree = ({
         "-z",
         "--",
       ]).split("\0"),
-      ...gitRead(root, [
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "-z",
-      ]).split("\0"),
+      ...untrackedPaths(root, {
+        env: gitEnvironment(),
+        onFailure: (message) => {
+          throw new PrRegenerationRefusalError(message);
+        },
+      }),
     ].filter(Boolean),
   );
   const selected = selectedGenerator(generator);

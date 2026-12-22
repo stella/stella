@@ -13,6 +13,7 @@ import { timedSegments, totalDurationMs } from "../src/activity/activity-logic";
 import {
   cleanSharedContext,
   dayLine,
+  entriesInDayOrder,
   matchBasis,
   matchBasisFor,
   matchDay,
@@ -981,6 +982,32 @@ describe("time recorded elsewhere on a suggestion's matter", () => {
     durationMinutes,
     billedMinutes: durationMinutes,
     splitFrom,
+  });
+
+  test("the day's entries read as the calendar does: this computer's by their time, then the rest as made", () => {
+    // Made in this order, the afternoon one first, as matter names would
+    // also have sorted them.
+    const entries = [
+      entry("afternoon", "a", 30),
+      entry("web", "b", 15),
+      entry("morning-part", "c", 20, "morning"),
+      entry("laptop", "a", 45),
+      entry("midday", "b", 10),
+    ];
+    const draftedEntries = [
+      { start: at(240), end: at(270), entryId: "afternoon" },
+      { start: at(120), end: at(130), entryId: "midday" },
+      // Two drafted ranges: the entry starts at the earlier one.
+      { start: at(90), end: at(100), entryId: "morning" },
+      { start: at(0), end: at(20), entryId: "morning" },
+    ];
+    expect(
+      entriesInDayOrder(entries, draftedEntries).map(({ id }) => id),
+    ).toEqual(["morning-part", "midday", "afternoon", "web", "laptop"]);
+    // Nothing drafted here: the order they were made, untouched.
+    expect(entriesInDayOrder(entries, []).map(({ id }) => id)).toEqual(
+      entries.map(({ id }) => id),
+    );
   });
 
   test("an entry this computer created stays its own once split on the web, and a split entry from elsewhere still counts", () => {

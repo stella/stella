@@ -4,7 +4,6 @@ import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract"
 import { serializeDocumentOcrPayload } from "@/api/lib/document-processing-contract";
 import { LIMITS } from "@/api/lib/limits";
 import {
-  resolveOcrPdfFontPath,
   resolveRuntimeWorkerPath,
   RUNTIME_WORKER_FILES,
 } from "@/api/lib/runtime-worker-path";
@@ -14,10 +13,6 @@ const WORKER_PATH = resolveRuntimeWorkerPath({
   outputFile: RUNTIME_WORKER_FILES.ocrSearchablePdf,
   sourceDir: import.meta.dir,
   sourceFile: "ocr-searchable-pdf-worker.ts",
-});
-const FONT_PATH = resolveOcrPdfFontPath({
-  sourceDir: import.meta.dir,
-  sourceFile: "../../../landing/public/fonts/CabinetGrotesk-Regular.otf",
 });
 const INPUT_HEADER_BYTES = 4;
 const MAX_DERIVATIVE_OVERHEAD_BYTES = 32 * 1024 * 1024;
@@ -45,7 +40,6 @@ export const createOcrSearchablePdf = async (
 ): Promise<Result<Uint8Array, OcrSearchablePdfError>> => {
   const result = await spawnBinaryWorker({
     workerPath: WORKER_PATH,
-    args: [FONT_PATH],
     stdin: encodeWorkerInput(source, payload),
     timeoutMs: LIMITS.ocrPdfGenerationTimeoutMs,
     maxOutputBytes: source.byteLength + MAX_DERIVATIVE_OVERHEAD_BYTES,

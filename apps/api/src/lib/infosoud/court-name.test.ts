@@ -9,7 +9,7 @@ import {
   resolveCourtCodeAlias,
 } from "@stll/infosoud";
 
-import { resolveInfoSoudCourtCode } from "./client";
+import { readInfoSoudCourt } from "./client";
 
 /** The courts InfoSoud lists, under the labels it gives them. */
 const COURTS = buildCourtMapFromEntries(
@@ -113,7 +113,12 @@ const COURTS = buildCourtMapFromEntries(
   }).map(([kod, nazev]) => ({ kod, nazev })),
 );
 
-describe("resolveInfoSoudCourtCode", () => {
+const codeOf = (court: string): string | null => {
+  const reading = readInfoSoudCourt(court, COURTS);
+  return reading.type === "court" ? reading.code : null;
+};
+
+describe("readInfoSoudCourt", () => {
   test.each([
     ["Městský soud v Praze", "MSPHAAB"],
     ["Krajský soud v Praze", "KSSTCAB"],
@@ -132,13 +137,13 @@ describe("resolveInfoSoudCourtCode", () => {
     ["Okresní soud v Karviné – pobočka v Havířově", "OSSEMHA"],
     ["Nejvyšší soud", "NS"],
   ])("reads the official name %s", (name, code) => {
-    expect(resolveInfoSoudCourtCode(name, COURTS)).toBe(code);
+    expect(readInfoSoudCourt(name, COURTS)).toEqual({ type: "court", code });
   });
 
   test("reads the official name of every court InfoSoud lists", () => {
     const unresolved = directoryCourtIdentities("CZE")
       .map(({ name }) => name)
-      .filter((name) => resolveInfoSoudCourtCode(name, COURTS) === null);
+      .filter((name) => codeOf(name) === null);
     expect(unresolved).toEqual([
       "Ústavní soud",
       "Nejvyšší správní soud",
@@ -152,7 +157,7 @@ describe("resolveInfoSoudCourtCode", () => {
 
   test("answers the code InfoSoud labels with that same court", () => {
     const elsewhere = directoryCourtIdentities("CZE").flatMap((court) => {
-      const code = resolveInfoSoudCourtCode(court.name, COURTS);
+      const code = codeOf(court.name);
       if (code === null) {
         return [];
       }
@@ -170,15 +175,25 @@ describe("resolveInfoSoudCourtCode", () => {
   test("reads every InfoSoud code and label onto that court's code", () => {
     for (const [code, label] of Object.entries(COURTS)) {
       const expected = resolveCourtCodeAlias(code);
-      expect(resolveInfoSoudCourtCode(code, COURTS)).toBe(expected);
-      expect(resolveInfoSoudCourtCode(label, COURTS)).toBe(expected);
+      expect(codeOf(code)).toBe(expected);
+      expect(codeOf(label)).toBe(expected);
     }
   });
 
-  test.each(["Okresní soud", "Krajský soud v Děčíně", "Ústí", "neznámý soud"])(
+  test.each(["Krajský soud v Děčíně", "Ústí", "neznámý soud"])(
     "does not guess a court for %s",
     (name) => {
-      expect(resolveInfoSoudCourtCode(name, COURTS)).toBeNull();
+      expect(readInfoSoudCourt(name, COURTS)).toEqual({ type: "unknown" });
     },
   );
+
+  test("reads a court InfoSoud lists under two codes as ambiguous", () => {
+    const twice = buildCourtMapFromEntries([
+      { kod: "KSSTCAB", nazev: "Krajský soud v Praze" },
+      { kod: "KSSTCAC", nazev: "Krajský soud Praha" },
+    ]);
+    expect(readInfoSoudCourt("Krajský soud v Praze", twice)).toEqual({
+      type: "ambiguous",
+    });
+  });
 });

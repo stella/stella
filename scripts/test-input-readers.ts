@@ -180,7 +180,9 @@ export const readStringLiterals = (
       const end = source.indexOf("*/", state.index + 2);
       const stop = end === -1 ? source.length : end + 2;
       onIgnored?.(state.index, stop);
-      state.line += source.slice(state.index, stop).split("\n").length - 1;
+      for (let index = state.index; index < stop; index += 1) {
+        state.line += Number(source[index] === "\n");
+      }
       state.index = stop;
       continue;
     }

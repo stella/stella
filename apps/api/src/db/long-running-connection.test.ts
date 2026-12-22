@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { QueryPromise } from "drizzle-orm/query-promise";
 
@@ -106,6 +107,79 @@ test("a failed backend identity lookup releases the reserved session", async () 
 
   expect(result).toBe(failure);
   expect(released).toBe(true);
+});
+
+test("a backend its borrower terminated is never released", async () => {
+  const events: string[] = [];
+  const { session, close } = await openCancellableReservedSession({
+    reserve: async () => ({
+      unsafe: async () => [{ pid: 42 }],
+      release: async () => {
+        events.push("release");
+      },
+      close: async () => {
+        events.push("close");
+      },
+    }),
+    cancelBackend: async () => {
+      events.push("cancel");
+    },
+    signal: new AbortController().signal,
+  });
+  await session.close();
+  await session.close();
+  await close();
+  expect(events).toEqual(["close"]);
+  expect(await rejectionOf(close())).toMatchObject({
+    message: expect.stringContaining("already closed"),
+  });
+});
+
+test("a termination that fails reaches the borrower and the owner", async () => {
+  const failure = new Error("The backend did not close");
+  const { session, close } = await openCancellableReservedSession({
+    reserve: async () => ({
+      unsafe: async () => [{ pid: 42 }],
+      release: async () => panic("A terminated backend must not be released"),
+      close: async () => {
+        throw failure;
+      },
+    }),
+    cancelBackend: async () => {},
+    signal: new AbortController().signal,
+  });
+  expect(await rejectionOf(session.close())).toBe(failure);
+  expect(await rejectionOf(close())).toBe(failure);
+});
+
+test("a borrower's termination waits for a cancellation under way", async () => {
+  const events: string[] = [];
+  const cancellation = Promise.withResolvers<undefined>();
+  const controller = new AbortController();
+  const { session, close } = await openCancellableReservedSession({
+    reserve: async () => ({
+      unsafe: async () => [{ pid: 42 }],
+      release: async () => {
+        events.push("release");
+      },
+      close: async () => {
+        events.push("close");
+      },
+    }),
+    cancelBackend: async () => {
+      events.push("cancel");
+      await cancellation.promise;
+      events.push("cancel settled");
+    },
+    signal: controller.signal,
+  });
+  controller.abort();
+  const terminated = session.close();
+  const closed = close();
+  expect(events).toEqual(["cancel"]);
+  cancellation.resolve(undefined);
+  await Promise.all([terminated, closed]);
+  expect(events).toEqual(["cancel", "cancel settled", "close"]);
 });
 
 test("abort between statements refuses the next statement", async () => {

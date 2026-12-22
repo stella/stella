@@ -62,8 +62,7 @@ const createContext = (
     request: new Request("https://example.test/v1/reports/templates/clone"),
     server: null,
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test fixture only provides fields the handler touches
-  return {
+  const context = {
     workspaceId,
     user: { id: userId },
     session: { activeOrganizationId: organizationId },
@@ -75,7 +74,9 @@ const createContext = (
     safeDb,
     recordAuditEvent: createAuditRecorder(recorderBindings),
     createAuditRecorder: () => createAuditRecorder(recorderBindings),
-  } as Parameters<typeof cloneBuiltinReportTemplate.handler>[0];
+  };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test fixture only provides fields the handler touches
+  return context as Parameters<typeof cloneBuiltinReportTemplate.handler>[0];
 };
 
 describe("clone built-in report template", () => {

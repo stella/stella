@@ -32,6 +32,7 @@ import {
   czNsSbirkaFixture,
   czNssFixture,
   czRegionalFixture,
+  ES_TC_BOE_SUMMARY,
   EU_ECJ_BINDING,
   euEcjFixture,
   huBhgyFixture,
@@ -163,8 +164,13 @@ const count = (
   matches,
   run: async () => await adapter(key).getTotalCount(signal()),
   // This public contract exposes probe failure instead of an adapter error.
-  expectOutcome: (value) =>
-    expect(value).toMatchObject({ type: "probe-failed" }),
+  expectOutcome: (value, fault) =>
+    expect(value).toMatchObject({
+      type: "probe-failed",
+      refusal: isPublisherRefusalFault(fault)
+        ? { stopKind: "publisher_refusal" }
+        : undefined,
+    }),
 });
 
 const nssLanding =
@@ -218,6 +224,8 @@ const tkPrerequisite = (request: PageRequest): Response | undefined => {
   return undefined;
 };
 
+const boeSummary = endpoint(/^\/datosabiertos\/api\/boe\/sumario\/\d{8}$/u);
+const noGazette = () => new Response(null, { status: 404 });
 const emptyCrawl = { decisions: [] };
 const zeroPage = (
   response: () => Response,
@@ -238,7 +246,11 @@ const zeroCount = (
   normalRequests,
   // Corpus-wide totals remain positive-only after an otherwise valid zero reply.
   accepted: { type: "probe-failed", errorTag: "unreadable-payload" },
-  refused: { type: "probe-failed", errorTag: refusalTag },
+  refused: {
+    type: "probe-failed",
+    errorTag: refusalTag,
+    refusal: { stopKind: "publisher_refusal" },
+  },
 });
 const zeroJson = (value: object) => () => Response.json(value);
 const dominoZero = zeroJson({ "@toplevelentries": "0", viewentry: [] });
@@ -260,7 +272,9 @@ const findokZero = () =>
     Bun.gzipSync(
       JSON.stringify({ generierungsdatum: "18.09.2026 06:17", data: [] }),
     ),
-    { headers: { "content-type": "application/gzip" } },
+    {
+      headers: { "content-type": "application/gzip" },
+    },
   );
 const emptyListing = { items: [] };
 const nssContinuationZero = (accepted: object): ValidZero => ({
@@ -803,6 +817,16 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     endpoint(/\/judgement\/content\?/u),
     plNcourtFixture().buildDecision,
   ),
+  crawl(
+    "it-constitutional",
+    endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
+    "no-zero",
+  ),
+  reconciliation(
+    "it-constitutional",
+    endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
+    "no-zero",
+  ),
   enrolledPage("pl-nsa/crawl", shardRange, plNsaFixture().buildDecision),
   {
     ...reconciliation("pl-nsa", shardRange, "no-zero"),
@@ -831,6 +855,8 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   reconciliation("cz-ns-sbirka", endpoint(/\/year-collection\//u), "no-zero"),
   formexCase("xml", "application/xml"),
   formexCase("zip", "application/zip"),
+  crawl("es-tc-boe", boeSummary, zeroPage(noGazette)),
+  reconciliation("es-tc-boe", boeSummary, zeroPage(noGazette, emptyListing)),
   crawl("coe-echr", hudocListing, zeroPage(hudocZero)),
   reconciliation("coe-echr", hudocListing, zeroPage(hudocZero, emptyListing)),
 ];
@@ -969,6 +995,9 @@ const UNCHECKED_PUBLISHER_PAGES = [
 const CHECKED_SCOPES_IN_ALLOWANCE_MODULES: Readonly<
   Record<string, readonly string[]>
 > = {
+  [`${ADAPTER_SOURCE_ROOT}cz-us.ts`]: [
+    "czUsAdapter/getTotalCount/checkTotalChallenge",
+  ],
   [`${ADAPTER_SOURCE_ROOT}eu-ecj.ts`]: [
     "euEcjAdapter/getTotalCount/total",
     "fetchFormex/checked",
@@ -1435,6 +1464,8 @@ const INVALID_JSON_PATHS = new Set<PagePath>([
   ]),
   "at-findok/crawl",
   "at-findok/reconciliation",
+  "es-tc-boe/crawl",
+  "es-tc-boe/reconciliation",
   "coe-echr/crawl",
   "coe-echr/reconciliation",
   "cz-ns/crawl",
@@ -1469,10 +1500,12 @@ const STAND_IN_LISTING_ONLY = {
   "at-umse": true,
   "at-uvs": true,
   "at-verg": true,
+  "it-constitutional": false,
   "at-vfgh": true,
   "at-vwgh": true,
   "br-tjdft": true,
   "br-tst": false,
+  "es-tc-boe": true,
   "coe-echr": false,
   "cz-isir": true,
   "cz-ns": true,
@@ -1678,6 +1711,17 @@ const expectUnreadAtRisListings =
 
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
+    ...crawl(
+      "es-tc-boe",
+      endpoint(/^\/diario_boe\/txt\.php\?/u),
+      "no-zero",
+      "2025-07-14",
+    ),
+    path: "es-tc-boe/document",
+    prerequisite: (request) =>
+      boeSummary(request) ? Response.json(ES_TC_BOE_SUMMARY) : undefined,
+  },
+  {
     path: "coe-echr/document",
     zero: "no-zero",
     matches: endpoint(/^\/app\/conversion\/docx\?/u),
@@ -1732,6 +1776,11 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
           )
         : undefined,
   },
+  crawl(
+    "it-constitutional",
+    endpoint(/CC_OpenPronunce_1956_1980\.zip$/u),
+    "no-zero",
+  ),
   {
     ...crawl("pl-nsa", shardRange, "no-zero"),
     path: "pl-nsa/crawl",
@@ -2110,6 +2159,21 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
     });
   }
 }
+
+test.each(
+  CHECKED_PUBLISHER_PAGES.filter(({ path }) => path.endsWith("/count")),
+)("$path / forbidden refuses the source", async (fixture) => {
+  const { hits, value } = await runCheckedPageFixture(
+    fixture,
+    "unavailable",
+    () => new Response(null, { status: 403 }),
+  );
+  expect(hits.length).toBeGreaterThan(0);
+  expect(value).toMatchObject({
+    type: "probe-failed",
+    refusal: { stopKind: "publisher_refusal" },
+  });
+});
 
 for (const fixture of CHECKED_PUBLISHER_PAGES) {
   if (fixture.zero === "no-zero") {

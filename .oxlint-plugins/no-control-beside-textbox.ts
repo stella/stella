@@ -59,7 +59,7 @@
 // component (a row built by a wrapper) is invisible here; the rendered-route
 // guard that measures button and text rectangles covers that side.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   classBaseName,
@@ -259,9 +259,13 @@ const classNameTokens = (element: AstNode, context: ScopeContext): string[] => {
     for (const node of everyNode(root)) {
       const chunk = templateElementRaw(node);
       if (node.type === "Literal" && typeof node.value === "string") {
-        tokens.push(...wholeClassTokens(node.value));
+        for (const item of wholeClassTokens(node.value)) {
+          tokens.push(item);
+        }
       } else if (chunk !== null) {
-        tokens.push(...wholeClassTokens(chunk));
+        for (const item of wholeClassTokens(chunk)) {
+          tokens.push(item);
+        }
       } else if (isIdentifierReference(node)) {
         const variable = resolveVariable(context, node);
         const initializer =
@@ -426,7 +430,7 @@ const layoutAncestors = (textbox: AstNode): AstNode[] => {
   return ancestors;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-control-beside-textbox" },
   rules: {
     "no-control-beside-textbox": {
@@ -500,4 +504,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

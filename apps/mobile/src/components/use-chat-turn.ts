@@ -24,6 +24,7 @@ import { useChanged } from "@/components/changes";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import { watchNetwork } from "@/native/dictation-device";
 import type { ApiError } from "@/state/api-request";
 import {
   sendRefusal,
@@ -45,6 +46,7 @@ import type {
 } from "@/state/chat-pending-input";
 import { enqueueChatMessage, queuesInstead } from "@/state/chat-queue";
 import type { QueuedChatItem } from "@/state/chat-queue";
+import { createTurnRecovery } from "@/state/chat-recovery";
 import {
   answerChatTurnRequest,
   applyChatEvent,
@@ -52,8 +54,6 @@ import {
   continueChatTurn,
   editChatTurn,
   EMPTY_ANSWER,
-  joinChatTurn,
-  probeChatTurn,
   queuedChatSend,
   regenerateChatTurn,
   sendChatMessage,
@@ -66,6 +66,7 @@ import type {
   StreamedAnswer,
   StreamEnd,
 } from "@/state/chat-stream";
+import type { ReturnDraft } from "@/state/composer-drafts";
 
 /**
  * A turn on screen: the message it answers (when this phone sent it), the
@@ -121,29 +122,37 @@ type SteerOutcome =
 /** What a paused turn waits for, when this phone can give it. */
 type AnswerablePendingInput = Exclude<PendingInput, { type: "elsewhere" }>;
 
-/** How long a turn the server is still preparing waits before it is asked again. */
-const PREPARING_RETRY_MS = 1000;
-
 type Connection = {
   readonly controller: AbortController;
   turnId: string | undefined;
-  lastEventId: string | undefined;
-  /** The stream broke while the app was away; rejoin when it returns. */
-  dropped: boolean;
+  readonly recovery: ReturnType<typeof createTurnRecovery>;
   /** Stop was pressed before the server named the turn: it stops the turn
    *  once named, as the web does. */
   stopRequested: boolean;
 };
 
+type AnswerCallbacks = {
+  /** The server took the answer: `turnId` goes on with it. */
+  readonly onAccepted: (turnId: string) => void;
+  /**
+   * The request ended before the server said it took the answer, also
+   * when the person left the thread, where `onRefused` does not run.
+   */
+  readonly onNotTaken?: (() => void) | undefined;
+  readonly onRefused: () => void;
+};
+
 const nowIso = () => new Date(epochMilliseconds()).toISOString();
 
-const newConnection = (turnId: string | undefined): Connection => ({
-  controller: new AbortController(),
-  turnId,
-  lastEventId: undefined,
-  dropped: false,
-  stopRequested: false,
-});
+const newConnection = (turnId: string | undefined): Connection => {
+  const controller = new AbortController();
+  return {
+    controller,
+    turnId,
+    recovery: createTurnRecovery(controller.signal),
+    stopRequested: false,
+  };
+};
 
 /** Whether a request's failure is the session's end, which `end` then ends. */
 const signsOutOn =
@@ -171,6 +180,7 @@ export const useChatTurn = ({
   activeTurnSteering,
   anonymized,
   matterId,
+  onDraftAccepted,
   onSettled,
   source,
   threadId,
@@ -181,6 +191,7 @@ export const useChatTurn = ({
   /** The thread has sent anonymized text, so a message sent now is anonymized too. */
   anonymized: boolean;
   matterId: string | undefined;
+  onDraftAccepted: () => void;
   onSettled: () => Promise<boolean>;
   source: AccessTokenSource;
   threadId: string;
@@ -212,7 +223,7 @@ export const useChatTurn = ({
 
   const send = (
     draft: ChatDraft,
-    onRefused: () => void,
+    onRefused: ReturnDraft,
     mode: DraftSendMode,
   ): boolean => {
     if (connection.current !== null) {
@@ -236,6 +247,7 @@ export const useChatTurn = ({
           onEvent: turn.applyEvent,
           onTurn: (accepted) => {
             accept(opened, accepted);
+            onDraftAccepted();
           },
           runId: randomUUID(),
           signal: opened.controller.signal,
@@ -247,8 +259,9 @@ export const useChatTurn = ({
           void enqueue({ draft, messageId, mode, onRefused });
           return;
         }
-        setSendError(sendRefusal(error, draft.files.length > 0));
-        onRefused();
+        const refusal = sendRefusal(error, draft.files.length > 0);
+        setSendError(refusal);
+        onRefused(refusal);
       },
     );
     return true;
@@ -264,14 +277,7 @@ export const useChatTurn = ({
   const answer = (
     pending: AnswerablePendingInput,
     reply: PendingAnswer,
-    {
-      onAccepted,
-      onRefused,
-    }: {
-      /** The server took the answer: `turnId` goes on with it. */
-      readonly onAccepted: (turnId: string) => void;
-      readonly onRefused: () => void;
-    },
+    { onAccepted, onNotTaken, onRefused }: AnswerCallbacks,
   ): boolean => {
     const settles = continuationOf(pending, reply);
     if (connection.current !== null || settles === undefined) {
@@ -284,8 +290,8 @@ export const useChatTurn = ({
     });
     start(
       opened,
-      async () =>
-        await continueChatTurn({
+      async () => {
+        const read = await continueChatTurn({
           ...thread,
           anonymized,
           commandId: randomUUID(),
@@ -306,7 +312,13 @@ export const useChatTurn = ({
               ? pending.owner.runTarget
               : undefined,
           signal: opened.controller.signal,
-        }),
+        });
+        // Leaving the thread ends the read without an error.
+        if (opened.turnId === undefined) {
+          onNotTaken?.();
+        }
+        return read;
+      },
       onRefused,
     );
     return true;
@@ -355,27 +367,20 @@ export const useChatTurn = ({
     void rejoin(turn.join(activeTurnId));
   });
 
-  const returnToApp = useLatestCallback(() => {
-    const opened = connection.current;
-    if (opened?.dropped === true) {
-      void rejoin(opened);
-    }
-  });
-
-  const leave = useLatestCallback(() => {
-    connection.current?.controller.abort();
-  });
-
   useMountEffect(() => {
     joinActiveTurn();
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        returnToApp();
+      connection.current?.recovery.appStateChanged(state);
+    });
+    const network = watchNetwork((online) => {
+      if (online && AppState.currentState === "active") {
+        connection.current?.recovery.online();
       }
     });
     return () => {
       subscription.remove();
-      leave();
+      network?.remove();
+      connection.current?.controller.abort();
     };
   });
 
@@ -487,7 +492,7 @@ function declineAndSteerOf({
     draft: ChatDraft;
     messageId: string;
     mode: DraftSendMode;
-    onRefused: () => void;
+    onRefused: ReturnDraft;
   }) => Promise<QueuedChatItem | undefined>;
   setSendError: (refusal: SendRefusal | undefined) => void;
   steerQueuedInto: (turnId: string, queued: QueuedSteer) => Promise<boolean>;
@@ -503,7 +508,7 @@ function declineAndSteerOf({
     }: {
       readonly onAccepted: () => void;
       readonly onDeclineRefused: () => void;
-      readonly onRefused: () => void;
+      readonly onRefused: ReturnDraft;
     },
   ): boolean => {
     if (busy() || !steersDraft(draft)) {
@@ -609,7 +614,7 @@ function useTurnQueue({
     draft: ChatDraft;
     messageId: string;
     mode: DraftSendMode;
-    onRefused: () => void;
+    onRefused: ReturnDraft;
   }): Promise<QueuedChatItem | undefined> => {
     const queued = await enqueueChatMessage({
       fetch,
@@ -625,8 +630,9 @@ function useTurnQueue({
     });
     if (Result.isError(queued)) {
       if (!signedOut(queued.error)) {
-        setSendError(sendRefusal(queued.error, draft.files.length > 0));
-        onRefused();
+        const refusal = sendRefusal(queued.error, draft.files.length > 0);
+        setSendError(refusal);
+        onRefused(refusal);
       }
       return undefined;
     }
@@ -635,7 +641,7 @@ function useTurnQueue({
   };
 
   /** Queues the draft behind the turn answering now and what waits already. */
-  const queue = (draft: ChatDraft, onRefused: () => void): boolean => {
+  const queue = (draft: ChatDraft, onRefused: ReturnDraft): boolean => {
     setSendError(undefined);
     void enqueue({
       draft,
@@ -914,67 +920,47 @@ function turnStreams({
     // A broken stream still names the last event it delivered, so the
     // rejoin does not draw those events a second time.
     const { lastEventId } = Result.isOk(read) ? read.value : read.error;
-    opened.lastEventId = lastEventId;
     if (Result.isError(read) && signedOut(read.error.error)) {
       return;
     }
     if (turn.answer.current.status === "streaming") {
-      await rejoin(opened);
+      await rejoin(opened, lastEventId);
       return;
     }
     await finish(opened);
   };
 
-  const rejoin = async (opened: Connection): Promise<void> => {
-    const known = opened.turnId;
+  const rejoin = async (
+    opened: Connection,
+    lastEventId?: string,
+  ): Promise<void> => {
     if (!current(opened)) {
       return;
     }
-    if (known === undefined) {
+    if (opened.turnId === undefined) {
       await finish(opened, "failed");
       return;
     }
-    if (AppState.currentState !== "active") {
-      opened.dropped = true;
-      return;
-    }
-    opened.dropped = false;
-    const probe = await probeChatTurn({
+    const result = await opened.recovery.resume({
       ...thread,
       fetch,
-      turnId: known,
+      streamingFetch,
+      turnId: opened.turnId,
+      lastEventId,
+      onEvent: turn.applyEvent,
+      active: () => AppState.currentState === "active",
+      streaming: () => turn.answer.current.status === "streaming",
     });
     if (!current(opened)) {
       return;
     }
-    if (Result.isError(probe)) {
-      // Offline for now; the next return to the app asks again.
-      opened.dropped = !signedOut(probe.error);
+    if (result.isErr()) {
+      if (!signedOut(result.error)) {
+        await finish(opened, "failed");
+      }
       return;
     }
-    switch (probe.value) {
-      case "preparing": {
-        setTimeout(() => {
-          void rejoin(opened);
-        }, PREPARING_RETRY_MS);
-        return;
-      }
-      case "transcript": {
-        await finish(opened);
-        return;
-      }
-      case "running": {
-        const read = await joinChatTurn({
-          ...thread,
-          fetch: streamingFetch,
-          lastEventId: opened.lastEventId,
-          onEvent: turn.applyEvent,
-          signal: opened.controller.signal,
-          turnId: known,
-        });
-        await settle(opened, read);
-      }
-    }
+    await finish(opened);
   };
 
   /** The server named the turn a request started: a Stop pressed before

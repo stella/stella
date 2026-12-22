@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 
 import { deferred } from "@stll/test-kit";
@@ -13,9 +14,21 @@ import {
 } from "../../scripts/postgres-test-maintenance";
 import { openBoundedDatabaseObserver } from "../db/online-index-observer";
 import { getPgErrorCode, PG_ERROR } from "../lib/pg-error";
-import { withFreshIndicatorDatabase } from "./database-load-indicator-fixture";
 import { withGatedTestClients } from "./gated-test-database";
 import { waitForBlockedPid } from "./helpers/wait-for-blocked-pid";
+import { withScratchDatabase } from "./scratch-database";
+
+const withMaintenanceDatabase = async (
+  sourceUrl: string,
+  work: (fixture: { client: SQL; url: string }) => Promise<void>,
+) => {
+  await withScratchDatabase(sourceUrl, "maintenance", async (url) => {
+    await withGatedTestClients(url, async ({ openClient }) => {
+      // The lock holder and its observer must be able to run concurrently.
+      await work({ client: openClient({ max: 2 }).sql, url });
+    });
+  });
+};
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -54,7 +67,7 @@ describe.skipIf(!enabled)(
       if (!databaseUrl) {
         panic("Postgres maintenance test requires DATABASE_URL");
       }
-      await withFreshIndicatorDatabase(databaseUrl, async ({ client }) => {
+      await withMaintenanceDatabase(databaseUrl, async ({ client }) => {
         await client`CREATE TABLE public.fixture (id integer, payload text)`;
         await client.unsafe(POSTGRES_TEST_MAINTENANCE_SQL);
         const configured = await client<
@@ -71,20 +84,17 @@ describe.skipIf(!enabled)(
           (await client<{ autovacuum: string }[]>`SHOW autovacuum`).at(0)
             ?.autovacuum,
         ).toBe("on");
-        await withFreshIndicatorDatabase(
-          databaseUrl,
-          async ({ client: fresh }) => {
-            await fresh`CREATE TABLE public.fixture (id integer)`;
-            const defaults = await fresh<
-              { reloptions: string[] | null }[]
-            >`SELECT reloptions FROM pg_class WHERE oid = 'public.fixture'::regclass`;
-            expect(defaults.at(0)?.reloptions).toBeNull();
-            expect(
-              (await fresh<{ autovacuum: string }[]>`SHOW autovacuum`).at(0)
-                ?.autovacuum,
-            ).toBe("on");
-          },
-        );
+      });
+      await withMaintenanceDatabase(databaseUrl, async ({ client: fresh }) => {
+        await fresh`CREATE TABLE public.fixture (id integer)`;
+        const defaults = await fresh<
+          { reloptions: string[] | null }[]
+        >`SELECT reloptions FROM pg_class WHERE oid = 'public.fixture'::regclass`;
+        expect(defaults.at(0)?.reloptions).toBeNull();
+        expect(
+          (await fresh<{ autovacuum: string }[]>`SHOW autovacuum`).at(0)
+            ?.autovacuum,
+        ).toBe("on");
       });
     });
 
@@ -92,18 +102,10 @@ describe.skipIf(!enabled)(
       if (!databaseUrl) {
         panic("Postgres maintenance test requires DATABASE_URL");
       }
-      await withFreshIndicatorDatabase(databaseUrl, async ({ client }) => {
+      await withMaintenanceDatabase(databaseUrl, async ({ client, url }) => {
         await client`CREATE TABLE public.fixture (id integer)`;
-        const database = (
-          await client<{ name: string }[]>`SELECT current_database() AS name`
-        ).at(0)?.name;
-        if (typeof database !== "string") {
-          panic("Expected the current PostgreSQL database name");
-        }
-        const url = new URL(databaseUrl);
-        url.pathname = `/${database}`;
         const maintenance = await openBoundedDatabaseObserver({
-          url: url.toString(),
+          url,
           ...POSTGRES_TEST_MAINTENANCE_TIMEOUTS,
         });
         try {
@@ -173,17 +175,9 @@ describe.skipIf(!enabled)(
       if (!databaseUrl) {
         panic("Postgres diagnostics test requires DATABASE_URL");
       }
-      await withFreshIndicatorDatabase(databaseUrl, async ({ client }) => {
+      await withMaintenanceDatabase(databaseUrl, async ({ client, url }) => {
         await client`CREATE TABLE public.fixture (id integer)`;
-        const database = (
-          await client<{ name: string }[]>`SELECT current_database() AS name`
-        ).at(0)?.name;
-        if (typeof database !== "string") {
-          panic("Expected the current PostgreSQL database name");
-        }
-        const url = new URL(databaseUrl);
-        url.pathname = `/${database}`;
-        await withGatedTestClients(url.toString(), async ({ openClient }) => {
+        await withGatedTestClients(url, async ({ openClient }) => {
           const observer = openClient().sql;
           const acquired = deferred<number>();
           const releaseHolder = deferred();

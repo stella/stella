@@ -1,0 +1,5 @@
+{
+  "id": "workflow-evidence",
+  "type": "full",
+  "check": ["bun", "scripts/workflow-evidence.ts"]
+}

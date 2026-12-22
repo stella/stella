@@ -4,3 +4,6 @@
  * sign-in handoff bound to its path) names this path instead of the root.
  */
 export const WEB_ROOT_SIGNED_IN_PATH = "/chat";
+
+/** Anonymous probes need the rendered sign-in page because / can redirect before rendering. */
+export const WEB_ROOT_SIGNED_OUT_PATH = "/auth";
