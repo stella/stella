@@ -205,13 +205,37 @@ const callsTo = async (page: Page, command: string) =>
 test("a save during a drag keeps the redaction on show, and saves once", async ({
   page,
 }) => {
-  const { drag, pick } = await openImageClip(page, { holdSave: true });
+  const { canvas, drag, pick } = await openImageClip(page, { holdSave: true });
   await pick("Redact");
   await drag([85, 133], [310, 156], { release: false });
+  // WebKit can deliver the shortcut before the final pointer move is painted.
+  // Keep the pointer down and verify the mark is on show before saving it.
+  const sample: [number, number] = [200, 140];
+  const redacted = [17, 17, 17, 255];
+  await expect
+    .poll(
+      async () =>
+        await canvas.evaluate(
+          (element, { point, image }) => {
+            if (!(element instanceof HTMLCanvasElement)) {
+              throw new TypeError("Expected the clip canvas");
+            }
+            const context = element.getContext("2d");
+            if (!context) {
+              throw new TypeError("Expected a 2D clip preview");
+            }
+            const x = Math.floor((point[0] * element.width) / image.width);
+            const y = Math.floor((point[1] * element.height) / image.height);
+            return [...context.getImageData(x, y, 1, 1).data];
+          },
+          { point: sample, image: IMAGE },
+        ),
+    )
+    .toEqual(redacted);
   await page.keyboard.press("ControlOrMeta+Enter");
   await page.keyboard.press("ControlOrMeta+Enter");
-  const { pixels } = await savedClip(page, [[200, 140]]);
-  expect(pixels).toEqual([[17, 17, 17, 255]]);
+  const { pixels } = await savedClip(page, [sample]);
+  expect(pixels).toEqual([redacted]);
   expect(await callsTo(page, "clipboard_save_marked_up_image")).toHaveLength(1);
 });
 
