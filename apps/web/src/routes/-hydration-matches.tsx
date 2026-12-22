@@ -6,7 +6,10 @@ import type { AnyRouteMatch } from "@tanstack/react-router";
 
 import { useHydrated } from "@/hooks/use-hydrated";
 
-type PageMatch = Pick<AnyRouteMatch, "routeId" | "staticData">;
+type PageMatch = {
+  readonly routeId: string;
+  readonly staticData: AnyRouteMatch["staticData"];
+};
 
 const HydrationMatchesContext = createContext<readonly PageMatch[] | null>(
   null,
