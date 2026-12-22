@@ -867,6 +867,11 @@ test("a module is read once per text and again after any edit", () => {
   );
   expect([...boundary.imports]).toEqual(["@/api/http/route"]);
   expect(boundary).toMatchObject({ dynamic: true, runtimeBoundary: true });
+  // A module may share its name with a property every object has.
+  expect(
+    readApiModule(file, 'import { value } from "./constructor"; void value;')
+      .runtimeBoundary,
+  ).toBe(false);
   // The same text under another name is another module.
   expect(
     readApiModule("/repo/apps/api/src/lib/auth.ts", plain).runtimeBoundary,

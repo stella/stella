@@ -182,11 +182,11 @@ export const missingDeclarationCacheInputs = (
 
 // Calls that build a route group, the API server, or an MCP server, keyed by
 // the module that exports them (relative to apps/api/src for API modules).
-const RUNTIME_CONSTRUCTORS: Readonly<Record<string, readonly string[]>> = {
-  "http/route": ["routes", "mount"],
-  "http/app": ["createHttpApp"],
-  "@modelcontextprotocol/server": ["Server"],
-};
+const RUNTIME_CONSTRUCTORS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["http/route", ["routes", "mount"]],
+  ["http/app", ["createHttpApp"]],
+  ["@modelcontextprotocol/server", ["Server"]],
+]);
 
 const constructorModule = (specifier: string, relative: string) => {
   if (specifier.startsWith("@/api/")) {
@@ -225,8 +225,9 @@ const isApiRuntimeBoundary = (filename: string, parsed: ParsedSource) => {
     ) {
       continue;
     }
-    const names =
-      RUNTIME_CONSTRUCTORS[constructorModule(statement.source.value, relative)];
+    const names = RUNTIME_CONSTRUCTORS.get(
+      constructorModule(statement.source.value, relative),
+    );
     if (!names) {
       continue;
     }
