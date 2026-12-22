@@ -7,6 +7,11 @@ import {
 } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
+  createFeatureAccessSnapshot,
+  decideFeatureAccess,
+} from "@/api/lib/feature-access/policy";
+import {
+  FEATURE_REGISTRY,
   type FeatureId,
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
@@ -15,7 +20,7 @@ import {
   type EntityWorkflow,
   withEntityWorkflow,
 } from "@/api/tests/helpers/entity-workflow";
-import { organizationFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
+import { organizationFeatureGrants } from "@/api/tests/helpers/feature-grants";
 
 type Route =
   | "/v1/lists/:workspaceId/item-comments"
@@ -38,10 +43,23 @@ const prepare = async (
     route === "/v1/workspaces/:workspaceId/reports/export"
       ? []
       : [LEGAL_LISTS_FEATURE_ID, LIST_VERIFICATION_FEATURE_ID];
-  const featureAccessSnapshot = organizationFeatureSnapshot(
-    principal,
-    features,
-  );
+  const grants = organizationFeatureGrants(organizationId, features);
+  const featureAccessSnapshot = createFeatureAccessSnapshot({
+    ...principal,
+    decisions: new Map(
+      features.map((featureId) => [
+        featureId,
+        decideFeatureAccess({
+          ...principal,
+          featureId,
+          registry: FEATURE_REGISTRY,
+          grants,
+          membership: true,
+          user: { email: `${userId}@example.test`, emailVerified: true },
+        }),
+      ]),
+    ),
+  });
   const scope = {
     ...principal,
     featureAccessSnapshot,

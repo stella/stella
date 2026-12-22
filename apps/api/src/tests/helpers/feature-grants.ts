@@ -1,9 +1,4 @@
 import type { env } from "@/api/env";
-import type { SafeId } from "@/api/lib/branded-types";
-import {
-  createFeatureAccessSnapshot,
-  decideFeatureAccess,
-} from "@/api/lib/feature-access/policy";
 import { featurePrerequisiteClosure } from "@/api/lib/feature-access/prerequisites";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
@@ -29,41 +24,3 @@ export const organizationFeatureGrants = (
       [{ type: "organization", organizationId }],
     ]),
   );
-
-type FeatureSnapshotPrincipal = {
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
-};
-
-/**
- * One member's access to the named features, whatever the deployment switches
- * say, so a fixture needs no process-wide setting.
- */
-export const organizationFeatureSnapshot = (
-  principal: FeatureSnapshotPrincipal,
-  featureIds: readonly FeatureId[],
-) => {
-  const grants = organizationFeatureGrants(
-    principal.organizationId,
-    featureIds,
-  );
-  return createFeatureAccessSnapshot({
-    ...principal,
-    decisions: new Map(
-      featureIds.map((featureId) => [
-        featureId,
-        decideFeatureAccess({
-          ...principal,
-          featureId,
-          registry: FEATURE_REGISTRY,
-          grants,
-          membership: true,
-          user: {
-            email: `${principal.userId}@example.test`,
-            emailVerified: true,
-          },
-        }),
-      ]),
-    ),
-  });
-};
