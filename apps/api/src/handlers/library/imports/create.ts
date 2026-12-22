@@ -147,7 +147,7 @@ const config = {
       "Stores scanned library source files and returns created work, edition, and revision metadata.",
   },
   description:
-    "Commit a staged internal library import of 1 to 100 DOCX, PDF, or EPUB files as a new work, a new edition, or additional parts assembled into a single searchable edition.",
+    "Commit a staged internal library import of 1 to 100 DOCX, PDF, EPUB, or Markdown files as a new work, a new edition, or additional parts assembled into a single searchable edition.",
   permissions: { libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

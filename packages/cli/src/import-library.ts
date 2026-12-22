@@ -49,6 +49,8 @@ const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".pdf": "application/pdf",
   ".epub": "application/epub+zip",
+  ".md": "text/markdown",
+  ".markdown": "text/markdown",
 };
 
 /**
@@ -118,6 +120,7 @@ type InspectGroupProposal = {
   readonly authors: readonly string[];
   readonly editionLabel: string | null;
   readonly publicationYear: number | null;
+  readonly editorialCutoffDate: string | null;
   readonly publisher: string | null;
   readonly isbn: string | null;
   readonly language: string | null;
@@ -127,7 +130,30 @@ type InspectGroupProposal = {
   readonly warnings: readonly InspectWarning[];
 };
 
+/** What becomes of the links to the law a Markdown book states. */
+type StatedLinkReport =
+  | {
+      readonly type: "checked";
+      readonly stated: number;
+      readonly found: number;
+      readonly notChecked: number;
+      readonly notFound: number;
+      readonly unconfirmed: readonly {
+        readonly line: number;
+        readonly text: string;
+        readonly address: string | null;
+        readonly reason: string;
+      }[];
+      readonly truncated: boolean;
+    }
+  | { readonly type: "unreadable"; readonly message: string }
+  | { readonly type: "unavailable" };
+
 type InspectLibraryResponse = {
+  readonly files: readonly {
+    readonly filename: string;
+    readonly statedLinks: StatedLinkReport | null;
+  }[];
   readonly plan: {
     readonly recommendedMode:
       "one_book" | "separate_books" | "attach_existing_edition";
@@ -146,6 +172,7 @@ type CommitLibraryImportResult = {
   readonly sectionCount: number;
   readonly mode: CliLibraryImportMode;
   readonly title?: string | undefined;
+  readonly statedLinks?: InspectLibraryResponse["files"];
   readonly collectionIds?: readonly string[];
   readonly collectionError?: string | undefined;
 };
@@ -222,6 +249,7 @@ const inspectGroupProposalSchema = v.object({
   authors: v.array(v.string()),
   editionLabel: v.nullable(v.string()),
   publicationYear: v.nullable(v.number()),
+  editorialCutoffDate: v.nullable(v.string()),
   publisher: v.nullable(v.string()),
   isbn: v.nullable(v.string()),
   language: v.nullable(v.string()),
@@ -231,7 +259,34 @@ const inspectGroupProposalSchema = v.object({
   warnings: v.array(inspectWarningSchema),
 });
 
+const statedLinkReportSchema = v.variant("type", [
+  v.object({
+    type: v.literal("checked"),
+    stated: v.number(),
+    found: v.number(),
+    notChecked: v.number(),
+    notFound: v.number(),
+    unconfirmed: v.array(
+      v.object({
+        line: v.number(),
+        text: v.string(),
+        address: v.nullable(v.string()),
+        reason: v.string(),
+      }),
+    ),
+    truncated: v.boolean(),
+  }),
+  v.object({ type: v.literal("unreadable"), message: v.string() }),
+  v.object({ type: v.literal("unavailable") }),
+]);
+
 const inspectLibraryResponseSchema = v.object({
+  files: v.array(
+    v.object({
+      filename: v.string(),
+      statedLinks: v.nullable(statedLinkReportSchema),
+    }),
+  ),
   plan: v.object({
     recommendedMode: v.picklist([
       "one_book",
@@ -382,6 +437,11 @@ const buildCommitManifest = ({
   }
   setOptionalString(
     entries,
+    "editorialCutoffDate",
+    primaryGroup.editorialCutoffDate,
+  );
+  setOptionalString(
+    entries,
     "publisher",
     input.publisher ?? primaryGroup.publisher,
   );
@@ -417,7 +477,7 @@ const stageLibraryUploads = async ({
     if (mimeType === null) {
       return Result.err({
         type: "local",
-        message: `Unsupported file type for "${filePath}". Expected .docx, .pdf, or .epub.`,
+        message: `Unsupported file type for "${filePath}". Expected .docx, .pdf, .epub, or .md.`,
       });
     }
     const localFile = await dependencies.readLocalFile(filePath);
@@ -465,7 +525,7 @@ const validateImportLibraryInput = (
   if (input.filePaths.length === 0) {
     return Result.err({
       type: "local",
-      message: "Provide at least one --file path (.docx, .pdf, or .epub).",
+      message: "Provide at least one --file path (.docx, .pdf, .epub, or .md).",
     });
   }
   if (input.filePaths.length > MAX_IMPORT_FILES) {
@@ -525,7 +585,7 @@ const validateImportLibraryInput = (
     if (mimeTypeForLibraryFile(filePath) === null) {
       return Result.err({
         type: "local",
-        message: `Unsupported file type for "${filePath}". Expected .docx, .pdf, or .epub.`,
+        message: `Unsupported file type for "${filePath}". Expected .docx, .pdf, .epub, or .md.`,
       });
     }
   }
@@ -624,9 +684,11 @@ export const importLibraryFiles = async ({
   const stripTerminalControls = (value: string): string =>
     value.replace(/\p{Cc}+/gu, " ").trim();
 
+  const statedLinks = preview.files.filter((file) => file.statedLinks !== null);
   const imported: CommitLibraryImportResult = {
     ...parsedCommit.output,
     mode,
+    ...(statedLinks.length > 0 ? { statedLinks } : {}),
     title: stripTerminalControls(input.title ?? primaryGroup.suggestedTitle),
   };
 

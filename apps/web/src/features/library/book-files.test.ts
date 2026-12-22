@@ -7,7 +7,7 @@ test("every dropped file is either taken or named", () => {
     "One.docx",
     "two.PDF",
     "three.epub",
-    "notes.md",
+    "notes.txt",
     "pdf",
     "a.pdf.zip",
   ];
@@ -19,5 +19,5 @@ test("every dropped file is either taken or named", () => {
     "two.PDF",
     "three.epub",
   ]);
-  expect(skippedNames).toEqual(["notes.md", "pdf", "a.pdf.zip"]);
+  expect(skippedNames).toEqual(["notes.txt", "pdf", "a.pdf.zip"]);
 });

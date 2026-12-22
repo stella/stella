@@ -1448,7 +1448,14 @@ const useLibraryCatalogMutations = ({
             ),
           ),
       );
-      return { files: books, skippedNames, plan: result.plan };
+      return {
+        files: books,
+        skippedNames,
+        statedLinks: result.files.flatMap(({ filename, statedLinks }) =>
+          statedLinks === null ? [] : [{ filename, report: statedLinks }],
+        ),
+        plan: result.plan,
+      };
     },
     onSuccess: (preview) => {
       if (!preview) {

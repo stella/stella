@@ -21,6 +21,7 @@ const SAMPLE_PREVIEW = {
         authors: ["J. Novak"],
         editionLabel: "2nd edition, 2025",
         publicationYear: 2025,
+        editorialCutoffDate: null,
         publisher: "Academic Press",
         isbn: null,
         language: "en",
@@ -362,5 +363,86 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       expect(entry).toBeDefined();
       expect(entry?.access).toBe("write");
     }
+  });
+
+  test("a Markdown book keeps its day of the law and reports its links", async () => {
+    const report = {
+      type: "checked",
+      stated: 2,
+      found: 1,
+      notChecked: 0,
+      notFound: 1,
+      unconfirmed: [
+        {
+          line: 12,
+          text: "§ 9",
+          address: "https://www.e-sbirka.cz/eli/cz/sb/2090/12#par_9",
+          reason: "provision_not_found",
+        },
+      ],
+      truncated: false,
+    };
+    const bodies = new Map<string, unknown>();
+    const deps = createDeps({
+      invoke: async (capability, input) => {
+        bodies.set(capability, input["body"]);
+        switch (capability) {
+          case LIBRARY_IMPORT_CAPABILITIES.reserve:
+            return {
+              status: "ok",
+              payload: {
+                uploadId: "slot-1",
+                url: "https://storage.example.test/slot-1",
+                headers: {},
+              },
+            };
+          case LIBRARY_IMPORT_CAPABILITIES.inspect:
+            return {
+              status: "ok",
+              payload: {
+                plan: {
+                  ...SAMPLE_PREVIEW.plan,
+                  groups: SAMPLE_PREVIEW.plan.groups.map((group) => ({
+                    ...group,
+                    editorialCutoffDate: "2090-07-01",
+                    parts: group.parts.slice(0, 1),
+                  })),
+                },
+                files: [{ filename: "book.md", statedLinks: report }],
+              },
+            };
+          default:
+            return {
+              status: "ok",
+              payload: {
+                workId: "work-1",
+                editionId: "edition-1",
+                revisionId: "rev-1",
+                partCount: 1,
+                parseStatus: "ready",
+                parseError: null,
+                sectionCount: 2,
+              },
+            };
+        }
+      },
+    });
+
+    const result = await importLibraryFiles({
+      dependencies: deps,
+      input: { filePaths: ["/tmp/book.md"] },
+    });
+
+    expect(bodies.get(LIBRARY_IMPORT_CAPABILITIES.reserve)).toMatchObject({
+      mimeType: "text/markdown",
+    });
+    expect(bodies.get(LIBRARY_IMPORT_CAPABILITIES.commit)).toMatchObject({
+      manifest: { editorialCutoffDate: "2090-07-01" },
+    });
+    expect(result.unwrap()).toMatchObject({
+      imported: {
+        statedLinks: [{ filename: "book.md", statedLinks: report }],
+      },
+    });
   });
 });

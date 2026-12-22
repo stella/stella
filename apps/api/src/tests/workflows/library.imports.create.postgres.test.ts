@@ -1,7 +1,10 @@
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import {
   auditLogs,
@@ -24,22 +27,23 @@ import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
 testPostgresWriteWorkflow(
   create,
-  "an owner imports two chapters in manifest order and the published edition records the decision citation",
+  "an owner imports a Markdown and a DOCX chapter in manifest order and the published edition records the stated and the detected citation",
   async (verify, databaseUrl) => {
     await withLibraryActors(databaseUrl, async (actors) => {
       const { scope, context, organizationId, actorUserId } = actors;
       const { workId, editionId, siblingId } =
         await seedLibraryEditions(actors);
       const introduction =
-        "Vzorový komentář, 3. vydání. Uzavření smlouvy předchází jednání stran.";
+        "Vzorový komentář. Uzavření smlouvy předchází jednání stran.";
+      const statedAddress = "http://data.europa.eu/eli/reg/2090/1/oj";
       const decision =
         "Rozsudek Nejvyššího soudu sp. zn. 25 Cdo 1234/2020 se vztahuje i na tento případ.";
-      const chapter = async (text: string) =>
-        new Uint8Array(
-          await minimalDocx(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`),
-        );
-      const first = await chapter(introduction);
-      const second = await chapter(decision);
+      const first = new TextEncoder().encode(
+        `---\nedition: 3. vydání\n---\n\n${introduction.replace("jednání stran", (text) => `[${text}](${statedAddress})`)}\n`,
+      );
+      const second = new Uint8Array(
+        await minimalDocx(`<w:p><w:r><w:t>${decision}</w:t></w:r></w:p>`),
+      );
       const input = (role: "intern" | "owner") =>
         createTestHandlerContext<Parameters<typeof create.handler>[0]>({
           ...context(
@@ -51,7 +55,7 @@ testPostgresWriteWorkflow(
           body: v.parse(create.config.body, {
             files: [
               new File([second], "cases.docx", { type: DOCX_MIME_TYPE }),
-              new File([first], "intro.docx", { type: DOCX_MIME_TYPE }),
+              new File([first], "intro.md", { type: MARKDOWN_MIME_TYPE }),
             ],
             manifestJson: JSON.stringify({
               mode: "append_parts",
@@ -141,6 +145,9 @@ testPostgresWriteWorkflow(
                     part: librarySections.logicalPartId,
                     kind: libraryCitationOccurrences.targetKind,
                     text: libraryCitationOccurrences.rawText,
+                    origin: libraryCitationOccurrences.origin,
+                    reason: libraryCitationOccurrences.resolutionReason,
+                    statedAddress: libraryCitationOccurrences.statedAddress,
                   })
                   .from(libraryCitationOccurrences)
                   .innerJoin(
@@ -155,7 +162,8 @@ testPostgresWriteWorkflow(
                       libraryCitationOccurrences.organizationId,
                       organizationId,
                     ),
-                  ),
+                  )
+                  .orderBy(librarySections.sectionIndex),
                 events: await tx
                   .select({
                     action: auditLogs.action,
@@ -218,7 +226,7 @@ testPostgresWriteWorkflow(
                 revisionId,
                 part: "intro",
                 ordinal: 0,
-                name: "intro.docx",
+                name: "intro.md",
                 statedEdition: "3. vydání",
               },
               {
@@ -234,7 +242,7 @@ testPostgresWriteWorkflow(
                 revisionId,
                 part: "intro",
                 text: introduction,
-                name: "intro.docx",
+                name: "intro.md",
                 bytes: first,
               },
               {
@@ -248,9 +256,21 @@ testPostgresWriteWorkflow(
             citations: [
               {
                 revisionId,
+                part: "intro",
+                kind: "statute_provision",
+                text: "jednání stran",
+                origin: "stated",
+                reason: "not_checked",
+                statedAddress,
+              },
+              {
+                revisionId,
                 part: "cases",
                 kind: "case_law_decision",
                 text: "sp. zn. 25 Cdo 1234/2020",
+                origin: "detected",
+                reason: null,
+                statedAddress: null,
               },
             ],
             events: [

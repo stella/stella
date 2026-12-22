@@ -43,6 +43,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import {
+  type StatedLinkFile,
+  StatedLinksReport,
+} from "@/features/library/components/stated-links-report";
+import {
   libraryEditionNames,
   type NamedEditionSummary,
 } from "@/features/library/library-edition-name";
@@ -62,6 +66,8 @@ export type StagedImportPreview = {
   files: File[];
   /** Dropped files the library cannot read, left out of `files`. */
   skippedNames: string[];
+  /** What becomes of the links to the law each file states. */
+  statedLinks: StatedLinkFile[];
   plan: {
     recommendedMode: "one_book" | "separate_books" | "attach_existing_edition";
     totalFiles: number;
@@ -72,6 +78,7 @@ export type StagedImportPreview = {
       authors: string[];
       editionLabel: string | null;
       publicationYear: number | null;
+      editorialCutoffDate: string | null;
       publisher: string | null;
       isbn: string | null;
       language: string | null;
@@ -693,6 +700,7 @@ type InitialStagingState = {
   authorsInput: string;
   editionLabel: string;
   publicationYear: string;
+  lawAsOf: string | null;
   publisher: string;
   isbn: string;
   primaryActEli: string;
@@ -715,6 +723,7 @@ const buildInitialStagingState = (
       authorsInput: "",
       editionLabel: "",
       publicationYear: "",
+      lawAsOf: null,
       publisher: "",
       isbn: "",
       primaryActEli: "",
@@ -743,6 +752,7 @@ const buildInitialStagingState = (
       initialGroup.publicationYear === null
         ? ""
         : String(initialGroup.publicationYear),
+    lawAsOf: initialGroup.editorialCutoffDate,
     publisher: initialGroup.publisher ?? "",
     isbn: initialGroup.isbn ?? "",
     primaryActEli: initialGroup.primaryActEli ?? "",
@@ -770,8 +780,8 @@ export const LibraryImportStagingDialog = ({
   const [publicationYear, setPublicationYear] = useState(
     initial.publicationYear,
   );
-  // No file says it, so the person does or it stays unknown.
-  const [lawAsOf, setLawAsOf] = useState<string | null>(null);
+  // A file seldom says it, so the person does or it stays unknown.
+  const [lawAsOf, setLawAsOf] = useState(initial.lawAsOf);
   const [publisher, setPublisher] = useState(initial.publisher);
   const [isbn, setIsbn] = useState(initial.isbn);
   const [primaryActEli, setPrimaryActEli] = useState(initial.primaryActEli);
@@ -946,6 +956,7 @@ export const LibraryImportStagingDialog = ({
         <DialogPanel>
           <div className="flex flex-col gap-5">
             <StagingSkippedFiles names={preview.skippedNames} />
+            <StatedLinksReport files={preview.statedLinks} />
             <StagingDestinationSection
               existingWorks={existingWorks}
               mode={mode}

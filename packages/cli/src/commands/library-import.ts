@@ -102,9 +102,10 @@ export const libraryImportCommand: Command<Context> = buildCommand<
   Context
 >({
   docs: {
-    brief: "Import local DOCX, PDF, or EPUB files into the internal library",
+    brief:
+      "Import local DOCX, PDF, EPUB, or Markdown files into the internal library",
     fullDescription:
-      "Reserves presigned uploads for one or more local .docx, .pdf, or .epub files, uploads them to object storage, inspects bibliographic metadata and part order via MCP, and commits them as a new work, a new edition, or additional parts. Pass --dry-run to preview derived metadata without committing.",
+      "Reserves presigned uploads for one or more local .docx, .pdf, .epub, or .md files, uploads them to object storage, inspects bibliographic metadata and part order via MCP, and commits them as a new work, a new edition, or additional parts. The links to the law a Markdown book states are checked and those not found are listed with their line. Pass --dry-run to preview derived metadata and that list without committing.",
   },
   func: async function func(this: Context, flags) {
     const writers = writersFor(this);
@@ -228,7 +229,8 @@ export const libraryImportCommand: Command<Context> = buildCommand<
     flags: {
       ...buildCommonFlags(),
       file: {
-        brief: "Local DOCX, PDF, or EPUB file (repeat for multi-part books)",
+        brief:
+          "Local DOCX, PDF, EPUB, or Markdown file (repeat for multi-part books)",
         kind: "parsed",
         variadic: true,
         parse: parseString,

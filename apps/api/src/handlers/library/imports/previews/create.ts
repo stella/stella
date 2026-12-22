@@ -1,8 +1,10 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { LIBRARY_SOURCE_EMPTY_CODE } from "@stll/api-contract/library";
+import { mapWithConcurrency } from "@stll/concurrency";
+import { Temporal } from "@stll/time";
 
 import { libraryEditions, libraryWorks } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -22,10 +24,12 @@ import {
   type ScannedLibrarySource,
   validateLibrarySourceFormat,
 } from "@/api/lib/library/source-upload";
+import { reportStatedLinks } from "@/api/lib/library/stated-link-report";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const MAX_IMPORT_BATCH_FILES = 100;
+const LINK_REPORT_CONCURRENCY = 2;
 
 const singleOrManyFilesSchema = v.union([
   fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.document }),
@@ -52,7 +56,7 @@ const config = {
       "Read-only inspection of dropped library files that performs no durable state mutation.",
   },
   description:
-    "Inspect one or more dropped DOCX, PDF, or EPUB files to derive bibliographic metadata, detect duplicates, group multi-file chapters into books, and suggest existing works or editions.",
+    "Inspect one or more dropped DOCX, PDF, EPUB, or Markdown files to derive bibliographic metadata, check the links to the law a Markdown book states, detect duplicates, group multi-file chapters into books, and suggest existing works or editions.",
   permissions: { libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -96,6 +100,26 @@ export const executeInspectLibraryImport = async ({
   inputs: readonly ScannedLibraryImportInput[];
 }) => {
   const derivedFiles = await readScannedMetadata(inputs);
+  const now = Temporal.Now.instant();
+  const files = await mapWithConcurrency({
+    items: derivedFiles.map((derived, index) => ({
+      derived,
+      input: inputs[index] ?? panic("Derived metadata without its file"),
+    })),
+    limit: LINK_REPORT_CONCURRENCY,
+    operation: async ({ derived, input: { format, scanned } }) => ({
+      ...derived,
+      /** What becomes of the links to the law, where a format can state them. */
+      statedLinks:
+        format === "markdown"
+          ? await reportStatedLinks({
+              file: scanned.file,
+              lawAsOf: derived.lawAsOf,
+              now,
+            })
+          : null,
+    }),
+  });
 
   const existingWorks = await safeDb(async (tx) => {
     const { rows: works } = await readCapped(
@@ -158,7 +182,7 @@ export const executeInspectLibraryImport = async ({
 
   return Result.ok({
     plan,
-    files: derivedFiles,
+    files,
   });
 };
 

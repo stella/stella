@@ -33,7 +33,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Open a presigned upload slot for a DOCX, PDF, or EPUB file to inspect or commit into the organization library.",
+    "Open a presigned upload slot for a DOCX, PDF, EPUB, or Markdown file to inspect or commit into the organization library.",
   permissions: { libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

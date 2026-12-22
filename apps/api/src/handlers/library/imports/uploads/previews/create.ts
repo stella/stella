@@ -36,7 +36,7 @@ const config = {
   effect: "unverified",
   contract: "patch",
   description:
-    "Inspect 1 to 100 presigned library import uploads to derive bibliographic metadata, detect duplicates, group multi-file parts, and suggest existing works or editions.",
+    "Inspect 1 to 100 presigned library import uploads to derive bibliographic metadata, check the links to the law a Markdown book states, detect duplicates, group multi-file parts, and suggest existing works or editions.",
   permissions: { libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
