@@ -259,10 +259,10 @@ type Pages = {
   pdfPageIndex?: number | undefined;
 }[];
 
+/** Null where either end is unknown: a shorter range would read as complete. */
 const pageRange = (pages: readonly (string | number | undefined)[]) => {
-  const known = pages.filter((page) => page !== undefined);
-  const first = known.at(0);
-  const last = known.at(-1);
+  const first = pages.at(0);
+  const last = pages.at(-1);
   if (first === undefined || last === undefined) {
     return null;
   }

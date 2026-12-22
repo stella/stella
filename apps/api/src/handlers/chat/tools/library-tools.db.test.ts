@@ -151,7 +151,11 @@ beforeAll(async () => {
       [
         { title: "First", plainText: "Úvodní výklad" },
         { title: "Second", plainText: TEXT_WITH_ACCENTS },
-        { title: "Third", plainText: "Závěrečný výklad" },
+        {
+          title: "Third",
+          plainText: "Závěrečný výklad",
+          pages: [{ pdfPageIndex: 3 }, { pdfPageIndex: 4, printedPage: "13" }],
+        },
       ],
     ],
   });
@@ -298,6 +302,13 @@ describe("library tools", () => {
     } while (cursor !== undefined);
     expect(windows).toBeGreaterThan(1);
     expect(text).toBe(TEXT_WITH_ACCENTS);
+  });
+
+  test("state a page range only when both its ends are known", async () => {
+    const { read } = toolsFor(contextOf("A"));
+    expect(await read({ sectionId: sectionIdOf(1, 2) })).toMatchObject({
+      pages: { printed: null, pdf: "3-4" },
+    });
   });
 
   test("say why a book or section cannot be read", async () => {

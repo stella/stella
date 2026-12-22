@@ -10,7 +10,12 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 
-type LibraryBookSection = { title: string; plainText: string };
+type LibraryBookSection = {
+  title: string;
+  plainText: string;
+  /** One numbered page of its own when absent. */
+  pages?: readonly { printedPage?: string; pdfPageIndex?: number }[];
+};
 
 type SeedLibraryBookOptions = {
   organizationId: SafeId<"organization">;
@@ -98,14 +103,18 @@ export const seedLibraryBook = async ({
           blocks: [],
           plainText: section.plainText,
           searchVector: sql`to_tsvector('simple', ${section.plainText})`,
-          pageProvenance: [
-            {
-              startBlockAnchorId: "b-1",
-              endBlockAnchorId: "b-1",
-              printedPage: String(sectionIndex + 10),
-              pdfPageIndex: sectionIndex + 1,
-            },
-          ],
+          pageProvenance: (
+            section.pages ?? [
+              {
+                printedPage: String(sectionIndex + 10),
+                pdfPageIndex: sectionIndex + 1,
+              },
+            ]
+          ).map((page) => ({
+            startBlockAnchorId: "b-1",
+            endBlockAnchorId: "b-1",
+            ...page,
+          })),
         })),
       );
     }
