@@ -1,3 +1,4 @@
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { statuteGazetteAbbreviation } from "@stll/api-contract/statute-gazette";
 import { EU_PRIMARY_WORKS } from "@stll/legal-atlas/eu-provision-citations";
 import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
@@ -33,10 +34,12 @@ export const nationalActFromEli = (eli: string): NationalAct | null => {
     /^eli\/(?<country>cz|sk)\/(?<collection>[a-z]+)\/(?<year>\d{4})\/(?<number>\d+)$/u.exec(
       hostlessEli(eli),
     )?.groups ?? {};
-  if (collection === undefined) {
+  const parsedNumber = parseIntegerToken(number, { sign: "unsigned" });
+  const parsedYear = parseIntegerToken(year, { sign: "unsigned" });
+  if (collection === undefined || parsedNumber.isErr() || parsedYear.isErr()) {
     return null;
   }
-  const work = { number: Number(number), year: Number(year) };
+  const work = { number: parsedNumber.value, year: parsedYear.value };
   // The publisher files the older Zbierka under `zz` too; `zb` is what a
   // person types from the act's printed abbreviation.
   const abbreviation = statuteGazetteAbbreviation(

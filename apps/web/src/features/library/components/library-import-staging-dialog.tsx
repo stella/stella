@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   LIBRARY_PUBLICATION_YEAR_MAX,
   LIBRARY_PUBLICATION_YEAR_MIN,
@@ -606,11 +607,14 @@ const readPublicationYear = (entered: string): EnteredYear => {
   if (text === "") {
     return { type: "unknown" };
   }
-  const year = /^\d{4}$/u.test(text) ? Number(text) : 0;
-  return year >= LIBRARY_PUBLICATION_YEAR_MIN &&
-    year <= LIBRARY_PUBLICATION_YEAR_MAX
-    ? { type: "year", year }
-    : { type: "invalid" };
+  const year = /^\d{4}$/u.test(text)
+    ? parseIntegerToken(text, {
+        sign: "unsigned",
+        min: LIBRARY_PUBLICATION_YEAR_MIN,
+        max: LIBRARY_PUBLICATION_YEAR_MAX,
+      }).unwrapOr(null)
+    : null;
+  return year === null ? { type: "invalid" } : { type: "year", year };
 };
 
 type BuildManifestArgs = {

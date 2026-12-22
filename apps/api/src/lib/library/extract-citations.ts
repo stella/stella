@@ -172,7 +172,8 @@ const citingJurisdictionOf = (
   if (own !== null) {
     return own;
   }
-  switch (language.toLowerCase().split("-").at(0)) {
+  const [primary = ""] = language.toLowerCase().split("-");
+  switch (primary) {
     case "cs":
       return "CZE";
     case "sk":

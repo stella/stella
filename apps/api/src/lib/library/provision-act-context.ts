@@ -13,6 +13,7 @@
  */
 import { panic } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { LibraryCitationEvidence } from "@stll/api-contract/library";
 import type { ProvisionLevelKey } from "@stll/legal-atlas/provision-citation-grammars";
 import type {
@@ -347,13 +348,15 @@ const isScope = (scope: ScopeWork | null, work: ScopeWork): boolean =>
 const gazetteContext = (
   match: RegExpExecArray,
   scope: ScopeWork | null,
-): ProvisionActContext =>
-  isScope(scope, {
-    number: Number(match.groups?.["number"]),
-    year: Number(match.groups?.["year"]),
-  })
+): ProvisionActContext => {
+  const number = parseIntegerToken(match.groups?.["number"]);
+  const year = parseIntegerToken(match.groups?.["year"]);
+  return number.isOk() &&
+    year.isOk() &&
+    isScope(scope, { number: number.value, year: year.value })
     ? SCOPE_ACT
     : OTHER_ACT;
+};
 
 type NameOptions = ActNameOptions & {
   name: string;
@@ -624,9 +627,16 @@ type ListItemsOptions = {
   context: ProvisionActContext;
 };
 
+/** The number of `12` and of `12a`; null for a letter. */
+const leadingNumber = (value: string | undefined): number | null =>
+  parseIntegerToken(/^\d+/u.exec(value ?? "")?.at(0)).unwrapOr(null);
+
 /** What joins a range may open a deadline: `podle § 312 do 15 dnů`. */
-const isDescending = (from: string | undefined, to: string): boolean =>
-  from !== undefined && Number.parseInt(to, 10) < Number.parseInt(from, 10);
+const isDescending = (from: string | undefined, to: string): boolean => {
+  const start = leadingNumber(from);
+  const end = leadingNumber(to);
+  return start !== null && end !== null && end < start;
+};
 
 /**
  * The items a list or a range adds to a reference without repeating its

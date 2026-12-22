@@ -152,13 +152,15 @@ const EDITION_PATTERN =
 const YEAR_PATTERN = /\b(19\d{2}|20[0-3]\d)\b/u;
 
 /** `12/2034`, `12-2034`: the year an act, a docket or an issue is numbered in. */
-const NUMBERED_YEAR_PATTERN = /\d+[ \t]{0,2}[/-][ \t]{0,2}(?:19|20)\d{2}\b/gu;
+const NUMBERED_YEAR_PATTERN =
+  /(?<!\d)\d+[ \t]{0,2}[/-][ \t]{0,2}(?:19|20)\d{2}\b/gu;
 
 /**
  * The same in a file name, which holds no slash: any mark may stand for it,
  * so a year straight after a number may be an act's.
  */
-const FILENAME_NUMBERED_YEAR_PATTERN = /\d+[\s_/-]{1,3}(?:19|20)\d{2}(?!\d)/gu;
+const FILENAME_NUMBERED_YEAR_PATTERN =
+  /(?<!\d)\d+[\s_/-]{1,3}(?:19|20)\d{2}(?!\d)/gu;
 
 /** An EPUB date said to be the file's own (`creation`, `modification`). */
 const OPF_OTHER_DATE_PATTERN =
@@ -290,10 +292,11 @@ const extractPublisher = (text: string): string | null => {
 type NamedEdition = { number: number; label: string };
 
 const editionsNamedIn = (text: string): NamedEdition[] =>
-  [...text.matchAll(new RegExp(EDITION_PATTERN, "giu"))].map((match) => ({
-    number: Number(match[1] ?? match[2]),
-    label: normalizeWhitespace(match[0]),
-  }));
+  [...text.matchAll(new RegExp(EDITION_PATTERN, "giu"))].flatMap((match) =>
+    parseIntegerToken(match[1] ?? match[2], { sign: "unsigned" })
+      .map((number) => [{ number, label: normalizeWhitespace(match[0]) }])
+      .unwrapOr([]),
+  );
 
 /**
  * The edition a book is. Opening pages may list its earlier editions too:
@@ -348,7 +351,11 @@ const extractStatedYear = (
       ...line
         .replaceAll(NUMBERED_YEAR_PATTERN, " ")
         .matchAll(new RegExp(YEAR_PATTERN, "gu")),
-    ].map(([year]) => Number(year));
+    ].flatMap(([year]) =>
+      parseIntegerToken(year, { sign: "unsigned" })
+        .map((value) => [value])
+        .unwrapOr([]),
+    );
   const beside = (states: (line: string) => boolean): number[] =>
     lines.filter(states).flatMap(yearsOf);
 

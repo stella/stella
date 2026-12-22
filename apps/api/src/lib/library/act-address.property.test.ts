@@ -40,8 +40,8 @@ const corpusEli = fc.oneof(
   fc.constantFrom(...Object.values(EU_PRIMARY_WORKS).map(({ eli }) => eli)),
 );
 
-test("library.act-address.round-trip", async () => {
-  await assertProperty(
+test("library.act-address.round-trip", () => {
+  assertProperty(
     "library.act-address.round-trip",
     fc.property(corpusEli, (eli) => {
       const stored = normalizeLibraryEli(eli);

@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import { mapWithConcurrency } from "@stll/concurrency";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 
 import {
   openDocumentArchive,
@@ -94,7 +95,7 @@ const openingDocxText = async (
     );
   }
   return readArchiveEntryStart(body, OPENING_PART_STORED_BYTES).map((start) =>
-    docxBodyText(new TextDecoder().decode(start)),
+    docxBodyText(decodeUtf8(start)),
   );
 };
 
