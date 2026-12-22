@@ -1422,7 +1422,7 @@ export const caseLawSearchPlan = ({
   `;
 
   const languageFacetQuery = sql`
-    SELECT d.language AS value, count(distinct sd.decision_id)::int AS count
+    SELECT d.language AS value, count(distinct d.id)::int AS count
     ${facetFrom}
     WHERE ${matchPredicate}
       ${courtFilter}
