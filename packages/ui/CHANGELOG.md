@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.125.0
+
+### Minor Changes
+
+- [#12120](https://github.com/stella/stella/pull/12120) [`5dded1a`](https://github.com/stella/stella/commit/5dded1a20594eaab95ad63eee2273f665ea36951) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SkillIcon` draws a graduation cap, separate from the case-law book. `@stll/ui/icons` no longer exports the plain `GraduationCapIcon` and `BookOpenCheckIcon`; use `SkillIcon`.
+
 ## 0.124.7
 
 ### Patch Changes
