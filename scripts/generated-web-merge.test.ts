@@ -122,7 +122,8 @@ const fixture = () => {
     write({
       directory,
       file: "apps/web/package.json",
-      source: '{"type":"module","dependencies":{}}',
+      source:
+        '{"type":"module","dependencies":{"@stll/api-contract":"workspace:*"}}',
     });
     write({
       directory,
@@ -143,13 +144,40 @@ const fixture = () => {
       directory,
       file: "apps/api/src/web-contract.ts",
       source:
-        'import type { Routes } from "./routes";\nexport type WebApiContract = { routes: Routes };\n',
+        'import type { Routes } from "./routes";\nexport type WebApiContract = { WebRoutes: Routes };\n',
     });
     write({
       directory,
       file: "apps/api/src/routes.ts",
+      source: `export interface Routes {
+        base: { get: { response: { 200: string } } };
+        enrolled: { get: { body: unknown; params: unknown; query: unknown; headers: unknown; response: {200: string} } };
+      }`,
+    });
+    write({
+      directory,
+      file: "packages/api-contract/src/browser-routes.ts",
       source:
-        "export interface Routes { base: { get: { response: { 200: string } } } }\n",
+        'export const liveBrowserRoutes = { enrolled: {method:"GET", path:"/enrolled"} } as const;',
+    });
+    write({
+      directory,
+      file: "packages/api-contract/src/operations.ts",
+      source: `export type BrowserOperations<Probe> = {
+        enrolled: { get: { body: unknown; params: unknown; query: unknown; headers: unknown; response: {200: string} } }
+      };`,
+    });
+    write({
+      directory,
+      file: "packages/api-contract/package.json",
+      source: JSON.stringify({
+        name: "@stll/api-contract",
+        type: "module",
+        exports: {
+          "./browser-routes": "./src/browser-routes.ts",
+          "./operations": "./src/operations.ts",
+        },
+      }),
     });
     run(directory, ["git", "init", "-q"]);
     run(directory, ["git", "add", "."]);
@@ -179,6 +207,17 @@ const fixture = () => {
       const destination = path.join(checkout, owner, "node_modules");
       mkdirSync(path.dirname(destination), { recursive: true });
       symlinkSync(dependencies, destination, "dir");
+    }
+    // Resolve the synthetic route catalog and client from this fixture, ahead
+    // of the real workspace links. Never write into a linked node_modules.
+    for (const owner of ["apps/api/scripts", "apps/web/src"]) {
+      const scope = path.join(checkout, owner, "node_modules/@stll");
+      mkdirSync(scope, { recursive: true });
+      symlinkSync(
+        path.join(checkout, "packages/api-contract"),
+        path.join(scope, "api-contract"),
+        "dir",
+      );
     }
     return { directory: checkout, temporaryRoot: directory };
   } catch (error) {
@@ -250,6 +289,9 @@ test("independent source routes merge cleanly and the generated API output remai
     for (const generated of first) {
       expect(generated).toContain("alpha");
       expect(generated).toContain("beta");
+      expect(generated).toContain(
+        '__BrowserOperations<never>["enrolled"]["get"]',
+      );
     }
     // Unchanged compiler inputs restore the last printout without a program,
     // including after the output itself is removed.
