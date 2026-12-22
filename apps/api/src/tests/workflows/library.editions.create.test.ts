@@ -22,20 +22,19 @@ import { withLibraryImportPreview } from "@/api/tests/helpers/library-import-pre
 import { libraryActor } from "@/api/tests/helpers/library-rls-actor";
 import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
-const EDITION_LABEL = "4. vydání";
-const LAW_AS_OF = "2091-01-01";
-const FILENAME = "louky.md";
-const EU_ACT = "http://data.europa.eu/eli/reg/2090/1/oj";
-const CZECH_ACT = "https://www.e-sbirka.cz/eli/cz/sb/2090/12";
-const bookLinkedTo = (address: string) =>
-  new TextEncoder().encode(
-    `# Louky\n\nTráva roste podle [nařízení](${address}).\n`,
-  );
-
 testRlsWriteWorkflow(
   create,
   "a refused edition leaves the library as it was, and the retry publishes the book with its stated link",
   async (verify, rls) => {
+    const editionLabel = "4. vydání";
+    const lawAsOf = "2091-01-01";
+    const filename = "louky.md";
+    const euAct = "http://data.europa.eu/eli/reg/2090/1/oj";
+    const czechAct = "https://www.e-sbirka.cz/eli/cz/sb/2090/12";
+    const bookLinkedTo = (address: string) =>
+      new TextEncoder().encode(
+        `# Louky\n\nTráva roste podle [nařízení](${address}).\n`,
+      );
     const { testDb } = rls;
     const {
       organizationId,
@@ -56,9 +55,9 @@ testRlsWriteWorkflow(
             }).audit,
             params: { workId },
             body: v.parse(create.config.body, {
-              editionLabel: EDITION_LABEL,
-              editorialCutoffDate: LAW_AS_OF,
-              source: new File([bytes], FILENAME, { type: MARKDOWN_MIME_TYPE }),
+              editionLabel,
+              editorialCutoffDate: lawAsOf,
+              source: new File([bytes], filename, { type: MARKDOWN_MIME_TYPE }),
             }),
           });
         const read = async () => {
@@ -146,7 +145,7 @@ testRlsWriteWorkflow(
         // No time is left to read the law the book links to.
         const unchecked = await runWithinRequestLatencyBudget(
           { label: "test", budgetMs: 1000 },
-          async () => await create.handler(input(bookLinkedTo(CZECH_ACT))),
+          async () => await create.handler(input(bookLinkedTo(czechAct))),
         );
         deepStrictEqual(
           v.parse(
@@ -160,7 +159,7 @@ testRlsWriteWorkflow(
         );
         deepStrictEqual(await read(), before);
 
-        const book = bookLinkedTo(EU_ACT);
+        const book = bookLinkedTo(euAct);
         const fault = store.failNext({
           method: "PUT",
           status: 403,
@@ -187,16 +186,16 @@ testRlsWriteWorkflow(
                 id,
                 organizationId,
                 workId,
-                editionLabel: EDITION_LABEL,
+                editionLabel,
                 publicationYear: null,
                 publisher: null,
                 isbn: null,
                 primaryActEliOverride: null,
-                editorialCutoffDate: LAW_AS_OF,
+                editorialCutoffDate: lawAsOf,
                 scanState: "scanned",
                 sourceSha256Hex: sha256Hex(book),
                 sourceMime: MARKDOWN_MIME_TYPE,
-                sourceFilename: FILENAME,
+                sourceFilename: filename,
                 sourceByteSize: book.byteLength,
                 createdBy: userId,
                 updatedBy: userId,
@@ -283,8 +282,8 @@ testRlsWriteWorkflow(
               ...before.editions,
               {
                 id,
-                label: EDITION_LABEL,
-                lawAsOf: LAW_AS_OF,
+                label: editionLabel,
+                lawAsOf,
                 publishedRevision: 1,
                 source: sha256Hex(book),
               },
@@ -304,7 +303,7 @@ testRlsWriteWorkflow(
               {
                 editionId: id,
                 text: "nařízení",
-                address: EU_ACT,
+                address: euAct,
                 reason: "not_checked",
               },
             ],
