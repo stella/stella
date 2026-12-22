@@ -82,7 +82,6 @@ export const readSkCourtIndexHeldDecisions = async (
   const held = new Map<string, SkCourtIndexHeldDecision>();
   for (let start = 0; start < eclis.length; start += ECLI_BATCH_SIZE) {
     const batch = eclis.slice(start, start + ECLI_BATCH_SIZE);
-    // db-await-in-loop: bounded batches of one read keep the bind count fixed.
     const rows = await selectHeld(tx, inArray(caseLawDecisions.ecli, batch));
     for (const row of rows) {
       held.set(row.id, row);
@@ -90,8 +89,8 @@ export const readSkCourtIndexHeldDecisions = async (
   }
   let after: SafeId<"caseLawDecision"> | null = null;
   for (;;) {
-    // db-await-in-loop: keyset pages of one read; each starts after the last.
     const page: Awaited<ReturnType<typeof readPortalPage>> =
+      // db-await-in-loop: keyset pages of one read; each starts after the last.
       await readPortalPage(tx, after);
     for (const row of page) {
       if (row.fileNumber !== null && fileNumbers.has(row.fileNumber)) {
