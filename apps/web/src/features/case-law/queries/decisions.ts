@@ -539,6 +539,7 @@ export const decisionsPageOptions = ({
             })),
             // What follows the page, from everything the search answered: a
             // missing cursor alone never proves the results ended.
+            nextCursor: data.nextCursor,
             end: searchPageEnd({
               nextCursor: data.nextCursor,
               paginationOutcome: data.paginationOutcome,
@@ -593,6 +594,7 @@ export const decisionsPageOptions = ({
 
         return {
           decisions: data.items,
+          nextCursor: data.nextCursor,
           // The listing reads a keyset in one statement: no budget can stop it.
           end: searchPageEnd({
             nextCursor: data.nextCursor,

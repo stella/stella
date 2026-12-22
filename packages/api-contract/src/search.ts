@@ -588,11 +588,11 @@ export const searchPageOutcome = <
  * an empty page proves nothing either, since no hit was read yet.
  */
 export const SEARCH_PAGE_END = {
-  /** A cursor follows a page with hits: results remain. */
+  /** A cursor follows a page the search reached without stopping. */
   MORE: "more",
   /** No cursor, the page was reached and nothing was truncated: the set ends here. */
   COMPLETE: "complete",
-  /** A budget or truncation stopped the scan: results may remain. */
+  /** The scan stopped. A cursor can still resume the parts that can continue. */
   STOPPED: "stopped",
 } as const;
 
@@ -619,17 +619,12 @@ export const searchPageEnd = ({
   reach,
 }: SearchPageAnswer): SearchPageEnd => {
   if (
-    paginationOutcome.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason
+    reach !== SEARCH_PAGE_REACH.REACHED ||
+    paginationOutcome.type !== SEARCH_PAGINATION_COMPLETE.type
   ) {
     return SEARCH_PAGE_END.STOPPED;
   }
-  if (nextCursor !== null) {
-    return SEARCH_PAGE_END.MORE;
-  }
-  return reach === SEARCH_PAGE_REACH.REACHED &&
-    paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type
-    ? SEARCH_PAGE_END.COMPLETE
-    : SEARCH_PAGE_END.STOPPED;
+  return nextCursor === null ? SEARCH_PAGE_END.COMPLETE : SEARCH_PAGE_END.MORE;
 };
 
 type ToolPageAnswer = {

@@ -204,17 +204,20 @@ describe("what follows the page on screen", () => {
   test("is read only from the page's own answer", () => {
     expect(
       caseLawPageRest({
-        page: { end: COMPLETE },
+        page: { end: COMPLETE, nextCursor: null },
         rows: "rows",
       }),
     ).toBe(PUBLIC_LAW_PAGE_REST.end);
-    expect(caseLawPageRest({ page: { end: MORE }, rows: "rows" })).toBe(
-      PUBLIC_LAW_PAGE_REST.more,
-    );
+    expect(
+      caseLawPageRest({
+        page: { end: MORE, nextCursor: "next" },
+        rows: "rows",
+      }),
+    ).toBe(PUBLIC_LAW_PAGE_REST.more);
     // Rows kept from the previous page while this one loads say nothing.
     expect(
       caseLawPageRest({
-        page: { end: COMPLETE },
+        page: { end: COMPLETE, nextCursor: null },
         rows: "stale",
       }),
     ).toBe(PUBLIC_LAW_PAGE_REST.unknown);
@@ -223,21 +226,34 @@ describe("what follows the page on screen", () => {
     );
   });
 
+  test("a stopped page with a cursor keeps Next alongside the notice", () => {
+    const page = { end: STOPPED, nextCursor: "next" };
+    expect(caseLawSearchStopped({ page, rows: "rows" })).toBe(true);
+    expect(caseLawPageRest({ page, rows: "rows" })).toBe(
+      PUBLIC_LAW_PAGE_REST.more,
+    );
+  });
+
   test("a page the search stopped short of placing ends nothing", () => {
     expect(
       caseLawPageRest({
-        page: { end: STOPPED },
+        page: { end: STOPPED, nextCursor: null },
         rows: "rows",
       }),
     ).toBe(PUBLIC_LAW_PAGE_REST.unknown);
   });
 
   test("a search reads as stopped only from its own settled page", () => {
-    const stopped = { end: STOPPED };
+    const stopped = { end: STOPPED, nextCursor: null };
     expect(caseLawSearchStopped({ page: stopped, rows: "rows" })).toBe(true);
     expect(caseLawSearchStopped({ page: stopped, rows: "stale" })).toBe(false);
     for (const end of [COMPLETE, MORE]) {
-      expect(caseLawSearchStopped({ page: { end }, rows: "rows" })).toBe(false);
+      expect(
+        caseLawSearchStopped({
+          page: { end, nextCursor: end === MORE ? "next" : null },
+          rows: "rows",
+        }),
+      ).toBe(false);
     }
   });
 
@@ -249,7 +265,7 @@ describe("what follows the page on screen", () => {
       page: 20,
       pageSize: 25,
       rest: caseLawPageRest({
-        page: { end: STOPPED },
+        page: { end: STOPPED, nextCursor: null },
         rows: "rows",
       }),
       total: { type: SEARCH_TOTAL_TYPE.ESTIMATE, count: 58_150 },

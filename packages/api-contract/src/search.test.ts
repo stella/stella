@@ -261,7 +261,14 @@ test("a tool page ends as its outcome says, and a page that states its reach is 
       nextCursor: "next",
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
     }),
-  ).toBe(SEARCH_PAGE_END.MORE);
+  ).toBe(SEARCH_PAGE_END.STOPPED);
+  expect(
+    searchPageEnd({
+      nextCursor: "next",
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      reach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+    }),
+  ).toBe(SEARCH_PAGE_END.STOPPED);
   const reachedShort = {
     nextCursor: null,
     paginationOutcome: SEARCH_PAGINATION_COMPLETE,

@@ -532,9 +532,10 @@ test("each laundered read is reported by a lint rule", () => {
   );
   const linted = Bun.spawnSync(
     [
-      process.execPath,
-      "--bun",
-      path.join(REPO_ROOT, "node_modules/.bin/oxlint"),
+      "bun",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "--type-aware",
       "--no-ignore",
       "--config",
@@ -545,8 +546,13 @@ test("each laundered read is reported by a lint rule", () => {
     ],
     { cwd: directory, stdout: "pipe", stderr: "pipe" },
   );
+  const stderr = linted.stderr.toString();
+  const stdout = linted.stdout.toString();
+  expect(linted.exitCode, stderr || stdout).toBe(1);
+  expect(stderr).not.toContain("Failed to load");
+  expect(stdout.trim(), stderr).not.toBe("");
   const reported = v
-    .parse(LintReportSchema, JSON.parse(linted.stdout.toString()))
+    .parse(LintReportSchema, JSON.parse(stdout))
     .diagnostics.flatMap(({ code, labels }) =>
       labels.map(({ span }) => `${String(span.line)} ${code}`),
     );

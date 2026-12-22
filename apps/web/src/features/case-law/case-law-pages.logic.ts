@@ -9,6 +9,7 @@ import type { RouteRowsPhase } from "@/lib/query-view.logic";
 export * from "@/features/case-law/case-law-route-pages.logic";
 
 type CaseLawPageAnswer = {
+  nextCursor: string | null;
   end: (typeof SEARCH_PAGE_END)[keyof typeof SEARCH_PAGE_END];
 };
 
@@ -19,8 +20,8 @@ type CaseLawPageRestInput = {
 };
 
 /**
- * Whether the search on screen stopped on a budget with nothing after its
- * page, so neither its rows nor their absence are the whole answer.
+ * Whether the search on screen stopped on a budget, even if a
+ * cursor can continue, so neither its rows nor their absence are the whole answer.
  */
 export const caseLawSearchStopped = ({
   page,
@@ -31,7 +32,7 @@ export const caseLawSearchStopped = ({
 /**
  * What follows the page on screen, read only from that page's own answer:
  * rows kept from another page while this one loads say nothing about it, and
- * neither does a page whose scan stopped on a budget.
+ * a cursor can continue even when part of the search stopped.
  */
 export const caseLawPageRest = ({
   page,
@@ -46,7 +47,9 @@ export const caseLawPageRest = ({
     case SEARCH_PAGE_END.COMPLETE:
       return PUBLIC_LAW_PAGE_REST.end;
     case SEARCH_PAGE_END.STOPPED:
-      return PUBLIC_LAW_PAGE_REST.unknown;
+      return page.nextCursor === null
+        ? PUBLIC_LAW_PAGE_REST.unknown
+        : PUBLIC_LAW_PAGE_REST.more;
     default:
       page.end satisfies never;
       return panic("Unhandled page end");
