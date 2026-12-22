@@ -3101,7 +3101,20 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           ].join("\n"),
         );
         invoke(tool, "draft.ts", path.join(skill, "SKILL.md"));
-        invoke("/usr/bin/textutil", "-convert", "docx", "letter.txt");
+        // textutil saves a file it names itself through the user's own temp
+        // folder, which the profile leaves out. Its fallback, saving beside
+        // the target, needs more than file reads: under `:minimal` it fails
+        // even with every file readable. So its output goes to a file here.
+        const saveWord = (source: string, target: string) =>
+          invoke(
+            "/bin/sh",
+            "-ec",
+            '/usr/bin/textutil -convert docx -stdout "$1" > "$2"',
+            "sh",
+            source,
+            target,
+          );
+        saveWord("letter.txt", "letter.docx");
         const readWord = (file: string) =>
           invoke(
             "/usr/bin/textutil",
@@ -3116,7 +3129,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           "-ec",
           "/usr/bin/textutil -convert txt -stdout letter.docx | /usr/bin/sed 's/30 days/45 days/' > revision.txt",
         );
-        invoke("/usr/bin/textutil", "-convert", "docx", "revision.txt");
+        saveWord("revision.txt", "revision.docx");
         expect(readWord("revision.docx")).toBe("Letter template: 45 days");
         invoke(
           "/bin/sh",
