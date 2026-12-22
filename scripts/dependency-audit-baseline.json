@@ -1,5 +1,31 @@
 {
   "note": "Accepted high/critical advisories from `bun audit` at the time the guard was introduced. The guard (scripts/dependency-audit.ts --check) fails CI on any NEW high/critical advisory not listed here, while these known ones are tracked for resolution via the weekly dependency sweep. All current entries are transitive (build tooling, the MCP SDK's HTTP stack, websocket/undici in deps) with no direct reachable exploit path in the API's own runtime. Remove an entry once the dependency is bumped past the fix; the guard warns when a listed advisory is no longer present so the baseline can be ratcheted down.",
   "auditLevel": "high",
-  "accepted": []
+  "accepted": [
+    {
+      "id": "GHSA-rwwr-mcmf-whxp",
+      "severity": "high",
+      "package": "plist",
+      "title": "plist has uncontrolled recursion in its binary property-list parser",
+      "owner": "supply-chain",
+      "reason": "A patched release is not currently selectable; review the dependency path before this acceptance expires.",
+      "expiresOn": "2027-01-05",
+      "affectedPaths": ["plist"]
+    },
+    {
+      "id": "GHSA-wp8c-jm64-5g84",
+      "severity": "high",
+      "package": "parse5",
+      "title": "parse5: denial of service through incorrect low-surrogate pairing",
+      "owner": "supply-chain",
+      "reason": "A patched release is not currently selectable; review the dependency path before this acceptance expires.",
+      "expiresOn": "2027-01-05",
+      "affectedPaths": [
+        "cheerio/parse5",
+        "hast-util-from-html/parse5",
+        "hast-util-raw/parse5",
+        "parse5-parser-stream/parse5"
+      ]
+    }
+  ]
 }
