@@ -1408,7 +1408,7 @@ export const uploadUserFile = async ({
     const discarded = Result.isError(sourceDiscard)
       ? sourceDiscard
       : thumbnailDiscard;
-    if (Result.isOk(discarded)) {
+    if (!Result.isError(discarded)) {
       return Result.err(saveResult.error);
     }
 
