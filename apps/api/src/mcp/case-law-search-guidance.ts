@@ -46,8 +46,8 @@ export const caseLawAgentSearchTotal = (total: SearchTotal) =>
     : total;
 
 const DESCRIPTION_HEAD =
-  "Search case law. `queries` merges phrasings; matchedQueries " +
-  "names each hit's phrasings. `limit` is split evenly.";
+  "Search case law. Requires queries or provision. Each hit lists matchedQueries. " +
+  "Phrasings share the limit evenly.";
 
 const DESCRIPTION_TAIL =
   " Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values.";

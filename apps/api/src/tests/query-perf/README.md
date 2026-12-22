@@ -53,7 +53,11 @@ it before closing the connection.
   waiting) exists at one size and at twice that size; the run must stay in
   its budget at both and read the same pages at both (10% plus 64 pages for
   a deeper index), so a read that grows with the corpus fails however small
-  the fixture is. A third scenario serves three generations at once (two
+  the fixture is. A job that measures its own fixed batch at two history sizes
+  must also keep the rows its plans read and then discard flat (10% plus 64
+  rows): the discard shows a scan of the whole history before its pages do. A
+  sequential scan of a table of at most 8 pages does not count.
+  A third scenario serves three generations at once (two
   jurisdictions flipped to their own), each with a queue past the freshness
   report's scan cap, so a cap applied per generation instead of per run goes
   over the budget.
