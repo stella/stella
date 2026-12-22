@@ -86,7 +86,6 @@
   "apps/web/src/components/pdf/versions-sidebar.tsx#VersionsSidebar/handleSetLabel PATCH /v1/entities/:/entity/:/versions/:/label": 1,
   "apps/web/src/components/registry-credential-setup.tsx#RegistryCredentialSetup DELETE /v1/organization-settings/business-registry-credentials": 1,
   "apps/web/src/components/registry-credential-setup.tsx#RegistryCredentialSetup POST /v1/organization-settings/business-registry-credentials": 1,
-  "apps/web/src/components/require-ai-key.tsx#AIKeyRequiredDialog POST /v1/organization-settings/ai-config": 1,
   "apps/web/src/components/saved-searches.tsx#SavedSearches DELETE /v1/saved-searches/:": 1,
   "apps/web/src/components/saved-searches.tsx#SavedSearches PATCH /v1/saved-searches/:": 1,
   "apps/web/src/components/saved-searches.tsx#SavedSearches POST /v1/saved-searches": 1,
@@ -294,8 +293,6 @@
   "apps/web/src/routes/_protected.settings/organization/-components/organization/sharepoint-card.tsx#SharepointEnablement/turnOnFileWrite PUT /v1/sharepoint/capabilities": 1,
   "apps/web/src/routes/_protected.settings/organization/-components/organization/slug-card.tsx#OrganizationSlugCard POST /v1/organizations/slug": 1,
   "apps/web/src/routes/_protected.settings/organization/-components/organization/usage-plans-card.tsx#PolicyRow POST /v1/usage/hosted/setup": 1,
-  "apps/web/src/routes/_protected.settings/organization/-components/organization/use-ai-config-form.ts#removeAIConfig DELETE /v1/organization-settings/ai-config": 1,
-  "apps/web/src/routes/_protected.settings/organization/-components/organization/use-ai-config-form.ts#useAIConfigForm/persist POST /v1/organization-settings/ai-config": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu.tsx#AddEntityMenu/handleCreateDocument PUT /v1/entities/:/blank-document": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu.tsx#AddEntityMenu/handleCreateDocument PUT /v1/entities/:/blank-document-from-style-set": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog.tsx#AdvanceInvoiceForm POST /v1/invoices/:/:/lines": 1,
@@ -406,6 +403,5 @@
   "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#OnboardingWizard PATCH /v1/mcp/native-tools/:": 1,
   "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#OnboardingWizard POST /organization/invite-member": 1,
   "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#OnboardingWizard POST /organization/set-active": 1,
-  "apps/web/src/routes/onboarding/-components/onboarding-wizard.tsx#OnboardingWizard POST /v1/organization-settings/ai-config": 1,
   "apps/web/src/routes/onboarding/-components/steps/ai-step.tsx#AIStep/saveRow POST /v1/ai-config/validate-provider": 1
 }
