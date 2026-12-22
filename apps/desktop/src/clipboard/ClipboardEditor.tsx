@@ -49,6 +49,8 @@ import {
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
+import { EMPTY_MARKUP, exportMarkup } from "./clip-markup";
+import type { MarkupHistory } from "./clip-markup";
 import {
   clipboardByteSize,
   clipboardLongClipByteSize,
@@ -76,8 +78,8 @@ import {
   nextClipboardGroupColor,
 } from "./ClipboardGroupFields";
 import type { ClipboardGroupDraft } from "./ClipboardGroupFields";
-import { ClipboardImagePreview } from "./ClipboardImagePreview";
 import { ClipboardSourceIcon } from "./ClipboardSourceIcon";
+import { ClipImageEditor } from "./ClipImageEditor";
 import { useClipsCopyFailed } from "./clips-copy-routing";
 
 type SaveState =
@@ -603,6 +605,30 @@ const RichTextArea = memo(
 
 RichTextArea.displayName = "RichTextArea";
 
+type SaveMarkedUpImageOptions = {
+  details: {
+    groupId: string | null;
+    id: string;
+    name: { type: "set"; value: string } | { type: "preserve" };
+  };
+  image: ImageBitmap;
+  markup: MarkupHistory;
+};
+
+/** The image travels as the raw body; headers carry ASCII only. */
+const saveMarkedUpImage = async ({
+  details,
+  image,
+  markup,
+}: SaveMarkedUpImageOptions) => {
+  const png = await exportMarkup({ image, size: image, steps: markup.steps });
+  await invoke("clipboard_save_marked_up_image", png, {
+    headers: {
+      "x-stella-clip": encodeURIComponent(JSON.stringify(details)),
+    },
+  });
+};
+
 type ClipboardEditorProps = {
   /** No clip is open: the window was prewarmed, or the session ended. */
   onIdle: () => void;
@@ -630,6 +656,8 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   // a group-only save must not read as a content edit.
   const editedRef = useRef(false);
   const [state, setState] = useState<EditorState>({ type: "loading" });
+  const [markup, setMarkup] = useState<MarkupHistory>(EMPTY_MARKUP);
+  const imageRef = useRef<ImageBitmap | null>(null);
   const loadError = t("errorReadHistory");
   const requestClose = () => {
     closeEditor().catch((error: unknown) => {
@@ -789,32 +817,41 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       save: { type: "saving" },
       type: "ready",
     });
-    void invoke("clipboard_save_editor_item", {
-      groupId: state.groupId,
-      id: item.id,
-      name:
-        state.name.type === "edited"
-          ? { type: "set", value: state.name.value }
-          : { type: "preserve" },
-      text,
-    })
-      .then(closeEditor)
-      .catch((error: unknown) => {
-        reportDesktopError({
-          code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
-          detail: describeError(error),
-          operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorSave,
-          window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
-        });
-        setState({
-          context: state.context,
-          groupDraft: state.groupDraft,
-          groupId: state.groupId,
-          name: state.name,
-          save: { message: t("errorUpdateHistory"), type: "error" },
-          type: "ready",
-        });
+    const name: SaveMarkedUpImageOptions["details"]["name"] =
+      state.name.type === "edited"
+        ? { type: "set", value: state.name.value }
+        : { type: "preserve" };
+    const { groupId } = state;
+    const image = imageRef.current;
+    const saved =
+      markup.steps.length > 0 && image !== null
+        ? saveMarkedUpImage({
+            details: { groupId, id: item.id, name },
+            image,
+            markup,
+          })
+        : invoke("clipboard_save_editor_item", {
+            groupId,
+            id: item.id,
+            name,
+            text,
+          });
+    void saved.then(closeEditor).catch((error: unknown) => {
+      reportDesktopError({
+        code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+        detail: describeError(error),
+        operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorSave,
+        window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
       });
+      setState({
+        context: state.context,
+        groupDraft: state.groupDraft,
+        groupId: state.groupId,
+        name: state.name,
+        save: { message: t("errorUpdateHistory"), type: "error" },
+        type: "ready",
+      });
+    });
   };
 
   const setGroupDraft = (groupDraft: GroupDraftState) => {
@@ -1099,34 +1136,16 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
           />
         </div>
         {item.type === "image" ? (
-          <div className="bg-card ring-border flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden rounded-[22px] p-5 ring-1 ring-inset">
-            <div className="min-h-0 min-w-0 flex-1 self-stretch">
-              <ClipboardImagePreview
-                alt={item.name ?? t("image")}
-                id={item.id}
-                showRetry
-                surface="editor"
-              />
-            </div>
-            <div className="text-muted-foreground flex shrink-0 items-center gap-3 text-xs tabular-nums">
-              <bdi dir="auto">
-                {t("imageDimensions", {
-                  height: formatter.number(item.height),
-                  width: formatter.number(item.width),
-                })}
-              </bdi>
-              <span aria-hidden="true">·</span>
-              <bdi dir="auto">
-                {t("imageSize", {
-                  size: formatter.number(item.byteSize, {
-                    style: "unit",
-                    unit: "byte",
-                    unitDisplay: "short",
-                  }),
-                })}
-              </bdi>
-            </div>
-          </div>
+          <ClipImageEditor
+            disabled={state.save.type === "saving"}
+            history={markup}
+            item={item}
+            key={item.id}
+            onChange={setMarkup}
+            onReady={(image) => {
+              imageRef.current = image;
+            }}
+          />
         ) : (
           <>
             {/* A long clip shows a read-only preview: a note, no toolbar. */}
@@ -1249,7 +1268,8 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             onClick={save}
             type="button"
           >
-            {t("save")}
+            {/* Markup never replaces the picture it was drawn on. */}
+            {markup.steps.length > 0 ? t("saveAsNewClip") : t("save")}
           </Button>
         </div>
         {state.groupDraft.type === "open" ? (

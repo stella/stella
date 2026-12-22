@@ -2255,6 +2255,67 @@ impl ClipboardManager {
     Ok(true)
   }
 
+  /// Saves a marked-up copy of the image clip `source_id` as a clip of its
+  /// own at the front of history; the picture it was drawn on is untouched.
+  fn save_marked_up_image(
+    &mut self,
+    source_id: &str,
+    name: ClipboardEditorNameUpdate,
+    group_id: Option<String>,
+    capture: ClipboardImageCapture,
+  ) -> Result<bool, String> {
+    let new_name = match name {
+      ClipboardEditorNameUpdate::Preserve => None,
+      ClipboardEditorNameUpdate::Set { value } => Some(valid_item_name(&value)?),
+    };
+    if let Some(group_id) = &group_id
+      && !self.groups.iter().any(|group| group.id == *group_id)
+    {
+      return Err("clipboard group does not exist".to_string());
+    }
+    let Some(source) = self.items.iter().find(|item| item.id() == source_id) else {
+      return Ok(false);
+    };
+    let ClipboardItem::Image {
+      name,
+      source_app,
+      source_file_name,
+      ..
+    } = source
+    else {
+      return Err("clipboard item is not an image".to_string());
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    let copied_at = capture.copied_at;
+    let marked_up = ClipboardItem::Image {
+      blob_id: uuid::Uuid::new_v4().to_string(),
+      byte_size: capture.image.len(),
+      checksum: capture.checksum,
+      copied_at,
+      grouped_at: group_id.as_ref().map(|_| copied_at),
+      group_id,
+      height: capture.height,
+      id: id.clone(),
+      image: Some(capture.image.into()),
+      name: new_name.unwrap_or_else(|| name.clone()),
+      preview: Some(capture.preview.into()),
+      retention_class: ClipboardItemRetentionClass::History,
+      source_app: source_app.clone(),
+      source_file_name: source_file_name.clone(),
+      width: capture.width,
+    };
+    let checkpoint = self.checkpoint();
+    self.items.insert(0, marked_up);
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
+    prune_items_preserving(&mut self.items, self.retention, copied_at, Some(&id));
+    prune_image_history_preserving(&mut self.items, Some(&id));
+    self.persist_or_restore(checkpoint)?;
+    Ok(true)
+  }
+
   pub fn compose_items(
     &self,
     ids: &[String],
@@ -4322,6 +4383,23 @@ fn normalized_image_capture(
     source_file_name: None,
     width,
   })
+}
+
+/// Decodes the marked-up PNG before taking the lock, so capture and the
+/// clipboard window never wait for it.
+pub(crate) fn save_marked_up_image(
+  state: &ClipboardAppState,
+  source_id: &str,
+  name: ClipboardEditorNameUpdate,
+  group_id: Option<String>,
+  png: Vec<u8>,
+) -> Result<bool, String> {
+  let capture =
+    normalized_image_capture(decode_bounded_clipboard_image(png)?, None, None)?;
+  state
+    .lock()
+    .map_err(crate::clipboard_commands::lock_error)?
+    .save_marked_up_image(source_id, name, group_id, capture)
 }
 
 struct BoundedImageWriter {
@@ -7392,6 +7470,68 @@ mod tests {
     assert_eq!(error, ORGANISED_IMAGE_QUOTA_ERROR);
     assert_eq!(quota_manager.items[0].name(), None);
     assert!(!quota_manager.items[0].is_organised());
+  }
+
+  #[test]
+  fn a_marked_up_image_is_stored_beside_its_untouched_original() {
+    let store = ClipboardStore::new([7; 32], unique_store_path());
+    let mut manager = ready_manager();
+    manager.persistence = ClipboardPersistence::Encrypted(store);
+    let capture = |checksum: &str, image: Vec<u8>| ClipboardImageCapture {
+      checksum: checksum.to_string(),
+      copied_at: Utc::now(),
+      height: 1,
+      image,
+      preview: vec![4, 5],
+      source_app: None,
+      source_app_visual: None,
+      source_file_name: None,
+      width: 1,
+    };
+    manager
+      .capture(ClipboardCapture::Image(capture("original", vec![1, 2, 3])))
+      .unwrap();
+    let original_id = manager.items[0].id().to_string();
+    let rename = || ClipboardEditorNameUpdate::Set {
+      value: "Marked".to_string(),
+    };
+
+    assert!(
+      manager
+        .save_marked_up_image(
+          &original_id,
+          rename(),
+          Some("missing-group".to_string()),
+          capture("refused", vec![9]),
+        )
+        .is_err()
+    );
+    assert_eq!(manager.items.len(), 1);
+    assert!(
+      !manager
+        .save_marked_up_image("gone", rename(), None, capture("gone", vec![9]))
+        .unwrap()
+    );
+    assert!(
+      manager
+        .save_marked_up_image(
+          &original_id,
+          rename(),
+          None,
+          capture("marked", vec![6, 7, 8]),
+        )
+        .unwrap()
+    );
+
+    let [marked, original] = manager.items.as_slice() else {
+      panic!("expected the marked-up clip and its original");
+    };
+    assert_eq!(marked.name(), Some("Marked"));
+    assert_eq!(original.id(), original_id);
+    assert_eq!(original.name(), None);
+    let bytes = |id: &str| manager.image(id).unwrap().load().unwrap();
+    assert_eq!(bytes(marked.id()), vec![6, 7, 8]);
+    assert_eq!(bytes(&original_id), vec![1, 2, 3]);
   }
 
   #[test]
