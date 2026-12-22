@@ -10,7 +10,7 @@ import { skillPublicationScalingScenarios } from "@/api/tests/read-scaling/skill
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "skill publication scaling",
   () => {
-    test("ending a draft of 200 files takes the statements of one of 10", async () => {
+    test("a draft of 200 files takes the statements of one of 10", async () => {
       const databaseUrl =
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {

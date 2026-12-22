@@ -17,6 +17,7 @@ import { workingSkillVersion } from "@/api/lib/agent-skills/skill-folder";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
@@ -38,6 +39,7 @@ type SkillHandlerContextOptions = {
   userId: SafeId<"user">;
   role?: keyof typeof roles;
   auditEvents?: AuditEvent[];
+  featureAccessSnapshot?: FeatureAccessSnapshot;
   body?: unknown;
   params?: unknown;
   query?: unknown;

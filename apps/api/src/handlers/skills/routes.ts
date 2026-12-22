@@ -7,6 +7,8 @@ import createSkill from "@/api/handlers/skills/create";
 import deleteSkill from "@/api/handlers/skills/delete";
 import discoverSkillUrl from "@/api/handlers/skills/discover";
 import discardSkillDraft from "@/api/handlers/skills/draft/delete";
+import getSkillDraftFile from "@/api/handlers/skills/draft/files/get";
+import reviewSkillDraft from "@/api/handlers/skills/draft/get";
 import generateSkillDraft from "@/api/handlers/skills/drafts/generate";
 import saveSkillDraft from "@/api/handlers/skills/drafts/save";
 import exportSkill from "@/api/handlers/skills/export";
@@ -59,7 +61,8 @@ export const skillsRoute = mount(
       "/commands": { GET: listSkillCommands },
       "/:skillId": { GET: getSkill, PATCH: updateSkill, DELETE: deleteSkill },
       "/:skillId/publish": { POST: publishSkill },
-      "/:skillId/draft": { DELETE: discardSkillDraft },
+      "/:skillId/draft": { GET: reviewSkillDraft, DELETE: discardSkillDraft },
+      "/:skillId/draft/files/:fileId": { GET: getSkillDraftFile },
       "/:skillId/export": { GET: exportSkill },
       "/:skillId/monitor": { GET: getSkillMonitor },
       "/from-blueprint": { POST: fromBlueprint },

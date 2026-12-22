@@ -7,6 +7,8 @@ import {
   agentSkillResources,
 } from "@/api/db/schema";
 import discardDraft from "@/api/handlers/skills/draft/delete";
+import getDraftFile from "@/api/handlers/skills/draft/files/get";
+import reviewDraft from "@/api/handlers/skills/draft/get";
 import publishSkill from "@/api/handlers/skills/publish";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -63,8 +65,63 @@ const contextOf = (fixture: SkillFixture) => ({
   user: { email: fixture.email, id: fixture.userId },
 });
 
-/** Both end a draft that changes as many files as the skill holds. */
+/** Each works on a draft that changes as many files as the skill holds. */
 export const skillPublicationScalingScenarios = [
+  {
+    name: "review a skill draft",
+    definition: reviewDraft,
+    measure: async (fixture: SkillFixture) => {
+      await draftEveryFile(fixture);
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await reviewDraft.handler(
+          createTestHandlerContext<Parameters<typeof reviewDraft.handler>[0]>(
+            contextOf(fixture),
+          ),
+        );
+        if (isHttpStatusResponse(response) || response.changes === null) {
+          return panic("Expected a draft to review");
+        }
+        return {
+          rows: response.changes.files.length,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+        };
+      });
+    },
+  },
+  {
+    name: "read one file of a skill draft",
+    definition: getDraftFile,
+    measure: async (fixture: SkillFixture) => {
+      await draftEveryFile(fixture);
+      const { fileId } = await fixture.scopedDb(async (tx) => {
+        const [file] = await tx
+          .select({ fileId: agentSkillDraftFiles.id })
+          .from(agentSkillDraftFiles)
+          .where(eq(agentSkillDraftFiles.skillId, fixture.skillId))
+          .limit(1);
+        return file ?? panic("Missing draft file");
+      });
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await getDraftFile.handler(
+          createTestHandlerContext<Parameters<typeof getDraftFile.handler>[0]>({
+            ...contextOf(fixture),
+            params: { fileId, skillId: fixture.skillId },
+          }),
+        );
+        if (isHttpStatusResponse(response)) {
+          panic("Expected a draft file");
+        }
+        return {
+          rows: 1,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+        };
+      });
+    },
+  },
   {
     name: "publish a skill",
     definition: publishSkill,

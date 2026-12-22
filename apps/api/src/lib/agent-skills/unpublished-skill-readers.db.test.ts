@@ -6,14 +6,13 @@ import path from "node:path";
 import { SKILL_NOT_PUBLISHED_CODE } from "@stll/api-contract";
 import { createTestState } from "@stll/test-state";
 
-import type { SafeDb } from "@/api/db/safe-db";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   agentSkillResources,
   agentSkills,
   billingGuidelineFiles,
-  featureEnrolments,
 } from "@/api/db/schema";
-import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { createSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { appendCustomSkillEntries } from "@/api/handlers/catalogue/list";
 import { resolveCatalogueSkillHandleMaps } from "@/api/handlers/catalogue/skill-handles";
@@ -42,6 +41,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   handlerFailure,
@@ -49,6 +49,7 @@ import {
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -63,6 +64,7 @@ const FILE = "references/rules.md";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 let testDb: TestDatabase;
+const scopedDb: ScopedDb = async (fn) => await transactionScopedDb(testDb)(fn);
 let ids: TestIds;
 let skillId: SafeId<"agentSkill">;
 let resourceId: SafeId<"agentSkillResource">;
@@ -71,14 +73,6 @@ testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  await testDb
-    .insert(featureEnrolments)
-    .values({
-      organizationId: ids.orgA,
-      userId: ids.userAdmin,
-      featureId: "time-billing",
-    })
-    .onConflictDoNothing();
   skillId = await insertTestSkill(testDb, {
     body: TEXT,
     command: SLUG,
@@ -116,6 +110,18 @@ const context = <TContext>(fields: {
   query?: unknown;
 }) =>
   skillHandlerContext<TContext>({
+    featureAccessSnapshot: buildFeatureAccessSnapshot({
+      enrolments: [
+        {
+          featureId: "time-billing",
+          organizationId: ids.orgA,
+          userId: ids.userAdmin,
+        },
+      ],
+      identity: { email: "admin@example.test", emailVerified: true },
+      organizationId: ids.orgA,
+      userId: ids.userAdmin,
+    }),
     organizationId: ids.orgA,
     testDb,
     userId: ids.userAdmin,
@@ -231,13 +237,10 @@ const USES = {
   "chat by name": async () => (await active({})).unwrapOr(null),
   "linked skills of an extraction": async () =>
     (
-      await resolveTeamSkillRefs(
-        createScopedDb(testDb, [], ids.orgA, ids.userAdmin),
-        {
-          organizationId: ids.orgA,
-          prompts: [`[Rules](#stella-skill-ref=${SLUG})`],
-        },
-      )
+      await resolveTeamSkillRefs(scopedDb, {
+        organizationId: ids.orgA,
+        prompts: [`[Rules](#stella-skill-ref=${SLUG})`],
+      })
     ).loaded,
   "catalogue handles": async () => [
     ...resolveCatalogueSkillHandleMaps({

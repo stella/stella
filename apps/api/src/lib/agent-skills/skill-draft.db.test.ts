@@ -24,6 +24,8 @@ import {
 import { createSafeDb } from "@/api/db/scoped";
 import createSkill from "@/api/handlers/skills/create";
 import discardSkillDraft from "@/api/handlers/skills/draft/delete";
+import getSkillDraftFile from "@/api/handlers/skills/draft/files/get";
+import reviewSkillDraft from "@/api/handlers/skills/draft/get";
 import getSkill from "@/api/handlers/skills/get";
 import publishSkill from "@/api/handlers/skills/publish";
 import createSkillResource from "@/api/handlers/skills/resources/create";
@@ -275,11 +277,12 @@ describe("a published skill's draft", () => {
       expect(
         handlerFailure(
           await call(renameSkillResource.handler, {
-            body: { expectedUpdatedAt: await base(skillId), path },
-            params: {
-              resourceId: await fileIdAt(skillId, "notes.md"),
-              skillId,
+            body: {
+              expectedUpdatedAt: await base(skillId),
+              newPath: path,
+              oldPath: "notes.md",
             },
+            params: { skillId },
           }),
         ),
       ).toMatchObject(refusal);
@@ -343,6 +346,95 @@ describe("a published skill's draft", () => {
     expect((await view(skillId, "published")).body).toBe("Accepted proposal.");
     expectOk(await publish(skillId, "keep_draft"));
     expect((await view(skillId, "published")).body).toBe("Draft text.");
+  });
+
+  test("a review shows each change with its lines, and both texts of a file", async () => {
+    const skillId = await seed("Read.\nWrite.");
+    for (const [path, content] of [
+      ["edited.md", "one\ntwo"],
+      ["moved.md", "same"],
+      ["dropped.md", "gone"],
+    ] as const) {
+      expectOk(await addFile(skillId, path, content));
+    }
+    expectOk(await publish(skillId));
+    const review = async (userId = ids.userA1) =>
+      await call(reviewSkillDraft.handler, { params: { skillId } }, userId);
+    expect(await review()).toMatchObject({ changes: null });
+
+    expectOk(await saveBody(skillId, "Read.\nCheck.\nWrite."));
+    expectOk(
+      await call(updateSkillResource.handler, {
+        body: {
+          content: "one\n2\nthree",
+          expectedUpdatedAt: await base(skillId),
+          path: "edited.md",
+        },
+        params: { skillId },
+      }),
+    );
+    expectOk(
+      await call(renameSkillResource.handler, {
+        body: {
+          expectedUpdatedAt: await base(skillId),
+          newPath: "notes/moved.md",
+          oldPath: "moved.md",
+        },
+        params: { skillId },
+      }),
+    );
+    expectOk(
+      await call(deleteSkillResource.handler, {
+        body: { expectedUpdatedAt: await base(skillId), path: "dropped.md" },
+        params: { skillId },
+      }),
+    );
+    expectOk(await addFile(skillId, "added.md", "new"));
+
+    const result = await review();
+    expectOk(result);
+    const reviewed = asTestRaw<{
+      changes: {
+        files: { id: SafeId<"agentSkillResource">; path: string }[];
+      };
+      updatedAt: Date;
+    }>(result);
+    expect(reviewed).toMatchObject({
+      changes: {
+        conflict: false,
+        files: [
+          { change: "added", changedLines: { additions: 1, deletions: 0 } },
+          { change: "deleted", changedLines: { additions: 0, deletions: 1 } },
+          { change: "changed", changedLines: { additions: 2, deletions: 1 } },
+          {
+            change: "renamed",
+            changedLines: { additions: 0, deletions: 0 },
+            publishedPath: "moved.md",
+          },
+        ],
+        instructions: { changedLines: { additions: 1, deletions: 0 } },
+      },
+    });
+    expect(reviewed.changes.files.map(({ path }) => path)).toEqual([
+      "added.md",
+      "dropped.md",
+      "edited.md",
+      "notes/moved.md",
+    ]);
+    expect(reviewed.updatedAt.toISOString()).toBe(await base(skillId));
+
+    const texts = [];
+    for (const { id: fileId } of reviewed.changes.files) {
+      texts.push(
+        await call(getSkillDraftFile.handler, { params: { fileId, skillId } }),
+      );
+    }
+    expect(texts).toMatchObject([
+      { after: "new", before: "" },
+      { after: "", before: "gone" },
+      { after: "one\n2\nthree", before: "one\ntwo" },
+      { after: "same", before: "same" },
+    ]);
   });
 
   test("another organization reads and writes none of it", async () => {

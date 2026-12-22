@@ -252,7 +252,7 @@ type SkillDraftFileSummary = {
   usedByBilling: boolean;
 };
 
-const fileChangeOf = ({
+export const fileChangeOf = ({
   content,
   path,
   publishedPath,
