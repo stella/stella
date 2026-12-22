@@ -1899,6 +1899,20 @@
     "knowledge.agentSkills.blindTests.pointLabel": [
       "fr"
     ],
+    "knowledge.agentSkills.blindTests.stellaVerdict": [
+      "ar",
+      "cs",
+      "de",
+      "es",
+      "et",
+      "hu",
+      "it",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
     "knowledge.agentSkills.blindTests.title": [
       "de",
       "fr"

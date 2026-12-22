@@ -4855,7 +4855,7 @@
   "knowledge.agentSkills.blindTests.listingPoints": "stella is reading how the matter ended. You will check the points it finds.",
   "knowledge.agentSkills.blindTests.newTest": "New test",
   "knowledge.agentSkills.blindTests.noFilesOpened": "The skill opened none of its files.",
-  "knowledge.agentSkills.blindTests.noScore": "The documents contain none of these points, so there is no score.",
+  "knowledge.agentSkills.blindTests.noScore": "None of these points counts, so there is no score.",
   "knowledge.agentSkills.blindTests.notInDocuments": "{count, plural, one {# more point cannot be found in the documents} other {# more points cannot be found in the documents}}",
   "knowledge.agentSkills.blindTests.notScored": "Not scored",
   "knowledge.agentSkills.blindTests.outcome": "How the matter ended",
