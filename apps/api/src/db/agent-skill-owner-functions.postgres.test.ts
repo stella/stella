@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -10,18 +10,19 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
  * reads and writes nothing without saying so. A superuser never notices, which
  * the embedded test database runs as.
  */
-test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
-  "owner functions of skills can reach the tables they name",
-  async () => {
-    const databaseUrl =
-      process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
-    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-      const { db } = openClient({ max: 1 });
-      const named = await db.execute<{
-        name: string;
-        reachable: boolean;
-        relation: string;
-      }>(sql`
+describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
+  "owner functions of skills",
+  () => {
+    test("can reach the tables they name", async () => {
+      const databaseUrl =
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient({ max: 1 });
+        const named = await db.execute<{
+          name: string;
+          reachable: boolean;
+          relation: string;
+        }>(sql`
         SELECT routine.proname AS name, relation.relname AS relation,
           EXISTS (
             SELECT 1 FROM pg_catalog.pg_policy AS policy
@@ -38,10 +39,11 @@ test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           AND routine.prosecdef
           AND routine.proname LIKE '%agent\\_skill%'
       `);
-      expect(named.map(({ name }) => name)).toContain(
-        "detach_agent_skill_draft_file",
-      );
-      expect(named.filter(({ reachable }) => !reachable)).toEqual([]);
+        expect(named.map(({ name }) => name)).toContain(
+          "detach_agent_skill_draft_file",
+        );
+        expect(named.filter(({ reachable }) => !reachable)).toEqual([]);
+      });
     });
   },
 );
