@@ -4,6 +4,13 @@ import * as v from "valibot";
 
 import type { CliActionAdmissionRefusal } from "./action-admission-refusal.js";
 import {
+  LIBRARY_IMPORT_MAX_FILES,
+  LIBRARY_MARKDOWN_MAX_MEGABYTES,
+  LIBRARY_PARSE_STATUSES,
+  LIBRARY_SOURCE_MIME_BY_EXTENSION,
+  type LIBRARY_WORK_KINDS,
+} from "./generated/mcp-contract.js";
+import {
   type CapabilityInvocation,
   completePresignedUpload,
   invocationFailure,
@@ -14,8 +21,6 @@ import {
   type UploadFailure,
 } from "./upload-document.js";
 
-const MAX_IMPORT_FILES = 100;
-
 export const CLI_LIBRARY_IMPORT_MODES = [
   "new_work",
   "new_edition",
@@ -24,34 +29,16 @@ export const CLI_LIBRARY_IMPORT_MODES = [
 
 export type CliLibraryImportMode = (typeof CLI_LIBRARY_IMPORT_MODES)[number];
 
-export const CLI_LIBRARY_WORK_KINDS = [
-  "commentary",
-  "monograph",
-  "textbook",
-  "manual",
-  "other",
-] as const;
-
-export type CliLibraryWorkKind = (typeof CLI_LIBRARY_WORK_KINDS)[number];
-
-const LIBRARY_PARSE_STATUSES = [
-  "queued",
-  "processing",
-  "ready",
-  "incomplete",
-  "failed",
-] as const;
+export type CliLibraryWorkKind = (typeof LIBRARY_WORK_KINDS)[number];
 
 type LibraryParseStatus = (typeof LIBRARY_PARSE_STATUSES)[number];
 
-const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
-  ".docx":
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ".pdf": "application/pdf",
-  ".epub": "application/epub+zip",
-  ".md": "text/markdown",
-  ".markdown": "text/markdown",
-};
+const EXTENSION_TO_MIME: ReadonlyMap<string, string> = new Map(
+  Object.entries(LIBRARY_SOURCE_MIME_BY_EXTENSION),
+);
+const EXPECTED_EXTENSIONS = [...EXTENSION_TO_MIME.keys()].join(", ");
+export const MARKDOWN_MAX_BYTES = LIBRARY_MARKDOWN_MAX_MEGABYTES * 1024 * 1024;
+const MARKDOWN_MIME_TYPE = LIBRARY_SOURCE_MIME_BY_EXTENSION[".md"];
 
 /**
  * MCP capabilities orchestrated by `stella library import`:
@@ -337,7 +324,7 @@ const commitLibraryImportResponseSchema = v.object({
 
 const mimeTypeForLibraryFile = (filePath: string): string | null => {
   const ext = path.extname(filePath).toLowerCase();
-  return EXTENSION_TO_MIME[ext] ?? null;
+  return EXTENSION_TO_MIME.get(ext) ?? null;
 };
 
 const resolveImportMode = (input: ImportLibraryInput): CliLibraryImportMode => {
@@ -491,6 +478,54 @@ const buildCommitManifest = ({
   return Object.fromEntries(entries);
 };
 
+type LocalImportFile = {
+  readonly filePath: string;
+  readonly mimeType: string;
+};
+
+/**
+ * Checks every file before the first is uploaded, so that one that cannot be
+ * imported leaves nothing on the server. The bytes are read again for the
+ * upload: a batch may be larger than the memory for it.
+ */
+const checkLocalFiles = async (
+  readLocalFile: ImportLibraryDependencies["readLocalFile"],
+  filePaths: readonly string[],
+): Promise<Result<LocalImportFile[], ImportLibraryFailure>> => {
+  const files: LocalImportFile[] = [];
+  for (const filePath of filePaths) {
+    const mimeType = mimeTypeForLibraryFile(filePath);
+    if (mimeType === null) {
+      return Result.err({
+        type: "local",
+        message: `Unsupported file type for "${filePath}". Expected ${EXPECTED_EXTENSIONS}.`,
+      });
+    }
+    const localFile = await readLocalFile(filePath);
+    if (Result.isError(localFile)) {
+      return Result.err({
+        type: "local",
+        message: `"${filePath}": ${localFile.error}`,
+      });
+    }
+    const { byteLength } = localFile.value.bytes;
+    if (byteLength === 0) {
+      return Result.err({
+        type: "local",
+        message: `File "${filePath}" is empty.`,
+      });
+    }
+    if (mimeType === MARKDOWN_MIME_TYPE && byteLength > MARKDOWN_MAX_BYTES) {
+      return Result.err({
+        type: "local",
+        message: `File "${filePath}" is larger than ${String(LIBRARY_MARKDOWN_MAX_MEGABYTES)} MB, the most a Markdown file may have; split the book into several files.`,
+      });
+    }
+    files.push({ filePath, mimeType });
+  }
+  return Result.ok(files);
+};
+
 const stageLibraryUploads = async ({
   dependencies,
   filePaths,
@@ -498,26 +533,17 @@ const stageLibraryUploads = async ({
   readonly dependencies: ImportLibraryDependencies;
   readonly filePaths: readonly string[];
 }): Promise<Result<UploadedPartRef[], ImportLibraryFailure>> => {
+  const checked = await checkLocalFiles(dependencies.readLocalFile, filePaths);
+  if (Result.isError(checked)) {
+    return checked;
+  }
   const uploads: UploadedPartRef[] = [];
-  for (const filePath of filePaths) {
-    const mimeType = mimeTypeForLibraryFile(filePath);
-    if (mimeType === null) {
-      return Result.err({
-        type: "local",
-        message: `Unsupported file type for "${filePath}". Expected .docx, .pdf, .epub, or .md.`,
-      });
-    }
+  for (const { filePath, mimeType } of checked.value) {
     const localFile = await dependencies.readLocalFile(filePath);
     if (Result.isError(localFile)) {
       return Result.err({ type: "local", message: localFile.error });
     }
     const { bytes, sha256Hex } = localFile.value;
-    if (bytes.byteLength === 0) {
-      return Result.err({
-        type: "local",
-        message: `File "${filePath}" is empty.`,
-      });
-    }
     const reserved = await dependencies.invoke(
       LIBRARY_IMPORT_CAPABILITIES.reserve,
       {
@@ -552,13 +578,13 @@ const validateImportLibraryInput = (
   if (input.filePaths.length === 0) {
     return Result.err({
       type: "local",
-      message: "Provide at least one --file path (.docx, .pdf, .epub, or .md).",
+      message: `Provide at least one --file path (${EXPECTED_EXTENSIONS}).`,
     });
   }
-  if (input.filePaths.length > MAX_IMPORT_FILES) {
+  if (input.filePaths.length > LIBRARY_IMPORT_MAX_FILES) {
     return Result.err({
       type: "local",
-      message: `At most ${String(MAX_IMPORT_FILES)} files can be imported in a single batch.`,
+      message: `At most ${String(LIBRARY_IMPORT_MAX_FILES)} files can be imported in a single batch.`,
     });
   }
   const mode = resolveImportMode(input);
@@ -607,14 +633,6 @@ const validateImportLibraryInput = (
       message:
         "--collection is only supported when creating a new work; manage collections on existing works with library.works.collections.update.",
     });
-  }
-  for (const filePath of input.filePaths) {
-    if (mimeTypeForLibraryFile(filePath) === null) {
-      return Result.err({
-        type: "local",
-        message: `Unsupported file type for "${filePath}". Expected .docx, .pdf, .epub, or .md.`,
-      });
-    }
   }
   return Result.ok(mode);
 };

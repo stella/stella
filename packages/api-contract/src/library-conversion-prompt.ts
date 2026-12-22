@@ -10,9 +10,13 @@ import {
 } from "./library-markdown";
 import { MARKDOWN_EXTENSIONS } from "./mime-types";
 import {
+  STELLA_CLI_IDENTITY_COMMAND,
   STELLA_CLI_INSTALL_COMMAND,
   STELLA_CLI_LIBRARY_IMPORT_COMMAND,
+  STELLA_CLI_LIBRARY_MARKDOWN_VERSION,
   STELLA_CLI_LOGIN_COMMAND,
+  STELLA_CLI_UPDATE_COMMAND,
+  STELLA_CLI_VERSION_COMMAND,
 } from "./stella-cli";
 
 const bullets = (lines: readonly string[]): string =>
@@ -24,17 +28,20 @@ const fieldLines = () =>
     return `\`${field}\`: ${meaning}. ${value}.`;
   });
 
-const addressLines = () =>
-  LIBRARY_LAW_ADDRESSES.map(({ source, named, address, provision, wording }) =>
-    [
-      `${source}. "${named}": \`${address}\``,
-      ...(provision === null
-        ? []
-        : [`"${provision.named}": add \`${provision.fragment}\``]),
-      ...(wording === null
-        ? []
-        : [`the text of one day: \`${wording.address}\``]),
-    ].join("; "),
+const addressLines = (
+  wanted: (typeof LIBRARY_LAW_ADDRESSES)[number]["check"],
+) =>
+  LIBRARY_LAW_ADDRESSES.filter(({ check }) => check === wanted).map(
+    ({ source, named, address, provision, wording }) =>
+      [
+        `${source}. "${named}": \`${address}\``,
+        ...(provision === null
+          ? []
+          : [`"${provision.named}": add \`${provision.fragment}\``]),
+        ...(wording === null
+          ? []
+          : [`the text of one day: \`${wording.address}\``]),
+      ].join("; "),
   );
 
 const reasonLines = () =>
@@ -89,7 +96,7 @@ ${bullets([
   "HTML is read as plain text. Citations inside code are ignored, so do not set the text as code.",
 ])}
 
-Fields of the YAML block, all optional. Fill in only what the source states:
+Fields of the YAML block, all optional. Fill in only what the source states and leave out the rest; an empty field is reported as unusable:
 
 ${bullets(fieldLines())}
 
@@ -109,13 +116,16 @@ ${LIBRARY_MARKDOWN_EXAMPLE}
 - Build the address from the number the text gives, in the forms below. A reference back, such as "the same act", counts only when the act it means is certain.
 - Never invent an address, a date or an ECLI. A decision named only by its file number stays plain text. When you are not sure, leave plain text and list the place for the person.
 - For a source cited often, list it once in \`references\` and use its key only where the text shows nothing of its own: \`[@lode, § 2 odst. 1]\` is printed as the title and the provision, so a key in place of the author's words would change the text.
-- Fill in \`law-as-of\` only if the book states that day. A link without a date means the text of that day.
+- Fill in \`law-as-of\` only if the book states that day. A link without a date means the text of that day. Without \`law-as-of\` it means the text on the day of the import: tell the person so. Files added to an existing edition use the day of that edition instead.
 
-Addresses that are looked up:
+Addresses whose target is looked up:
 
-${bullets(addressLines())}
+${bullets(addressLines("looked_up"))}
 
-The address of an act from another country's official ELI portal is kept as a link, but not checked.
+Addresses that are kept as links and not checked, so be sure of the provision yourself:
+
+${bullets(addressLines("kept"))}
+- An act from another country: its address on that country's official ELI portal
 
 ## 5. Check
 
@@ -125,13 +135,23 @@ The address of an act from another country's official ELI portal is kept as a li
    ${STELLA_CLI_INSTALL_COMMAND}
    \`\`\`
 
-2. Sign in. A browser opens, where the person signs in and approves the access:
+2. This needs stella ${STELLA_CLI_LIBRARY_MARKDOWN_VERSION} or newer; an older one does not check Markdown books. See the version with \`${STELLA_CLI_VERSION_COMMAND}\` and update an older one with \`${STELLA_CLI_UPDATE_COMMAND}\`, which names the command to run instead if npm or Homebrew installed it. If the newest version is still older, stop and tell the person.
+
+3. Sign in. A browser opens, where the person signs in and approves the access:
 
    \`\`\`sh
    ${STELLA_CLI_LOGIN_COMMAND} --server ${server}
    \`\`\`
 
-3. Check the file. This uploads it to the server and adds nothing to the library:
+4. Show the person which account and organization the commands will use, in the same terminal. An API key in the environment is used instead of the sign-in, and may belong to another organization:
+
+   \`\`\`sh
+   ${STELLA_CLI_IDENTITY_COMMAND} --server ${server}
+   \`\`\`
+
+   The next step uploads the book there. Go on only after the person says that the organization is the right one, and repeat this step if anything about the sign-in or the terminal changes.
+
+5. Check the file. This uploads it to the server and adds nothing to the library:
 
    \`\`\`sh
    ${importCommand} --dry-run
@@ -142,8 +162,7 @@ Read \`files[]\` in the answer:
 - \`frontMatterProblems\` names each field of the YAML block that cannot be used, with its line. Correct it.
 - \`statedLinks.type\` is \`checked\`, \`unreadable\` (the file cannot be imported; \`message\` says why) or \`unavailable\` (the links could not be checked now; try again later).
 - \`statedLinks\` counts the links \`stated\`, \`found\`, \`notFound\` and \`notChecked\`. \`unconfirmed\` lists the last two with \`line\`, \`text\`, \`address\` and \`reason\`:
-
-${bullets(reasonLines())}
+${bullets(reasonLines()).replace(/^/gmu, "  ")}
 
 Correct the file and check again until only links are left that cannot be resolved. If the right address is not certain, turn the link back into plain text.
 
@@ -157,6 +176,12 @@ Show the person the counts of chapters, footnotes and links, the links that were
 ${importCommand}
 \`\`\`
 
-If the book is a new edition of a work in the library, add \`--work-id\` with the ID of the work; to add files to an edition, add \`--edition-id\`. Use the same flags in the check. Afterwards tell the person the title and what \`statedLinks\` says was stored; \`not_stored\` means the text is in the library and its links are not.
+If the book is a new edition of a work in the library, add \`--work-id\` with the ID of the work; to add files to an edition, add \`--edition-id\`. Use the same flags in the check. Then read the result in this order:
+
+1. If the command fails, tell the person its message. Do not repeat the import before you know what is in the library: the message says when the book was already saved.
+2. \`parseStatus\`: with \`failed\` the book is saved but has no text, and \`parseError\` says why; with \`incomplete\` a part of the text is missing.
+3. \`statedLinks\`: \`stored\` with the counts, or \`not_stored\`, where the text is in the library and its links are not.
+
+Tell the person the title and this result.
 `;
 };

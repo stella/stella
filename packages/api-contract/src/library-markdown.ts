@@ -1,4 +1,15 @@
-import type { LibraryCitationResolutionReason } from "./library";
+import {
+  LIBRARY_EDITION_LABEL_MAX_LENGTH,
+  LIBRARY_LANGUAGE_MAX_LENGTH,
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
+  LIBRARY_PUBLISHER_MAX_LENGTH,
+  LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
+  LIBRARY_WORK_AUTHORS_MAX_COUNT,
+  LIBRARY_WORK_TITLE_MAX_LENGTH,
+  type LibraryCitationResolutionReason,
+} from "./library";
 
 /**
  * The format of a book in Markdown: what its reader, the upload check, the
@@ -8,18 +19,20 @@ import type { LibraryCitationResolutionReason } from "./library";
  */
 
 /** Text is read whole, so a book in Markdown is smaller than a document. */
-export const LIBRARY_MARKDOWN_MAX_BYTES = 5 * 1024 * 1024;
+export const LIBRARY_MARKDOWN_MAX_MEGABYTES = 5;
+export const LIBRARY_MARKDOWN_MAX_BYTES =
+  LIBRARY_MARKDOWN_MAX_MEGABYTES * 1024 * 1024;
 /** Nesting past which a file is not a book but an attack on its reader. */
 export const LIBRARY_MARKDOWN_MAX_NESTING = 48;
 export const LIBRARY_IMPORT_MAX_FILES = 100;
-export const LIBRARY_MARKDOWN_MAX_AUTHORS = 64;
 export const LIBRARY_MARKDOWN_MAX_REFERENCES = 10_000;
-/** How much of one front matter value is kept. */
-export const LIBRARY_MARKDOWN_MAX_VALUE_LENGTH = 1024;
+/** The key and the title of a listed source. */
+export const LIBRARY_REFERENCE_TEXT_MAX_LENGTH = 1024;
 /** A book with more is wrong in one way many times; the count tells how many. */
 export const LIBRARY_MARKDOWN_MAX_LISTED_LINKS = 200;
+export const LIBRARY_MARKDOWN_MAX_LISTED_PROBLEMS = 200;
 
-export const LIBRARY_MARKDOWN_MAX_SIZE_TEXT = `${String(LIBRARY_MARKDOWN_MAX_BYTES / 1024 ** 2)} MB`;
+export const LIBRARY_MARKDOWN_MAX_SIZE_TEXT = `${String(LIBRARY_MARKDOWN_MAX_MEGABYTES)} MB`;
 
 /** Every limit an author can meet, with what happens past it. */
 export const LIBRARY_MARKDOWN_LIMITS = [
@@ -39,19 +52,14 @@ export const LIBRARY_MARKDOWN_LIMITS = [
     past: "The file is refused",
   },
   {
-    what: "Names in `author`",
-    limit: String(LIBRARY_MARKDOWN_MAX_AUTHORS),
-    past: "Further names are left out",
-  },
-  {
     what: "Sources in `references`",
     limit: String(LIBRARY_MARKDOWN_MAX_REFERENCES),
-    past: "Further sources are left out",
+    past: "Further sources are not used; the check names the first of them",
   },
   {
-    what: "Characters in one front matter value",
-    limit: String(LIBRARY_MARKDOWN_MAX_VALUE_LENGTH),
-    past: "The rest of the value is left out",
+    what: "Fields and sources the check lists as unusable for one file",
+    limit: String(LIBRARY_MARKDOWN_MAX_LISTED_PROBLEMS),
+    past: "Correct the listed ones and check again",
   },
   {
     what: "Links the check lists for one file",
@@ -86,24 +94,42 @@ export const LIBRARY_LAW_REFERENCE_TYPES = [
 
 type FieldGuide = { meaning: string; value: string };
 
-/** What each field holds. Every one is optional. */
+/**
+ * What each field holds. Every one is optional; one that is present is used as
+ * written or reported, never cut or left out in silence.
+ */
 export const LIBRARY_FRONT_MATTER_GUIDE: Record<
   LibraryFrontMatterField,
   FieldGuide
 > = {
-  title: { meaning: "The title of the book", value: "Text" },
+  title: {
+    meaning: "The title of the book",
+    value: `Text of up to ${String(LIBRARY_WORK_TITLE_MAX_LENGTH)} characters`,
+  },
   author: {
     meaning: "The authors",
-    value: "A name, or `family` and `given`; a list for several",
+    value: `A name of up to ${String(LIBRARY_WORK_AUTHOR_MAX_LENGTH)} characters, or \`family\` and \`given\`; a list for several, up to ${String(LIBRARY_WORK_AUTHORS_MAX_COUNT)}`,
   },
-  edition: { meaning: "The edition", value: "Text" },
+  edition: {
+    meaning: "The edition",
+    value: `Text of up to ${String(LIBRARY_EDITION_LABEL_MAX_LENGTH)} characters`,
+  },
   issued: {
     meaning: "The year or day of publication",
-    value: "`YYYY`, `YYYY-MM` or `YYYY-MM-DD`",
+    value: `\`YYYY\`, \`YYYY-MM\` or \`YYYY-MM-DD\`, from ${String(LIBRARY_PUBLICATION_YEAR_MIN)} to ${String(LIBRARY_PUBLICATION_YEAR_MAX)}`,
   },
-  publisher: { meaning: "The publisher", value: "Text" },
-  ISBN: { meaning: "The ISBN", value: "Text" },
-  language: { meaning: "The language", value: "A code such as `cs` or `de`" },
+  publisher: {
+    meaning: "The publisher",
+    value: `Text of up to ${String(LIBRARY_PUBLISHER_MAX_LENGTH)} characters`,
+  },
+  ISBN: {
+    meaning: "The ISBN",
+    value: "10 or 13 digits with a correct check digit",
+  },
+  language: {
+    meaning: "The language",
+    value: `A code such as \`cs\` or \`de\`, up to ${String(LIBRARY_LANGUAGE_MAX_LENGTH)} characters`,
+  },
   "law-as-of": {
     meaning: "The day of the law the book describes",
     value: "`YYYY-MM-DD`",
@@ -114,7 +140,7 @@ export const LIBRARY_FRONT_MATTER_GUIDE: Record<
   },
   references: {
     meaning: "Sources with a short key, as Zotero exports them in CSL form",
-    value: `A list of \`id\`, \`type\`, \`title\` and \`URL\` or \`ECLI\`; for the law, \`type\` is ${LIBRARY_LAW_REFERENCE_TYPES.map((type) => `\`${type}\``).join(", ")}`,
+    value: `A list of \`id\` (required, each only once), \`type\`, \`title\` and \`URL\` or \`ECLI\`; the key and the title have up to ${String(LIBRARY_REFERENCE_TEXT_MAX_LENGTH)} characters, the address up to ${String(LIBRARY_STATED_ADDRESS_MAX_LENGTH)}; for the law, \`type\` is ${LIBRARY_LAW_REFERENCE_TYPES.map((type) => `\`${type}\``).join(", ")}`,
   },
 };
 
@@ -125,18 +151,21 @@ type LawAddressGuide = {
   /** The kind the address reader answers with. */
   kind: "decision" | "eu_act" | "national_act";
   address: string;
+  /** Whether a held text answers for the target, or the link is only kept. */
+  check: "looked_up" | "kept";
   /** What to add for one provision, and for the text of one day. */
   provision: { fragment: string; named: string } | null;
   wording: { address: string; day: string } | null;
 };
 
-/** The addresses whose target is looked up; the acts are invented. */
+/** The addresses of the law that are understood; the acts are invented. */
 export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
   {
     source: "Czech act",
     named: "zákon č. 12/2090 Sb.",
     kind: "national_act",
     address: "https://www.e-sbirka.cz/eli/cz/sb/2090/12",
+    check: "looked_up",
     provision: {
       fragment: "#par_2-odst_1-pism_a",
       named: "§ 2 odst. 1 písm. a)",
@@ -151,6 +180,7 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
     named: "zákon č. 34/2090 Z. z.",
     kind: "national_act",
     address: "https://www.slov-lex.sk/eli/sk/zz/2090/34",
+    check: "looked_up",
     provision: {
       fragment: "#paragraf-2.odsek-1.pismeno-a",
       named: "§ 2 ods. 1 písm. a)",
@@ -165,6 +195,7 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
     named: "Regulation (EU) 2090/1",
     kind: "eu_act",
     address: "http://data.europa.eu/eli/reg/2090/1/oj",
+    check: "kept",
     provision: { fragment: "#art_6.par_1.pt_f", named: "Article 6(1)(f)" },
     wording: {
       address: "http://data.europa.eu/eli/reg/2090/1/2090-01-01",
@@ -176,6 +207,7 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
     named: "ECLI:CZ:NS:2090:1.TDO.1.2090.1",
     kind: "decision",
     address: "ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1",
+    check: "looked_up",
     provision: null,
     wording: null,
   },

@@ -4,11 +4,22 @@ import * as v from "valibot";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { isApiDate } from "@stll/api-contract/api-date";
 import {
+  LIBRARY_EDITION_LABEL_MAX_LENGTH,
+  LIBRARY_LANGUAGE_MAX_LENGTH,
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
+  LIBRARY_PUBLISHER_MAX_LENGTH,
+  LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
+  LIBRARY_WORK_AUTHORS_MAX_COUNT,
+  LIBRARY_WORK_TITLE_MAX_LENGTH,
+} from "@stll/api-contract/library";
+import {
   LIBRARY_FRONT_MATTER_FIELDS,
   LIBRARY_LAW_REFERENCE_TYPES,
-  LIBRARY_MARKDOWN_MAX_AUTHORS,
+  LIBRARY_MARKDOWN_MAX_LISTED_PROBLEMS,
   LIBRARY_MARKDOWN_MAX_REFERENCES,
-  LIBRARY_MARKDOWN_MAX_VALUE_LENGTH,
+  LIBRARY_REFERENCE_TEXT_MAX_LENGTH,
   type LibraryFrontMatterField,
 } from "@stll/api-contract/library-markdown";
 
@@ -16,12 +27,14 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import { isRecord } from "@/api/lib/type-guards";
 
 import { normalizeLibraryEli } from "./act-address";
+import { validateIsbnChecksum } from "./isbn";
 import { parseLawAddress } from "./law-address";
 
 /**
  * The YAML block a Markdown book may open with. Its fields carry the names
- * citation tools use (CSL), and every one is optional: a field that cannot be
- * read is named in `problems` and the rest still counts.
+ * citation tools use (CSL), and every one is optional. A field that is present,
+ * even an empty one, is used as written or named in `problems`; the rest still
+ * counts.
  */
 
 type FieldName = LibraryFrontMatterField;
@@ -98,64 +111,136 @@ const emptyDescription = (): BookDescription => ({
   problems: [],
 });
 
-const textOf = (value: unknown): string | null => {
+/** The words of a value, or null where it holds none or more than fit. */
+const textOf = (value: unknown, maxLength: number): string | null => {
   if (typeof value !== "string" && typeof value !== "number") {
     return null;
   }
   const text = String(value).replace(/\s+/gu, " ").trim();
-  return text === "" ? null : text.slice(0, LIBRARY_MARKDOWN_MAX_VALUE_LENGTH);
+  return text === "" || text.length > maxLength ? null : text;
 };
+
+const upTo =
+  (maxLength: number) =>
+  (value: unknown): string | null =>
+    textOf(value, maxLength);
 
 const authorOf = (value: unknown): string | null => {
   if (!isRecord(value)) {
-    return textOf(value);
+    return textOf(value, LIBRARY_WORK_AUTHOR_MAX_LENGTH);
   }
-  return (
-    textOf(value["literal"]) ??
-    textOf(
-      [value["given"], value["non-dropping-particle"], value["family"]]
-        .map(textOf)
-        .filter((part) => part !== null)
-        .join(" "),
-    )
-  );
+  const parts = Object.hasOwn(value, "literal")
+    ? [value["literal"]]
+    : ["given", "non-dropping-particle", "family"]
+        .filter((part) => Object.hasOwn(value, part))
+        .map((part) => value[part]);
+  const names = parts.map(upTo(LIBRARY_WORK_AUTHOR_MAX_LENGTH));
+  return names.includes(null)
+    ? null
+    : textOf(names.join(" "), LIBRARY_WORK_AUTHOR_MAX_LENGTH);
 };
 
 const listOf = (value: unknown): readonly unknown[] =>
   Array.isArray(value) ? value : [value];
+
+const DAY_TEXT_MAX_LENGTH = 32;
 
 /** `2025`, `2025-03`, `2025-03-01` and the CSL `date-parts`. */
 const yearOf = (value: unknown): number | null => {
   const parts: unknown = isRecord(value)
     ? listOf(listOf(value["date-parts"]).at(0)).at(0)
     : value;
-  const year = /^(\d{4})(?:-\d{1,2}){0,2}$/u.exec(textOf(parts) ?? "")?.at(1);
-  return parseIntegerToken(year).unwrapOr(null);
+  const digits =
+    /^(\d{4})(?:-(?:0?[1-9]|1[0-2])(?:-(?:0?[1-9]|[12]\d|3[01]))?)?$/u
+      .exec(textOf(parts, DAY_TEXT_MAX_LENGTH) ?? "")
+      ?.at(1);
+  const year = parseIntegerToken(digits).unwrapOr(null);
+  return year !== null &&
+    year >= LIBRARY_PUBLICATION_YEAR_MIN &&
+    year <= LIBRARY_PUBLICATION_YEAR_MAX
+    ? year
+    : null;
 };
 
+const ISBN_TEXT_MAX_LENGTH = 64;
+const ISBN_LABEL = /^ISBN(?:-1[03])?:? */iu;
+
 const dayOf = (value: unknown): string | null => {
-  const day = textOf(value);
+  const day = textOf(value, DAY_TEXT_MAX_LENGTH);
   return day !== null && isApiDate(day) ? day : null;
 };
 
-const referencesOf = (value: unknown): Map<string, BookReference> => {
-  const references = new Map<string, BookReference>();
-  for (const item of listOf(value).slice(0, LIBRARY_MARKDOWN_MAX_REFERENCES)) {
-    if (!isRecord(item)) {
-      continue;
-    }
-    const key = textOf(item["id"]);
-    if (key === null || references.has(key)) {
-      continue;
-    }
-    references.set(key, {
-      title: textOf(item["title-short"]) ?? textOf(item["title"]) ?? key,
-      address:
-        textOf(item["ECLI"]) ?? textOf(item["URL"]) ?? textOf(item["url"]),
-      kind: LAW_TYPES.has(textOf(item["type"]) ?? "") ? "law" : "other",
-    });
+/** The first of these fields a source states: its value, or unusable. */
+const statedOf = (
+  item: Record<string, unknown>,
+  names: readonly string[],
+  maxLength: number,
+): Result<string | null, "unusable"> => {
+  const name = names.find((candidate) => Object.hasOwn(item, candidate));
+  if (name === undefined) {
+    return Result.ok(null);
   }
-  return references;
+  const text = textOf(item[name], maxLength);
+  return text === null ? Result.err("unusable") : Result.ok(text);
+};
+
+type KeyedReference = { key: string; reference: BookReference };
+
+/** A listed source, or null where any of what it states cannot be used. */
+const referenceOf = (item: unknown): KeyedReference | null => {
+  if (!isRecord(item)) {
+    return null;
+  }
+  const key = textOf(item["id"], LIBRARY_REFERENCE_TEXT_MAX_LENGTH);
+  const title = statedOf(
+    item,
+    ["title-short", "title"],
+    LIBRARY_REFERENCE_TEXT_MAX_LENGTH,
+  );
+  const address = statedOf(
+    item,
+    ["ECLI", "URL", "url"],
+    LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+  );
+  if (key === null || Result.isError(title) || Result.isError(address)) {
+    return null;
+  }
+  const type = textOf(item["type"], LIBRARY_REFERENCE_TEXT_MAX_LENGTH);
+  return {
+    key,
+    reference: {
+      title: title.value ?? key,
+      address: address.value,
+      kind: type !== null && LAW_TYPES.has(type) ? "law" : "other",
+    },
+  };
+};
+
+type ListedReferences = {
+  references: ReadonlyMap<string, BookReference>;
+  /** The places in the list of the sources that are not used. */
+  unused: readonly number[];
+};
+
+const referencesOf = (items: readonly unknown[]): ListedReferences => {
+  const references = new Map<string, BookReference>();
+  const unused: number[] = [];
+  for (const [index, item] of items
+    .slice(0, LIBRARY_MARKDOWN_MAX_REFERENCES)
+    .entries()) {
+    const listed = referenceOf(item);
+    // Of two sources with one key, which one the text means is not known; the
+    // first is used and the second named.
+    if (listed === null || references.has(listed.key)) {
+      unused.push(index);
+    } else {
+      references.set(listed.key, listed.reference);
+    }
+  }
+  if (items.length > LIBRARY_MARKDOWN_MAX_REFERENCES) {
+    unused.push(LIBRARY_MARKDOWN_MAX_REFERENCES);
+  }
+  return { references, unused };
 };
 
 /** The act an address names, as the library stores it. */
@@ -191,9 +276,12 @@ const actAtAddress = (
   }
 };
 
-/** The line of the file each field starts on; the block opens on line 1. */
-const fieldLines = (yaml: string): ReadonlyMap<FieldName, number> => {
-  const lines = new Map<FieldName, number>();
+/** Lines of the file before the YAML: the rule that opens it. */
+const LINES_BEFORE_YAML = 1;
+
+/** The lines of the file each field stands on; twice for one given twice. */
+const fieldLines = (yaml: string): ReadonlyMap<FieldName, number[]> => {
+  const lines = new Map<FieldName, number[]>();
   for (const [index, text] of yaml.split("\n").entries()) {
     const field = LIBRARY_FRONT_MATTER_FIELDS.find((name) =>
       [name, `"${name}"`, `'${name}'`].some(
@@ -201,24 +289,49 @@ const fieldLines = (yaml: string): ReadonlyMap<FieldName, number> => {
           text.startsWith(key) && /^[ \t]*:/u.test(text.slice(key.length)),
       ),
     );
-    if (field !== undefined && !lines.has(field)) {
-      lines.set(field, index + 2);
+    if (field !== undefined) {
+      const line = index + 1 + LINES_BEFORE_YAML;
+      lines.set(field, [...arrayOrEmpty(lines.get(field)), line]);
     }
   }
   return lines;
 };
 
+const LIST_MARK = /^(?<indent> *)-(?:\s|$)/u;
+
+/** The lines the items of a field's list start on, where it has a line each. */
+const itemLines = (yaml: string, fieldLine: number): number[] => {
+  const lines: number[] = [];
+  let indent: string | undefined;
+  const after = yaml.split("\n").slice(fieldLine - LINES_BEFORE_YAML);
+  for (const [index, text] of after.entries()) {
+    const mark = LIST_MARK.exec(text)?.groups?.["indent"];
+    if (mark === undefined) {
+      if (/^[^\s#]/u.test(text)) {
+        break;
+      }
+      continue;
+    }
+    indent ??= mark;
+    if (mark === indent) {
+      lines.push(fieldLine + index + 1);
+    }
+  }
+  return lines;
+};
+
+type DescribedBook = Pick<OpenedBook, "description" | "references">;
+
 const describeBook = (
+  yaml: string,
   fields: Record<string, unknown>,
-  lines: ReadonlyMap<FieldName, number>,
   readerOrigins: ReadonlySet<string>,
-): BookDescription => {
+): DescribedBook => {
+  const lines = fieldLines(yaml);
+  const lineOf = (field: FieldName) =>
+    lines.get(field)?.at(-1) ?? LINES_BEFORE_YAML;
   const problems: FrontMatterProblem[] = [];
-  const report = (field: FieldName) => {
-    problems.push({ field, line: lines.get(field) ?? 1 });
-  };
-  const isStated = (field: FieldName) =>
-    fields[field] !== undefined && fields[field] !== null;
+  const isStated = (field: FieldName) => Object.hasOwn(fields, field);
   const read = <Value>(
     field: FieldName,
     readValue: (value: unknown) => Value | null,
@@ -226,39 +339,69 @@ const describeBook = (
     if (!isStated(field)) {
       return null;
     }
-    const readable = readValue(fields[field]);
+    // Which of two values the author means is not known.
+    const isRepeated = (lines.get(field)?.length ?? 0) > 1;
+    const readable = isRepeated ? null : readValue(fields[field]);
     if (readable === null) {
-      report(field);
+      problems.push({ field, line: lineOf(field) });
     }
     return readable;
   };
   const authors = read("author", (value) => {
-    const names = listOf(value)
-      .slice(0, LIBRARY_MARKDOWN_MAX_AUTHORS)
-      .map(authorOf);
-    return names.includes(null) ? null : names.filter((name) => name !== null);
+    const names = listOf(value).map(authorOf);
+    return names.includes(null) || names.length > LIBRARY_WORK_AUTHORS_MAX_COUNT
+      ? null
+      : names.filter((name) => name !== null);
   });
   const day = read("law-as-of", dayOf);
   const act = read("comments-on", (value) => {
-    const address = textOf(value);
+    const address = textOf(value, LIBRARY_STATED_ADDRESS_MAX_LENGTH);
     const named =
       address === null ? UNREADABLE : actAtAddress(address, readerOrigins);
     return named.type === "act" ? named : null;
   });
-  return {
-    title: read("title", textOf),
+  const items = read("references", (value) =>
+    value === null ? null : listOf(value),
+  );
+  const { references, unused } = referencesOf(arrayOrEmpty(items));
+  const description: Omit<BookDescription, "problems"> = {
+    title: read("title", upTo(LIBRARY_WORK_TITLE_MAX_LENGTH)),
     authors: arrayOrEmpty(authors),
-    editionLabel: read("edition", textOf),
+    editionLabel: read("edition", upTo(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
     publicationYear: read("issued", yearOf),
-    publisher: read("publisher", textOf),
-    isbn: read("ISBN", textOf),
-    language: read("language", textOf),
+    publisher: read("publisher", upTo(LIBRARY_PUBLISHER_MAX_LENGTH)),
+    isbn: read("ISBN", (value) =>
+      validateIsbnChecksum(
+        (textOf(value, ISBN_TEXT_MAX_LENGTH) ?? "").replace(ISBN_LABEL, ""),
+      ),
+    ),
+    language: read("language", upTo(LIBRARY_LANGUAGE_MAX_LENGTH)),
     lawAsOf:
       day === null
         ? { type: isStated("law-as-of") ? "unreadable" : "not_stated" }
         : { type: "day", day },
     commentsOn: act ?? (isStated("comments-on") ? UNREADABLE : NOT_STATED),
-    problems,
+  };
+  if (unused.length > 0) {
+    const fieldLine = lineOf("references");
+    const listed = itemLines(yaml, fieldLine);
+    // A list written on one line has only the line of its field.
+    const hasLineEach = listed.length === items?.length;
+    const unusedLines = new Set(
+      unused.map((index) =>
+        hasLineEach ? (listed[index] ?? fieldLine) : fieldLine,
+      ),
+    );
+    for (const line of unusedLines) {
+      problems.push({ field: "references", line });
+    }
+  }
+  return {
+    description: {
+      ...description,
+      problems: problems.slice(0, LIBRARY_MARKDOWN_MAX_LISTED_PROBLEMS),
+    },
+    references,
   };
 };
 
@@ -305,7 +448,7 @@ export const openFrontMatter = (
           ...emptyDescription(),
           lawAsOf: lines.has("law-as-of") ? UNREADABLE : NOT_STATED,
           commentsOn: lines.has("comments-on") ? UNREADABLE : NOT_STATED,
-          problems: [{ field: "block", line: 1 }],
+          problems: [{ field: "block", line: LINES_BEFORE_YAML }],
         });
   }
   if (
@@ -314,8 +457,7 @@ export const openFrontMatter = (
     return textOnly();
   }
   return {
-    description: describeBook(fields, lines, readerOrigins),
-    references: referencesOf(fields["references"]),
+    ...describeBook(yaml, fields, readerOrigins),
     body: rest.slice(closing.index + closing[0].length),
     linesBefore: (yaml.match(/\n/gu)?.length ?? 0) + 2,
   };

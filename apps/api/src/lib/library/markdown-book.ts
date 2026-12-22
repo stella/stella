@@ -82,7 +82,10 @@ export type StatedLink = v.InferOutput<typeof statedLinkSchema>;
 
 export const markdownBookSchema = v.strictObject({
   description: bookDescriptionSchema,
-  /** The first words of the source text, without the front matter. */
+  /**
+   * The first words of the source text, without the front matter and without
+   * text set as code, whose citations are examples.
+   */
   openingText: v.string(),
   blocks: v.array(blockSchema),
   notes: v.array(
@@ -244,9 +247,35 @@ type Definitions = {
   notes: ReadonlyMap<string, FootnoteDefinition & { linesBefore: number }>;
 };
 
-const parseBody = (
-  pieces: readonly Piece[],
-): { nodes: Node[]; definitions: Definitions } => {
+/** The text of a piece without what is set as code, headings aside. */
+const withoutCode = (text: string, children: readonly RootContent[]) => {
+  let kept = "";
+  let from = 0;
+  // The stack is explicit: how deep the text nests is not known here yet.
+  const open: RootContent[] = children.toReversed();
+  for (let node = open.pop(); node !== undefined; node = open.pop()) {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (node.type === "code" || node.type === "inlineCode") {
+      if (start !== undefined && end !== undefined && start < text.length) {
+        kept += text.slice(from, start);
+        from = end;
+      }
+    } else if (node.type !== "heading" && "children" in node) {
+      pushEach(open, node.children.toReversed());
+    }
+  }
+  return kept + text.slice(from);
+};
+
+type ParsedBody = {
+  nodes: Node[];
+  definitions: Definitions;
+  openingText: string;
+};
+
+const parseBody = (pieces: readonly Piece[]): ParsedBody => {
+  let openingText = "";
   const nodes: Node[] = [];
   const links = new Map<string, Definition>();
   const notes = new Map<string, FootnoteDefinition & { linesBefore: number }>();
@@ -256,6 +285,9 @@ const parseBody = (
       texts[index] ?? panic("A piece of the book has no text"),
       { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] },
     );
+    if (openingText.length < OPENING_TEXT_MAX_CHARS) {
+      openingText += withoutCode(text, children);
+    }
     for (const node of children) {
       const start = node.position?.start.offset;
       if (start === undefined || start >= text.length) {
@@ -276,7 +308,11 @@ const parseBody = (
       }
     }
   }
-  return { nodes, definitions: { links, notes } };
+  return {
+    nodes,
+    definitions: { links, notes },
+    openingText: openingText.slice(0, OPENING_TEXT_MAX_CHARS),
+  };
 };
 
 /** `[@key, § 13; see @other]`: the citation form Zotero and Pandoc write. */
@@ -888,7 +924,9 @@ export const readMarkdownBook = (
       source,
       readerOrigins,
     );
-    const { nodes, definitions } = parseBody(piecesOf(body, linesBefore));
+    const { nodes, definitions, openingText } = parseBody(
+      piecesOf(body, linesBefore),
+    );
     const { addNode, links, codeSpans, noteLabels } = createBookReader(
       definitions,
       references,
@@ -912,6 +950,13 @@ export const readMarkdownBook = (
           }
         },
       });
+    }
+    if (blocks.length === 0) {
+      return Result.err(
+        new MarkdownBookError({
+          message: "The Markdown file has no readable text",
+        }),
+      );
     }
     const notes: MarkdownBook["notes"] = [];
     // A note's own text may cite further notes, which join the end of the map.
@@ -939,7 +984,7 @@ export const readMarkdownBook = (
     }
     return Result.ok({
       description,
-      openingText: body.slice(0, OPENING_TEXT_MAX_CHARS),
+      openingText,
       blocks,
       notes,
       noteIdsByBlock: [...noteIdsByBlock],

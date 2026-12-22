@@ -168,6 +168,27 @@ describe("a Markdown book", () => {
     expect(JSON.stringify(book.blocks)).not.toContain("data:text");
   });
 
+  test("the opening text leaves out what is set as code", () => {
+    const { openingText } = read(
+      `# Kniha \`A\`\n\nText \`§ 1 zákona č. 12/2090 Sb.\` dál.\n\n\`\`\`\n§ 2 zákona č. 12/2090 Sb.\n\`\`\`\n\n> - \`§ 3\` konec.\n`,
+    );
+    expect(openingText).not.toContain("§");
+    for (const kept of ["# Kniha `A`", "Text  dál.", "> -  konec."]) {
+      expect(openingText).toContain(kept);
+    }
+  });
+
+  test("a file with nothing but front matter is refused", () => {
+    for (const source of [
+      "---\ntitle: Kniha\n---\n",
+      "[a]: https://example.org",
+    ]) {
+      expect(
+        readMarkdownBook(new TextEncoder().encode(source), new Set()).isErr(),
+      ).toBe(true);
+    }
+  });
+
   test("text nested past any book is refused, not read", () => {
     expect(
       Result.isError(

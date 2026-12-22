@@ -8,10 +8,10 @@ import {
   LIBRARY_MARKDOWN_MAX_BYTES,
   LIBRARY_MARKDOWN_MAX_SIZE_TEXT,
 } from "@stll/api-contract/library-markdown";
+import { LIBRARY_SOURCE_MIME_BY_EXTENSION } from "@stll/api-contract/library-source-files";
 import {
   DOCX_MIME_TYPE,
   EPUB_MIME_TYPE,
-  MARKDOWN_EXTENSIONS,
   MARKDOWN_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
@@ -105,10 +105,6 @@ export const librarySourceFormatForMimeType = (
   }
 };
 
-const DOCX_EXTENSION = ".docx";
-const PDF_EXTENSION = ".pdf";
-const EPUB_EXTENSION = ".epub";
-
 const MIME_BY_FORMAT = {
   docx: DOCX_MIME_TYPE,
   pdf: PDF_MIME_TYPE,
@@ -143,20 +139,14 @@ export const validateLibrarySourceFormat = (
   file: File,
 ): Result<LibrarySourceFormat, HandlerError> => {
   const lowerName = file.name.toLowerCase();
-  if (file.type === DOCX_MIME_TYPE || lowerName.endsWith(DOCX_EXTENSION)) {
-    return Result.ok("docx");
-  }
-  if (file.type === PDF_MIME_TYPE || lowerName.endsWith(PDF_EXTENSION)) {
-    return Result.ok("pdf");
-  }
-  if (file.type === EPUB_MIME_TYPE || lowerName.endsWith(EPUB_EXTENSION)) {
-    return Result.ok("epub");
-  }
-  if (
-    file.type === MARKDOWN_MIME_TYPE ||
-    MARKDOWN_EXTENSIONS.some((extension) => lowerName.endsWith(extension))
-  ) {
-    return Result.ok("markdown");
+  const named = Object.entries(LIBRARY_SOURCE_MIME_BY_EXTENSION).find(
+    ([extension]) => lowerName.endsWith(extension),
+  );
+  const mimeType =
+    named?.[1] ??
+    LIBRARY_SOURCE_UPLOAD_MIME_TYPES.find((accepted) => accepted === file.type);
+  if (mimeType !== undefined) {
+    return Result.ok(librarySourceFormatForMimeType(mimeType));
   }
 
   return Result.err(

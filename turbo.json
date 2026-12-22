@@ -1398,6 +1398,9 @@
         "$TURBO_ROOT$/apps/landing/public/install.sh",
         "$TURBO_ROOT$/apps/landing/public/install.ps1",
         "$TURBO_ROOT$/packages/api-contract/src/mcp-tool-name.ts",
+        "$TURBO_ROOT$/packages/api-contract/src/stella-cli.ts",
+        // The version the pending changesets produce.
+        "$TURBO_ROOT$/.changeset/**",
         "$TURBO_ROOT$/apps/api/**"
       ]
     },

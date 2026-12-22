@@ -58,26 +58,27 @@ Posádka má kapitána [@lode, § 2 odst. 1]. Soud to potvrdil v
 
 ## The front matter
 
-| Field         | Meaning                                                      | Value                                                                                                                                   |
-| ------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `title`       | The title of the book                                        | Text                                                                                                                                    |
-| `author`      | The authors                                                  | A name, or `family` and `given`; a list for several                                                                                     |
-| `edition`     | The edition                                                  | Text                                                                                                                                    |
-| `issued`      | The year or day of publication                               | `YYYY`, `YYYY-MM` or `YYYY-MM-DD`                                                                                                       |
-| `publisher`   | The publisher                                                | Text                                                                                                                                    |
-| `ISBN`        | The ISBN                                                     | Text                                                                                                                                    |
-| `language`    | The language                                                 | A code such as `cs` or `de`                                                                                                             |
-| `law-as-of`   | The day of the law the book describes                        | `YYYY-MM-DD`                                                                                                                            |
-| `comments-on` | The act a commentary explains                                | The address of the act                                                                                                                  |
-| `references`  | Sources with a short key, as Zotero exports them in CSL form | A list of `id`, `type`, `title` and `URL` or `ECLI`; for the law, `type` is `bill`, `legal_case`, `legislation`, `regulation`, `treaty` |
+| Field         | Meaning                                                      | Value                                                                                                                                                                                                                                        |
+| ------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`       | The title of the book                                        | Text of up to 512 characters                                                                                                                                                                                                                 |
+| `author`      | The authors                                                  | A name of up to 256 characters, or `family` and `given`; a list for several, up to 32                                                                                                                                                        |
+| `edition`     | The edition                                                  | Text of up to 128 characters                                                                                                                                                                                                                 |
+| `issued`      | The year or day of publication                               | `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, from 1400 to 2100                                                                                                                                                                                         |
+| `publisher`   | The publisher                                                | Text of up to 160 characters                                                                                                                                                                                                                 |
+| `ISBN`        | The ISBN                                                     | 10 or 13 digits with a correct check digit                                                                                                                                                                                                   |
+| `language`    | The language                                                 | A code such as `cs` or `de`, up to 16 characters                                                                                                                                                                                             |
+| `law-as-of`   | The day of the law the book describes                        | `YYYY-MM-DD`                                                                                                                                                                                                                                 |
+| `comments-on` | The act a commentary explains                                | The address of the act                                                                                                                                                                                                                       |
+| `references`  | Sources with a short key, as Zotero exports them in CSL form | A list of `id` (required, each only once), `type`, `title` and `URL` or `ECLI`; the key and the title have up to 1024 characters, the address up to 2048; for the law, `type` is `bill`, `legal_case`, `legislation`, `regulation`, `treaty` |
 
 `law-as-of` and `comments-on` are the two fields that CSL does not have. Other
 tools ignore them.
 
 The block between the two `---` lines counts as front matter only if it reads as
 at least one of these fields. Any other text between two rules stays in the book.
-A field that cannot be used is reported with its line before the import, and
-nothing is guessed in its place:
+A field that is present is used as written or reported with its line before the
+import, also when it is empty, too long or given twice. The same holds for every
+source in `references`. Nothing is guessed in place of a reported field:
 
 - With an unreadable `law-as-of`, links without a date of their own are not
   checked until the edition is given a day of the law.
@@ -94,22 +95,22 @@ nothing is guessed in its place:
   `references`. A key with a dated address means the text of that day.
 - **A decision:** a link to its ECLI, `[label](ecli:ECLI:...)`.
 
-The addresses that are looked up:
+The addresses that are understood. Where the target is only kept, no text is held
+to check it against:
 
-| Source                        | Named as                       | Address                                     | One provision                                        | The text of one day                                    |
-| ----------------------------- | ------------------------------ | ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ |
-| Czech act                     | zákon č. 12/2090 Sb.           | `https://www.e-sbirka.cz/eli/cz/sb/2090/12` | § 2 odst. 1 písm. a): `#par_2-odst_1-pism_a`         | `https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01` |
-| Slovak act                    | zákon č. 34/2090 Z. z.         | `https://www.slov-lex.sk/eli/sk/zz/2090/34` | § 2 ods. 1 písm. a): `#paragraf-2.odsek-1.pismeno-a` | `https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101`   |
-| EU act; `reg`, `dir` or `dec` | Regulation (EU) 2090/1         | `http://data.europa.eu/eli/reg/2090/1/oj`   | Article 6(1)(f): `#art_6.par_1.pt_f`                 | `http://data.europa.eu/eli/reg/2090/1/2090-01-01`      |
-| Decision with an ECLI         | ECLI:CZ:NS:2090:1.TDO.1.2090.1 | `ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1`       |                                                      |                                                        |
+| Source                        | Named as                       | Address                                     | One provision                                        | The text of one day                                    | Target            |
+| ----------------------------- | ------------------------------ | ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ | ----------------- |
+| Czech act                     | zákon č. 12/2090 Sb.           | `https://www.e-sbirka.cz/eli/cz/sb/2090/12` | § 2 odst. 1 písm. a): `#par_2-odst_1-pism_a`         | `https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01` | Looked up         |
+| Slovak act                    | zákon č. 34/2090 Z. z.         | `https://www.slov-lex.sk/eli/sk/zz/2090/34` | § 2 ods. 1 písm. a): `#paragraf-2.odsek-1.pismeno-a` | `https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101`   | Looked up         |
+| EU act; `reg`, `dir` or `dec` | Regulation (EU) 2090/1         | `http://data.europa.eu/eli/reg/2090/1/oj`   | Article 6(1)(f): `#art_6.par_1.pt_f`                 | `http://data.europa.eu/eli/reg/2090/1/2090-01-01`      | Kept, not checked |
+| Decision with an ECLI         | ECLI:CZ:NS:2090:1.TDO.1.2090.1 | `ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1`       |                                                      |                                                        | Looked up         |
 
-The address of an act in another official ELI portal is kept as a link and not
-checked.
+The address of an act in another official ELI portal is kept too.
 
 A link without a date means the text on the day of the law of the edition. A new
 edition takes that day from `law-as-of`, and the person importing the book may
-change it; a file added to an existing edition uses the day of that edition.
-Where neither states a day, it is the day of the import.
+change it. A file added to an existing edition uses the day of that edition, not
+its own `law-as-of`. Where there is no day, it is the day of the import.
 
 A heading that names a provision, such as `# § 2 Posádka`, makes its section
 the commentary on that provision of the act in `comments-on`. The field of a file
@@ -123,17 +124,19 @@ written.
 
 ## Limits
 
-| What                                            | Limit     | Past it                                                      |
-| ----------------------------------------------- | --------- | ------------------------------------------------------------ |
-| Size of one Markdown file                       | 5 MB      | The file is refused; split the book into several files       |
-| Files in one import                             | 100       | The import is refused                                        |
-| Lists, quotes and formatting inside one another | 48 levels | The file is refused                                          |
-| Names in `author`                               | 64        | Further names are left out                                   |
-| Sources in `references`                         | 10000     | Further sources are left out                                 |
-| Characters in one front matter value            | 1024      | The rest of the value is left out                            |
-| Links the check lists for one file              | 200       | `truncated` is true; correct the listed ones and check again |
+| What                                                        | Limit     | Past it                                                         |
+| ----------------------------------------------------------- | --------- | --------------------------------------------------------------- |
+| Size of one Markdown file                                   | 5 MB      | The file is refused; split the book into several files          |
+| Files in one import                                         | 100       | The import is refused                                           |
+| Lists, quotes and formatting inside one another             | 48 levels | The file is refused                                             |
+| Sources in `references`                                     | 10000     | Further sources are not used; the check names the first of them |
+| Fields and sources the check lists as unusable for one file | 200       | Correct the listed ones and check again                         |
+| Links the check lists for one file                          | 200       | `truncated` is true; correct the listed ones and check again    |
 
 ## Check the file before the import
+
+This needs stella 9.16.0 or newer; `stella --version` prints yours and
+`stella update` updates it.
 
 ```bash
 stella library import --file book.md --dry-run --json

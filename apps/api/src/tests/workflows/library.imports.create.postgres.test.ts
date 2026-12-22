@@ -304,15 +304,15 @@ testPostgresWriteWorkflow(
 );
 
 test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
-  "a new edition keeps the act its file comments on where the work has another",
+  "a new edition keeps the act and the day its file states, and an unreadable file stores nothing",
   async () => {
     const databaseUrl =
       process.env["DATABASE_URL"] || panic("Missing Postgres test database");
     await withLibraryActors(databaseUrl, async (actors) => {
       const { scope, context, organizationId } = actors;
       const { workId, primaryActEli } = await seedLibraryEditions(actors);
-      const importEdition = async (commentsOn: string) => {
-        const imported = await create.handler(
+      const commit = async (text: string) =>
+        await create.handler(
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({
             ...context(
               "owner",
@@ -321,11 +321,7 @@ test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               }),
             ),
             body: v.parse(create.config.body, {
-              files: new File(
-                [`---\ncomments-on: ${commentsOn}\n---\n\n# § 1 Úvod\n`],
-                "kniha.md",
-                { type: MARKDOWN_MIME_TYPE },
-              ),
+              files: new File([text], "kniha.md", { type: MARKDOWN_MIME_TYPE }),
               manifestJson: JSON.stringify({
                 mode: "new_edition",
                 workId,
@@ -336,14 +332,20 @@ test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             }),
           }),
         );
+      const importEdition = async (commentsOn: string) => {
         const { editionId } = v.parse(
           v.object({ editionId: v.string() }),
-          imported,
+          await commit(
+            `---\ncomments-on: ${commentsOn}\nlaw-as-of: 2091-01-01\n---\n\n# § 1 Úvod\n`,
+          ),
         );
         const [edition] = await scope(
           async (tx) =>
             await tx
-              .select({ override: libraryEditions.primaryActEliOverride })
+              .select({
+                override: libraryEditions.primaryActEliOverride,
+                editorialCutoffDate: libraryEditions.editorialCutoffDate,
+              })
               .from(libraryEditions)
               .where(
                 and(
@@ -352,16 +354,32 @@ test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 ),
               ),
         );
-        return edition?.override;
+        return edition;
       };
       const store = startFakeS3();
       try {
         expect(
           await importEdition("https://www.e-sbirka.cz/eli/cz/sb/2090/12"),
-        ).toBe("eli/cz/sb/2090/12");
+        ).toEqual({
+          override: "eli/cz/sb/2090/12",
+          editorialCutoffDate: "2091-01-01",
+        });
         expect(
           await importEdition(`https://www.e-sbirka.cz/${primaryActEli}`),
-        ).toBeNull();
+        ).toEqual({ override: null, editorialCutoffDate: "2091-01-01" });
+        const editionCount = async () =>
+          (
+            await scope(
+              async (tx) =>
+                await tx
+                  .select({ id: libraryEditions.id })
+                  .from(libraryEditions)
+                  .where(eq(libraryEditions.organizationId, organizationId)),
+            )
+          ).length;
+        const before = await editionCount();
+        await commit("---\ntitle: Kniha\n---\n");
+        expect(await editionCount()).toBe(before);
       } finally {
         store.stop();
       }

@@ -3,7 +3,14 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { LIBRARY_CITATION_RESOLUTION_REASONS } from "@stll/api-contract/library";
+import {
+  LIBRARY_CITATION_RESOLUTION_REASONS,
+  LIBRARY_EDITION_LABEL_MAX_LENGTH,
+  LIBRARY_LANGUAGE_MAX_LENGTH,
+  LIBRARY_PUBLISHER_MAX_LENGTH,
+  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
+  LIBRARY_WORK_TITLE_MAX_LENGTH,
+} from "@stll/api-contract/library";
 import { libraryConversionPrompt } from "@stll/api-contract/library-conversion-prompt";
 import {
   LIBRARY_FRONT_MATTER_FIELDS,
@@ -14,21 +21,23 @@ import {
   LIBRARY_LINK_REASON_GUIDE,
   LIBRARY_MARKDOWN_EXAMPLE,
   LIBRARY_MARKDOWN_LIMITS,
-  LIBRARY_MARKDOWN_MAX_AUTHORS,
   LIBRARY_MARKDOWN_MAX_BYTES,
   LIBRARY_MARKDOWN_MAX_NESTING,
   LIBRARY_MARKDOWN_MAX_REFERENCES,
-  LIBRARY_MARKDOWN_MAX_VALUE_LENGTH,
 } from "@stll/api-contract/library-markdown";
 import {
   MARKDOWN_EXTENSIONS,
   MARKDOWN_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import {
+  STELLA_CLI_IDENTITY_COMMAND,
   STELLA_CLI_INSTALL_COMMAND,
   STELLA_CLI_LIBRARY_IMPORT_COMMAND,
+  STELLA_CLI_LIBRARY_MARKDOWN_VERSION,
+  STELLA_CLI_UPDATE_COMMAND,
 } from "@stll/api-contract/stella-cli";
 
+import { importCommitManifestSchema } from "@/api/handlers/library/imports/create";
 import commitUploads from "@/api/handlers/library/imports/uploads/commits/create";
 import inspectUploads from "@/api/handlers/library/imports/uploads/previews/create";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -104,7 +113,7 @@ test("the prompt names every field, source type, reason, extension and limit", (
   }
   for (const reason of LIBRARY_CITATION_RESOLUTION_REASONS) {
     expect(prompt).toContain(
-      `- \`${reason}\`: ${LIBRARY_LINK_REASON_GUIDE[reason]}.`,
+      `\n  - \`${reason}\`: ${LIBRARY_LINK_REASON_GUIDE[reason]}.`,
     );
   }
   for (const extension of MARKDOWN_EXTENSIONS) {
@@ -173,39 +182,54 @@ describe("a stated limit is the enforced one", () => {
     expect(accepts(LIBRARY_MARKDOWN_MAX_NESTING + 1)).toBe(false);
   });
 
-  test("the authors", () => {
-    const namesOf = (count: number) =>
-      read(
-        `---\nauthor:\n${linesOf(count, (index) => `  - Osoba ${String(index)}`)}\n---\n\nText.`,
-      ).unwrap().description.authors.length;
-    expect(namesOf(LIBRARY_MARKDOWN_MAX_AUTHORS)).toBe(
-      LIBRARY_MARKDOWN_MAX_AUTHORS,
-    );
-    expect(namesOf(LIBRARY_MARKDOWN_MAX_AUTHORS + 1)).toBe(
-      LIBRARY_MARKDOWN_MAX_AUTHORS,
-    );
-  });
-
   test("the sources", () => {
-    const { links } = read(
+    const { links, description } = read(
       `---\nreferences:\n${linesOf(LIBRARY_MARKDOWN_MAX_REFERENCES + 1, (index) => `  - {id: k${String(index + 1)}, type: legislation}`)}\n---\n\nViz [@k${String(LIBRARY_MARKDOWN_MAX_REFERENCES)}] a [@k${String(LIBRARY_MARKDOWN_MAX_REFERENCES + 1)}].`,
     ).unwrap();
     expect(links.map(({ target }) => target.type)).toEqual([
       "reference",
       "unlisted_reference",
     ]);
+    expect(description.problems).toEqual([
+      { field: "references", line: LIBRARY_MARKDOWN_MAX_REFERENCES + 3 },
+    ]);
   });
 
-  test("the length of a value", () => {
-    const kept = (length: number) =>
-      read(`---\ntitle: ${"a".repeat(length)}\n---\n\nText.`).unwrap()
-        .description.title?.length;
-    expect(kept(LIBRARY_MARKDOWN_MAX_VALUE_LENGTH)).toBe(
-      LIBRARY_MARKDOWN_MAX_VALUE_LENGTH,
-    );
-    expect(kept(LIBRARY_MARKDOWN_MAX_VALUE_LENGTH + 1)).toBe(
-      LIBRARY_MARKDOWN_MAX_VALUE_LENGTH,
-    );
+  test("the length of a field, and what the import takes", () => {
+    const limits = [
+      { field: "title", limit: LIBRARY_WORK_TITLE_MAX_LENGTH },
+      { field: "author", limit: LIBRARY_WORK_AUTHOR_MAX_LENGTH },
+      { field: "edition", limit: LIBRARY_EDITION_LABEL_MAX_LENGTH },
+      { field: "publisher", limit: LIBRARY_PUBLISHER_MAX_LENGTH },
+      { field: "language", limit: LIBRARY_LANGUAGE_MAX_LENGTH },
+    ] as const;
+    const manifestOf = (
+      field: (typeof limits)[number]["field"],
+      text: string,
+    ) => ({
+      mode: "new_work",
+      parts: [{ fileIndex: 0, logicalPartId: "a", partLabel: "a" }],
+      ...(field === "author" ? { authors: [text] } : {}),
+      ...(field === "edition" ? { editionLabel: text } : {}),
+      ...(field === "title" || field === "publisher" || field === "language"
+        ? { [field]: text }
+        : {}),
+    });
+    for (const { field, limit } of limits) {
+      expect(LIBRARY_FRONT_MATTER_GUIDE[field].value).toContain(String(limit));
+      for (const length of [limit, limit + 1]) {
+        const text = "a".repeat(length);
+        const { problems } = read(
+          `---\n${field}: ${text}\n---\n\nText.`,
+        ).unwrap().description;
+        const isAccepted = length === limit;
+        expect(problems).toEqual(isAccepted ? [] : [{ field, line: 2 }]);
+        expect(
+          v.safeParse(importCommitManifestSchema, manifestOf(field, text))
+            .success,
+        ).toBe(isAccepted);
+      }
+    }
   });
 });
 
@@ -259,6 +283,24 @@ describe("the commands of the prompt", () => {
     }
   });
 
+  test("name the account and organization before anything is uploaded", () => {
+    const identity = prompt.indexOf(
+      `${STELLA_CLI_IDENTITY_COMMAND} --server ${SERVER}`,
+    );
+    expect(identity).toBeGreaterThan(-1);
+    expect(identity).toBeLessThan(
+      prompt.indexOf(STELLA_CLI_LIBRARY_IMPORT_COMMAND),
+    );
+  });
+
+  test("name the oldest client that serves them, and its update", () => {
+    expect(prompt).toContain(
+      `stella ${STELLA_CLI_LIBRARY_MARKDOWN_VERSION} or newer`,
+    );
+    expect(prompt).toContain(STELLA_CLI_UPDATE_COMMAND);
+    commandAt(STELLA_CLI_UPDATE_COMMAND.split(" ").slice(1));
+  });
+
   test("install the client as its own guide says", async () => {
     expect(prompt).toContain(STELLA_CLI_INSTALL_COMMAND);
     expect(
@@ -273,6 +315,9 @@ test("the public guide states the same facts", async () => {
   const guide = await Bun.file(
     new URL("../../../../../docs/library-markdown-books.md", import.meta.url),
   ).text();
+  expect(guide).toContain(
+    `stella ${STELLA_CLI_LIBRARY_MARKDOWN_VERSION} or newer`,
+  );
   expect(guide).toContain(`\`\`\`markdown\n${LIBRARY_MARKDOWN_EXAMPLE}\n`);
   const rows = guide
     .split("\n")
@@ -291,7 +336,14 @@ test("the public guide states the same facts", async () => {
       const { meaning, value } = LIBRARY_FRONT_MATTER_GUIDE[field];
       return [code(field), meaning, value];
     }),
-    ["Source", "Named as", "Address", "One provision", "The text of one day"],
+    [
+      "Source",
+      "Named as",
+      "Address",
+      "One provision",
+      "The text of one day",
+      "Target",
+    ],
     ...LIBRARY_LAW_ADDRESSES.map((entry) => [
       entry.source,
       entry.named,
@@ -300,6 +352,7 @@ test("the public guide states the same facts", async () => {
         ? ""
         : `${entry.provision.named}: ${code(entry.provision.fragment)}`,
       code(entry.wording?.address),
+      entry.check === "kept" ? "Kept, not checked" : "Looked up",
     ]),
     ["What", "Limit", "Past it"],
     ...LIBRARY_MARKDOWN_LIMITS.map(({ what, limit, past }) => [

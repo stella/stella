@@ -2,7 +2,10 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
-import { LIBRARY_MARKDOWN_MAX_LISTED_LINKS } from "@stll/api-contract/library-markdown";
+import {
+  LIBRARY_LAW_ADDRESSES,
+  LIBRARY_MARKDOWN_MAX_LISTED_LINKS,
+} from "@stll/api-contract/library-markdown";
 import { Temporal } from "@stll/time";
 
 import type { ActProvisionsReader } from "./cited-acts";
@@ -100,6 +103,25 @@ test("a long list is cut and says so, and the counts stay whole", async () => {
     listed: limit,
     truncated: true,
   });
+});
+
+test("a file that holds only front matter cannot be imported", async () => {
+  expect(await reportOf("---\ntitle: Kniha\n---\n")).toMatchObject({
+    type: "unreadable",
+  });
+});
+
+test("the addresses said to be looked up are, and those kept are not", async () => {
+  for (const { address, provision, check } of LIBRARY_LAW_ADDRESSES) {
+    const report = await reportOf(
+      `# Kniha\n\n[odkaz](${address}${provision?.fragment ?? ""})\n`,
+    );
+    expect(report).toMatchObject({
+      type: "checked",
+      stated: 1,
+      notChecked: check === "kept" ? 1 : 0,
+    });
+  }
 });
 
 test("a corpus that does not answer leaves the links unchecked", async () => {

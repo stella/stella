@@ -19,6 +19,8 @@ import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
+  cutoffOfNewEdition,
+  type DerivedLibraryFileMetadata,
   type ExistingWorkCandidate,
   type LibraryImportPlan,
   planLibraryImport,
@@ -131,28 +133,36 @@ export type ScannedLibraryImportInput = {
 type CutoffOfImportOptions = {
   target: LibraryImportTarget | undefined;
   group: LibraryImportPlan["groups"][number];
+  files: readonly DerivedLibraryFileMetadata[];
   cutoffByEdition: ReadonlyMap<string, string | null>;
 };
 
 /** The day of the edition a group of files would be imported into. */
 const cutoffOfImport = ({
   target,
-  group: { suggestedTarget, editorialCutoffDate },
+  group: { suggestedTarget, parts },
+  files,
   cutoffByEdition,
 }: CutoffOfImportOptions): string | null => {
   const ofEdition = (editionId: string) =>
     cutoffByEdition.get(editionId) ?? null;
+  const ofNewEdition = (requested: string | null | undefined) =>
+    cutoffOfNewEdition(
+      requested,
+      parts.flatMap(({ fileIndex }) => {
+        const file = files[fileIndex];
+        return file === undefined ? [] : [file];
+      }),
+    );
   switch (target?.type) {
     case "existing_edition":
       return ofEdition(target.editionId);
     case "new_edition":
-      return target.editorialCutoffDate === undefined
-        ? editorialCutoffDate
-        : target.editorialCutoffDate;
+      return ofNewEdition(target.editorialCutoffDate);
     case undefined:
       return suggestedTarget.kind === "append_parts"
         ? ofEdition(suggestedTarget.editionId)
-        : editorialCutoffDate;
+        : ofNewEdition(undefined);
     default:
       target satisfies never;
       return panic("Unhandled import target");
@@ -273,7 +283,12 @@ export const executeInspectLibraryImport = async ({
   });
   const cutoffByFile = new Map(
     plan.groups.flatMap((group) => {
-      const cutoff = cutoffOfImport({ target, group, cutoffByEdition });
+      const cutoff = cutoffOfImport({
+        target,
+        group,
+        files: derivedFiles,
+        cutoffByEdition,
+      });
       return group.parts.map(({ fileIndex }) => [fileIndex, cutoff] as const);
     }),
   );

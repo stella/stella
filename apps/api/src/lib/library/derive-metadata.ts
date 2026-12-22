@@ -15,6 +15,10 @@ import type {
   FrontMatterProblem,
   LawDay,
 } from "@/api/lib/library/book-front-matter";
+import {
+  extractFirstValidIsbn,
+  validateIsbnChecksum,
+} from "@/api/lib/library/isbn";
 import type { MarkdownBook } from "@/api/lib/library/markdown-book";
 import { OPENING_TEXT_MAX_CHARS } from "@/api/lib/library/opening-text-length";
 import type { LibrarySourceFormat } from "@/api/lib/library/source-upload";
@@ -158,9 +162,6 @@ const ROMAN_NUMERALS: ReadonlyMap<string, number> = new Map([
   ["XII", 12],
 ]);
 
-const ISBN_CANDIDATE_PATTERN =
-  /\b(?:ISBN(?:-1[03])?:?[ \t]{0,4})?([0-9][0-9 -]{8,16}[0-9Xx])\b/gu;
-
 const EDITION_PATTERN =
   /\b(\d{1,2})\.[ \t]{0,4}(?:vydání|vyd\.|Auflage|Aufl\.)|\b(\d{1,2})(?:st|nd|rd|th)[ \t]{1,4}(?:edition|ed\.)/iu;
 
@@ -254,45 +255,6 @@ const readXmlTagValues = (xml: string, localName: string): string[] => {
     cursor = closeIdx + closeToken.length;
   }
   return values;
-};
-
-const asciiDigit = (str: string, idx: number): number =>
-  (str.codePointAt(idx) ?? 48) - 48;
-
-export const validateIsbnChecksum = (raw: string): string | null => {
-  const digits = raw.replaceAll(/[-\s]/gu, "").toUpperCase();
-  if (digits.length === 13 && /^\d{13}$/u.test(digits)) {
-    let sum = 0;
-    for (let index = 0; index < 12; index += 1) {
-      const digit = asciiDigit(digits, index);
-      sum += index % 2 === 0 ? digit : digit * 3;
-    }
-    const check = (10 - (sum % 10)) % 10;
-    return check === asciiDigit(digits, 12) ? digits : null;
-  }
-  if (digits.length === 10 && /^\d{9}[\dX]$/u.test(digits)) {
-    let sum = 0;
-    for (let index = 0; index < 9; index += 1) {
-      sum += asciiDigit(digits, index) * (10 - index);
-    }
-    const last = digits[9] === "X" ? 10 : asciiDigit(digits, 9);
-    return (sum + last) % 11 === 0 ? digits : null;
-  }
-  return null;
-};
-
-const extractFirstValidIsbn = (text: string): string | null => {
-  for (const match of text.matchAll(ISBN_CANDIDATE_PATTERN)) {
-    const candidate = match[1];
-    if (!candidate) {
-      continue;
-    }
-    const validated = validateIsbnChecksum(candidate);
-    if (validated !== null) {
-      return validated;
-    }
-  }
-  return null;
 };
 
 const extractPublisher = (text: string): string | null => {
@@ -794,12 +756,8 @@ const describeMarkdownBook = ({
       description.authors.length > 0 ? description.authors : null,
     ),
     publisher: stated(description.publisher),
-    isbn: stated(
-      description.isbn === null
-        ? null
-        : extractFirstValidIsbn(description.isbn),
-    ),
-    language: stated(description.language?.slice(0, 12) ?? null),
+    isbn: stated(description.isbn),
+    language: stated(description.language),
     publicationYear: stated(description.publicationYear),
     editionLabel: stated(description.editionLabel),
     commentsOn: description.commentsOn,
@@ -1172,6 +1130,28 @@ export const statedActOfFiles = (
   return null;
 };
 
+/** What a day of the law can be read from. */
+type LawDayOfFile = Pick<DerivedLibraryFileMetadata, "lawAsOf">;
+
+/**
+ * The day of the law of a new edition: the one asked for, null where the person
+ * leaves it open, or else the first its files state, in their order.
+ */
+export const cutoffOfNewEdition = (
+  requested: string | null | undefined,
+  files: readonly LawDayOfFile[],
+): string | null => {
+  if (requested !== undefined) {
+    return requested;
+  }
+  for (const { lawAsOf } of files) {
+    if (lawAsOf.type === "day") {
+      return lawAsOf.day;
+    }
+  }
+  return null;
+};
+
 /** The act of a book: a stated one, else a cited one unless one was stated. */
 const actOfFiles = (
   files: readonly DerivedLibraryFileMetadata[],
@@ -1233,8 +1213,9 @@ const extractGroupBibliography = (sorted: readonly IndexedDerivedFile[]) => {
     language,
     jurisdiction,
     primaryActEli,
-    editorialCutoffDate: firstPresent(sorted, ({ lawAsOf }) =>
-      lawAsOf.type === "day" ? lawAsOf.day : null,
+    editorialCutoffDate: cutoffOfNewEdition(
+      undefined,
+      sorted.map(({ meta }) => meta),
     ),
   };
 };

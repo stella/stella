@@ -131,7 +131,7 @@ export const ingestParsedMarkdown = (
         : undefined,
   });
   if (sections.length === 0) {
-    return Result.err(markdownError("The Markdown file has no readable text"));
+    return panic("A read book has no text");
   }
   const noteById = new Map(notes.map((note) => [note.noteId, note]));
   const noteIds = new Map(noteIdsByBlock);

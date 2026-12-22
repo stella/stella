@@ -11,7 +11,9 @@ import {
   LIBRARY_LANGUAGE_MAX_LENGTH,
   LIBRARY_PUBLICATION_YEAR_MAX,
   LIBRARY_PUBLICATION_YEAR_MIN,
+  LIBRARY_PUBLISHER_MAX_LENGTH,
   LIBRARY_SOURCE_EMPTY_CODE,
+  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_NOT_FOUND_CODE,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
@@ -51,6 +53,7 @@ import {
   type MultiPartRevisionInput,
 } from "@/api/lib/library/assemble-revision";
 import {
+  cutoffOfNewEdition,
   type DerivedLibraryFileMetadata,
   statedActOfFiles,
   toDerivedMetadataSnapshot,
@@ -85,7 +88,7 @@ export const importCommitManifestSchema = v.strictObject({
   workId: v.optional(resourceIdSchema("libraryWork")),
   editionId: v.optional(resourceIdSchema("libraryEdition")),
   title: v.optional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
-  authors: v.optional(v.array(trimmedString(128))),
+  authors: v.optional(v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH))),
   workKind: v.optional(v.picklist(LIBRARY_WORK_KINDS)),
   editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
   publicationYear: v.optional(
@@ -98,7 +101,9 @@ export const importCommitManifestSchema = v.strictObject({
       ),
     ),
   ),
-  publisher: v.optional(v.nullable(trimmedString(160))),
+  publisher: v.optional(
+    v.nullable(trimmedString(LIBRARY_PUBLISHER_MAX_LENGTH)),
+  ),
   isbn: v.optional(v.nullable(trimmedString(LIBRARY_ISBN_MAX_LENGTH))),
   language: v.optional(v.nullable(trimmedString(LIBRARY_LANGUAGE_MAX_LENGTH))),
   jurisdiction: v.optional(
@@ -512,6 +517,20 @@ const prepareImportParts = async ({
   inputs: readonly ScannedLibraryImportInput[];
 }): Promise<Result<PreparedImportPart[], HandlerError | SafeDbError>> => {
   const metadata = await readScannedMetadata(inputs);
+  // A book that cannot be read is refused before anything is stored.
+  for (const { fileIndex, partLabel } of manifest.parts) {
+    const markdown = metadata[fileIndex]?.markdown;
+    if (markdown && Result.isError(markdown)) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: LIBRARY_SOURCE_EMPTY_CODE,
+          message: `"${partLabel}" cannot be imported: ${markdown.error.message}`,
+          cause: markdown.error,
+        }),
+      );
+    }
+  }
   const partEntries = manifest.parts.flatMap((partDef, ordinal) => {
     const input = inputs[partDef.fileIndex];
     const derived = metadata[partDef.fileIndex]?.derived;
@@ -783,7 +802,10 @@ const persistLibraryImportRows = async ({
           manifest.mode === "new_edition"
             ? actOverrideOf(preparedParts, workPrimaryActEli)
             : null,
-        editorialCutoffDate: manifest.editorialCutoffDate ?? null,
+        editorialCutoffDate: cutoffOfNewEdition(
+          manifest.editorialCutoffDate,
+          preparedParts.map(({ derived }) => derived),
+        ),
         sourceObjectKey: firstPart.stored.objectKey,
         scanState: firstPart.stored.scanState,
         sourceSha256Hex: firstPart.scanned.sha256Hex,

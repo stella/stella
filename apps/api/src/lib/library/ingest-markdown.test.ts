@@ -139,6 +139,27 @@ test("fields that cannot be used are named with their line and replaced by no gu
   });
 });
 
+test("an example set as code does not decide the act of a book", async () => {
+  const example = "§ 1 zákona č. 998/2012 Sb. a § 2 zákona č. 998/2012 Sb.";
+  expect(
+    await describe(
+      `# Kniha\n\nPište \`${example}\`.\n\n~~~\n${example}\n~~~\n`,
+    ),
+  ).toMatchObject({ primaryActEli: null });
+});
+
+test("an empty comments-on leaves the act open, whatever the text cites", async () => {
+  expect(
+    await describe(
+      "---\ncomments-on:\n---\n\nPodle § 1 zákona č. 998/2012 Sb. a § 2 zákona č. 998/2012 Sb.\n",
+    ),
+  ).toMatchObject({
+    commentsOn: { type: "unreadable" },
+    primaryActEli: null,
+    frontMatterProblems: [{ field: "comments-on", line: 2 }],
+  });
+});
+
 test("text between two rules stays in the book unless it is front matter", async () => {
   const textOf = async (source: string) =>
     (await ingestMarkdownBook(fileOf(source)))

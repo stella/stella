@@ -7,8 +7,12 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { scopeGranted } from "../auth/command-scopes.js";
 import type { Context } from "../context.js";
 import {
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
+  LIBRARY_WORK_KINDS,
+} from "../generated/mcp-contract.js";
+import {
   CLI_LIBRARY_IMPORT_MODES,
-  CLI_LIBRARY_WORK_KINDS,
   type CliLibraryImportMode,
   type CliLibraryWorkKind,
   createImportLibraryDependencies,
@@ -52,13 +56,13 @@ const validateWorkKind = (
   if (raw === undefined) {
     return Result.ok(undefined);
   }
-  for (const kind of CLI_LIBRARY_WORK_KINDS) {
+  for (const kind of LIBRARY_WORK_KINDS) {
     if (kind === raw) {
       return Result.ok(kind);
     }
   }
   return Result.err(
-    `Invalid --work-kind "${raw}". Expected one of: ${CLI_LIBRARY_WORK_KINDS.join(", ")}.`,
+    `Invalid --work-kind "${raw}". Expected one of: ${LIBRARY_WORK_KINDS.join(", ")}.`,
   );
 };
 
@@ -69,9 +73,13 @@ const validatePublicationYear = (
     return Result.ok(undefined);
   }
   const parsed = parseIntegerToken(raw);
-  if (Result.isError(parsed) || parsed.value < 1400 || parsed.value > 2100) {
+  if (
+    Result.isError(parsed) ||
+    parsed.value < LIBRARY_PUBLICATION_YEAR_MIN ||
+    parsed.value > LIBRARY_PUBLICATION_YEAR_MAX
+  ) {
     return Result.err(
-      `Invalid --year "${raw}". Expected an integer between 1400 and 2100.`,
+      `Invalid --year "${raw}". Expected an integer between ${String(LIBRARY_PUBLICATION_YEAR_MIN)} and ${String(LIBRARY_PUBLICATION_YEAR_MAX)}.`,
     );
   }
   return Result.ok(parsed.value);
@@ -285,7 +293,7 @@ export const libraryImportCommand: Command<Context> = buildCommand<
         parse: parseString,
       },
       year: {
-        brief: "Override the derived publication year (1400-2100)",
+        brief: `Override the derived publication year (${String(LIBRARY_PUBLICATION_YEAR_MIN)}-${String(LIBRARY_PUBLICATION_YEAR_MAX)})`,
         kind: "parsed",
         optional: true,
         parse: parseString,

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { readCapabilityCatalog } from "./capability-catalog-data.js";
@@ -8,6 +8,7 @@ import {
   importLibraryFiles,
   type ImportLibraryInput,
   LIBRARY_IMPORT_CAPABILITIES,
+  MARKDOWN_MAX_BYTES,
 } from "./import-library.js";
 
 const SAMPLE_PREVIEW = {
@@ -507,5 +508,41 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
     });
     expect(result.isErr()).toBe(true);
     expect(bodies.has(LIBRARY_IMPORT_CAPABILITIES.commit)).toBe(false);
+  });
+
+  test("every file is checked before the first is uploaded", async () => {
+    const importWith = async (
+      last: Awaited<ReturnType<ImportLibraryDependencies["readLocalFile"]>>,
+    ) => {
+      const invoked: string[] = [];
+      const deps = createDeps({
+        invoke: async (capability) => {
+          invoked.push(capability);
+          return await Promise.resolve(panic("Nothing may be sent"));
+        },
+      });
+      const result = await importLibraryFiles({
+        dependencies: {
+          ...deps,
+          readLocalFile: async (filePath) =>
+            filePath === "/tmp/last.md"
+              ? last
+              : await deps.readLocalFile(filePath),
+        },
+        input: { filePaths: ["/tmp/first.md", "/tmp/last.md"] },
+      });
+      expect(result.isErr()).toBe(true);
+      return invoked;
+    };
+    const fileOf = (byteLength: number) =>
+      Result.ok({
+        bytes: new Uint8Array(byteLength),
+        mimeType: "text/markdown",
+        name: "last.md",
+        sha256Hex: DEFAULT_SHA,
+      });
+    expect(await importWith(Result.err("Could not open"))).toEqual([]);
+    expect(await importWith(fileOf(0))).toEqual([]);
+    expect(await importWith(fileOf(MARKDOWN_MAX_BYTES + 1))).toEqual([]);
   });
 });
