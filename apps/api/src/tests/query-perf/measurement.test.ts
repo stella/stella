@@ -921,6 +921,16 @@ test("a whole read of a small table discards nothing, and of a larger one all it
   );
 });
 
+test("a join discards the rows its filter rejects, over all its loops", () => {
+  expect(
+    discardedRows({
+      "Node Type": "Nested Loop",
+      "Rows Removed by Join Filter": 100,
+      "Actual Loops": 2,
+    }),
+  ).toBe(200);
+});
+
 test("a run discards no more rows at the larger history than the tolerance allows", () => {
   expect(discardScaleViolations({ size: 0, double: 0 })).toEqual([]);
   expect(discardScaleViolations({ size: 1640, double: 1868 })).toEqual([]);

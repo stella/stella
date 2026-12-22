@@ -166,6 +166,7 @@ export const discardedRows = (node: Record<string, unknown>): number =>
     readsSmallTableWhole(node)
       ? 0
       : (rowCounter(node, "Rows Removed by Filter") +
+          rowCounter(node, "Rows Removed by Join Filter") +
           rowCounter(node, "Rows Removed by Index Recheck")) *
           rowCounter(node, "Actual Loops"),
   );
