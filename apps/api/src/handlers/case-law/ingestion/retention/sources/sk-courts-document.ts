@@ -1,60 +1,97 @@
 /**
- * Retention projection for a Slovak general court decision's PDF.
- *
- * The `sk-courts` adapter stores listing metadata and builds no document, so
- * its policy is `unparsed` (see `sk-courts.ts`). The decision's text arrives
- * later: the document drain downloads the PDF, parses it and writes the
- * document onto the row outside the pipeline. The drain projects the bytes
- * it fetched through this module and runs the shared retention check on
- * what it stored, so those documents are measured as every pipeline
- * decision is.
- *
- * The projection is every line the PDF states, read with the PDF library
- * directly rather than through the parser's reader, except the publisher's
- * metadata table at the top of the first page. That table (court, docket,
- * file identifier, decision date, judge and ECLI) is listing metadata the
- * adapter stores as fields, and the parser rightly leaves it out of the
- * document. Its full form is six rows and close to thirty words, more than
- * the missing-word tolerance, so measured as text it would report every
- * decision that prints it as lost.
- *
- * Leaving it out hides no value: the publisher prints the table from the
- * record it lists, so a value the listing omits is an empty row in the PDF
- * (5Co/387/2010), and a table with an empty row is measured whole.
+ * The listing and PDF arrive separately. The parser reports the rows it
+ * removed before building blocks. Only excuse their text if the stored
+ * decision accounts for every value and an independent read of the PDF
+ * confirms the entire prefix. Never derive the body from the parser.
  */
 import type { RetentionProjection } from "@/api/handlers/case-law/ingestion/retention/retention-policy";
 import { projectPdfText } from "@/api/handlers/case-law/ingestion/retention/sources/pdf-text";
 
-/**
- * A row of the publisher's metadata table: one of its labels, then a value.
- * Matched by label alone, independently of the parser, which also checks
- * the values against the listing.
- */
-const METADATA_TABLE_ROW =
-  /^(?:Súd|Spisová značka|Identifikačné číslo súdneho spisu|Dátum vydania rozhodnutia|Meno a priezvisko sudcu, VSÚ|ECLI): \S/u;
-const METADATA_TABLE_END = /^ECLI: \S/u;
+type StoredHeader = {
+  court: string;
+  caseNumber: string;
+  ecli: string | null;
+  decisionDate: string | null;
+  identifikacneCislo: string | null;
+  judge: string | null;
+};
 
-/**
- * The lines after the metadata table that opens the document. The table is
- * the leading run of labelled rows and must close with its ECLI row: without
- * that bound nothing is dropped, so a document that does not open with the
- * table, or opens with labelled lines that are not one, is measured whole.
- */
-export const withoutMetadataTable = (
-  lines: readonly string[],
-): readonly string[] => {
-  let end = 0;
-  while (end < lines.length && METADATA_TABLE_ROW.test(lines[end] ?? "")) {
-    end++;
+const accountedFor = (
+  rows: readonly string[],
+  stored: StoredHeader,
+): boolean => {
+  const values = new Map([
+    ["Súd", stored.court],
+    ["Spisová značka", stored.caseNumber],
+    ["Identifikačné číslo súdneho spisu", stored.identifikacneCislo],
+    ["Dátum vydania rozhodnutia", stored.decisionDate],
+    ["Meno a priezvisko sudcu, VSÚ", stored.judge],
+    ["ECLI", stored.ecli],
+  ]);
+  for (const row of rows) {
+    const colon = row.indexOf(":");
+    const label = row.slice(0, colon);
+    const expected = values.get(label);
+    if (
+      expected === undefined ||
+      expected === null ||
+      expected === "" ||
+      colon < 1
+    ) {
+      return false;
+    }
+    values.delete(label);
+    const printed = row.slice(colon + 1).trim();
+    if (label === "Dátum vydania rozhodnutia") {
+      const iso = printed.replace(
+        /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/u,
+        (_, day: string, month: string, year: string) =>
+          `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`,
+      );
+      if (iso !== expected) {
+        return false;
+      }
+    } else if (printed !== expected) {
+      return false;
+    }
   }
-  const lastRow = lines[end - 1];
-  return end > 0 && lastRow !== undefined && METADATA_TABLE_END.test(lastRow)
-    ? lines.slice(end)
-    : lines;
+  return (
+    !values.has("Súd") && !values.has("Spisová značka") && !values.has("ECLI")
+  );
+};
+
+const compact = (value: string) => value.replace(/\s+/gu, "");
+
+type HeaderEvidence = {
+  omittedMetadataRows: readonly string[];
+  decision: StoredHeader;
+};
+
+export const decisionTextLines = (
+  lines: readonly string[],
+  { omittedMetadataRows, decision }: HeaderEvidence,
+): readonly string[] => {
+  if (!accountedFor(omittedMetadataRows, decision)) {
+    return lines;
+  }
+  const prefix = compact(omittedMetadataRows.join(""));
+  let offset = 0;
+  for (const [index, line] of lines.entries()) {
+    const part = compact(line);
+    if (!prefix.startsWith(part, offset)) {
+      return lines;
+    }
+    offset += part.length;
+    if (offset === prefix.length) {
+      return lines.slice(index + 1);
+    }
+  }
+  return lines;
 };
 
 export const projectSkCourtsDocument = async (
   pdfBytes: Uint8Array,
+  evidence: HeaderEvidence,
 ): Promise<RetentionProjection> => {
   const projection = await projectPdfText(pdfBytes);
   if (projection.type !== "source" || typeof projection.source === "string") {
@@ -64,7 +101,7 @@ export const projectSkCourtsDocument = async (
     ...projection,
     source: {
       type: "paragraphs",
-      paragraphs: withoutMetadataTable(projection.source.paragraphs),
+      paragraphs: decisionTextLines(projection.source.paragraphs, evidence),
     },
   };
 };
