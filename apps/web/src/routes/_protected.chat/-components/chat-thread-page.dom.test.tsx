@@ -1480,7 +1480,9 @@ test("a shared chat names who wrote each message, a private one names no one", a
 });
 
 test("a chat no longer shared draws on personal context again and still names who wrote its older page", async () => {
-  const OLDER_QUESTION_ID = "00000000-0000-7000-8000-0000000000e1";
+  const OLDER_QUESTION_ID = toSafeId<"chatMessage">(
+    "00000000-0000-7000-8000-0000000000e1",
+  );
   const OLDER_QUESTION = "Who signs for the landlord?";
   serveSavedBuilder({
     thread: {
