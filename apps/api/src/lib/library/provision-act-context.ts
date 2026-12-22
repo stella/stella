@@ -69,6 +69,29 @@ const NOT_DOCKET = String.raw`(?!\s+\d+\s?\/)`;
 /** A clause ends: nothing past it qualifies the reference before it. */
 const CLAUSE_BREAK = /[;:!?„“”"[\])]|\.\s+(?=\p{Lu}\p{Ll})/u;
 
+/** Letters that show a word's case and gender: `občanského`, `trestního`. */
+const ADJECTIVE_ENDING_CHARS = 3;
+
+/**
+ * An adjective as the profile's own titles print it before the genitive of a
+ * head (`občanského zákoníku`), by its ending. A verb does not end so, which
+ * tells `§ 12 cizího ABC` from `§ 12 upravuje ABC`.
+ */
+const adjectiveSource = (
+  profile: AdmittedProfile,
+  spellings: readonly string[],
+): string => {
+  const genitives = new Set(profile.titleHeads.map(({ forms }) => forms.at(1)));
+  const endings = spellings.flatMap((spelling) => {
+    const words = spelling.toLowerCase().split(" ");
+    const headAt = words.findIndex((word) => genitives.has(word));
+    return words
+      .slice(0, Math.max(headAt, 0))
+      .map((word) => regExpEscape(word.slice(-ADJECTIVE_ENDING_CHARS)));
+  });
+  return String.raw`\p{Ll}+${anyOf(endings)}`;
+};
+
 /** Spacing inside an abbreviation varies; its last period may be missing. */
 const spellingSource = (spelling: string): string =>
   spelling
@@ -104,6 +127,8 @@ type ActNameReader = {
   laterHead: RegExp;
   gazette: RegExp;
   unknownAbbreviation: RegExp;
+  /** `§ 12 cizího ABC`: an abbreviation an adjective sets apart. */
+  qualifiedAbbreviation: RegExp;
   amendment: RegExp;
   beforeKnownExact: RegExp;
   beforeKnownFolded: RegExp;
@@ -178,6 +203,7 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
   );
   const gazette = String.raw`${GAZETTE_NUMBER}\s*${collections}`;
   const lead = String.raw`\s*,?\s*(?:${WORD}\s+){0,2}?`;
+  const adjective = adjectiveSource(profile, spellings);
   // `OSŘ v § 12`, `OSŘ (§ 12`, `OSŘ, § 12`.
   const joined = String.raw`[\s,(]*(?:\p{L}{1,2}\s+)?$`;
   return {
@@ -203,13 +229,17 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
       "iu",
     ),
     head: new RegExp(
-      String.raw`^${lead}(?<head>${heads})${WORD_END}(?<rest>[^]*)`,
+      String.raw`^${lead}(?:${adjective}\s+${connectors}\s+${adjective}\s+)?(?<head>${heads})${WORD_END}(?<rest>[^]*)`,
       "iu",
     ),
     laterHead: new RegExp(`,|${WORD_START}${heads}${WORD_END}`, "iu"),
     gazette: new RegExp(gazette, "iu"),
     unknownAbbreviation: new RegExp(
       String.raw`^\s*(?<name>${CAPITAL_ABBREVIATION}|${DOTTED_ABBREVIATION}|\p{L}{1,6}\.\s?\p{L}{1,2}(?=[),;]))${NOT_DOCKET}(?<rest>[^]*)`,
+      "u",
+    ),
+    qualifiedAbbreviation: new RegExp(
+      String.raw`^\s*(?:${adjective}\s+){1,2}${CAPITAL_ABBREVIATION}${NOT_DOCKET}`,
       "u",
     ),
     amendment: new RegExp(
@@ -412,8 +442,10 @@ const contextAfter = ({
   if (separated) {
     return UNNAMED;
   }
-  const abbreviation = reader.unknownAbbreviation.exec(clause);
-  if (abbreviation !== null) {
+  if (
+    reader.unknownAbbreviation.test(clause) ||
+    reader.qualifiedAbbreviation.test(clause)
+  ) {
     return OTHER_ACT;
   }
   // `§ 12 Úmluvy`, `čl. 5 Směrnice`: a name printed with a capital inside a

@@ -39,6 +39,9 @@ const CZECH = {
   ],
   numbered: ["zák. č. 391/1996 Sb.", "zákona č. 5/1999 Sb."],
   same: ["téhož zákona", "uvedené vyhlášky", "tehdejšího zákona"],
+  adjectives: ["mlžného", "lučního", "dávného", "horního"],
+  codes: ["řádu", "zákoníku", "zákona"],
+  statements: ["upravuje DPH", "vylučuje, že", "platí i pro DPH"],
 } as const;
 
 const SLOVAK = {
@@ -51,6 +54,9 @@ const SLOVAK = {
   known: ["CSP", "C. s. p.", "Zák. práce", "ObZ"],
   numbered: ["zák. č. 391/1996 Z. z.", "zákona č. 5/1999 Z. z."],
   same: ["toho istého zákona", "uvedenej vyhlášky"],
+  adjectives: ["hmlistého", "lúčneho", "dávneho", "horného"],
+  codes: ["poriadku", "zákonníka", "zákona"],
+  statements: ["upravuje DPH", "vylučuje, že", "platí aj pre DPH"],
 } as const;
 
 type Locale = typeof CZECH | typeof SLOVAK;
@@ -59,8 +65,28 @@ const SUBJECTS = ["o mlžných loukách", "o vzorech", "o hlídání mraků"];
 /** Abbreviations no profile knows, in the shapes books print. */
 const UNKNOWN_ABBREVIATIONS = ["ZoVz", "ZHM", "QXGB", "z. o v. m.", "ml. ř."];
 
+/** `mlžného a lučního řádu`, `mlžného QXGB`: a rule book by its noun phrase. */
+const ruleBook = ({ adjectives, codes }: Locale) =>
+  fc
+    .tuple(
+      fc.constantFrom(...adjectives),
+      fc.constantFrom("", ...adjectives.map((word) => ` a ${word}`)),
+      fc.constantFrom(...codes),
+    )
+    .map(([first, second, code]) => `${first}${second} ${code}`);
+
+const qualifiedAbbreviation = ({ adjectives }: Locale) =>
+  fc
+    .tuple(
+      fc.constantFrom(...adjectives),
+      fc.constantFrom("QXGB", "MLP", "ZoVz"),
+    )
+    .map((words) => words.join(" "));
+
 const otherAct = (locale: Locale) =>
   fc.oneof(
+    ruleBook(locale),
+    qualifiedAbbreviation(locale),
     fc
       .tuple(fc.constantFrom(...locale.heads), fc.constantFrom(...SUBJECTS))
       .map(([head, subject]) => `${head} ${subject}`),
@@ -219,7 +245,10 @@ describe("the act a bare provision reference is linked to", () => {
             chosen: fc.constant(chosen),
             open: opening,
             references: chain(chosen),
-            own: fc.option(fc.constantFrom(...chosen.ownNames), { nil: null }),
+            own: fc.option(
+              fc.constantFrom(...chosen.ownNames, ...chosen.statements),
+              { nil: null },
+            ),
             close: closing,
           }),
         ),
