@@ -15,6 +15,7 @@ import {
   agentSkillProposals,
   agentSkillResources,
   billingGuidelineFiles,
+  type SkillDraftFields,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
@@ -245,6 +246,23 @@ const fileChangeOf = ({
   return content ? "changed" : panic("A draft file changes something");
 };
 
+/** The changes a person can name; the slug only follows the name. */
+const NAMED_DRAFT_FIELDS = {
+  name: true,
+  description: true,
+  command: true,
+  invocation: true,
+  version: true,
+  license: true,
+  compatibility: true,
+  metadata: true,
+} as const satisfies Record<Exclude<keyof SkillDraftFields, "slug">, true>;
+
+type NamedDraftField = keyof typeof NAMED_DRAFT_FIELDS;
+
+const isNamedDraftField = (field: string): field is NamedDraftField =>
+  Object.hasOwn(NAMED_DRAFT_FIELDS, field);
+
 /** What publishing a skill's draft would change, or null when nothing. */
 export const readSkillDraftSummary = async (
   tx: Transaction,
@@ -314,13 +332,12 @@ export const readSkillDraftSummary = async (
           )
           .orderBy(asc(user.name), asc(user.id))
           .limit(editorIds.size);
-  const { slug: _derived, ...fields } = draft.fields;
   return {
     /** The published instructions moved on since the draft changed them. */
     conflict: instructionsConflict(draft, published.body),
     /** The members whose changes these are. */
     editors,
-    fields: Object.keys(fields),
+    fields: Object.keys(draft.fields).filter(isNamedDraftField),
     files,
     instructionsChanged,
     /** Publishing changed instructions sends a scheduled change back. */

@@ -6,6 +6,10 @@ import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
 
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
+import {
+  readSkillFolder,
+  readSkillFolderFiles,
+} from "@/api/lib/agent-skills/skill-folder";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
@@ -153,19 +157,12 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
     params: v.object({ resourceId: resourceIdSchema("agentSkillResource") }),
   },
   async function* ({ safeDb, session, params }) {
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            content: agentSkillResources.content,
-            updatedAt: agentSkills.updatedAt,
-            path: agentSkillResources.path,
-          })
+    // With the skill's unpublished changes: a save is checked against them.
+    const read = yield* Result.await(
+      safeDb(async (tx) => {
+        const owner = await tx
+          .select({ skillId: agentSkillResources.skillId })
           .from(agentSkillResources)
-          .innerJoin(
-            agentSkills,
-            eq(agentSkills.id, agentSkillResources.skillId),
-          )
           .where(
             and(
               eq(agentSkillResources.id, params.resourceId),
@@ -173,15 +170,39 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
                 agentSkillResources.organizationId,
                 session.activeOrganizationId,
               ),
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-              eq(agentSkills.scope, "team"),
-              like(agentSkillResources.path, "references/%"),
             ),
           )
-          .limit(1),
-      ),
+          .limit(1);
+        const skillId = owner.at(0)?.skillId;
+        if (skillId === undefined) {
+          return Result.ok(null);
+        }
+        const folder = await readSkillFolder(tx, {
+          organizationId: session.activeOrganizationId,
+          skillId,
+          state: "draft",
+        });
+        if (folder?.skill.scope !== "team") {
+          return Result.ok(null);
+        }
+        const files = await readSkillFolderFiles(tx, {
+          selection: { resourceIds: [params.resourceId] },
+          skillId,
+          state: "draft",
+        });
+        return files.map((rows) => {
+          const row = rows.at(0);
+          return row?.path.startsWith("references/")
+            ? {
+                content: row.content,
+                path: row.path,
+                updatedAt: folder.skill.updatedAt,
+              }
+            : null;
+        });
+      }),
     );
-    const file = rows.at(0);
+    const file = yield* read;
     if (!file) {
       return Result.err(
         new HandlerError({ status: 404, message: "Knowledge file not found" }),
