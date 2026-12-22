@@ -6,8 +6,8 @@ import { Temporal } from "@stll/time";
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import { toChatMentionNodeAttrs } from "@/components/chat-mention-node-attrs";
+import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
 import { normalizeOptionalArray } from "@/lib/arrays";
-import { chatDraftTextContent } from "@/lib/chat-draft-text";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 

@@ -1,6 +1,6 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 
-import { chatDraftTextContent } from "@/lib/chat-draft-text";
+import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
 
 import { readDecisionPassage } from "./chat-decision-passage";
 import type { DecisionPassage } from "./chat-decision-passage";

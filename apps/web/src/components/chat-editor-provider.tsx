@@ -80,6 +80,7 @@ import type {
 } from "@/components/chat-pasted-text-extension";
 import { containsCredentialCandidate } from "@/components/chat-secret-candidate.logic";
 import { ChatAnonDecorations } from "@/components/chat/chat-anon-decorations-extension";
+import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
 import {
   mountedEditorFor,
   mountEditor,
@@ -101,7 +102,6 @@ import {
   useChatDraftStore,
   useHasUnsentChatDraft,
 } from "@/lib/chat-draft-store";
-import { chatDraftTextContent } from "@/lib/chat-draft-text";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";

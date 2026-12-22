@@ -561,6 +561,7 @@ export const AskUserCard = ({
   });
   const canRerun = onEditAndRerun !== undefined;
   const isDone = isAnswered && !isEditing;
+  const isDelivered = isDone && !isSubmitted;
 
   // Mirror local edit-mode to the parent: a reopened answered card is a live
   // clarification again, so the parent can suppress competing affordances.
@@ -611,7 +612,7 @@ export const AskUserCard = ({
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.tool.ask-user")}</span>
-        {isDone && !isSubmitted && (
+        {isDelivered && (
           <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />
         )}
         {/* Awaited still: another card of the turn is open, and the answers
@@ -621,7 +622,7 @@ export const AskUserCard = ({
             {t("chat.askUser.waitsForOthers")}
           </span>
         )}
-        {isDone && !isSubmitted && canRerun && answeredOutput !== null && (
+        {isDelivered && canRerun && answeredOutput !== null && (
           <Button
             aria-label={t("chat.askUser.edit")}
             onClick={startEdit}

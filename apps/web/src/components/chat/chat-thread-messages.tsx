@@ -3731,6 +3731,10 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     }
 
     if (part.type === "tool-call" && part.name === "ask-user") {
+      const submitAnswers: ComponentProps<
+        typeof ThreadAskUserCard
+      >["onSubmit"] = async (toolCallId, output) =>
+        (await onAskUserSubmit(toolCallId, output)) ?? "sent";
       return (
         <ThreadAskUserCard
           discardsDownstream={!isLatestAssistantMessage}
@@ -3741,9 +3745,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
               (await onAskUserEditAndRerun(toolCallId, output)) ?? "sent",
           })}
           onEditingChange={onAskUserEditingChange}
-          onSubmit={async (toolCallId, output) =>
-            (await onAskUserSubmit(toolCallId, output)) ?? "sent"
-          }
+          onSubmit={submitAnswers}
           part={part}
           restorationPairs={restorationPairs}
           workspaceId={workspaceId}
