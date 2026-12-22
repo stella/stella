@@ -28,10 +28,11 @@ import { revokeUserSseAccess } from "@/api/lib/sse";
 export const refuseLastOwnerChange = async (
   organizationId: SafeId<"organization">,
   role: string,
-): Promise<void> => {
+): Promise<Result<void, APIError>> => {
   if (role === "owner" && (await countOrgOwners(organizationId)) <= 1) {
-    throw ownerRequiredError();
+    return Result.err(ownerRequiredError());
   }
+  return Result.ok();
 };
 
 type EndedMembership = {
@@ -109,7 +110,10 @@ export const leaveOrganization = async ({
   const { id: memberId, role } = membership.value;
   const departure = await Result.tryPromise({
     try: async () => {
-      await refuseLastOwnerChange(organizationId, role);
+      const ownerChange = await refuseLastOwnerChange(organizationId, role);
+      if (Result.isError(ownerChange)) {
+        return Result.err(leaveFailure(ownerChange.error));
+      }
       await removeOrgMember({
         removal: {
           organizationId,
@@ -119,11 +123,15 @@ export const leaveOrganization = async ({
         },
         removeInTransaction: removeOrganizationMemberInTransaction,
       });
+      return Result.ok();
     },
     catch: leaveFailure,
   });
   if (Result.isError(departure)) {
     return Result.err(departure.error);
+  }
+  if (Result.isError(departure.value)) {
+    return Result.err(departure.value.error);
   }
   await completeMembershipEnd({ organizationId, userId });
   return Result.ok();

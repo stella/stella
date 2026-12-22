@@ -2477,10 +2477,13 @@ export const createAuth = (
           newRole,
         );
         if (newRole !== "owner") {
-          await refuseLastOwnerChange(
+          const ownerChange = await refuseLastOwnerChange(
             brandPersistedOrganizationId(org.id),
             updatedMember.role,
           );
+          if (Result.isError(ownerChange)) {
+            throw ownerChange.error;
+          }
         }
       },
       async afterUpdateMemberRole({
@@ -2536,7 +2539,13 @@ export const createAuth = (
         // ids for the tenant predicates the helper applies.
         const organizationId = brandPersistedOrganizationId(org.id);
         const userId = brandPersistedUserId(removedMember.userId);
-        await refuseLastOwnerChange(organizationId, removedMember.role);
+        const ownerChange = await refuseLastOwnerChange(
+          organizationId,
+          removedMember.role,
+        );
+        if (Result.isError(ownerChange)) {
+          throw ownerChange.error;
+        }
         const endpoint = tryGetCurrentAuthEndpointContext();
         const headers =
           endpoint?.headers instanceof Headers
