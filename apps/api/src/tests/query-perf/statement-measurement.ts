@@ -7,7 +7,7 @@ import type { TransactionOf } from "@/api/db/scoped";
 import type { ExplainPlanDocument } from "@/api/tests/explain-as-stella";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
-import { explainOwnerStatement, metricsFromPlan } from "./measurement";
+import { explainCapturedStatement, metricsFromPlan } from "./measurement";
 import { withQueryPerfRollback } from "./rollback";
 import { confirmedExecutionTimes } from "./sampling";
 import {
@@ -186,9 +186,10 @@ export const measureJobStatements = async <T>({
         await withQueryPerfRollback(
           owner,
           async (savepoint) =>
-            await explainOwnerStatement(
+            await explainCapturedStatement(
               savepoint,
               capturedStatementQuery(query),
+              query.text,
             ),
         );
       const plan = await explain();

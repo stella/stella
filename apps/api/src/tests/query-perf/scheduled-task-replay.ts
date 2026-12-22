@@ -17,7 +17,7 @@ import type {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
-  explainOwnerStatement,
+  explainCapturedStatement,
   metricsFromPlan,
   type QueryPerfMetrics,
   sumMetrics,
@@ -159,9 +159,10 @@ export const measureScheduledTaskReplay = async ({
       await applyPlannerSettings(tx);
       for (const statement of statements) {
         // db-await-in-loop: replay one run's captured statements in their original order, inside a rolled-back transaction.
-        const plan = await explainOwnerStatement(
+        const plan = await explainCapturedStatement(
           tx,
           capturedStatementQuery(statement),
+          statement.text,
         );
         measured.push({
           ...classifyMeasuredStatement({

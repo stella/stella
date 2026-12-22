@@ -41,6 +41,9 @@ it before closing the connection.
   records every statement, and each recorded statement is analyzed. A
   statement whose plan modifies rows, or that calls a routine listed in
   `QUERY_PERF_WRITING_FUNCTIONS`, is a write; every other statement is a read.
+  A statement that calls any other volatile function is refused until the
+  function is listed as a writer or as one that changes no row, and a session
+  advisory lock may be taken only on a session that ends with its run.
   The job's `reads.pages` bounds its read pages; a job that writes declares
   `writes` (pages per written row and a per-run ceiling), a job that writes
   nothing declares none, and `combinedPagesPerRun` keeps an existing whole-run
