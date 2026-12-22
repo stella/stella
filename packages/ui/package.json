@@ -381,7 +381,7 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/postcss": "catalog:",
-    "@tanstack/react-virtual": "^3.15.0",
+    "@tanstack/react-virtual": "^3.15.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/react": "catalog:react19",
