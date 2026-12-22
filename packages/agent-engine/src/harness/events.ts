@@ -20,7 +20,7 @@ import {
   harnessBoundarySchema,
 } from "@stll/api-contract/desktop-runner";
 
-import type { TouchedPath } from "./approval-paths";
+import type { ApprovalGrant, TouchedPath } from "./approval-paths";
 import type { HarnessStepOutput } from "./step-output";
 
 type DesktopRunnerApprovalDecision =
@@ -182,6 +182,8 @@ export type HarnessApprovalRequest = {
   toolCall: HarnessToolCall;
   /** Everything the call touches: the values the adapter decided on. */
   paths: readonly TouchedPath[];
+  /** What the answer allows beyond this one action. */
+  grants: readonly ApprovalGrant[];
   reason: string | null;
   options: readonly HarnessApprovalOption[];
 };
@@ -311,7 +313,9 @@ export type HarnessFailure =
  *   own; the attempt and its bound where the harness counts them.
  * - `config_warning`: the harness warned about its own configuration.
  * - `approval_not_shown`: an action was declined because an approval could
- *   not name everything it touches.
+ *   not show all of it.
+ * - `approval_changed`: an action changed while its approval was pending, so
+ *   the approval was not given to it.
  * - `agent_notice`: the agent the harness runs reported a problem of its
  *   own (a warning or an error), told by its severity alone.
  * - `capability_unavailable`: a capability the turn was offered could not
@@ -324,6 +328,7 @@ export type HarnessNotice =
   | { kind: "config_warning" }
   | { kind: "agent_notice" }
   | { kind: "approval_not_shown" }
+  | { kind: "approval_changed" }
   | {
       kind: "capability_unavailable";
       capability: ChatLocalRunNoticeCapability;
@@ -349,8 +354,9 @@ export type HarnessEvent =
   | { type: "question.requested"; request: HarnessQuestionRequest }
   /**
    * A pending approval or blocking question was answered or withdrawn.
-   * `closed` says how, where the sidecar knows (`sidecar/host`): an adapter
-   * leaves it unset, which reads as answered.
+   * `closed` says how, where the sidecar knows (`sidecar/host`). An adapter
+   * sets it only for an approval it did not give to an action that changed
+   * (`withdrawn`); unset reads as answered.
    */
   | {
       type: "interaction.resolved";

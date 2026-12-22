@@ -2,9 +2,15 @@ import { Result } from "better-result";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 
-import { fitsLocalRunApproval } from "@stll/api-contract/chat-local-run-approval-paths";
+import {
+  type ChatLocalRunApprovalGrant,
+  type ChatLocalRunKnownApprovalScope,
+  fitsLocalRunApproval,
+} from "@stll/api-contract/chat-local-run-approval-paths";
 
+import type { HarnessToolCall } from "./events";
 import { runRelativePath } from "./step-output";
+import { HARNESS_TOOL_NAMES } from "./tool-parts";
 
 /**
  * The files and folders a call touches: the one list an adapter decides on
@@ -93,20 +99,22 @@ export const touchedPaths = (
 
 /**
  * Every place `pattern` matches, as one entry: the folders before its first
- * wildcard are followed through links, the rest stays as written.
+ * wildcard are followed through links, the rest stays as written. Where a
+ * `..` climbs out of a folder that is not there, or of whatever a wildcard
+ * matched, the place is unknown and the pattern stays as asked.
  */
 export const touchedPattern = (pattern: string, cwd: string): TouchedPath => {
-  const parts = path.resolve(cwd, pattern).split(path.sep);
+  const absolute = path.isAbsolute(pattern)
+    ? pattern
+    : `${cwd}${path.sep}${pattern}`;
+  const parts = absolute.split(SEPARATORS);
   const wild = parts.findIndex((part) => /[*?[{]/u.test(part));
   const fixed = wild === -1 ? parts.length : wild;
-  const folder = parts.slice(0, fixed).join(path.sep) || path.sep;
-  return {
-    type: "pattern",
-    path: path.join(
-      followedPath(folder) ?? folder,
-      parts.slice(fixed).join(path.sep),
-    ),
-  };
+  const folder = followedPath(parts.slice(0, fixed).join(path.sep) || path.sep);
+  const rest = parts.slice(fixed);
+  return folder === null || rest.includes("..")
+    ? { type: "unplaced", path: pattern }
+    : { type: "pattern", path: path.join(folder, rest.join(path.sep)) };
 };
 
 const PATH_FIELDS = [
@@ -178,6 +186,13 @@ const spelledOut = (name: string) =>
       (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`,
     );
 
+/** A command's own lines and tabs are drawn as they are, the rest spelled. */
+const commandText = (command: string) =>
+  command
+    .split(/([\n\t])/u)
+    .map((part) => (part === "\n" || part === "\t" ? part : spelledOut(part)))
+    .join("");
+
 /** Marks a name whose folder is unknown, so it never reads as the run's own. */
 const UNPLACED_PREFIX = "…/";
 
@@ -192,18 +207,80 @@ export const approvalPathNames = (
   const workspace = followedPath(workspaceDir) ?? workspaceDir;
   return touched.map((entry) => {
     if (entry.type === "unplaced") {
-      return spelledOut(`${UNPLACED_PREFIX}${entry.path}`);
+      // An absolute one already reads as outside the run's folder.
+      return spelledOut(
+        path.isAbsolute(entry.path)
+          ? entry.path
+          : `${UNPLACED_PREFIX}${entry.path}`,
+      );
     }
     const name = runRelativePath(entry.path, workspace);
     return spelledOut(name.startsWith(UNPLACED_PREFIX) ? `./${name}` : name);
   });
 };
 
-/**
- * Whether an approval can name all of `touched`. One that cannot is declined
- * by its adapter, never asked with some of it left out.
- */
-export const canShowAll = (
-  touched: readonly TouchedPath[],
+/** What an approval allows beyond its one action, and by which answer. */
+export type ApprovalGrant = Pick<ChatLocalRunApprovalGrant, "by"> &
+  (
+    | { type: "folder"; folder: TouchedPath }
+    | { type: "tool" | "rule"; name: string }
+  );
+
+/** What an approval is asked about, as its adapter decided on it. */
+export type AskedAction = {
+  toolCall: HarnessToolCall;
+  paths: readonly TouchedPath[];
+  grants: readonly ApprovalGrant[];
+};
+
+const askedCommand = ({ name, input }: HarnessToolCall): string | null => {
+  if (
+    name !== HARNESS_TOOL_NAMES.commandExecution ||
+    typeof input !== "object" ||
+    input === null
+  ) {
+    return null;
+  }
+  const command: unknown = Reflect.get(input, "command");
+  return typeof command === "string" ? commandText(command) : null;
+};
+
+/** All an approval of `asked` lets happen, as the person asked reads it. */
+export const approvalScope = (
+  { toolCall, paths, grants }: AskedAction,
   workspaceDir: string,
-): boolean => fitsLocalRunApproval(approvalPathNames(touched, workspaceDir));
+): ChatLocalRunKnownApprovalScope => ({
+  type: "known",
+  paths: approvalPathNames(paths, workspaceDir),
+  command: askedCommand(toolCall),
+  grants: grants.flatMap((grant): ChatLocalRunApprovalGrant[] =>
+    grant.type === "folder"
+      ? approvalPathNames([grant.folder], workspaceDir).map((name) => ({
+          type: grant.type,
+          by: grant.by,
+          name,
+        }))
+      : [{ type: grant.type, by: grant.by, name: spelledOut(grant.name) }],
+  ),
+});
+
+/**
+ * Whether an approval can show all of `asked`. One that cannot is declined by
+ * its adapter, never asked with some of it left out.
+ */
+export const canShowAll = (asked: AskedAction, workspaceDir: string): boolean =>
+  fitsLocalRunApproval(approvalScope(asked, workspaceDir));
+
+/**
+ * What an approval was asked about, held until its answer: `read` says the
+ * same thing of the action as it stands now, links followed again. An
+ * approval is given only while the two agree.
+ */
+export type AskedAbout = { shown: string; read: () => string };
+
+export const askedAbout = (current: () => unknown): AskedAbout => {
+  const read = () => JSON.stringify(current());
+  return { shown: read(), read };
+};
+
+export const isStillAsked = ({ shown, read }: AskedAbout) => read() === shown;

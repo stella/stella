@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { ChatLocalRunApprovalScope } from "./chat-local-run-approval-paths";
 import {
   CHAT_LOCAL_RUN_NEEDS_MEMBER,
   CHAT_LOCAL_RUN_TOOL_NAMES,
@@ -317,17 +318,18 @@ type BrowserStepValues = { target: string; url: string };
 export const localRunApprovalSubtitle = ({
   name,
   input,
-  paths,
+  scope,
 }: {
   name: string;
   input: unknown;
-  paths: readonly string[];
+  scope: ChatLocalRunApprovalScope | null;
 }): LocalRunToolSubtitle | null => {
   const subtitle =
     localRunToolView({ name, input, output: undefined })?.subtitle ?? null;
   return name === CHAT_LOCAL_RUN_TOOL_NAMES.fileChange &&
     subtitle?.type === "text" &&
-    paths.length > 0
+    scope?.type === "known" &&
+    scope.paths.length > 0
     ? null
     : subtitle;
 };

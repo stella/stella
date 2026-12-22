@@ -44,7 +44,7 @@ import {
   type DesktopRunnerInputEvent,
 } from "@stll/api-contract/desktop-runner";
 
-import { approvalPathNames } from "./approval-paths";
+import { approvalScope } from "./approval-paths";
 import {
   approvalMessage,
   type HarnessApprovalRequest,
@@ -57,7 +57,11 @@ import {
   type HarnessToolResult,
   type HarnessUsage,
 } from "./events";
-import { shownToolInput, shownToolResult } from "./tool-parts";
+import {
+  HARNESS_TOOL_NAMES,
+  shownToolInput,
+  shownToolResult,
+} from "./tool-parts";
 
 /**
  * The one mapping from harness events to TanStack stream chunks for local
@@ -245,6 +249,8 @@ const chatNotice = (notice: HarnessNotice): ChatLocalRunNotice => {
       return { kind: "agent_notice" };
     case "approval_not_shown":
       return { kind: "approval_not_shown" };
+    case "approval_changed":
+      return { kind: "approval_changed" };
     case "capability_unavailable":
       return {
         kind: "capability_unavailable",
@@ -648,7 +654,14 @@ class ChunkMapper {
 
   private pauseForApproval(request: HarnessApprovalRequest) {
     this.ensureSegment();
-    this.openToolCall(request.toolCall);
+    // A permission request is no step of the work: its call exists for the
+    // approval, so what it asks for stays on the request, which only the
+    // member it asks can read.
+    this.openToolCall(
+      request.toolCall.name === HARNESS_TOOL_NAMES.permissions
+        ? { ...request.toolCall, input: {} }
+        : request.toolCall,
+    );
     this.openRequests.add(request.requestId);
     this.closeSegment(
       this.runFinished({
@@ -666,10 +679,7 @@ class ChunkMapper {
                 reason: chatLocalRunApprovalReason(request.reason),
                 toolName: request.toolCall.name,
                 input: this.shownInput(request.toolCall),
-                paths: approvalPathNames(
-                  request.paths,
-                  this.context.workspaceDir,
-                ),
+                scope: approvalScope(request, this.context.workspaceDir),
                 approvalKind: request.kind,
                 decisions: request.options.map(({ decision }) => decision),
               },

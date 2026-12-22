@@ -14,8 +14,11 @@ import type {
   HarnessTurn,
 } from "../adapter";
 import {
+  type AskedAbout,
+  askedAbout,
   canShowAll,
   followedPath,
+  isStillAsked,
   type TouchedPath,
   touchedPaths,
 } from "../approval-paths";
@@ -212,6 +215,16 @@ type PendingPermission = {
   jsonRpcId: AcpRequestId;
   call: TrackedCall;
   options: readonly HarnessApprovalOption[];
+  about: AskedAbout;
+};
+
+/** How a pending permission request closes. */
+type PermissionClose = {
+  outcome: AcpPermissionOutcome;
+  /** `withdrawn`: the member's answer was not given to a changed call. */
+  closed?: "withdrawn";
+  /** Whether the call ends with it: the agent may say no more of it. */
+  declinesCall: boolean;
 };
 
 type TrackedCall = {
@@ -1644,7 +1657,10 @@ export class AcpTurnSession {
           unreadablePaths: this.options.unreadablePaths,
           mcpNames: this.options.mcpNames,
         });
-    const showable = canShowAll(touched, this.options.workspaceDir);
+    const showable = canShowAll(
+      { toolCall: this.named(call), paths: touched, grants: [] },
+      this.options.workspaceDir,
+    );
     if (decided === "ask" && !showable) {
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
     }
@@ -1659,6 +1675,9 @@ export class AcpTurnSession {
           ? { outcome: "cancelled" }
           : { outcome: "selected", optionId },
       );
+      if (disposition === "deny") {
+        this.declined(call);
+      }
       return;
     }
     const options: HarnessApprovalOption[] = [];
@@ -1676,6 +1695,7 @@ export class AcpTurnSession {
     }
     if (options.length === 0) {
       answer({ outcome: "cancelled" });
+      this.declined(call);
       return;
     }
     this.open(call);
@@ -1683,7 +1703,18 @@ export class AcpTurnSession {
     const requestId = `acp-permission-${String(this.nextPermission)}`;
     this.nextPermission += 1;
     this.clearBackgroundSettle();
-    this.permissions.set(requestId, { jsonRpcId: id, call, options });
+    const about = askedAbout(() => ({
+      title: call.state.title,
+      kind: call.state.kind,
+      changes: call.state.content.filter(({ type }) => type === "diff"),
+      locations: call.state.locations,
+      input: call.state.rawInput,
+      paths: touchedPaths(
+        toolCallPaths(call.state),
+        this.cwdOf(request.sessionId),
+      ),
+    }));
+    this.permissions.set(requestId, { jsonRpcId: id, call, options, about });
     this.emit({
       type: "approval.requested",
       request: {
@@ -1691,6 +1722,7 @@ export class AcpTurnSession {
         kind: approvalKindOf(state, asked),
         toolCall: asked,
         paths: touched,
+        grants: [],
         reason: null,
         options,
       },
@@ -1722,14 +1754,35 @@ export class AcpTurnSession {
         "The request did not offer this decision.",
       );
     }
-    this.closePermission(response.requestId, pending, {
-      outcome: "selected",
-      optionId: option.id,
-    });
-    if (response.decision === "deny") {
-      this.complete(pending.call, "declined");
+    if (response.decision !== "deny" && !isStillAsked(pending.about)) {
+      const refusal = pending.options.find(
+        ({ decision }) => decision === "deny",
+      );
+      this.emit({ type: "notice", notice: { kind: "approval_changed" } });
+      this.closePermission(response.requestId, pending, {
+        outcome:
+          refusal === undefined
+            ? { outcome: "cancelled" }
+            : { outcome: "selected", optionId: refusal.id },
+        closed: "withdrawn",
+        declinesCall: true,
+      });
+      return Result.ok();
     }
+    this.closePermission(response.requestId, pending, {
+      outcome: { outcome: "selected", optionId: option.id },
+      declinesCall: response.decision === "deny",
+    });
     return Result.ok();
+  }
+
+  /**
+   * A call refused without asking ends here: the agent may say no more of
+   * it, and a turn held for background work would wait on it for good.
+   */
+  private declined(call: TrackedCall) {
+    this.complete(call, "declined");
+    this.maybeSettleBackground(false);
   }
 
   /**
@@ -1747,7 +1800,10 @@ export class AcpTurnSession {
       if (pending.jsonRpcId !== parsed.output.requestId) {
         continue;
       }
-      this.closePermission(requestId, pending, { outcome: "cancelled" });
+      this.closePermission(requestId, pending, {
+        outcome: { outcome: "cancelled" },
+        declinesCall: false,
+      });
       return;
     }
   }
@@ -1761,25 +1817,35 @@ export class AcpTurnSession {
   ) {
     for (const [requestId, pending] of this.permissions) {
       if (which(pending)) {
-        this.closePermission(requestId, pending, { outcome: "cancelled" });
+        this.closePermission(requestId, pending, {
+          outcome: { outcome: "cancelled" },
+          declinesCall: false,
+        });
       }
     }
   }
 
   /**
    * The one way a pending question closes: the agent gets `outcome`, chat
-   * sees it resolved, and a turn held for background work checks again
+   * sees it resolved, a declined call ends, and only then a turn held for background work checks again
    * whether anything still holds it, since the question may have been the
    * last thing that did.
    */
   private closePermission(
     requestId: string,
     pending: PendingPermission,
-    outcome: AcpPermissionOutcome,
+    { outcome, closed, declinesCall }: PermissionClose,
   ) {
     this.permissions.delete(requestId);
     this.lifecycle.client?.respond(pending.jsonRpcId, { outcome });
-    this.emit({ type: "interaction.resolved", requestId });
+    this.emit({
+      type: "interaction.resolved",
+      requestId,
+      ...(closed === undefined ? {} : { closed }),
+    });
+    if (declinesCall) {
+      this.complete(pending.call, "declined");
+    }
     this.maybeSettleBackground(false);
   }
 

@@ -43,8 +43,8 @@ export const localRunRequestOfCall = (
   localRunRequestsByCall(metadata)?.get(toolCallId) ?? null;
 
 /**
- * A call as the run asked about it, with every path it touches: what its
- * approval card shows, asking and once answered. The step itself keeps the
+ * A call as the run asked about it, with all its approval allows: what its
+ * card shows, asking and once answered. The step itself keeps the
  * call as it opened, which may have changed since.
  */
 export const askedLocalRunCall = <Part extends object>(
@@ -52,13 +52,13 @@ export const askedLocalRunCall = <Part extends object>(
   request: ChatLocalRunRequest | null,
 ) =>
   request?.ask.kind !== "approval"
-    ? { part, paths: [] }
+    ? { part, scope: null }
     : {
         part:
           request.ask.toolName === null
             ? part
             : { ...part, name: request.ask.toolName, input: request.ask.input },
-        paths: request.ask.paths,
+        scope: request.ask.scope,
       };
 
 /**

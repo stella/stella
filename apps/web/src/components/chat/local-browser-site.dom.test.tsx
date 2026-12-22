@@ -138,7 +138,7 @@ const renderLocalCard = (
               isAwaitingUser
               isTurnActive={false}
               part={part}
-              paths={[]}
+              scope={null}
             />
           </ChatApprovalContext>
         </IntlProvider>

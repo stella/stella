@@ -5,12 +5,30 @@ import * as v from "valibot";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH,
   CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS,
   CHAT_LOCAL_RUN_APPROVAL_PATHS_SHOWN,
   chatLocalRunApprovalPathsSchema,
+  chatLocalRunApprovalScopeSchema,
+  type ChatLocalRunKnownApprovalScope,
   fitsLocalRunApproval,
+  isLocalRunCommandShortened,
   localRunApprovalPathsView,
 } from "./chat-local-run-approval-paths";
+import {
+  chatLocalRunRequestAskSchema,
+  closedLocalRunAsk,
+} from "./chat-local-run-request";
+
+const scopeOf = (
+  part: Partial<ChatLocalRunKnownApprovalScope>,
+): ChatLocalRunKnownApprovalScope => ({
+  type: "known",
+  paths: [],
+  command: null,
+  grants: [],
+  ...part,
+});
 
 describe("the paths an approval names", () => {
   test("are shown whole, or counted", () => {
@@ -33,14 +51,76 @@ describe("the paths an approval names", () => {
   test("what fits on the computer is read back whole; more is refused, never cut", () => {
     const { count, characters } = CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS;
     const most = Array.from({ length: count }, (_, index) => String(index));
-    expect(fitsLocalRunApproval(most)).toBe(true);
+    expect(fitsLocalRunApproval(scopeOf({ paths: most }))).toBe(true);
     expect(v.parse(chatLocalRunApprovalPathsSchema, most)).toEqual(most);
     for (const tooMuch of [
       [...most, "one more"],
       ["x".repeat(2 * characters + 1)],
     ]) {
-      expect(fitsLocalRunApproval(tooMuch)).toBe(false);
+      expect(fitsLocalRunApproval(scopeOf({ paths: tooMuch }))).toBe(false);
       expect(v.is(chatLocalRunApprovalPathsSchema, tooMuch)).toBe(false);
     }
+  });
+});
+
+describe("all an approval allows", () => {
+  const folder = { type: "folder", by: "approve", name: "/a" } as const;
+
+  test("counts its paths and grants together, and its command", () => {
+    const { count } = CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS;
+    const paths = Array.from({ length: count }, (_, index) => String(index));
+    const longest = "x".repeat(CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH);
+    const most = scopeOf({
+      paths: paths.slice(1),
+      grants: [folder],
+      command: longest,
+    });
+    expect(fitsLocalRunApproval(most)).toBe(true);
+    expect(v.parse(chatLocalRunApprovalScopeSchema, most)).toEqual(most);
+    expect(fitsLocalRunApproval({ ...most, paths })).toBe(false);
+    expect(fitsLocalRunApproval({ ...most, command: `${longest}x` })).toBe(
+      false,
+    );
+  });
+
+  test("is unknown, never empty, for an ask that does not say", () => {
+    const ask = {
+      kind: "approval",
+      message: "Changes files",
+      reason: null,
+      toolName: "file_change",
+      input: {},
+      approvalKind: null,
+      decisions: ["approve"],
+    };
+    expect(v.parse(chatLocalRunRequestAskSchema, ask)).toMatchObject({
+      scope: { type: "unknown" },
+    });
+  });
+
+  test("keeps a command's whole text only while it is asked about", () => {
+    const ask = v.parse(chatLocalRunRequestAskSchema, {
+      kind: "approval",
+      message: "cat > a.md…",
+      reason: null,
+      toolName: "command_execution",
+      input: { command: "cat > a.md…" },
+      scope: scopeOf({ paths: ["a.md"], command: "cat > a.md\ntext" }),
+      approvalKind: "command",
+      decisions: ["approve"],
+    });
+    expect(closedLocalRunAsk(ask)).toEqual(
+      v.parse(chatLocalRunRequestAskSchema, {
+        ...ask,
+        scope: scopeOf({ paths: ["a.md"] }),
+      }),
+    );
+  });
+
+  test("has a shortened command exactly when its first line is not all of it", () => {
+    expect(isLocalRunCommandShortened("ls -la")).toBe(false);
+    expect(isLocalRunCommandShortened("x".repeat(300))).toBe(false);
+    expect(isLocalRunCommandShortened("x".repeat(301))).toBe(true);
+    expect(isLocalRunCommandShortened("ls\nrm a.md")).toBe(true);
   });
 });

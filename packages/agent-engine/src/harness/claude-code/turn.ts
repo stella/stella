@@ -17,7 +17,15 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
-import { canShowAll, inputPaths, touchedPaths } from "../approval-paths";
+import {
+  type ApprovalGrant,
+  type AskedAbout,
+  askedAbout,
+  canShowAll,
+  inputPaths,
+  isStillAsked,
+  touchedPaths,
+} from "../approval-paths";
 import {
   type HarnessApprovalOption,
   type HarnessBoundary,
@@ -122,12 +130,6 @@ const ONE_OFF_OPTIONS = CLAUDE_APPROVAL_OPTIONS.filter(
   ({ decision }) => decision !== "approve_for_session",
 );
 
-/**
- * A suggested rule of this type would change the turn's permission mode; the
- * mode is the member's choice for the thread, so it is never offered.
- */
-const SET_MODE_SUGGESTION = "setMode";
-
 /** What the model reads when the user denies a tool call. */
 const DENIED_MESSAGE = "The user denied this action.";
 /** Chat shows a proposed plan up to this length; a longer one is never put
@@ -136,38 +138,91 @@ const MAX_PLAN_CHARS = CHAT_LOCAL_RUN_TOOL_LIMITS.proposedPlan;
 const PLAN_MISSING_MESSAGE =
   "No plan was given for the user to review: propose the plan's text.";
 const PLAN_TOO_LONG_MESSAGE = `The plan is too long for the user to review: keep it under ${MAX_PLAN_CHARS} characters and propose it again.`;
-const TOO_MANY_PATHS_MESSAGE =
-  "This names more files than the user can be shown at once: split it into smaller steps.";
+const TOO_LARGE_MESSAGE =
+  "This is more than the user can be shown at once: split it into smaller steps.";
 /** Rules granted for the session stay in memory, never in a settings file. */
 const SESSION_DESTINATION = "session";
 const MAX_REASON_CHARS = 2000;
+const CHANGED_MESSAGE =
+  "What this names changed after the user was asked, so their approval does not cover it: ask again.";
 
-/** The folders a suggested permission would add to those the run may use. */
-const suggestedFolders = (
-  suggestion: Readonly<Record<string, unknown>>,
-): string[] => {
-  const folders = suggestion["directories"];
-  return Array.isArray(folders)
-    ? folders.filter((folder) => typeof folder === "string")
-    : [];
-};
+const nonEmptyString = v.pipe(v.string(), v.nonEmpty());
 
-/** Everything an answer to `asked` lets the CLI touch. */
+/**
+ * The suggestions an approval can name in full, and all it sends back: rules
+ * that allow a tool, and folders to add. One of another kind, or with a field
+ * not read here, is not offered; nor is `setMode`, since the permission mode
+ * is the member's choice for the thread.
+ */
+const SessionGrantSchema = v.variant("type", [
+  v.strictObject({
+    type: v.literal("addRules"),
+    behavior: v.literal("allow"),
+    rules: v.pipe(
+      v.array(
+        v.strictObject({
+          toolName: nonEmptyString,
+          ruleContent: v.optional(v.string()),
+        }),
+      ),
+      v.minLength(1),
+    ),
+    destination: v.optional(v.string()),
+  }),
+  v.strictObject({
+    type: v.literal("addDirectories"),
+    directories: v.pipe(v.array(nonEmptyString), v.minLength(1)),
+    destination: v.optional(v.string()),
+  }),
+]);
+type SessionGrant = v.InferOutput<typeof SessionGrantSchema>;
+
+/** The suggestions of a permission request the member can be offered. */
+const sessionGrants = ({
+  permission_suggestions: suggestions = [],
+}: v.InferOutput<typeof CanUseToolRequestSchema>): SessionGrant[] =>
+  suggestions.flatMap((suggestion) => {
+    const grant = v.safeParse(SessionGrantSchema, suggestion);
+    return grant.success ? [grant.output] : [];
+  });
+
+/** Everything an approval for the session adds to what the run may do. */
+const grantsOf = (
+  suggestions: readonly SessionGrant[],
+  workspaceDir: string,
+): ApprovalGrant[] =>
+  suggestions.flatMap((suggestion): ApprovalGrant[] => {
+    switch (suggestion.type) {
+      case "addRules":
+        return suggestion.rules.map(({ toolName, ruleContent }) =>
+          ruleContent === undefined || ruleContent === ""
+            ? { type: "tool", by: "approve_for_session", name: toolName }
+            : {
+                type: "rule",
+                by: "approve_for_session",
+                name: `${toolName}(${ruleContent})`,
+              },
+        );
+      case "addDirectories":
+        return touchedPaths(suggestion.directories, workspaceDir).map(
+          (folder) => ({ type: "folder", by: "approve_for_session", folder }),
+        );
+      default:
+        suggestion satisfies never;
+        return panic("Unhandled session grant");
+    }
+  });
+
+/** Every path the call itself touches. */
 const permissionPaths = (
   {
     input,
     blocked_path: blocked,
   }: v.InferOutput<typeof CanUseToolRequestSchema>,
-  suggestions: readonly Readonly<Record<string, unknown>>[],
   workspaceDir: string,
 ) =>
   touchedPaths(
-    [
-      ...inputPaths(input),
-      ...(typeof blocked === "string" ? [blocked] : []),
-      // Approving for the session opens these folders to the run.
-      ...suggestions.flatMap(suggestedFolders),
-    ],
+    [...inputPaths(input), ...(typeof blocked === "string" ? [blocked] : [])],
     workspaceDir,
   );
 const ESCAPE = "\u001B";
@@ -222,7 +277,8 @@ type PendingInteraction =
       controlId: string;
       input: Readonly<Record<string, unknown>>;
       /** Permission rules the CLI suggests remembering, if approved. */
-      suggestions: readonly Readonly<Record<string, unknown>>[];
+      suggestions: readonly SessionGrant[];
+      about: AskedAbout;
       /**
        * The main thread's `ExitPlanMode` call this approval answers, else
        * `null`. A subagent's plan is its own: approving it does not take the
@@ -1594,6 +1650,20 @@ export class ClaudeCodeTurnSession {
     );
   }
 
+  /**
+   * What an approval for the session may add. A plan, an unchecked auto-mode
+   * call, and under an ask network a host or a command, are approved once: no
+   * rule from them outlives the call.
+   */
+  private offeredGrants(
+    asked: v.InferOutput<typeof CanUseToolRequestSchema>,
+  ): SessionGrant[] {
+    return this.approvesOnce(asked.tool_name) ||
+      asked.auto_mode_unchecked === true
+      ? []
+      : sessionGrants(asked);
+  }
+
   private permission(controlId: string, request: unknown) {
     const parsed = this.parse(
       CanUseToolRequestSchema,
@@ -1656,19 +1726,20 @@ export class ClaudeCodeTurnSession {
       });
       return;
     }
-    // A plan, an unchecked auto-mode call, and under an ask network a host or
-    // a command, are approved once: no rule from them outlives this call.
-    const suggestions =
-      this.approvesOnce(parsed.tool_name) || parsed.auto_mode_unchecked === true
-        ? []
-        : (parsed.permission_suggestions ?? []).filter(
-            ({ type }) => type !== SET_MODE_SUGGESTION,
-          );
-    const touched = permissionPaths(parsed, suggestions, this.workspaceDir);
-    if (!canShowAll(touched, this.workspaceDir)) {
+    const offered = this.offeredGrants(parsed);
+    const once = {
+      toolCall: asked,
+      paths: permissionPaths(parsed, this.workspaceDir),
+      grants: [],
+    };
+    const lasting = { ...once, grants: grantsOf(offered, this.workspaceDir) };
+    // Rules too many to show leave the approval of this one call.
+    const suggestions = canShowAll(lasting, this.workspaceDir) ? offered : [];
+    const { paths, grants } = suggestions.length === 0 ? once : lasting;
+    if (!canShowAll(once, this.workspaceDir)) {
       this.client?.respond(controlId, {
         behavior: "deny",
-        message: TOO_MANY_PATHS_MESSAGE,
+        message: TOO_LARGE_MESSAGE,
       });
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
       return;
@@ -1678,6 +1749,10 @@ export class ClaudeCodeTurnSession {
       controlId,
       input: parsed.input,
       suggestions,
+      about: askedAbout(() => [
+        permissionPaths(parsed, this.workspaceDir),
+        grantsOf(suggestions, this.workspaceDir),
+      ]),
       planToolUseId:
         proposesPlan && parentCallId === null ? parsed.tool_use_id : null,
     });
@@ -1690,7 +1765,8 @@ export class ClaudeCodeTurnSession {
         requestId,
         kind: approvalKindForTool(parsed.tool_name),
         toolCall: asked,
-        paths: touched,
+        paths,
+        grants,
         reason: reason === null ? null : plainReason(reason),
         options:
           suggestions.length > 0 ? CLAUDE_APPROVAL_OPTIONS : ONE_OFF_OPTIONS,
@@ -1754,10 +1830,14 @@ export class ClaudeCodeTurnSession {
     }
   }
 
-  private settle(requestId: string) {
+  private settle(requestId: string, closed?: "withdrawn") {
     this.pending.delete(requestId);
     this.resolved.add(requestId);
-    this.emit({ type: "interaction.resolved", requestId });
+    this.emit({
+      type: "interaction.resolved",
+      requestId,
+      ...(closed === undefined ? {} : { closed }),
+    });
   }
 
   private respond(
@@ -1777,6 +1857,22 @@ export class ClaudeCodeTurnSession {
     const client = this.client;
     if (this.lifecycle.ended || client === null) {
       return respondError("turn_ended", "The turn has already ended.");
+    }
+    // The input goes back as it was shown; where its paths lead may have
+    // changed since.
+    if (
+      interaction.type === "approval" &&
+      response.type === "approval" &&
+      response.decision !== "deny" &&
+      !isStillAsked(interaction.about)
+    ) {
+      client.respond(interaction.controlId, {
+        behavior: "deny",
+        message: CHANGED_MESSAGE,
+      });
+      this.emit({ type: "notice", notice: { kind: "approval_changed" } });
+      this.settle(requestId, "withdrawn");
+      return Result.ok();
     }
     const result = interactionResult(interaction, response);
     if (Result.isError(result)) {

@@ -625,6 +625,7 @@ describe("ACP adapter over a stdio agent", () => {
         input: { command: "rm -rf build" },
       },
       paths: [],
+      grants: [],
       reason: null,
       // `reject_always` is never offered.
       options: [

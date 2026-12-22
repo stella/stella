@@ -14,8 +14,10 @@ import path from "node:path";
 import * as v from "valibot";
 
 import {
+  CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH,
   CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS,
-  chatLocalRunApprovalPathsSchema,
+  chatLocalRunApprovalScopeSchema,
+  type ChatLocalRunKnownApprovalScope,
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
 import { repoRelativePath } from "@stll/portable-path";
@@ -25,6 +27,7 @@ import type { AcpClient } from "./acp/client";
 import { ACP_AGENT_NOTIFICATIONS } from "./acp/protocol";
 import { AcpTurnSession } from "./acp/turn";
 import type { HarnessTurn } from "./adapter";
+import { approvalPathNames, touchedPattern } from "./approval-paths";
 import type { ClaudeCliClient } from "./claude-code/cli-client";
 import { ClaudeCodeTurnSession } from "./claude-code/turn";
 import type { AppServerClient } from "./codex/app-server-client";
@@ -85,14 +88,22 @@ type Asked = {
   asked: readonly string[];
   /** The folder the call works in, as the harness names it. */
   cwd: string;
+  /** What the harness offers to remember for the session. */
+  suggestions?: readonly unknown[];
+  /** The folder a change asks to open whole. */
+  grantRoot?: string;
+  /** The command asked about, for a harness that asks about one. */
+  command?: string;
 };
 type Drive = (call: Asked) => {
   turn: HarnessTurn;
   answers: unknown[];
+  /** The call changes to `files` as its harness reports it, if it can. */
+  change: ((files: readonly string[]) => void) | null;
   stop: () => void;
 };
 
-const claude: Drive = ({ opened, asked }) => {
+const claude: Drive = ({ opened, asked, suggestions = [] }) => {
   const answers: unknown[] = [];
   const session = new ClaudeCodeTurnSession({
     workspaceDir: WORKSPACE,
@@ -136,10 +147,12 @@ const claude: Drive = ({ opened, asked }) => {
     tool_name: use.name,
     tool_use_id: use.id,
     input: { paths: asked },
+    permission_suggestions: suggestions,
   });
   return {
     turn: session.turn(),
     answers,
+    change: null,
     stop: () => {
       session.abandon();
     },
@@ -148,7 +161,7 @@ const claude: Drive = ({ opened, asked }) => {
 
 const codex =
   (asks: "command" | "file_change"): Drive =>
-  ({ opened, asked, cwd }) => {
+  ({ opened, asked, cwd, grantRoot, command = "cat asked" }) => {
     const answers: unknown[] = [];
     const session = new CodexTurnSession({
       workspaceDir: WORKSPACE,
@@ -178,6 +191,14 @@ const codex =
       continuation: { type: "fresh" },
     });
     const target = { ...turn, itemId: "item-1" };
+    const changes = (files: readonly string[]) =>
+      files.map((file) => ({ path: file, kind: { type: "add" }, diff: "x" }));
+    const patch = (files: readonly string[]) => {
+      session.handlers.notification("item/fileChange/patchUpdated", {
+        ...target,
+        changes: changes(files),
+      });
+    };
     if (asks === "command") {
       session.handlers.notification("item/started", {
         ...turn,
@@ -190,13 +211,11 @@ const codex =
       });
       session.handlers.request(1, "item/commandExecution/requestApproval", {
         ...target,
-        command: "cat asked",
+        command,
         cwd,
         commandActions: asked.map((file) => ({ type: "read", path: file })),
       });
     } else {
-      const changes = (files: readonly string[]) =>
-        files.map((file) => ({ path: file, kind: { type: "add" }, diff: "x" }));
       session.handlers.notification("item/started", {
         ...turn,
         item: {
@@ -206,15 +225,16 @@ const codex =
           status: "inProgress",
         },
       });
-      session.handlers.notification("item/fileChange/patchUpdated", {
+      patch(asked);
+      session.handlers.request(1, "item/fileChange/requestApproval", {
         ...target,
-        changes: changes(asked),
+        grantRoot,
       });
-      session.handlers.request(1, "item/fileChange/requestApproval", target);
     }
     return {
       turn: session.turn(),
       answers,
+      change: asks === "file_change" ? patch : null,
       stop: () => {
         session.abandon();
       },
@@ -278,10 +298,58 @@ const acp: Drive = ({ opened, asked, cwd }) => {
   return {
     turn: session.turn(),
     answers,
+    change: (files) => {
+      update(CHILD, {
+        toolCallId: call.toolCallId,
+        sessionUpdate: "tool_call_update",
+        locations: locations(files),
+      });
+    },
     stop: () => {
       session.abandon();
     },
   };
+};
+
+/** `turn` asked about its call, then answered once `meanwhile` ran. */
+const answered = async (
+  { turn, stop }: ReturnType<Drive>,
+  decision: "approve" | "approve_for_session",
+  meanwhile: () => void = () => undefined,
+) => {
+  const source = turn.events[Symbol.asyncIterator]();
+  const events: HarnessEvent[] = [];
+  for (;;) {
+    const next = await source.next();
+    if (next.done === true) {
+      throw new Error(`The turn asked nothing: ${JSON.stringify(events)}`);
+    }
+    events.push(next.value);
+    if (next.value.type === "approval.requested") {
+      meanwhile();
+      const taken = await turn.respond({
+        type: "approval",
+        requestId: next.value.request.requestId,
+        decision,
+      });
+      expect(Result.isOk(taken)).toBe(true);
+      break;
+    }
+  }
+  // What the answer emitted is there already; the turn itself goes on.
+  const after: HarnessEvent[] = [];
+  for (;;) {
+    const next = await source.next();
+    if (next.done === true) {
+      break;
+    }
+    after.push(next.value);
+    if (next.value.type === "interaction.resolved") {
+      break;
+    }
+  }
+  stop();
+  return { events, after };
 };
 
 const ADAPTERS = [
@@ -307,16 +375,16 @@ const interruptSchema = v.object({
   outcome: v.object({
     interrupts: v.array(
       v.object({
-        metadata: v.object({ paths: chatLocalRunApprovalPathsSchema }),
+        metadata: v.object({ scope: chatLocalRunApprovalScopeSchema }),
       }),
     ),
   }),
 });
 
-/** The paths the turn's approval leaves the computer with. */
-const sentPaths = async (
+/** What the turn's approval leaves the computer with. */
+const sentScope = async (
   events: readonly HarnessEvent[],
-): Promise<readonly string[]> => {
+): Promise<ChatLocalRunKnownApprovalScope> => {
   async function* source() {
     for (const event of events) {
       yield await Promise.resolve(event);
@@ -339,10 +407,17 @@ const sentPaths = async (
     .filter((chunk) => chunk.type === EventType.RUN_FINISHED)
     .map((chunk) => v.safeParse(interruptSchema, chunk))
     .find(({ success }) => success);
-  return pause?.success === true
-    ? pause.output.outcome.interrupts.flatMap(({ metadata }) => metadata.paths)
-    : [];
+  const scope =
+    pause?.success === true
+      ? pause.output.outcome.interrupts[0]?.metadata.scope
+      : undefined;
+  if (scope?.type !== "known") {
+    throw new Error("The approval said nothing of its scope");
+  }
+  return scope;
 };
+const sentPaths = async (events: readonly HarnessEvent[]) =>
+  (await sentScope(events)).paths;
 
 /** The file a shown name means: its spellings undone, read from the folder. */
 const meant = (name: string) => {
@@ -474,6 +549,214 @@ describe.each(ADAPTERS)("an approval of $name", ({ name, drive, worksIn }) => {
   });
 });
 
+describe.each(ADAPTERS)("an answer to an approval of $name", ({ drive }) => {
+  const GIVEN_ANSWER = /"allow"|"accept"|"yes"/u;
+  const REFUSED_ANSWER = /"deny"|"decline"|"no"/u;
+  const refused = async (
+    asked: ReturnType<Drive>,
+    meanwhile: () => void,
+    decision: "approve" | "approve_for_session" = "approve",
+  ) => {
+    const { after } = await answered(asked, decision, meanwhile);
+    expect(JSON.stringify(asked.answers)).toMatch(REFUSED_ANSWER);
+    expect(JSON.stringify(asked.answers)).not.toMatch(GIVEN_ANSWER);
+    expect(after).toContainEqual({
+      type: "notice",
+      notice: { kind: "approval_changed" },
+    });
+    expect(after.at(-1)).toMatchObject({
+      type: "interaction.resolved",
+      closed: "withdrawn",
+    });
+  };
+
+  test("reaches the call it was asked about", async () => {
+    const asked = drive({ opened: ["a.md"], asked: ["b.md"], cwd: WORKSPACE });
+    const { after } = await answered(asked, "approve");
+    expect(JSON.stringify(asked.answers)).toMatch(GIVEN_ANSWER);
+    expect(after.at(-1)).not.toHaveProperty("closed");
+  });
+
+  test("is not given to a call that names other files by then", async () => {
+    const asked = drive({ opened: ["a.md"], asked: ["b.md"], cwd: WORKSPACE });
+    const { change } = asked;
+    if (change === null) {
+      // The answer carries the call itself, or the request names all of it.
+      asked.stop();
+      return;
+    }
+    await refused(asked, () => {
+      change(["b.md", "c.md"]);
+    });
+  });
+
+  test("is not given to a call whose path leads elsewhere by then", async () => {
+    const link = path.join(FOLDER, "moving");
+    symlinkSync(path.join(FOLDER, "child"), link);
+    try {
+      await refused(
+        drive({ opened: ["a.md"], asked: ["moving/b.md"], cwd: WORKSPACE }),
+        () => {
+          rmSync(link);
+          symlinkSync(OUTSIDE, link);
+        },
+      );
+    } finally {
+      rmSync(link, { force: true });
+    }
+  });
+});
+
+describe("what an approval allows beyond its one action", () => {
+  const ASKED = { opened: ["a.md"], asked: ["a.md"], cwd: WORKSPACE };
+  const RULE = {
+    type: "addRules",
+    behavior: "allow",
+    destination: "localSettings",
+    rules: [
+      { toolName: "Bash", ruleContent: "git push:*" },
+      { toolName: "WebSearch" },
+    ],
+  };
+  const FOLDERS = {
+    type: "addDirectories",
+    directories: [OUTSIDE, "link"],
+    destination: "localSettings",
+  };
+
+  test("is every rule and folder a session answer sends back, each named", async () => {
+    const suggestions = [RULE, FOLDERS];
+    const asked = claude({ ...ASKED, suggestions });
+    const { events } = await answered(asked, "approve_for_session");
+    const scope = await sentScope(events);
+    expect(scope.paths).toEqual(["a.md"]);
+    const by = "approve_for_session";
+    expect(scope.grants).toEqual([
+      { type: "rule", by, name: "Bash(git push:*)" },
+      { type: "tool", by, name: "WebSearch" },
+      { type: "folder", by, name: OUTSIDE },
+    ]);
+    expect(asked.answers).toMatchObject([
+      {
+        behavior: "allow",
+        updatedPermissions: suggestions.map((suggestion) => ({
+          ...suggestion,
+          destination: "session",
+        })),
+      },
+    ]);
+  });
+
+  test("leaves out of the card and the answer alike what it cannot name", async () => {
+    const asked = claude({
+      ...ASKED,
+      suggestions: [
+        RULE,
+        { type: "setMode", mode: "acceptEdits" },
+        { type: "removeRules", behavior: "deny", rules: RULE.rules },
+        { ...RULE, behavior: "deny" },
+        { ...RULE, rules: [{ ...RULE.rules[0], scope: "everywhere" }] },
+      ],
+    });
+    const { events } = await answered(asked, "approve_for_session");
+    expect((await sentScope(events)).grants).toHaveLength(2);
+    expect(asked.answers).toEqual([
+      {
+        behavior: "allow",
+        updatedInput: { paths: ["a.md"] },
+        updatedPermissions: [{ ...RULE, destination: "session" }],
+      },
+    ]);
+  });
+
+  test("is not offered when it is too much to show, and the one action still is", async () => {
+    const { turn, stop } = claude({
+      ...ASKED,
+      suggestions: [
+        {
+          ...RULE,
+          rules: Array.from({ length: COUNT + 1 }, (_, index) => ({
+            toolName: `tool-${String(index)}`,
+          })),
+        },
+      ],
+    });
+    const asked = (await untilAsked(turn)).at(-1);
+    stop();
+    if (asked?.type !== "approval.requested") {
+      throw new Error(`The turn asked nothing: ${JSON.stringify(asked)}`);
+    }
+    expect(asked.request.grants).toEqual([]);
+    expect(asked.request.options.map(({ decision }) => decision)).toEqual([
+      "approve",
+      "deny",
+    ]);
+  });
+
+  test("is a whole folder a change asks to open, apart from its files", async () => {
+    const { turn, stop } = codex("file_change")({
+      ...ASKED,
+      grantRoot: OUTSIDE,
+    });
+    const scope = await sentScope(await untilAsked(turn));
+    stop();
+    expect(scope).toEqual({
+      type: "known",
+      paths: ["a.md"],
+      command: null,
+      grants: [{ type: "folder", by: "approve", name: OUTSIDE }],
+    });
+  });
+});
+
+describe("a command an approval runs", () => {
+  const asks = async (command: string) => {
+    const { turn, answers, stop } = codex("command")({
+      opened: [],
+      asked: [],
+      cwd: WORKSPACE,
+      command,
+    });
+    const events = await untilAsked(turn);
+    stop();
+    return { answers, events };
+  };
+
+  test("is carried whole, hidden characters spelled out", async () => {
+    const command = `printf 'a  b'\n\t${"x".repeat(400)}\nrm -r \u202Edlo`;
+    const { events } = await asks(command);
+    expect((await sentScope(events)).command).toBe(
+      command.replace("\u202E", "\\u{202e}"),
+    );
+  });
+
+  test("is declined when it is too long to show", async () => {
+    const { answers, events } = await asks(
+      "x".repeat(CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH + 1),
+    );
+    expect(events.at(-1)).toEqual({
+      type: "notice",
+      notice: { kind: "approval_not_shown" },
+    });
+    expect(answers).toEqual([{ decision: "decline" }]);
+  });
+});
+
+describe("a pattern", () => {
+  test("follows a link before a parent folder, and stays as asked where it cannot", () => {
+    const up = path.dirname(OUTSIDE);
+    expect(touchedPattern("link/../*.md", WORKSPACE)).toEqual({
+      type: "pattern",
+      path: path.join(up, "*.md"),
+    });
+    for (const unknown of ["missing/../*.md", "*/../../*.md"]) {
+      const touched = touchedPattern(unknown, WORKSPACE);
+      expect(touched).toEqual({ type: "unplaced", path: unknown });
+      expect(approvalPathNames([touched], WORKSPACE)).toEqual([`…/${unknown}`]);
+    }
+  });
+});
+
 describe("an approval of a changed call", () => {
   test("shows the input the answer sends back, not the one the call opened with", async () => {
     const { turn, answers, stop } = claude({
@@ -545,11 +828,11 @@ describe("a request for more access", () => {
     });
     const events = await untilAsked(session.turn());
     session.abandon();
-    return { answers, events, sent: await sentPaths(events) };
+    return { answers, events };
   };
 
   test("names each folder, pattern and whole disk it opens", async () => {
-    const { sent } = await permissionsAsked({
+    const { events } = await permissionsAsked({
       read: ["child"],
       write: [OUTSIDE],
       entries: [
@@ -557,7 +840,12 @@ describe("a request for more access", () => {
         { path: { type: "special", value: { kind: "root" } }, access: "read" },
       ],
     });
-    expect(sent).toEqual(["child", OUTSIDE, path.parse(ROOT).root, "**/*.md"]);
+    expect(await sentPaths(events)).toEqual([
+      "child",
+      OUTSIDE,
+      path.parse(ROOT).root,
+      "**/*.md",
+    ]);
   });
 
   test("is declined when a part of it has no name to show", async () => {

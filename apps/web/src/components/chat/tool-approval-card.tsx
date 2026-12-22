@@ -20,7 +20,13 @@ import {
   type BrowserStepDecision,
 } from "@stll/api-contract/browser-step-gate";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
-import { localRunApprovalPathsView } from "@stll/api-contract/chat-local-run-approval-paths";
+import {
+  CHAT_LOCAL_RUN_GRANTING_ANSWERS,
+  type ChatLocalRunApprovalGrant,
+  type ChatLocalRunApprovalScope,
+  isLocalRunCommandShortened,
+  localRunApprovalPathsView,
+} from "@stll/api-contract/chat-local-run-approval-paths";
 import {
   localRunApprovalSubtitle,
   localRunProposedPlan,
@@ -418,7 +424,7 @@ type ToolApprovalCardProps = {
   isTurnActive: boolean;
   part: ApprovalToolPart;
   /** Every file and folder the action touches; none for a tool of stella's. */
-  paths: readonly string[];
+  scope: ChatLocalRunApprovalScope | null;
 };
 
 // Connector reads only decorate the card with an icon; the approval stays
@@ -848,7 +854,7 @@ export const ToolApprovalCard = ({
   isAwaitingUser,
   isTurnActive,
   part,
-  paths,
+  scope,
 }: ToolApprovalCardProps) => {
   const {
     activeOrganizationId,
@@ -1054,10 +1060,10 @@ export const ToolApprovalCard = ({
         externalInput={showsExternalInput ? externalInput : undefined}
         isAwaitingDecision={isAwaitingDecision}
         part={part}
-        paths={paths}
+        scope={scope}
         providerName={externalMcpProviderName ?? label}
       />
-      <ApprovalPaths paths={paths} />
+      {scope !== null && <ApprovalScope scope={scope} />}
       {failureLabelKey !== undefined && (
         <div className="px-3">
           <ToolCallRawError rawErrorDetails={rawErrorDetails} />
@@ -1152,7 +1158,7 @@ const ToolApprovalSummary = ({
   externalInput,
   isAwaitingDecision,
   part,
-  paths,
+  scope,
   providerName,
 }: {
   activeFileName: string | undefined;
@@ -1160,7 +1166,7 @@ const ToolApprovalSummary = ({
   externalInput: unknown;
   isAwaitingDecision: boolean;
   part: ApprovalToolPart;
-  paths: readonly string[];
+  scope: ChatLocalRunApprovalScope | null;
   providerName: string;
 }) => {
   if (part.state === "input-streaming") {
@@ -1218,7 +1224,7 @@ const ToolApprovalSummary = ({
       {name === LOCAL_RUN_PERMISSIONS_TOOL && (
         <LocalRunPermissionsSummary input={input} />
       )}
-      <LocalRunToolSummary input={input} name={name} paths={paths} />
+      <LocalRunToolSummary input={input} name={name} scope={scope} />
     </>
   );
 };
@@ -1232,15 +1238,15 @@ const ToolApprovalSummary = ({
 const LocalRunToolSummary = ({
   input,
   name,
-  paths,
+  scope,
 }: {
   input: unknown;
   name: string;
-  paths: readonly string[];
+  scope: ChatLocalRunApprovalScope | null;
 }) => {
   const localRunSubtitleText = useLocalRunSubtitleText();
   const subtitle = localRunSubtitleText(
-    localRunApprovalSubtitle({ name, input, paths }),
+    localRunApprovalSubtitle({ name, input, scope }),
   );
   if (subtitle === null || subtitle === "") {
     return null;
@@ -1277,6 +1283,120 @@ const LocalRunPermissionsSummary = ({ input }: { input: unknown }) => {
 };
 
 /**
+ * All an approval of a coding agent's action allows, whatever tool asks: its
+ * whole command, every path it touches, and what else the answer opens.
+ */
+const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
+  const t = useTranslations();
+  switch (scope.type) {
+    case "unknown":
+      return (
+        <p className="border-border/50 border-t px-3 py-2 text-xs">
+          {t("chat.localRun.approvalScopeUnknown")}
+        </p>
+      );
+    case "known":
+      return (
+        <>
+          {scope.command !== null &&
+            isLocalRunCommandShortened(scope.command) && (
+              <ApprovalCommand command={scope.command} />
+            )}
+          <ApprovalPaths paths={scope.paths} />
+          <ApprovalGrants grants={scope.grants} />
+        </>
+      );
+    default:
+      scope satisfies never;
+      return panic("Unknown approval scope");
+  }
+};
+
+/** Says that the step's line cuts the command, and opens the whole of it. */
+const ApprovalCommand = ({ command }: { command: string }) => {
+  const t = useTranslations();
+  const [extent, setExtent] = useState<"start" | "all">("start");
+  return (
+    <div className="border-border/50 border-t text-xs">
+      {extent === "all" ? (
+        <ScrollArea axis="vertical" className="max-h-96">
+          <pre
+            aria-label={t("chat.localRun.approvalCommand")}
+            className="px-3 py-2 font-mono wrap-anywhere whitespace-pre-wrap"
+            dir="ltr"
+          >
+            {command}
+          </pre>
+        </ScrollArea>
+      ) : (
+        <div className="px-3 py-2">
+          <p>{t("chat.localRun.approvalCommandShortened")}</p>
+          <Button
+            className="mt-1"
+            onClick={() => {
+              setExtent("all");
+            }}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            {t("chat.localRun.approvalCommandShow")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const GRANT_LABELS = {
+  folder: "chat.localRun.approvalGrantFolder",
+  tool: "chat.localRun.approvalGrantTool",
+  rule: "chat.localRun.approvalGrantRule",
+} as const satisfies Record<ChatLocalRunApprovalGrant["type"], string>;
+
+const GRANTED_BY = {
+  approve: "chat.localRun.approvalAlsoAllows",
+  approve_for_session: "chat.localRun.approvalAlsoAllowsInConversation",
+} as const satisfies Record<ChatLocalRunApprovalGrant["by"], string>;
+
+/** What an answer allows beyond the one action, under the answer giving it. */
+const ApprovalGrants = ({
+  grants,
+}: {
+  grants: readonly ChatLocalRunApprovalGrant[];
+}) => {
+  const t = useTranslations();
+  return CHAT_LOCAL_RUN_GRANTING_ANSWERS.map((by) => {
+    const given = grants.filter((grant) => grant.by === by);
+    return given.length === 0 ? null : (
+      <div className="border-border/50 border-t text-xs" key={by}>
+        <ScrollArea axis="vertical" className="max-h-96">
+          <div className="px-3 py-2">
+            <p>{t(GRANTED_BY[by])}</p>
+            <ul aria-label={t(GRANTED_BY[by])} className="mt-1 space-y-1">
+              {given.map(({ type, name }) => (
+                <li key={`${type}:${name}`}>
+                  <span className="text-muted-foreground block">
+                    {t(GRANT_LABELS[type])}
+                  </span>
+                  <BidiText
+                    as="span"
+                    className="wrap-anywhere whitespace-pre-wrap"
+                    direction="ltr"
+                  >
+                    {name}
+                  </BidiText>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </ScrollArea>
+      </div>
+    );
+  });
+};
+
+/**
  * Every file and folder an approval touches, whatever tool asks: the first
  * ones, then how many follow, which opens the rest. A long path wraps.
  */
@@ -1291,7 +1411,7 @@ const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
     <div className="border-border/50 border-t px-3 py-2 text-xs">
       <ul aria-label={t("chat.localRun.approvalPaths")} className="space-y-1">
         {shown.map((path) => (
-          <li className="wrap-anywhere" key={path}>
+          <li className="wrap-anywhere whitespace-pre-wrap" key={path}>
             <BidiText as="span" direction="ltr">
               {path}
             </BidiText>

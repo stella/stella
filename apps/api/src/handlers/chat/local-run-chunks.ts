@@ -37,6 +37,7 @@ import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
   chatLocalRunRequestSchema,
+  closedLocalRunAsk,
   DESKTOP_RUNNER_REQUEST_EVENT,
   type DesktopRunnerRequestEvent,
   desktopRunnerRequestEventSchema,
@@ -747,7 +748,7 @@ const approvalInterrupt = (
       reason,
       ...(name === null ? {} : { toolName: name }),
       input,
-      paths: metadata["paths"],
+      scope: metadata["scope"],
       ...(APPROVAL_KINDS.has(approvalKind) ? { approvalKind } : {}),
       decisions: Array.isArray(decisions)
         ? decisions.filter((decision) => APPROVAL_DECISIONS.has(decision))
@@ -1039,7 +1040,7 @@ const createRunRequests = (rewrite: RewriteContext) => {
             reason: metadata["reason"] ?? null,
             toolName: metadata["toolName"] ?? null,
             input: metadata["input"],
-            paths: metadata["paths"],
+            scope: metadata["scope"],
             approvalKind: metadata["approvalKind"] ?? null,
             decisions: metadata["decisions"],
           }
@@ -1096,7 +1097,11 @@ const createRunRequests = (rewrite: RewriteContext) => {
       if (request?.status !== "pending") {
         return [];
       }
-      requests.set(requestId, { ...request, ...closed });
+      requests.set(requestId, {
+        ...request,
+        ...closed,
+        ask: closedLocalRunAsk(request.ask),
+      });
       return restated();
     },
     /**
@@ -1118,7 +1123,11 @@ const createRunRequests = (rewrite: RewriteContext) => {
         ({ status }) => status === "pending",
       );
       for (const request of open) {
-        requests.set(request.requestId, { ...request, ...closed });
+        requests.set(request.requestId, {
+          ...request,
+          ...closed,
+          ask: closedLocalRunAsk(request.ask),
+        });
       }
       return open.length === 0 ? [] : restated();
     },

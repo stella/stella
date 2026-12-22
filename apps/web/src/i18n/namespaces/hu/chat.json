@@ -508,8 +508,17 @@
       "sendKeepFiles": "Küldés, fájlok megtartása"
     },
     "localRun": {
+      "approvalAlsoAllows": "Az engedélyezéssel ezt is engedélyezi:",
+      "approvalAlsoAllowsInConversation": "A beszélgetésre szóló engedélyezéssel további kérdés nélkül ezt is engedélyezi:",
+      "approvalCommand": "Teljes parancs",
+      "approvalCommandShortened": "Csak a parancs eleje látható.",
+      "approvalCommandShow": "Teljes parancs megjelenítése",
+      "approvalGrantFolder": "Minden a mappában",
+      "approvalGrantRule": "Minden, a szabálynak megfelelő művelet",
+      "approvalGrantTool": "Az eszköz minden használata",
       "approvalMorePaths": "{count, plural, one {és további # fájl} other {és további # fájl}}",
       "approvalPaths": "Fájlok és mappák",
+      "approvalScopeUnknown": "Nem ismert, mely fájlokat érinti, és mi mást engedélyez.",
       "backgroundTasks": "{count, plural, one {# háttérfeladat fut} other {# háttérfeladat fut}}",
       "desktopSettingsSteps": "A számítógépén a stella desktopban nyissa meg a Beállítások › Általános › AI-előfizetések részt.",
       "errorActionsUnchecked": "A számítógépén futó kódoló ügynök nem tudta ellenőrizni néhány műveletét, ezért azok nem futottak le. Válasszon másik lehetőséget az Engedélyek menüben, hogy rákérdezzen ezekre, majd küldje el újra.",
@@ -542,7 +551,8 @@
       "limitResumeScheduled": "{time} után automatikusan folytatódik.",
       "notices": {
         "agentNotice": "A számítógépén futó kódoló ügynök problémát jelzett, majd folytatta a munkát. Ha a válasz nem stimmel, ellenőrizze az ügynököt azon a számítógépen, vagy küldje el újra az üzenetét.",
-        "approvalNotShown": "A számítógépén futó kódoló ügynök olyan műveletet kért, amelynek nem minden érintett fájlját lehetett megjeleníteni, ezért a rendszer elutasította. Kérje a munkát kisebb lépésekben.",
+        "approvalChanged": "A számítógépén futó kódoló ügynök módosított egy műveletet, miután engedélyt kért rá, ezért a rendszer nem használta fel a jóváhagyását, és elutasította a műveletet. Kérje újra, ha továbbra is szeretné.",
+        "approvalNotShown": "A számítógépén futó kódoló ügynök olyan műveletet kért, amelyet nem lehetett teljes egészében megjeleníteni, ezért a rendszer elutasította. Kérje a munkát kisebb lépésekben.",
         "browserUnavailable": "A böngészőt nem sikerült elindítani ehhez az üzenethez, ezért az ügynök nélküle dolgozott.",
         "configWarning": "A számítógépén futó kódoló ügynök figyelmeztetett a saját beállításaira, majd folytatta a munkát. Ha valami nem stimmel, ellenőrizze a beállításait azon a számítógépen.",
         "recovered": "A modell ismét válaszolt, miután a számítógépén futó kódoló ügynök újra próbálkozott.",

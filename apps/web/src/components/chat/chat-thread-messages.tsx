@@ -3545,7 +3545,7 @@ const renderToolCallPart = (
   const request = readOnly
     ? null
     : localRunRequestOfCall(message.metadata, part.id);
-  const { part: askedPart, paths } = askedLocalRunCall(part, request);
+  const { part: askedPart, scope } = askedLocalRunCall(part, request);
   const approvalCard = (asked: ApprovalToolPart, awaiting: boolean) => (
     <ToolApprovalCard
       action={action}
@@ -3554,7 +3554,7 @@ const renderToolCallPart = (
       isTurnActive={isTurnActive}
       key={part.id}
       part={asked}
-      paths={paths}
+      scope={scope}
     />
   );
   const toolCallCard = (

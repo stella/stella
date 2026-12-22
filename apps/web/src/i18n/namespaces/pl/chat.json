@@ -508,8 +508,17 @@
       "sendKeepFiles": "Wyślij, zachowaj pliki"
     },
     "localRun": {
+      "approvalAlsoAllows": "Zezwolenie obejmuje także:",
+      "approvalAlsoAllowsInConversation": "Zezwolenie w tej rozmowie obejmuje także, bez ponownego pytania:",
+      "approvalCommand": "Pełne polecenie",
+      "approvalCommandShortened": "Pokazano tylko początek polecenia.",
+      "approvalCommandShow": "Pokaż pełne polecenie",
+      "approvalGrantFolder": "Wszystko w folderze",
+      "approvalGrantRule": "Każde działanie zgodne z regułą",
+      "approvalGrantTool": "Każde użycie narzędzia",
       "approvalMorePaths": "{count, plural, one {i jeszcze # plik} few {i jeszcze # pliki} many {i jeszcze # plików} other {i jeszcze # pliku}}",
       "approvalPaths": "Pliki i foldery",
+      "approvalScopeUnknown": "Nie wiadomo, których plików to dotyczy ani na co jeszcze zezwala.",
       "backgroundTasks": "{count, plural, one {# zadanie działa w tle} few {# zadania działają w tle} many {# zadań działa w tle} other {# zadania działa w tle}}",
       "desktopSettingsSteps": "W stella desktop na swoim komputerze otwórz Ustawienia › Ogólne › Subskrypcje AI.",
       "errorActionsUnchecked": "Agent programistyczny na Twoim komputerze nie mógł sprawdzić niektórych swoich działań, więc nie zostały wykonane. Wybierz inną opcję w menu Uprawnienia, aby pytał Cię o nie, i wyślij to ponownie.",
@@ -542,7 +551,8 @@
       "limitResumeScheduled": "Wznowimy automatycznie po {time}.",
       "notices": {
         "agentNotice": "Agent programistyczny na Twoim komputerze zgłosił problem i kontynuował pracę. Jeśli odpowiedź wygląda nie tak, sprawdź agenta na tym komputerze lub wyślij wiadomość ponownie.",
-        "approvalNotShown": "Agent programistyczny na Twoim komputerze poprosił o działanie, dla którego nie można było pokazać wszystkich plików, więc zostało odrzucone. Zleć pracę w mniejszych krokach.",
+        "approvalChanged": "Agent programistyczny na Twoim komputerze zmienił działanie po zapytaniu o zgodę, więc Twoja zgoda nie została użyta, a działanie odrzucono. Poproś o nie ponownie, jeśli nadal go chcesz.",
+        "approvalNotShown": "Agent programistyczny na Twoim komputerze poprosił o działanie, którego nie można było pokazać w całości, więc zostało odrzucone. Zleć pracę w mniejszych krokach.",
         "browserUnavailable": "Nie udało się uruchomić przeglądarki dla tej wiadomości, więc agent pracował bez niej.",
         "configWarning": "Agent programistyczny na Twoim komputerze ostrzegł o problemie we własnych ustawieniach i kontynuował pracę. Jeśli coś wygląda nie tak, sprawdź jego ustawienia na tym komputerze.",
         "recovered": "Model znów odpowiedział, gdy agent programistyczny na Twoim komputerze spróbował ponownie.",

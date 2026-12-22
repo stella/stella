@@ -508,8 +508,17 @@
       "sendKeepFiles": "Saada, jäta failid alles"
     },
     "localRun": {
+      "approvalAlsoAllows": "Lubades lubate ka:",
+      "approvalAlsoAllowsInConversation": "Selles vestluses lubades lubate ilma uuesti küsimata ka:",
+      "approvalCommand": "Täielik käsk",
+      "approvalCommandShortened": "Näidatud on ainult käsu algus.",
+      "approvalCommandShow": "Näita täielikku käsku",
+      "approvalGrantFolder": "Kõik kaustas",
+      "approvalGrantRule": "Iga reeglile vastav toiming",
+      "approvalGrantTool": "Tööriista iga kasutus",
       "approvalMorePaths": "{count, plural, one {ja veel # fail} other {ja veel # faili}}",
       "approvalPaths": "Failid ja kaustad",
+      "approvalScopeUnknown": "Pole teada, milliseid faile see puudutab ja mida veel lubab.",
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
@@ -542,7 +551,8 @@
       "limitResumeScheduled": "Jätkub automaatselt alates {time}.",
       "notices": {
         "agentNotice": "Teie arvutis töötav programmeerimisagent teatas probleemist ja jätkas tööd. Kui vastus tundub vale, kontrollige agenti selles arvutis või saatke sõnum uuesti.",
-        "approvalNotShown": "Teie arvutis töötav programmeerimisagent küsis luba toiminguks, mille kõiki faile ei saanud teile näidata, seega lükati see tagasi. Andke töö väiksemate sammudena.",
+        "approvalChanged": "Teie arvutis töötav programmeerimisagent muutis toimingut pärast loa küsimist, seega teie nõusolekut ei kasutatud ja toiming lükati tagasi. Kui soovite seda endiselt, küsige uuesti.",
+        "approvalNotShown": "Teie arvutis töötav programmeerimisagent küsis luba toiminguks, mida ei saanud teile täielikult näidata, seega lükati see tagasi. Andke töö väiksemate sammudena.",
         "browserUnavailable": "Selle sõnumi jaoks ei õnnestunud brauserit käivitada, seega töötas agent ilma selleta.",
         "configWarning": "Teie arvutis töötav programmeerimisagent hoiatas oma seadete pärast ja jätkas tööd. Kui miski tundub vale, kontrollige tema seadeid selles arvutis.",
         "recovered": "Mudel vastas jälle pärast seda, kui teie arvutis töötav programmeerimisagent uuesti proovis.",

@@ -686,7 +686,11 @@ describe("auto mode unchecked tool approvals", () => {
       tool_use_id: "tool-1",
       auto_mode_unchecked: true,
       permission_suggestions: [
-        { type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls" }] },
+        {
+          type: "addRules",
+          behavior: "allow",
+          rules: [{ toolName: "Bash", ruleContent: "ls" }],
+        },
       ],
     });
     const turn = session.turn();

@@ -1,9 +1,16 @@
 import { useState } from "react";
 
+import { panic } from "better-result";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import { localRunApprovalPathsView } from "@stll/api-contract/chat-local-run-approval-paths";
+import {
+  CHAT_LOCAL_RUN_GRANTING_ANSWERS,
+  type ChatLocalRunApprovalGrant,
+  type ChatLocalRunApprovalScope,
+  isLocalRunCommandShortened,
+  localRunApprovalPathsView,
+} from "@stll/api-contract/chat-local-run-approval-paths";
 import {
   type ChatLocalRunRequest,
   type ChatLocalRunRequestAnswer,
@@ -48,7 +55,7 @@ type ApprovalAsk = Extract<ChatLocalRunRequest["ask"], { kind: "approval" }>;
  * that already says it is not repeated.
  */
 const LocalRunApprovalAbout = ({
-  ask: { input, message, paths, toolName },
+  ask: { input, message, scope, toolName },
 }: {
   ask: ApprovalAsk;
 }) => {
@@ -71,7 +78,7 @@ const LocalRunApprovalAbout = ({
   }
   const about =
     localRunProposedPlan({ name: toolName, input }) ??
-    subtitleText(localRunApprovalSubtitle({ name: toolName, input, paths }));
+    subtitleText(localRunApprovalSubtitle({ name: toolName, input, scope }));
   return about === null || about === "" || about === message ? null : (
     <Text selectable>{about}</Text>
   );
@@ -109,6 +116,97 @@ const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
       ) : null}
     </View>
   );
+};
+
+/** Says that the message cuts the command, and opens the whole of it. */
+const ApprovalCommand = ({ command }: { command: string }) => {
+  const t = useTranslations("chat");
+  const [extent, setExtent] = useState<"start" | "all">("start");
+  return extent === "all" ? (
+    <View className="gap-1">
+      <Text variant="caption">{t("localRun.approvalCommand")}</Text>
+      <Text selectable style={{ writingDirection: "ltr" }}>
+        {command}
+      </Text>
+    </View>
+  ) : (
+    <View className="gap-1">
+      <Text variant="caption">{t("localRun.approvalCommandShortened")}</Text>
+      <Button
+        onPress={() => {
+          setExtent("all");
+        }}
+        size="sm"
+        variant="ghost"
+      >
+        {t("localRun.approvalCommandShow")}
+      </Button>
+    </View>
+  );
+};
+
+const GRANT_LABELS = {
+  folder: "localRun.approvalGrantFolder",
+  tool: "localRun.approvalGrantTool",
+  rule: "localRun.approvalGrantRule",
+} as const satisfies Record<ChatLocalRunApprovalGrant["type"], string>;
+
+const GRANTED_BY = {
+  approve: "localRun.approvalAlsoAllows",
+  approve_for_session: "localRun.approvalAlsoAllowsInConversation",
+} as const satisfies Record<ChatLocalRunApprovalGrant["by"], string>;
+
+/** What an answer allows beyond the one action, under the answer giving it. */
+const ApprovalGrants = ({
+  grants,
+}: {
+  grants: readonly ChatLocalRunApprovalGrant[];
+}) => {
+  const t = useTranslations("chat");
+  return CHAT_LOCAL_RUN_GRANTING_ANSWERS.map((by) => {
+    const given = grants.filter((grant) => grant.by === by);
+    return given.length === 0 ? null : (
+      <View className="gap-1" key={by}>
+        <Text variant="caption">{t(GRANTED_BY[by])}</Text>
+        {given.map(({ type, name }) => (
+          <View key={`${type}:${name}`}>
+            <Text variant="caption">{t(GRANT_LABELS[type])}</Text>
+            <Text selectable style={{ writingDirection: "ltr" }}>
+              {name}
+            </Text>
+          </View>
+        ))}
+      </View>
+    );
+  });
+};
+
+/**
+ * All an approval allows, whatever tool asks: its whole command, every path
+ * it touches, and what else the answer opens.
+ */
+const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
+  const t = useTranslations("chat");
+  switch (scope.type) {
+    case "unknown":
+      return (
+        <Text variant="caption">{t("localRun.approvalScopeUnknown")}</Text>
+      );
+    case "known":
+      return (
+        <>
+          {scope.command !== null &&
+          isLocalRunCommandShortened(scope.command) ? (
+            <ApprovalCommand command={scope.command} />
+          ) : null}
+          <ApprovalPaths paths={scope.paths} />
+          <ApprovalGrants grants={scope.grants} />
+        </>
+      );
+    default:
+      scope satisfies never;
+      return panic("Unknown approval scope");
+  }
 };
 
 /**
@@ -188,7 +286,7 @@ export const LocalRunRequestCard = ({
     <View className="gap-3" key={request.requestId}>
       <Text variant="label">{ask.message}</Text>
       <LocalRunApprovalAbout ask={ask} />
-      <ApprovalPaths paths={ask.paths} />
+      <ApprovalScope scope={ask.scope} />
       <View className="flex-row flex-wrap gap-2">
         {ask.decisions.includes("approve") ? (
           <Button

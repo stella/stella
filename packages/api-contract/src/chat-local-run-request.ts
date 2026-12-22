@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { chatLocalRunApprovalPathsSchema } from "./chat-local-run-approval-paths";
+import { chatLocalRunApprovalScopeSchema } from "./chat-local-run-approval-paths";
 import {
   chatLocalRunQuestionReplySchema,
   chatLocalRunQuestionsSchema,
@@ -69,10 +69,10 @@ const approvalAskSchema = v.object({
   /** What chat keeps of the call's input, as it was when the run asked. */
   input: v.unknown(),
   /**
-   * Every file and folder the action touches. An answer stored before
-   * approvals named them has none.
+   * What the answer lets happen. An answer stored before approvals said, and
+   * a computer that does not, leave it unknown.
    */
-  paths: v.optional(chatLocalRunApprovalPathsSchema, []),
+  scope: v.optional(chatLocalRunApprovalScopeSchema, { type: "unknown" }),
   approvalKind: v.nullable(v.pipe(v.string(), v.maxLength(64))),
   /** The answers the harness accepts. */
   decisions: v.array(v.picklist(DESKTOP_RUNNER_APPROVAL_DECISIONS)),
@@ -120,6 +120,17 @@ export const chatLocalRunRequestSchema = v.variant("status", [
 export type ChatLocalRunRequest = v.InferOutput<
   typeof chatLocalRunRequestSchema
 >;
+
+/**
+ * `ask` once its request closed: a command's whole text was there to decide
+ * on, and the step keeps its short form.
+ */
+export const closedLocalRunAsk = (
+  ask: ChatLocalRunRequestAsk,
+): ChatLocalRunRequestAsk =>
+  ask.kind === "approval" && ask.scope.type === "known"
+    ? { ...ask, scope: { ...ask.scope, command: null } }
+    : ask;
 
 /** Whether an answer to `request` can still reach its run. */
 export const isChatLocalRunRequestAnswerable = (

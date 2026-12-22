@@ -53,6 +53,7 @@ const EVENTS: HarnessEvent[] = [
       kind: "file_change",
       toolCall: ASKED,
       paths: PATHS.map((path) => ({ type: "located", path })),
+      grants: [],
       reason: null,
       options: [{ id: "accept", decision: "approve" }],
     },
@@ -60,45 +61,114 @@ const EVENTS: HarnessEvent[] = [
   { type: "turn.completed", usage: null, boundary: null },
 ];
 
+/** The answer `events` make as it streams, and as it loads once stored. */
+const answerOf = async (events: HarnessEvent[]) => {
+  const computer = createComputer();
+  computer.events(await harnessChunks(events));
+  computer.finish();
+  const read: StreamChunk[] = [];
+  for await (const chunk of localSource(computer)(
+    new AbortController().signal,
+  )) {
+    read.push(chunk);
+  }
+  const processor = new StreamProcessor({ initialMessages: [] });
+  for (const chunk of read) {
+    processor.processChunk(
+      "messageId" in chunk ? { ...chunk, messageId: "answer" } : chunk,
+    );
+  }
+  const live = processor.getMessages().at(-1);
+  const converted = live === undefined ? null : toChatMessage(live);
+  if (live === undefined || converted === null) {
+    throw new Error("The read folded into no answer");
+  }
+  const stored = toPersistableChatMessage({
+    ...withLocalRunAnswerMetadata(converted, live),
+    id: toSafeId<"chatMessage">("msg_approval"),
+  });
+  const reloaded = chatMessageFromPersisted({
+    id: stored.id,
+    role: "assistant",
+    content: chatMessageContentFromMessage(stored),
+  });
+  return { live, read, reloaded };
+};
+
 describe("a step the run asked the member to approve", () => {
   test("names the call as it was asked and all its paths, live and after a reload", async () => {
-    const computer = createComputer();
-    computer.events(await harnessChunks(EVENTS));
-    computer.finish();
-    const read: StreamChunk[] = [];
-    for await (const chunk of localSource(computer)(
-      new AbortController().signal,
-    )) {
-      read.push(chunk);
-    }
-    const processor = new StreamProcessor({ initialMessages: [] });
-    for (const chunk of read) {
-      processor.processChunk(
-        "messageId" in chunk ? { ...chunk, messageId: "answer" } : chunk,
-      );
-    }
-    const live = processor.getMessages().at(-1);
-    const converted = live === undefined ? null : toChatMessage(live);
-    if (live === undefined || converted === null) {
-      throw new Error("The read folded into no answer");
-    }
-    const stored = toPersistableChatMessage({
-      ...withLocalRunAnswerMetadata(converted, live),
-      id: toSafeId<"chatMessage">("msg_approval"),
-    });
-    const reloaded = chatMessageFromPersisted({
-      id: stored.id,
-      role: "assistant",
-      content: chatMessageContentFromMessage(stored),
-    });
-
+    const { live, reloaded } = await answerOf(EVENTS);
     const shown = chatLocalRunRequestsOf(live.metadata);
     expect(shown).toMatchObject([
-      { ask: { toolName: ASKED.name, input: ASKED.input, paths: PATHS } },
+      {
+        ask: {
+          toolName: ASKED.name,
+          input: ASKED.input,
+          scope: { type: "known", paths: PATHS },
+        },
+      },
     ]);
     expect(chatLocalRunRequestsOf(reloaded.metadata)).toEqual(shown);
     // The step itself stays the one call it opened as.
     const steps = live.parts.filter(({ type }) => type === "tool-call");
     expect(steps).toMatchObject([{ name: OPENED.name }]);
+  });
+
+  test("carries its whole command while it is asked about, and its short form after", async () => {
+    const command = "cat > notes.md <<'EOF'\nterms\nEOF";
+    const { live, read, reloaded } = await answerOf([
+      ...EVENTS.slice(0, 1),
+      {
+        type: "approval.requested",
+        request: {
+          requestId: REQUEST_ID,
+          kind: "command",
+          toolCall: { ...OPENED, input: { command } },
+          paths: [],
+          grants: [],
+          reason: null,
+          options: [{ id: "accept", decision: "approve" }],
+        },
+      },
+      { type: "turn.completed", usage: null, boundary: null },
+    ]);
+    const asked = read
+      .flatMap((chunk) =>
+        "metadata" in chunk ? chatLocalRunRequestsOf(chunk.metadata) : [],
+      )
+      .find(({ status }) => status === "pending");
+    expect(asked).toMatchObject({ ask: { scope: { command } } });
+    expect(JSON.stringify([live, reloaded])).not.toContain("terms");
+  });
+
+  test("keeps what a permission request asks for off the step everyone reads", async () => {
+    const place = "/elsewhere/private";
+    const toolCall = {
+      id: "call-2:permissions",
+      name: "request_permissions",
+      input: { fileSystem: { write: [place] } },
+    };
+    const { live, reloaded } = await answerOf([
+      ...EVENTS.slice(0, 1),
+      {
+        type: "approval.requested",
+        request: {
+          requestId: REQUEST_ID,
+          kind: "tool",
+          toolCall,
+          paths: [{ type: "located", path: place }],
+          grants: [],
+          reason: null,
+          options: [{ id: "approve", decision: "approve" }],
+        },
+      },
+      { type: "turn.completed", usage: null, boundary: null },
+    ]);
+    for (const { metadata, parts } of [live, reloaded]) {
+      expect(JSON.stringify(parts)).not.toContain(place);
+      expect(chatLocalRunRequestsOf(metadata)).toMatchObject([
+        { ask: { input: toolCall.input, scope: { paths: [place] } } },
+      ]);
+    }
   });
 });

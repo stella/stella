@@ -230,6 +230,14 @@ const createRedactor = (scope: SkillPathScope) => {
               ...entry,
               path: text(entry.path),
             })),
+            grants: event.request.grants.map((grant) =>
+              grant.type === "folder"
+                ? {
+                    ...grant,
+                    folder: { ...grant.folder, path: text(grant.folder.path) },
+                  }
+                : { ...grant, name: text(grant.name) },
+            ),
             reason:
               event.request.reason === null ? null : text(event.request.reason),
           },

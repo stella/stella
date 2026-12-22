@@ -4661,6 +4661,7 @@ describe("chat turns on a computer", () => {
           kind: "command",
           toolCall,
           paths: [],
+          grants: [],
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -4766,6 +4767,7 @@ describe("chat turns on a computer", () => {
           kind: "command",
           toolCall,
           paths: [],
+          grants: [],
           reason: null,
           options: [{ id: "accept", decision: "approve" }],
         },
@@ -4855,6 +4857,7 @@ describe("chat turns on a computer", () => {
             kind: "command",
             toolCall: { id: "item_2", name: "command_execution", input: {} },
             paths: [],
+            grants: [],
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -6018,6 +6021,7 @@ describe("chat turns on a computer", () => {
           kind: "command",
           toolCall: gated,
           paths: [],
+          grants: [],
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -6729,6 +6733,7 @@ describe("chat turns on a computer", () => {
             kind: "command",
             toolCall: heredoc,
             paths: [],
+            grants: [],
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -6774,9 +6779,16 @@ describe("chat turns on a computer", () => {
     }, "codex-session-approval");
     expect(turn.finish.outcome).toMatchObject({ type: "completed" });
     const stored = persistTurn(turn.finish, "harness").unwrap();
+    // Only the scope of a request still waiting has the whole command, for
+    // the member who decides on it.
     expect(
-      JSON.stringify({ emitted: turn.emitted, finish: turn.finish, stored }),
+      JSON.stringify(turn.emitted, (key, value: unknown) =>
+        key === "scope" ? undefined : value,
+      ),
     ).not.toContain(secret);
+    expect(JSON.stringify({ finish: turn.finish, stored })).not.toContain(
+      secret,
+    );
     const shownCommand = "cat > notes.md <<'EOF'…";
     // The request keeps only what its card shows, and reads as expired
     // once the run ended without the step.
@@ -6792,7 +6804,7 @@ describe("chat turns on a computer", () => {
           reason: "Writes notes…",
           toolName: COMMAND_EXECUTION,
           input: { command: shownCommand },
-          paths: [],
+          scope: { type: "known", paths: [], command: null, grants: [] },
           approvalKind: "command",
           decisions: ["approve"],
         },
@@ -6873,6 +6885,7 @@ describe("chat turns on a computer", () => {
             kind: "command",
             toolCall: command,
             paths: [],
+            grants: [],
             reason: null,
             options: [{ id: "allow", decision: "approve" }],
           },
@@ -7125,6 +7138,7 @@ describe("chat turns on a computer", () => {
             kind: "command",
             toolCall: { id: "item_3", name: "command_execution", input: {} },
             paths: [],
+            grants: [],
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },
@@ -7233,6 +7247,7 @@ describe("chat turns on a computer", () => {
             kind: "command",
             toolCall: { id: "item_4", name: "command_execution", input: {} },
             paths: [],
+            grants: [],
             reason: null,
             options: [{ id: "accept", decision: "approve" }],
           },

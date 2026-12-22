@@ -1894,3 +1894,75 @@ describe("ACP JSON-RPC error classification and auth status notifications", () =
     });
   });
 });
+
+describe("a call refused while the turn waits on its background work", () => {
+  const files = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      path: `/tmp/chat/${String(index)}.md`,
+    }));
+  const NO = { optionId: "no", kind: "reject_once" };
+  const YES = { optionId: "yes", kind: "allow_once" };
+
+  test.each([
+    { name: "asked too much to show", count: 501, options: [YES, NO] },
+    { name: "asked with no answer to give", count: 1, options: [] },
+    { name: "denied by the member", count: 1, options: [YES, NO] },
+    { name: "changed before its approval", count: 1, options: [YES, NO] },
+    { name: "changed, with no refusal to give", count: 1, options: [YES] },
+  ])("ends, and so does the turn: $name", async ({ name, count, options }) => {
+    const { client } = createFakeClient();
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: () => undefined,
+      displayName: "Agent",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "ask", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+      toolOutlivesPrompt: () => true,
+      backgroundSettleMs: 1,
+    });
+    session.attach(client);
+    session.begin("main", { type: "fresh" });
+    const turn = session.turn();
+    const collected = collectEvents(turn);
+    const call = { toolCallId: "call-1", title: "Change", kind: "edit" };
+    const update = (fields: Record<string, unknown>) => {
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: "main",
+        update: { ...call, ...fields },
+      });
+    };
+    update({
+      sessionUpdate: "tool_call",
+      status: "in_progress",
+      locations: files(count),
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    await Promise.resolve();
+    await Promise.resolve();
+    session.handlers.request(1, "session/request_permission", {
+      sessionId: "main",
+      toolCall: call,
+      options,
+    });
+    if (name.startsWith("changed")) {
+      update({ sessionUpdate: "tool_call_update", locations: files(2) });
+    }
+    if (name.startsWith("changed") || name.startsWith("denied")) {
+      await turn.respond({
+        type: "approval",
+        requestId: "acp-permission-1",
+        decision: name.startsWith("denied") ? "deny" : "approve",
+      });
+    }
+    const events = await collected;
+    const results = events.flatMap((event) =>
+      event.type === "tool.completed" ? [event.result.content] : [],
+    );
+    expect(results).toHaveLength(1);
+    expect(results[0]).toContain('"status":"declined"');
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+});

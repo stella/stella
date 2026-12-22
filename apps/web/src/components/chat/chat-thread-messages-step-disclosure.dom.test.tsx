@@ -74,7 +74,7 @@ const declinedRemoval = {
   ask: {
     kind: "approval",
     message: "rm draft.md",
-    paths: [],
+    scope: { type: "known", paths: [], command: null, grants: [] },
     reason: null,
     toolName: "command_execution",
     input: { command: "rm draft.md" },

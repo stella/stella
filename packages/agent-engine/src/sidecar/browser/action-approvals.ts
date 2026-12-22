@@ -174,6 +174,7 @@ export const createActionApprovals = () => {
         kind: "tool",
         toolCall,
         paths: [],
+        grants: [],
         reason: approvalReason(asked),
         // Approving for the session always allows the step's website,
         // which only a page that can hold an approval offers.

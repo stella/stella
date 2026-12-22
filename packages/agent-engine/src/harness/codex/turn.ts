@@ -16,8 +16,12 @@ import type {
   HarnessTurn,
 } from "../adapter";
 import {
+  type AskedAbout,
+  askedAbout,
+  type AskedAction,
   canShowAll,
   followedPath,
+  isStillAsked,
   type TouchedPath,
   touchedPaths,
   touchedPattern,
@@ -127,12 +131,13 @@ const requestIdFor = (jsonRpcId: CodexRequestId) =>
 const SECRET_ANSWER = "[secret answer]";
 
 type PendingInteraction =
-  | { type: "approval"; jsonRpcId: CodexRequestId }
+  | { type: "approval"; jsonRpcId: CodexRequestId; about: AskedAbout }
   | {
       type: "permissions";
       jsonRpcId: CodexRequestId;
       toolCall: HarnessToolCall;
       requested: Record<string, unknown>;
+      about: AskedAbout;
     }
   | {
       type: "question";
@@ -232,11 +237,15 @@ const interactionResult = (
       }
       switch (response.decision) {
         case "approve":
-          return Result.ok(
-            sameResult({ permissions: pending.requested, scope: "turn" }),
-          );
+          return Result.ok({
+            reply: { permissions: pending.requested, scope: "turn" },
+            shown: { status: "granted" },
+          });
         case "deny":
-          return Result.ok(sameResult({ permissions: {}, scope: "turn" }));
+          return Result.ok({
+            reply: { permissions: {}, scope: "turn" },
+            shown: { status: "declined" },
+          });
         case "approve_for_session":
           return Result.err("The harness does not offer this decision.");
         default:
@@ -290,7 +299,10 @@ export type CodexCapacityRetry = {
 };
 
 /** The call an approval lets run and everything it touches. */
-type AskedCall = { toolCall: HarnessToolCall; paths: TouchedPath[] };
+type AskedCall = AskedAction & {
+  /** What the answer covers as it stands when read. */
+  current: () => unknown;
+};
 
 /** An approval request as read; `asked` is `null` when it cannot be named. */
 type ReadApproval = {
@@ -319,12 +331,27 @@ const specialPlace = (place: CodexSpecialPlace, cwd: string): string => {
     case "slash_tmp":
       return "/tmp";
     case "project_roots":
-      return path.join(cwd, place.subpath ?? "");
+      // Joined as written: a `..` in it may follow a link.
+      return `${cwd}${path.sep}${place.subpath ?? ""}`;
     default:
       place satisfies never;
       return panic("Unknown special folder");
   }
 };
+
+/** Every file a change writes, where it moves one to included. */
+const changedPaths = (
+  { changes }: Extract<CodexItem, { type: "fileChange" }>,
+  workspaceDir: string,
+) =>
+  touchedPaths(
+    changes.flatMap(({ path: file, kind }) =>
+      kind.type === "update" && typeof kind.move_path === "string"
+        ? [file, kind.move_path]
+        : [file],
+    ),
+    workspaceDir,
+  );
 
 /**
  * Everywhere a permission request opens; `null` when a part of it is of a
@@ -1365,10 +1392,14 @@ export class CodexTurnSession {
     }
   }
 
-  private settle(requestId: string) {
+  private settle(requestId: string, closed?: "withdrawn") {
     this.pending.delete(requestId);
     this.resolved.add(requestId);
-    this.emit({ type: "interaction.resolved", requestId });
+    this.emit({
+      type: "interaction.resolved",
+      requestId,
+      ...(closed === undefined ? {} : { closed }),
+    });
   }
 
   private request(
@@ -1425,12 +1456,16 @@ export class CodexTurnSession {
     }
     const { asked, reason, itemId } = read;
     const requestId = requestIdFor(id);
-    if (asked === null || !canShowAll(asked.paths, this.workspaceDir)) {
+    if (asked === null || !canShowAll(asked, this.workspaceDir)) {
       this.client?.respond(id, { decision: "decline" });
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
       return;
     }
-    this.pending.set(requestId, { type: "approval", jsonRpcId: id });
+    this.pending.set(requestId, {
+      type: "approval",
+      jsonRpcId: id,
+      about: askedAbout(asked.current),
+    });
     this.emit({
       type: "approval.requested",
       request: {
@@ -1444,6 +1479,7 @@ export class CodexTurnSession {
           this.toolCalls.get(itemId)?.parentCallId ?? null,
         ),
         paths: asked.paths,
+        grants: asked.grants,
         reason,
         options: CODEX_APPROVAL_OPTIONS,
       },
@@ -1470,12 +1506,8 @@ export class CodexTurnSession {
       network === null || network === undefined
         ? asked.command
         : `network-access ${network.protocol}://${network.host}`;
-    const call: AskedCall = {
-      toolCall:
-        command === null || command === undefined
-          ? (held ?? commandCall(asked.itemId, ""))
-          : commandCall(asked.itemId, command),
-      paths: touchedPaths(
+    const paths = () =>
+      touchedPaths(
         [
           // The run's own folder goes without saying.
           ...(followedPath(cwd) === followedPath(this.workspaceDir)
@@ -1486,10 +1518,23 @@ export class CodexTurnSession {
           ),
         ],
         cwd,
-      ),
-    };
+      );
+    // A request that names no command asks about its step's.
+    const named = command !== null && command !== undefined;
+    const toolCall = named ? commandCall(asked.itemId, command) : held;
     return {
-      asked: call,
+      asked:
+        toolCall === undefined
+          ? null
+          : {
+              toolCall,
+              paths: paths(),
+              grants: [],
+              current: () => [
+                named ? null : this.toolCalls.get(asked.itemId)?.input,
+                paths(),
+              ],
+            },
       reason: asked.reason ?? null,
       itemId: asked.itemId,
     };
@@ -1517,19 +1562,26 @@ export class CodexTurnSession {
     if (item === undefined || item.changes.length === 0) {
       return { asked: null, reason, itemId };
     }
-    const paths = touchedPaths(
-      [
-        ...(typeof grantRoot === "string" ? [grantRoot] : []),
-        ...item.changes.flatMap(({ path: file, kind }) =>
-          kind.type === "update" && typeof kind.move_path === "string"
-            ? [file, kind.move_path]
-            : [file],
-        ),
-      ],
-      this.workspaceDir,
-    );
+    // Codex opens the folder with any approval of the change.
+    const grants = () =>
+      touchedPaths(
+        typeof grantRoot === "string" ? [grantRoot] : [],
+        this.workspaceDir,
+      ).map((folder) => ({ type: "folder", by: "approve", folder }) as const);
     return {
-      asked: { toolCall: toolCallForItem(item, this.stellaServer), paths },
+      asked: {
+        toolCall: toolCallForItem(item, this.stellaServer),
+        paths: changedPaths(item, this.workspaceDir),
+        grants: grants(),
+        current: () => {
+          const now = this.fileChanges.get(itemId);
+          return [
+            now?.changes,
+            now === undefined ? [] : changedPaths(now, this.workspaceDir),
+            grants(),
+          ];
+        },
+      },
       reason,
       itemId,
     };
@@ -1551,26 +1603,32 @@ export class CodexTurnSession {
         ([, value]) => value !== null && value !== undefined,
       ),
     );
-    const paths = permissionPaths(
-      parsed.permissions.fileSystem,
-      parsed.cwd ?? this.workspaceDir,
-    );
-    if (paths === null || !canShowAll(paths, this.workspaceDir)) {
-      this.client?.respond(id, { permissions: {}, scope: "turn" });
-      this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
-      return;
-    }
     const requestId = requestIdFor(id);
     const toolCall = {
       id: `${parsed.itemId}:permissions`,
       name: HARNESS_TOOL_NAMES.permissions,
       input: requested,
     };
+    const currentPaths = () =>
+      permissionPaths(
+        parsed.permissions.fileSystem,
+        parsed.cwd ?? this.workspaceDir,
+      );
+    const paths = currentPaths();
+    if (
+      paths === null ||
+      !canShowAll({ toolCall, paths, grants: [] }, this.workspaceDir)
+    ) {
+      this.client?.respond(id, { permissions: {}, scope: "turn" });
+      this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
+      return;
+    }
     this.pending.set(requestId, {
       type: "permissions",
       jsonRpcId: id,
       toolCall,
       requested,
+      about: askedAbout(currentPaths),
     });
     this.emit({
       type: "approval.requested",
@@ -1579,6 +1637,7 @@ export class CodexTurnSession {
         kind: "tool",
         toolCall,
         paths,
+        grants: [],
         reason: parsed.reason ?? null,
         options: PERMISSION_OPTIONS,
       },
@@ -1647,12 +1706,23 @@ export class CodexTurnSession {
     if (this.lifecycle.ended || client === null) {
       return respondError("turn_ended", "The turn has already ended.");
     }
-    const result = interactionResult(interaction, response);
+    const changed =
+      interaction.type !== "question" &&
+      response.type === "approval" &&
+      response.decision !== "deny" &&
+      !isStillAsked(interaction.about);
+    const result = interactionResult(
+      interaction,
+      changed ? { type: "approval", requestId, decision: "deny" } : response,
+    );
     if (Result.isError(result)) {
       return respondError("invalid_response", result.error);
     }
     client.respond(interaction.jsonRpcId, result.value.reply);
-    this.settle(requestId);
+    if (changed) {
+      this.emit({ type: "notice", notice: { kind: "approval_changed" } });
+    }
+    this.settle(requestId, changed ? "withdrawn" : undefined);
     if (interaction.type !== "approval") {
       this.emit({
         type: "tool.completed",

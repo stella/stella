@@ -22,7 +22,7 @@ const REQUEST_ID = "00000000-0000-7000-8000-0000000000a1";
 const approvalAsk = {
   kind: "approval",
   message: "Run the formatter over the draft",
-  paths: [],
+  scope: { type: "known", paths: [], command: null, grants: [] },
   reason: null,
   toolName: "command_execution",
   input: { command: "format draft.txt" },
@@ -157,11 +157,17 @@ describe("a step the run waits on the member's approval for", () => {
 
   test("is the call as the request names it, asking and once answered, not as the step opened", () => {
     const input = { changes: [{ path: "/elsewhere/a.md", kind: "update" }] };
+    const scope = {
+      type: "known" as const,
+      paths: ["/elsewhere/a.md"],
+      command: null,
+      grants: [],
+    };
     const request = pending({
       ...approvalAsk,
       toolName: "file_change",
       input,
-      paths: ["/elsewhere/a.md"],
+      scope,
     });
     expect(awaitedLocalRunApproval(commandCall, request, true)).toMatchObject({
       id: CALL_ID,
@@ -174,7 +180,7 @@ describe("a step the run waits on the member's approval for", () => {
     });
     expect(answered.part).toHaveProperty("name", "file_change");
     expect(answered.part).toHaveProperty("input", input);
-    expect(answered.paths).toEqual(["/elsewhere/a.md"]);
+    expect(answered.scope).toEqual(scope);
   });
 
   test("is not asked in a turn that no longer runs", () => {
