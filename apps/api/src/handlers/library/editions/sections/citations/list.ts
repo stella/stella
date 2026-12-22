@@ -1,28 +1,40 @@
-import { Result } from "better-result";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { Result, TaggedError } from "better-result";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 import {
   euProvisionSourceUrl,
   parseEuProvisionAnchor,
 } from "@stll/legal-atlas/eu-provision-citations";
+import { Temporal } from "@stll/time";
 
 import {
   caseLawDecisions,
-  legislationDocuments,
   libraryCitationOccurrences,
   libraryEditions,
   librarySections,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { librarySectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  legislationPublicReadDb,
+  type LegislationReadDb,
+} from "@/api/lib/legislation-public-read-db";
+import {
+  citedActKey,
+  type CorpusActLink,
+  readCorpusActLinks,
+} from "@/api/lib/library/corpus-act-links";
+import { citationDay } from "@/api/lib/library/extract-citations";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 type LibraryCitationOccurrenceRow =
   typeof libraryCitationOccurrences.$inferSelect;
@@ -35,8 +47,6 @@ const UNPROJECTED_CITATION_OCCURRENCE_COLUMNS = [
   "noteId",
   "evidence",
   "actContextBasis",
-  "temporalBasis",
-  "createdAt",
 ] as const satisfies readonly (keyof LibraryCitationOccurrenceRow)[];
 
 const CITATION_OCCURRENCE_COLUMNS = {
@@ -53,6 +63,8 @@ const CITATION_OCCURRENCE_COLUMNS = {
   startOffset: libraryCitationOccurrences.startOffset,
   endOffset: libraryCitationOccurrences.endOffset,
   relation: libraryCitationOccurrences.relation,
+  temporalBasis: libraryCitationOccurrences.temporalBasis,
+  createdAt: libraryCitationOccurrences.createdAt,
 };
 
 type MissingCitationColumn = UnprojectedColumns<
@@ -87,15 +99,6 @@ const config = {
   params: librarySectionParamsSchema,
 } satisfies HandlerConfig;
 
-type ResolvedStatuteTarget = {
-  documentId: string;
-  country: string;
-  eli: string;
-  slug: string | null;
-  title: string;
-  versionValidFrom: string | null;
-};
-
 type ResolvedDecisionTarget = {
   id: string;
   caseNumber: string;
@@ -113,7 +116,7 @@ type GroupedStatuteCitation = {
   rawText: string;
   occurrenceCount: number;
   blockAnchorIds: string[];
-  statuteTarget: ResolvedStatuteTarget | null;
+  statuteTarget: CorpusActLink | null;
 };
 
 type GroupedDecisionCitation = {
@@ -125,16 +128,65 @@ type GroupedDecisionCitation = {
   decisionTarget: ResolvedDecisionTarget | null;
 };
 
-const listLibrarySectionCitations = createSafeRootHandler(
-  config,
-  async function* ({ safeDb, session, params }) {
+const readDecisionTargets = async (
+  tx: Transaction,
+  decisionIds: readonly string[],
+): Promise<ReadonlyMap<string, ResolvedDecisionTarget>> => {
+  if (decisionIds.length === 0) {
+    return new Map();
+  }
+  const decisions = await tx
+    .select({
+      id: caseLawDecisions.id,
+      caseNumber: caseLawDecisions.caseNumber,
+      court: caseLawDecisions.court,
+      country: caseLawDecisions.country,
+      language: caseLawDecisions.language,
+      slug: caseLawDecisions.slug,
+    })
+    .from(caseLawDecisions)
+    .where(
+      inArray(
+        caseLawDecisions.id,
+        decisionIds.map(brandPersistedCaseLawDecisionId),
+      ),
+    )
+    .limit(decisionIds.length);
+  return new Map(decisions.map((decision) => [decision.id, decision]));
+};
+
+/**
+ * A citation of an act alone links to the act; one of a provision that could
+ * not be confirmed only states what it means.
+ */
+const isLinked = ({
+  resolutionStatus,
+  targetProvisionAnchor,
+}: Pick<
+  LibraryCitationOccurrenceRow,
+  "resolutionStatus" | "targetProvisionAnchor"
+>): boolean =>
+  resolutionStatus === "resolved" || targetProvisionAnchor === null;
+
+class CitedActsReadError extends TaggedError("CitedActsReadError")<{
+  message: string;
+  cause: unknown;
+}> {}
+
+export const createListLibrarySectionCitations = (
+  legislationDb: LegislationReadDb,
+) =>
+  createSafeRootHandler(config, async function* ({ safeDb, session, params }) {
     const organizationId = session.activeOrganizationId;
     const { editionId, sectionId } = params;
 
     const loaded = yield* Result.await(
       safeDb(async (tx) => {
         const [edition] = await tx
-          .select({ id: libraryEditions.id })
+          .select({
+            id: libraryEditions.id,
+            editorialCutoffDate: libraryEditions.editorialCutoffDate,
+          })
           .from(libraryEditions)
           .where(
             and(
@@ -183,66 +235,27 @@ const listLibrarySectionCitations = createSafeRootHandler(
           MAX_OCCURRENCES_PER_SECTION,
         );
 
-        const uniqueElis = [
-          ...new Set(
-            rows
-              .map((row) => row.targetEli)
-              .filter((eli): eli is string => eli !== null && eli.length > 0),
-          ),
-        ];
         const uniqueDecisionIds = [
           ...new Set(
-            rows
-              .map((row) => row.targetDecisionId)
-              .filter((id): id is string => id !== null && id.length > 0),
+            rows.map((row) => row.targetDecisionId).filter((id) => id !== null),
           ),
         ];
 
-        const statuteByEli = new Map<string, ResolvedStatuteTarget>();
-        if (uniqueElis.length > 0) {
-          const statuteRows = await tx
-            .select({
-              documentId: legislationDocuments.id,
-              country: legislationDocuments.country,
-              eli: legislationDocuments.eli,
-              slug: legislationDocuments.slug,
-              title: legislationDocuments.title,
-              versionValidFrom: legislationDocuments.versionValidFrom,
-            })
-            .from(legislationDocuments)
-            .where(inArray(legislationDocuments.eli, uniqueElis))
-            .orderBy(desc(legislationDocuments.versionValidFrom))
-            .limit(uniqueElis.length * 10);
+        const decisionById = await readDecisionTargets(tx, uniqueDecisionIds);
 
-          for (const statute of statuteRows) {
-            if (!statuteByEli.has(statute.eli)) {
-              statuteByEli.set(statute.eli, statute);
-            }
-          }
-        }
-
-        const decisionById = new Map<string, ResolvedDecisionTarget>();
-        if (uniqueDecisionIds.length > 0) {
-          const decisionRows = await tx
-            .select({
-              id: caseLawDecisions.id,
-              caseNumber: caseLawDecisions.caseNumber,
-              court: caseLawDecisions.court,
-              country: caseLawDecisions.country,
-              language: caseLawDecisions.language,
-              slug: caseLawDecisions.slug,
-            })
-            .from(caseLawDecisions)
-            .where(
-              inArray(sql`${caseLawDecisions.id}::text`, uniqueDecisionIds),
-            );
-
-          for (const decision of decisionRows) {
-            decisionById.set(decision.id, decision);
-          }
-        }
-
-        return { rows, truncated, statuteByEli, decisionById };
+        return {
+          rows: rows.map(({ temporalBasis, createdAt, ...row }) => ({
+            ...row,
+            citedOn: citationDay(
+              temporalBasis === "editorial_cutoff"
+                ? edition.editorialCutoffDate
+                : null,
+              Temporal.Instant.fromEpochMilliseconds(createdAt.getTime()),
+            ),
+          })),
+          truncated,
+          decisionById,
+        };
       }),
     );
 
@@ -256,81 +269,95 @@ const listLibrarySectionCitations = createSafeRootHandler(
       );
     }
 
+    const linkedActs = loaded.rows.flatMap((row) =>
+      isLinked(row) && row.targetEli !== null
+        ? [{ eli: row.targetEli, citedOn: row.citedOn }]
+        : [],
+    );
+    const actLinks = yield* Result.await(
+      Result.tryPromise({
+        try: async () => await readCorpusActLinks(linkedActs, legislationDb),
+        catch: (cause) =>
+          new CitedActsReadError({
+            message: "Could not read the cited acts",
+            cause,
+          }),
+      }),
+    );
+
     const statutesByKey = new Map<string, GroupedStatuteCitation>();
     const decisionsByKey = new Map<string, GroupedDecisionCitation>();
 
-    const occurrences = loaded.rows.map(({ targetReferenceLabel, ...row }) => {
-      // A citation of an act alone links to the act; one of a provision that
-      // could not be confirmed only states what it means.
-      const isLinked =
-        row.resolutionStatus === "resolved" ||
-        row.targetProvisionAnchor === null;
-      const euReference =
-        row.targetJurisdiction === "EU" &&
-        row.targetKind === "statute_provision" &&
-        row.targetProvisionAnchor
-          ? parseEuProvisionAnchor(row.targetProvisionAnchor)
-          : null;
-      const sourceUrl =
-        euReference && targetReferenceLabel
-          ? euProvisionSourceUrl(targetReferenceLabel, euReference)
-          : null;
-      const statuteTarget =
-        isLinked && row.targetEli !== null
-          ? (loaded.statuteByEli.get(row.targetEli) ?? null)
-          : null;
-      const decisionTarget =
-        row.targetDecisionId !== null
-          ? (loaded.decisionById.get(row.targetDecisionId) ?? null)
-          : null;
+    const occurrences = loaded.rows.map(
+      ({ targetReferenceLabel, citedOn, ...row }) => {
+        const euReference =
+          row.targetJurisdiction === "EU" &&
+          row.targetKind === "statute_provision" &&
+          row.targetProvisionAnchor
+            ? parseEuProvisionAnchor(row.targetProvisionAnchor)
+            : null;
+        const sourceUrl =
+          euReference && targetReferenceLabel
+            ? euProvisionSourceUrl(targetReferenceLabel, euReference)
+            : null;
+        const statuteTarget =
+          isLinked(row) && row.targetEli !== null
+            ? (actLinks.get(citedActKey({ eli: row.targetEli, citedOn })) ??
+              null)
+            : null;
+        const decisionTarget =
+          row.targetDecisionId !== null
+            ? (loaded.decisionById.get(row.targetDecisionId) ?? null)
+            : null;
 
-      if (row.targetKind === "statute_provision" && row.targetEli !== null) {
-        const key = `${row.targetEli}#${row.targetProvisionAnchor ?? ""}`;
-        const existing = statutesByKey.get(key);
-        if (existing) {
-          existing.occurrenceCount += 1;
-          if (!existing.blockAnchorIds.includes(row.blockAnchorId)) {
-            existing.blockAnchorIds.push(row.blockAnchorId);
+        if (row.targetKind === "statute_provision" && row.targetEli !== null) {
+          const key = `${row.targetEli}#${row.targetProvisionAnchor ?? ""}`;
+          const existing = statutesByKey.get(key);
+          if (existing) {
+            existing.occurrenceCount += 1;
+            if (!existing.blockAnchorIds.includes(row.blockAnchorId)) {
+              existing.blockAnchorIds.push(row.blockAnchorId);
+            }
+          } else {
+            statutesByKey.set(key, {
+              sourceUrl,
+              targetEli: row.targetEli,
+              targetJurisdiction: row.targetJurisdiction,
+              targetProvisionAnchor: row.targetProvisionAnchor,
+              rawText: row.rawText,
+              occurrenceCount: 1,
+              blockAnchorIds: [row.blockAnchorId],
+              statuteTarget,
+            });
           }
-        } else {
-          statutesByKey.set(key, {
-            sourceUrl,
-            targetEli: row.targetEli,
-            targetJurisdiction: row.targetJurisdiction,
-            targetProvisionAnchor: row.targetProvisionAnchor,
-            rawText: row.rawText,
-            occurrenceCount: 1,
-            blockAnchorIds: [row.blockAnchorId],
-            statuteTarget,
-          });
-        }
-      } else if (row.targetKind === "case_law_decision") {
-        const key = row.targetDecisionId ?? row.rawText.toLowerCase();
-        const existing = decisionsByKey.get(key);
-        if (existing) {
-          existing.occurrenceCount += 1;
-          if (!existing.blockAnchorIds.includes(row.blockAnchorId)) {
-            existing.blockAnchorIds.push(row.blockAnchorId);
+        } else if (row.targetKind === "case_law_decision") {
+          const key = row.targetDecisionId ?? row.rawText.toLowerCase();
+          const existing = decisionsByKey.get(key);
+          if (existing) {
+            existing.occurrenceCount += 1;
+            if (!existing.blockAnchorIds.includes(row.blockAnchorId)) {
+              existing.blockAnchorIds.push(row.blockAnchorId);
+            }
+          } else {
+            decisionsByKey.set(key, {
+              targetDecisionId: row.targetDecisionId,
+              targetJurisdiction: row.targetJurisdiction,
+              rawText: row.rawText,
+              occurrenceCount: 1,
+              blockAnchorIds: [row.blockAnchorId],
+              decisionTarget,
+            });
           }
-        } else {
-          decisionsByKey.set(key, {
-            targetDecisionId: row.targetDecisionId,
-            targetJurisdiction: row.targetJurisdiction,
-            rawText: row.rawText,
-            occurrenceCount: 1,
-            blockAnchorIds: [row.blockAnchorId],
-            decisionTarget,
-          });
         }
-      }
 
-      return {
-        ...row,
-        sourceUrl,
-        statuteTarget,
-        decisionTarget,
-      };
-    });
+        return {
+          ...row,
+          sourceUrl,
+          statuteTarget,
+          decisionTarget,
+        };
+      },
+    );
 
     return Result.ok({
       statutes: [...statutesByKey.values()].toSorted(
@@ -342,7 +369,6 @@ const listLibrarySectionCitations = createSafeRootHandler(
       occurrences,
       truncated: loaded.truncated,
     });
-  },
-);
+  });
 
-export default listLibrarySectionCitations;
+export default createListLibrarySectionCitations(legislationPublicReadDb);

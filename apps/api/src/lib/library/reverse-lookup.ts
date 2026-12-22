@@ -23,7 +23,7 @@ import {
   provisionAnchorSubtreeSql,
 } from "@/api/lib/case-law/provision-anchor-lineage";
 
-import { normalizeLibraryEli } from "./extract-citations";
+import { normalizeLibraryEli } from "./act-address";
 
 /** Structural runner accepting both production SafeDb and PGlite test SafeDb. */
 type SafeReadRunner = <T>(

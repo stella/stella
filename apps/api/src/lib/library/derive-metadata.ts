@@ -9,7 +9,7 @@ import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-gra
 import { slugify } from "@stll/text-normalize";
 
 import type { LibraryDerivedMetadataSnapshot } from "@/api/db/schema";
-import { normalizeLibraryEli } from "@/api/lib/library/extract-citations";
+import { normalizeLibraryEli } from "@/api/lib/library/act-address";
 import type { LibrarySourceFormat } from "@/api/lib/library/source-upload";
 
 type MetadataSource =

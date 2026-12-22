@@ -15,7 +15,6 @@ import type {
   LibraryTemporalBasis,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
-import { statuteGazetteAbbreviation } from "@stll/api-contract/statute-gazette";
 import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
@@ -37,17 +36,18 @@ import {
   type AdmittedProfile,
 } from "@stll/legal-atlas/provision-citation-profiles";
 import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
-import { todayFor } from "@stll/time";
+import { Temporal, todayFor } from "@stll/time";
 
 import type { LibraryShardNote } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
 
 import {
-  actUnitOf,
-  readProvisionActContexts,
-  type ScopeWork,
-} from "./provision-act-context";
+  type NationalAct,
+  nationalActFromEli,
+  normalizeLibraryEli,
+} from "./act-address";
+import { actUnitOf, readProvisionActContexts } from "./provision-act-context";
 
 export const LIBRARY_CITATION_EXTRACTOR_VERSION = 4;
 
@@ -129,23 +129,22 @@ type ExtractLibraryRevisionCitationsOptions = {
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
 };
 
+/**
+ * The day a revision's citations are read for: the edition's cutoff, or the
+ * day they were extracted where the edition states none.
+ */
+export const citationDay = (
+  editorialCutoffDate: string | null,
+  extractedAt: Temporal.Instant,
+): string =>
+  editorialCutoffDate ?? todayFor("Europe/Prague", extractedAt).toString();
+
 const MAX_RAW_TEXT_LENGTH = 512;
 const EXPLICIT_PROVISION_LOOKBACK = 120;
 /** Whole acts are read and parsed, so few are held at once. */
 const ACT_READ_CONCURRENCY = 3;
 const trimBounded = (value: string, maxLength: number): string =>
   value.length <= maxLength ? value : value.slice(0, maxLength);
-
-/**
- * Normalizes a statutory ELI (full URL, leading-slash path, or bare `eli/...`)
- * into a canonical host-independent path (`eli/cz/sb/2012/89`) so writes and
- * reverse lookups always match regardless of publisher host or leading slash.
- */
-export const normalizeLibraryEli = (raw: string): string => {
-  const trimmed = raw.trim();
-  const withoutOrigin = trimmed.replace(/^https?:\/\/[^/]+/iu, "");
-  return withoutOrigin.replace(/^\/+/u, "");
-};
 
 const admittedJurisdictionOf = (
   jurisdiction: string | null,
@@ -179,45 +178,6 @@ const citingJurisdictionOf = (
   }
 };
 
-type NationalAct = {
-  jurisdiction: AdmittedProvisionJurisdiction;
-  /** How a citation prints the act (`zák. č. 1/2000 Sb.`). */
-  suffix: string;
-  /** The address the corpus stores the act under. */
-  corpusEli: string;
-  work: ScopeWork;
-};
-
-/** The national act an ELI names, or null for one no admitted profile reads. */
-const nationalActFromEli = (eli: string): NationalAct | null => {
-  const { country, collection, year, number } =
-    /^eli\/(?<country>cz|sk)\/(?<collection>[a-z]+)\/(?<year>\d{4})\/(?<number>\d+)$/u.exec(
-      normalizeLibraryEli(eli),
-    )?.groups ?? {};
-  if (collection === undefined) {
-    return null;
-  }
-  const work = { number: Number(number), year: Number(year) };
-  // Works stored before the Slovak segment was settled carry `zb`.
-  const abbreviation = statuteGazetteAbbreviation(
-    collection === "zb" ? "zz" : collection,
-    work.year,
-  );
-  if (abbreviation === null) {
-    return null;
-  }
-  const suffix = `zák. č. ${String(work.number)}/${String(work.year)} ${abbreviation}`;
-  const corpusEli = locateGazetteCitations(suffix).at(0)?.eli;
-  return corpusEli === undefined
-    ? null
-    : {
-        jurisdiction: country === "cz" ? "CZE" : "SVK",
-        suffix,
-        corpusEli,
-        work,
-      };
-};
-
 const rangesOverlap = (
   aStart: number,
   aEnd: number,
@@ -241,7 +201,6 @@ type StatuteTarget =
       jurisdiction: AdmittedProvisionJurisdiction;
       /** The address the corpus stores the act under. */
       corpusEli: string;
-      eli: string;
       anchor: string;
     };
 
@@ -310,7 +269,7 @@ const statuteTargetFields = (
         actContextBasis: basis,
       };
     case "national_provision": {
-      const { jurisdiction, corpusEli, eli, anchor } = target;
+      const { jurisdiction, corpusEli, anchor } = target;
       const provisions = provisionsByAct.get(corpusEli);
       if (provisions === undefined) {
         return panic("A cited act was not read");
@@ -331,7 +290,7 @@ const statuteTargetFields = (
         resolutionStatus:
           isHeld && provisions.anchors.has(anchor) ? "resolved" : "unresolved",
         targetJurisdiction: jurisdiction,
-        targetEli: boundedEli(eli),
+        targetEli: boundedEli(corpusEli),
         targetProvisionAnchor: boundedAnchor(anchor),
         actContextBasis: basis,
       };
@@ -516,7 +475,6 @@ const gazetteTargetOf = ({
       type: "national_provision",
       jurisdiction,
       corpusEli: match.eli,
-      eli: match.eli,
       anchor: resolved.anchor,
     },
     start: localStart >= 0 ? windowStart + localStart : match.start,
@@ -526,8 +484,6 @@ const gazetteTargetOf = ({
 type OwnTargetOptions = {
   reference: Pick<ProvisionActReference, "text" | "unit" | "context">;
   act: NationalAct;
-  /** The address the book states its act under. */
-  eli: string;
   citedOn: string;
 };
 
@@ -535,7 +491,6 @@ type OwnTargetOptions = {
 const ownTargetOf = ({
   reference: { text, unit, context },
   act: { jurisdiction, suffix, corpusEli, work },
-  eli,
   citedOn,
 }: OwnTargetOptions): StatuteTarget => {
   const profile = ADMITTED_PROVISION_PROFILES[jurisdiction];
@@ -554,7 +509,6 @@ const ownTargetOf = ({
         type: "national_provision",
         jurisdiction,
         corpusEli,
-        eli,
         anchor: resolved.anchor,
       }
     : { type: "unknown_act" };
@@ -723,14 +677,9 @@ const extractStatuteOccurrencesFromPiece = ({
       continue;
     }
     const target: StatuteTarget =
-      piece.scopeActEli === null || scopeAct === null
+      scopeAct === null
         ? { type: "unknown_act" }
-        : ownTargetOf({
-            reference,
-            act: scopeAct,
-            eli: piece.scopeActEli,
-            citedOn,
-          });
+        : ownTargetOf({ reference, act: scopeAct, citedOn });
     addProvision({
       start,
       end,
@@ -829,7 +778,7 @@ export const extractLibraryRevisionCitations = async ({
 > => {
   const editionPrimaryActEli =
     editionPrimaryActEliOverride ?? workPrimaryActEli;
-  const citedOn = editorialCutoffDate ?? todayFor("Europe/Prague").toString();
+  const citedOn = citationDay(editorialCutoffDate, Temporal.Now.instant());
   const temporalBasis: LibraryTemporalBasis =
     editorialCutoffDate !== null ? "editorial_cutoff" : "unknown";
   const effectiveLanguage = language ?? "cs";

@@ -42,6 +42,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { readPublicActProvisions } from "./act-provisions";
 import { bindBookSections } from "./bind-book-sections";
 import {
+  type ActProvisionsReader,
   extractLibraryRevisionCitations,
   LIBRARY_CITATION_EXTRACTOR_VERSION,
   type LibraryCaseLawCitationExtractor,
@@ -137,6 +138,7 @@ export const extractAndPersistCitations = async ({
   revisionId,
   sections,
   caseLawExtractor,
+  readActProvisions = readPublicActProvisions,
   recordAuditEvent,
 }: {
   safeDb: SafeDb;
@@ -145,6 +147,7 @@ export const extractAndPersistCitations = async ({
   revisionId: SafeId<"libraryRevision">;
   sections: readonly LibraryCitationSectionInput[];
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
+  readActProvisions?: ActProvisionsReader;
   recordAuditEvent: AuditRecorder;
 }): Promise<void> => {
   const editionMeta = await safeDb(async (tx) => {
@@ -183,7 +186,7 @@ export const extractAndPersistCitations = async ({
     language: meta.language,
     editorialCutoffDate: meta.editorialCutoffDate,
     resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
-    readActProvisions: readPublicActProvisions,
+    readActProvisions,
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
   });
 
