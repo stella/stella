@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray, max } from "drizzle-orm";
 
 import { clauses, clauseVariants } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -15,12 +15,15 @@ type InsertClauseVariantsOptions = {
   organizationId: SafeId<"organization">;
   variants: Pick<
     typeof clauseVariants.$inferInsert,
-    "clauseId" | "label" | "body" | "sortOrder"
+    "clauseId" | "label" | "body"
   >[];
   recordAuditEvent: AuditRecorder;
 };
 
-/** All variant writers hold the parent lock through the count, insert and audit. */
+/**
+ * All variant writers hold the parent lock through the count, insert and audit.
+ * New variants follow the clause's existing ones, in the order given.
+ */
 export const insertClauseVariants = async ({
   tx,
   organizationId,
@@ -57,7 +60,11 @@ export const insertClauseVariants = async ({
   }
 
   const existingCounts = await tx
-    .select({ clauseId: clauseVariants.clauseId, count: count() })
+    .select({
+      clauseId: clauseVariants.clauseId,
+      count: count(),
+      lastPosition: max(clauseVariants.sortOrder),
+    })
     .from(clauseVariants)
     .where(
       and(
@@ -83,10 +90,19 @@ export const insertClauseVariants = async ({
     }
   }
 
+  const lastPositions = new Map(
+    existingCounts.map((row) => [row.clauseId, row.lastPosition]),
+  );
+  const placed = variants.map((variant) => {
+    const sortOrder = (lastPositions.get(variant.clauseId) ?? -1) + 1;
+    lastPositions.set(variant.clauseId, sortOrder);
+    return { ...variant, sortOrder };
+  });
+
   const inserted = await tx
     .insert(clauseVariants)
     .values(
-      variants.map((variant) => ({
+      placed.map((variant) => ({
         ...variant,
         id: createSafeId<"clauseVariant">(),
         organizationId,

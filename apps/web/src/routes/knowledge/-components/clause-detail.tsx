@@ -66,7 +66,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -1183,11 +1183,11 @@ const VariantsTab = ({
           {variants.map((variant, index) => (
             <VariantRow
               clauseId={clauseId}
+              count={variants.length}
               index={index}
               key={variant.id}
               onPromote={onPromote}
               variant={variant}
-              variants={variants}
             />
           ))}
         </ul>
@@ -1211,13 +1211,13 @@ const variantBodyToText = (body: unknown): string => {
 
 const VariantRow = ({
   variant,
-  variants,
+  count,
   index,
   clauseId,
   onPromote,
 }: {
   variant: VariantItem;
-  variants: VariantItem[];
+  count: number;
   index: number;
   clauseId: string;
   onPromote: (body: ClauseParagraph[]) => Promise<boolean>;
@@ -1278,60 +1278,37 @@ const VariantRow = ({
     setPromoteOpen(false);
   };
 
-  // Swap sortOrder with the neighbor; the list query orders by sortOrder asc
-  // so the rows visually exchange places. One of the two can be stored while
-  // the other is refused, so both answers come back and the order is read
-  // again either way.
-  const storeSwap = resourceMutation({
+  const storeMove = resourceMutation({
     mutation: "changeClauseVariant",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (neighbor: VariantItem) => {
-      const [moved, displaced] = await Promise.all([
-        invokeCapability("clauses.variants.update", async (request) =>
+    mutationFn: async (place: number) =>
+      unwrapApiResponse(
+        await invokeCapability("clauses.variants.update", async (request) =>
           api
             .clauses({ clauseId })
             .variants({ variantId: variant.id })
-            .post({ sortOrder: neighbor.sortOrder }, request),
+            .post({ sortOrder: place }, request),
         ),
-        invokeCapability("clauses.variants.update", async (request) =>
-          api
-            .clauses({ clauseId })
-            .variants({ variantId: neighbor.id })
-            .post({ sortOrder: variant.sortOrder }, request),
-        ),
-      ]);
-      return { refusal: moved.error ?? displaced.error };
-    },
+      ),
   });
-  const swapVariants = useMutation({
-    mutationFn: storeSwap,
-    onSuccess: ({ refusal }) => {
-      if (refusal) {
-        notifyUserError(toAPIError(refusal), t("clauses.saveFailed"), {
-          description: userErrorMessage(refusal, t("common.unexpectedError")),
-        });
-      }
-    },
+  const moveVariant = useMutation({
+    mutationFn: storeMove,
     onError: (error) => {
       notifyUserError(error, t("clauses.saveFailed"), {
         description: userErrorFromThrown(error, t("common.unexpectedError")),
       });
     },
   });
-  const reordering = swapVariants.isPending;
+  const reordering = moveVariant.isPending;
 
   const handleReorder = (direction: "up" | "down") => {
-    const neighborIndex = direction === "up" ? index - 1 : index + 1;
-    const neighbor = variants.at(neighborIndex);
-    if (neighbor) {
-      swapVariants.mutate(neighbor);
-    }
+    moveVariant.mutate(direction === "up" ? index - 1 : index + 1);
   };
 
   const body = isClauseParagraphs(variant.body) ? variant.body : [];
   const canMoveUp = index > 0;
-  const canMoveDown = index < variants.length - 1;
+  const canMoveDown = index < count - 1;
 
   return (
     <li className="px-4 py-3">

@@ -78,6 +78,7 @@ import {
   caseLawSources,
   chatRunLogs,
   chatThreads,
+  clauses,
   clauseVariants,
   contacts,
   correspondenceAllowedSenders,
@@ -5487,6 +5488,56 @@ export const lockClauseVariantForEdit = async ({
         ),
       ),
   });
+
+/**
+ * Locks the clause, then its variants in the order they are listed. The
+ * clause lock comes first, as when variants are inserted, so inserts and moves
+ * of one clause's variants take turns and the listed order holds until commit.
+ */
+export const lockClauseVariantsForMove = async ({
+  tx,
+  organizationId,
+  clauseId,
+  limit,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  clauseId: SafeId<"clause">;
+  limit: number;
+}) => {
+  await tx
+    .select({ id: clauses.id })
+    .from(clauses)
+    .where(
+      and(eq(clauses.id, clauseId), eq(clauses.organizationId, organizationId)),
+    )
+    .limit(1)
+    .for("no key update");
+  return await lockRowsForWrite({
+    table: clauseVariants,
+    mode: "no key update",
+    query: tx
+      .select({
+        id: clauseVariants.id,
+        label: clauseVariants.label,
+        body: clauseVariants.body,
+        sortOrder: clauseVariants.sortOrder,
+      })
+      .from(clauseVariants)
+      .where(
+        and(
+          eq(clauseVariants.clauseId, clauseId),
+          eq(clauseVariants.organizationId, organizationId),
+        ),
+      )
+      .orderBy(
+        clauseVariants.sortOrder,
+        clauseVariants.createdAt,
+        clauseVariants.id,
+      )
+      .limit(limit),
+  });
+};
 
 type MatterAccessRowsLockOptions = MemberAccessRowLockOptions & {
   workspaceIds: readonly SafeId<"workspace">[];

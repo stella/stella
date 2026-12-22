@@ -78,6 +78,7 @@ testPostgresWriteWorkflow(
               currentVersion: 2,
               updatedAt,
               body: target.body,
+              clauseWarnings: [],
             },
             after: {
               ...before,

@@ -209,11 +209,10 @@ export const importHandler = async function* ({
               currentVersion: 1,
               createdBy: userId,
             },
-            variants: variants.map((variant, sortOrder) => ({
+            variants: variants.map((variant) => ({
               clauseId,
               label: variant.label,
               body: variant.body,
-              sortOrder,
             })),
             version: {
               id: createSafeId<"clauseVersion">(),

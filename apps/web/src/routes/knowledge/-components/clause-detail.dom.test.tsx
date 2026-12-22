@@ -67,6 +67,9 @@ const mountClause = async () => {
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       const path = new URL(request.url).pathname;
+      if (path.endsWith("/get-active-member-role")) {
+        return Response.json({ role: "owner" });
+      }
       if (path.startsWith("/api/auth/")) {
         return Response.json(MEMBER_SESSION);
       }
@@ -95,7 +98,18 @@ const mountClause = async () => {
       const variant = stored.variants.find(({ id }) => path.endsWith(id));
       if (request.method === "POST") {
         await arrival();
-        Object.assign(variant ?? stored, await request.json());
+        const body = await request.json();
+        if (variant && "sortOrder" in body) {
+          // The server numbers the variants by place once one has moved.
+          const others = stored.variants.filter(({ id }) => id !== variant.id);
+          others.splice(body.sortOrder, 0, variant);
+          stored.variants = others.map((entry, sortOrder) => ({
+            ...entry,
+            sortOrder,
+          }));
+        } else {
+          Object.assign(variant ?? stored, body);
+        }
       }
       if (request.method === "DELETE" && path.endsWith(CLAUSE)) {
         deleted = true;
@@ -315,30 +329,50 @@ test("a refused rename keeps the stored title and says why", async () => {
   expect(clause.requests).toEqual([`POST /v1/clauses/${CLAUSE}`]);
 });
 
-test("a half-stored reorder shows the stored order and reports the refusal", async () => {
+const moveDown = (label: string) => {
+  const row = screen
+    .getAllByRole("listitem")
+    .find((item) => within(item).queryByText(label, { selector: "span" }));
+  if (!row) {
+    throw new Error(`expected the variant ${label}`);
+  }
+  fireEvent.click(
+    within(row).getByRole("button", { name: messages.common.moveDown }),
+  );
+};
+
+test("a variant moves past one that shares its position", async () => {
+  const clause = await mountClause();
+  clause.stored.variants = clause.stored.variants.map((variant) => ({
+    ...variant,
+    sortOrder: 0,
+  }));
+  await clause.client.invalidateQueries();
+  await clause.settled();
+  clause.requests.length = 0;
+  fireEvent.click(screen.getByRole("tab", { name: messages.clauses.variants }));
+  await waitFor(() => expect(variantLabels()).toEqual(["Short", "Long"]));
+  moveDown("Short");
+  await waitFor(() => expect(variantLabels()).toEqual(["Long", "Short"]));
+  expect(
+    clause.requests.filter((request) => request.startsWith("POST")),
+  ).toEqual([`POST /v1/clauses/${CLAUSE}/variants/${FIRST}`]);
+});
+
+test("a refused move keeps the stored order and says why", async () => {
   const clause = await mountClause();
   fireEvent.click(screen.getByRole("tab", { name: messages.clauses.variants }));
   await waitFor(() => expect(variantLabels()).toEqual(["Short", "Long"]));
-  // The first variant moves behind the second; the second one's move is refused.
-  clause.stored.variants = clause.stored.variants.map((variant) =>
-    variant.id === SECOND ? { ...variant, sortOrder: 0.5 } : variant,
+  clause.refuse((method) => method === "POST");
+  moveDown("Short");
+  await waitFor(() =>
+    expect(clause.toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: messages.errors.apiCodes.versionConflict,
+      }),
+    ),
   );
-  clause.refuse(
-    (method, path) => method === "POST" && path.endsWith(`/${SECOND}`),
-  );
-  const [first] = screen.getAllByRole("listitem");
-  if (!first) {
-    throw new Error("expected the first variant");
-  }
-  fireEvent.click(
-    within(first).getByRole("button", { name: messages.common.moveDown }),
-  );
-  await waitFor(() => expect(variantLabels()).toEqual(["Long", "Short"]));
-  expect(clause.toast).toHaveBeenCalledWith(
-    expect.objectContaining({
-      description: messages.errors.apiCodes.versionConflict,
-    }),
-  );
+  expect(variantLabels()).toEqual(["Short", "Long"]);
 });
 
 test("a deleted clause leaves its lists refreshed and never reads itself again", async () => {
