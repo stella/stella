@@ -3,7 +3,7 @@ import { useId, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -283,35 +283,52 @@ const MatterMetadataForm = ({
       return;
     }
 
+    const includeContent = duplicateMode === "content";
     const toastId = stellaToast.add({
       title: t("workspaces.duplicatingWorkspace"),
       type: "loading",
+      ...(includeContent && {
+        description: t("workspaces.duplicatingWorkspaceDescription"),
+      }),
     });
 
-    duplicateWorkspace.mutate(
-      {
-        workspaceId,
-        includeContent: duplicateMode === "content",
-      },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"), { toastId });
-        },
-        onSuccess: (data) => {
-          stellaToast.update(toastId, {
-            title: t("success.workspaceDuplicatedSuccessfully"),
-            type: "success",
+    detached(
+      (async () => {
+        const duplicated = await Result.tryPromise({
+          try: async () =>
+            await duplicateWorkspace.mutateAsync(
+              { workspaceId, includeContent },
+              {
+                // Only while this panel is open: a long copy may end after the
+                // user has moved on.
+                onSuccess: (data) => {
+                  setDuplicateMode(null);
+                  detached(
+                    navigate({
+                      to: "/workspaces/$workspaceId",
+                      params: { workspaceId: data.workspaceId },
+                    }),
+                    "matter-metadata-sheet.navigate",
+                  );
+                },
+              },
+            ),
+          catch: (error) => error,
+        });
+        if (Result.isError(duplicated)) {
+          notifyUserError(duplicated.error, t("errors.actionFailed"), {
+            toastId,
+            unconfirmedWriteMessage: t("workspaces.duplicateUnconfirmed"),
           });
-          setDuplicateMode(null);
-          detached(
-            navigate({
-              to: "/workspaces/$workspaceId",
-              params: { workspaceId: data.workspaceId },
-            }),
-            "matter-metadata-sheet.navigate",
-          );
-        },
-      },
+          return;
+        }
+        stellaToast.update(toastId, {
+          title: t("success.workspaceDuplicatedSuccessfully"),
+          description: undefined,
+          type: "success",
+        });
+      })(),
+      "matter-metadata-sheet.duplicate",
     );
   };
 

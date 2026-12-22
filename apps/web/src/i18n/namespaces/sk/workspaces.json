@@ -715,9 +715,11 @@
     "duplicateMatter": "Duplikovať spis",
     "duplicateMatterDescription": "Duplikujete spis, jeho názov, klienta, členov tímu, strany a zobrazenia.",
     "duplicateMatterWithContentDescription": "Duplikujete spis, jeho názov, klienta, členov tímu, strany, zobrazenia a obsah.",
+    "duplicateUnconfirmed": "Spis sa možno ešte kopíruje. Skôr než ho zduplikujete znova, pozrite si o pár minút zoznam spisov.",
     "duplicateWithContent": "Duplikovať s obsahom",
     "duplicatingRow": "Vytvára sa kópia riadka…",
     "duplicatingWorkspace": "Duplikovanie spisu",
+    "duplicatingWorkspaceDescription": "Pri spise s mnohými súbormi to môže trvať niekoľko minút. Medzitým môžete ďalej pracovať.",
     "emptyArchivedMatters": "Žiadne archivované spisy",
     "emptyDocuments": {
       "description": "Nahrajte dokumenty, aby ste mohli extrahovať tabuľky, organizovať dokumenty, upravovať ich priamo v prehliadači a vyhľadávať v tomto spise.",

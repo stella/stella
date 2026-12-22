@@ -715,9 +715,11 @@
     "duplicateMatter": "Duplikuj sprawę",
     "duplicateMatterDescription": "Zduplikujesz sprawę, jej nazwę, klienta, członków zespołu, strony i widoki.",
     "duplicateMatterWithContentDescription": "Zduplikujesz sprawę, jej nazwę, klienta, członków zespołu, strony, widoki i treść.",
+    "duplicateUnconfirmed": "Sprawa może być nadal kopiowana. Zanim zduplikujesz ją ponownie, sprawdź za kilka minut listę spraw.",
     "duplicateWithContent": "Duplikuj z zawartością",
     "duplicatingRow": "Powielanie wiersza…",
     "duplicatingWorkspace": "Duplikowanie sprawy",
+    "duplicatingWorkspaceDescription": "W przypadku sprawy z wieloma plikami może to potrwać kilka minut. Możesz pracować dalej.",
     "emptyArchivedMatters": "Brak zarchiwizowanych spraw",
     "emptyDocuments": {
       "description": "Prześlij dokumenty, aby włączyć wyodrębnianie tabel, porządkowanie dokumentów, edycję w przeglądarce i wyszukiwanie w tej sprawie.",

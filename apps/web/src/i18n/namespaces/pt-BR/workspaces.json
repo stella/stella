@@ -715,9 +715,11 @@
     "duplicateMatter": "Duplicar caso",
     "duplicateMatterDescription": "Você duplicará o caso, seu nome, cliente, membros da equipe, partes e visualizações.",
     "duplicateMatterWithContentDescription": "Você duplicará o caso, seu nome, cliente, membros da equipe, partes, visualizações e conteúdo.",
+    "duplicateUnconfirmed": "O caso ainda pode estar sendo copiado. Confira sua lista de casos em alguns minutos antes de duplicá-lo novamente.",
     "duplicateWithContent": "Duplicar com conteúdo",
     "duplicatingRow": "Duplicando a linha…",
     "duplicatingWorkspace": "Duplicando caso",
+    "duplicatingWorkspaceDescription": "Isso pode levar vários minutos em um caso com muitos arquivos. Você pode continuar trabalhando.",
     "emptyArchivedMatters": "Nenhum caso arquivado",
     "emptyDocuments": {
       "description": "Envie documentos para habilitar extração de tabelas, organização de documentos, edição no navegador e pesquisa neste caso.",

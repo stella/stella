@@ -18,6 +18,7 @@ import {
   workspaceViews,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import type { Transaction } from "@/api/db/types";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   captureError,
@@ -67,6 +68,7 @@ import type {
 } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import { LIMITS } from "@/api/lib/limits";
 import {
   allocateMatterReference,
@@ -128,7 +130,8 @@ const config = {
     "stored files are copied as well; with false the new matter starts " +
     "empty. The copy takes the organization's next matter number and its " +
     "name gains a numeric suffix when earlier copies exist. Refused once the " +
-    "organization is at its matter limit.",
+    "organization is at its matter limit. A repeat under the same " +
+    "Idempotency-Key returns the first copy, or says that it is still running.",
   permissions: { workspace: ["create"] },
   mcp: {
     type: "capability",
@@ -136,6 +139,8 @@ const config = {
     consumesServices: true,
   },
   body: v.object({ includeContent: v.boolean() }),
+  // Copying files can take minutes, too long for one transaction.
+  idempotency: { type: "replay", commit: "handler" },
 } satisfies WorkspaceHandlerConfig;
 
 const FILE_COPY_CONCURRENCY = 4;
@@ -553,6 +558,20 @@ const wireDuplicatedComputedInputs = ({
   return Result.ok(wired);
 };
 
+type CompleteReceiptOptions = {
+  requestReceipt: HandlerRequestReceipt | undefined;
+  workspaceId: SafeId<"workspace">;
+};
+
+/** A request without a key has no receipt to complete. */
+const completeReceipt = async (
+  tx: Transaction,
+  { requestReceipt, workspaceId }: CompleteReceiptOptions,
+): Promise<Result<void, HandlerError>> =>
+  requestReceipt === undefined
+    ? Result.ok(undefined)
+    : await requestReceipt.complete(tx, { workspaceId });
+
 export const createDuplicateWorkspace = (
   dependencies: DuplicateWorkspaceDependencies = defaultDuplicateWorkspaceDependencies,
 ) =>
@@ -565,6 +584,7 @@ export const createDuplicateWorkspace = (
       workspaceId: sourceWorkspaceId,
       body: { includeContent },
       recordAuditEvent,
+      requestReceipt,
       featureAccessSnapshot,
     }) {
       const organizationId = session.activeOrganizationId;
@@ -1157,11 +1177,16 @@ export const createDuplicateWorkspace = (
           }),
         );
 
-        return Result.ok({
+        // Last: from here on a repeat of this request answers with this matter.
+        const completed = await completeReceipt(tx, {
+          requestReceipt,
+          workspaceId: targetWorkspaceId,
+        });
+        return completed.map(() => ({
           workspaceId: targetWorkspaceId,
           entityIds: duplicatedEntityIds,
           nativeExtractionRunIds,
-        });
+        }));
       });
 
       // An aborted duplicate leaves no target matter, so every object copied
