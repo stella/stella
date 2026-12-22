@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import { APIError } from "@/lib/errors/api";
 import {
@@ -22,13 +25,151 @@ test("SSR diagnostics precede analytics and survive analytics failures", () => {
       throw analyticsFailure;
     },
   });
-  report(renderFailure);
+  report(renderFailure, [
+    { routeId: "__root__" },
+    { routeId: "/law/$country/" },
+  ]);
   expect(captured).toEqual([renderFailure]);
+  const origin = expect.arrayContaining([
+    expect.stringContaining("ssr-error-reporter.test.ts:"),
+  ]);
   expect(diagnostics.map((line) => JSON.parse(line) as unknown)).toEqual([
-    { severity: "ERROR", message: "ssr.response_failed", error: "TypeError" },
-    { severity: "ERROR", message: "ssr.telemetry_failed", error: "RangeError" },
+    {
+      severity: "ERROR",
+      message: "ssr.response_failed",
+      route: "/law/$country/",
+      error: "TypeError",
+      origin,
+    },
+    {
+      severity: "ERROR",
+      message: "ssr.telemetry_failed",
+      route: "/law/$country/",
+      error: "RangeError",
+      origin,
+    },
   ]);
   expect(diagnostics.join("")).not.toContain("Sensitive");
+});
+
+test("a wrapped failure names its cause without either message", () => {
+  const diagnostics: string[] = [];
+  const cause = new RangeError("Sensitive cause");
+  createSsrErrorReporter({
+    writeDiagnostic: (line) => {
+      diagnostics.push(line);
+    },
+    captureError: () => undefined,
+  })(new TypeError("Sensitive wrapper", { cause }), [{ routeId: "/law" }]);
+  expect(diagnostics.map((line) => JSON.parse(line) as unknown)).toEqual([
+    expect.objectContaining({
+      route: "/law",
+      error: "TypeError",
+      cause: "RangeError",
+    }),
+  ]);
+  expect(diagnostics.join("")).not.toContain("Sensitive");
+});
+
+test("a failure before the router matched, thrown without a stack, is still reported", () => {
+  const diagnostics: string[] = [];
+  createSsrErrorReporter({
+    writeDiagnostic: (line) => {
+      diagnostics.push(line);
+    },
+    captureError: () => undefined,
+  })("Sensitive reason", []);
+  expect(diagnostics.map((line) => JSON.parse(line) as unknown)).toEqual([
+    {
+      severity: "ERROR",
+      message: "ssr.response_failed",
+      route: "unknown",
+      error: "string",
+      origin: [],
+    },
+  ]);
+});
+
+const MAX_LINE_LENGTH = 1200;
+
+// Each secret is unique text no code path of its own could write.
+const secret = fc.stringMatching(/^[a-z0-9]{12}$/u).map((id) => `secret${id}`);
+const freeText = fc
+  .array(
+    fc.oneof(
+      secret.map((id) => ({ id, text: `Bearer ${id}` })),
+      secret.map((id) => ({ id, text: `https://${id}.test/${id}?q=${id}` })),
+      secret.map((id) => ({ id, text: `jane@${id}.test` })),
+      secret.map((id) => ({
+        id,
+        text: `\n    at Jane ${id} (/srv/${id}/${id}.js:1:1)`,
+      })),
+      secret.map((id) => ({
+        id,
+        text: `\n    at ${id} (https://${id}.test/${id}/${id}.js:1:1)\n`,
+      })),
+    ),
+    { minLength: 1, maxLength: 40 },
+  )
+  .map((parts) => ({
+    ids: parts.map(({ id }) => id),
+    text: parts.map(({ text }) => text).join(" "),
+  }));
+
+const responseFailureLine = (error: unknown): string => {
+  const lines: string[] = [];
+  createSsrErrorReporter({
+    writeDiagnostic: (line) => {
+      lines.push(line);
+    },
+    captureError: () => undefined,
+  })(error, [{ routeId: "/law" }]);
+  return lines.join("");
+};
+
+test("no free text of a failure reaches its diagnostic line", () => {
+  assertProperty(
+    "no free text of a failure reaches its diagnostic line",
+    fc.property(
+      fc.record({
+        message: freeText,
+        name: freeText,
+        wrapperMessage: freeText,
+        wrapperName: freeText,
+        functionName: freeText,
+      }),
+      (texts) => {
+        const { [texts.functionName.text]: fail } = {
+          [texts.functionName.text]: () => new Error(texts.message.text),
+        };
+        const failure = Object.assign(fail?.() ?? new Error("unreachable"), {
+          name: texts.name.text,
+        });
+        const wrapper = Object.assign(
+          new Error(texts.wrapperMessage.text, { cause: failure }),
+          { name: texts.wrapperName.text },
+        );
+        for (const line of [failure, wrapper].map(responseFailureLine)) {
+          expect(line).toContain("ssr.response_failed");
+          expect(line.length).toBeLessThanOrEqual(MAX_LINE_LENGTH);
+          for (const { ids } of Object.values(texts)) {
+            expect(ids.filter((id) => line.includes(id))).toEqual([]);
+          }
+        }
+      },
+    ),
+  );
+});
+
+test("a web address in a frame keeps only its file name", () => {
+  const failure = new TypeError("Sensitive");
+  failure.stack = [
+    "TypeError: Sensitive",
+    "    at load (https://internal.test/users/jane/doc.js:3:4)",
+  ].join("\n");
+  expect(JSON.parse(responseFailureLine(failure))).toEqual(
+    expect.objectContaining({ origin: ["at load (doc.js:3:4)"] }),
+  );
 });
 
 const CASE_ROUTE = "/law/$country/cases/$court/$slug";

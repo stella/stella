@@ -279,6 +279,30 @@ describe("loadChatMessagePage active turn", () => {
   });
 });
 
+describe("loadChatMessagePage anonymization", () => {
+  test("says whether the thread had used anonymized mode, on every page of it", async () => {
+    const base = Date.parse("2026-06-01T00:00:00.000Z");
+    const { threadId } = await seedThread(
+      Array.from({ length: 60 }, (_, i) => new Date(base + i)),
+    );
+    expect((await loadPage(threadId)).usedAnonymization).toBe(false);
+
+    await testDb
+      .update(chatThreads)
+      .set({ usedAnonymization: true })
+      .where(eq(chatThreads.id, threadId));
+
+    const page = await loadPage(threadId);
+    const cursor =
+      page.olderCursor === null
+        ? undefined
+        : (decodeMessagePageCursor(page.olderCursor) ?? undefined);
+    expect(cursor).toBeDefined();
+    expect(page.usedAnonymization).toBe(true);
+    expect((await loadPage(threadId, cursor)).usedAnonymization).toBe(true);
+  });
+});
+
 describe("loadClientMessages", () => {
   test("current pages and acceptance snapshots expose the stored revision", async () => {
     const { threadId, messages } = await seedThread([new Date()]);

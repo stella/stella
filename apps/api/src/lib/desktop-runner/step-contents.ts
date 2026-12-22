@@ -24,8 +24,8 @@ import {
   userFiles,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states";

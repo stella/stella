@@ -50,6 +50,7 @@ import type {
 import type { CHAT_THREAD_SCOPE_MISMATCH_CODE } from "./chat-thread-scope";
 import type { ChatThreadShareRefusalCode } from "./chat-thread-shares";
 import type { ChatTurnFailureCode } from "./chat-turn-errors";
+import type { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "./citation-check-codes";
 import type { CONFLICT_CHECK_REFUSAL_CODE } from "./conflict-checks-codes";
 import type { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "./correspondence-codes";
 import type { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "./data-box-codes";
@@ -235,6 +236,7 @@ export type DomainApiRefusalCode =
   | typeof CHAT_LOCAL_RUN_STEP_CONTENT_INVALID_CODE
   | typeof CHAT_MESSAGE_EMPTY_ERROR_CODE
   | typeof CHAT_THREAD_NOT_FOUND_ERROR_CODE
+  | typeof CITATION_CHECK_CHAT_ANONYMIZED_CODE
   | typeof CHAT_THREAD_SCOPE_MISMATCH_CODE
   | typeof CHAT_TURN_NOT_OWNED_ERROR_CODE
   | typeof CLAUSE_LIMIT_ERROR_CODE
@@ -396,6 +398,7 @@ export type StructuralApiRefusalCode =
   | "entity_transfer_source_limit"
   | "entity_transfer_source_referenced"
   | "entry_adjustment_forbidden"
+  | "fact_detail_required"
   | "fact_extraction_enqueue_failed"
   | "file_comparison_input_released"
   | "file_corrupted"

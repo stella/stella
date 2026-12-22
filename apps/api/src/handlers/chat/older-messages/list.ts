@@ -12,11 +12,11 @@ import {
   loadChatMessagePage,
 } from "@/api/handlers/chat/message-page";
 import { refreshSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { readPageAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
 import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";

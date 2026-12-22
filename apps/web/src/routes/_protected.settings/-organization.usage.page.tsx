@@ -12,7 +12,7 @@ import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
-import { createHostedUsageManagementSession } from "@/components/usage/usage-limit-modal";
+import { createHostedUsageManagementSession } from "@/components/usage/manage-hosted-usage-button";
 import { env } from "@/env";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";

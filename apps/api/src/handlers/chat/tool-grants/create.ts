@@ -6,15 +6,15 @@ import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import { isGrantableChatTool } from "@stll/api-contract/chat-tool-grants";
 
 import { chatThreads, chatToolGrants } from "@/api/db/schema";
-import {
-  chatThreadWriterColumns,
-  chatThreadWriterOf,
-  readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
 import { resolveStoredGrantSubject } from "@/api/handlers/chat/tools/chat-tool-grants";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import {
+  chatThreadWriterColumns,
+  chatThreadWriterOf,
+  readableChatThreadPredicate,
+} from "@/api/lib/chat/thread-access";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";

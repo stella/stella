@@ -672,7 +672,7 @@
     "apps/api/src/handlers/properties/update.ts": 2,
     "apps/api/src/handlers/sharepoint/oauth-callback.ts": 2,
     "apps/api/src/handlers/signals/acceptances/create.ts": 2,
-    "apps/api/src/handlers/style-sets/storage.ts": 2,
+    "apps/api/src/handlers/style-sets/storage.ts": 1,
     "apps/api/src/handlers/templates/fills/create.ts": 1,
     "apps/api/src/handlers/templates/prefill.ts": 1,
     "apps/api/src/handlers/time-entries/batch/update.ts": 1,

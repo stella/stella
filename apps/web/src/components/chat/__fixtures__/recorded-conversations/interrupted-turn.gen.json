@@ -4,6 +4,7 @@
     "messages": [],
     "olderCursor": null,
     "writers": "owner",
+    "usedAnonymization": false,
     "lastActivityAt": null
   },
   "scenario": "interrupted-turn",
@@ -80,6 +81,7 @@
             ],
             "olderCursor": null,
             "writers": "owner",
+            "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:04.000Z"
           }
         },
@@ -148,6 +150,7 @@
             ],
             "olderCursor": null,
             "writers": "owner",
+            "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:08.000Z"
           }
         }
@@ -280,6 +283,7 @@
             ],
             "olderCursor": null,
             "writers": "owner",
+            "usedAnonymization": false,
             "lastActivityAt": "2026-01-01T00:00:16.000Z"
           }
         }
