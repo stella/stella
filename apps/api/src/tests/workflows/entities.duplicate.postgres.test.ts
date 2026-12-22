@@ -30,7 +30,7 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: copyOf(createSafeId<"entity">()),
-          refusal: { code: 404, response: { message: "Entity not found" } },
+          refusal: { code: 404, response: { message: "Not found" } },
           retry: copyOf(source.id),
           seededIds: [source.id, neighbor.id, folder.id],
           createdResponse: {
