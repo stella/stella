@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 
-import { createGaps, repetitionOf } from "./citation-draft";
-import type { CitationDraft, Gaps } from "./citation-draft";
+import { createGaps, statuteDetails } from "./citation-details";
+import type { Details, Gaps } from "./citation-details";
+import { draftOf, repetitionOf } from "./citation-draft";
+import type { CitationDraft } from "./citation-draft";
 import type {
   NotePosition,
   ProvisionPinpoint,
@@ -14,11 +16,14 @@ import type { CitationPart } from "./citation-text";
 import { czechDate, englishDate } from "./decision-citation";
 import { formatNationalStatute } from "./national-statute";
 
+/** An act cited without a day is cited as such, and says no more than that. */
+const UNDATED = "an act may be cited without a day";
+
 type StatuteCitation = {
   gaps: Gaps;
   note: NotePosition;
   pinpoint: ProvisionPinpoint | null;
-  source: StatuteSource;
+  source: Details<StatuteSource>;
   style: CitationStyleId;
 };
 
@@ -43,8 +48,8 @@ const czechStatute = ({
   pinpoint,
   source,
 }: StatuteCitation): string => {
-  const kind = gaps.need(source.kind, "act-kind");
-  const number = gaps.need(source.number, "act-number");
+  const kind = gaps.require(source.kind, "act-kind");
+  const number = gaps.require(source.number, "act-number");
   const kinds = pinpoint === null ? CZECH_KINDS : CZECH_KINDS_GENITIVE;
   const act = joined(
     [
@@ -56,19 +61,21 @@ const czechStatute = ({
   );
   // The number identifies the act; its name is said once, in the first note.
   const title = note.type === "first" || number === null ? source.title : null;
+  const day = gaps.allow(source.asOf, UNDATED);
   const asOf =
-    source.asOf === null
-      ? null
-      : `ve znění účinném ke dni ${czechDate(source.asOf)}`;
+    day === null ? null : `ve znění účinném ke dni ${czechDate(day)}`;
   return joined([act, title, asOf], ", ");
 };
 
 /** OSCOLA 2.4: short title and year, then the part after a comma. */
-const britishStatute = ({ pinpoint, source }: StatuteCitation): string => {
+const britishStatute = ({
+  gaps,
+  pinpoint,
+  source,
+}: StatuteCitation): string => {
   const cited = joined([source.title, pinpoint?.label ?? null], ", ");
-  return source.asOf === null
-    ? cited
-    : `${cited} (as at ${englishDate(source.asOf)})`;
+  const day = gaps.allow(source.asOf, UNDATED);
+  return day === null ? cited : `${cited} (as at ${englishDate(day)})`;
 };
 
 const YEARLY_CODE_RE = /C\.?F\.?R\.?$/u;
@@ -83,7 +90,7 @@ const americanStatute = ({
   source,
   style,
 }: StatuteCitation): string => {
-  const number = gaps.need(source.number, "act-number");
+  const number = gaps.require(source.number, "act-number");
   // OSCOLA 2.6.2: foreign legislation without full stops.
   const code =
     style === "oscola" ? (number?.replaceAll(".", "") ?? null) : number;
@@ -96,15 +103,16 @@ const americanStatute = ({
     code !== null && !YEARLY_CODE_RE.test(code) && !UNDATED_CODE_RE.test(code);
   if (isState) {
     // R17.2.1: a state code names its publisher unless it is official.
-    gaps.need(null, "code-publisher");
+    gaps.miss("code-publisher");
   }
   if (isState || (code !== null && YEARLY_CODE_RE.test(code))) {
-    const year = gaps.need(source.asOf, "code-year")?.year;
+    const year = gaps.require(source.asOf, "code-year")?.year;
     return year === undefined ? named : `${named} (${String(year)})`;
   }
-  if (source.asOf !== null) {
+  const day = gaps.allow(source.asOf, "R16.1.2: the current code has no year");
+  if (day !== null) {
     // R16.1.3 dates a past text by the code's edition, which no day gives.
-    gaps.need(null, "code-year");
+    gaps.miss("code-year");
   }
   return named;
 };
@@ -122,25 +130,28 @@ const euAct = ({ gaps, pinpoint, source, style }: StatuteCitation): string => {
       // OSCOLA 4.4.1: title, Official Journal, then the article.
       return joined(
         [
-          joined([source.title, gaps.need(source.gazette, "gazette")], " "),
+          joined([source.title, gaps.require(source.gazette, "gazette")], " "),
           label === null ? null : oscolaArticle(label),
         ],
         ", ",
       );
     case "us-indigo":
-      return joined([source.title, label, source.gazette], ", ");
+      return joined(
+        [source.title, label, gaps.require(source.gazette, "gazette")],
+        ", ",
+      );
     case "eu": {
       const cited =
         label === null ? source.title : `${label} of ${source.title}`;
-      return source.asOf === null
-        ? cited
-        : `${cited} (version of ${englishDate(source.asOf)})`;
+      const day = gaps.allow(source.asOf, UNDATED);
+      return day === null ? cited : `${cited} (version of ${englishDate(day)})`;
     }
     case "cz": {
       const cited = joined([label, source.title], " ");
-      return source.asOf === null
+      const day = gaps.allow(source.asOf, UNDATED);
+      return day === null
         ? cited
-        : `${cited}, ve znění účinném ke dni ${czechDate(source.asOf)}`;
+        : `${cited}, ve znění účinném ke dni ${czechDate(day)}`;
     }
     default:
       style satisfies never;
@@ -150,7 +161,7 @@ const euAct = ({ gaps, pinpoint, source, style }: StatuteCitation): string => {
 
 /** An act is cited as its own country cites it, whatever the style. */
 const statuteOf = (citation: StatuteCitation): string => {
-  const { pinpoint, source } = citation;
+  const { gaps, pinpoint, source } = citation;
   switch (source.country.toUpperCase()) {
     case "CZ":
     case "CZE":
@@ -168,7 +179,7 @@ const statuteOf = (citation: StatuteCitation): string => {
         eli: source.eli,
         provision: pinpoint?.label ?? null,
         title: source.title,
-        versionValidFrom: source.asOf?.toString() ?? null,
+        versionValidFrom: gaps.allow(source.asOf, UNDATED)?.toString() ?? null,
       });
   }
 };
@@ -199,12 +210,14 @@ const repeatedStatute = ({
   }
 };
 
-export const statuteDraft = (
-  citation: Omit<StatuteCitation, "gaps">,
-): CitationDraft => {
+export const statuteDraft = ({
+  source,
+  ...details
+}: Omit<StatuteCitation, "gaps" | "source"> & {
+  source: StatuteSource;
+}): CitationDraft => {
   const gaps = createGaps();
-  const parts = repeatedStatute({ ...citation, gaps }) ?? [
-    statuteOf({ ...citation, gaps }),
-  ];
-  return { missing: gaps.found(), parts };
+  const citation = { ...details, gaps, source: statuteDetails(source) };
+  const parts = repeatedStatute(citation) ?? [statuteOf(citation)];
+  return draftOf(parts, gaps);
 };

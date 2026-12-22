@@ -86,6 +86,8 @@ export type ChapterSource = {
   type: "chapter";
   authors: readonly ContributorName[];
   title: string;
+  /** The pages the contribution fills in the book. */
+  pages: LocatorRange | null;
   book: BookDetails;
 };
 

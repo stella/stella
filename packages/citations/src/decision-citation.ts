@@ -6,16 +6,18 @@ import {
 } from "@stll/legal-ast/decision-identifier";
 import type { Temporal } from "@stll/time";
 
+import { createGaps, decisionDetails } from "./citation-details";
+import type { Details, Gaps } from "./citation-details";
 import {
   capitalized,
-  createGaps,
+  draftOf,
   isSpan,
   repetitionOf,
   shortCaseName,
   shortenedSpan,
   spanOf,
 } from "./citation-draft";
-import type { CitationDraft, Gaps } from "./citation-draft";
+import type { CitationDraft } from "./citation-draft";
 import type {
   DecisionPinpoint,
   DecisionSource,
@@ -24,13 +26,15 @@ import type {
 import type { CitationStyleId } from "./citation-style";
 import { italic, joined } from "./citation-text";
 import type { CitationPart } from "./citation-text";
-import { abbreviatedCaseName, abbreviatedParty } from "./indigo-case-name";
+import { abbreviatedCaseName, laterCaseName } from "./indigo-case-name";
 import {
   courtBesideReporter,
+  courtState,
   INDIGOBOOK_MONTHS,
   indigoCourt,
 } from "./indigo-court";
 import { formatNationalDecision } from "./national-decision";
+import type { DecisionCitationInput } from "./national-decision";
 
 const ENGLISH_MONTHS = [
   "January",
@@ -131,7 +135,7 @@ type DecisionCitation = {
   gaps: Gaps;
   note: NotePosition;
   pinpoint: DecisionPinpoint | null;
-  source: DecisionSource;
+  source: Details<DecisionSource>;
   style: CitationStyleId;
 };
 
@@ -142,25 +146,70 @@ const placed = (
 ): string =>
   pinpoint === null ? "" : `${separator}${placeIn(style, pinpoint)}`;
 
-/** The citation form of the court's own country, with no place in it. */
-const nationalDecision = ({
+const isUsNeutral = (source: Details<DecisionSource>): boolean =>
+  source.country.toUpperCase() === "USA" &&
+  source.caseNumberType === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION;
+
+/** Countries whose courts' decisions are known by the parties' names. */
+const NAMED_CASES = new Set(["COE", "EU", "GB", "GBR", "USA"]);
+const isNamedCase = (source: Details<DecisionSource>): boolean =>
+  NAMED_CASES.has(source.country.toUpperCase());
+
+/** Countries whose form states no day: the number holds the year. */
+const UNDATED_CASES = new Set(["EU", "GB", "GBR"]);
+/** Countries whose form opens on what the court handed down. */
+const TYPED_DECISIONS = new Set(["CZE", "POL", "SVK"]);
+
+const nationalDay = ({
   gaps,
   source,
-}: DecisionCitation): CitationPart[] => {
+}: DecisionCitation): Temporal.PlainDate | null =>
+  UNDATED_CASES.has(source.country.toUpperCase()) || isUsNeutral(source)
+    ? gaps.allow(source.decisionDate, "the citation holds the year")
+    : gaps.require(source.decisionDate, "date");
+
+/** What the national form of a decision prints, each absence accounted for. */
+const nationalInput = (
+  { gaps, source }: DecisionCitation,
+  decisionDate: Temporal.PlainDate | null,
+): DecisionCitationInput => {
+  const country = source.country.toUpperCase();
+  return {
+    caseNumber: source.caseNumber,
+    caseNumberType: source.caseNumberType,
+    country: source.country,
+    court: source.court,
+    decisionDate,
+    decisionType: TYPED_DECISIONS.has(country)
+      ? gaps.require(source.decisionType, "decision-type")
+      : gaps.allow(source.decisionType, "the national form names no type"),
+    ecli:
+      country === "EU"
+        ? gaps.require(source.ecli, "ecli")
+        : gaps.allow(source.ecli, "the national form prints no ECLI"),
+    name: isNamedCase(source)
+      ? gaps.require(source.name, "case-name")
+      : gaps.allow(source.name, "the courts of this country name no cases"),
+    paragraph: null,
+    pincite: null,
+  };
+};
+
+/** The citation form of the court's own country, with no place in it. */
+const nationalDecision = (citation: DecisionCitation): CitationPart[] => {
+  const input = nationalInput(citation, nationalDay(citation));
   const national =
-    gaps.need(
-      formatNationalDecision({ ...source, paragraph: null, pincite: null }),
-      "case-number",
-    ) ?? source.court;
-  return source.name !== null && national.startsWith(source.name)
-    ? [italic(source.name), national.slice(source.name.length)]
+    citation.gaps.need(formatNationalDecision(input), "case-number") ??
+    input.court;
+  return input.name !== null && national.startsWith(input.name)
+    ? [italic(input.name), national.slice(input.name.length)]
     : [capitalized(national)];
 };
 
 /** "C-403/03 and C-1/04": a decision in several cases. */
 const SEVERAL_NUMBERS_RE = / (?:and|to) |, /u;
 
-const isEuCourt = (source: DecisionSource): boolean =>
+const isEuCourt = (source: Details<DecisionSource>): boolean =>
   source.country.toUpperCase() === "EU";
 
 const CZECH_EU_COURTS = new Map([
@@ -174,36 +223,54 @@ const CZECH_EU_DECISIONS = new Map([
   ["order", "Usnesení"],
 ]);
 
+/** "C-6/90 and C-9/90", "C-358/07 to C-360/07" with Czech words between. */
+const czechNumbers = (numbers: string): string =>
+  numbers.replaceAll(" and ", " a ").replaceAll(" to ", " až ");
+
 /**
- * "Rozsudek Soudního dvora ze dne 6. 10. 2009, …, věc C-6/09": the EU courts'
- * decisions as Czech writing names them; null for a kind it does not settle.
+ * "Rozsudek Soudního dvora ze dne 6. 10. 2009, …, věc C-6/09" (author guide of
+ * Časopis pro právní vědu a praxi); joined cases as the Czech supreme courts
+ * write them: "…, spojené věci C-316/07 a C-409/07", later "ve spojených
+ * věcech". A kind or a court the tables do not settle leaves a gap.
  */
-const czechEuDecision = (
-  source: DecisionSource,
-  note: NotePosition,
-): CitationPart[] | null => {
+const czechEuDecision = (citation: DecisionCitation): CitationPart[] => {
+  const { gaps, note, source } = citation;
+  const type = gaps.require(source.decisionType, "decision-type");
+  const kind = CZECH_EU_DECISIONS.get(type?.toLowerCase() ?? "");
   const court = CZECH_EU_COURTS.get(source.court);
-  const kind = CZECH_EU_DECISIONS.get(source.decisionType?.toLowerCase() ?? "");
-  if (
-    court === undefined ||
-    kind === undefined ||
-    source.decisionDate === null
-  ) {
-    return null;
+  if (type !== null && kind === undefined) {
+    gaps.miss("decision-type");
   }
+  if (court === undefined) {
+    gaps.miss("court-abbreviation");
+  }
+  if (kind === undefined || court === undefined) {
+    return nationalDecision(citation);
+  }
+  const isJoined = SEVERAL_NUMBERS_RE.test(source.caseNumber);
+  const number = czechNumbers(source.caseNumber);
   if (note.type !== "first") {
-    return [`${kind} ${court} ve věci ${source.caseNumber}`];
+    return [
+      `${kind} ${court} ${isJoined ? "ve spojených věcech" : "ve věci"} ${number}`,
+    ];
   }
+  const date = gaps.require(source.decisionDate, "date");
+  const name = gaps.allow(
+    source.name,
+    "Czech courts also cite by the kind, the court and the number alone",
+  );
+  const ecli = gaps.allow(source.ecli, "the guide's own sample has no ECLI");
   return [
-    `${kind} ${court} ze dne ${czechDate(source.decisionDate)}, `,
-    source.name === null ? null : italic(source.name),
-    source.name === null ? null : ", ",
-    `věc ${source.caseNumber}`,
-    source.ecli === null ? null : `, ${source.ecli}`,
+    `${kind} ${court}`,
+    date === null ? null : ` ze dne ${czechDate(date)}`,
+    ", ",
+    ...(name === null ? [] : [italic(name), ", "]),
+    `${isJoined ? "spojené věci" : "věc"} ${number}`,
+    ecli === null ? null : `, ${ecli}`,
   ];
 };
 
-const isEcthr = (source: DecisionSource): boolean =>
+const isEcthr = (source: Details<DecisionSource>): boolean =>
   source.country.toUpperCase() === "COE";
 
 const APPLICATION_NUMBERS_RE = /^\d+\/\d{2}(?:(?:, | and )\d+\/\d{2})*$/u;
@@ -219,24 +286,22 @@ const applicationNumber = ({ gaps, source }: DecisionCitation): string | null =>
   );
 
 /** What the court handed down; its two official languages name it. */
-const ECTHR_KINDS = new Map([
+const ECTHR_KINDS: ReadonlyMap<string, "decision" | "judgment"> = new Map([
   ["judgment", "judgment"],
   ["arrêt", "judgment"],
   ["decision", "decision"],
   ["décision", "decision"],
-] as const);
+]);
 
 const ecthrKind = ({
   gaps,
   source,
 }: DecisionCitation): "decision" | "judgment" | null => {
-  const stated = source.decisionType?.toLowerCase();
-  for (const [name, kind] of ECTHR_KINDS) {
-    if (name === stated) {
-      return kind;
-    }
-  }
-  return gaps.need(null, "decision-type");
+  const type = gaps.require(source.decisionType, "decision-type");
+  return gaps.need(
+    ECTHR_KINDS.get(type?.toLowerCase() ?? "") ?? null,
+    "decision-type",
+  );
 };
 
 const CZECH_ECTHR_KINDS = {
@@ -250,18 +315,18 @@ const CZECH_ECTHR_KINDS = {
  */
 const czechEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, note, source } = citation;
-  const name = gaps.need(source.name, "case-name");
+  const name = gaps.require(source.name, "case-name");
   const number = applicationNumber(citation);
   const named = name === null ? [] : [italic(name)];
   const application =
     number === null
       ? null
-      : `č. ${SEVERAL_NUMBERS_RE.test(number) ? "stížností" : "stížnosti"} ${number}`;
+      : `č. ${SEVERAL_NUMBERS_RE.test(number) ? "stížností" : "stížnosti"} ${czechNumbers(number)}`;
   if (note.type !== "first" && name !== null) {
     return [...named, application === null ? null : `, ${application}`];
   }
   const kind = ecthrKind(citation);
-  const date = gaps.need(source.decisionDate, "date");
+  const date = gaps.require(source.decisionDate, "date");
   return [
     joined(
       [
@@ -278,27 +343,22 @@ const czechEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   ];
 };
 
-const isNumberedByFile = ({ country }: DecisionSource): boolean =>
+const isNumberedByFile = ({ country }: Details<DecisionSource>): boolean =>
   ["CZE", "SVK"].includes(country.toUpperCase());
 
 /**
  * "Usnesení Nejvyššího soudu sp. zn. 33 Cdo 4272/2009": the day tells nothing
  * new once the file number has been given in full.
  */
-const numberedDecision = (source: DecisionSource): string | null => {
-  const national = formatNationalDecision({
-    ...source,
-    decisionDate: null,
-    paragraph: null,
-    pincite: null,
-  });
+const numberedDecision = (citation: DecisionCitation): string | null => {
+  const national = formatNationalDecision(nationalInput(citation, null));
   return national === null
     ? null
     : capitalized(national.replace(", sp. zn. ", " sp. zn. "));
 };
 
 const czechDecision = (citation: DecisionCitation): CitationPart[] => {
-  const { gaps, note, pinpoint, source } = citation;
+  const { note, pinpoint, source } = citation;
   const place = placed(citation, ", ");
   const repetition = repetitionOf(note, pinpoint);
   if (repetition !== "none") {
@@ -307,16 +367,16 @@ const czechDecision = (citation: DecisionCitation): CitationPart[] => {
   if (isEcthr(source)) {
     return [...czechEcthrDecision(citation), place];
   }
+  if (isEuCourt(source)) {
+    return [...czechEuDecision(citation), place];
+  }
   const cited =
     note.type === "first" || !isNumberedByFile(source)
       ? null
-      : numberedDecision(source);
-  if (cited !== null) {
-    return [cited, place];
-  }
-  gaps.need(source.decisionDate, "date");
-  const named = isEuCourt(source) ? czechEuDecision(source, note) : null;
-  return [...(named ?? nationalDecision(citation)), place];
+      : numberedDecision(citation);
+  return cited === null
+    ? [...nationalDecision(citation), place]
+    : [cited, place];
 };
 
 const DOCKET_PREFIX_RE = /^Nos?\.\s/u;
@@ -359,7 +419,7 @@ const italicParties = (name: string): CitationPart[] =>
 const withoutPeriods = (text: string): string => text.replaceAll(".", "");
 
 const oscolaCaseName = ({ gaps, source }: DecisionCitation): CitationPart[] => {
-  const name = gaps.need(source.name, "case-name");
+  const name = gaps.require(source.name, "case-name");
   return name === null ? [] : [italic(name.replaceAll(" v. ", " v ")), " "];
 };
 
@@ -407,7 +467,7 @@ const oscolaUkDecision = (citation: DecisionCitation): CitationPart[] => {
   // OSCOLA 2.1.4, unreported cases: the court and the day of the judgment.
   const court =
     gaps.need(oscolaCourt(source.court), "court-abbreviation") ?? source.court;
-  const date = gaps.need(source.decisionDate, "date");
+  const date = gaps.require(source.decisionDate, "date");
   return [
     ...name,
     `(${date === null ? court : `${court}, ${englishDate(date)}`})`,
@@ -420,10 +480,11 @@ const EU_OPINION = "opinion";
 /** OSCOLA 4.4.2: number, name, ECLI without its prefix. */
 const oscolaEuDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, source } = citation;
-  if (source.decisionType?.toLowerCase() === EU_OPINION) {
-    gaps.need(null, "advocate-general");
+  const type = gaps.allow(source.decisionType, "4.4.2 names no type");
+  if (type?.toLowerCase() === EU_OPINION) {
+    gaps.miss("advocate-general");
   }
-  const ecli = gaps.need(source.ecli, "ecli");
+  const ecli = gaps.require(source.ecli, "ecli");
   const cases = SEVERAL_NUMBERS_RE.test(source.caseNumber)
     ? "Joined Cases"
     : "Case";
@@ -444,8 +505,8 @@ const FORMATIONS = {
 /** OSCOLA 4.4.4: decisions of the European Court of Human Rights. */
 const oscolaEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, source } = citation;
-  const formation = gaps.need(source.formation, "formation");
-  const date = gaps.need(source.decisionDate, "date");
+  const formation = gaps.require(source.formation, "formation");
+  const date = gaps.require(source.decisionDate, "date");
   const number = applicationNumber(citation);
   const applications =
     number !== null && SEVERAL_NUMBERS_RE.test(number) ? "App Nos" : "App No";
@@ -468,7 +529,7 @@ const oscolaUsDecision = (citation: DecisionCitation): CitationPart[] => {
   const court = usCourtOf(citation);
   const place = placed(citation, " ");
   if (source.caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
-    const date = gaps.need(source.decisionDate, "date");
+    const date = gaps.require(source.decisionDate, "date");
     const docket = DOCKET_PREFIX_RE.test(source.caseNumber)
       ? number
       : `No ${number}`;
@@ -481,7 +542,7 @@ const oscolaUsDecision = (citation: DecisionCitation): CitationPart[] => {
   if (source.caseNumberType === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION) {
     return [...name, number, place];
   }
-  const year = gaps.need(source.decisionDate, "date")?.year;
+  const year = gaps.require(source.decisionDate, "date")?.year;
   const decided = [
     ...(court === null ? [] : [withoutPeriods(court)]),
     ...(year === undefined ? [] : [String(year)]),
@@ -489,13 +550,26 @@ const oscolaUsDecision = (citation: DecisionCitation): CitationPart[] => {
   return [...name, number, decided === "" ? null : ` (${decided})`, place];
 };
 
+/** OSCOLA 1.2.1 and 2.1.2: the first party, or the case's own short name. */
+const oscolaShortName = ({ gaps, source }: DecisionCitation): string | null => {
+  const short = gaps.allow(source.shortName, "the parties' names shorten");
+  if (short !== null) {
+    return short;
+  }
+  const name = isNamedCase(source)
+    ? gaps.require(source.name, "case-name")
+    : gaps.allow(
+        source.name,
+        "1.2.1: a case without a name goes by its number",
+      );
+  return name === null ? null : shortCaseName(name.replaceAll(" v. ", " v "));
+};
+
 const oscolaDecision = (citation: DecisionCitation): CitationPart[] => {
   const { note, source } = citation;
   if (note.type !== "first") {
     // OSCOLA 1.2.1: a short name and the note that cites the case in full.
-    const name =
-      source.shortName ??
-      (source.name === null ? null : shortCaseName(source.name));
+    const name = oscolaShortName(citation);
     return [
       name === null ? source.caseNumber : italic(name),
       ` (n ${String(note.firstNote)})`,
@@ -530,7 +604,7 @@ const EU_COURTS = new Set([
 const euEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, note, source } = citation;
   const kind = capitalized(ecthrKind(citation) ?? "case");
-  const name = gaps.need(source.name, "case-name");
+  const name = gaps.require(source.name, "case-name");
   const named =
     name === null ? [] : italicParties(name.replaceAll(" v. ", " v "));
   const number = applicationNumber(citation);
@@ -541,7 +615,7 @@ const euEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   if (note.type !== "first" && name !== null) {
     return [`${kind} in `, ...named, applications];
   }
-  const date = gaps.need(source.decisionDate, "date");
+  const date = gaps.require(source.decisionDate, "date");
   return [
     `${kind} of the European Court of Human Rights`,
     date === null ? null : ` of ${englishDate(date)}`,
@@ -560,22 +634,25 @@ const euDecision = (citation: DecisionCitation): CitationPart[] => {
   if (!isEuCourt(source)) {
     return [...nationalDecision(citation), place];
   }
-  const kind = capitalized(source.decisionType ?? "decision");
+  const type = gaps.require(source.decisionType, "decision-type");
+  const kind = capitalized(type ?? "decision");
   if (note.type !== "first") {
     const cases = SEVERAL_NUMBERS_RE.test(source.caseNumber)
       ? "Joined Cases"
       : "Case";
     return [`${kind} in ${cases} ${source.caseNumber}`, place];
   }
-  const name = gaps.need(source.name, "case-name");
-  const date = gaps.need(source.decisionDate, "date");
-  const ecli = gaps.need(source.ecli, "ecli");
+  const name = gaps.require(source.name, "case-name");
+  const date = gaps.require(source.decisionDate, "date");
+  const ecli = gaps.require(source.ecli, "ecli");
   const court = EU_COURTS.has(source.court) ? "the " : "";
   return [
     `${kind} of ${court}${source.court}`,
     date === null ? null : ` of ${englishDate(date)}`,
     ", ",
-    ...(name === null ? [] : [...italicParties(name), ", "]),
+    ...(name === null
+      ? []
+      : [...italicParties(name.replaceAll(" v. ", " v ")), ", "]),
     source.caseNumber,
     ecli === null ? null : `, ${ecli}`,
     place,
@@ -594,13 +671,31 @@ const usDocket = ({ pinpoint, source, style }: DecisionCitation): string => {
   return `${docket}, slip op. ${at}${placeIn(style, pinpoint)}`;
 };
 
+const LOUISIANA_COURT_PREFIX = "La.";
+
+/** T3 names a page beside a Louisiana number, which holds none: ", p. 7". */
+const besidePlace = (citation: DecisionCitation): string => {
+  const { pinpoint, source } = citation;
+  return pinpoint?.type === "page" &&
+    source.caseNumberType === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION &&
+    indigoCourt(source.court)?.startsWith(LOUISIANA_COURT_PREFIX) === true
+    ? placed(citation, isSpan(pinpoint.range) ? ", pp. " : ", p. ")
+    : placed(citation, ", ");
+};
+
 const usLaterDecision = (citation: DecisionCitation): CitationPart[] => {
-  const { pinpoint, source, style } = citation;
+  const { gaps, pinpoint, source, style } = citation;
+  const short = gaps.allow(source.shortName, "the parties' names shorten");
+  const full =
+    short === null
+      ? gaps.allow(
+          source.name,
+          "R15.1: the reporter alone, where the sentence names the case",
+        )
+      : null;
   const name =
-    source.shortName ??
-    (source.name === null
-      ? null
-      : abbreviatedParty(shortCaseName(source.name)));
+    short ??
+    (full === null ? null : laterCaseName(full, courtState(source.court)));
   const named = name === null ? [] : [italic(name), ", "];
   if (source.caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
     return [...named, usDocket(citation)];
@@ -613,18 +708,51 @@ const usLaterDecision = (citation: DecisionCitation): CitationPart[] => {
       `${reported["volume"] ?? ""} ${reported["reporter"] ?? ""} at ${placeIn(style, pinpoint)}`,
     ];
   }
-  return [...named, source.caseNumber, placed(citation, ", ")];
+  return [...named, source.caseNumber, besidePlace(citation)];
 };
 
-/** Ohio numbers the decisions of all its courts in one series. */
-const STATEWIDE_CITATION_RE = /^\d{4}-Ohio-\d+$/u;
-
 const usCourtAndYear = (citation: DecisionCitation): string => {
-  const year = citation.gaps.need(citation.source.decisionDate, "date")?.year;
+  const { gaps, source } = citation;
+  const year = gaps.require(source.decisionDate, "date")?.year;
   return joined(
     [usCourtOf(citation), year === undefined ? null : String(year)],
     " ",
   );
+};
+
+/** Ohio numbers the decisions of all its courts in one series. */
+const OHIO_CITATION_RE = /^\d{4}-Ohio-\d+$/u;
+/** T3: "2019 CO 44", "2011 IL App (1st) 101234", "2021-NCSC-57". */
+const COURT_AND_YEAR_RE = /^\d{4}(?: [A-Z].* |-[A-Z]+-)\d+[A-Z]?$/u;
+/**
+ * What a medium-neutral citation leaves unsaid of its court and year. The year
+ * is never repeated where the citation holds it (R12.3.2), although the
+ * guide's examples for Ohio repeat it. Table T3 dates Louisiana's numbers in
+ * full, and gives court and year beside Mississippi's docket numbers.
+ */
+const besideNeutralCitation = (citation: DecisionCitation): string | null => {
+  const { gaps, source } = citation;
+  if (OHIO_CITATION_RE.test(source.caseNumber)) {
+    return source.court === "Supreme Court of Ohio"
+      ? null
+      : usCourtOf(citation);
+  }
+  const court = indigoCourt(source.court);
+  if (court?.startsWith(LOUISIANA_COURT_PREFIX)) {
+    const date = gaps.require(source.decisionDate, "date");
+    return joined(
+      [
+        court,
+        date === null
+          ? null
+          : `${String(date.month)}/${String(date.day)}/${String(date.year).slice(-2)}`,
+      ],
+      " ",
+    );
+  }
+  return COURT_AND_YEAR_RE.test(source.caseNumber)
+    ? null
+    : usCourtAndYear(citation);
 };
 
 /**
@@ -633,11 +761,15 @@ const usCourtAndYear = (citation: DecisionCitation): string => {
  */
 const usEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, note, source } = citation;
-  const name =
-    note.type === "first" ? source.name : (source.shortName ?? source.name);
-  const named = gaps.need(name, "case-name");
+  const short =
+    note.type === "first"
+      ? null
+      : gaps.allow(source.shortName, "the parties' names shorten");
+  const name = short === null ? gaps.require(source.name, "case-name") : null;
   const cited =
-    note.type === "first" || named === null ? named : shortCaseName(named);
+    note.type === "first" || name === null
+      ? (short ?? name)
+      : shortCaseName(name);
   const number = applicationNumber(citation);
   const applications =
     number !== null && SEVERAL_NUMBERS_RE.test(number)
@@ -652,7 +784,7 @@ const usEcthrDecision = (citation: DecisionCitation): CitationPart[] => {
   if (note.type !== "first") {
     return stated;
   }
-  const date = gaps.need(source.decisionDate, "date");
+  const date = gaps.require(source.decisionDate, "date");
   const court = joined(
     ["Eur. Ct. H.R.", date === null ? null : americanDate(date)],
     " ",
@@ -681,21 +813,25 @@ const usDecision = (citation: DecisionCitation): CitationPart[] => {
   if (note.type !== "first") {
     return usLaterDecision(citation);
   }
-  const name = gaps.need(source.name, "case-name");
-  const named = name === null ? [] : [italic(abbreviatedCaseName(name)), ", "];
   if (!isCitableDecisionIdentifier(source.caseNumberType)) {
-    return [...named, ...nationalDecision(citation), placed(citation, ", ")];
+    return [...nationalDecision(citation), placed(citation, ", ")];
   }
+  const name = gaps.require(source.name, "case-name");
+  const named =
+    name === null
+      ? []
+      : [italic(abbreviatedCaseName(name, courtState(source.court))), ", "];
   if (source.caseNumberType === DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION) {
-    // Indigo Book R12.3.2: a neutral citation states its court and year.
-    const stated = [...named, source.caseNumber, placed(citation, ", ")];
-    return STATEWIDE_CITATION_RE.test(source.caseNumber) &&
-      source.court !== "Supreme Court of Ohio"
-      ? [...stated, ` (${usCourtAndYear(citation)})`]
-      : stated;
+    const beside = besideNeutralCitation(citation);
+    return [
+      ...named,
+      source.caseNumber,
+      besidePlace(citation),
+      beside === null || beside === "" ? null : ` (${beside})`,
+    ];
   }
   if (source.caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
-    const date = gaps.need(source.decisionDate, "date");
+    const date = gaps.require(source.decisionDate, "date");
     const decided = joined(
       [
         usCourtOf(citation) ?? source.court,
@@ -724,10 +860,17 @@ const DECISION_STYLES = {
   (citation: DecisionCitation) => CitationPart[]
 >;
 
-export const decisionDraft = (
-  citation: Omit<DecisionCitation, "gaps">,
-): CitationDraft => {
+export const decisionDraft = ({
+  source,
+  ...citation
+}: Omit<DecisionCitation, "gaps" | "source"> & {
+  source: DecisionSource;
+}): CitationDraft => {
   const gaps = createGaps();
-  const parts = DECISION_STYLES[citation.style]({ ...citation, gaps });
-  return { missing: gaps.found(), parts };
+  const parts = DECISION_STYLES[citation.style]({
+    ...citation,
+    gaps,
+    source: decisionDetails(source),
+  });
+  return draftOf(parts, gaps);
 };

@@ -233,3 +233,17 @@ export const courtBesideReporter = (
   }
   return series === `${state} Rptr.` || series === `${state}S.` ? level : court;
 };
+
+const STATE_COURT_RE =
+  /^(?<state>.+?)(?: (?:Dist\. )?Ct\. App\.| App\. (?:Ct|Div)\.| App\.| Crim\. App\.| Ct\. Spec\. App\.| Super\. Ct\.| Sup\. Ct\.)?$/u;
+
+/** The state whose own court `court` is, as T12.1 abbreviates it. */
+export const courtState = (court: string): string | null => {
+  const state = STATE_COURT_RE.exec(indigoCourt(court) ?? "")?.groups?.[
+    "state"
+  ];
+  return state !== undefined &&
+    [...STATE_ABBREVIATIONS.values()].includes(state)
+    ? state
+    : null;
+};

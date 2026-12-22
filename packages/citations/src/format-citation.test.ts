@@ -513,6 +513,137 @@ describe("a detail the source does not state", () => {
   });
 });
 
+describe("a required detail left out makes the citation incomplete", () => {
+  const eu = {
+    ...SILENT,
+    caseNumber: "C-6/90 and C-9/90",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    country: "EU",
+    court: "Court of Justice",
+    decisionDate: Temporal.PlainDate.from("1991-11-19"),
+    decisionType: "judgment",
+    ecli: "ECLI:EU:C:1991:428",
+    name: "Francovich v. Italy",
+  } as const satisfies DecisionSource;
+  const missing = (
+    style: CitationStyleId,
+    cited: Cited,
+    position: NotePosition = FIRST,
+  ) => {
+    const result = formatCitation({
+      ...cited,
+      style,
+      form: { type: "footnote", note: position },
+    });
+    return result.type === "incomplete" ? result.missing : result.type;
+  };
+
+  test("an article without its first page", () => {
+    expect(missing("oscola", literature({ ...ARTICLE, pages: null }))).toEqual([
+      "first-page",
+    ]);
+  });
+
+  test("a decision without its kind or its name", () => {
+    const untyped = decision({ ...eu, decisionType: null });
+    const unnamed = decision({ ...eu, name: null });
+    expect(missing("eu", untyped)).toEqual(["decision-type"]);
+    expect(missing("eu", untyped, LATER)).toEqual(["decision-type"]);
+    expect(missing("cz", untyped)).toEqual(["decision-type"]);
+    expect(missing("oscola", unnamed, LATER)).toEqual(["case-name"]);
+  });
+
+  test("a form that goes without the detail stays complete", () => {
+    const bare = decision({ ...eu, ecli: null, name: null });
+    expect(note("cz", bare)).toBe(
+      "Rozsudek Soudního dvora ze dne 19. 11. 1991, spojené věci C-6/90 a C-9/90",
+    );
+    expect(note("cz", bare, LATER)).toBe(
+      "Rozsudek Soudního dvora ve spojených věcech C-6/90 a C-9/90",
+    );
+  });
+
+  test("EU parties are joined by a bare v", () => {
+    expect(note("eu", decision(eu))).toBe(
+      "Judgment of the Court of Justice of 19 November 1991, <i>Francovich</i> v <i>Italy</i>, C-6/90 and C-9/90, ECLI:EU:C:1991:428",
+    );
+  });
+});
+
+describe("Indigo Book R12.3.2 and T3: medium-neutral citations", () => {
+  const neutral = (
+    caseNumber: string,
+    court: string,
+    decisionDate = "2021-03-10",
+  ) =>
+    decision(
+      {
+        ...SILENT,
+        caseNumber,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION,
+        country: "USA",
+        court,
+        decisionDate: Temporal.PlainDate.from(decisionDate),
+        name: "Couch v. Durrani",
+      },
+      paragraph("9"),
+    );
+  test.each([
+    [
+      "2021-Ohio-726",
+      "Court of Appeals of Ohio",
+      undefined,
+      "2021-Ohio-726, ¶ 9 (Ohio Ct. App.)",
+    ],
+    [
+      "2019-Ohio-2880",
+      "Supreme Court of Ohio",
+      undefined,
+      "2019-Ohio-2880, ¶ 9",
+    ],
+    ["2019 CO 44", "Supreme Court of Colorado", undefined, "2019 CO 44, ¶ 9"],
+    [
+      "2011 IL App (1st) 101234",
+      "Appellate Court of Illinois",
+      undefined,
+      "2011 IL App (1st) 101234, ¶ 9",
+    ],
+    [
+      "2021-NCSC-57",
+      "Supreme Court of North Carolina",
+      undefined,
+      "2021-NCSC-57, ¶ 9",
+    ],
+    [
+      "2017-CA-01472-SCT",
+      "Supreme Court of Mississippi",
+      "2019-02-14",
+      "2017-CA-01472-SCT, ¶ 9 (Miss. 2019)",
+    ],
+    [
+      "93-2345",
+      "Supreme Court of Louisiana",
+      "1994-07-15",
+      "93-2345, ¶ 9 (La. 7/15/94)",
+    ],
+  ])("%s", (number, court, date, expected) => {
+    expect(note("us-indigo", neutral(number, court, date))).toBe(
+      `<i>Couch v. Durrani</i>, ${expected}`,
+    );
+  });
+});
+
+test("a Czech note names a volume after the title", () => {
+  expect(
+    note(
+      "cz",
+      literature({ ...AUTHORED, volume: "2", language: "cs", place: "Praha" }),
+    ),
+  ).toBe(
+    "SPECIMEN, J. Q., TEMPLATE, P. <i>The Invented Contract</i>. Sv. 2. 2. vyd. Praha: Sample Press, 2022",
+  );
+});
+
 describe("a page of a PDF file is never named as a printed page", () => {
   test.each([
     ["cz", ", s. 12 PDF"],

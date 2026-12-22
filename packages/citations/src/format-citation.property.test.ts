@@ -5,10 +5,19 @@ import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-ident
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
-import type { BookDetails, CitationForm, Cited } from "./citation-source";
+import type { Detail, Details } from "./citation-details";
+import type {
+  ArticleSource,
+  BookDetails,
+  CitationForm,
+  Cited,
+  DecisionSource,
+  StatuteSource,
+} from "./citation-source";
 import { CITATION_STYLE_IDS } from "./citation-style";
-import { closedCitation } from "./citation-text";
+import { citationText, closedCitation } from "./citation-text";
 import type { CitationText } from "./citation-text";
+import { citedDraft } from "./cited-draft";
 import { formatCitation } from "./format-citation";
 
 const orNull = <T>(arbitrary: fc.Arbitrary<T>) =>
@@ -90,6 +99,7 @@ const literatureArb = fc.oneof(
     type: fc.constant("chapter"),
     authors: namesArb,
     title: textArb,
+    pages: orNull(rangeArb),
     book: bookArb,
   }),
   fc.record({
@@ -245,6 +255,108 @@ const citationOf = (
   result: ReturnType<typeof formatCitation>,
 ): CitationText | null => (result.type === "no-form" ? null : result.citation);
 
+/** The details of a source its formatters read through `Gaps`, all of them. */
+type DetailField<Source> = {
+  [Field in keyof Source]-?: Details<Source>[Field] extends Detail<infer _>
+    ? Field
+    : never;
+}[keyof Source];
+
+const ARTICLE_DETAILS = {
+  authors: [],
+  issue: null,
+  journalAbbreviation: null,
+  language: null,
+  pages: null,
+  shortTitle: null,
+  volume: null,
+  year: null,
+} as const satisfies Record<DetailField<ArticleSource>, [] | null>;
+const BOOK_DETAILS = {
+  edition: null,
+  editors: [],
+  language: null,
+  place: null,
+  publisher: null,
+  shortTitle: null,
+  volume: null,
+  year: null,
+} as const satisfies Record<DetailField<BookDetails>, [] | null>;
+const DECISION_DETAILS = {
+  decisionDate: null,
+  decisionType: null,
+  ecli: null,
+  formation: null,
+  name: null,
+  shortName: null,
+} as const satisfies Record<DetailField<DecisionSource>, null>;
+const STATUTE_DETAILS = {
+  asOf: null,
+  gazette: null,
+  kind: null,
+  number: null,
+} as const satisfies Record<DetailField<StatuteSource>, null>;
+
+type Removal = { field: string; cited: Cited };
+
+/** The same citation with one detail of its source taken away, for each. */
+const removals = (cited: Cited): Removal[] => {
+  switch (cited.type) {
+    case "decision":
+      return Object.entries(DECISION_DETAILS).map(([field, none]) => ({
+        field,
+        cited: { ...cited, source: { ...cited.source, [field]: none } },
+      }));
+    case "statute":
+      return Object.entries(STATUTE_DETAILS).map(([field, none]) => ({
+        field,
+        cited: { ...cited, source: { ...cited.source, [field]: none } },
+      }));
+    case "literature": {
+      const { source } = cited;
+      if (source.type === "article") {
+        return Object.entries(ARTICLE_DETAILS).map(([field, none]) => ({
+          field,
+          cited: { ...cited, source: { ...source, [field]: none } },
+        }));
+      }
+      const unsigned = {
+        field: "authors",
+        cited: { ...cited, source: { ...source, authors: [] } },
+      };
+      if (source.type === "book") {
+        return [
+          unsigned,
+          ...Object.entries(BOOK_DETAILS).map(([field, none]) => ({
+            field,
+            cited: { ...cited, source: { ...source, [field]: none } },
+          })),
+        ];
+      }
+      const ofBook = Object.entries(BOOK_DETAILS).map(([field, none]) => ({
+        field,
+        cited: {
+          ...cited,
+          source: { ...source, book: { ...source.book, [field]: none } },
+        },
+      }));
+      return source.type === "chapter"
+        ? [
+            unsigned,
+            {
+              field: "pages",
+              cited: { ...cited, source: { ...source, pages: null } },
+            },
+            ...ofBook,
+          ]
+        : [unsigned, ...ofBook];
+    }
+    default:
+      cited satisfies never;
+      return [];
+  }
+};
+
 const DOUBLED_RE =
   /\.\.|,,|;;|::|[?!…]\.|,\s*,|,\s*\.|\(\s*\)|\s{2}|\s[,.;)]|\(\s/u;
 
@@ -270,6 +382,39 @@ describe("every source, style and form", () => {
         }
       }),
       { numRuns: 1500 },
+    );
+  });
+
+  test("a detail taken away leaves a gap or a form its rule allows", () => {
+    assertProperty(
+      "citations: a removed detail is a gap or a documented omission",
+      fc.property(
+        citedArb,
+        formArb,
+        fc.constantFrom(...CITATION_STYLE_IDS),
+        (cited, form, style) => {
+          const full = citedDraft({ ...cited, form, style });
+          fc.pre(full.type === "draft");
+          const { plain } = citationText(full.draft.parts);
+          for (const removal of removals(cited)) {
+            const rest = citedDraft({ ...removal.cited, form, style });
+            if (
+              rest.type === "no-form" ||
+              citationText(rest.draft.parts).plain === plain
+            ) {
+              continue;
+            }
+            const allowed = rest.draft.omitted.some(
+              ({ field, rule }) => field === removal.field && rule !== "",
+            );
+            expect({
+              field: removal.field,
+              accounted: allowed || rest.draft.missing.length > 0,
+            }).toEqual({ field: removal.field, accounted: true });
+          }
+        },
+      ),
+      { numRuns: 4000 },
     );
   });
 

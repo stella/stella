@@ -1,4 +1,7 @@
+import { shortCaseName } from "./citation-draft";
+import { isPlaceName, truncatedCaseName } from "./indigo-case-truncation";
 import { STATES } from "./indigo-court";
+import { PLACES } from "./indigo-places";
 
 /** The Indigo Book, 2nd edition, table T11: words abbreviated in case names. */
 const WORDS = {
@@ -413,14 +416,14 @@ const abbreviationsOf = (
 ): ReadonlyMap<string, string> => new Map(Object.entries(table));
 
 const WORD_ABBREVIATIONS = abbreviationsOf(WORDS);
-const PLACE_ABBREVIATIONS = abbreviationsOf(STATES);
+const PLACE_ABBREVIATIONS = abbreviationsOf({ ...PLACES, ...STATES });
 
-/** Names of several words, which T11 and T12.1 abbreviate as one. */
+/** Names of several words, which T11 and T12 abbreviate as one. */
 const PHRASES: readonly (readonly [RegExp, string])[] = [
   [/\bUnited States\b(?: of America\b)?/gu, "U.S."],
   [/\bSupreme Court\b/gu, "Sup. Ct."],
   [/\bArtificial Intelligence\b/gu, "A.I."],
-  ...Object.entries(STATES)
+  ...[...PLACE_ABBREVIATIONS]
     .filter(([place]) => place.includes(" "))
     .toSorted(([left], [right]) => right.length - left.length)
     .map(
@@ -461,22 +464,20 @@ const LEADING_PHRASE_RE = /^(?:In re|Ex parte) (?:the )?/u;
 /** R11.5.13; every other party of one word is a name, kept as it stands. */
 const COMMISSIONER = "Commissioner";
 
-const isPlace = (party: string): boolean =>
-  party === "United States" || PLACE_ABBREVIATIONS.has(party);
+const RELATOR_SEPARATOR = " ex rel. ";
 
 /**
- * One side of a case name as a citation abbreviates it (Indigo Book R11.3).
- * A place that is itself the party is spelled out (R11.3.2, R11.5.8), and so
- * is a party of one word, which is a surname far more often than a common
- * word.
+ * One side of a truncated case name as a citation abbreviates it (R11.3). A
+ * place that is itself the party is spelled out (R11.3.2, R11.5.8), and so is
+ * a party of one word, which is a surname far more often than a common word.
  */
-export const abbreviatedParty = (party: string): string => {
+const abbreviatedParty = (party: string): string => {
   const lead = LEADING_PHRASE_RE.exec(party)?.[0] ?? "";
   const name = party.slice(lead.length);
   if (name === COMMISSIONER) {
     return `${lead}${abbreviatedWord(name)}`;
   }
-  if (isPlace(name) || !name.includes(" ")) {
+  if (!name.includes(" ") || isPlaceName(name) || isMunicipality(name)) {
     return party;
   }
   let shortened = name;
@@ -491,8 +492,47 @@ export const abbreviatedParty = (party: string): string => {
     )}`;
 };
 
+const MUNICIPALITY_RE =
+  /^(?:City|County|Borough|Town|Township|Village) of .*?(?<last>[^ ]+)$/u;
+
+/**
+ * "City of New York", "Town of North Hempstead": the party is the place. One
+ * that ends on a common word is a body of it: "City of Chattanooga Beer Bd."
+ */
+const isMunicipality = (party: string): boolean => {
+  const last = MUNICIPALITY_RE.exec(party)?.groups?.["last"];
+  return last !== undefined && !WORD_ABBREVIATIONS.has(last);
+};
+
 const PARTIES_SEPARATOR = " v. ";
 
-/** A case name in a citation: "Google LLC v. Oracle Am., Inc." */
-export const abbreviatedCaseName = (name: string): string =>
-  name.split(PARTIES_SEPARATOR).map(abbreviatedParty).join(PARTIES_SEPARATOR);
+const abbreviated = (name: string): string =>
+  name
+    .split(PARTIES_SEPARATOR)
+    .map((side) =>
+      side
+        .split(RELATOR_SEPARATOR)
+        .map(abbreviatedParty)
+        .join(RELATOR_SEPARATOR),
+    )
+    .join(PARTIES_SEPARATOR);
+
+/**
+ * A case name in a citation: "Google LLC v. Oracle Am., Inc."; `courtOf` is
+ * the state whose court decided, as T12.1 abbreviates it.
+ */
+export const abbreviatedCaseName = (
+  name: string,
+  courtOf: string | null,
+): string => abbreviated(truncatedCaseName(name, courtOf));
+
+/** R15.2.2 and R15.2.3: the name a later note calls the case by. */
+export const laterCaseName = (name: string, courtOf: string | null): string => {
+  const truncated = truncatedCaseName(name, courtOf);
+  const [first = truncated, second] = truncated.split(PARTIES_SEPARATOR);
+  return abbreviated(
+    second !== undefined && isPlaceName(first)
+      ? second
+      : shortCaseName(truncated),
+  );
+};

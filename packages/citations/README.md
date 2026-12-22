@@ -12,8 +12,12 @@ Legal citations: decisions, statutes and literature formatted by one typed engin
 - `quotation`, `quoted-copy`: quotation marks by language and the copy formats
   of a quotation with its citation.
 
+A detail a source leaves unstated is never passed over in silence: a formatter
+reads it through `Gaps`, which records it as missing or as an omission under a
+named rule.
+
 Each style names its guide and rule numbers beside the code: OSCOLA (5th
-edition), The Indigo Book (2nd edition), the EU Interinstitutional Style Guide
+edition throughout), The Indigo Book (2nd edition), the EU Interinstitutional Style Guide
 and ISO 690 as Czech law faculties print it.
 
 ## What does not

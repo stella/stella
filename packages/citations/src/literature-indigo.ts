@@ -1,15 +1,18 @@
 import { panic } from "better-result";
 
+import { createGaps, literatureDetails } from "./citation-details";
+import type { Details, Gaps, LiteratureDetails } from "./citation-details";
 import {
-  createGaps,
+  draftOf,
   isSpan,
+  journalOf,
   nameInOrder,
   repetitionOf,
   shortenedSpan,
   spanOf,
   surnameOf,
 } from "./citation-draft";
-import type { CitationDraft, Gaps } from "./citation-draft";
+import type { CitationDraft } from "./citation-draft";
 import type {
   ArticleSource,
   BookDetails,
@@ -25,6 +28,10 @@ import type { CitationPart } from "./citation-text";
  * The Indigo Book, 2nd edition: R28 and R29 for books, R30 and R31 for
  * journals, R6.2 for short forms in footnotes.
  */
+
+const UNSIGNED = "R30.2.4: without an author the title comes first";
+const UNEDITED = "R28.2.5: editors only if the book names some";
+const SHORT_TITLE = "the full title also names the work";
 
 type Place = {
   text: string;
@@ -78,7 +85,8 @@ const listed = (names: readonly string[]): string =>
 const writers = (names: readonly ContributorName[]): string =>
   listed(names.map(nameInOrder));
 
-const editionOf = ({ edition }: BookDetails): string | null => {
+const editionOf = (book: Details<BookDetails>, gaps: Gaps): string | null => {
+  const edition = gaps.allow(book.edition, "R28.1: edition if applicable");
   if (edition === null) {
     return null;
   }
@@ -89,14 +97,15 @@ const editionOf = ({ edition }: BookDetails): string | null => {
 };
 
 /** R28.2.5: "(Ariel Levy & Robert Atwan eds., 2d ed. 2015)". */
-const publication = (book: BookDetails, gaps: Gaps): string => {
-  const year = gaps.need(book.year, "year");
+const publication = (book: Details<BookDetails>, gaps: Gaps): string => {
+  const year = gaps.require(book.year, "year");
+  const people = gaps.allow(book.editors, UNEDITED);
   const editors =
-    book.editors.length === 0
+    people === null
       ? null
-      : `${writers(book.editors)} ${book.editors.length === 1 ? "ed." : "eds."}`;
+      : `${writers(people)} ${people.length === 1 ? "ed." : "eds."}`;
   const dated = joined(
-    [editionOf(book), year === null ? null : String(year)],
+    [editionOf(book, gaps), year === null ? null : String(year)],
     " ",
   );
   const details = joined([editors, dated], ", ");
@@ -115,51 +124,57 @@ const placeAfter = (title: string, place: Place | null): string | null => {
     : ` ${place.text}`;
 };
 
+const volumeOf = (book: Details<BookDetails>, gaps: Gaps): string | null => {
+  const volume = gaps.allow(book.volume, "R28.1: volume if in a set");
+  return volume === null ? null : `${volume} `;
+};
+
+/** "Joan Placeholder, ": nothing for a work nobody signs. */
+const by = (authors: readonly ContributorName[] | null): string | null =>
+  authors === null ? null : `${writers(authors)}, `;
+
 const partOfBook = (
   {
     authors,
     book,
     title,
   }: {
-    authors: readonly ContributorName[];
-    book: BookDetails;
+    authors: readonly ContributorName[] | null;
+    book: Details<BookDetails>;
     title: string;
   },
   place: Place | null,
   gaps: Gaps,
 ): CitationPart[] => [
-  authors.length === 0 ? null : `${writers(authors)}, `,
+  by(authors),
   italic(title),
   ", in ",
-  book.volume === null ? null : `${book.volume} `,
+  volumeOf(book, gaps),
   italic(book.title),
   placeAfter(book.title, place),
   publication(book, gaps),
 ];
 
 const articleParts = (
-  article: ArticleSource,
+  article: Details<ArticleSource>,
   place: Place | null,
   gaps: Gaps,
 ): CitationPart[] => {
-  const volume = gaps.need(article.volume, "journal-volume");
-  const first = gaps.need(article.pages?.first ?? null, "first-page");
-  const year = gaps.need(article.year, "year");
+  const volume = gaps.require(article.volume, "journal-volume");
+  const pages = gaps.require(article.pages, "first-page");
+  const year = gaps.require(article.year, "year");
   return [
-    article.authors.length === 0 ? null : `${writers(article.authors)}, `,
+    by(gaps.allow(article.authors, UNSIGNED)),
     italic(article.title),
     ", ",
-    joined(
-      [volume, article.journalAbbreviation ?? article.journal, first],
-      " ",
-    ),
+    joined([volume, journalOf(article, gaps), pages?.first ?? null], " "),
     place === null ? null : `, ${place.text}`,
     year === null ? null : ` (${String(year)})`,
   ];
 };
 
 const fullParts = (
-  source: LiteratureSource,
+  source: LiteratureDetails,
   place: Place | null,
   gaps: Gaps,
 ): CitationPart[] => {
@@ -168,21 +183,26 @@ const fullParts = (
       return articleParts(source, place, gaps);
     case "book":
       return [
-        source.volume === null ? null : `${source.volume} `,
-        source.authors.length === 0 ? null : `${writers(source.authors)}, `,
+        volumeOf(source, gaps),
+        by(gaps.allow(source.authors, UNSIGNED)),
         italic(source.title),
         placeAfter(source.title, place),
         publication(source, gaps),
       ];
     case "chapter":
-      return partOfBook(source, place, gaps);
-    case "commentary":
-      if (source.authors.length === 0) {
-        gaps.need(null, "passage-author");
-      }
       return partOfBook(
         {
-          authors: source.authors,
+          authors: gaps.allow(source.authors, UNSIGNED),
+          book: source.book,
+          title: source.title,
+        },
+        place,
+        gaps,
+      );
+    case "commentary":
+      return partOfBook(
+        {
+          authors: gaps.require(source.authors, "passage-author"),
           book: source.book,
           title: source.provision,
         },
@@ -198,21 +218,27 @@ const fullParts = (
 const NAMED_AUTHORS = 2;
 
 /** R29.2: the surnames; a work without an author goes by its title. */
-const shortReference = (source: LiteratureSource, gaps: Gaps): CitationPart => {
-  const [first] = source.authors;
-  if (first !== undefined) {
-    return source.authors.length > NAMED_AUTHORS
+const shortReference = (
+  source: LiteratureDetails,
+  gaps: Gaps,
+): CitationPart => {
+  const authors =
+    source.type === "commentary"
+      ? gaps.require(source.authors, "passage-author")
+      : gaps.allow(source.authors, UNSIGNED);
+  const first = authors?.at(0);
+  if (authors !== null && first !== undefined) {
+    return authors.length > NAMED_AUTHORS
       ? `${surnameOf(first, gaps)} et al.`
-      : listed(source.authors.map((name) => surnameOf(name, gaps)));
+      : listed(authors.map((name) => surnameOf(name, gaps)));
   }
   switch (source.type) {
     case "article":
     case "book":
-      return italic(source.shortTitle ?? source.title);
+      return italic(gaps.allow(source.shortTitle, SHORT_TITLE) ?? source.title);
     case "chapter":
       return italic(source.title);
     case "commentary":
-      gaps.need(null, "passage-author");
       return italic(source.provision);
     default:
       source satisfies never;
@@ -232,29 +258,30 @@ export const indigoLiterature = ({
 }): CitationDraft => {
   const gaps = createGaps();
   const place = pinpoint === null ? null : placeOf(pinpoint);
+  const details = literatureDetails(source);
   if (note.type === "first") {
-    return { parts: fullParts(source, place, gaps), missing: gaps.found() };
+    return draftOf(fullParts(details, place, gaps), gaps);
   }
   const at =
     place === null ? null : `${place.takesAt ? "at " : ""}${place.text}`;
   const repetition = repetitionOf(note, pinpoint);
   if (repetition !== "none") {
-    return {
-      parts: [
+    return draftOf(
+      [
         italic("Id."),
         repetition === "same-place" || at === null ? null : ` ${at}`,
       ],
-      missing: [],
-    };
+      gaps,
+    );
   }
-  return {
-    parts: [
-      shortReference(source, gaps),
+  return draftOf(
+    [
+      shortReference(details, gaps),
       ", ",
       italic("supra"),
       ` note ${String(note.firstNote)}`,
       at === null ? null : `, ${at}`,
     ],
-    missing: gaps.found(),
-  };
+    gaps,
+  );
 };

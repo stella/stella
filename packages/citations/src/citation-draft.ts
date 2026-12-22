@@ -1,6 +1,14 @@
 import { panic } from "better-result";
 
 import type {
+  CitationGap,
+  Details,
+  Gaps,
+  LiteratureDetails,
+  Omission,
+} from "./citation-details";
+import type {
+  ArticleSource,
   ContributorName,
   LocatorRange,
   NotePosition,
@@ -8,53 +16,23 @@ import type {
 } from "./citation-source";
 import type { CitationPart } from "./citation-text";
 
-/** The details a rule asks for that a source may not state. */
-export type CitationGap =
-  | "act-kind"
-  | "act-number"
-  | "advocate-general"
-  | "author-surname"
-  | "case-name"
-  | "case-number"
-  | "code-publisher"
-  | "code-year"
-  | "court-abbreviation"
-  | "date"
-  | "decision-type"
-  | "ecli"
-  | "first-page"
-  | "formation"
-  | "gazette"
-  | "journal-volume"
-  | "passage-author"
-  | "place"
-  | "publisher"
-  | "year";
-
 /** A citation as far as its source allows, and what the rule still lacks. */
 export type CitationDraft = {
   missing: readonly CitationGap[];
+  /** What the source does not state and the rule lets go. */
+  omitted: readonly Omission[];
   parts: readonly CitationPart[];
 };
 
-export type Gaps = {
-  found: () => readonly CitationGap[];
-  /** The value itself, recorded as missing when the source has none. */
-  need: <T>(value: T | null, gap: CitationGap) => T | null;
-};
-
-export const createGaps = (): Gaps => {
-  const missing = new Set<CitationGap>();
-  return {
-    found: () => [...missing],
-    need: (value, gap) => {
-      if (value === null) {
-        missing.add(gap);
-      }
-      return value;
-    },
-  };
-};
+/** The draft of `parts`, with what `gaps` recorded while they were written. */
+export const draftOf = (
+  parts: readonly CitationPart[],
+  gaps: Gaps,
+): CitationDraft => ({
+  missing: gaps.found(),
+  omitted: gaps.omitted(),
+  parts,
+});
 
 export const isSpan = ({ first, last }: LocatorRange): boolean =>
   first !== last;
@@ -133,12 +111,63 @@ export const surnameOf = (name: ContributorName, gaps: Gaps): string => {
     case "organization":
       return name.name;
     case "display-name":
-      gaps.need(null, "author-surname");
+      gaps.miss("author-surname");
       return name.name;
     default:
       name satisfies never;
       return panic("Unhandled contributor name");
   }
+};
+
+/**
+ * Who a later note names the work by: its authors, else a book's editors,
+ * else nobody, and the title stands alone. A passage of a commentary is never
+ * without an author.
+ */
+export const signedBy = (
+  source: LiteratureDetails,
+  gaps: Gaps,
+): readonly ContributorName[] => {
+  if (source.type === "commentary") {
+    return gaps.require(source.authors, "passage-author") ?? [];
+  }
+  const authors = gaps.allow(
+    source.authors,
+    "a work nobody signs goes by its editors or its title",
+  );
+  if (authors !== null) {
+    return authors;
+  }
+  return source.type === "book"
+    ? (gaps.allow(source.editors, "a work nobody signs goes by its title") ??
+        [])
+    : [];
+};
+
+/** The pages a list of sources gives for a part of a larger work. */
+export const pagesOf = (
+  source: LiteratureDetails,
+  gaps: Gaps,
+): LocatorRange | null =>
+  source.type === "article" || source.type === "chapter"
+    ? gaps.require(source.pages, "pages")
+    : null;
+
+/**
+ * The journal under its abbreviation. A title of one word has none to give
+ * (Indigo Book R30.2.2); any other without one is a gap.
+ */
+export const journalOf = (
+  article: Details<ArticleSource>,
+  gaps: Gaps,
+): string => {
+  const abbreviation = article.journal.includes(" ")
+    ? gaps.require(article.journalAbbreviation, "journal-abbreviation")
+    : gaps.allow(
+        article.journalAbbreviation,
+        "a title of one word is not abbreviated",
+      );
+  return abbreviation ?? article.journal;
 };
 
 /** The name as its title page prints it. */
