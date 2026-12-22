@@ -44,7 +44,10 @@ import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
 import { QuestionCard } from "@/components/chat-input-card";
-import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
+import {
+  useAskedToolTitle,
+  useLocalRunSubtitleText,
+} from "@/components/local-run-subtitle";
 import { useToolGrant } from "@/components/use-tool-grant";
 import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
@@ -67,9 +70,9 @@ export const LocalRunRequestNotices = ({
 };
 
 /**
- * What the approval is about, beneath its message: the step a coding agent
- * takes itself, or every argument of another tool's call, uncut. A message
- * that already says it is not repeated.
+ * What the approval is about, beneath its title: the step a coding agent
+ * takes itself, or every argument of another tool's call, uncut. An ask that
+ * names no tool has only its message.
  */
 const LocalRunApprovalAbout = ({
   ask: { input, message, scope, toolName },
@@ -79,7 +82,7 @@ const LocalRunApprovalAbout = ({
   const t = useTranslations("chat");
   const subtitleText = useLocalRunSubtitleText();
   if (toolName === null) {
-    return null;
+    return <Text selectable>{message}</Text>;
   }
   if (localRunToolView({ name: toolName, input, output: undefined }) === null) {
     return getCompleteConnectorInputRows({
@@ -96,7 +99,7 @@ const LocalRunApprovalAbout = ({
   const about =
     localRunProposedPlan({ name: toolName, input }) ??
     subtitleText(localRunApprovalSubtitle({ name: toolName, input, scope }));
-  return about === null || about === "" || about === message ? null : (
+  return about === null || about === "" ? null : (
     <Text selectable>{about}</Text>
   );
 };
@@ -236,7 +239,7 @@ const MoreFiles = ({
   );
 };
 
-/** Says that the message cuts the command, and opens the whole of it. */
+/** Says that the step cuts the command, and opens the whole of it. */
 const ApprovalCommand = ({ command }: { command: string }) => {
   const t = useTranslations("chat");
   const [extent, setExtent] = useState<"start" | "all">("start");
@@ -458,6 +461,7 @@ const LocalRunApproval = ({
   threadId: string;
 }) => {
   const t = useTranslations("chat");
+  const askedToolTitle = useAskedToolTitle();
   const { failure, grant, granting } = useToolGrant({
     onGranted: () => {
       onAnswer("approve");
@@ -475,7 +479,15 @@ const LocalRunApproval = ({
   };
   return (
     <View className="gap-3">
-      <Text variant="label">{ask.message}</Text>
+      <View className="gap-0.5">
+        <Text variant="label">{t("approvalTitle")}</Text>
+        {ask.toolName === null ? null : (
+          <Text variant="caption">
+            {askedToolTitle({ name: ask.toolName, input: ask.input })}
+          </Text>
+        )}
+      </View>
+      {ask.reason === null ? null : <Text selectable>{ask.reason}</Text>}
       <LocalRunApprovalAbout ask={ask} />
       <ApprovalScope answers={localRunAnswersSent(offers)} scope={ask.scope} />
       <View className="flex-row flex-wrap gap-2">

@@ -39,11 +39,9 @@ import {
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
 import { USE_CONNECTOR_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
-import { chatToolLabel } from "@stll/api-contract/chat-tool-activity";
 import {
   getCompleteConnectorInputRows,
   getReadableInputRows,
-  humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
 import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
 import { Button } from "@stll/ui/button";
@@ -51,7 +49,10 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Text } from "@stll/ui/text";
 
-import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
+import {
+  useAskedToolTitle,
+  useLocalRunSubtitleText,
+} from "@/components/local-run-subtitle";
 import { useThreadDrafts } from "@/components/thread-drafts";
 import { ThreadMatter } from "@/components/thread-matter";
 import { useToolGrant } from "@/components/use-tool-grant";
@@ -515,6 +516,7 @@ const ApprovalRow = ({
   threadId: string;
 }) => {
   const t = useTranslations("chat");
+  const askedToolTitle = useAskedToolTitle();
   const localRunSubtitleText = useLocalRunSubtitleText();
   const { failure, grant, granting } = useToolGrant({
     onGranted,
@@ -540,14 +542,10 @@ const ApprovalRow = ({
           name: approval.toolName,
           input: approval.input,
         }) ?? localRunSubtitleText(local.subtitle));
-  const title = (() => {
-    if (local === null) {
-      return humanizeIdentifier(approval.toolName);
-    }
-    return local.titleKind === null
-      ? t(`tool.${chatToolLabel(approval.toolName)}`)
-      : t(`localRun.title.${local.titleKind}`);
-  })();
+  const title = askedToolTitle({
+    name: approval.toolName,
+    input: approval.input,
+  });
   // A credential-backed call sends exactly these arguments once approved, so
   // the phone shows every one in full, as the web does. A coding agent's
   // step that names what it is about needs no rows; one that names nothing
