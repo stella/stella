@@ -8,6 +8,7 @@ import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
+  beforeEach,
   describe,
   expect,
   setDefaultTimeout,
@@ -19,6 +20,7 @@ import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares"
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
 
+import { user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import { aiMemories } from "@/api/db/schema";
@@ -63,14 +65,31 @@ type RlsFixture = Awaited<ReturnType<typeof getRlsFixture>>;
 let testDb: RlsFixture["testDb"];
 let ids: RlsFixture["ids"];
 let scopedQuery: RlsFixture["scopedQuery"];
+let originalUser: { emailVerified: boolean };
 const memoryIds: SafeId<"aiMemory">[] = [];
 const state = createTestState({ file: import.meta.path, config: env });
 
 state.beforeAll(async () => {
   ({ testDb, ids, scopedQuery } = await getRlsFixture());
+  originalUser =
+    (
+      await testDb
+        .select({ emailVerified: user.emailVerified })
+        .from(user)
+        .where(eq(user.id, ids.userA1))
+    ).at(0) ?? panic("Memory fixture user missing");
+});
+
+beforeEach(async () => {
+  // Memory tools read the member's access live, which needs a verified address.
+  await testDb
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.id, ids.userA1));
 });
 
 afterEach(async () => {
+  await testDb.update(user).set(originalUser).where(eq(user.id, ids.userA1));
   await testDb.delete(aiMemories).where(inArray(aiMemories.id, memoryIds));
   memoryIds.length = 0;
 });
