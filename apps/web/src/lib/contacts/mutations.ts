@@ -6,6 +6,7 @@ import type { ContactType } from "@stll/api-contract";
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { contactsKeys } from "@/lib/contacts/queries";
 import type { contactOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
@@ -202,17 +203,25 @@ export const useUpdateContact = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationKey: CONTACT_UPDATE_KEY,
+  const updateContact = resourceMutation({
+    mutation: "updateContact",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async ({
       contactId,
       organizationId: _organizationId,
       ...body
-    }: UpdateContactVars) => {
-      const response = await api.contacts({ contactId }).post(body);
+    }: UpdateContactVars) =>
+      await invokeCapability("contacts.update", async (request) =>
+        unwrapApiResponse(
+          await api.contacts({ contactId }).post(body, request),
+        ),
+      ),
+  });
 
-      return unwrapApiResponse(response);
-    },
+  return useMutation({
+    mutationKey: CONTACT_UPDATE_KEY,
+    mutationFn: updateContact,
     onSuccess: async (_data, vars) => {
       // Mutation callbacks outlive page observers. Use the submitted scope even
       // when the route has moved to another contact or organization meanwhile.
@@ -252,15 +261,25 @@ type DeleteContactVars = {
 
 export const useDeleteContact = () => {
   const analytics = useAnalytics();
+  const queryClient = useQueryClient();
+  const deleteContact = resourceMutation({
+    mutation: "deleteContact",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ contactId }: DeleteContactVars) =>
+      await invokeCapability("contacts.delete", async (request) => {
+        const response = await api
+          .contacts({ contactId })
+          .delete(undefined, request);
+
+        if (response.error) {
+          throw toAPIError(response.error);
+        }
+      }),
+  });
 
   return useMutation({
-    mutationFn: async ({ contactId }: DeleteContactVars) => {
-      const response = await api.contacts({ contactId }).delete();
-
-      if (response.error) {
-        throw toAPIError(response.error);
-      }
-    },
+    mutationFn: deleteContact,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useDeleteContact:failure",

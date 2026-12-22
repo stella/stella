@@ -179,6 +179,8 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   changeSellerProfile: {
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
+  updateContact: { resources: [RESOURCE_TYPE.CONTACT] },
+  deleteContact: { resources: [RESOURCE_TYPE.CONTACT] },
   changeSellerLogo: {
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
