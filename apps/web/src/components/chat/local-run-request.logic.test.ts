@@ -207,19 +207,14 @@ describe("a step the run waits on the member's approval for", () => {
       grants: [],
       lasting: null,
     };
-    const request = pending({
-      ...approvalAsk,
-      toolName: "file_change",
-      toolNamedBy: "harness",
-      input,
-      scope,
-    });
+    const ask = { ...approvalAsk, toolName: "file_change", input, scope };
+    const request = pending(ask);
     expect(awaitedLocalRunApproval(commandCall, request, true)).toMatchObject({
       id: CALL_ID,
       name: "file_change",
       input,
     });
-    expect(askedLocalRunCall(commandCall, request).asked).toEqual(request.ask);
+    expect(askedLocalRunCall(commandCall, request).asked).toEqual(ask);
     expect(
       askedLocalRunCall(
         commandCall,

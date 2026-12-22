@@ -181,7 +181,7 @@ export const closedLocalRunRequest = (
 /** Whether an answer to `request` can still reach its run. */
 export const isChatLocalRunRequestAnswerable = (
   request: ChatLocalRunRequest,
-): boolean => request.status === "pending";
+): request is PendingRequest => request.status === "pending";
 
 /** Most requests one answer names; a run asks one at a time, mostly. */
 export const CHAT_LOCAL_RUN_MAX_REQUESTS = 50;
@@ -238,11 +238,13 @@ export const localRunRequestsByCall = (
  */
 export const firstLocalRunRequest = (
   requests: readonly ChatLocalRunRequest[],
-): ChatLocalRunRequest | null => {
-  const oldest = requests.find(({ status }) => status === "pending");
+): PendingRequest | null => {
+  const waiting = requests.filter(isChatLocalRunRequestAnswerable);
+  const oldest = waiting.at(0);
   return oldest === undefined
     ? null
-    : (localRunRequestsByCall(requests).get(oldest.toolCallId) ?? null);
+    : (waiting.findLast(({ toolCallId }) => toolCallId === oldest.toolCallId) ??
+        oldest);
 };
 
 /**

@@ -18,6 +18,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
 import { createShownQuestionAnswers } from "@/components/chat/chat-question-answers.test-fixtures";
+import type { ToolApprovalGrant } from "@/components/chat/chat-ui-tools-types";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 
 import type { ProposedDocxInput } from "./tool-approval-card.logic";
@@ -549,26 +550,25 @@ test("every kind of tool's card lists all the files its action touches, the firs
     { name: "web_search", input: { query: "court fees" } },
     { name: "request_permissions", input: { network: { enabled: true } } },
   ] as const) {
-    const asked = awaitedLocalRunApproval(
-      { ...pendingWebSearch, id: "paths-call" },
-      {
-        requestId: "00000000-0000-7000-8000-0000000000a1",
-        toolCallId: "paths-call",
-        status: "pending",
-        ask: {
-          kind: "approval",
-          message: "Changes files",
-          reason: null,
-          toolName: name,
-          input,
-          scope,
-          approvalKind: null,
-          decisions: ["approve", "deny"],
-        },
+    const step = { ...pendingWebSearch, id: "paths-call" };
+    const request: ChatLocalRunRequest = {
+      requestId: "00000000-0000-7000-8000-0000000000a1",
+      toolCallId: "paths-call",
+      status: "pending",
+      ask: {
+        kind: "approval",
+        message: "Changes files",
+        reason: null,
+        toolName: name,
+        toolNamedBy: "harness",
+        input,
+        scope,
+        approvalKind: null,
+        decisions: ["approve", "deny"],
       },
-      true,
-    );
-    if (asked === null) {
+    };
+    const part = awaitedLocalRunApproval(step, request, true);
+    if (part === null) {
       throw new Error(`${name} asks nothing`);
     }
     const queryClient = new QueryClient({
@@ -581,8 +581,8 @@ test("every kind of tool's card lists all the files its action touches, the firs
             <ToolApprovalCard
               isAwaitingUser
               isTurnActive
-              asked={{ scope, answers: ["approve", "deny"] }}
-              part={asked}
+              asked={askedLocalRunCall(step, request).asked}
+              part={part}
             />
           </ChatApprovalContext>
         </IntlProvider>
@@ -613,7 +613,7 @@ type RunAsk = {
   decisions?: ChatLocalRunApprovalAnswer[];
   toolNamedBy?: ChatLocalRunToolNamedBy;
   /** The tools the member always allows. */
-  allowed?: string[];
+  allowed?: ToolApprovalGrant[];
   /** The harness's own reason. */
   reason?: string;
   deliver?: () => Promise<ChatAnswerDelivery>;

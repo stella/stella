@@ -28,6 +28,7 @@ import {
   type ChatLocalRunRequestAnswer,
   type ChatLocalRunRequestAnswerOutcome,
   chatLocalRunRequestsOf,
+  isChatLocalRunRequestAnswerable,
   pendingLocalRunApprovalOf,
   pendingLocalRunQuestionOf,
 } from "@stll/api-contract/chat-local-run-request";
@@ -85,6 +86,7 @@ import {
   awaitsApprovalAnswer,
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
+  isApprovalPart,
   isChatClientRequestActive,
   openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
@@ -637,11 +639,13 @@ const asksQuestion = (
     (message) =>
       withSubagentRunParts(message.parts).some(
         (part) =>
-          part.type === "tool-call" &&
-          (part.id === questionId || part.approval?.id === questionId),
+          (part.type === "tool-call" && part.id === questionId) ||
+          (isApprovalPart(part) && part.approval.id === questionId),
       ) ||
       chatLocalRunRequestsOf(message.metadata).some(
-        ({ requestId }) => requestId === questionId,
+        (request) =>
+          isChatLocalRunRequestAnswerable(request) &&
+          request.requestId === questionId,
       ),
   );
 
