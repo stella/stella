@@ -12,14 +12,13 @@ import {
 } from "@/api/db/schema";
 import updateFactDetails from "@/api/handlers/lists/items/fact-details/update";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
 import { withOverlappingWrites } from "@/api/tests/helpers/definition-workflow";
-import { organizationFeatureGrants } from "@/api/tests/helpers/feature-grants";
+import { organizationFeatureSnapshot } from "@/api/tests/helpers/feature-grants";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
@@ -37,17 +36,9 @@ testPostgresWriteWorkflow(
         context,
         pending,
       }) => {
-        const featureAccessSnapshot = await context("owner").scopedDb(
-          async (tx) =>
-            await resolveFeatureAccessSnapshot({
-              tx,
-              organizationId,
-              userId: actorUserId,
-              grants: organizationFeatureGrants(organizationId, [
-                LEGAL_LISTS_FEATURE_ID,
-                LIST_VERIFICATION_FEATURE_ID,
-              ]),
-            }),
+        const featureAccessSnapshot = organizationFeatureSnapshot(
+          { organizationId, userId: actorUserId },
+          [LEGAL_LISTS_FEATURE_ID, LIST_VERIFICATION_FEATURE_ID],
         );
         const listId = createSafeId<"legalList">();
         const otherListId = createSafeId<"legalList">();
