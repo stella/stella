@@ -217,11 +217,10 @@ const StagedPartRow = ({
   const t = useTranslations();
   const showsFilename = filenameAddsToLabel(part);
   return (
-    <li className="grid grid-cols-[auto_minmax(0,1fr)_repeat(3,auto)] items-center gap-x-0.5 px-3 py-2 text-xs">
-      <FileTextIcon className="text-muted-foreground me-1.5 size-3.5" />
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_repeat(3,auto)] items-center gap-x-1 px-3 py-2 text-xs">
+      <FileTextIcon className="text-muted-foreground me-1 size-3.5" />
       <Input
         aria-label={t("internalLibrary.partTitlePlaceholder")}
-        className="me-1.5"
         onChange={(event) => onRenamePart(index, event.target.value)}
         placeholder={t("internalLibrary.partTitlePlaceholder")}
         size="sm"
