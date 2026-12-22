@@ -379,7 +379,7 @@ export const DetailContent = ({
   });
   const restoreVersion = useMutation({
     mutationFn: resourceMutation({
-      mutation: "publishClauseVersion",
+      mutation: "restoreClauseVersion",
       queryClient,
       scope: { type: "organization" },
       mutationFn: async (restore: ClauseVersionRestore) => {
@@ -1231,7 +1231,7 @@ const VariantRow = ({
 
   const deleteVariant = useMutation({
     mutationFn: resourceMutation({
-      mutation: "changeClauseVariant",
+      mutation: "deleteClauseVariant",
       queryClient,
       scope: { type: "organization" },
       mutationFn: async () =>
@@ -1279,7 +1279,7 @@ const VariantRow = ({
   };
 
   const storeMove = resourceMutation({
-    mutation: "changeClauseVariant",
+    mutation: "moveClauseVariant",
     queryClient,
     scope: { type: "organization" },
     mutationFn: async (place: number) =>
@@ -1484,7 +1484,7 @@ const VariantFormDialogBody = ({
   );
   const saveVariant = useMutation({
     mutationFn: resourceMutation({
-      mutation: "changeClauseVariant",
+      mutation: "saveClauseVariant",
       queryClient,
       scope: { type: "organization" },
       mutationFn: async (payload: {

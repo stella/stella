@@ -516,6 +516,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   publishClauseVersion: {
     resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_VERSION],
   },
+  // An earlier version's text, published again as the newest one.
+  restoreClauseVersion: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_VERSION],
+  },
   deleteClause: {
     resources: [
       RESOURCE_TYPE.CLAUSE,
@@ -523,17 +527,30 @@ export const RESOURCE_MUTATION_CONTRACTS = {
       RESOURCE_TYPE.CLAUSE_VERSION,
     ],
   },
-  changeClauseVariant: {
+  saveClauseVariant: {
     resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
   },
-  saveClauseCategory: {
+  // Every variant after the new place is numbered again.
+  moveClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  deleteClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  createClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  renameClauseCategory: {
     resources: [RESOURCE_TYPE.CLAUSE_CATEGORY],
   },
   // The category's clauses stay, uncategorized.
   deleteClauseCategory: {
     resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_CATEGORY],
   },
-  saveTemplateCategory: {
+  createTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
+  renameTemplateCategory: {
     resources: [RESOURCE_TYPE.TEMPLATE_CATEGORY],
   },
   // The category's templates stay, uncategorized.

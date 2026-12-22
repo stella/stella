@@ -751,6 +751,8 @@ export const RESOURCE_MUTATION_WRITES = {
       method: "POST",
       route: "/clauses/:clauseId",
     },
+  ],
+  restoreClauseVersion: [
     {
       type: "handler-route",
       method: "POST",
@@ -764,7 +766,7 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/clauses/:clauseId",
     },
   ],
-  changeClauseVariant: [
+  saveClauseVariant: [
     {
       type: "handler-route",
       method: "PUT",
@@ -775,18 +777,29 @@ export const RESOURCE_MUTATION_WRITES = {
       method: "POST",
       route: "/clauses/:clauseId/variants/:variantId",
     },
+  ],
+  moveClauseVariant: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId/variants/:variantId",
+    },
+  ],
+  deleteClauseVariant: [
     {
       type: "handler-route",
       method: "DELETE",
       route: "/clauses/:clauseId/variants/:variantId",
     },
   ],
-  saveClauseCategory: [
+  createClauseCategory: [
     {
       type: "handler-route",
       method: "PUT",
       route: "/clause-categories",
     },
+  ],
+  renameClauseCategory: [
     {
       type: "handler-route",
       method: "POST",
@@ -800,12 +813,14 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/clause-categories/:categoryId",
     },
   ],
-  saveTemplateCategory: [
+  createTemplateCategory: [
     {
       type: "handler-route",
       method: "PUT",
       route: "/template-categories",
     },
+  ],
+  renameTemplateCategory: [
     {
       type: "handler-route",
       method: "POST",

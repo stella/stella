@@ -1,7 +1,6 @@
 import type { DragEvent, ReactNode } from "react";
 import { useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import type { UnhandledException } from "better-result";
 import { useTranslations } from "use-intl";
@@ -54,12 +53,10 @@ import {
   CategorySidebarNav,
 } from "@/features/knowledge/views/category-sidebar.pending";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
-import type { ApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { resourceMutation } from "@/lib/workspace-realtime";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 
 // ── Types ────────────────────────────────────────────
 
@@ -78,14 +75,10 @@ export type CategoryOps = {
 type CategoryRename = { id: string; name: string };
 
 type CategoryApiOptions = {
-  /** The declared writes, which name the readers each one refreshes. */
-  mutations: {
-    save: "saveClauseCategory" | "saveTemplateCategory";
-    remove: "deleteClauseCategory" | "deleteTemplateCategory";
-  };
-  create: (name: string) => Promise<ApiResponse<CategoryEntity>>;
-  rename: (rename: CategoryRename) => Promise<ApiResponse<unknown>>;
-  remove: (id: string) => Promise<ApiResponse<unknown>>;
+  /** Declared writes: each refreshes its own readers and rejects a refusal. */
+  create: (name: string, request: IdempotentRequest) => Promise<CategoryEntity>;
+  rename: (rename: CategoryRename) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
   /** Toast title when a create or rename fails. */
   saveFailedTitle: string;
   /** Toast title when a delete fails. */
@@ -95,7 +88,6 @@ type CategoryApiOptions = {
 /** `CategoryOps` over one feature's category endpoints: a failed call toasts
  *  the feature's own title and resolves to the op's failure value. */
 export const useCategoryOps = ({
-  mutations,
   create,
   rename,
   remove,
@@ -103,27 +95,7 @@ export const useCategoryOps = ({
   deleteFailedTitle,
 }: CategoryApiOptions): CategoryOps => {
   const idempotentSubmit = useIdempotentSubmit();
-  const queryClient = useQueryClient();
   const t = useTranslations();
-  const createCategory = resourceMutation({
-    mutation: mutations.save,
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (name: string) => unwrapApiResponse(await create(name)),
-  });
-  const renameCategory = resourceMutation({
-    mutation: mutations.save,
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (renamed: CategoryRename) =>
-      unwrapApiResponse(await rename(renamed)),
-  });
-  const removeCategory = resourceMutation({
-    mutation: mutations.remove,
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (id: string) => unwrapApiResponse(await remove(id)),
-  });
   const reportFailure = (title: string, error: UnhandledException) => {
     notifyUserError(error.cause, title, {
       description: userErrorFromThrown(error, t("common.unexpectedError")),
@@ -137,7 +109,7 @@ export const useCategoryOps = ({
           await idempotentSubmit.run({
             body: name,
             operation: "category.create",
-            send: async (body) => await createCategory(body),
+            send: create,
           }),
       );
       if (created.isErr()) {
@@ -148,7 +120,7 @@ export const useCategoryOps = ({
     },
     rename: async (id, name) => {
       const renamed = await Result.tryPromise(
-        async () => await renameCategory({ id, name }),
+        async () => await rename({ id, name }),
       );
       if (renamed.isErr()) {
         reportFailure(saveFailedTitle, renamed.error);
@@ -157,9 +129,7 @@ export const useCategoryOps = ({
       return true;
     },
     remove: async (id) => {
-      const removed = await Result.tryPromise(
-        async () => await removeCategory(id),
-      );
+      const removed = await Result.tryPromise(async () => await remove(id));
       if (removed.isErr()) {
         reportFailure(deleteFailedTitle, removed.error);
         return false;
