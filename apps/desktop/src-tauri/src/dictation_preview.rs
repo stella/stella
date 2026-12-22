@@ -16,7 +16,10 @@
   allow(dead_code, reason = "only builds with the speech engine show previews")
 )]
 
-use std::sync::Mutex;
+use std::sync::{
+  Mutex,
+  atomic::{AtomicBool, Ordering},
+};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, State};
@@ -310,8 +313,13 @@ pub fn start(app: &AppHandle) {
   apply(app, Preview::start);
 }
 
-pub fn text(app: &AppHandle, text: &str) {
-  apply(app, |preview| preview.text(text));
+/// Shows `text` unless its dictation was cancelled. Checked under the lock
+/// that ends one dictation's panel and starts the next, so a cancelled
+/// dictation still winding down never writes into the next one's.
+pub fn text(app: &AppHandle, text: &str, cancelled: &AtomicBool) {
+  apply(app, |preview| {
+    !cancelled.load(Ordering::SeqCst) && preview.text(text)
+  });
 }
 
 pub fn release(app: &AppHandle) {
@@ -344,6 +352,14 @@ pub fn cleaned_up(app: &AppHandle) {
 
 pub fn block(app: &AppHandle) {
   apply(app, Preview::block);
+}
+
+/// [`block`] from a dictation's transcription, under the same check as
+/// [`text`].
+pub fn block_unless(app: &AppHandle, cancelled: &AtomicBool) {
+  apply(app, |preview| {
+    !cancelled.load(Ordering::SeqCst) && preview.block()
+  });
 }
 
 pub fn end(app: &AppHandle) {
