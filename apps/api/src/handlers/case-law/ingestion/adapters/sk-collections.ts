@@ -706,9 +706,17 @@ const readIndexPage = async ({
   return result.andThen((outcome) => outcome);
 };
 
-const createIndexReader = (request: typeof requestIssue) => {
+type IndexReaderOptions = {
+  status: "disabled" | "enabled";
+  request: typeof requestIssue;
+};
+
+const createIndexReader = ({ status, request }: IndexReaderOptions) => {
   let position: IndexRequests["position"] = "first";
   return async (options: ReadIndexPageOptions) => {
+    if (status === "disabled") {
+      return Result.ok({ status } as const);
+    }
     const read = await readIndexPage({ ...options, request, position });
     // A settled run answers without a request, so it asked nothing.
     if (
@@ -740,10 +748,7 @@ export const createSkCollectionConnector = ({
 }: CollectionConnectorOptions) => ({
   status,
   join: joinSkCollectionRecords,
-  readIndexPage:
-    status === "disabled"
-      ? async () => Result.ok({ status: "disabled" } as const)
-      : createIndexReader(request),
+  readIndexPage: createIndexReader({ status, request }),
   readIssue: async ({
     issue,
     cache,
