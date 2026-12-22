@@ -94,7 +94,7 @@ const registrationProps = (memberRole: MemberRole) =>
     webSearchProviders: { webSearchProvider: null, urlFetcher: null },
     registryDispatch: BUSINESS_REGISTRY_DISPATCH,
     activeSkillContext: {
-      updatedAt: "2026-03-01T10:00:00.000Z",
+      copyVersion: "working-1.0",
       source: "installed",
       state: "published",
       unpublishedChanges: false,

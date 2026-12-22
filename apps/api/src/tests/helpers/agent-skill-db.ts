@@ -17,7 +17,7 @@ import { workingCopyVersion } from "@/api/lib/agent-skills/copy-version";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
+import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
