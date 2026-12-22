@@ -22,25 +22,33 @@ testPostgresWriteWorkflow(
       async ({ context, read, before, seededIds, withSkill }) => {
         const found = "https://skills.example.test/notice/SKILL.md";
         const lost = "https://skills.example.test/moved/SKILL.md";
-        const integrity = {
+        // Links to the same content count as one, so each has its own.
+        const integrityOf = (body: string) => ({
           type: "content-hash",
           value: hashSkillPackageContent({
             ...NOTICE_SKILL,
+            body,
             compatibility: null,
             license: null,
             metadata: {},
             resources: [],
             version: null,
           }),
-        };
+        });
         const input = (scope: "private" | "team") =>
           createTestHandlerContext<Parameters<typeof importSkills.handler>[0]>({
             ...context,
             body: v.parse(importSkills.config.body, {
               scope,
               items: [
-                { sourceUrl: lost, integrity },
-                { sourceUrl: found, integrity },
+                {
+                  sourceUrl: lost,
+                  integrity: integrityOf("Check the date of service."),
+                },
+                {
+                  sourceUrl: found,
+                  integrity: integrityOf(NOTICE_SKILL.body),
+                },
               ],
             }),
           });

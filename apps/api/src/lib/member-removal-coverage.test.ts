@@ -74,6 +74,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "corpus_index_route_proofs.pass_ranges",
   // A route's winning attempt per retried batch: sequence to attempt number.
   "corpus_generation_routes.winners",
+  // The skill's own columns by name: texts, invocation and metadata.
+  "agent_skill_drafts.fields",
   "agent_skills.metadata",
   "anonymization_blacklist_entries.variants",
   "bilingual_translation_rows.warnings",

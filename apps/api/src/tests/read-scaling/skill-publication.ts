@@ -49,6 +49,10 @@ const draftEveryFile = async ({
       .from(agentSkillResources)
       .where(eq(agentSkillResources.skillId, skillId));
     const content = `Revised ${version}\n`;
+    // An earlier scenario may have left its draft of the same files.
+    await tx
+      .delete(agentSkillDraftFiles)
+      .where(eq(agentSkillDraftFiles.skillId, skillId));
     await tx.insert(agentSkillDraftFiles).values(
       files.map(({ id, path }) => ({
         content,

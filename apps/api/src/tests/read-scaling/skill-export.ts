@@ -141,6 +141,7 @@ export const skillExportScalingScenarios = [
             audit: fixture.recordAuditEvent,
             params: { skillId: fixture.skillId },
             body: { resourceIds: [fixture.resourceId] },
+            query: { state: "published" },
             request: new Request(
               `https://example.test/v1/skills/${fixture.skillId}/resources/archive`,
               { method: "POST" },

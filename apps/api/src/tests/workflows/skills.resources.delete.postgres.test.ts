@@ -1,6 +1,8 @@
 import { expect } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
+
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
 import deleteResource from "@/api/handlers/skills/resources/delete";
 import { unwrapStatus } from "@/api/http/status";
@@ -131,7 +133,13 @@ testPostgresWriteWorkflow(
             events: [],
           },
           refused: remove("references/missing.md"),
-          refusal: { code: 404, response: { message: "Resource not found" } },
+          refusal: {
+            code: 404,
+            response: {
+              code: SKILL_RESOURCE_REFUSAL_CODE.notFound,
+              message: "Resource not found",
+            },
+          },
           retry: remove(target.path),
           success: {
             copyVersion: workingCopyVersion({ draftWrites: 0, skillWrites: 2 }),
