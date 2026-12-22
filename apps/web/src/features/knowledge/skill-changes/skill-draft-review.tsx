@@ -77,11 +77,13 @@ export const SkillDraftReview = ({
   const { columns, onColumns } = useReviewColumns();
 
   const reviewOptions = skillReviewOptions(organizationId, user.id, skillId);
+  const text = useSkillText(skillId);
   const { pending, run } = useSkillPublishing({
     copyVersion: review.copyVersion,
     decidedOn: "reviewed-changes",
     skillId,
-    text: useSkillText(skillId),
+    text,
+    typed: text.owner,
   });
   const publish = async () => {
     onPublishing(true);

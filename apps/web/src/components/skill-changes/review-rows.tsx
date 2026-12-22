@@ -145,7 +145,7 @@ const FileHeader = ({
         <h3 className="flex min-w-0 flex-1">
           <Button
             aria-expanded={open}
-            className="w-full min-w-0 justify-start"
+            className="flex w-full min-w-0 items-center"
             onClick={() => onToggleOpen(file, !open)}
             variant="plain"
           >

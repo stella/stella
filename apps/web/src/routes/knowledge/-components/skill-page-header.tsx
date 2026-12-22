@@ -22,6 +22,7 @@ import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import {
   ChevronDownIcon,
+  EyeIcon,
   PencilIcon,
   PlayIcon,
   UndoIcon,
@@ -102,7 +103,34 @@ const observeRoom = (
   return () => resized.disconnect();
 };
 
-type SkillPageHeaderProps = Pick<UseSkillPublishingOptions, "text"> & {
+type DraftSwitchOptions = {
+  changes: SkillChanges | null;
+  editable: boolean;
+  shown: SkillState;
+};
+
+/** Tells a reader that changes are being made, and lets them look. */
+const draftSwitchOf = ({ changes, editable, shown }: DraftSwitchOptions) => {
+  if (editable || changes === null) {
+    return null;
+  }
+  return shown === "published"
+    ? ({
+        label: "knowledge.agentSkills.publishing.draftInProgress",
+        next: "draft",
+        variant: "ghost",
+      } as const)
+    : ({
+        label: "knowledge.agentSkills.publishing.viewPublished",
+        next: "published",
+        variant: "outline",
+      } as const);
+};
+
+type SkillPageHeaderProps = Pick<
+  UseSkillPublishingOptions,
+  "text" | "typed"
+> & {
   access: SkillEditAccess;
   /** The unpublished changes, whichever copy is shown. */
   changes: SkillChanges | null;
@@ -148,6 +176,7 @@ export const SkillPageHeader = ({
   shown,
   view,
   text,
+  typed,
   views,
 }: SkillPageHeaderProps) => {
   const t = useTranslations();
@@ -158,11 +187,12 @@ export const SkillPageHeader = ({
   const showsViews = fullScreen === null;
   const navigate = useNavigate();
   const [discarding, setDiscarding] = useState(false);
-  const { pending, run } = useSkillPublishing({
+  const { pending, run, settleTyped } = useSkillPublishing({
     copyVersion: detail.copyVersion,
     decidedOn: "current-text",
     skillId: detail.id,
     text,
+    typed,
   });
   const reviewActions = useSkillReviewActions(review, {
     listsProposals: isPhone ? "always" : "none-open",
@@ -179,14 +209,14 @@ export const SkillPageHeader = ({
       run({ type: "publish", conflict: "refuse" }),
       "skill-publish.first",
     );
-  const openChanges = () =>
-    detached(
-      navigate({
+  const openChanges = async () => {
+    if (await settleTyped()) {
+      await navigate({
         params: { skillId: detail.id },
         to: "/knowledge/tools/skills/$skillId/changes",
-      }),
-      "skill-publish.review",
-    );
+      });
+    }
+  };
   const firstPublication = detail.publication === "unpublished";
   const actions: EntityAction[] = [];
   if (showsViews && room === "narrow") {
@@ -194,6 +224,15 @@ export const SkillPageHeader = ({
       icon: <PlayIcon />,
       label: t("common.preview"),
       onClick: onPreview,
+    });
+  }
+  // A reader's row has no room for the switch beside the views on a phone.
+  const draftSwitch = draftSwitchOf({ changes, editable, shown });
+  if (draftSwitch !== null && room === "narrow") {
+    actions.push({
+      icon: <EyeIcon />,
+      label: t(draftSwitch.label),
+      onClick: () => onShow(draftSwitch.next),
     });
   }
   if (onRename !== null) {
@@ -229,8 +268,14 @@ export const SkillPageHeader = ({
           review={review}
           room={room}
         />
-        {!editable && changes !== null && (
-          <DraftSwitch onShow={onShow} shown={shown} />
+        {draftSwitch !== null && room !== "narrow" && (
+          <Button
+            onClick={() => onShow(draftSwitch.next)}
+            size="sm"
+            variant={draftSwitch.variant}
+          >
+            {t(draftSwitch.label)}
+          </Button>
         )}
         {!isPhone && countOpenProposals(review.proposals) > 0 && (
           <ProposalMenu
@@ -280,7 +325,11 @@ export const SkillPageHeader = ({
             disabled={saving}
             disabledReason={t("common.saving")}
             loading={firstPublication && pending}
-            onClick={firstPublication ? publishFirst : openChanges}
+            onClick={
+              firstPublication
+                ? publishFirst
+                : () => detached(openChanges(), "skill-publish.review")
+            }
             size="sm"
           >
             {t("knowledge.agentSkills.publishing.publish")}
@@ -386,24 +435,5 @@ const SkillStateButton = ({
         </Button>
       }
     />
-  );
-};
-
-type SkillDraftNoticeProps = {
-  onShow: (state: SkillState) => void;
-  shown: SkillState;
-};
-
-/** Tells a reader that changes are being made, and lets them look. */
-const DraftSwitch = ({ onShow, shown }: SkillDraftNoticeProps) => {
-  const t = useTranslations();
-  return shown === "published" ? (
-    <Button onClick={() => onShow("draft")} size="sm" variant="ghost">
-      {t("knowledge.agentSkills.publishing.draftInProgress")}
-    </Button>
-  ) : (
-    <Button onClick={() => onShow("published")} size="sm" variant="outline">
-      {t("knowledge.agentSkills.publishing.viewPublished")}
-    </Button>
   );
 };

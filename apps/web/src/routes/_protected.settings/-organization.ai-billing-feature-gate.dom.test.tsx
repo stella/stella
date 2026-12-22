@@ -39,6 +39,7 @@ const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
 const { Route } = await import("./organization.ai");
@@ -428,4 +429,76 @@ test("billing settings wait for the refreshed configuration revision before acce
     }),
   );
   expect(writes).toHaveLength(2);
+});
+
+test("a skill is not published while its text beside the offer is unsaved", async () => {
+  const skillId = "00000000-0000-4000-8000-000000000002";
+  const file = {
+    id: "00000000-0000-4000-8000-000000000001",
+    path: "references/rates.md",
+    skillId,
+    skillName: "Rates",
+  };
+  const copy = { path: file.path, content: "Initial", copyVersion: "copy-1" };
+  const published: string[] = [];
+  const { view } = await mount(true, async (request) => {
+    await Promise.resolve();
+    switch (new URL(request.url).pathname) {
+      case BILLING_PATH:
+        return Response.json({
+          mode: "enabled",
+          updatedAt: "2026-10-01T12:00:00.000Z",
+          files: [],
+          unpublishedFiles: [
+            {
+              clientId: null,
+              fileId: toSafeId<"agentSkillResource">(file.id),
+              fileName: file.path,
+              skillId: toSafeId<"agentSkill">(skillId),
+              skillName: file.skillName,
+            },
+          ],
+          timeBillingFormat: "categories",
+        } satisfies BillingConfiguration);
+      case `${BILLING_PATH}/knowledge-files/${file.id}`:
+        return Response.json(copy);
+      case `/v1/skills/${skillId}`:
+        return Response.json({
+          copyVersion: copy.copyVersion,
+          draft: null,
+          id: skillId,
+          name: file.skillName,
+          publication: "unpublished",
+          resources: [],
+        });
+      case `/v1/skills/${skillId}/publish`:
+        published.push(request.method);
+        return Response.json({ id: skillId, copyVersion: "copy-2" });
+      default:
+        return undefined;
+    }
+  });
+  const publish = await view.findByRole("button", {
+    name: messages.knowledge.agentSkills.publishing.publish,
+  });
+  fireEvent.click(view.getByRole("button", { name: messages.common.edit }));
+  const editor = await waitFor(
+    () =>
+      view.container.querySelector(".md-editor") ??
+      panic("Expected Markdown editor"),
+  );
+  expect(publish.getAttribute("aria-disabled")).not.toBe("true");
+  await act(async () => {
+    replaceSource(editor);
+    await Promise.resolve();
+  });
+  await waitFor(() =>
+    expect(publish.getAttribute("aria-disabled")).toBe("true"),
+  );
+  fireEvent.click(publish);
+  expect(published).toEqual([]);
+  fireEvent.click(view.getByRole("button", { name: messages.common.cancel }));
+  await waitFor(() =>
+    expect(publish.getAttribute("aria-disabled")).not.toBe("true"),
+  );
 });

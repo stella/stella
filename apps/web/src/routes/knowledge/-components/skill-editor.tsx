@@ -142,6 +142,7 @@ import { SkillFileWorkspace } from "./skill-file-workspace";
 import {
   followSkillMetadata,
   settleSkillTextWrite,
+  SKILL_TEXT_FIELDS,
   skillMetadataDraft,
   withoutSkillTextField,
 } from "./skill-metadata-draft.logic";
@@ -178,6 +179,7 @@ import {
   type SkillPathMove,
   skillTreePaths,
 } from "./skill-tree-paths.logic";
+import { type SkillPageWork, useTypedSkillWork } from "./use-typed-skill-work";
 
 // A stable path segment for a newly created folder before inline rename.
 const NEW_FOLDER_BASE = "new-folder";
@@ -350,6 +352,16 @@ const useSkillMetadataDraft = (snapshot: SkillMetadataCopy | undefined) => {
       writes: withoutSkillTextField(current.writes, field),
     }));
   };
+  /** Give up everything typed; the fields follow the next read again. */
+  const dropAllText = useLatestCallback(() => {
+    if (baseline.snapshot === undefined) {
+      return;
+    }
+    for (const field of SKILL_TEXT_FIELDS) {
+      dropText(field, baseline.snapshot);
+    }
+    setCommandError(null);
+  });
 
   const isCurrentCommand = useLatestCallback(
     (request: SkillTextWrite) =>
@@ -357,6 +369,7 @@ const useSkillMetadataDraft = (snapshot: SkillMetadataCopy | undefined) => {
   );
   return {
     bases,
+    dropAllText,
     dropText,
     name,
     description,
@@ -422,7 +435,7 @@ const useSkillEditorTab = (
   };
 };
 
-type SkillTextGuardProps = { text: SkillText };
+type SkillTextGuardProps = { text: SkillText; work: SkillPageWork };
 
 const shownFile = (search: object) =>
   "file" in search ? search.file : undefined;
@@ -432,16 +445,19 @@ const shownFile = (search: object) =>
  * the text is saved. Leaving the page saves it too; when that fails, only the
  * person may decide to lose it.
  */
-const SkillTextGuard = ({ text: { owner, unsaved } }: SkillTextGuardProps) => {
+const SkillTextGuard = ({
+  text: { owner, unsaved },
+  work,
+}: SkillTextGuardProps) => {
   const [leaving, setLeaving] = useState<{
     decide: (stays: boolean) => void;
     /** What was unsaved when the person was asked. */
     lost: UnsavedSkillTexts;
   } | null>(null);
-  const isDirty = unsaved.size > 0;
+  // The details stay on the page when another file opens.
   useUnsavedWork({
     guard: "decide-navigation",
-    isDirty,
+    isDirty: unsaved.size > 0,
     leavesWork: ({ current, next }) =>
       current.pathname === next.pathname &&
       shownFile(current.search) !== shownFile(next.search),
@@ -457,10 +473,10 @@ const SkillTextGuard = ({ text: { owner, unsaved } }: SkillTextGuardProps) => {
   });
   useUnsavedWork({
     guard: "decide-navigation",
-    isDirty,
+    isDirty: work.isDirty,
     leavesWork: ({ current, next }) => current.pathname !== next.pathname,
     shouldBlockNavigation: async () => {
-      if (await owner.settle()) {
+      if (await work.settle()) {
         return false;
       }
       const decision = Promise.withResolvers<boolean>();
@@ -523,43 +539,30 @@ const EnableSkillButton = ({
 
 type SkillPageDetail = {
   data: { body: string; copyVersion: string } | undefined;
-  refetch: () => Promise<unknown>;
+  dataUpdatedAt: number;
+  refetch: () => Promise<{ dataUpdatedAt: number; isError: boolean }>;
 };
 
 /** Another file stands at the path now, or none. */
 const replacing = (path: string) => ({ replaced: [path] });
 
-/** What a refused write was about: a field typed into, or anything else. */
-type RefusedPart = SkillTextField | "skill";
-
-const refusedField = (
-  refused: RefusedPart | null,
-  {
-    load,
-    typed,
-  }: {
-    load: (field: SkillTextField) => Promise<boolean>;
-    typed: Record<SkillTextField, string>;
-  },
-) =>
-  refused === null || refused === "skill"
-    ? refused
-    : {
-        name: refused,
-        onLoad: async () => await load(refused),
-        typed: typed[refused],
-      };
-
 /** What the page shows of the skill's text, and how it writes to the skill. */
 const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
   const t = useTranslations();
-  const [refused, setRefused] = useState<RefusedPart | null>(null);
+  /** The field somebody else's change keeps from being saved. */
+  const [refused, setRefused] = useState<SkillTextField | null>(null);
+  /** The read the page still shows, though a newer one was asked for. */
+  const [staleRead, setStaleRead] = useState<number | null>(null);
   const { data } = detail;
-  const markOutdated = (part: RefusedPart) => {
-    setRefused(part);
-    // The next try of a button starts from what the other person left; typed
-    // text keeps the copy it started from.
-    detached(detail.refetch(), "skill-editor.refetch");
+  // The next try of a button starts from what the other person left; typed
+  // text keeps the copy it started from.
+  const readNewest = async () => {
+    const read = await detail.refetch();
+    setStaleRead(read.isError ? read.dataUpdatedAt : null);
+  };
+  const markOutdated = () => {
+    notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
+    detached(readNewest(), "skill-editor.refetch");
   };
   const currentCopy = () =>
     data?.copyVersion ?? panic("Skill write before initial read");
@@ -570,30 +573,35 @@ const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
       stored: data && { content: data.body, copyVersion: data.copyVersion },
       text,
     }),
+    /** Any later read, and any text saved here, brings the page up to date. */
+    isOutdated: staleRead !== null && staleRead === detail.dataUpdatedAt,
     markOutdated,
     refused,
-    /** The part of the page the refusal was about is up to date again. */
-    settleRefused: (part: RefusedPart) =>
-      setRefused((current) => (current === part ? null : current)),
-    reportFailure: (error: unknown, part: RefusedPart = "skill") => {
-      if (isVersionConflict(error)) {
-        markOutdated(part);
+    clearRefused: () => setRefused(null),
+    /** The field the refusal was about is up to date again. */
+    settleRefused: (field: SkillTextField) =>
+      setRefused((current) => (current === field ? null : current)),
+    reportFailure: (error: unknown, field?: SkillTextField) => {
+      if (!isVersionConflict(error)) {
+        toastError(error, t("common.unexpectedError"));
         return;
       }
-      toastError(error, t("common.unexpectedError"));
+      if (field === undefined) {
+        markOutdated();
+        return;
+      }
+      setRefused(field);
+      detached(readNewest(), "skill-editor.refetch");
     },
     // Every write follows the ones made before it from this window.
     write: async <T extends { copyVersion: string }>(
       send: (expectedCopyVersion: string) => Promise<T>,
       options: { base?: string; replaced?: readonly string[] } = {},
-    ) => {
-      const saved = await text.owner.write(send, {
+    ) =>
+      await text.owner.write(send, {
         base: options.base ?? currentCopy(),
         replaced: options.replaced,
-      });
-      setRefused((current) => (current === "skill" ? null : current));
-      return saved;
-    },
+      }),
   };
 };
 
@@ -694,6 +702,7 @@ export function SkillEditor({
   ];
   const {
     bases,
+    dropAllText,
     dropText,
     name,
     description,
@@ -795,8 +804,10 @@ export function SkillEditor({
   // The slug identifies the skill in tab ids; the name is only its title.
   const skillName = detail.data?.slug ?? "";
   const {
+    clearRefused,
     currentCopy,
     instructions,
+    isOutdated,
     markOutdated,
     refused,
     reportFailure,
@@ -990,7 +1001,7 @@ export function SkillEditor({
       if (isCommandConflict(request, error)) {
         return;
       }
-      reportFailure(error, "field" in request ? request.field : "skill");
+      reportFailure(error, "field" in request ? request.field : undefined);
       if ("field" in request) {
         return;
       }
@@ -1073,7 +1084,7 @@ export function SkillEditor({
       if (left?.writer === null) {
         // The file is still on the person's disk; what was typed here is not.
         if (left.failure === "conflict") {
-          markOutdated("skill");
+          markOutdated();
         }
         owner.discard(path);
       }
@@ -1244,50 +1255,37 @@ export function SkillEditor({
     setCollapsedFolders(new Set(allFoldersExpanded ? folderIds : []));
   };
 
-  // Metadata commit-on-blur helpers
-  const commitText = (request: SkillTextWrite) => {
-    if (!detail.data) {
-      return;
-    }
-    const current = textWrites[request.field];
-    if (
-      current &&
-      (current.status.type === "pending" || current.status.type === "saved")
-    ) {
-      if (current.write.value === request.value) {
-        return;
-      }
-    } else if (
-      !(
-        current?.status.type === "failed" &&
-        current.status.outcome === "uncertain"
-      ) &&
-      detail.data[request.field] === request.value
-    ) {
-      return;
-    }
-    setTextWrites((writes) => ({
-      ...writes,
-      [request.field]: { write: request, status: { type: "pending" } },
-    }));
-    patchMetadata.mutate(request);
-  };
-  const commitName = () => {
-    const value = name.trim();
-    if (value) {
-      commitText({ base: bases.name, field: "name", raw: name, value });
-    }
-  };
-  const commitDescription = () => {
-    const value = description.trim();
-    if (value) {
-      commitText({
-        base: bases.description,
-        field: "description",
-        raw: description,
-        value,
-      });
-    }
+  // Details save when the person leaves the field, or with the page.
+  const { commitField, forgetEdit, noteEdit, work } = useTypedSkillWork({
+    bases,
+    draft: { command, description, name },
+    dropAllText: () => {
+      dropAllText();
+      clearRefused();
+    },
+    heldBack: refused,
+    isSwitching: patchMetadata.isPending,
+    save: async (request) => {
+      setTextWrites((writes) => ({
+        ...writes,
+        [request.field]: { write: request, status: { type: "pending" } },
+      }));
+      return (
+        await Result.tryPromise(
+          async () => await patchMetadata.mutateAsync(request),
+        )
+      ).isOk();
+    },
+    setCommandError,
+    stored: detail.data,
+    text,
+    writes: textWrites,
+  });
+  const commit = (field: SkillTextField) =>
+    detached(commitField(field), "skill-editor.commit-field");
+  const typeDetail = (field: SkillTextField, value: string) => {
+    noteEdit(field, value);
+    typeInto(field, value);
   };
   const readAgain = useReadSkillAgain(skillId);
   const loadField = async (field: SkillTextField) => {
@@ -1296,6 +1294,7 @@ export function SkillEditor({
       return false;
     }
     dropText(field, stored);
+    forgetEdit(field);
     settleRefused(field);
     return true;
   };
@@ -1310,27 +1309,6 @@ export function SkillEditor({
     }
     setInvocation(next);
     patchMetadata.mutate({ invocation: next });
-  };
-
-  const COMMAND_PATTERN_LOCAL = /^[a-z0-9][a-z0-9_-]{0,48}$/u;
-
-  const commitCommand = () => {
-    if (!detail.data) {
-      return;
-    }
-    const trimmed = command.trim().toLowerCase().replaceAll(/\s/gu, "");
-    const next = trimmed.length === 0 ? null : trimmed;
-    if (next !== null && !COMMAND_PATTERN_LOCAL.test(next)) {
-      setCommandError(t("knowledge.skills.errors.commandInvalid"));
-      return;
-    }
-    setCommandError(null);
-    commitText({
-      base: bases.command,
-      field: "command",
-      raw: command,
-      value: next,
-    });
   };
 
   const handleUpload = async (
@@ -1513,13 +1491,10 @@ export function SkillEditor({
       }}
       onShow={(next) => draftView?.show(next === "draft")}
       review={review}
-      saving={[
-        text.unsaved.size > 0,
-        patchMetadata.isPending,
-        detail.isFetching,
-      ].includes(true)}
+      saving={work.isSaving}
       shown={state}
       text={text}
+      typed={work}
       view={resolvedTab}
       views={views}
     >
@@ -1541,16 +1516,20 @@ export function SkillEditor({
       {...fullScreenPage(filled)}
     >
       <SkillPageConflict
-        field={refusedField(refused, {
-          load: loadField,
-          typed: { command, description, name },
-        })}
+        failed={work.failed}
+        heldBack={refused}
+        isOutdated={isOutdated}
+        onLoadField={loadField}
+        onTryAgain={work.settle}
+        typed={{ command, description, name }}
         path={openPath ?? SKILL_FILE_NAME}
         skill={detail.data}
         skillId={skillId}
         text={text}
       />
-      {fileNavigation !== undefined && <SkillTextGuard text={text} />}
+      {fileNavigation !== undefined && (
+        <SkillTextGuard text={text} work={work} />
+      )}
       {header}
 
       {resolvedTab === "monitor" && <SkillMonitorPanel skillId={skillId} />}
@@ -1568,18 +1547,23 @@ export function SkillEditor({
               aria-label={t("common.name")}
               autoFocus={naming}
               dir={contentDir(name)}
-              onBlur={commitName}
-              onChange={(event) => typeInto("name", event.currentTarget.value)}
+              onBlur={() => commit("name")}
+              onChange={(event) =>
+                typeDetail("name", event.currentTarget.value)
+              }
               readOnly={!canEditContent}
               value={name}
             />
           }
           onChangeCommand={(next) => {
             setCommandError(null);
-            typeInto("command", next);
+            typeDetail("command", next);
           }}
           onChangeInvocation={changeInvocation}
-          onCommitCommand={commitCommand}
+          onCommitCommand={() => {
+            setCommandError(null);
+            commit("command");
+          }}
           onToggleEnabled={canSwitchOn ? toggleEnabled : null}
           saving={patchMetadata.isPending}
           scope={detail.data.scope}
@@ -1612,9 +1596,9 @@ export function SkillEditor({
                     aria-label={t("common.description")}
                     className="-ms-1.5"
                     dir={contentDir(description)}
-                    onBlur={commitDescription}
+                    onBlur={() => commit("description")}
                     onChange={(event) =>
-                      typeInto("description", event.currentTarget.value)
+                      typeDetail("description", event.currentTarget.value)
                     }
                     placeholder={t("common.description")}
                     readOnly={!canEditContent}

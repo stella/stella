@@ -28,8 +28,10 @@ import { useSkillText } from "@/components/inspector/skill-history/use-skill-tex
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { hasOpenSkillTabs } from "@/components/skill-publishing/sync-skill-tabs";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -225,6 +227,8 @@ export const BillingDraftsCard = () => {
     editingId: editing?.id,
     editingRevision,
   });
+  // Names the opening of the editor it is about, so the next one starts clean.
+  const [unsavedRevision, setUnsavedRevision] = useState<number | null>(null);
   const saveBillingDrafts = resourceMutation({
     mutation: "updateBillingDraftSettings",
     queryClient,
@@ -265,6 +269,9 @@ export const BillingDraftsCard = () => {
           initial={editor.data}
           file={editing}
           onClose={() => setEditing(null)}
+          onUnsaved={(isUnsaved) =>
+            setUnsavedRevision(isUnsaved ? editingRevision : null)
+          }
           onSaved={() => {
             detached(
               queryClient.invalidateQueries({
@@ -279,6 +286,7 @@ export const BillingDraftsCard = () => {
       )}
       {savedSkillId !== null && !editing && (
         <BillingSkillPublishOffer
+          hasUnsavedText={false}
           key={savedSkillId}
           onClose={() => setSavedSkillId(null)}
           skillId={savedSkillId}
@@ -412,7 +420,14 @@ export const BillingDraftsCard = () => {
       )}
       {[...new Set(waitingFiles.map(({ skillId }) => skillId))].map(
         (skillId) => (
-          <BillingSkillPublishOffer key={skillId} skillId={skillId} />
+          <BillingSkillPublishOffer
+            hasUnsavedText={
+              editing?.skillId === skillId &&
+              unsavedRevision === editingRevision
+            }
+            key={skillId}
+            skillId={skillId}
+          />
         ),
       )}
       <SearchField
@@ -550,6 +565,8 @@ type BillingKnowledgeEditorProps = {
   file: KnowledgeFile;
   onClose: () => void;
   onSaved: () => void;
+  /** Told whether the text differs from the file that was opened. */
+  onUnsaved: (isUnsaved: boolean) => void;
 };
 
 const BillingKnowledgeEditor = ({
@@ -558,9 +575,15 @@ const BillingKnowledgeEditor = ({
   file,
   onClose,
   onSaved,
+  onUnsaved,
 }: BillingKnowledgeEditorProps) => {
   const snapshot = useBillingDraftSnapshot(initial);
   const [content, setContent] = useState(snapshot.content);
+  const blocker = useUnsavedWork({
+    guard: "confirm-navigation",
+    isDirty: content !== snapshot.content,
+    surface: "skill-editor",
+  });
   const editorHandle = useRef<MarkdownHybridEditorHandle>(null);
   const t = useTranslations();
   const flight = useSingleFlight();
@@ -637,6 +660,7 @@ const BillingKnowledgeEditor = ({
   };
   return (
     <BlockingFields pending={flight.pending}>
+      <UnsavedWorkDialog blocker={blocker} />
       <div className="flex flex-col gap-3 rounded-md border p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium">
@@ -660,7 +684,10 @@ const BillingKnowledgeEditor = ({
           ref={editorHandle}
           key={editorRevision}
           markdown={content}
-          onMarkdownChange={setContent}
+          onMarkdownChange={(next) => {
+            setContent(next);
+            onUnsaved(next !== snapshot.content);
+          }}
           changeEmission="immediate"
           readOnly={!canEdit || flight.pending}
           allowsImageSource={isSafeMarkdownPreviewImageSrc}

@@ -1,5 +1,9 @@
+import { panic } from "better-result";
+
 import { slugify } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
+
+import { keysOf } from "@/lib/arrays";
 
 // A skill is invoked in chat via /its-command; suggest the skill's name as that
 // command by default (lowercase, hyphenated) so the field reads as /skill-name.
@@ -62,6 +66,37 @@ export type SkillTextWrite = {
 );
 
 export type SkillTextField = SkillTextWrite["field"];
+
+/** What each text field is called on the page. */
+export const SKILL_TEXT_FIELD_LABELS = {
+  command: "knowledge.skills.commandLabel",
+  description: "common.description",
+  name: "common.name",
+} as const satisfies Record<SkillTextField, string>;
+
+export const SKILL_TEXT_FIELDS = keysOf(SKILL_TEXT_FIELD_LABELS);
+
+const COMMAND_PATTERN = /^[a-z0-9][a-z0-9_-]{0,48}$/u;
+
+/** What a field's text comes to when it is saved. */
+export const skillTextWrite = (
+  field: SkillTextField,
+  { base, raw }: { base: SkillTextBase | undefined; raw: string },
+): SkillTextWrite => {
+  if (field !== "command") {
+    return { base, field, raw, value: raw.trim() };
+  }
+  const command = raw.trim().toLowerCase().replaceAll(/\s/gu, "");
+  return { base, field, raw, value: command === "" ? null : command };
+};
+
+export const isSavableSkillText = ({
+  field,
+  value,
+}: SkillTextWrite): boolean =>
+  field === "command"
+    ? value === null || COMMAND_PATTERN.test(value)
+    : value !== "";
 type TextWriteStatus =
   | { type: "pending" }
   | { type: "failed"; outcome: "refused" | "uncertain" }
@@ -88,6 +123,44 @@ export const settleSkillTextWrite = (
   writes[write.field]?.write === write
     ? { ...writes, [write.field]: { write, status } }
     : writes;
+
+type HeldSkillText = {
+  stored: SkillMetadataSnapshot;
+  writes: SkillTextWrites;
+};
+
+/** Whether the skill holds this text, or will once a write lands. */
+export const holdsSkillText = (
+  { field, value }: SkillTextWrite,
+  { stored, writes }: HeldSkillText,
+): boolean => {
+  const isStored = stored[field] === value;
+  const entry = writes[field];
+  if (entry === undefined) {
+    return isStored;
+  }
+  const { status, write } = entry;
+  switch (status.type) {
+    case "pending":
+    case "saved":
+      return write.value === value;
+    case "failed":
+      return status.outcome === "refused" && isStored;
+    case "reconciled":
+      return isStored;
+    default:
+      status satisfies never;
+      return panic("Unknown state of a skill text write");
+  }
+};
+
+/** Whether text typed into a field would be lost with the page. */
+export const isSkillTextUnsaved = (
+  write: SkillTextWrite,
+  held: HeldSkillText,
+): boolean =>
+  held.writes[write.field]?.status.type === "pending" ||
+  (write.base !== undefined && !holdsSkillText(write, held));
 
 const observed = (status: TextWriteStatus, snapshot: SkillMetadataSnapshot) =>
   status.type === "saved" &&

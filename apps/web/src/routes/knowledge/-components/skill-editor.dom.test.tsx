@@ -431,6 +431,8 @@ const mount = ({
   });
   const patches: PatchRequest[] = [];
   const posts: string[] = [];
+  /** What the skill answers with from now on; a test may change it. */
+  const answer = { patchStatus, readStatus: 200 };
   const boundary = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -558,13 +560,15 @@ const mount = ({
           if (request.method === "PATCH") {
             const body: unknown = await request.json();
             patches.push({ method: request.method, pathname, body });
-            if (patchStatus !== 200) {
+            if (answer.patchStatus !== 200) {
               return Response.json(
                 {
                   message: "Refused",
-                  ...(patchStatus === 409 ? { code: "version_conflict" } : {}),
+                  ...(answer.patchStatus === 409
+                    ? { code: "version_conflict" }
+                    : {}),
                 },
-                { status: patchStatus },
+                { status: answer.patchStatus },
               );
             }
             if (
@@ -606,6 +610,12 @@ const mount = ({
           if (request.method === "GET") {
             if (holdDetailRead !== undefined) {
               await holdDetailRead;
+            }
+            if (answer.readStatus !== 200) {
+              return Response.json(
+                { message: "Unavailable" },
+                { status: answer.readStatus },
+              );
             }
             return Response.json(
               new URL(request.url).searchParams.get("state") === "published"
@@ -667,6 +677,7 @@ const mount = ({
     current = { ...current, ...edited };
   };
   return {
+    answer,
     patches,
     posts,
     requests,
@@ -1221,6 +1232,8 @@ test("a move after a replacement follows it", async () => {
 test.each(["replace", "move", "drop"])(
   "a stale %s leaves the inspector intact and stops the batch",
   async (action) => {
+    const toast = spyOn(stellaToast, "add").mockReturnValue("outdated");
+    spies.push(toast);
     const { requests } = mount({ withFile: true, resourceConflict: true });
     fireEvent.click(fileButton());
     if (action === "replace") {
@@ -1236,7 +1249,7 @@ test.each(["replace", "move", "drop"])(
       )();
     }
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain(
+      expect(toast.mock.calls.at(0)?.[0].title).toBe(
         messages.errors.apiCodes.versionConflict,
       ),
     );
@@ -2165,10 +2178,12 @@ test("changes are reviewed on their own page before they are published", async (
   fireEvent.click(
     await screen.findByRole("button", { name: publishing.publish }),
   );
-  expect(navigate).toHaveBeenCalledWith({
-    params: { skillId: SKILL_ID },
-    to: "/knowledge/tools/skills/$skillId/changes",
-  });
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledWith({
+      params: { skillId: SKILL_ID },
+      to: "/knowledge/tools/skills/$skillId/changes",
+    }),
+  );
   expect(requests).toEqual([]);
 });
 
@@ -2709,4 +2724,182 @@ test("a skill is published with the text typed just before", async () => {
       { conflict: "refuse", expectedCopyVersion: "copy-2" },
     ]),
   );
+});
+
+const notSaved = (name: string) =>
+  messages.knowledge.agentSkills.fileSwitcher.notSaved.replace(
+    "{name}",
+    () => name,
+  );
+const isOff = (button: HTMLElement) =>
+  button.matches(":disabled, [aria-disabled='true']");
+const descriptionField = async () =>
+  await screen.findByRole("textbox", { name: messages.common.description });
+
+test("the page is not left with a description that cannot be saved, unless told to", async () => {
+  spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history, patchStatus: 500 });
+  const field = await descriptionField();
+  fireEvent.change(field, { target: { value: "Typed description" } });
+  fireEvent.blur(field);
+  await screen.findByText(notSaved(messages.common.description));
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages.common.goBackToEditing,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      Boolean(screen.queryByText(messages.common.unsavedLeaveConfirm)),
+    ).toBe(false),
+  );
+  expect(history.location.pathname).toBe(skillAddress);
+  expect(screen.getByDisplayValue("Typed description")).toBe(field);
+  await act(async () => {
+    history.push(ELSEWHERE);
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.confirm }),
+  );
+  await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+});
+
+test("a skill is published with the description typed just before, or not at all", async () => {
+  spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+  const { answer, patches, requests } = mountWithEditor({
+    patchStatus: 500,
+    publication: "unpublished",
+  });
+  // The field keeps the focus: nothing has saved it yet.
+  fireEvent.change(await descriptionField(), {
+    target: { value: "Typed description" },
+  });
+  const publish = () =>
+    screen.getByRole("button", { name: publishing.publish });
+  fireEvent.click(publish());
+  await screen.findByText(notSaved(messages.common.description));
+  await waitFor(() => expect(isOff(publish())).toBe(false));
+  expect(requests).toEqual([]);
+
+  answer.patchStatus = 200;
+  fireEvent.click(publish());
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      { conflict: "refuse", expectedCopyVersion: "copy-2" },
+    ]),
+  );
+  expect(patches.map(({ body }) => textIn(body, "description"))).toEqual([
+    "Typed description",
+    "Typed description",
+  ]);
+  await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
+});
+
+test("an emptied name is not passed over by Publish", async () => {
+  const { patches, requests } = mountWithEditor({
+    publication: "unpublished",
+  });
+  await openSettings();
+  fireEvent.change(
+    await screen.findByRole("textbox", { name: messages.common.name }),
+    { target: { value: " " } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: publishing.publish }));
+  await screen.findByText(notSaved(messages.common.name));
+  expect([...patches, ...requests]).toEqual([]);
+});
+
+test.each([{ isText: true }, { isText: false }])(
+  "after a failed save the person can try again, publish or discard (instructions: $isText)",
+  async ({ isText }) => {
+    spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+    const navigate = mock(async () => undefined);
+    spies.push(spyOn(router, "useNavigate").mockReturnValue(navigate));
+    const { answer, requests } = mountWithEditor({
+      changes: instructionsChanged,
+      draftBody: "Rewritten instructions",
+      patchStatus: 500,
+    });
+    const name = isText ? "SKILL.md" : messages.common.description;
+    const type = async (value: string) => {
+      const field = isText
+        ? await screen.findByRole("textbox", {
+            name: messages.markdownEditor.rawLabel,
+          })
+        : await descriptionField();
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+    const publish = () =>
+      screen.getByRole("button", { name: publishing.publish });
+    await type("Typed once");
+    await screen.findByText(notSaved(name));
+    await waitFor(() => expect(isOff(publish())).toBe(false));
+
+    // Publish tries the save first, and stays when it fails again.
+    fireEvent.click(publish());
+    await waitFor(() => expect(isOff(publish())).toBe(true));
+    await waitFor(() => expect(isOff(publish())).toBe(false));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByText(notSaved(name))).toBeDefined();
+
+    answer.patchStatus = 200;
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.tryAgain }),
+    );
+    await waitFor(() =>
+      expect(Boolean(screen.queryByText(notSaved(name)))).toBe(false),
+    );
+
+    answer.patchStatus = 500;
+    await type("Typed twice");
+    await screen.findByText(notSaved(name));
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.actions }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: messages.knowledge.playbooks.discardChanges,
+      }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: messages.knowledge.playbooks.discardChanges,
+      }),
+    );
+    await waitFor(() =>
+      expect(requests.map(({ method }) => method)).toEqual(["DELETE"]),
+    );
+    await waitFor(() =>
+      expect(Boolean(screen.queryByDisplayValue("Typed twice"))).toBe(false),
+    );
+    expect(Boolean(screen.queryByRole("alert"))).toBe(false);
+  },
+);
+
+test("the page says it is out of date only until it has read the skill again", async () => {
+  spies.push(spyOn(stellaToast, "add").mockReturnValue("outdated"));
+  const { answer, client } = mount({ resourceConflict: true, withFile: true });
+  answer.readStatus = 500;
+  fireEvent.click(fileButton());
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain(
+      messages.errors.apiCodes.versionConflict,
+    ),
+  );
+  answer.readStatus = 200;
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID)
+        .queryKey,
+    });
+  });
+  await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
 });

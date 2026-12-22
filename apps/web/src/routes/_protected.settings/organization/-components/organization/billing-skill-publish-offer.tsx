@@ -18,11 +18,14 @@ import { useQueryViewError } from "@/lib/use-query-view";
 type BillingSkillPublishOfferProps = {
   /** Absent while a chosen file waits for the skill to be published. */
   onClose?: (() => void) | undefined;
+  /** Text of the skill typed beside the offer would not be published. */
+  hasUnsavedText: boolean;
   skillId: string;
 };
 
 /** Offers to publish a skill whose guideline file is not everybody's yet. */
 export const BillingSkillPublishOffer = ({
+  hasUnsavedText,
   onClose,
   skillId,
 }: BillingSkillPublishOfferProps) => {
@@ -36,25 +39,35 @@ export const BillingSkillPublishOffer = ({
     <>
       <QueryViewFeedback view={view} />
       {view.type === "items" && (
-        <PublishOffer detail={view.items} onClose={onClose} />
+        <PublishOffer
+          detail={view.items}
+          hasUnsavedText={hasUnsavedText}
+          onClose={onClose}
+        />
       )}
     </>
   );
 };
 
-type PublishOfferProps = {
-  detail: SkillDetail;
-  onClose: (() => void) | undefined;
-};
+type PublishOfferProps = Pick<
+  BillingSkillPublishOfferProps,
+  "hasUnsavedText" | "onClose"
+> & { detail: SkillDetail };
 
-const PublishOffer = ({ detail, onClose }: PublishOfferProps) => {
+const PublishOffer = ({
+  detail,
+  hasUnsavedText,
+  onClose,
+}: PublishOfferProps) => {
   const t = useTranslations();
   const navigate = useNavigate();
+  const text = useSkillText(detail.id);
   const publishing = useSkillPublishing({
     copyVersion: detail.copyVersion,
     decidedOn: "current-text",
     skillId: detail.id,
-    text: useSkillText(detail.id),
+    text,
+    typed: text.owner,
   });
   const isFirst = detail.publication === "unpublished";
   if (!isFirst && detail.draft === null) {
@@ -79,6 +92,8 @@ const PublishOffer = ({ detail, onClose }: PublishOfferProps) => {
           </Button>
         )}
         <Button
+          disabled={hasUnsavedText}
+          disabledReason={t("common.unsavedChanges")}
           loading={publishing.pending}
           onClick={() => {
             if (!isFirst) {

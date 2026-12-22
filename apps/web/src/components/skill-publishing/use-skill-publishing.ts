@@ -34,6 +34,13 @@ type SkillPublishingAction =
   /** Give up the changed instructions for the ones published meanwhile. */
   | { type: "take-published-instructions"; body: string };
 
+/** What the person typed where the decision is made, saved or given up. */
+export type SkillTypedWork = {
+  discard: () => void;
+  /** False when some of it could not be saved, which is told already. */
+  settle: () => Promise<boolean>;
+};
+
 export type UseSkillPublishingOptions = {
   /** The copy the person decides about. */
   copyVersion: string;
@@ -44,6 +51,8 @@ export type UseSkillPublishingOptions = {
   decidedOn: "current-text" | "reviewed-changes";
   skillId: string;
   text: SkillText;
+  /** The skill's text alone, or with whatever else the page lets people type. */
+  typed: SkillTypedWork;
 };
 
 /** Publish a skill, or give its unpublished changes up. */
@@ -52,6 +61,7 @@ export const useSkillPublishing = ({
   decidedOn,
   skillId,
   text: { owner },
+  typed,
 }: UseSkillPublishingOptions) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -111,7 +121,7 @@ export const useSkillPublishing = ({
                   ),
               );
               // What was not saved yet belonged to the changes given up.
-              owner.discard();
+              typed.discard();
               return saved;
             }, "all");
           case "take-published-instructions":
@@ -169,16 +179,21 @@ export const useSkillPublishing = ({
       }
     },
   });
+  // Nothing is decided over text that is still on its way. A failed save
+  // tells of itself, except where only an open editor would show it.
+  const settleTyped = async () => {
+    const saved = await typed.settle();
+    if (!saved && hasTextConflict({ unsaved: owner.getSnapshot() })) {
+      notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
+    }
+    return saved;
+  };
   return {
     pending: isPending,
+    settleTyped,
     /** Whether it was done; a failure is already on screen. */
     run: async (action: SkillPublishingAction): Promise<boolean> => {
-      // Nothing is decided over text that is still on its way. A failed save
-      // tells of itself, except where only an open editor would show it.
-      if (action.type !== "discard" && !(await owner.settle())) {
-        if (hasTextConflict({ unsaved: owner.getSnapshot() })) {
-          notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
-        }
+      if (action.type !== "discard" && !(await settleTyped())) {
         return false;
       }
       return (
