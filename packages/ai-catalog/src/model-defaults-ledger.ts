@@ -454,9 +454,11 @@ const FAST_DEFAULTS = {
     kind: "candidate",
     candidate: {
       modelId: "anthropic/claude-sonnet-5.6",
+      // The weakest effort of the model that runs: low on Sonnet, which always
+      // reasons, and none on a picked model that can answer without reasoning.
       mode: {
         type: "reasoning-effort",
-        effort: "low",
+        effort: "none",
         temperaturePolicy: "omit",
       },
     },

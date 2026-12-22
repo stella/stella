@@ -300,13 +300,15 @@ describe("task default migration", () => {
         ) {
           expect(entry.candidate.modelId).toBe(FAST_REPLACEMENTS[provider]);
           expect(entry.candidate.mode).toEqual(
-            provider === "bedrock"
-              ? DEFAULT_OMIT
-              : {
-                  type: "reasoning-effort",
-                  effort: "low",
-                  temperaturePolicy: "omit",
-                },
+            {
+              anthropic: {
+                type: "reasoning-effort",
+                effort: "low",
+                temperaturePolicy: "omit",
+              } as const,
+              bedrock: DEFAULT_OMIT,
+              openrouter: NONE_OMIT,
+            }[provider],
           );
           continue;
         }
