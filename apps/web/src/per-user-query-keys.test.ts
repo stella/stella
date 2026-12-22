@@ -44,11 +44,13 @@ import { inboxCountOptions } from "@/lib/inbox/queries";
 import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
   chatUnavailableSkillsOptions,
+  knowledgeKeys,
   mcpConnectionsOptions,
   recentPlaybooksOptions,
   skillDetailOptions,
   skillMonitorOptions,
   skillProposalOptions,
+  skillReviewOptions,
   skillsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
@@ -887,6 +889,24 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "skills/commands/list.ts": {
     kind: "no-web-caller",
     calls: ["api.skills.commands.get"],
+  },
+  // A private skill's draft is its owner's alone.
+  "skills/draft/files/get.ts": {
+    kind: "keyed",
+    calls: ["api.skills().draft.files().get"],
+    files: ["features/knowledge/skill-changes/skill-draft-review.tsx"],
+    keys: () => [
+      knowledgeKeys.skills.reviewedFile(ORG, USER, "skill", {
+        key: "file",
+        version: "version",
+      }),
+    ],
+  },
+  "skills/draft/get.ts": {
+    kind: "keyed",
+    calls: ["api.skills().draft.get"],
+    files: ["lib/knowledge/queries.ts"],
+    keys: () => [skillReviewOptions(ORG, USER, "skill").queryKey],
   },
   "skills/get.ts": {
     kind: "keyed",
