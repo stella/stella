@@ -292,6 +292,15 @@ describe("a failed answer", () => {
     expect(at(web, ["chat", "resend"])).toBe(chat.resend);
   });
 
+  test("places the two values of a learned fix as it places a moved file's paths", () => {
+    // The browser spec `moved-file-order.geometry.spec.ts` measures the order
+    // that phrase renders in; the same phrase renders in the same order.
+    for (const locale of UI_LOCALES) {
+      const { chat, settings } = CATALOGS[locale];
+      expect(settings.dictationLearnedFix).toBe(chat.localRun.fileMoved);
+    }
+  });
+
   test("gives each failure kind the text the web gives it", () => {
     const webSource = readFileSync(
       path.join(REPO_ROOT, "apps/web/src/lib/errors/ai-failure.ts"),

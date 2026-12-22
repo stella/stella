@@ -9,6 +9,7 @@ import {
   isChatLocalRunToolName,
   parseChatLocalRunToolCall,
 } from "./chat-local-run-tool";
+import { directedLine, isolatedText } from "./directional-text";
 
 /**
  * How every client shows the steps a coding agent took on the member's
@@ -311,7 +312,9 @@ type BrowserStepValues = { target: string; url: string };
 
 /**
  * A subtitle as the row shows it. The sentences that place a value in a
- * phrase are translated at the call site and passed in.
+ * phrase are translated at the call site and passed in, with the direction
+ * of the language they are in: a list of files reads in it, each path
+ * isolated.
  */
 export const localRunToolSubtitleText = (
   subtitle: LocalRunToolSubtitle | null,
@@ -324,6 +327,7 @@ export const localRunToolSubtitleText = (
     browserPressKey: (values: BrowserStepValues & { key: string }) => string;
     browserSelect: (values: BrowserStepValues & { option: string }) => string;
   },
+  direction: "ltr" | "rtl",
 ): string | null => {
   if (subtitle === null) {
     return null;
@@ -342,13 +346,19 @@ export const localRunToolSubtitleText = (
         code: String(subtitle.exitCode),
       });
     case "files":
-      return subtitle.changes
-        .map((change) =>
-          change.kind === "move"
-            ? phrases.fileMoved({ from: change.path, to: change.movedTo })
-            : change.path,
-        )
-        .join(", ");
+      return directedLine(
+        subtitle.changes
+          .map((change) =>
+            change.kind === "move"
+              ? phrases.fileMoved({
+                  from: isolatedText(change.path),
+                  to: isolatedText(change.movedTo),
+                })
+              : isolatedText(change.path),
+          )
+          .join(", "),
+        direction,
+      );
     case "browser_click":
       return phrases.browserClick({
         target: subtitle.target,

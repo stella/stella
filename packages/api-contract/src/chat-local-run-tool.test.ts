@@ -184,6 +184,38 @@ describe("what a local run's native step shows", () => {
     );
   });
 
+  test("a move names both of its paths or is no change, and no other kind names a second one", () => {
+    assertProperty(
+      "a move names both of its paths or is no change, and no other kind names a second one",
+      fc.property(
+        fc.constantFrom("add", "delete", "update", "move"),
+        fc.stringMatching(/^[a-z]{1,12}$/u),
+        fc.option(fc.stringMatching(/^[a-z]{1,12}$/u), { nil: undefined }),
+        (kind, path, movedTo) => {
+          const input = {
+            changes: [
+              { path, kind, ...(movedTo === undefined ? {} : { movedTo }) },
+            ],
+          };
+          const parsed = parseChatLocalRunToolCall(
+            CHAT_LOCAL_RUN_TOOL_NAMES.fileChange,
+            input,
+          );
+          if (kind !== "move") {
+            // A stray second path is dropped, the change kept.
+            expect(parsed?.input).toEqual({ changes: [{ path, kind }] });
+          } else if (movedTo === undefined) {
+            expect(parsed).toBeNull();
+          } else {
+            expect(parsed?.input).toEqual({
+              changes: [{ path, kind, movedTo }],
+            });
+          }
+        },
+      ),
+    );
+  });
+
   test("a native tool whose detail does not parse keeps its name, and anything else keeps nothing", () => {
     expect(
       parseChatLocalRunToolCall(CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool, {

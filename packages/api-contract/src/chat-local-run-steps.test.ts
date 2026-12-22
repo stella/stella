@@ -86,8 +86,8 @@ describe("a step a coding agent took on the member's computer", () => {
     ];
     const subtitle = view("file_change", { changes })?.subtitle ?? null;
     expect(subtitle).toMatchObject({ type: "files", changes });
-    expect(localRunToolSubtitleText(subtitle, phrases)).toBe(
-      "drafts/lease.md to final/lease.md, notes.md",
+    expect(localRunToolSubtitleText(subtitle, phrases, "rtl")).toBe(
+      "\u2067\u2068drafts/lease.md\u2069 to \u2068final/lease.md\u2069, \u2068notes.md\u2069\u2069",
     );
   });
 
@@ -243,6 +243,7 @@ describe("a browser step on the member's computer", () => {
           asked: { ...asked, key: "Escape" },
         }),
         phrases,
+        "ltr",
       ),
     ).toBe("press Escape in Court");
   });
