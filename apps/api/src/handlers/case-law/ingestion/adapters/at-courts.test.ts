@@ -275,7 +275,7 @@ describe("Austrian RIS adapter", () => {
     expect(adapter.key).toBe("at-courts");
     expect(adapter.country).toBe("AUT");
     expect(adapter.language).toBe("de");
-    expect(adapter.minRequestIntervalMs).toBe(5000);
+    expect(adapter.minRequestIntervalMs).toBe(2000);
     expect(adapter.pageTimeoutMs).toBe(25 * 60_000);
     expect(adapter.maxCycleMs).toBe(30 * 60_000);
     expect(adapter.maxSyncPages).toBe(1);
@@ -558,7 +558,7 @@ describe("Austrian RIS adapter", () => {
       total: 170_013,
       basis: "publisher-stated",
     });
-    expect(delays).toEqual([5000]);
+    expect(delays).toEqual([2000]);
     expect(new URL(urls[1] ?? "").searchParams.get("Gericht")).toBe("AUSL");
   });
 
@@ -604,7 +604,7 @@ describe("Austrian RIS adapter", () => {
       type: "document",
       sourceDocumentId: expect.stringMatching(/^ris-quarantine:[a-f0-9]+$/u),
     });
-    expect(delays).toEqual([5000]);
+    expect(delays).toEqual([2000]);
     expect(new URL(urls[0] ?? "").searchParams.get("Seitennummer")).toBe("1");
     expect(
       new URL(urls[0] ?? "").searchParams.get("EntscheidungsdatumVon"),
