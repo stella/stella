@@ -114,6 +114,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
+import { SkillBlindTests } from "./skill-blind-tests/skill-blind-tests";
 import { SkillFilesPending } from "./skill-detail.pending";
 import { exportSkillPackage, SkillExportMenu } from "./skill-export-menu";
 import {
@@ -172,16 +173,21 @@ type SelectedFile = {
   path: string;
 } | null;
 
-type SkillEditorTab = "configure" | "monitor" | "settings";
+type SkillEditorTab = "configure" | "monitor" | "settings" | "tests";
 
 const isSkillEditorTab = (value: unknown): value is SkillEditorTab =>
-  value === "configure" || value === "monitor" || value === "settings";
+  value === "configure" ||
+  value === "monitor" ||
+  value === "settings" ||
+  value === "tests";
 
 const resolveSkillEditorTab = (
   activeTab: SkillEditorTab,
   canViewMonitor: boolean,
 ): SkillEditorTab =>
-  activeTab === "monitor" && !canViewMonitor ? "configure" : activeTab;
+  (activeTab === "monitor" || activeTab === "tests") && !canViewMonitor
+    ? "configure"
+    : activeTab;
 
 type SkillEditorProps = {
   proposalNavigation?: SkillProposalNavigation | undefined;
@@ -381,6 +387,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     configure: t("organization.aiConfig.configure"),
     monitor: tSkills("tabMonitor"),
     settings: tSkills("howItRuns"),
+    tests: tSkills("blindTests.title"),
   };
   const {
     name,
@@ -1205,6 +1212,11 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                       {tSkills("tabMonitor")}
                     </SelectItem>
                   )}
+                  {canViewMonitor && (
+                    <SelectItem value="tests">
+                      {tSkills("blindTests.title")}
+                    </SelectItem>
+                  )}
                   <SelectItem value="settings">
                     {tSkills("howItRuns")}
                   </SelectItem>
@@ -1247,6 +1259,17 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
       </div>
 
       {resolvedTab === "monitor" && <SkillMonitorPanel skillId={skillId} />}
+      {resolvedTab === "tests" && (
+        <ScrollArea axis="vertical" className="min-h-0 flex-1">
+          <div className="mx-auto w-full max-w-4xl px-6 py-5">
+            <SkillBlindTests
+              organizationId={activeOrganizationId}
+              skillId={skillId}
+              userId={userId}
+            />
+          </div>
+        </ScrollArea>
+      )}
       {resolvedTab === "settings" && detail.data && (
         <SkillSettingsPanel
           access={access}

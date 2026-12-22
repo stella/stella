@@ -28,7 +28,57 @@ import {
 
 import { arrayOrEmpty } from "@/api/lib/array";
 import { stepLedgerProviderMiddleware } from "@/api/lib/chat/step-ledger-provider-copy";
+import { failureLabel } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
+
+/**
+ * An engine message is fixed text. What comes with it may hold an error that
+ * quotes the request, so only its class, a code of known origin and the name
+ * of the middleware it came from are kept.
+ */
+const logEngineFailure = (
+  message: string,
+  meta?: Record<string, unknown>,
+): void => {
+  const failure =
+    meta?.["error"] !== undefined
+      ? failureLabel(readEvidence(meta["error"]))
+      : undefined;
+  const middleware = meta?.["middleware"];
+  logger.warn("ai.engine_failure", {
+    "ai.engine.event": message,
+    ...(failure !== undefined && { "ai.engine.failure_type": failure.type }),
+    ...(failure?.code !== undefined && {
+      "ai.engine.failure_code": failure.code,
+    }),
+    ...(typeof middleware === "string" && {
+      "ai.engine.middleware": middleware,
+    }),
+  });
+};
+
+/** What every run asks of the engine, whatever its caller passes. */
+const ENGINE_OPTIONS = {
+  promptCache: "none",
+  debug: {
+    agentLoop: false,
+    config: false,
+    middleware: false,
+    output: false,
+    provider: false,
+    request: false,
+    sandbox: false,
+    tools: false,
+    logger: {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: logEngineFailure,
+      error: logEngineFailure,
+    },
+  },
+} as const satisfies Partial<Parameters<typeof chat>[0]>;
 
 /** Internal snapshot evidence, consumed before persistence and client delivery. */
 export const SNAPSHOT_OWNERS_METADATA_KEY = "__stellaSnapshotOwners";
@@ -147,29 +197,6 @@ export const finishReasonOf = (
     engineChunk.metadata?.tanstack?.finishReason ??
     null
   );
-};
-
-/**
- * How a run ended, as its `RUN_FINISHED` outcome says; a finish without an
- * outcome is a success. TanStack reports an aborted routed-subagent run as a
- * `cancelled` finish, so a finish alone does not mean the run completed.
- */
-export const runFinishedOutcomeOf = (
-  chunk: PublicRunFinishedChunk,
-): "cancelled" | "completed" | "waiting" => {
-  const outcome = chunk.outcome?.type;
-  switch (outcome) {
-    case undefined:
-    case "success":
-      return "completed";
-    case "interrupt":
-      return "waiting";
-    case "cancelled":
-      return "cancelled";
-    default:
-      outcome satisfies never;
-      return panic(`Unhandled run outcome: ${String(outcome)}`);
-  }
 };
 
 /** Parsed tool arguments. Anthropic delivers these on `TOOL_CALL_END` only. */
@@ -356,7 +383,7 @@ export const streamChatChunks = async function* (
   middleware.push(stepLedgerProviderMiddleware);
   for await (const chunk of chat({
     ...options,
-    promptCache: "none",
+    ...ENGINE_OPTIONS,
     messages,
     toolExecution: "sequential",
     middleware,
@@ -453,7 +480,7 @@ export const generateChatObject = async (
   options: ChatObjectOptions,
 ): Promise<unknown> => {
   refuseEngineResend(options);
-  return await chat({ ...options, promptCache: "none" });
+  return await chat({ ...options, ...ENGINE_OPTIONS });
 };
 
 type StructuredOutputStreamChunk =
@@ -470,5 +497,5 @@ export const streamChatObject = (
   options: ChatObjectOptions,
 ): AsyncIterable<PublicStructuredOutputChunk> => {
   refuseEngineResend(options);
-  return chat({ ...options, promptCache: "none", stream: true });
+  return chat({ ...options, ...ENGINE_OPTIONS, stream: true });
 };

@@ -406,7 +406,7 @@
     "retrying": "تجري إعادة المحاولة…",
     "role": "الدور",
     "run": "تشغيل",
-    "runSizeConfirmDescription": "يُقدَّر هذا التشغيل بـ {estimated, plural, zero {# من وحدات الاستخدام} one {وحدة استخدام واحدة} two {وحدتَي استخدام} few {# وحدات استخدام} many {# وحدة استخدام} other {# وحدة استخدام}}؛ المتاح {available, plural, zero {# من الوحدات} one {وحدة واحدة} two {وحدتان} few {# وحدات} many {# وحدة} other {# وحدة}}. هل تريد بدءه على أي حال؟",
+    "runSizeConfirmDescription": "يستهلك هذا التشغيل نحو {estimated, number} من أصل {available, plural, zero {# من الوحدات المتاحة} one {وحدة متاحة واحدة} two {وحدتين متاحتين} few {# وحدات متاحة} many {# وحدة متاحة} other {# وحدة متاحة}}.",
     "running": "قيد التشغيل",
     "save": "حفظ",
     "saveAndLeave": "الحفظ والمغادرة",

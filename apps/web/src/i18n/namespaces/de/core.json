@@ -406,7 +406,7 @@
     "retrying": "Erneuter Versuch läuft…",
     "role": "Rolle",
     "run": "Ausführen",
-    "runSizeConfirmDescription": "Dieser Lauf wird auf {estimated, plural, one {# Nutzungseinheit} other {# Nutzungseinheiten}} geschätzt; verfügbar: {available, plural, one {# Einheit} other {# Einheiten}}. Trotzdem starten?",
+    "runSizeConfirmDescription": "Dieser Lauf verbraucht etwa {estimated, number} von {available, plural, one {# verfügbaren Einheit} other {# verfügbaren Einheiten}}.",
     "running": "Läuft",
     "save": "Speichern",
     "saveAndLeave": "Speichern und verlassen",

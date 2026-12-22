@@ -141,6 +141,7 @@ export const STATUS_COLUMNS = {
   sharepointPushAttempts: ["status"],
   sharepointSyncConflicts: ["status"],
   signals: ["status"],
+  skillBlindTests: ["status"],
   softLawDocumentLocators: ["state"],
   softLawDocuments: [
     "issuedOnState",
@@ -306,6 +307,7 @@ export const WRITABLE_STATUS_COLUMNS = {
   sharepointPushAttempts: ["status"],
   sharepointSyncConflicts: ["status"],
   signals: ["status"],
+  skillBlindTests: ["status"],
   softLawDocumentLocators: ["state"],
   softLawDocuments: [
     "issuedOnState",
@@ -682,6 +684,7 @@ export const ENUM_COLUMNS = {
   sharepoint_sync_conflicts: ["entity_feature_gate", "reason", "resolution"],
   signal_events: ["type"],
   signals: ["kind", "origin", "severity"],
+  skill_blind_tests: ["contaminations", "error_code"],
   skill_builds: ["book_use", "mode"],
   soft_law_document_versions: ["extraction_quality"],
   soft_law_documents: ["kind", "validity_basis"],

@@ -132,6 +132,7 @@ export const AUDIT_RESOURCE_TYPE = {
   SAVED_TIME_NARRATIVE: "saved_time_narrative",
   VAT_RATE: "vat_rate",
   NUMBER_SERIES: "number_series",
+  SKILL_BLIND_TEST: "skill_blind_test",
   STATUTE_ANNOTATION: "statute_annotation",
   STYLE_SET: "style_set",
   TEMPLATE: "template",

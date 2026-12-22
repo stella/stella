@@ -406,7 +406,7 @@
     "retrying": "Tentando novamente…",
     "role": "Função",
     "run": "Executar",
-    "runSizeConfirmDescription": "Esta execução está estimada em {estimated, plural, one {# unidade de uso} other {# unidades de uso} many {# unidades de uso}}; há {available, plural, one {# disponível} other {# disponíveis} many {# disponíveis}}. Iniciar mesmo assim?",
+    "runSizeConfirmDescription": "Esta execução usa cerca de {estimated, number} de {available, plural, one {# unidade disponível} many {# unidades disponíveis} other {# unidades disponíveis}}.",
     "running": "Em execução",
     "save": "Salvar",
     "saveAndLeave": "Salvar e sair",

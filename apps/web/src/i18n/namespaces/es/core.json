@@ -406,7 +406,7 @@
     "retrying": "Reintentando…",
     "role": "Rol",
     "run": "Ejecutar",
-    "runSizeConfirmDescription": "Esta ejecución se estima en {estimated, plural, one {# unidad de uso} other {# unidades de uso} many {# unidades de uso}}; hay {available, plural, one {# disponible} other {# disponibles} many {# disponibles}}. ¿Iniciarla de todos modos?",
+    "runSizeConfirmDescription": "Esta ejecución usa aproximadamente {estimated, number} de {available, plural, one {# unidad disponible} many {# unidades disponibles} other {# unidades disponibles}}.",
     "running": "En curso",
     "save": "Guardar",
     "saveAndLeave": "Guardar y salir",

@@ -852,6 +852,10 @@ export const ENUM_COLUMN_ROLES = {
     origin: ATTRIBUTE,
     severity: ATTRIBUTE,
   },
+  skill_blind_tests: {
+    contaminations: ATTRIBUTE,
+    error_code: ATTRIBUTE,
+  },
   skill_builds: {
     book_use: ATTRIBUTE,
     mode: ATTRIBUTE,
