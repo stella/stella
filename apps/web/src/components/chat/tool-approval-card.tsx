@@ -22,10 +22,12 @@ import {
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   CHAT_LOCAL_RUN_GRANTING_ANSWERS,
-  type ChatLocalRunApprovalField,
+  type ChatLocalRunApprovalChange,
   type ChatLocalRunApprovalGrant,
   type ChatLocalRunApprovalScope,
+  type ChatLocalRunApprovalValue,
   isLocalRunCommandShortened,
+  localRunApprovalListing,
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
 import {
@@ -1402,23 +1404,32 @@ const LocalRunInputSummary = ({ input }: { input: unknown }) => {
   );
 };
 
-/** What the action was given that its step does not show, each value whole. */
+/** Says how many lines of a text its approval could not carry. */
+const LinesNotShown = ({ count }: { count: number }) => {
+  const t = useTranslations();
+  return count === 0 ? null : (
+    <p>{t("chat.localRun.approvalLinesNotShown", { count })}</p>
+  );
+};
+
+/** What the action was given that its step does not show. */
 const ApprovalFields = ({
   fields,
 }: {
-  fields: readonly ChatLocalRunApprovalField[];
+  fields: readonly ChatLocalRunApprovalValue[];
 }) =>
   fields.length === 0 ? null : (
     <div className="border-border/50 border-t text-xs">
       <ScrollArea axis="vertical" className="max-h-96">
         <div className="px-3 py-2">
           <DetailsGrid variant="list">
-            {fields.map(({ name, value }) => (
+            {fields.map(({ hiddenLines, name, value }) => (
               <DetailsItem
                 key={`${name}:${value}`}
                 label={humanizeIdentifier(name)}
               >
                 <WholeValue>{value}</WholeValue>
+                <LinesNotShown count={hiddenLines} />
               </DetailsItem>
             ))}
           </DetailsGrid>
@@ -1426,6 +1437,107 @@ const ApprovalFields = ({
       </ScrollArea>
     </div>
   );
+
+const CHANGE_LABELS = {
+  add: "chat.localRun.approvalChangeAdd",
+  update: "chat.localRun.approvalChangeUpdate",
+  delete: "chat.localRun.approvalChangeDelete",
+  move: "chat.localRun.approvalChangeMove",
+} as const satisfies Record<ChatLocalRunApprovalChange["kind"], string>;
+
+/** What the action does to each file: the first ones, then how many follow. */
+const ApprovalChanges = ({
+  changes,
+}: {
+  changes: readonly ChatLocalRunApprovalChange[];
+}) => {
+  const [extent, setExtent] = useState<"first" | "all">("first");
+  const { shown, more } = localRunApprovalPathsView(changes, extent);
+  return shown.length === 0 ? null : (
+    <div className="border-border/50 space-y-2 border-t px-3 py-2 text-xs">
+      {/* One file may be changed twice in one action. */}
+      {shown.map((change) => (
+        <ApprovalChange
+          change={change}
+          key={`${change.path}:${change.content}`}
+        />
+      ))}
+      <MoreFiles
+        count={more}
+        onOpen={() => {
+          setExtent("all");
+        }}
+      />
+    </div>
+  );
+};
+
+/** One file and what happens to it; its contents open on request. */
+const ApprovalChange = ({ change }: { change: ChatLocalRunApprovalChange }) => {
+  const t = useTranslations();
+  const [content, setContent] = useState<"closed" | "open">("closed");
+  const { hiddenLines, kind, movedTo, path } = change;
+  return (
+    <div>
+      <span className="text-muted-foreground block">
+        {t(CHANGE_LABELS[kind])}
+      </span>
+      <BidiText
+        as="span"
+        className="wrap-anywhere whitespace-pre-wrap"
+        direction="ltr"
+      >
+        {movedTo === null ? path : `${path} → ${movedTo}`}
+      </BidiText>
+      {content === "open" && (
+        <ScrollArea axis="vertical" className="max-h-96">
+          <pre
+            className="py-1 font-mono wrap-anywhere whitespace-pre-wrap"
+            dir="ltr"
+          >
+            {change.content}
+          </pre>
+        </ScrollArea>
+      )}
+      <LinesNotShown count={hiddenLines} />
+      {content === "closed" && change.content !== "" && (
+        <Button
+          className="mt-1"
+          onClick={() => {
+            setContent("open");
+          }}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {t("chat.localRun.approvalContentShow")}
+        </Button>
+      )}
+    </div>
+  );
+};
+
+/** Opens the files a list leaves out, and says how many they are. */
+const MoreFiles = ({
+  count,
+  onOpen,
+}: {
+  count: number;
+  onOpen: () => void;
+}) => {
+  const t = useTranslations();
+  return count === 0 ? null : (
+    <Button
+      className="mt-1"
+      onClick={onOpen}
+      size="xs"
+      type="button"
+      variant="ghost"
+    >
+      {t("chat.localRun.approvalMorePaths", { count })}
+    </Button>
+  );
+};
 
 /** A value drawn as it is: its spaces and lines kept, a long one wrapped. */
 const WholeValue = ({ children }: { children: string }) => (
@@ -1446,20 +1558,23 @@ const ApprovalScope = ({ answers, scope }: LocalRunAsked) => {
           {t("chat.localRun.approvalScopeUnknown")}
         </p>
       );
-    case "known":
+    case "known": {
+      const { changes, paths, values } = localRunApprovalListing(scope);
       return (
         <>
           {scope.command !== null &&
             isLocalRunCommandShortened(scope.command) && (
               <ApprovalCommand command={scope.command} />
             )}
-          <ApprovalFields fields={scope.fields} />
-          <ApprovalPaths paths={scope.paths} />
+          <ApprovalChanges changes={changes} />
+          <ApprovalFields fields={values} />
+          <ApprovalPaths paths={paths} />
           <ApprovalGrants
             grants={scope.grants.filter(({ by }) => answers.includes(by))}
           />
         </>
       );
+    }
     default:
       scope satisfies never;
       return panic("Unknown approval scope");
@@ -1572,19 +1687,12 @@ const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
           </li>
         ))}
       </ul>
-      {more > 0 && (
-        <Button
-          className="mt-1"
-          onClick={() => {
-            setExtent("all");
-          }}
-          size="xs"
-          type="button"
-          variant="ghost"
-        >
-          {t("chat.localRun.approvalMorePaths", { count: more })}
-        </Button>
-      )}
+      <MoreFiles
+        count={more}
+        onOpen={() => {
+          setExtent("all");
+        }}
+      />
     </div>
   );
 };

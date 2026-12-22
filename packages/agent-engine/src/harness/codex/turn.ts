@@ -15,7 +15,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
-import { unreadFields } from "../approval-fields";
+import { changeFields, unreadFields } from "../approval-fields";
 import {
   type AskedAbout,
   askedAbout,
@@ -63,6 +63,7 @@ import {
 } from "./errors";
 import {
   codexItemHandling,
+  givenChanges,
   isPresentationOnlyItem,
   isToolItem,
   planUpdateStep,
@@ -1575,7 +1576,15 @@ export class CodexTurnSession {
       asked: {
         toolCall: toolCallForItem(item, this.stellaServer),
         paths: changedPaths(item, this.workspaceDir),
-        fields: unreadFields(params, parsed),
+        fields: [
+          ...changeFields({
+            changes: givenChanges(item),
+            given: undefined,
+            cwd: this.workspaceDir,
+            workspaceDir: this.workspaceDir,
+          }),
+          ...unreadFields(params, parsed),
+        ],
         grants: grants(),
         current: () => {
           const now = this.fileChanges.get(itemId);

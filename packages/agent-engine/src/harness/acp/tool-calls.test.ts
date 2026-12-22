@@ -8,6 +8,7 @@ import { HARNESS_TOOL_NAMES } from "../tool-parts";
 import {
   type AcpToolCallState,
   boundedTail,
+  givenChanges,
   harnessToolCall,
   mcpToolOfTitle,
   mergeToolCall,
@@ -132,6 +133,47 @@ describe("ACP tool names", () => {
       name: HARNESS_TOOL_NAMES.webSearch,
       input: { query: "lease law" },
     });
+  });
+});
+
+describe("what a call asks to do to its files", () => {
+  const call = (fields: Record<string, unknown>) =>
+    mergeToolCall(null, { toolCallId: "call-1", title: "Tidy up", ...fields });
+  const diff = { type: "diff", path: "/run/a.md", newText: "new" };
+
+  test("a delete reads as one, with or without what it removes", () => {
+    const locations = [{ path: "/run/a.md" }];
+    expect(givenChanges(call({ kind: "delete", locations }))).toMatchObject([
+      { kind: "delete", path: "/run/a.md", content: "" },
+    ]);
+    expect(
+      givenChanges(call({ kind: "delete", rawInput: { path: "/run/a.md" } })),
+    ).toMatchObject([{ kind: "delete", path: "/run/a.md" }]);
+    expect(
+      givenChanges(
+        call({
+          kind: "delete",
+          content: [{ ...diff, oldText: "old", newText: "" }],
+        }),
+      ),
+    ).toMatchObject([{ kind: "delete", content: "@@\n-old" }]);
+  });
+
+  test("a diff is a change whatever the call's title names it as", () => {
+    expect(
+      givenChanges(
+        call({ title: "mcp__stella__search", kind: "other", content: [diff] }),
+      ),
+    ).toMatchObject([{ kind: "add", content: "+new" }]);
+  });
+
+  test("a move names each of its files, and a read changes none", () => {
+    const locations = [{ path: "/run/a.md" }, { path: "/run/b.md" }];
+    expect(givenChanges(call({ kind: "move", locations }))).toMatchObject([
+      { kind: "move", path: "/run/a.md" },
+      { kind: "move", path: "/run/b.md" },
+    ]);
+    expect(givenChanges(call({ kind: "read", locations }))).toBeNull();
   });
 });
 

@@ -8,6 +8,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -18,6 +19,8 @@ import {
   CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS,
   chatLocalRunApprovalScopeSchema,
   type ChatLocalRunKnownApprovalScope,
+  fitsLocalRunApproval,
+  localRunApprovalListing,
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
 import {
@@ -33,6 +36,7 @@ import { AcpTurnSession } from "./acp/turn";
 import type { HarnessTurn } from "./adapter";
 import {
   approvalPathNames,
+  approvalScope,
   followedPath,
   type PathSystem,
   touchedPaths,
@@ -761,6 +765,14 @@ describe("a command an approval runs", () => {
   });
 });
 
+/** A value as the card reads it, shown whole. */
+const shownValue = (name: string, value: string) => ({
+  type: "value",
+  name,
+  value,
+  hiddenLines: 0,
+});
+
 describe("what a call was given", () => {
   const scopeOfTool = async (name: string, input: Record<string, unknown>) => {
     const { turn, stop } = claude({
@@ -782,9 +794,7 @@ describe("what a call was given", () => {
     const { scope } = await scopeOfTool("SandboxNetworkAccess", {
       host: "files.example.com",
     });
-    expect(scope.fields).toEqual([
-      { name: "host", value: "files.example.com" },
-    ]);
+    expect(scope.fields).toEqual([shownValue("host", "files.example.com")]);
   });
 
   test("shows a value that is empty where the step shows none", async () => {
@@ -795,16 +805,16 @@ describe("what a call was given", () => {
       file_path: "a.md",
     });
     expect(scope.fields).toEqual([
-      { name: "target", value: "null" },
-      { name: "filter", value: '""' },
-      { name: "force", value: "false" },
-      { name: "file_path", value: "a.md" },
+      shownValue("target", "null"),
+      shownValue("filter", '""'),
+      shownValue("force", "false"),
+      shownValue("file_path", "a.md"),
     ]);
   });
 
   test("shows each value its step draws once for another", async () => {
     const { scope } = await scopeOfTool("Grep", { pattern: "x", glob: "x" });
-    expect(scope.fields).toEqual([{ name: "glob", value: "x" }]);
+    expect(scope.fields).toEqual([shownValue("glob", "x")]);
   });
 
   test.each(["command", "file_change"] as const)(
@@ -821,11 +831,13 @@ describe("what a call was given", () => {
       });
       const { fields } = await sentScope(await untilAsked(turn));
       stop();
-      expect(fields).toContainEqual({
-        name: "laterScope",
-        value: JSON.stringify({ network: { enabled: true } }, null, 2),
-      });
-      expect(fields.map(({ name }) => name)).not.toContain("laterNothing");
+      expect(fields).toContainEqual(
+        shownValue(
+          "laterScope",
+          JSON.stringify({ network: { enabled: true } }, null, 2),
+        ),
+      );
+      expect(JSON.stringify(fields)).not.toContain("laterNothing");
     },
   );
 
@@ -902,6 +914,165 @@ describe("what a call was given", () => {
       notice: { kind: "approval_not_shown" },
     });
     expect(answers).toMatchObject([{ behavior: "deny" }]);
+  });
+});
+
+describe("what a change does to its files", () => {
+  const changesOf = async (drive: ReturnType<Drive>) => {
+    const { fields } = await sentScope(await untilAsked(drive.turn));
+    drive.stop();
+    return fields;
+  };
+
+  test("is an edit's own lines, and what it was given beside them", async () => {
+    writeFileSync(path.join(FOLDER, "there.md"), "old");
+    const input = {
+      file_path: "there.md",
+      old_string: "old\n",
+      new_string: "new",
+    };
+    const ask = { opened: [], asked: [], cwd: WORKSPACE };
+    expect(
+      await changesOf(
+        claude({
+          ...ask,
+          tool: { name: "Edit", input: { ...input, replace_all: true } },
+        }),
+      ),
+    ).toEqual([
+      {
+        type: "change",
+        kind: "update",
+        path: "there.md",
+        movedTo: null,
+        content: "@@\n-old\n+new",
+        hiddenLines: 0,
+      },
+      shownValue("replace_all", "true"),
+    ]);
+  });
+
+  test.each([
+    { file: "there.md", kind: "update" },
+    { file: "not-there.md", kind: "add" },
+  ])("is $kind for a write to $file", async ({ file: name, kind }) => {
+    writeFileSync(path.join(FOLDER, "there.md"), "old");
+    const fields = await changesOf(
+      claude({
+        opened: [],
+        asked: [],
+        cwd: WORKSPACE,
+        tool: { name: "Write", input: { file_path: name, content: "a\nb" } },
+      }),
+    );
+    expect(fields).toMatchObject([
+      { type: "change", kind, path: name, content: "+a\n+b" },
+    ]);
+  });
+
+  test("is asked about a file of any length, with the lines left out counted", async () => {
+    const lines = Array.from(
+      { length: 20_000 },
+      (_, at) => `line ${String(at)}`,
+    );
+    const [change] = await changesOf(
+      claude({
+        opened: [],
+        asked: [],
+        cwd: WORKSPACE,
+        tool: {
+          name: "Write",
+          input: { file_path: "long.md", content: `${lines.join("\n")}\n` },
+        },
+      }),
+    );
+    if (change?.type !== "change") {
+      throw new Error("The write shows no change");
+    }
+    const shown = change.content.split("\n");
+    expect(shown).toEqual(
+      lines.slice(0, shown.length).map((line) => `+${line}`),
+    );
+    expect(shown.length).toBeGreaterThan(1000);
+    expect(change.hiddenLines).toBe(lines.length - shown.length);
+  });
+
+  const lineCount = (text: string) =>
+    text.length - text.replaceAll("\n", "").length + 1;
+
+  test("a change shows every line or counts it, whatever else it changes", () => {
+    assertProperty(
+      "a change shows every line or counts it, whatever else it changes",
+      fc.property(
+        fc.array(
+          fc.oneof(
+            fc.record({
+              lines: fc.integer({ min: 1, max: 3000 }),
+              width: fc.constantFrom(1, 40),
+            }),
+            fc.record({
+              lines: fc.integer({ min: 1, max: 3 }),
+              width: fc.constantFrom(0, 50_000),
+            }),
+          ),
+          { minLength: 1, maxLength: 5 },
+        ),
+        (files) => {
+          const contents = files.map(({ lines, width }) =>
+            Array.from({ length: lines }, () => "x".repeat(width)).join("\n"),
+          );
+          const spots = files.map((_, at) => ({
+            type: "located" as const,
+            path: path.join(FOLDER, `${String(at)}.md`),
+          }));
+          const scope = approvalScope(
+            {
+              toolCall: { id: "call", name: "file_change", input: {} },
+              paths: spots,
+              fields: contents.flatMap((content, at) => {
+                const place = spots[at];
+                return place === undefined
+                  ? []
+                  : [
+                      {
+                        type: "change" as const,
+                        kind: "delete" as const,
+                        path: place,
+                        movedTo: null,
+                        content,
+                      },
+                    ];
+              }),
+              grants: [],
+            },
+            WORKSPACE,
+          );
+          expect(fitsLocalRunApproval(scope)).toBe(true);
+          const { changes, paths } = localRunApprovalListing(scope);
+          expect(paths).toEqual([]);
+          expect(changes).toHaveLength(files.length);
+          for (const [at, change] of changes.entries()) {
+            const whole = contents[at] ?? "";
+            const total = lineCount(whole);
+            expect(change.kind).toBe("delete");
+            if (change.hiddenLines === 0) {
+              expect(change.content).toBe(whole);
+              continue;
+            }
+            const start = change.content.replace(/…$/u, "");
+            expect(whole.startsWith(start)).toBe(true);
+            const wholeLines =
+              change.content.endsWith("…") || change.content === ""
+                ? 0
+                : lineCount(change.content);
+            expect(wholeLines + change.hiddenLines).toBeGreaterThanOrEqual(
+              total,
+            );
+          }
+        },
+      ),
+      { numRuns: 25 },
+    );
   });
 });
 

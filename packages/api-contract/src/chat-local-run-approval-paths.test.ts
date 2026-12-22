@@ -13,6 +13,7 @@ import {
   type ChatLocalRunKnownApprovalScope,
   fitsLocalRunApproval,
   isLocalRunCommandShortened,
+  localRunApprovalListing,
   localRunApprovalPathsView,
 } from "./chat-local-run-approval-paths";
 import {
@@ -84,6 +85,22 @@ describe("all an approval allows", () => {
     );
   });
 
+  test("lists each file once: a changed one with its change", () => {
+    const moved = {
+      type: "change",
+      kind: "move",
+      path: "a.md",
+      movedTo: "b.md",
+      content: "",
+      hiddenLines: 0,
+    } as const;
+    expect(
+      localRunApprovalListing(
+        scopeOf({ paths: ["a.md", "b.md", "c.md"], fields: [moved] }),
+      ),
+    ).toEqual({ changes: [moved], values: [], paths: ["c.md"] });
+  });
+
   test("is unknown, never empty, for an ask that does not say", () => {
     const ask = {
       kind: "approval",
@@ -109,7 +126,14 @@ describe("all an approval allows", () => {
       scope: scopeOf({
         paths: ["a.md"],
         command: "cat > a.md\ntext",
-        fields: [{ name: "host", value: "files.example.com" }],
+        fields: [
+          {
+            type: "value",
+            name: "host",
+            value: "files.example.com",
+            hiddenLines: 0,
+          },
+        ],
       }),
       approvalKind: "command",
       decisions: ["approve"],

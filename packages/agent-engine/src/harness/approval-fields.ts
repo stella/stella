@@ -1,4 +1,3 @@
-import type { ChatLocalRunApprovalField } from "@stll/api-contract/chat-local-run-approval-paths";
 import {
   CHAT_LOCAL_RUN_TOOL_NAMES,
   type ChatLocalRunToolName,
@@ -7,9 +6,11 @@ import {
 } from "@stll/api-contract/chat-local-run-tool";
 
 import {
+  type ApprovalField,
   approvalPathNames,
   PATH_FIELDS,
   type TouchedPath,
+  touchedPath,
   touchedPaths,
   withInputPaths,
 } from "./approval-paths";
@@ -24,6 +25,13 @@ import { runRelativePath } from "./step-output";
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const wholeField = (name: string, value: string): ApprovalField => ({
+  type: "value",
+  name: name || "input",
+  value,
+  shows: "whole",
+});
 
 /** Every text a value holds, at any depth. */
 const textsIn = (value: unknown): string[] => {
@@ -81,19 +89,20 @@ type UnshownFieldsOptions = {
  * empty too. A display cuts what is long and leaves out what it does not
  * know: that is shown here, but for a path, which stands in the approval's
  * own list, and a value that says nothing. A tool of a connected server
- * carries its arguments whole.
+ * carries its arguments whole, and a change of files says what it does in
+ * `changeFields`.
  */
 export const unshownFields = ({
   toolCall: { name, input },
   given,
   paths,
   workspaceDir,
-}: UnshownFieldsOptions): ChatLocalRunApprovalField[] => {
+}: UnshownFieldsOptions): ApprovalField[] => {
   if (!isChatLocalRunToolName(name)) {
     // Its call holds named arguments only: anything else is shown here.
     return given === undefined || given === null || isPlainRecord(given)
       ? []
-      : [{ name: "input", value: fieldText(given) }];
+      : [wholeField("input", fieldText(given))];
   }
   if (name === CHAT_LOCAL_RUN_TOOL_NAMES.fileChange) {
     return [];
@@ -119,13 +128,10 @@ export const unshownFields = ({
       (text) =>
         !step.includes(spelledOutText(text)) && !givenTexts.includes(text),
     )
-    .map((value) => ({ name: "name", value }));
+    .map((value) => wholeField("name", value));
   if (drawn === null) {
     return [
-      ...entries.map(({ field, value }) => ({
-        name: field || "input",
-        value: fieldText(value),
-      })),
+      ...entries.map(({ field, value }) => wholeField(field, fieldText(value))),
       ...cut,
     ];
   }
@@ -153,7 +159,7 @@ export const unshownFields = ({
       (pathFields.has(field) && isListed(value)) ||
       isDrawn(fieldText(value))
         ? []
-        : [{ name: field || "input", value: fieldText(value) }],
+        : [wholeField(field, fieldText(value))],
     ),
     ...cut,
   ];
@@ -168,7 +174,7 @@ export const unreadFields = (
   given: unknown,
   read: unknown,
   within = "",
-): ChatLocalRunApprovalField[] => {
+): ApprovalField[] => {
   if (Array.isArray(given) && Array.isArray(read)) {
     return given.flatMap((entry: unknown, index) =>
       unreadFields(entry, read[index], `${within}${String(index)}.`),
@@ -183,6 +189,96 @@ export const unreadFields = (
     }
     return value === null || value === undefined
       ? []
-      : [{ name: `${within}${name}` || "input", value: fieldText(value) }];
+      : [wholeField(`${within}${name}`, fieldText(value))];
   });
+};
+
+/** Every value `given` holds that holds no other, under its whole name. */
+const leavesOf = (
+  given: unknown,
+  within = "",
+): { name: string; value: unknown }[] =>
+  typeof given === "object" && given !== null && Object.keys(given).length > 0
+    ? Object.entries(given).flatMap(([name, value]: [string, unknown]) =>
+        leavesOf(value, within === "" ? name : `${within}.${name}`),
+      )
+    : [{ name: within, value: given }];
+
+/** What a change of files does to one of them, as its harness gave it. */
+export type GivenChange = {
+  kind: Extract<ApprovalField, { type: "change" }>["kind"];
+  path: string;
+  movedTo?: string | undefined;
+  /** The file's diff; empty where the harness gave none. */
+  content: string;
+  /** The texts the diff was made from: `given` holds them again. */
+  drawn: readonly string[];
+};
+
+type ChangeFieldsOptions = {
+  changes: readonly GivenChange[];
+  given: unknown;
+  /** The folder the call works in, if it is known. */
+  cwd: string | null;
+  workspaceDir: string;
+};
+
+/**
+ * What a change of files was given: each change, then what no change says. A
+ * file may be of any length, so each text shows as much as fits.
+ */
+export const changeFields = ({
+  changes,
+  given,
+  cwd,
+  workspaceDir,
+}: ChangeFieldsOptions): ApprovalField[] => {
+  const fields = changes.map(({ kind, path, movedTo, content }) => ({
+    type: "change" as const,
+    kind,
+    path: touchedPath(path, cwd),
+    movedTo: movedTo === undefined ? null : touchedPath(movedTo, cwd),
+    content,
+  }));
+  const nameOf = (place: TouchedPath) =>
+    approvalPathNames([place], workspaceDir).join("");
+  const named = new Set(
+    fields.flatMap(({ path, movedTo }) =>
+      movedTo === null ? [nameOf(path)] : [nameOf(path), nameOf(movedTo)],
+    ),
+  );
+  const pathFields: ReadonlySet<string> = new Set(PATH_FIELDS);
+  const drawn = changes.flatMap((change) => change.drawn);
+  /** Takes `text` off the drawn ones: each stands for one value. */
+  const isDrawn = (text: string) => {
+    const at = drawn.indexOf(text);
+    if (at !== -1) {
+      drawn.splice(at, 1);
+    }
+    return at !== -1;
+  };
+  const rest = leavesOf(given).flatMap(({ name, value }) => {
+    if (value === undefined || (name === "" && typeof value === "object")) {
+      return [];
+    }
+    if (typeof value !== "string") {
+      return [{ name, value: fieldText(value) }];
+    }
+    // `paths.0` and `edits.0.path` are paths, by the last of their names.
+    const field = name.split(".").findLast((part) => !/^\d+$/u.test(part));
+    if (field !== undefined && pathFields.has(field)) {
+      const place = nameOf(touchedPath(value, cwd));
+      return named.has(place) ? [] : [{ name, value: place }];
+    }
+    return isDrawn(value) ? [] : [{ name, value: fieldText(value) }];
+  });
+  return [
+    ...fields,
+    ...rest.map(({ name, value }) => ({
+      type: "value" as const,
+      name: name || "input",
+      value,
+      shows: "part" as const,
+    })),
+  ];
 };

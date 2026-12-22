@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { homedir } from "node:os";
 
 import type { HarnessSkillFolder, HarnessTurn } from "./adapter";
-import { followedPath } from "./approval-paths";
+import { followedPath, type TouchedPath } from "./approval-paths";
 import type {
   HarnessEvent,
   HarnessToolCall,
@@ -132,6 +132,11 @@ const createRedactor = (scope: SkillPathScope) => {
   const changes = (value: unknown) =>
     JSON.stringify(anything(value)) !== JSON.stringify(value);
 
+  const placeOf = (place: TouchedPath): TouchedPath => ({
+    ...place,
+    path: text(place.path),
+  });
+
   /**
    * `id` touched a skill, and so did every subagent it ran in: what a
    * subagent wrote or reported may quote what its step read, with no path
@@ -226,19 +231,23 @@ const createRedactor = (scope: SkillPathScope) => {
           request: {
             ...event.request,
             toolCall: toolCall(event.request.toolCall),
-            paths: event.request.paths.map((entry) => ({
-              ...entry,
-              path: text(entry.path),
-            })),
-            fields: event.request.fields.map(({ name, value }) => ({
-              name: text(name),
-              value: text(value),
-            })),
+            paths: event.request.paths.map(placeOf),
+            fields: event.request.fields.map((field) =>
+              field.type === "value"
+                ? { ...field, name: text(field.name), value: text(field.value) }
+                : {
+                    ...field,
+                    path: placeOf(field.path),
+                    movedTo:
+                      field.movedTo === null ? null : placeOf(field.movedTo),
+                    content: text(field.content),
+                  },
+            ),
             grants: event.request.grants.map((grant) =>
               grant.type === "folder"
                 ? {
                     ...grant,
-                    folder: { ...grant.folder, path: text(grant.folder.path) },
+                    folder: placeOf(grant.folder),
                   }
                 : { ...grant, name: text(grant.name) },
             ),

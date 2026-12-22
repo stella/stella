@@ -68,18 +68,65 @@ export type ChatLocalRunApprovalGrant = v.InferOutput<
   typeof approvalGrantSchema
 >;
 
-const fieldTexts = (
-  fields: readonly { readonly name: string; readonly value: string }[],
-) => fields.flatMap(({ name, value }) => [name, value]);
+/** Lines of a field that its bound left out: a card says how many. */
+const hiddenLinesSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
 
-/** One value a call was given, by the harness's own name for it, whole. */
-const approvalFieldSchema = v.object({
-  name: v.pipe(v.string(), v.nonEmpty()),
-  value: v.pipe(v.string(), v.nonEmpty()),
-});
+export const CHAT_LOCAL_RUN_APPROVAL_CHANGE_KINDS = [
+  "add",
+  "update",
+  "delete",
+  "move",
+] as const;
+
+/**
+ * One thing a call was given:
+ *
+ * - `value`: an argument, by the harness's own name for it.
+ * - `change`: what a file change does to one file, and its diff; empty where
+ *   the harness gave none. `path` and `movedTo` are names of the scope's
+ *   `paths`.
+ */
+const approvalFieldSchema = v.variant("type", [
+  v.object({
+    type: v.literal("value"),
+    name: v.pipe(v.string(), v.nonEmpty()),
+    value: v.string(),
+    hiddenLines: hiddenLinesSchema,
+  }),
+  v.object({
+    type: v.literal("change"),
+    kind: v.picklist(CHAT_LOCAL_RUN_APPROVAL_CHANGE_KINDS),
+    path: v.pipe(v.string(), v.nonEmpty()),
+    movedTo: v.nullable(v.pipe(v.string(), v.nonEmpty())),
+    content: v.string(),
+    hiddenLines: hiddenLinesSchema,
+  }),
+]);
 export type ChatLocalRunApprovalField = v.InferOutput<
   typeof approvalFieldSchema
 >;
+export type ChatLocalRunApprovalChange = Extract<
+  ChatLocalRunApprovalField,
+  { type: "change" }
+>;
+export type ChatLocalRunApprovalValue = Extract<
+  ChatLocalRunApprovalField,
+  { type: "value" }
+>;
+
+const changeOf = (field: ChatLocalRunApprovalField) =>
+  field.type === "change" ? [field] : [];
+const valueOf = (field: ChatLocalRunApprovalField) =>
+  field.type === "value" ? [field] : [];
+
+const changeNames = ({ path, movedTo }: ChatLocalRunApprovalChange) =>
+  movedTo === null ? [path] : [path, movedTo];
+
+/** The texts of `fields`. A change's names count as the scope's paths. */
+const fieldTexts = (fields: readonly ChatLocalRunApprovalField[]) =>
+  fields.flatMap((field) =>
+    field.type === "value" ? [field.name, field.value] : [field.content],
+  );
 
 const knownScopeSchema = v.object({
   type: v.literal("known"),
@@ -97,8 +144,8 @@ const knownScopeSchema = v.object({
   ),
   /**
    * What the action was given that its step does not show: all of it for a
-   * tool with no display of its own, else what that display cuts or leaves
-   * out. None once the request closed.
+   * tool with no display of its own, each change for one that writes files,
+   * else what its display cuts or leaves out. None once the request closed.
    */
   fields: v.pipe(
     v.array(approvalFieldSchema),
@@ -108,6 +155,12 @@ const knownScopeSchema = v.object({
         charactersOf(fieldTexts(fields)) <=
         2 * CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters,
       "The approval's fields fit their bound",
+    ),
+    v.check(
+      (fields) =>
+        charactersOf(fields.flatMap(changeOf).flatMap(changeNames)) <=
+        2 * CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters,
+      "The approval's changes fit their bound",
     ),
   ),
   grants: v.pipe(
@@ -150,7 +203,7 @@ export const fitsLocalRunApproval = ({
     ...fieldTexts(fields),
   ];
   return (
-    paths.length + grants.length + fields.length <=
+    paths.length + grants.length + fields.flatMap(valueOf).length <=
       CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.count &&
     charactersOf(names) <= CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters &&
     (command?.length ?? 0) <= CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH
@@ -162,14 +215,38 @@ export const isLocalRunCommandShortened = (command: string): boolean =>
   chatLocalRunShownText(command, CHAT_LOCAL_RUN_TOOL_LIMITS.command) !==
   command.trimStart();
 
-/** What a card shows of `paths`, and how many it leaves for the person to open. */
-export const localRunApprovalPathsView = (
-  paths: readonly string[],
+/**
+ * What a card shows of `files` (its paths, or its changes), and how many it
+ * leaves for the person to open.
+ */
+export const localRunApprovalPathsView = <File>(
+  files: readonly File[],
   extent: "first" | "all",
-): { shown: readonly string[]; more: number } => {
+): { shown: readonly File[]; more: number } => {
   const shown =
     extent === "all"
-      ? paths
-      : paths.slice(0, CHAT_LOCAL_RUN_APPROVAL_PATHS_SHOWN);
-  return { shown, more: paths.length - shown.length };
+      ? files
+      : files.slice(0, CHAT_LOCAL_RUN_APPROVAL_PATHS_SHOWN);
+  return { shown, more: files.length - shown.length };
+};
+
+/**
+ * What a card lists of an action: each change with the file it is about, then
+ * the paths no change names, so every file stands on the card once.
+ */
+export const localRunApprovalListing = ({
+  fields,
+  paths,
+}: Pick<ChatLocalRunKnownApprovalScope, "fields" | "paths">): {
+  changes: readonly ChatLocalRunApprovalChange[];
+  values: readonly ChatLocalRunApprovalValue[];
+  paths: readonly string[];
+} => {
+  const changes = fields.flatMap(changeOf);
+  const named = new Set(changes.flatMap(changeNames));
+  return {
+    changes,
+    values: fields.flatMap(valueOf),
+    paths: paths.filter((path) => !named.has(path)),
+  };
 };

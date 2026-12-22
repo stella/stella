@@ -13,8 +13,9 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
-import { unshownFields } from "../approval-fields";
+import { changeFields, unshownFields } from "../approval-fields";
 import {
+  type ApprovalField,
   type AskedAbout,
   askedAbout,
   canShowAll,
@@ -73,6 +74,7 @@ import {
   type AcpMcpNames,
   type AcpToolCallState,
   type AcpToolEnding,
+  givenChanges,
   harnessToolCall,
   harnessToolResult,
   isFinished,
@@ -1603,6 +1605,36 @@ export class AcpTurnSession {
     });
   }
 
+  /** What `state`, asked about as `asked`, was given beside its paths. */
+  private givenFields(
+    asked: HarnessToolCall,
+    state: AcpToolCallState,
+    paths: readonly TouchedPath[],
+    sessionId: string,
+  ): ApprovalField[] {
+    const { workspaceDir } = this.options;
+    const changes = givenChanges(state) ?? [];
+    const place = { cwd: this.cwdOf(sessionId), workspaceDir };
+    if (asked.name !== HARNESS_TOOL_NAMES.fileChange) {
+      return [
+        ...changeFields({ changes, given: undefined, ...place }),
+        ...unshownFields({
+          toolCall: asked,
+          given: state.rawInput,
+          paths,
+          workspaceDir,
+        }),
+      ];
+    }
+    const { kind, rawInput, title } = state;
+    return changeFields({
+      changes,
+      // One that names no file has only the agent's words for what it is.
+      given: changes.length === 0 ? { kind, title, input: rawInput } : rawInput,
+      ...place,
+    });
+  }
+
   private request(id: AcpRequestId, method: string, params: unknown) {
     const client = this.lifecycle.client;
     if (client === null) {
@@ -1659,12 +1691,7 @@ export class AcpTurnSession {
           mcpNames: this.options.mcpNames,
         });
     const asked = this.named(call);
-    const fields = unshownFields({
-      toolCall: asked,
-      given: state.rawInput,
-      paths: touched,
-      workspaceDir: this.options.workspaceDir,
-    });
+    const fields = this.givenFields(asked, state, touched, request.sessionId);
     const showable = canShowAll(
       { toolCall: asked, paths: touched, fields, grants: [] },
       this.options.workspaceDir,

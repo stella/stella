@@ -749,7 +749,16 @@ describe("approval messages", () => {
             input: { [hidden]: [hidden, { to: hidden }] },
           },
           paths: [{ type: "unplaced", path: hidden }],
-          fields: [{ name: hidden, value: hidden }],
+          fields: [
+            { type: "value", name: hidden, value: hidden, shows: "whole" },
+            {
+              type: "change",
+              kind: "add",
+              path: { type: "unplaced", path: hidden },
+              movedTo: null,
+              content: hidden,
+            },
+          ],
           grants: [{ type: "rule", by: "approve_for_session", name: hidden }],
           reason: hidden,
         }),

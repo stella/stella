@@ -17,7 +17,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
-import { unshownFields } from "../approval-fields";
+import { changeFields, unshownFields } from "../approval-fields";
 import {
   type ApprovalGrant,
   type AskedAbout,
@@ -25,6 +25,8 @@ import {
   canShowAll,
   inputPaths,
   isStillAsked,
+  isThere,
+  touchedPath,
   touchedPaths,
 } from "../approval-paths";
 import {
@@ -61,6 +63,7 @@ import {
   claudeMessageHandling,
   claudeSystemHandling,
   EXIT_PLAN_MODE_TOOL,
+  givenChange,
   resultText,
   startsSubagent,
   subagentPromptOf,
@@ -1729,12 +1732,23 @@ export class ClaudeCodeTurnSession {
     }
     const offered = this.offeredGrants(parsed);
     const touched = permissionPaths(parsed, this.workspaceDir);
-    const fields = unshownFields({
-      toolCall: asked,
-      given: parsed.input,
-      paths: touched,
-      workspaceDir: this.workspaceDir,
-    });
+    const change = givenChange(use, (file) =>
+      isThere(touchedPath(file, this.workspaceDir)),
+    );
+    const fields =
+      change === null
+        ? unshownFields({
+            toolCall: asked,
+            given: parsed.input,
+            paths: touched,
+            workspaceDir: this.workspaceDir,
+          })
+        : changeFields({
+            changes: [change],
+            given: parsed.input,
+            cwd: this.workspaceDir,
+            workspaceDir: this.workspaceDir,
+          });
     const once = { toolCall: asked, paths: touched, fields, grants: [] };
     const lasting = { ...once, grants: grantsOf(offered, this.workspaceDir) };
     // Rules too many to show leave the approval of this one call.

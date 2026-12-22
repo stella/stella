@@ -6,6 +6,7 @@ import {
   chatLocalRunToolResultContent,
 } from "@stll/api-contract/chat-local-run-tool";
 
+import type { GivenChange } from "../approval-fields";
 import { inputPaths, withInputPaths } from "../approval-paths";
 import type { HarnessToolCall, HarnessToolResult } from "../events";
 import {
@@ -412,13 +413,48 @@ const exitCodeOf = (call: AcpToolCallState): number | null => {
   return null;
 };
 
+type AcpDiff = Extract<AcpToolCallContent, { type: "diff" }>;
+
+const diffText = ({ oldText, newText }: AcpDiff) =>
+  oldText === null || oldText === undefined
+    ? wholeFileDiff(newText, "add")
+    : replacementDiff(oldText, newText);
+
+const CHANGE_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
+
+/**
+ * What a call asks to do to each file it changes, whatever its title names it
+ * as: its diffs, else the files a changing call names. A move without a diff
+ * names each file as moved, since ACP does not say which is the old one.
+ * `null` for a call that changes none.
+ */
+export const givenChanges = (call: AcpToolCallState): GivenChange[] | null => {
+  const diffs = diffsOf(call);
+  if (diffs.length > 0) {
+    return diffs.map((diff) => ({
+      kind: call.kind === "move" ? "move" : changeKind(call, diff),
+      path: diff.path,
+      content: diffText(diff),
+      drawn: [diff.oldText ?? "", diff.newText],
+    }));
+  }
+  if (call.kind === null || !CHANGE_KINDS.has(call.kind)) {
+    return null;
+  }
+  const kind =
+    call.kind === "delete" || call.kind === "move" ? call.kind : "update";
+  return toolCallPaths(call).map((path) => ({
+    kind,
+    path,
+    content: "",
+    drawn: [],
+  }));
+};
+
 const diffOutput = (call: AcpToolCallState): HarnessStepOutput | null => {
   const files: HarnessFileDiff[] = diffsOf(call).map((diff) => ({
     path: diff.path,
-    diff:
-      diff.oldText === null || diff.oldText === undefined
-        ? wholeFileDiff(diff.newText, "add")
-        : replacementDiff(diff.oldText, diff.newText),
+    diff: diffText(diff),
   }));
   return files.length === 0 ? null : { type: "diff", files };
 };

@@ -3,11 +3,14 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
+  CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS,
+  type ChatLocalRunApprovalChange,
   type ChatLocalRunApprovalField,
   type ChatLocalRunApprovalGrant,
   type ChatLocalRunKnownApprovalScope,
   fitsLocalRunApproval,
 } from "@stll/api-contract/chat-local-run-approval-paths";
+import { chatLocalRunShownText } from "@stll/api-contract/chat-local-run-tool";
 
 import type { HarnessToolCall } from "./events";
 import { spelledOutName, spelledOutText } from "./shown-text";
@@ -103,6 +106,27 @@ const readAgainst = (
 ) =>
   cwd === null || parse(given).root !== "" ? given : `${cwd}${sep}${given}`;
 
+/** The place `given` leads to, read against `cwd`; unknown for no path. */
+export const touchedPath = (
+  given: string,
+  cwd: string | null,
+  system: PathSystem = THIS_COMPUTER,
+): TouchedPath => {
+  const located =
+    given === ""
+      ? null
+      : followedPath(readAgainst(given, cwd, system.pathApi), system);
+  return located === null
+    ? { type: "unplaced", path: given }
+    : { type: "located", path: located };
+};
+
+/** Whether `touched` is known to be there already. */
+export const isThere = (
+  touched: TouchedPath,
+  { realPath }: PathSystem = THIS_COMPUTER,
+): boolean => touched.type === "located" && realPath(touched.path) !== null;
+
 /**
  * `paths` as the places they lead to, each once. A relative one is read
  * against `cwd`, the folder the call works in; with none known it stays
@@ -118,14 +142,7 @@ export const touchedPaths = (
     if (given === "") {
       continue;
     }
-    const located = followedPath(
-      readAgainst(given, cwd, system.pathApi),
-      system,
-    );
-    const entry: TouchedPath =
-      located === null
-        ? { type: "unplaced", path: given }
-        : { type: "located", path: located };
+    const entry = touchedPath(given, cwd, system);
     touched.set(`${entry.type}:${entry.path}`, entry);
   }
   return [...touched.values()];
@@ -246,15 +263,28 @@ export type ApprovalGrant = Pick<ChatLocalRunApprovalGrant, "by"> &
     | { type: "tool" | "rule"; name: string }
   );
 
+/**
+ * One thing a call was given, as it was given: the scope names its paths,
+ * spells out its texts and cuts the ones it need not show whole.
+ */
+export type ApprovalField =
+  /** `part`: shown as far as it fits, with how many lines are left out. */
+  | { type: "value"; name: string; value: string; shows: "whole" | "part" }
+  | {
+      type: "change";
+      kind: ChatLocalRunApprovalChange["kind"];
+      path: TouchedPath;
+      movedTo: TouchedPath | null;
+      /** The file's diff; empty where the harness gave none. */
+      content: string;
+    };
+
 /** What an approval is asked about, as its adapter decided on it. */
 export type AskedAction = {
   toolCall: HarnessToolCall;
   paths: readonly TouchedPath[];
-  /**
-   * What the call was given that its step does not show (`unshownFields`), as
-   * it was given: the scope spells it out.
-   */
-  fields: readonly ChatLocalRunApprovalField[];
+  /** What the call was given that its step does not show. */
+  fields: readonly ApprovalField[];
   grants: readonly ApprovalGrant[];
 };
 
@@ -270,19 +300,120 @@ const askedCommand = ({ name, input }: HarnessToolCall): string | null => {
   return typeof command === "string" ? spelledOutText(command) : null;
 };
 
+const charactersIn = (texts: readonly string[]) =>
+  texts.reduce((total, text) => total + text.length, 0);
+
+type ShownPart = { text: string; hiddenLines: number };
+
+/**
+ * `text` as far as `room` characters go, in whole lines, and how many lines
+ * that leaves out. A first line too long for it is shown as far as it fits
+ * and counts as left out.
+ */
+const shownPart = (text: string, room: number): ShownPart => {
+  if (text.length <= room) {
+    return { text, hiddenLines: 0 };
+  }
+  const lines = text.replace(/\n$/u, "").split("\n");
+  let shown = 0;
+  let used = 0;
+  for (const line of lines) {
+    if (used + line.length > room) {
+      break;
+    }
+    used += line.length + 1;
+    shown += 1;
+  }
+  const start = room < 1 ? "" : chatLocalRunShownText(text, room);
+  return {
+    text: shown === 0 ? start : lines.slice(0, shown).join("\n"),
+    hiddenLines: lines.length - shown,
+  };
+};
+
+/**
+ * `texts` within `room` characters together. Each has an even share, and what
+ * a short one leaves of its own goes to the longer ones, so one long file
+ * never takes the place of the others.
+ */
+const shownParts = (texts: readonly string[], room: number): ShownPart[] => {
+  const parts = new Map<number, ShownPart>();
+  let left = Math.max(0, room);
+  const shortestFirst = texts
+    .map((text, index) => ({ text, index }))
+    .toSorted((one, other) => one.text.length - other.text.length);
+  for (const [at, { text, index }] of shortestFirst.entries()) {
+    const part = shownPart(
+      text,
+      Math.floor(left / (shortestFirst.length - at)),
+    );
+    left -= part.text.length;
+    parts.set(index, part);
+  }
+  return texts.map((text, index) => parts.get(index) ?? shownPart(text, 0));
+};
+
+/** `fields` as the person asked reads them, within `room` characters. */
+const shownFields = (
+  fields: readonly ApprovalField[],
+  workspaceDir: string,
+  room: number,
+): ChatLocalRunApprovalField[] => {
+  const texts = fields.map((field) =>
+    spelledOutText(field.type === "value" ? field.value : field.content),
+  );
+  const isCut = (field: ApprovalField) =>
+    field.type === "change" || field.shows === "part";
+  const kept = fields.flatMap((field, index) => [
+    ...(field.type === "value" ? [spelledOutName(field.name)] : []),
+    ...(isCut(field) ? [] : [texts[index] ?? ""]),
+  ]);
+  const parts = shownParts(
+    texts.map((text, index) => {
+      const field = fields[index];
+      return field !== undefined && isCut(field) ? text : "";
+    }),
+    room - charactersIn(kept),
+  );
+  return fields.flatMap((field, index): ChatLocalRunApprovalField[] => {
+    const whole = { text: texts[index] ?? "", hiddenLines: 0 };
+    const { text, hiddenLines } = isCut(field)
+      ? (parts[index] ?? whole)
+      : whole;
+    if (field.type === "value") {
+      return [
+        {
+          type: field.type,
+          name: spelledOutName(field.name),
+          value: text,
+          hiddenLines,
+        },
+      ];
+    }
+    const [name = "", movedTo = null] = approvalPathNames(
+      field.movedTo === null ? [field.path] : [field.path, field.movedTo],
+      workspaceDir,
+    );
+    return [
+      {
+        type: field.type,
+        kind: field.kind,
+        path: name,
+        movedTo,
+        content: text,
+        hiddenLines,
+      },
+    ];
+  });
+};
+
 /** All an approval of `asked` lets happen, as the person asked reads it. */
 export const approvalScope = (
   { toolCall, paths, fields, grants }: AskedAction,
   workspaceDir: string,
-): ChatLocalRunKnownApprovalScope => ({
-  type: "known",
-  paths: approvalPathNames(paths, workspaceDir),
-  command: askedCommand(toolCall),
-  fields: fields.map(({ name, value }) => ({
-    name: spelledOutName(name),
-    value: spelledOutText(value),
-  })),
-  grants: grants.flatMap((grant): ChatLocalRunApprovalGrant[] =>
+): ChatLocalRunKnownApprovalScope => {
+  const named = approvalPathNames(paths, workspaceDir);
+  const given = grants.flatMap((grant): ChatLocalRunApprovalGrant[] =>
     grant.type === "folder"
       ? approvalPathNames([grant.folder], workspaceDir).map((name) => ({
           type: grant.type,
@@ -290,8 +421,20 @@ export const approvalScope = (
           name,
         }))
       : [{ type: grant.type, by: grant.by, name: spelledOutName(grant.name) }],
-  ),
-});
+  );
+  return {
+    type: "known",
+    paths: named,
+    command: askedCommand(toolCall),
+    fields: shownFields(
+      fields,
+      workspaceDir,
+      CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters -
+        charactersIn([...named, ...given.map(({ name }) => name)]),
+    ),
+    grants: given,
+  };
+};
 
 /**
  * Whether an approval can show all of `asked`. One that cannot is declined by

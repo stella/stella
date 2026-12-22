@@ -10,10 +10,12 @@ import {
 } from "@stll/api-contract/chat-local-run-approval-answers";
 import {
   CHAT_LOCAL_RUN_GRANTING_ANSWERS,
-  type ChatLocalRunApprovalField,
+  type ChatLocalRunApprovalChange,
   type ChatLocalRunApprovalGrant,
   type ChatLocalRunApprovalScope,
+  type ChatLocalRunApprovalValue,
   isLocalRunCommandShortened,
+  localRunApprovalListing,
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
 import {
@@ -111,33 +113,121 @@ const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
           {path}
         </Text>
       ))}
-      {more > 0 ? (
+      <MoreFiles
+        count={more}
+        onOpen={() => {
+          setExtent("all");
+        }}
+      />
+    </View>
+  );
+};
+
+/** Says how many lines of a text its approval could not carry. */
+const LinesNotShown = ({ count }: { count: number }) => {
+  const t = useTranslations("chat");
+  return count === 0 ? null : (
+    <Text variant="caption">
+      {t("localRun.approvalLinesNotShown", { count })}
+    </Text>
+  );
+};
+
+/** What the action was given that its step does not show. */
+const ApprovalFields = ({
+  fields,
+}: {
+  fields: readonly ChatLocalRunApprovalValue[];
+}) =>
+  fields.map(({ hiddenLines, name, value }) => (
+    <View className="gap-0.5" key={`${name}:${value}`}>
+      <Text variant="caption">{humanizeIdentifier(name)}</Text>
+      <Text selectable>{value}</Text>
+      <LinesNotShown count={hiddenLines} />
+    </View>
+  ));
+
+const CHANGE_LABELS = {
+  add: "localRun.approvalChangeAdd",
+  update: "localRun.approvalChangeUpdate",
+  delete: "localRun.approvalChangeDelete",
+  move: "localRun.approvalChangeMove",
+} as const satisfies Record<ChatLocalRunApprovalChange["kind"], string>;
+
+/** What the action does to each file: the first ones, then how many follow. */
+const ApprovalChanges = ({
+  changes,
+}: {
+  changes: readonly ChatLocalRunApprovalChange[];
+}) => {
+  const [extent, setExtent] = useState<"first" | "all">("first");
+  const { shown, more } = localRunApprovalPathsView(changes, extent);
+  return (
+    <>
+      {/* One file may be changed twice in one action. */}
+      {shown.map((change) => (
+        <ApprovalChange
+          change={change}
+          key={`${change.path}:${change.content}`}
+        />
+      ))}
+      <MoreFiles
+        count={more}
+        onOpen={() => {
+          setExtent("all");
+        }}
+      />
+    </>
+  );
+};
+
+/** One file and what happens to it; its contents open on request. */
+const ApprovalChange = ({ change }: { change: ChatLocalRunApprovalChange }) => {
+  const t = useTranslations("chat");
+  const [content, setContent] = useState<"closed" | "open">("closed");
+  const { hiddenLines, kind, movedTo, path } = change;
+  return (
+    <View className="gap-1">
+      <Text variant="caption">{t(CHANGE_LABELS[kind])}</Text>
+      <Text selectable style={{ writingDirection: "ltr" }}>
+        {movedTo === null ? path : `${path} → ${movedTo}`}
+      </Text>
+      {content === "open" ? (
+        <Text selectable style={{ writingDirection: "ltr" }}>
+          {change.content}
+        </Text>
+      ) : null}
+      <LinesNotShown count={hiddenLines} />
+      {content === "closed" && change.content !== "" ? (
         <Button
           onPress={() => {
-            setExtent("all");
+            setContent("open");
           }}
           size="sm"
           variant="ghost"
         >
-          {t("localRun.approvalMorePaths", { count: more })}
+          {t("localRun.approvalContentShow")}
         </Button>
       ) : null}
     </View>
   );
 };
 
-/** What the action was given that its step does not show, each value whole. */
-const ApprovalFields = ({
-  fields,
+/** Opens the files a list leaves out, and says how many they are. */
+const MoreFiles = ({
+  count,
+  onOpen,
 }: {
-  fields: readonly ChatLocalRunApprovalField[];
-}) =>
-  fields.map(({ name, value }) => (
-    <View className="gap-0.5" key={`${name}:${value}`}>
-      <Text variant="caption">{humanizeIdentifier(name)}</Text>
-      <Text selectable>{value}</Text>
-    </View>
-  ));
+  count: number;
+  onOpen: () => void;
+}) => {
+  const t = useTranslations("chat");
+  return count === 0 ? null : (
+    <Button onPress={onOpen} size="sm" variant="ghost">
+      {t("localRun.approvalMorePaths", { count })}
+    </Button>
+  );
+};
 
 /** Says that the message cuts the command, and opens the whole of it. */
 const ApprovalCommand = ({ command }: { command: string }) => {
@@ -219,20 +309,23 @@ const ApprovalScope = ({
       return (
         <Text variant="caption">{t("localRun.approvalScopeUnknown")}</Text>
       );
-    case "known":
+    case "known": {
+      const { changes, paths, values } = localRunApprovalListing(scope);
       return (
         <>
           {scope.command !== null &&
           isLocalRunCommandShortened(scope.command) ? (
             <ApprovalCommand command={scope.command} />
           ) : null}
-          <ApprovalFields fields={scope.fields} />
-          <ApprovalPaths paths={scope.paths} />
+          <ApprovalChanges changes={changes} />
+          <ApprovalFields fields={values} />
+          <ApprovalPaths paths={paths} />
           <ApprovalGrants
             grants={scope.grants.filter(({ by }) => answers.includes(by))}
           />
         </>
       );
+    }
     default:
       scope satisfies never;
       return panic("Unknown approval scope");

@@ -731,13 +731,65 @@ test("a short command keeps its spaces, its hidden characters spelled out", () =
   expect(line.className).toContain("whitespace-pre-wrap");
 });
 
+test("a change says what it does to each file and opens its contents", async () => {
+  const view = renderScope(
+    {
+      type: "known",
+      paths: ["old.md", "long.md"],
+      command: null,
+      fields: [
+        {
+          type: "change",
+          kind: "delete",
+          path: "old.md",
+          movedTo: null,
+          content: "",
+          hiddenLines: 0,
+        },
+        {
+          type: "change",
+          kind: "add",
+          path: "long.md",
+          movedTo: null,
+          content: "+first line",
+          hiddenLines: 12,
+        },
+      ],
+      grants: [],
+    },
+    "ls",
+    { name: "file_change", input: { changes: [] } },
+  );
+  expect(view.getAllByText("old.md")).toHaveLength(1);
+  expect(
+    view.getByText(messages.chat.localRun.approvalChangeDelete),
+  ).toBeTruthy();
+  expect(view.getByText(messages.chat.localRun.approvalChangeAdd)).toBeTruthy();
+  expect(view.getByText("12 lines are not shown.")).toBeTruthy();
+  expect(view.queryByText("+first line")).toBeNull();
+  await act(async () => {
+    view
+      .getByRole("button", { name: messages.chat.localRun.approvalContentShow })
+      .click();
+    await Promise.resolve();
+  });
+  expect(view.getByText("+first line")).toBeTruthy();
+});
+
 test("a tool with no display of its own shows what it was given", () => {
   const view = renderScope(
     {
       type: "known",
       paths: [],
       command: null,
-      fields: [{ name: "host", value: "files.example.com" }],
+      fields: [
+        {
+          type: "value",
+          name: "host",
+          value: "files.example.com",
+          hiddenLines: 0,
+        },
+      ],
       grants: [],
     },
     "",
