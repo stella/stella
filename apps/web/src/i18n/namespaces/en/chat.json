@@ -210,6 +210,7 @@
       "noAnswer": "No answer",
       "noOptionsSelected": "There are no selected options to clear.",
       "placeholder": "Your answer",
+      "replyPlaceholder": "Reply, or choose an option above",
       "rerun": "Re-run from here",
       "submit": "Submit answers",
       "waitsForOthers": "Waiting for your other answers"
@@ -789,6 +790,16 @@
     "removeSuggestion": "(remove)",
     "renameThread": "Rename conversation",
     "renameUnavailableEmptyThread": "Send a message first, then the conversation can be renamed.",
+    "replyKept": {
+      "answerUnconfirmed": "Your answer may have arrived. Check the conversation before you send it again.",
+      "messageRefused": "Your choices were sent, but not your message",
+      "messageUnconfirmed": "The agent may not have received your message. Check its answer before you send it again.",
+      "notSent": "Your answer was not sent. Try again.",
+      "partialNotTaken": "This version of stella desktop takes only a complete set of answers. Update stella desktop, or answer every question in the card.",
+      "questionClosed": "This question is no longer open, so your answer was not sent.",
+      "secretInCard": "A card is asking for a secret. Enter it in the card; your message was not sent.",
+      "tooLong": "Your message is too long to answer this question. Shorten it, then send it again."
+    },
     "requestSecret": {
       "checkingTarget": "Checking connector details…",
       "confirmReceiptOnly": "Confirm that the connector should receive a receipt only.",

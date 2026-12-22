@@ -295,6 +295,7 @@
     "questionDismiss": "Jäta kõrvale ja peata",
     "questionOwnWords": "Kirjuta oma",
     "questionPlaceholder": "Teie vastus",
+    "questionReplyPlaceholder": "Vastake või valige ülal sobiv variant",
     "questionSecretPlaceholder": "Teie vastus jääb peidetuks",
     "questionSelectAll": "Vali kõik",
     "questionShowOptions": "Näita valikuid",
@@ -328,6 +329,14 @@
     "reasoning": "Arutlus",
     "refreshChat": "Värskenda vestlust",
     "removeAttachment": "Eemalda {name}",
+    "replyKept": {
+      "answerUnconfirmed": "Teie vastus võis kohale jõuda. Enne uuesti saatmist vaadake vestlust.",
+      "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
+      "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
+      "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",
+      "secretInCard": "Kaart küsib salajast teavet. Sisestage see kaardile; teie sõnumit ei saadetud.",
+      "tooLong": "Teie sõnum on sellele küsimusele vastamiseks liiga pikk. Lühendage seda ja saatke uuesti."
+    },
     "resend": "Saada uuesti",
     "retry": "Proovi uuesti",
     "runBanner": {
@@ -338,6 +347,7 @@
     "runsLoadFailed": "Ei õnnestunud kontrollida, millised vestlused teid ootavad.",
     "scanDocument": "Skanni dokument",
     "search": "Otsi vestlusi",
+    "secretAnswer": "Vastus on peidetud",
     "sections": {
       "earlier": "Varem",
       "needsYou": "Ootavad teid",
@@ -426,7 +436,8 @@
       "notTaken": "Agent ei saanud teie sõnumit praegu vastu võtta.",
       "queuedMessageChanged": "Sõnum on vahepeal muutunud või pole enam järjekorras, seega agent seda ei saanud.",
       "runFull": "Agent ei saa praegu rohkem sõnumeid vastu võtta.",
-      "turnNotRunning": "Agent praegu ei tööta."
+      "turnNotRunning": "Agent praegu ei tööta.",
+      "unconfirmed": "Agent ei pruukinud teie sõnumit kätte saada. Enne uuesti saatmist vaadake tema vastust."
     },
     "stepCount": "{count, plural, one {# samm} other {# sammu}}",
     "stop": "Peata",

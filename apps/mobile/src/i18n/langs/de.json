@@ -295,6 +295,7 @@
     "questionDismiss": "Verwerfen und anhalten",
     "questionOwnWords": "Eigene Antwort",
     "questionPlaceholder": "Ihre Antwort",
+    "questionReplyPlaceholder": "Antworten Sie oder wählen Sie oben eine Option",
     "questionSecretPlaceholder": "Ihre Antwort bleibt verborgen",
     "questionSelectAll": "Alle auswählen",
     "questionShowOptions": "Optionen anzeigen",
@@ -328,6 +329,14 @@
     "reasoning": "Argumentation",
     "refreshChat": "Chat aktualisieren",
     "removeAttachment": "{name} entfernen",
+    "replyKept": {
+      "answerUnconfirmed": "Ihre Antwort ist möglicherweise angekommen. Prüfen Sie die Unterhaltung, bevor Sie sie erneut senden.",
+      "notSent": "Ihre Antwort wurde nicht gesendet. Versuchen Sie es erneut.",
+      "partialNotTaken": "Diese Version von stella desktop nimmt nur vollständige Antworten an. Aktualisieren Sie stella desktop oder beantworten Sie jede Frage auf der Karte.",
+      "questionClosed": "Diese Frage ist nicht mehr offen, daher wurde Ihre Antwort nicht gesendet.",
+      "secretInCard": "Eine Karte fragt nach einer vertraulichen Angabe. Geben Sie sie auf der Karte ein; Ihre Nachricht wurde nicht gesendet.",
+      "tooLong": "Ihre Nachricht ist zu lang, um diese Frage zu beantworten. Kürzen Sie sie und senden Sie sie erneut."
+    },
     "resend": "Erneut senden",
     "retry": "Erneut versuchen",
     "runBanner": {
@@ -338,6 +347,7 @@
     "runsLoadFailed": "Es konnte nicht geprüft werden, welche Unterhaltungen auf Sie warten.",
     "scanDocument": "Dokument scannen",
     "search": "Chats durchsuchen",
+    "secretAnswer": "Antwort verborgen",
     "sections": {
       "earlier": "Früher",
       "needsYou": "Wartet auf Sie",
@@ -426,7 +436,8 @@
       "notTaken": "Der Agent konnte Ihre Nachricht gerade nicht annehmen.",
       "queuedMessageChanged": "Die Nachricht wurde inzwischen geändert oder ist nicht mehr in der Warteschlange, daher hat der Agent sie nicht erhalten.",
       "runFull": "Der Agent nimmt gerade keine weiteren Nachrichten an.",
-      "turnNotRunning": "Der Agent arbeitet gerade nicht."
+      "turnNotRunning": "Der Agent arbeitet gerade nicht.",
+      "unconfirmed": "Der Agent hat Ihre Nachricht möglicherweise nicht erhalten. Prüfen Sie seine Antwort, bevor Sie sie erneut senden."
     },
     "stepCount": "{count, plural, one {# Schritt} other {# Schritte}}",
     "stop": "Stoppen",

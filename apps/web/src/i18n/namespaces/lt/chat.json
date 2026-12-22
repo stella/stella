@@ -210,6 +210,7 @@
       "noAnswer": "Atsakymo nėra",
       "noOptionsSelected": "Nėra pasirinktų parinkčių, kurias būtų galima atžymėti.",
       "placeholder": "Jūsų atsakymas",
+      "replyPlaceholder": "Atsakykite arba pasirinkite variantą viršuje",
       "rerun": "Vykdyti iš naujo nuo čia",
       "submit": "Pateikti atsakymus",
       "waitsForOthers": "Laukiama kitų jūsų atsakymų"
@@ -789,6 +790,16 @@
     "removeSuggestion": "(pašalinti)",
     "renameThread": "Pervadinti pokalbį",
     "renameUnavailableEmptyThread": "Pirmiausia išsiųskite žinutę, tada pokalbį bus galima pervadinti.",
+    "replyKept": {
+      "answerUnconfirmed": "Jūsų atsakymas galėjo būti gautas. Prieš siųsdami dar kartą peržiūrėkite pokalbį.",
+      "messageRefused": "Jūsų pasirinkimai išsiųsti, bet žinutė – ne",
+      "messageUnconfirmed": "Agentas galėjo negauti jūsų žinutės. Prieš siųsdami dar kartą peržiūrėkite jo atsakymą.",
+      "notSent": "Jūsų atsakymas neišsiųstas. Bandykite dar kartą.",
+      "partialNotTaken": "Ši „stella desktop“ versija priima tik atsakymus į visus klausimus iš karto. Atnaujinkite „stella desktop“ arba atsakykite į kiekvieną kortelės klausimą.",
+      "questionClosed": "Šis klausimas nebeatviras, todėl jūsų atsakymas neišsiųstas.",
+      "secretInCard": "Kortelėje prašoma slaptos informacijos. Įveskite ją kortelėje; jūsų žinutė neišsiųsta.",
+      "tooLong": "Jūsų žinutė per ilga atsakyti į šį klausimą. Sutrumpinkite ją ir išsiųskite dar kartą."
+    },
     "requestSecret": {
       "checkingTarget": "Tikrinama jungties informacija…",
       "confirmReceiptOnly": "Patvirtinkite, kad jungtis turi gauti tik patvirtinimą.",

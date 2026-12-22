@@ -773,10 +773,13 @@ describe("an accepted edit", () => {
 
 describe("a new message while an edit is open", () => {
   const sendNewMessage = async (page: Page) =>
-    await page.session().sendMessage({
-      content: "A new question",
-      id: toSafeId<"chatMessage">(QUEUED),
-    });
+    await page.session().sendMessage(
+      {
+        content: "A new question",
+        id: toSafeId<"chatMessage">(QUEUED),
+      },
+      page.session().sendDestinationOf("send"),
+    );
 
   test("stays with the member until the edit is sent or cancelled", async () => {
     const server = createServer({ answer: { type: "accepted" } });

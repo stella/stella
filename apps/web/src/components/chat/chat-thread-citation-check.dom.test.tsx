@@ -36,6 +36,7 @@ const { citationCheckCatalog } =
   await import("@/features/case-law/citation-check/citation-check-catalog");
 const { decisionOptions } =
   await import("@/features/case-law/queries/decisions");
+const { THREAD_MESSAGE } = await import("@/features/chat/chat-question-reply");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { organizationSettingsOptions } =
@@ -250,10 +251,13 @@ const openPage = async (
     rereads: () => rereads,
     rereadLanded: async () => await waitFor(() => expect(isFetching()).toBe(0)),
     sendSecondTurn: async () => {
-      await page.session().sendMessage({
-        content: "And the second one?",
-        id: toSafeId<"chatMessage">(NEXT_QUESTION_ID),
-      });
+      await page.session().sendMessage(
+        {
+          content: "And the second one?",
+          id: toSafeId<"chatMessage">(NEXT_QUESTION_ID),
+        },
+        THREAD_MESSAGE,
+      );
       await waitFor(() => {
         if (citations().length < 2 || page.session().isGenerating) {
           panic("The second answer has not finished");

@@ -8,8 +8,18 @@ import {
   chatLocalRunAnswersRefusal,
   type ChatLocalRunQuestion,
   chatLocalRunQuestionReplySchema,
+  type LocalRunQuestionPause,
 } from "@stll/api-contract/chat-local-run-question";
-import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunTarget,
+} from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_SEND_WAIT,
+  CHAT_TURN_STEERING,
+} from "@stll/api-contract/chat-send-intent";
+import { DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH } from "@stll/api-contract/desktop-runner-answers";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -18,21 +28,30 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import { ApiRequestError, mayHaveArrived } from "./api-request";
 import { compileDraftDocument } from "./chat-documents";
 import { readChatThread } from "./chat-messages";
 import {
   allowedWithGrant,
+  answerThenSteer,
+  askCardDrafts,
   continuationOf,
   declinedForSteer,
   grantableApproval,
   isSamePendingInput,
+  liveQuestionOf,
+  messageWaitOf,
+  pendingAnswerOfReply,
   pendingInputKey,
   pendingInputOf,
+  replyToLiveQuestion,
+  sendWaitOf,
   showsPendingInput,
   unsentStepWords,
 } from "./chat-pending-input";
-import type { PendingInput } from "./chat-pending-input";
+import type { PendingInput, RequestAnswerDelivery } from "./chat-pending-input";
 import { chatContinueBody } from "./chat-stream";
+import { DRAFT_TAKEN, type DraftTake } from "./composer-drafts";
 
 /**
  * Conversations the API recorded against the web client: each step's
@@ -152,8 +171,7 @@ const wireBody = ({
       },
       matterId: undefined,
       runId,
-      runTarget:
-        pending.owner.type === "harness" ? pending.owner.runTarget : undefined,
+      runTarget: pending.owner.runTarget,
       threadId: THREAD_ID,
     }),
   );
@@ -182,7 +200,10 @@ describe("a turn waiting for an approval", () => {
   test("is read from the stored thread with the call it asks to run", () => {
     const pending = answerable(pendingOfPage(exchange(deny, 0)));
     expect(pending.type).toBe("steps");
-    expect(pending.owner).toEqual({ type: "cloud" });
+    expect(pending.owner).toEqual({
+      type: "cloud",
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+    });
     expect(pending.parentRunId).toBe("run-recorded-1");
     expect(
       pending.type === "steps"
@@ -387,7 +408,10 @@ describe("a turn waiting for the model's questions", () => {
 
   test("is read from the stored thread with the questions it asks", () => {
     const pending = answerable(pendingOfPage(exchange(askUser, 0)));
-    expect(pending.owner).toEqual({ type: "cloud" });
+    expect(pending.owner).toEqual({
+      type: "cloud",
+      runTarget: CHAT_CLOUD_RUN_TARGET,
+    });
     expect(pending.parentRunId).toBe("run-recorded-1");
     expect(
       pending.type === "steps"
@@ -411,7 +435,9 @@ describe("a turn waiting for the model's questions", () => {
       answer: {
         type: "steps",
         allowed: {},
-        asked: { "client_tool_call-1": [{ question, answer: "Buyer" }] },
+        asked: {
+          "client_tool_call-1": { answers: [{ question, answer: "Buyer" }] },
+        },
         documents: {},
       },
       pending,
@@ -466,9 +492,17 @@ describe("a turn waiting for the model's questions", () => {
     const pending = answerable(pendingOfPage(exchange(askUser, 0)));
     for (const answers of [
       {},
-      { "client_tool_call-1": [] },
-      { "client_tool_call-1": [{ question: "Another?", answer: "Buyer" }] },
-      { "client_tool_call-1": [{ question, selected: ["Buyer"] }] },
+      { "client_tool_call-1": { answers: [] } },
+      {
+        "client_tool_call-1": {
+          answers: [{ question: "Another?", answer: "Buyer" }],
+        },
+      },
+      {
+        "client_tool_call-1": {
+          answers: [{ question, selected: ["Buyer"] }],
+        },
+      },
     ]) {
       expect(
         continuationOf(pending, {
@@ -499,6 +533,314 @@ describe("a turn waiting for the model's questions", () => {
   test("names nothing once the turn has settled", () => {
     expect(pendingOfPage(exchange(askUser, 1))).toBeNull();
   });
+});
+
+describe("a message sent while the turn waits", () => {
+  const { approval, other, question, questionSet, secretQuestion } =
+    CHAT_SEND_WAIT;
+  const localQuestion = (questions: LocalRunQuestionPause["questions"]) => {
+    const pending = answerable(
+      pendingInputOf({ message: pausedOnQuestion, runTarget: LOCAL_TARGET }),
+    );
+    if (pending.type !== "question") {
+      throw new Error("The turn waits on no local question");
+    }
+    return {
+      ...pending,
+      pause: { interruptId: QUESTION_REQUEST_ID, questions },
+    };
+  };
+  const openQuestion = () => ({
+    ...governingLaw,
+    options: [...governingLaw.options],
+    allowsFreeText: true,
+  });
+
+  test("goes to the cloud turn that asked, though the thread's next turn runs on the computer", () => {
+    const asked = exchange(recorded("ask-user"), 0);
+    const plan = { kind: "cloud", approvals: "plan" } as const;
+    // A level above Ask may be above the organization's ceiling, which the
+    // phone does not read; the server would refuse the answer.
+    for (const [threadTarget, answered] of [
+      [LOCAL_TARGET, CHAT_CLOUD_RUN_TARGET],
+      [{ kind: "cloud", approvals: "full_auto" }, CHAT_CLOUD_RUN_TARGET],
+      [plan, plan],
+      [undefined, CHAT_CLOUD_RUN_TARGET],
+    ] as const) {
+      expect(answerable(pendingOfPage(asked, threadTarget)).owner).toEqual({
+        type: "cloud",
+        runTarget: answered,
+      });
+    }
+  });
+
+  test("answers a question only: never an approval, a secret or one of several", () => {
+    for (const [pending, wait] of [
+      [answerable(pendingOfPage(exchange(recorded("ask-user"), 0))), question],
+      [localQuestion([openQuestion()]), question],
+      [localQuestion([openQuestion(), openQuestion()]), questionSet],
+      [localQuestion([openQuestion(), passphrase]), secretQuestion],
+      [
+        answerable(pendingOfPage(exchange(recorded("single-approval"), 0))),
+        approval,
+      ],
+    ] as const) {
+      expect(sendWaitOf(pending)).toBe(wait);
+      expect(pendingAnswerOfReply(pending, "Buyer", {}) !== null).toBe(
+        wait === question,
+      );
+    }
+    expect(sendWaitOf({ type: "elsewhere", reason: "other" })).toBe(other);
+  });
+
+  test("replies to several questions with the continuation the web sends, picks included", () => {
+    const replied = recorded("ask-user-reply");
+    const pending = answerable(pendingOfPage(exchange(replied, 0)));
+    const { request } = exchange(replied, 1);
+    const interruptId =
+      pending.type === "steps" ? (pending.asks[0]?.interruptId ?? "") : "";
+    const unshare = askCardDrafts.share(interruptId, {
+      0: { ownWords: false, picked: ["Buyer"], pickedBy: "user", text: "" },
+    });
+    const answer = pendingAnswerOfReply(
+      pending,
+      "Two years, and keep it short",
+      {},
+    );
+    unshare();
+    if (answer === null) {
+      throw new Error("The message answers nothing");
+    }
+    expect(wireBody({ answer, pending, runId: request.runId }).resume).toEqual(
+      request.resume,
+    );
+  });
+
+  test("answers the question a running turn asks, once it is the open one", () => {
+    const request = {
+      requestId: QUESTION_REQUEST_ID,
+      toolCallId: QUESTION_CALL_ID,
+      status: "pending",
+      ask: { kind: "question", questions: [openQuestion()] },
+    } satisfies ChatLocalRunRequest;
+    const { notSteerable, steerable } = CHAT_TURN_STEERING;
+    expect(liveQuestionOf([request], notSteerable)).toEqual({
+      intent: "answer_question",
+      pause: { interruptId: QUESTION_REQUEST_ID, questions: [openQuestion()] },
+    });
+    expect(
+      liveQuestionOf([{ ...request, status: "cancelled" }], steerable),
+    ).toBeNull();
+    const asking = (
+      questions: Extract<
+        ChatLocalRunRequest["ask"],
+        { kind: "question" }
+      >["questions"],
+    ) =>
+      ({
+        ...request,
+        ask: { kind: "question", questions },
+      }) satisfies ChatLocalRunRequest;
+    // A secret asked for keeps the message in the box, however the turn runs.
+    for (const steering of [steerable, notSteerable]) {
+      const secret = liveQuestionOf(
+        [asking([{ ...passphrase, options: [] }])],
+        steering,
+      );
+      expect(secret?.intent).toBe("enter_in_card");
+    }
+    // Whatever the run asked before it.
+    const command = {
+      requestId: "0198f3a4-6b1c-7d2e-8f3a-4b5c6d7e8f91",
+      toolCallId: "call-command",
+      status: "pending",
+      ask: {
+        kind: "approval",
+        message: "Run the tests",
+        reason: null,
+        toolName: null,
+        toolNamedBy: "agent",
+        input: {},
+        scope: { type: "unknown" },
+        approvalKind: null,
+        decisions: ["approve", "deny"],
+      },
+    } satisfies ChatLocalRunRequest;
+    const secretRequest = asking([{ ...passphrase, options: [] }]);
+    for (const earlier of [command, asking([openQuestion()])]) {
+      expect(liveQuestionOf([earlier, secretRequest], steerable)?.intent).toBe(
+        "enter_in_card",
+      );
+    }
+    // A call that asked again: the request its card shows.
+    const askedAgain = {
+      ...asking([{ ...openQuestion(), id: "again" }]),
+      requestId: "0198f3a4-6b1c-7d2e-8f3a-4b5c6d7e8f92",
+    };
+    expect(
+      liveQuestionOf([asking([openQuestion()]), askedAgain], steerable)?.pause
+        .interruptId,
+    ).toBe(askedAgain.requestId);
+    // Several at once: only a turn that then takes the words.
+    const several = asking([openQuestion(), { ...openQuestion(), id: "term" }]);
+    expect(liveQuestionOf([several], steerable)?.intent).toBe(
+      "answer_then_steer",
+    );
+    expect(liveQuestionOf([several], notSteerable)).toBeNull();
+  });
+
+  test("stays in the box while a secret is asked for beside another wait", () => {
+    const { metadata, parts } = pausedOnQuestion;
+    const { pendingInterrupts, resumeState } = metadata.resumeSnapshot;
+    const pending = pendingInputOf({
+      message: {
+        ...pausedOnQuestion,
+        metadata: {
+          ...metadata,
+          resumeSnapshot: {
+            resumeState,
+            pendingInterrupts: [
+              approvalInterrupt("call-1"),
+              ...pendingInterrupts,
+            ],
+          },
+        },
+        parts: [...parts, serverCall("call-1", "delete_document")],
+      },
+      runTarget: LOCAL_TARGET,
+    });
+    if (pending === null) {
+      throw new Error("The turn waits for nothing");
+    }
+    expect(messageWaitOf({ anonymized: false, mayAnswer: true, pending })).toBe(
+      secretQuestion,
+    );
+  });
+
+  test("stays in the box while a card asks its reader for a secret, anonymized or not", () => {
+    for (const anonymized of [false, true]) {
+      const waitOf = (
+        questions: LocalRunQuestionPause["questions"],
+        mayAnswer = true,
+      ) =>
+        messageWaitOf({
+          anonymized,
+          mayAnswer,
+          pending: localQuestion(questions),
+        });
+      expect(waitOf([openQuestion(), passphrase])).toBe(secretQuestion);
+      expect(waitOf([passphrase], false)).toBe(other);
+      expect(waitOf([openQuestion()])).toBe(anonymized ? other : question);
+    }
+  });
+
+  test("answers a running turn's question only when the run takes all of it", async () => {
+    const reply = (
+      intent: "answer_question" | "answer_then_steer" | "enter_in_card",
+      words: string,
+    ) => {
+      const calls: string[] = [];
+      const done = Promise.withResolvers<undefined>();
+      const taken = replyToLiveQuestion({
+        answer: async () => {
+          calls.push("answer");
+          return await Promise.resolve({ type: "answered" });
+        },
+        onRefused: (reason) => {
+          calls.push(`kept: ${typeof reason === "string" ? reason : "steer"}`);
+          done.resolve(undefined);
+        },
+        question: {
+          intent,
+          pause: {
+            interruptId: QUESTION_REQUEST_ID,
+            questions: [openQuestion()],
+          },
+        },
+        steer: () => {
+          calls.push("steer");
+          done.resolve(undefined);
+          return DRAFT_TAKEN;
+        },
+        words,
+      });
+      return { calls, done: done.promise, taken };
+    };
+    const max = DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH;
+    expect(reply("answer_question", "a".repeat(max + 1))).toMatchObject({
+      calls: [],
+      taken: "reply-too-long",
+    });
+    expect(reply("enter_in_card", "open sesame")).toMatchObject({
+      calls: [],
+      taken: "reply-secret-in-card",
+    });
+    // Each `*` reads as an escaped one, which the turn's limit counts.
+    for (const [words, expected] of [
+      ["Two years", ["answer", "steer"]],
+      ["a".repeat(max + 1), ["kept: reply-too-long"]],
+      ["*".repeat(max / 2 + 1), ["kept: reply-too-long"]],
+    ] as const) {
+      const { calls, done, taken } = reply("answer_then_steer", words);
+      expect(taken).toBe(DRAFT_TAKEN);
+      await done;
+      expect(calls).toEqual([...expected]);
+    }
+  });
+
+  test("hands several questions' words over only once the run took the options", async () => {
+    const handOver = async (
+      outcome: RequestAnswerDelivery,
+      taken: DraftTake = DRAFT_TAKEN,
+    ) => {
+      const calls: string[] = [];
+      await answerThenSteer({
+        answer: async () => {
+          calls.push("answer");
+          return await Promise.resolve(outcome);
+        },
+        onNotTaken: (reason) => {
+          calls.push(`kept: ${typeof reason === "string" ? reason : "steer"}`);
+        },
+        steer: () => {
+          calls.push("steer");
+          return taken;
+        },
+      });
+      return calls;
+    };
+    expect(await handOver({ type: "answered" })).toEqual(["answer", "steer"]);
+    expect(await handOver({ type: "answered" }, "failed")).toEqual([
+      "answer",
+      "steer",
+      "kept: failed",
+    ]);
+    for (const [outcome, reason] of [
+      [{ type: "not_sent" }, "reply-not-sent"],
+      [{ type: "unknown" }, "reply-unconfirmed"],
+      [{ type: "already_resolved" }, "reply-question-closed"],
+      [{ type: "refused", reason: "run_full" }, "reply-not-sent"],
+      [
+        { type: "refused", reason: "partial_answer_not_taken" },
+        "reply-partial-not-taken",
+      ],
+    ] as const) {
+      expect(await handOver(outcome)).toEqual(["answer", `kept: ${reason}`]);
+    }
+  });
+});
+
+test("an answer whose request timed out on the way may have arrived", () => {
+  for (const [status, mayHave] of [
+    [undefined, true],
+    [408, true],
+    [409, false],
+    [500, true],
+  ] as const) {
+    expect(
+      mayHaveArrived(new ApiRequestError({ message: "failed", status })),
+    ).toBe(mayHave);
+  }
 });
 
 describe("a turn waiting for a draft the model wrote", () => {
@@ -609,13 +951,15 @@ describe("a step with an approval and the model's questions", () => {
     );
     expect(pending.type).toBe("steps");
     const answer = {
-      type: "steps",
+      type: "steps" as const,
       allowed: { "approval_call-1": true },
       asked: {
-        "client_tool_call-2": [{ question: "Which side?", answer: "Buyer" }],
+        "client_tool_call-2": {
+          answers: [{ question: "Which side?", answer: "Buyer" }],
+        },
       },
       documents: {},
-    } as const;
+    };
     expect(continuationOf(pending, { ...answer, allowed: {} })).toBeUndefined();
     expect(continuationOf(pending, { ...answer, asked: {} })).toBeUndefined();
     const settles = continuationOf(pending, answer);
@@ -905,10 +1249,10 @@ describe("a turn a coding agent paused on its question", () => {
         message: pausedOnQuestion,
         runTarget: { kind: "cloud" },
       }),
-    ).toEqual({ type: "elsewhere", reason: "other" });
+    ).toEqual({ type: "elsewhere", reason: "secret-question" });
     expect(
       pendingInputOf({ message: pausedOnQuestion, runTarget: undefined }),
-    ).toEqual({ type: "elsewhere", reason: "other" });
+    ).toEqual({ type: "elsewhere", reason: "secret-question" });
   });
 
   test("sends answers the server accepts, keeping the call as stored", () => {
@@ -1252,11 +1596,13 @@ test("a cloud conversation saved without a snapshot answers through the original
   };
   const pending = answerable(pendingInputOf({ message, runTarget: null }));
   const answer = {
-    type: "steps",
+    type: "steps" as const,
     allowed: { approval_change: false },
-    asked: { question: [{ question: "Which side?", answer: "Both" }] },
+    asked: {
+      question: { answers: [{ question: "Which side?", answer: "Both" }] },
+    },
     documents: {},
-  } as const;
+  };
   const settled = continuationOf(pending, answer);
   if (!settled) {
     throw new TypeError("Expected complete answers");
@@ -1280,7 +1626,7 @@ test("a cloud conversation saved without a snapshot answers through the original
   expect(body.forwardedProps.message.id).toBe(message.id);
   expect(body.forwardedProps.message.parts).toMatchObject([
     { id: "change", approval: { approved: false } },
-    { id: "question", output: { answers: answer.asked.question } },
+    { id: "question", output: answer.asked.question },
     { toolCallId: "question" },
   ]);
   for (const resumeSnapshot of [
@@ -1314,7 +1660,12 @@ describe("words typed into a turn's steps that closed unsent", () => {
     { interruptId: "ask-1", questions: [side, deadline] },
     { interruptId: "ask-2", questions: [side] },
   ];
-  const typed = (text: string) => ({ picked: [], text, ownWords: false });
+  const typed = (text: string) => ({
+    picked: [],
+    pickedBy: "card" as const,
+    text,
+    ownWords: false,
+  });
 
   test("keep every question they answer, in the order asked", () => {
     expect(

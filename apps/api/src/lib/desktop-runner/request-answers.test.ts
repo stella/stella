@@ -30,6 +30,7 @@ const approvalAsked: ChatRunForRequest = {
   state: "running",
   outcome: null,
   chatReadSeq: 0,
+  takesPartialAnswers: false,
   askedBy: DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest,
   request: {
     type: DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest,
@@ -151,6 +152,21 @@ describe("answering what a run on the member's computer asked", () => {
       answered: APPROVE,
     });
     expect(await answer(repeat)).toEqual({ type: "answered" });
+  });
+
+  test("an answer that leaves a question open goes only to a harness that takes one", async () => {
+    const taken = control({
+      run: { ...questionAsked, takesPartialAnswers: true },
+    });
+    expect(
+      await answer(taken, { type: "question", answers: { scope: [] } }),
+    ).toEqual({ type: "answered" });
+    expect(taken.sent).toEqual(["question"]);
+    const refused = control({ run: questionAsked });
+    expect(
+      await answer(refused, { type: "question", answers: { scope: [] } }),
+    ).toEqual({ type: "refused", reason: "partial_answer_not_taken" });
+    expect(refused.sent).toEqual([]);
   });
 
   test("a different answer to a request answered already is told it is resolved", async () => {

@@ -121,6 +121,7 @@ type RecordedAction =
     }
   | { toolCallId: string; type: "auto-approve" }
   | { answer: string; toolCallId: string; type: "answer" }
+  | { picked: string; reply: string; toolCallId: string; type: "reply" }
   | { tool: string; toolCallId: string; type: "client-tool" }
   | { type: "stop" }
   | { type: "drop-connection" }
@@ -164,6 +165,7 @@ const readRecording = (scenario: string): RecordedConversation => {
 /** Every step kind and response ending this replay performs. */
 const STEP_KINDS: readonly RecordedAction["type"][] = [
   "answer",
+  "reply",
   "approve",
   "auto-approve",
   "client-tool",
@@ -956,6 +958,9 @@ const resumedInterrupts = (body: Record<string, unknown>): string[] => {
     : [];
 };
 
+/** A message that answers a card is never stored under an id of its own. */
+const REPLY_MESSAGE_ID = "00000000-0000-7000-8000-00000000abcd";
+
 const performAction = async ({
   action,
   container,
@@ -979,10 +984,13 @@ const performAction = async ({
         pendingActions.push(
           Result.tryPromise({
             try: async () => {
-              await live.session().sendMessage({
-                content: action.text,
-                id: toSafeId<"chatMessage">(action.messageId),
-              });
+              await live.session().sendMessage(
+                {
+                  content: action.text,
+                  id: toSafeId<"chatMessage">(action.messageId),
+                },
+                live.session().sendDestinationOf("send"),
+              );
             },
             catch: (cause: unknown) => cause,
           }),
@@ -1012,6 +1020,33 @@ const performAction = async ({
       fireEvent.click(
         within(container).getByRole("button", { name: SUBMIT_ANSWERS }),
       );
+      return;
+    }
+    case "reply": {
+      // An option picked on the card, then a message from the composer.
+      fireEvent.click(
+        within(container).getByRole("button", { name: action.picked }),
+      );
+      await act(async () => {
+        pendingActions.push(
+          Result.tryPromise({
+            try: async () => {
+              expect(live.session().messageAnswers?.type).toBe("ask-user");
+              expect(
+                await live.session().sendMessage(
+                  {
+                    content: `<p>${action.reply}</p>`,
+                    id: toSafeId<"chatMessage">(REPLY_MESSAGE_ID),
+                  },
+                  live.session().sendDestinationOf("send"),
+                ),
+              ).toEqual({ kind: "sent" });
+            },
+            catch: (cause: unknown) => cause,
+          }),
+        );
+        await flushMicrotasks();
+      });
       return;
     }
     case "continue": {

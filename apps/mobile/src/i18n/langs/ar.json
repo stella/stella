@@ -295,6 +295,7 @@
     "questionDismiss": "تجاهل وإيقاف",
     "questionOwnWords": "اكتب إجابتك الخاصة",
     "questionPlaceholder": "إجابتك",
+    "questionReplyPlaceholder": "اكتب ردك، أو اختر أحد الخيارات أعلاه",
     "questionSecretPlaceholder": "تبقى إجابتك مخفية",
     "questionSelectAll": "تحديد الكل",
     "questionShowOptions": "عرض الخيارات",
@@ -328,6 +329,14 @@
     "reasoning": "استدلال",
     "refreshChat": "تحديث الدردشة",
     "removeAttachment": "إزالة {name}",
+    "replyKept": {
+      "answerUnconfirmed": "ربما وصلت إجابتك. راجع المحادثة قبل إرسالها مرة أخرى.",
+      "notSent": "لم تُرسل إجابتك. حاول مرة أخرى.",
+      "partialNotTaken": "لا يقبل هذا الإصدار من stella desktop إلا الإجابات عن جميع الأسئلة معًا. حدّث stella desktop أو أجب عن كل سؤال في البطاقة.",
+      "questionClosed": "لم يعد هذا السؤال مفتوحًا، لذلك لم تُرسل إجابتك.",
+      "secretInCard": "تطلب بطاقة معلومة سرية. أدخلها في البطاقة؛ لم تُرسل رسالتك.",
+      "tooLong": "رسالتك أطول من أن تكون إجابة عن هذا السؤال. اختصرها ثم أرسلها مرة أخرى."
+    },
     "resend": "إعادة الإرسال",
     "retry": "إعادة المحاولة",
     "runBanner": {
@@ -338,6 +347,7 @@
     "runsLoadFailed": "تعذّر التحقق من المحادثات التي بانتظارك.",
     "scanDocument": "مسح مستند ضوئيًا",
     "search": "البحث في الدردشات",
+    "secretAnswer": "الإجابة مخفية",
     "sections": {
       "earlier": "سابقًا",
       "needsYou": "بانتظارك",
@@ -426,7 +436,8 @@
       "notTaken": "تعذّر على الوكيل استلام رسالتك الآن.",
       "queuedMessageChanged": "تغيّرت الرسالة أو لم تعد في قائمة الانتظار، لذا لم تُسلَّم إلى الوكيل.",
       "runFull": "لا يمكن للوكيل استقبال المزيد من الرسائل الآن.",
-      "turnNotRunning": "الوكيل لا يعمل الآن."
+      "turnNotRunning": "الوكيل لا يعمل الآن.",
+      "unconfirmed": "ربما لم يستلم الوكيل رسالتك. راجع إجابته قبل إرسالها مرة أخرى."
     },
     "stepCount": "{count, plural, zero {# خطوة} one {# خطوة} two {# خطوتان} few {# خطوات} many {# خطوة} other {# خطوة}}",
     "stop": "إيقاف",

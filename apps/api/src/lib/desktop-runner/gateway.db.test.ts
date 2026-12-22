@@ -5088,6 +5088,45 @@ describe("chat turns on a computer", () => {
       desktop.received.filter((message) => message.type === "run.interrupt"),
     ).toEqual([]);
 
+    // One that leaves a question open goes only to a harness that takes it;
+    // refused, nothing was sent and the question is still the member's.
+    expect(
+      await answerRequest(chatThreadId, chatTurnId, requestId, {
+        type: "question",
+        answers: { ...ANSWERS, passphrase: [] },
+      }),
+    ).toEqual({ type: "refused", reason: "partial_answer_not_taken" });
+    const takesPartialAnswers = async () =>
+      (
+        await control.readChatRunForRequest({
+          owner,
+          chat: { threadId: chatThreadId, turnId: chatTurnId },
+          requestId,
+        })
+      ).unwrap()?.takesPartialAnswers;
+    expect(await takesPartialAnswers()).toBe(false);
+    const where = eq(desktopRunners.desktopId, desktopId);
+    const [row] = await db
+      .select({ harnesses: desktopRunners.harnesses })
+      .from(desktopRunners)
+      .where(where);
+    await db
+      .update(desktopRunners)
+      .set({
+        harnesses: v
+          .parse(v.array(desktopRunnerHarnessReportSchema), row?.harnesses)
+          .map((report) =>
+            report.state === "ready"
+              ? {
+                  ...report,
+                  capabilities: [...report.capabilities, "partial_answers"],
+                }
+              : report,
+          ),
+      })
+      .where(where);
+    expect(await takesPartialAnswers()).toBe(true);
+
     expect(
       await answerRequest(chatThreadId, chatTurnId, requestId, ANSWERED),
     ).toEqual({ type: "answered" });

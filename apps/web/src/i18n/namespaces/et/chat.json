@@ -210,6 +210,7 @@
       "noAnswer": "Vastus puudub",
       "noOptionsSelected": "Ühtegi valikut ei ole märgitud.",
       "placeholder": "Teie vastus",
+      "replyPlaceholder": "Vastake või valige ülal sobiv variant",
       "rerun": "Käivita siit uuesti",
       "submit": "Esita vastused",
       "waitsForOthers": "Ootab teie ülejäänud vastuseid"
@@ -789,6 +790,16 @@
     "removeSuggestion": "(eemalda)",
     "renameThread": "Nimeta vestlus ümber",
     "renameUnavailableEmptyThread": "Saada esmalt sõnum, seejärel saab vestluse ümber nimetada.",
+    "replyKept": {
+      "answerUnconfirmed": "Teie vastus võis kohale jõuda. Enne uuesti saatmist vaadake vestlust.",
+      "messageRefused": "Teie valikud saadeti, kuid sõnumit mitte",
+      "messageUnconfirmed": "Agent ei pruukinud teie sõnumit kätte saada. Enne uuesti saatmist vaadake tema vastust.",
+      "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
+      "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
+      "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",
+      "secretInCard": "Kaart küsib salajast teavet. Sisestage see kaardile; teie sõnumit ei saadetud.",
+      "tooLong": "Teie sõnum on sellele küsimusele vastamiseks liiga pikk. Lühendage seda ja saatke uuesti."
+    },
     "requestSecret": {
       "checkingTarget": "Kontrollin ühenduse üksikasju…",
       "confirmReceiptOnly": "Kinnitage, et konnektorile saadetakse ainult kinnitus.",

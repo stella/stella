@@ -156,6 +156,8 @@ const drawn = (blocks: readonly AnswerBlock[]) =>
         const { key: _place, ...subagent } = block;
         return subagent;
       }
+      case "asked":
+        return { questions: block.questions, reply: block.reply };
       case "steered":
         return { steered: block.text };
       default:
@@ -214,6 +216,27 @@ describe("recorded conversations on the phone", () => {
         summary: ["readDocuments", "searchedMatters", "lookups"],
       },
       { text: "Two documents" },
+    ]);
+  });
+
+  test("shows answered questions with the person's words once the thread is read again", async () => {
+    const replied = exchanges.findLast(
+      ({ scenario }) => scenario === "ask-user-reply",
+    );
+    const entries = await storedEntries(
+      replied?.page ?? panic("The reply recording is missing"),
+    );
+    const asked = entries
+      .flatMap(({ blocks }) => blocks)
+      .filter((block) => block.type === "asked");
+    expect(drawn(asked)).toEqual([
+      {
+        questions: [
+          { key: "0", question: expect.any(String), answers: ["Buyer"] },
+          { key: "1", question: expect.any(String), answers: [] },
+        ],
+        reply: "Two years, and keep it short",
+      },
     ]);
   });
 
