@@ -49,6 +49,11 @@ import { extractionSchema as claimExtractionSchema } from "@/api/lib/lists/verif
 import { gradingSchema } from "@/api/lib/lists/verification/claim-grade";
 import { extractionSchema as memoryExtractionSchema } from "@/api/lib/scheduler/tasks/memory-extractor";
 import { deadlineExtractionSchema } from "@/api/lib/scouts/document-deadlines.logic";
+import {
+  causesSchema,
+  listedPointsSchema,
+  matchingSchema,
+} from "@/api/lib/skill-blind-tests/comparison";
 import { fieldSuggestionsSchema } from "@/api/lib/templates/suggest-template-fields";
 import { documentNamingSchema } from "@/api/lib/uploads/document-naming/document-naming.logic";
 import { buildBatchSchema } from "@/api/lib/workflow/ai-prompts";
@@ -142,6 +147,8 @@ export const STRUCTURED_OUTPUT_PASSTHROUGHS: Readonly<
     "outputSchema",
   ],
   "lib/lists/verification/model-call.ts": ["outputSchema"],
+  // One step of a blind test; the three steps below it pass their schemas.
+  "lib/skill-blind-tests/model.ts": ["outputSchema"],
 };
 
 export type StructuredOutputRoleFixture = {
@@ -444,6 +451,27 @@ export const STRUCTURED_OUTPUT_ROLE_FIXTURES: readonly StructuredOutputRoleFixtu
       schema: deadlineExtractionSchema,
       answer:
         '{"deadlines":[{"label":"Tenant notice of renewal","dueDate":"2026-12-31","quote":"The Tenant shall notify the Landlord of renewal no later than 31 December 2026.","confidence":0.92}]}',
+    },
+    {
+      file: "lib/skill-blind-tests/model.ts",
+      outputSchema: "listedPointsSchema",
+      schema: listedPointsSchema,
+      answer:
+        '{"points":[{"kind":"conclusion","text":"The notice was served too late.","quote":"the notice was served after the period had ended"},{"kind":"deadline","text":"The period ran for thirty days from delivery.","quote":"thirty days from delivery"}]}',
+    },
+    {
+      file: "lib/skill-blind-tests/model.ts",
+      outputSchema: "matchingSchema",
+      schema: matchingSchema,
+      answer:
+        '{"points":[{"id":"p1","answers":[{"answer":"A","reading":"same","outcomeQuote":"the notice was served after the period had ended","answerQuote":"the notice came after the period ended"},{"answer":"B","reading":"absent","outcomeQuote":null,"answerQuote":null}]}],"extras":[{"answer":"A","text":"The contract allows notice by email.","quote":"notice may be given by email"}]}',
+    },
+    {
+      file: "lib/skill-blind-tests/model.ts",
+      outputSchema: "causesSchema",
+      schema: causesSchema,
+      answer:
+        '{"points":[{"id":"p1","skill":{"path":"SKILL.md","quote":"Check when the period began."},"fact":{"needed":true,"quote":"delivered on 3 March"}},{"id":"p2","skill":null,"fact":{"needed":false,"quote":null}}]}',
     },
     {
       file: "lib/templates/suggest-template-fields.ts",
