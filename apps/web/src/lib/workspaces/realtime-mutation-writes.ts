@@ -817,6 +817,25 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/billing-drafts",
     },
   ],
+  updateOrganizationAIConfig: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/ai-config",
+    },
+  ],
+  changeOrganizationAIConfig: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/ai-config",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/ai-config",
+    },
+  ],
   changeOrganizationServiceKey: [
     {
       type: "handler-route",
