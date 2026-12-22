@@ -271,6 +271,9 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "sanctions_screening_events.old_match",
   "scheduler_jobs.schedule",
   "scheduler_jobs.payload",
+  "skill_builds.checks",
+  "skill_builds.folders",
+  "skill_builds.sources",
   "signals.subject",
   "signals.suggestions",
   "signals.accepted_result",
@@ -603,6 +606,8 @@ const RETAINED_MEMBER_COLUMNS = {
   "saved_searches.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "saved_time_narratives.user_id":
+    "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "skill_builds.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "sharepoint_file_links.created_by":
     "Retained attribution or request history; this column grants no matter membership.",

@@ -348,7 +348,6 @@
         "warn": "Ask when others can open the matter"
       },
       "description": "Members connect their own Microsoft account and import files into matters. stella reads only what each member can open in Microsoft 365.",
-      "disableConfirm": "Turn off",
       "disableDescription": "Every member's Microsoft connection is removed and their stored sign-in is deleted. Documents already imported stay in their matters. Members must connect again if you turn this back on.",
       "disableInputLabel": "Type {confirmation} to turn it off",
       "disableTitle": "Turn off SharePoint and OneDrive?",

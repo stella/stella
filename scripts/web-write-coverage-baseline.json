@@ -370,7 +370,6 @@
   "apps/web/src/routes/knowledge/-components/flow-editor.tsx#useFlowEditorDraft/handleSave PUT /v1/flows/:": 1,
   "apps/web/src/routes/knowledge/-components/import-skill-dialog.tsx#ImportSkillDialogBody POST /v1/skills/discover-url": 1,
   "apps/web/src/routes/knowledge/-components/import-skill-dialog.tsx#ImportSkillDialogBody POST /v1/skills/import-urls": 1,
-  "apps/web/src/routes/knowledge/-components/import-skill-dialog.tsx#ImportSkillDialogBody POST /v1/skills/upload": 1,
   "apps/web/src/routes/knowledge/-components/link-clause-dialog.tsx#LinkClauseDialog/handleLink PUT /v1/templates/:/clauses": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor DELETE /v1/skills/:/resources": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor PATCH /v1/skills/:": 2,

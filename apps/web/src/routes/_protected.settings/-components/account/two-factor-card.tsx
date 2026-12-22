@@ -148,7 +148,7 @@ export const TwoFactorCard = () => {
                 {
                   kind: "button",
                   primary: true,
-                  label: t("settings.account.twoFactor.turnOn"),
+                  label: t("common.turnOn"),
                   onPress: () => setIsEnableOpen(true),
                 },
               ]

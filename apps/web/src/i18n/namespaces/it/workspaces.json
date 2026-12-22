@@ -348,7 +348,6 @@
         "warn": "Chiedi quando altri possono aprire la pratica"
       },
       "description": "I membri collegano il proprio account Microsoft e importano file nelle pratiche. stella legge solo ciò che ogni membro può aprire in Microsoft 365.",
-      "disableConfirm": "Disattiva",
       "disableDescription": "La connessione Microsoft di ogni membro viene rimossa e l’accesso memorizzato viene eliminato. I documenti già importati restano nelle rispettive pratiche. I membri dovranno connettersi di nuovo se lo riattivi.",
       "disableInputLabel": "Digita {confirmation} per disattivarlo",
       "disableTitle": "Disattivare SharePoint e OneDrive?",

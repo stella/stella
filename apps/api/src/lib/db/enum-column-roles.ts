@@ -852,6 +852,10 @@ export const ENUM_COLUMN_ROLES = {
     origin: ATTRIBUTE,
     severity: ATTRIBUTE,
   },
+  skill_builds: {
+    book_use: ATTRIBUTE,
+    mode: ATTRIBUTE,
+  },
   soft_law_document_versions: {
     extraction_quality: ATTRIBUTE,
   },

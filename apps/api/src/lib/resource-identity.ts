@@ -397,6 +397,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   signal: { type: "non_resource", reason: "workflow" },
   legalHold: { type: "non_resource", reason: "policy" },
   signalEvent: { type: "non_resource", reason: "event" },
+  skillBuild: { type: "non_resource", reason: "workflow" },
   scoutRun: { type: "non_resource", reason: "workflow" },
   // A filed report is maintainer-facing, not a tenant resource: it has no read
   // surface and is addressed by its receipt, never by this id.

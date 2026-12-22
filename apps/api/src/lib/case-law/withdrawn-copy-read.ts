@@ -62,6 +62,9 @@ export const readWithdrawnCopyProjection = async (options: ReadCopyOptions) => {
   return read.value;
 };
 
+/** Injected where a test reads withdrawals from its own database. */
+export type ReadWithdrawnCopies = typeof readWithdrawnCopyProjection;
+
 /** Fresh withdrawal status for a bounded maintenance batch. */
 export const readWithdrawnDecisionIds = async (
   decisionIds: readonly string[],

@@ -587,8 +587,7 @@
         "regenerateConfirmDescription": "Ihre bestehenden Wiederherstellungscodes funktionieren danach sofort nicht mehr.",
         "regenerateConfirmTitle": "Wiederherstellungscodes neu generieren?",
         "regenerateOtpDescription": "Wir haben einen Bestätigungscode an Ihre E-Mail-Adresse gesendet. Geben Sie ihn unten ein, um die Neugenerierung Ihrer Wiederherstellungscodes zu bestätigen.",
-        "scanQrDescription": "Scannen Sie diesen QR-Code mit Ihrer Authenticator-App oder geben Sie den Einrichtungsschlüssel manuell ein.",
-        "turnOn": "Aktivieren"
+        "scanQrDescription": "Scannen Sie diesen QR-Code mit Ihrer Authenticator-App oder geben Sie den Einrichtungsschlüssel manuell ein."
       },
       "wordEditIdentity": "Identität für Word-Bearbeitungen",
       "wordEditIdentitySaved": "Word-Bearbeitungsidentität aktualisiert",

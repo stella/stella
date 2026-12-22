@@ -682,6 +682,7 @@ export const ENUM_COLUMNS = {
   sharepoint_sync_conflicts: ["entity_feature_gate", "reason", "resolution"],
   signal_events: ["type"],
   signals: ["kind", "origin", "severity"],
+  skill_builds: ["book_use", "mode"],
   soft_law_document_versions: ["extraction_quality"],
   soft_law_documents: ["kind", "validity_basis"],
   soft_law_ingestion_attempts: ["tag"],

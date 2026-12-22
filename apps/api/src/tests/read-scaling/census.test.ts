@@ -130,6 +130,10 @@ import { sharepointLinkScalingScenario } from "./sharepoint-links";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
+import {
+  skillBuildReadScalingScenario,
+  skillCitationCheckScalingScenario,
+} from "./skill-builds";
 import { skillExportScalingScenarios } from "./skill-export";
 import { skillMonitorScalingScenarios } from "./skill-monitor";
 import { skillProposalBaseScenario } from "./skill-proposal-base";
@@ -163,6 +167,8 @@ const measuredApiScenarios = [
   globalSearchHitsScalingScenario,
   globalSearchAggregationsScalingScenario,
   savedSearchReadScalingScenario,
+  skillBuildReadScalingScenario,
+  skillCitationCheckScalingScenario,
   ...dataExportReadScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,

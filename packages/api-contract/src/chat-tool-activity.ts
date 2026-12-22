@@ -197,6 +197,7 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
     category: "mutation",
     label: "update_reader_annotation",
   },
+  skill_build: { category: "mutation", label: "skill_build" },
   use_connector_secret: { category: "mutation", label: "use_connector_secret" },
   validate_skill_package: {
     category: "computation",

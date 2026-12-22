@@ -41,6 +41,8 @@ export const PERSONAL_CONTEXT_INPUTS = {
   secrets: PERSONAL_CONTEXT_DECISION.off,
   /** The sender's own calendar. */
   calendar: PERSONAL_CONTEXT_DECISION.off,
+  /** The author's record of the skill this chat builds: their sources and checks. */
+  skillBuild: PERSONAL_CONTEXT_DECISION.off,
   /** The sender's private marks on the active decision or statute; shared marks stay. */
   privateAnnotations: PERSONAL_CONTEXT_DECISION.off,
   /** The sender's name, language, time zone and edit author: who is asking, which every participant sees on the message anyway. */

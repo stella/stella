@@ -106,6 +106,7 @@ import { searchRoute } from "@/api/handlers/search/routes";
 import { sellerProfilesRoute } from "@/api/handlers/seller-profiles/routes";
 import { sharepointRoute } from "@/api/handlers/sharepoint/routes";
 import { signalsRoute } from "@/api/handlers/signals/routes";
+import { skillBuildsRoute } from "@/api/handlers/skill-builds/routes";
 import { skillsRoute } from "@/api/handlers/skills/routes";
 import { smokeRoute } from "@/api/handlers/smoke/routes";
 import { softLawRoute } from "@/api/handlers/soft-law/routes";
@@ -333,6 +334,7 @@ export const apiRoutes = mount([
           emailAIRoute,
           userFilesRoute,
           skillsRoute,
+          skillBuildsRoute,
           viewTemplatesRoute,
           viewsRoute,
           entityViewsRoute,

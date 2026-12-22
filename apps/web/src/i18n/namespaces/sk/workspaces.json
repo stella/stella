@@ -348,7 +348,6 @@
         "warn": "Pýtať sa, keď spis môžu otvoriť aj ďalší ľudia"
       },
       "description": "Členovia pripoja svoj vlastný účet Microsoft a importujú súbory do spisov. stella číta iba to, čo môže každý člen otvoriť v Microsoft 365.",
-      "disableConfirm": "Vypnúť",
       "disableDescription": "Pripojenie všetkých členov k Microsoftu sa odstráni a ich uložené prihlásenia sa vymažú. Už importované dokumenty zostanú vo svojich spisoch. Ak funkciu znova zapnete, členovia sa budú musieť pripojiť znova.",
       "disableInputLabel": "Na vypnutie napíšte {confirmation}",
       "disableTitle": "Vypnúť SharePoint a OneDrive?",

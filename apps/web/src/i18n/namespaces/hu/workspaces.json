@@ -348,7 +348,6 @@
         "warn": "Rákérdezés, ha mások is megnyithatják az ügyet"
       },
       "description": "A tagok saját Microsoft-fiókjukat csatlakoztatják, és fájlokat importálnak az ügyekbe. A stella csak azt olvassa, amit az adott tag meg tud nyitni a Microsoft 365-ben.",
-      "disableConfirm": "Kikapcsolás",
       "disableDescription": "Minden tag Microsoft-kapcsolata megszűnik, és a tárolt bejelentkezésük törlődik. A már importált dokumentumok az ügyeikben maradnak. A tagoknak újra csatlakozniuk kell, ha visszakapcsolja a funkciót.",
       "disableInputLabel": "A kikapcsoláshoz írja be: {confirmation}",
       "disableTitle": "Kikapcsolja a SharePointot és a OneDrive-ot?",
