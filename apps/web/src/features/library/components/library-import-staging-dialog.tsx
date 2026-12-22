@@ -55,6 +55,8 @@ import { useResourceMutation } from "@/lib/workspace-realtime";
 
 export type StagedImportPreview = {
   files: File[];
+  /** Dropped files the library cannot read, left out of `files`. */
+  skippedNames: string[];
   plan: {
     recommendedMode: "one_book" | "separate_books" | "attach_existing_edition";
     totalFiles: number;
@@ -121,6 +123,34 @@ type ImportMode = "new_work" | "new_edition" | "append_parts";
 
 type StagedPartItem =
   StagedImportPreview["plan"]["groups"][number]["parts"][number];
+
+const StagingSkippedFiles = ({ names }: { names: readonly string[] }) => {
+  const t = useTranslations();
+  if (names.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      className="bg-muted/40 flex flex-col gap-1 rounded-md border px-3 py-2 text-xs"
+      role="status"
+    >
+      <span className="flex items-center gap-1.5 font-medium">
+        <AlertTriangleIcon className="text-muted-foreground size-3.5 shrink-0" />
+        {t("knowledge.agentSkills.skippedFiles", { count: names.length })}
+      </span>
+      <ScrollArea className="max-h-24">
+        <ul className="text-muted-foreground flex flex-col gap-0.5">
+          {[...new Set(names)].map((name) => (
+            <li key={name}>
+              <TruncatedText>{name}</TruncatedText>
+            </li>
+          ))}
+        </ul>
+      </ScrollArea>
+      <span>{t("internalLibrary.supportedFormatsHint")}</span>
+    </div>
+  );
+};
 
 const StagingPartsSection = ({
   parts,
@@ -902,6 +932,7 @@ export const LibraryImportStagingDialog = ({
 
         <DialogPanel>
           <div className="flex flex-col gap-5">
+            <StagingSkippedFiles names={preview.skippedNames} />
             <StagingDestinationSection
               existingWorks={existingWorks}
               mode={mode}
