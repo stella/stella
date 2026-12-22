@@ -4,6 +4,11 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
+import {
+  LEGISLATION_EXPRESSION_KIND_APPLIES,
+  LEGISLATION_EXPRESSION_KINDS,
+} from "@stll/api-contract/legislation-expression";
+import type { LegislationExpressionKind } from "@stll/api-contract/legislation-expression";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -96,6 +101,7 @@ beforeAll(async () => {
     id: sourceId,
     adapterKey: "projection-ingestion-test",
     name: "Projection ingestion test",
+    expressionNamespace: "projection",
   });
   await db.insert(corpusIndexGenerations).values({
     family: "legislation",
@@ -1072,4 +1078,97 @@ test(
     );
   },
   propertyTestTimeout(20_000),
+);
+
+const statusState = async (id: SafeId<"legislationDocument">) =>
+  (
+    await db
+      .select({
+        status: legislationDocuments.status,
+        sourceHash: legislationDocuments.sourceHash,
+        epoch: corpusIndexProjectionStates.desiredEpoch,
+        fingerprint: corpusIndexProjectionStates.desiredFingerprint,
+      })
+      .from(legislationDocuments)
+      .innerJoin(
+        corpusIndexProjectionStates,
+        eq(corpusIndexProjectionStates.entityId, legislationDocuments.id),
+      )
+      .where(eq(legislationDocuments.id, id))
+  ).at(0);
+
+/** One Work per expression kind, open since its publication. */
+const statusObservation = (
+  kind: LegislationExpressionKind,
+  status: LegislationDocumentInput["status"],
+): LegislationDocumentInput => {
+  const { status: _status, ...base } = input("current");
+  const window = { validFrom: "2015-01-01", end: { type: "open" } } as const;
+  const identified = {
+    ...base,
+    eli: `eli/cz/sb/2015/status-${kind}`,
+    ...(status === undefined ? {} : { status }),
+    rawHash: `publisher-status-${kind}`,
+    expression: { publisherId: `projection:2015/status-${kind}`, kind },
+  };
+  switch (kind) {
+    case "consolidation":
+    case "promulgated":
+      return { ...identified, version: { type: "consolidation", ...window } };
+    case "as-published":
+      return {
+        ...identified,
+        effectiveDate: window.validFrom,
+        version: { type: "as-published", ...window },
+      };
+    case "unversioned":
+      return {
+        ...identified,
+        expression: {
+          publisherId: `projection:work:${identified.eli}`,
+          kind,
+        },
+        version: { type: "unversioned" },
+      };
+    default:
+      kind satisfies never;
+      return panic(`Unhandled kind: ${String(kind)}`);
+  }
+};
+
+test.each([...LEGISLATION_EXPRESSION_KINDS])(
+  "a %s version stored as current is rewritten only where its text cannot apply",
+  async (kind) => {
+    const observe = async (status: LegislationDocumentInput["status"]) => {
+      const result = await processSingleLegislationDocument(
+        statusObservation(kind, status),
+        scopedDb,
+        { corpus },
+      );
+      return result.type === "stored"
+        ? result
+        : panic(`expected stored legislation, got ${result.type}`);
+    };
+    // The row as a writer that read an omitted status as current left it.
+    const first = await observe("current");
+    const before = await statusState(first.id);
+    const observed = await observe(undefined);
+    const after = await statusState(first.id);
+
+    expect(before).toMatchObject({ status: "current", epoch: 1n });
+    expect(observed.id).toBe(first.id);
+    if (LEGISLATION_EXPRESSION_KIND_APPLIES[kind]) {
+      expect(observed.skipped).toBe(true);
+      expect(after).toEqual(before);
+    } else {
+      expect(observed.skipped).toBe(false);
+      expect(after).toMatchObject({ status: "unknown", epoch: 2n });
+      expect(after?.fingerprint).not.toBe(before?.fingerprint);
+    }
+    // The next identical observation settles, and a stated status is kept.
+    expect(await observe(undefined)).toMatchObject({ skipped: true });
+    expect(await statusState(first.id)).toEqual(after);
+    await observe("repealed");
+    expect(await statusState(first.id)).toMatchObject({ status: "repealed" });
+  },
 );
