@@ -615,9 +615,17 @@ const pendingRowBackfillStates = ({
   };
 };
 
+/** Runtime options; a repair takes its batch size out into its own config. */
+type PendingRowBackfillRuntime = Omit<
+  PendingRowBackfillOptions,
+  "batchSize"
+> & {
+  batchSize?: never;
+};
+
 export const createPendingRowBackfill = (
   config: PendingRowBackfill,
-  { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
+  { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillRuntime,
 ) => {
   const { name, introducedBy, tableName, pending, reason, batchSize, walk } =
     config;
