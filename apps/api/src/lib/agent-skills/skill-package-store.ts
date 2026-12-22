@@ -328,7 +328,8 @@ export const writeSavedSkillPackage = async ({
   safeDb,
   ...access
 }: SkillAccess & {
-  expectedUpdatedAt: string | undefined;
+  /** The version the caller read: a save never replaces one it has not. */
+  expectedUpdatedAt: string;
   changes: SkillPackageChanges;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -403,6 +404,7 @@ export type SkillPackageCreateOutcome =
       check: SkillPackageCheck;
       created: string[];
       skill: { id: SafeId<"agentSkill">; name: string; scope: AgentSkillScope };
+      updatedAt: Date;
     };
 
 /**
@@ -482,11 +484,22 @@ export const createSkillPackage = async ({
         skill: taken,
       });
     }
+    const stored: { updatedAt: Date | null } = { updatedAt: null };
     const installed = yield* Result.await(
       installSkill({
         binding: UNBOUND,
         use: NEW_SKILL_USE,
         memberRole,
+        // Read before anyone else can write: the version is what this call
+        // stored, never a later one it has not seen.
+        onInstalled: async (tx, { id }) => {
+          const [row] = await tx
+            .select({ updatedAt: agentSkills.updatedAt })
+            .from(agentSkills)
+            .where(eq(agentSkills.id, id))
+            .limit(1);
+          stored.updatedAt = row?.updatedAt ?? null;
+        },
         origin: "authored",
         parsed,
         recordAuditEvent,
@@ -501,6 +514,8 @@ export const createSkillPackage = async ({
       check,
       created: parsed.resources.map(({ path }) => path),
       skill: { id: installed.id, name: parsed.name, scope },
+      updatedAt:
+        stored.updatedAt ?? panic("An installed skill has a stored version"),
     });
   });
 

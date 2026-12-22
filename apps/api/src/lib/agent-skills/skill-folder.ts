@@ -68,6 +68,32 @@ export const workingSkillVersion = (
     ? draftUpdatedAt
     : skill.updatedAt;
 
+/**
+ * The version a reader of the published skill holds while changes to it wait:
+ * always older than the editors', so a text based on what everybody gets is
+ * never saved over changes its author has not seen.
+ */
+export const publishedSkillVersion = ({
+  updatedAt,
+}: Pick<SkillRow, "updatedAt">): Date => new Date(updatedAt.getTime() - 1);
+
+/** The version of the published rows a query reads, by the same rule. */
+export const publishedSkillVersionColumn = () => {
+  const published = sql`${agentSkills.updatedAt} - interval '1 millisecond'`;
+  return sql<Date>`CASE
+    WHEN EXISTS (
+      SELECT 1 FROM ${agentSkillDrafts}
+      WHERE ${agentSkillDrafts.skillId} = ${agentSkills.id}
+        AND (${agentSkillDrafts.body} IS NOT NULL OR ${agentSkillDrafts.fields} <> '{}'::jsonb)
+    ) THEN ${published}
+    WHEN EXISTS (
+      SELECT 1 FROM ${agentSkillDraftFiles}
+      WHERE ${agentSkillDraftFiles.skillId} = ${agentSkills.id}
+    ) THEN ${published}
+    ELSE ${agentSkills.updatedAt}
+  END`.mapWith(agentSkills.updatedAt);
+};
+
 export const draftChangesText = (draft: SkillDraftRow | null): boolean =>
   draft !== null &&
   (draft.body !== null || Object.keys(draft.fields).length > 0);
@@ -149,8 +175,6 @@ export const readSkillFolder = async (
   return Result.ok({
     draft: pending ? draft : null,
     published: skill,
-    // A published read with changes pending keeps the skill's own version:
-    // an edit based on it is refused instead of undoing the draft.
     skill:
       state === "draft"
         ? {
@@ -160,7 +184,7 @@ export const readSkillFolder = async (
         : {
             ...skill,
             updatedAt: pending
-              ? skill.updatedAt
+              ? publishedSkillVersion(skill)
               : workingSkillVersion(skill, draft?.updatedAt ?? null),
           },
   });

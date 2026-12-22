@@ -8,7 +8,10 @@ import {
   readDraftFileChanges,
   summarizeDraftFileChanges,
 } from "@/api/lib/agent-skills/draft-comparison";
-import { readSkillDraftSummary } from "@/api/lib/agent-skills/publish-draft";
+import {
+  readSkillDraftSummary,
+  skillDetailsOf,
+} from "@/api/lib/agent-skills/publish-draft";
 import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -72,11 +75,6 @@ const reviewSkillDraft = createSafeRootHandler(
       }),
     );
     const { files, published, skill, summary } = yield* read;
-    const detailsOf = (row: typeof published) => ({
-      command: row.command,
-      description: row.description,
-      name: row.name,
-    });
     return Result.ok({
       id: published.id,
       name: skill.name,
@@ -99,8 +97,8 @@ const reviewSkillDraft = createSafeRootHandler(
                 .map(({ path }) => path),
               conflict: summary.conflict,
               details: {
-                after: detailsOf(skill),
-                before: detailsOf(published),
+                after: skillDetailsOf(skill),
+                before: skillDetailsOf(published),
                 fields: summary.fields,
                 version: versionOf(
                   summary.fields.map((field) => [

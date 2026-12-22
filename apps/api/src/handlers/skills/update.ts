@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import type { SkillState } from "@stll/api-contract";
+
 import { abortTransaction } from "@/api/db/safe-db";
 import {
   AGENT_SKILL_COMMAND_PATTERN,
@@ -27,6 +29,11 @@ import {
   skillNameTaken,
 } from "@/api/lib/agent-skills/publish-draft";
 import {
+  publishedSkillVersion,
+  workingSkillVersion,
+} from "@/api/lib/agent-skills/skill-folder";
+import {
+  hasPendingChanges,
   type SkillTextChanges,
   type WorkingSkillFolder,
   writeSkillFolder,
@@ -235,6 +242,8 @@ const buildSkillUpdateDiff = (
 };
 
 type SaveSkillUpdateOptions = SkillUpdateDiff & {
+  /** Which copy the caller's version names; settings accept either. */
+  basis: SkillState;
   editorId: SafeId<"user">;
   folder: WorkingSkillFolder;
   prepared: Awaited<ReturnType<typeof prepareSkillCitations>> | undefined;
@@ -244,6 +253,7 @@ type SaveSkillUpdateOptions = SkillUpdateDiff & {
 const saveSkillUpdate = async (
   tx: Transaction,
   {
+    basis,
     changes,
     control,
     editorId,
@@ -283,7 +293,11 @@ const saveSkillUpdate = async (
       },
       metadata: { slug },
     });
-    current = { ...folder, published, version: published.updatedAt };
+    current = {
+      ...folder,
+      published,
+      version: workingSkillVersion(published, folder.draft?.updatedAt ?? null),
+    };
   }
   const saved = await writeSkillFolder(tx, current, {
     audit: {
@@ -313,14 +327,21 @@ const saveSkillUpdate = async (
   if (Result.isError(saved)) {
     return saved;
   }
-  return publishes
-    ? await publishSkillFolder(tx, current, {
-        editorId,
-        onConflict: "refuse",
-        prepared: undefined,
-        recordAuditEvent,
-      })
-    : Result.ok(saved.value.updatedAt);
+  if (publishes) {
+    return await publishSkillFolder(tx, current, {
+      editorId,
+      onConflict: "refuse",
+      prepared: undefined,
+      recordAuditEvent,
+    });
+  }
+  // A caller who has not read the unpublished changes gets no version to
+  // save over them with.
+  return Result.ok(
+    basis === "published" && hasPendingChanges(current)
+      ? publishedSkillVersion(current.published)
+      : saved.value.updatedAt,
+  );
 };
 
 const updateSkill = createSafeRootHandler(
@@ -390,17 +411,19 @@ const updateSkill = createSafeRootHandler(
           hasMetadataEdit ||
           (body.invocation !== undefined &&
             folder.draft?.fields.invocation !== undefined);
+        const holds = (version: Date) =>
+          skillConflict(version, body.expectedUpdatedAt) === null;
+        const publishedBasis =
+          replacesDraft || holds(folder.version)
+            ? undefined
+            : [
+                publishedSkillVersion(folder.published),
+                folder.published.updatedAt,
+              ].find(holds);
         const conflict = enforceWritePrecondition({
           type: "updatedAt",
           field: "expectedUpdatedAt",
-          storedUpdatedAt:
-            !replacesDraft &&
-            skillConflict(
-              folder.published.updatedAt,
-              body.expectedUpdatedAt,
-            ) === null
-              ? folder.published.updatedAt
-              : folder.version,
+          storedUpdatedAt: publishedBasis ?? folder.version,
           expectedUpdatedAt: body.expectedUpdatedAt,
           resource: "Skill",
           recovery: "editor",
@@ -437,6 +460,7 @@ const updateSkill = createSafeRootHandler(
             async (run) => await withAggregateSavepoint(tx, run),
             async (innerTx: Transaction) =>
               await saveSkillUpdate(innerTx, {
+                basis: publishedBasis === undefined ? "draft" : "published",
                 changes,
                 control,
                 editorId: user.id,

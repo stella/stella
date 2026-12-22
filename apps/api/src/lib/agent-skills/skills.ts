@@ -33,6 +33,7 @@ import type {
   SkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
 import {
+  publishedSkillVersionColumn,
   readSkillFolder,
   readSkillFolderFiles,
   readSkillFolderPaths,
@@ -441,6 +442,8 @@ export type LoadedChatSkill = {
   /** The skill slug: the name the catalog and the skill tools use. */
   name: string;
   resources: { path: string }[];
+  /** The version of this copy; a built-in skill has none. */
+  updatedAt: Date | null;
   version: string | null;
 } & ChatSkillRef;
 
@@ -552,6 +555,7 @@ export const loadAvailableChatSkills = async ({
           origin: row.origin,
           resources: pathsOf(row.id).map((path) => ({ path })),
           source: CHAT_SKILL_SOURCE.installed,
+          updatedAt: row.updatedAt,
           version: row.version,
         },
       ]),
@@ -572,6 +576,7 @@ const loadBuiltInSkill = (skillName: string): LoadedChatSkill => {
     name: skill.name,
     resources: skill.resources,
     source: CHAT_SKILL_SOURCE.builtIn,
+    updatedAt: null,
     version: skill.version,
   };
 };
@@ -744,6 +749,7 @@ const findInstalledSkills = async ({
         metadata: agentSkills.metadata,
         body: agentSkills.body,
         origin: agentSkills.origin,
+        updatedAt: publishedSkillVersionColumn(),
       })
       .from(agentSkills)
       .where(
@@ -814,6 +820,7 @@ type InstalledSkillRow = {
   origin: AgentSkillOrigin;
   scope: "team" | "private";
   slug: string;
+  updatedAt: Date;
   version: string | null;
 };
 

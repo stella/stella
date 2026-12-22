@@ -21,12 +21,12 @@ import type { Transaction } from "@/api/db/types";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import type { DraftFile } from "@/api/lib/agent-skills/draft-files";
-import {
-  draftChangesText,
-  type SkillDraftRow,
-  type SkillFolder,
+import type {
+  SkillDraftRow,
+  SkillFolder,
 } from "@/api/lib/agent-skills/skill-folder";
 import {
+  hasPendingChanges,
   type WorkingSkillFolder,
   writePublishedFolder,
 } from "@/api/lib/agent-skills/skill-folder-write";
@@ -141,7 +141,7 @@ export const publishSkillFolder = async (
       }),
     );
   }
-  if (draft === null || !(draftChangesText(draft) || draftFiles.length > 0)) {
+  if (draft === null || !hasPendingChanges(folder)) {
     return Result.err(
       new HandlerError({
         status: 409,
@@ -287,6 +287,19 @@ const NAMED_DRAFT_FIELDS = {
 } as const satisfies Record<Exclude<keyof SkillDraftFields, "slug">, true>;
 
 type NamedDraftField = keyof typeof NAMED_DRAFT_FIELDS;
+
+/** Every detail a publish can change, as one copy of the skill has it. */
+export const skillDetailsOf = (row: SkillFolder["skill"]) =>
+  ({
+    name: row.name,
+    description: row.description,
+    command: row.command,
+    invocation: row.invocation,
+    version: row.version,
+    license: row.license,
+    compatibility: row.compatibility,
+    metadata: row.metadata,
+  }) satisfies Record<NamedDraftField, unknown>;
 
 const isNamedDraftField = (field: string): field is NamedDraftField =>
   Object.hasOwn(NAMED_DRAFT_FIELDS, field);

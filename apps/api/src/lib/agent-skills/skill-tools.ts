@@ -206,6 +206,7 @@ export const createSkillTools = ({
         contentHash: skill.contentHash,
         name: skill.name,
         skillId,
+        updatedAt: skill.updatedAt?.toISOString() ?? null,
         version: skill.version,
         description: skill.description,
         instructions: skill.body,

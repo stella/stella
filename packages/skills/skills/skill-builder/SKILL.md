@@ -127,7 +127,8 @@ Write a folder at a time. For each one: write its files, call
 reference to a file you have not written yet may wait for its folder; none may
 be left at the end.
 The first save carries `skillMd` and creates the skill; keep the returned
-`skillId` and pass it on every later call. Every save asks the user to
+`skillId` and `updatedAt` and pass them on the next call, the latter as
+`expectedUpdatedAt`. Every save returns a new `updatedAt`. Every save asks the user to
 approve, so send a whole folder in one call, never file by file.
 
 `name_taken` means the user already has a skill of that name. Ask whether to

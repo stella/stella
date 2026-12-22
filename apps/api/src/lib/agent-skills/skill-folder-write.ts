@@ -39,6 +39,7 @@ import {
   type SkillResourceOriginal,
 } from "@/api/lib/agent-skills/resource-originals";
 import {
+  draftChangesText,
   type SkillDraftRow,
   workingSkillRow,
   workingSkillVersion,
@@ -76,6 +77,13 @@ export type WorkingSkillFolder = {
   /** The version an editor must hold to write. */
   version: Date;
 };
+
+/** Whether the skill has changes only its editors see. */
+export const hasPendingChanges = ({
+  draft,
+  draftFiles,
+}: Pick<WorkingSkillFolder, "draft" | "draftFiles">): boolean =>
+  draftChangesText(draft) || draftFiles.length > 0;
 
 const sha256Of = (column: unknown) =>
   sql<string>`encode(sha256(convert_to(${column}, 'UTF8')), 'hex')`;

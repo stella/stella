@@ -20,6 +20,7 @@ import {
   agentSkillResources,
   agentSkillRevisions,
   agentSkills,
+  type SkillDraftFields,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import createSkill from "@/api/handlers/skills/create";
@@ -27,6 +28,7 @@ import discardSkillDraft from "@/api/handlers/skills/draft/delete";
 import getSkillDraftFile from "@/api/handlers/skills/draft/files/get";
 import reviewSkillDraft from "@/api/handlers/skills/draft/get";
 import getSkill from "@/api/handlers/skills/get";
+import listSkills from "@/api/handlers/skills/list";
 import publishSkill from "@/api/handlers/skills/publish";
 import createSkillResource from "@/api/handlers/skills/resources/create";
 import deleteSkillResource from "@/api/handlers/skills/resources/delete";
@@ -321,6 +323,84 @@ describe("a published skill's draft", () => {
     expect(await invocationOf()).toBe("manual");
     expect(await setInvocation(await base(skillId))).toBeNull();
     expect(await invocationOf()).toBe("auto");
+  });
+
+  test("the version of the published copy never saves over unpublished changes", async () => {
+    const skillId = await seed();
+    expectOk(await saveBody(skillId, "Draft text."));
+    // A setting moves the skill's own row past its draft.
+    const setting = await call(updateSkill.handler, {
+      body: { enabled: false, expectedUpdatedAt: await base(skillId) },
+      params: { skillId },
+    });
+    expectOk(setting);
+    const published = (
+      await view(skillId, "published")
+    ).updatedAt.toISOString();
+    const listed = asTestRaw<{
+      installed: { id: string; updatedAt: Date }[];
+    }>(await call(listSkills.handler, { query: { limit: 100 } }))
+      .installed.find(({ id }) => id === skillId)
+      ?.updatedAt.toISOString();
+    expect(listed).toBe(published);
+    expect(published < (await base(skillId))).toBe(true);
+    const save = async (expectedUpdatedAt: string) =>
+      handlerFailure(
+        await call(updateSkill.handler, {
+          body: { body: "From the published copy.", expectedUpdatedAt },
+          params: { skillId },
+        }),
+      );
+    const conflict = { code: 409, refusal: API_VERSION_CONFLICT_ERROR_CODE };
+    expect(await save(published)).toMatchObject(conflict);
+
+    // A setting needs no look at the draft, and gives no leave to replace it.
+    const switched = asTestRaw<{ updatedAt: Date }>(
+      await call(updateSkill.handler, {
+        body: { enabled: true, expectedUpdatedAt: published },
+        params: { skillId },
+      }),
+    );
+    expect(await save(switched.updatedAt.toISOString())).toMatchObject(
+      conflict,
+    );
+    expect((await view(skillId, "draft")).body).toBe("Draft text.");
+  });
+
+  test("a review names the old and new value of every detail a publish changes", async () => {
+    const skillId = await seed();
+    const fields = {
+      command: "check-lease",
+      compatibility: "stella",
+      description: "Checks a lease.",
+      invocation: "manual",
+      license: "MIT",
+      metadata: { author: "Harbrook" },
+      name: "Lease check",
+      version: "2",
+    } as const satisfies Omit<Required<SkillDraftFields>, "slug">;
+    const before = await view(skillId, "published");
+    await testDb.insert(agentSkillDrafts).values({
+      contentHash: "1".repeat(64),
+      fields,
+      organizationId: ids.orgA,
+      skillId,
+    });
+    const { details } = asTestRaw<{
+      changes: {
+        details: {
+          after: Record<string, unknown>;
+          before: Record<string, unknown>;
+          fields: string[];
+        };
+      };
+    }>(await call(reviewSkillDraft.handler, { params: { skillId } })).changes;
+    expect(details.fields.toSorted()).toEqual(Object.keys(fields).toSorted());
+    expect(details.after).toEqual(fields);
+    expect(details.before).toMatchObject({ license: null, name: before.name });
+    expect(Object.keys(details.before).toSorted()).toEqual(
+      Object.keys(fields).toSorted(),
+    );
   });
 
   test("nothing to publish is refused", async () => {

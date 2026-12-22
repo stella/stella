@@ -12,6 +12,7 @@ import {
   agentSkills,
   type AgentSkillScope,
 } from "@/api/db/schema";
+import { publishedSkillVersionColumn } from "@/api/lib/agent-skills/skill-folder";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -203,7 +204,7 @@ const listSkills = createSafeRootHandler(
             `.as("body"),
             userId: agentSkills.userId,
             createdAt: agentSkills.createdAt,
-            updatedAt: agentSkills.updatedAt,
+            updatedAt: publishedSkillVersionColumn(),
             ...LIBRARY_EDITOR_COLUMNS,
           })
           .from(agentSkills)
