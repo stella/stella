@@ -31,7 +31,11 @@ globalThis.fetch = Object.assign(
     const path = new URL(request.url).pathname;
     if (path.endsWith("/get-session")) {
       // Still being read until a test answers it through the cache.
-      return await new Promise<Response>(() => {});
+      return await new Promise<Response>((_resolve, reject) => {
+        request.signal.addEventListener("abort", () => {
+          reject(request.signal.reason);
+        });
+      });
     }
     if (path.endsWith("/organization-settings/ai-availability")) {
       return Response.json(aiAvailableResponse());
