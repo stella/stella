@@ -27,7 +27,7 @@ import {
   requireApiTypecheckGeneratedSources,
   uncoveredApiTypecheckFiles,
 } from "./api-typecheck-inputs";
-import { parseSource, walk } from "./syntax-tree";
+import { type ParsedSource, parseSource, walk } from "./syntax-tree";
 import {
   readTurboTypecheckInputs,
   writeTurboTypecheckInputs,
@@ -57,13 +57,9 @@ const JSON_MODULE = /\.json$/iu;
 // A tsconfig rewritten here keeps every field it already has.
 const TSCONFIG_OBJECT = v.record(v.string(), v.unknown());
 
-export const typescriptModuleReferences = (text: string, filename: string) => {
+const moduleReferences = (parsed: ParsedSource) => {
   const imports = new Set<string>();
   let dynamic = false;
-  if (JSON_MODULE.test(filename)) {
-    return { imports, dynamic };
-  }
-  const parsed = parseSource(filename, text);
   walk(parsed.program, (node) => {
     if (
       (node.type === "ImportDeclaration" ||
@@ -106,6 +102,11 @@ export const typescriptModuleReferences = (text: string, filename: string) => {
   });
   return { imports, dynamic };
 };
+
+export const typescriptModuleReferences = (text: string, filename: string) =>
+  JSON_MODULE.test(filename)
+    ? { imports: new Set<string>(), dynamic: false }
+    : moduleReferences(parseSource(filename, text));
 
 export const apiDeclarationCacheInputs = apiResolvedTypecheckInputs;
 
@@ -200,10 +201,7 @@ const constructorModule = (specifier: string, relative: string) => {
 // Route and server contracts belong to the source checker, never to the
 // declaration surface consumed by secondary compiler programs. A module is a
 // boundary by its name, or by building routes or a server whatever its name.
-const isApiRuntimeBoundary = (filename: string, text: string) => {
-  if (JSON_MODULE.test(filename)) {
-    return false;
-  }
+const isApiRuntimeBoundary = (filename: string, parsed: ParsedSource) => {
   const relative = filename
     .replaceAll(path.sep, "/")
     .split("/apps/api/src/")[1];
@@ -217,7 +215,6 @@ const isApiRuntimeBoundary = (filename: string, text: string) => {
   ) {
     return true;
   }
-  const parsed = parseSource(filename, text);
   // Local names bound to a constructor, and namespaces that carry one.
   const constructors = new Set<string>();
   const namespaces = new Map<string, readonly string[]>();
@@ -276,6 +273,71 @@ const isApiRuntimeBoundary = (filename: string, text: string) => {
   return boundary;
 };
 
+type ApiModule = {
+  readonly text: string;
+  readonly imports: ReadonlySet<string>;
+  readonly dynamic: boolean;
+  readonly runtimeBoundary: boolean;
+};
+const apiModules = new Map<string, ApiModule>();
+/**
+ * What entry discovery, emission and the test partition ask of one source
+ * module, read from a single parse. A reused answer needs the identical file
+ * name and text, so an edited module is always read anew.
+ */
+export const readApiModule = (filename: string, text: string): ApiModule => {
+  const cached = apiModules.get(filename);
+  if (cached?.text === text) {
+    return cached;
+  }
+  let read: ApiModule;
+  if (JSON_MODULE.test(filename)) {
+    read = { text, imports: new Set(), dynamic: false, runtimeBoundary: false };
+  } else {
+    const parsed = parseSource(filename, text);
+    read = {
+      text,
+      ...moduleReferences(parsed),
+      runtimeBoundary: isApiRuntimeBoundary(filename, parsed),
+    };
+  }
+  apiModules.set(filename, read);
+  return read;
+};
+
+type ModuleResolver = {
+  readonly resolveModuleName: (
+    specifier: string,
+    directory: string,
+  ) => Promise<{
+    readonly resolvedModule?: { readonly resolvedFileName: string } | undefined;
+  }>;
+};
+/**
+ * Resolves a specifier to its real path, asking the compiler once per
+ * directory and specifier: resolution depends on nothing else for one set of
+ * options. Keep one reader within a single pass over an unchanging tree.
+ */
+export const moduleTargetReader = (resolver: ModuleResolver) => {
+  const targets = new Map<string, string | undefined>();
+  return async (specifier: string, directory: string) => {
+    const key = JSON.stringify([directory, specifier]);
+    if (targets.has(key)) {
+      return targets.get(key);
+    }
+    const { resolvedModule } = await resolver.resolveModuleName(
+      specifier,
+      directory,
+    );
+    const target =
+      resolvedModule === undefined
+        ? undefined
+        : realpathSync(path.resolve(resolvedModule.resolvedFileName));
+    targets.set(key, target);
+    return target;
+  };
+};
+
 // Emit the explicit public roots and their declaration dependencies. Runtime
 // imports erased from declarations do not require serializing their exports.
 export const emitApiTypecheckDeclarations = async (project: string) => {
@@ -329,7 +391,7 @@ export const emitApiTypecheckDeclarations = async (project: string) => {
         if (!source) {
           panic(`Missing declaration source: ${filename}`);
         }
-        if (isApiRuntimeBoundary(filename, source.text)) {
+        if (readApiModule(filename, source.text).runtimeBoundary) {
           const chain = [filename];
           let parent = parents.get(filename);
           while (parent) {
@@ -500,27 +562,36 @@ export const discoverApiDeclarationEntries = async (project: string) => {
       file.startsWith(prefix) &&
       /\.[cm]?tsx?$/u.test(file) &&
       !/\.d\.[cm]?ts$/u.test(file);
+    const readers = new Map<
+      typeof base.options,
+      ReturnType<typeof moduleTargetReader>
+    >();
+    const targetReader = async (options: typeof base.options) => {
+      const opened = readers.get(options);
+      if (opened !== undefined) {
+        return opened;
+      }
+      const reader = moduleTargetReader(
+        await compiler.createModuleResolver(options),
+      );
+      readers.set(options, reader);
+      return reader;
+    };
     const importsOf = async (file: string, options = base.options) => {
       const text = existsSync(file) ? readFileSync(file, "utf-8") : undefined;
       if (text === undefined) {
         panic(`Missing API declaration entry: ${file}`);
       }
-      const references = typescriptModuleReferences(text, file);
-      const resolver = await compiler.createModuleResolver(options);
+      const { imports, dynamic, runtimeBoundary } = readApiModule(file, text);
+      const targetOf = await targetReader(options);
       const dependencies = new Set<string>();
-      for (const specifier of references.imports) {
-        const resolved = (
-          await resolver.resolveModuleName(specifier, path.dirname(file))
-        ).resolvedModule;
-        if (!resolved) {
-          continue;
-        }
-        const filename = realpathSync(resolved.resolvedFileName);
-        if (isSource(filename)) {
-          dependencies.add(filename);
+      for (const specifier of imports) {
+        const target = await targetOf(specifier, path.dirname(file));
+        if (target !== undefined && isSource(target)) {
+          dependencies.add(target);
         }
       }
-      return { dependencies, dynamic: references.dynamic, text };
+      return { dependencies, dynamic, runtimeBoundary };
     };
     const entries = new Set<string>();
     for (const pattern of [
@@ -575,7 +646,7 @@ export const discoverApiDeclarationEntries = async (project: string) => {
       }
       visited.add(file);
       const info = await importsOf(file);
-      if (info.dynamic || isApiRuntimeBoundary(file, info.text)) {
+      if (info.dynamic || info.runtimeBoundary) {
         unsafe.add(file);
         continue;
       }
