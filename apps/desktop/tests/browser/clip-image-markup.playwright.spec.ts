@@ -41,7 +41,10 @@ type OpenImageClipOptions = {
   holdImageText?: boolean;
   holdSave?: boolean;
   /** What the native side reads in the picture. */
-  imageText?: { language: "available" | "packMissing"; text: string };
+  imageText?: {
+    language: "approximate" | "available" | "packMissing";
+    text: string;
+  };
 };
 
 const openImageClip = async (
@@ -396,4 +399,14 @@ test("text redacted while the picture is read is not copied", async ({
   expect(await callsTo(page, "clipboard_copy_image_text")).toHaveLength(1);
   const { pixels } = await savedClip(page, [[200, 140]]);
   expect(pixels).toEqual([[17, 17, 17, 255]]);
+});
+
+test("text read without the language's accents says so", async ({ page }) => {
+  const { pick } = await openImageClip(page, {
+    imageText: { language: "approximate", text: "Najemce plati najemne" },
+  });
+  await pick("Copy text");
+  await expect(page.getByRole("status")).toHaveText(
+    "Text copied, but accents may be wrong.",
+  );
 });

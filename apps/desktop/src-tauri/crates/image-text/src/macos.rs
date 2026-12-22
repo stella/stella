@@ -7,11 +7,14 @@ use objc2_vision::{
 
 use crate::{ImageText, LanguageSupport};
 
-/// Vision has no Slovak; Czech shares its letters but for `ľ`, `ĺ`, `ŕ`, `ô`
-/// and `ä`, and reads it far better than no hint at all.
-fn vision_language(language: &str) -> &'static str {
-  match language.split('-').next().unwrap_or(language) {
-    "cs" | "sk" => "cs-CZ",
+/// The recognizer closest to a language, and how well it can read it.
+fn vision_language(language: &str) -> (&'static str, LanguageSupport) {
+  let tag = match language.split('-').next().unwrap_or(language) {
+    "cs" => "cs-CZ",
+    // Vision has no Slovak; Czech shares its letters but for `ľ`, `ĺ`, `ŕ`, `ô`
+    // and `ä`, and reads it far better than no hint at all.
+    "sk" => return ("cs-CZ", LanguageSupport::Approximate),
+    "en" => "en-US",
     "de" => "de-DE",
     "es" => "es-ES",
     "fr" => "fr-FR",
@@ -19,13 +22,17 @@ fn vision_language(language: &str) -> &'static str {
     "pl" => "pl-PL",
     "pt" => "pt-BR",
     "ar" => "ar-SA",
-    _ => "en-US",
-  }
+    _ => return ("en-US", LanguageSupport::Approximate),
+  };
+  (tag, LanguageSupport::Available)
 }
 
 /// The languages to try, best guess first, of those this macOS can read; an
 /// unsupported one fails the whole request. Empty keeps Vision's default.
-fn languages(request: &VNRecognizeTextRequest, language: &str) -> Vec<&'static str> {
+fn languages(
+  request: &VNRecognizeTextRequest,
+  expected: &'static str,
+) -> Vec<&'static str> {
   if !available!(macos = 12.0) {
     return Vec::new();
   }
@@ -36,7 +43,7 @@ fn languages(request: &VNRecognizeTextRequest, language: &str) -> Vec<&'static s
     return Vec::new();
   };
   let supported: Vec<String> = supported.iter().map(|tag| tag.to_string()).collect();
-  [vision_language(language), "en-US"]
+  [expected, "en-US"]
     .into_iter()
     .filter(|tag| supported.iter().any(|known| known == tag))
     .collect()
@@ -51,10 +58,15 @@ pub(crate) fn read(image: &[u8], language: &str) -> Result<ImageText, String> {
     if available!(macos = 13.0) {
       request.setAutomaticallyDetectsLanguage(true);
     }
-    let languages: Vec<_> = languages(&request, language)
-      .into_iter()
-      .map(NSString::from_str)
-      .collect();
+    let (expected, support) = vision_language(language);
+    let languages = languages(&request, expected);
+    // Before macOS 12 the list is unknown, and only English is certain.
+    let support = if languages.contains(&expected) || expected == "en-US" {
+      support
+    } else {
+      LanguageSupport::Approximate
+    };
+    let languages: Vec<_> = languages.into_iter().map(NSString::from_str).collect();
     if !languages.is_empty() {
       request.setRecognitionLanguages(&NSArray::from_retained_slice(&languages));
     }
@@ -82,7 +94,7 @@ pub(crate) fn read(image: &[u8], language: &str) -> Result<ImageText, String> {
       .unwrap_or_default();
     Ok(ImageText {
       text: lines.join("\n"),
-      language: LanguageSupport::Available,
+      language: support,
     })
   })
 }

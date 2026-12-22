@@ -22,8 +22,9 @@ import type { MarkupHistory } from "./clip-markup";
 /** What the native read answers. */
 type ImageTextRead = {
   clipboardVersion: number;
-  /** Windows reads only the languages it has a pack for. */
-  language: "available" | "packMissing";
+  /** `approximate`: macOS misses some of the language's accents.
+   * `packMissing`: Windows reads only the languages it has a pack for. */
+  language: "approximate" | "available" | "packMissing";
   text: string;
 };
 
@@ -213,10 +214,12 @@ const ImageTextMessageBody = ({ state }: ImageTextMessageBodyProps) => {
       return panic("Unhandled image text state");
   }
   const { language, text } = state.copy;
-  if (language === "available") {
-    return (
-      <p>{text === "copied" ? t("imageTextCopied") : t("imageTextNotFound")}</p>
-    );
+  if (language !== "packMissing") {
+    const copied =
+      language === "available"
+        ? t("imageTextCopied")
+        : t("imageTextCopiedRough");
+    return <p>{text === "copied" ? copied : t("imageTextNotFound")}</p>;
   }
   return (
     <>

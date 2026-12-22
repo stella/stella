@@ -4,20 +4,26 @@
 use stella_desktop_image_text::{LanguageSupport, read_image_text};
 
 #[test]
-fn czech_text_keeps_its_lines_and_accents() {
+fn czech_text_keeps_its_lines_and_its_accents_where_czech_is_supported() {
   let read = read_image_text(include_bytes!("fixtures/czech.png"), "cs").unwrap();
-  assert_eq!(read.language, LanguageSupport::Available);
   let lines: Vec<_> = read.text.lines().collect();
   assert_eq!(lines.len(), 2, "{}", read.text);
-  assert!(lines[0].contains("18 500 Kč"), "{}", read.text);
-  assert!(lines[1].contains("řízení podal odvolání"), "{}", read.text);
+  assert!(lines[0].contains("18 500 K"), "{}", read.text);
+  // An older macOS has no Czech: accents go missing, and it has to say so.
+  if read.language == LanguageSupport::Available {
+    assert!(lines[0].contains("18 500 Kč"), "{}", read.text);
+    assert!(lines[1].contains("řízení podal odvolání"), "{}", read.text);
+  } else {
+    assert_eq!(read.language, LanguageSupport::Approximate);
+  }
 }
 
 #[test]
-fn slovak_text_has_no_detached_carons() {
+fn slovak_text_has_no_detached_carons_and_is_never_called_exact() {
   let read = read_image_text(include_bytes!("fixtures/slovak.png"), "sk").unwrap();
-  assert!(read.text.contains("podľa"), "{}", read.text);
+  assert!(read.text.contains("Zmluva o nájme bytu"), "{}", read.text);
   assert!(!read.text.contains('\''), "{}", read.text);
+  assert_eq!(read.language, LanguageSupport::Approximate);
 }
 
 #[test]

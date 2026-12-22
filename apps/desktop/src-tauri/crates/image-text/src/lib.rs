@@ -32,6 +32,9 @@ pub struct ImageText {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageSupport {
   Available,
+  /// This macOS reads the language's letters but not all its accents, and has
+  /// nothing to add for it.
+  Approximate,
   /// Windows has a separate pack per language, and this one is not installed.
   PackMissing,
 }

@@ -432,6 +432,7 @@ pub struct ImageTextRead {
 #[serde(rename_all = "camelCase")]
 enum ImageTextLanguage {
   Available,
+  Approximate,
   PackMissing,
 }
 
@@ -466,6 +467,9 @@ pub async fn clipboard_read_image_text(
       language: match read.language {
         stella_desktop_image_text::LanguageSupport::Available => {
           ImageTextLanguage::Available
+        }
+        stella_desktop_image_text::LanguageSupport::Approximate => {
+          ImageTextLanguage::Approximate
         }
         stella_desktop_image_text::LanguageSupport::PackMissing => {
           ImageTextLanguage::PackMissing
