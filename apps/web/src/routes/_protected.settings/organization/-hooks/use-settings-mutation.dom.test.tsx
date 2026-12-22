@@ -124,6 +124,18 @@ const mountSettingsMutation = ({
       </AuthenticatedUserProvider>
     </QueryClientProvider>
   );
+  const save = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient: client,
+    scope: { type: "organization" },
+    mutationFn: async (value: number) => {
+      const settle = Promise.withResolvers<number>();
+      sent.push(value);
+      inFlight.push({ value, settle });
+      maxConcurrent = Math.max(maxConcurrent, inFlight.length);
+      return await settle.promise;
+    },
+  });
   const { result, unmount } = testing.renderHook(
     () =>
       useSettingsMutation({
@@ -131,18 +143,7 @@ const mountSettingsMutation = ({
           type: "handler",
           handlerId: "mountSettingsMutation.useSettingsMutation",
         },
-        mutationFn: resourceMutation({
-          mutation: "updateOrganizationSettings",
-          queryClient: client,
-          scope: { type: "organization" },
-          mutationFn: async (value: number) => {
-            const settle = Promise.withResolvers<number>();
-            sent.push(value);
-            inFlight.push({ value, settle });
-            maxConcurrent = Math.max(maxConcurrent, inFlight.length);
-            return await settle.promise;
-          },
-        }),
+        mutationFn: save,
         saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
         ...(errorToast === undefined ? {} : { errorToast }),
         onSuccess: (value) => {

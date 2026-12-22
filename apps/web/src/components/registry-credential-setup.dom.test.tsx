@@ -132,7 +132,8 @@ test.each([
     ).subscribe(() => undefined);
     await waitFor(() => expect(client.isFetching()).toBe(0));
     const before = reads;
-    const [registry] = BUSINESS_REGISTRY_CREDENTIAL_SLUGS;
+    // A registry set up with a key.
+    const registry = "companies-house";
     const view = render(
       <QueryClientProvider client={client}>
         <AuthenticatedUserProvider
@@ -153,14 +154,9 @@ test.each([
         </AuthenticatedUserProvider>
       </QueryClientProvider>,
     );
-    fireEvent.change(
-      view.getByLabelText(
-        BUSINESS_REGISTRY_CONFIGURATION[registry] === "user-agent"
-          ? messages.search.registryCredentialUserAgent
-          : messages.catalogue.setup.apiKey,
-      ),
-      { target: { value: secret } },
-    );
+    fireEvent.change(view.getByLabelText(messages.catalogue.setup.apiKey), {
+      target: { value: secret },
+    });
     fireEvent.click(view.getByRole("button", { name: messages.common.save }));
     await waitFor(() => {
       expect(client.getMutationCache().getAll()).toEqual([]);
