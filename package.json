@@ -255,7 +255,9 @@
     "@react-native/dev-middleware/ws": "7.5.15",
     "metro/ws": "7.5.15",
     "react-devtools-core/ws": "7.5.15",
-    "react-native/ws": "7.5.15"
+    "react-native/ws": "7.5.15",
+    "parse5": "8.1.1",
+    "plist": "5.2.2"
   },
   "packageManager": "bun@1.5.0",
   "catalog": {
