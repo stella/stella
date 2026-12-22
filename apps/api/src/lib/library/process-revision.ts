@@ -150,6 +150,27 @@ export const extractAndPersistCitations = async ({
   readActProvisions?: ActProvisionsReader;
   recordAuditEvent: AuditRecorder;
 }): Promise<void> => {
+  const markCitationFailed = async () => {
+    const failedResult = await safeDb(async (tx) => {
+      await transitionLifecycle({
+        tx,
+        spec: LIBRARY_REVISION_CITATION_LIFECYCLE,
+        id: revisionId,
+        moves: {
+          citationStatus: { from: ["pending", "processing"], to: "failed" },
+        },
+        guard: eq(libraryRevisions.organizationId, organizationId),
+        set: { updatedAt: new Date() },
+        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      });
+    });
+    if (Result.isError(failedResult)) {
+      observeFailure(failedResult.error, {
+        sink: LIBRARY_CITATION_FAILED_STATUS_SINK,
+      });
+    }
+  };
+
   const editionMeta = await safeDb(async (tx) => {
     const [row] = await tx
       .select({
@@ -172,7 +193,15 @@ export const extractAndPersistCitations = async ({
     return row ?? null;
   });
 
-  if (Result.isError(editionMeta) || editionMeta.value === null) {
+  if (Result.isError(editionMeta)) {
+    observeFailure(editionMeta.error, {
+      sink: LIBRARY_CITATION_EXTRACTION_FAILED_SINK,
+    });
+    await markCitationFailed();
+    return;
+  }
+  // The edition was deleted, and its revision with it.
+  if (editionMeta.value === null) {
     return;
   }
 
@@ -189,27 +218,6 @@ export const extractAndPersistCitations = async ({
     readActProvisions,
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
   });
-
-  const markCitationFailed = async () => {
-    const failedResult = await safeDb(async (tx) => {
-      await transitionLifecycle({
-        tx,
-        spec: LIBRARY_REVISION_CITATION_LIFECYCLE,
-        id: revisionId,
-        moves: {
-          citationStatus: { from: ["pending", "processing"], to: "failed" },
-        },
-        guard: eq(libraryRevisions.organizationId, organizationId),
-        set: { updatedAt: new Date() },
-        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-      });
-    });
-    if (Result.isError(failedResult)) {
-      observeFailure(failedResult.error, {
-        sink: LIBRARY_CITATION_FAILED_STATUS_SINK,
-      });
-    }
-  };
 
   if (Result.isError(extracted)) {
     observeFailure(extracted.error, {

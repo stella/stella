@@ -91,8 +91,11 @@ type DecisionIdResolver = (
 export type ActProvisions =
   | { type: "provisions"; anchors: ReadonlySet<string> }
   /** The corpus does not hold the act's provisions, so none can be confirmed. */
-  | { type: "not_held" };
+  | { type: "not_held" }
+  /** The act's text is held and cannot be read, so none can be confirmed. */
+  | { type: "unreadable" };
 
+/** An error means the read may answer another time, so nothing is concluded. */
 export type ActProvisionsReader = (act: {
   /** The address the corpus stores the act under. */
   eli: string;

@@ -5,10 +5,12 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { PG_DRIVER_ERROR } from "@/api/lib/observability/failure";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -19,6 +21,7 @@ import { actProvisionsReaderFor } from "./act-provisions";
 import { extractLibraryRevisionCitations } from "./extract-citations";
 
 const ELI = "https://www.e-sbirka.cz/eli/cz/sb/2090/12";
+const OTHER_ELI = "https://www.e-sbirka.cz/eli/cz/sb/2090/34";
 
 const wording = (anchors: readonly string[]): DocumentAst => ({
   version: 1,
@@ -57,9 +60,10 @@ beforeAll(async () => {
     from: string,
     to: string | null,
     documentAst: DocumentAst | null,
+    eli = ELI,
   ) => ({
     sourceId,
-    eli: ELI,
+    eli,
     title: "Invented act",
     fulltext: "Invented provision.",
     country: "CZE",
@@ -83,6 +87,7 @@ beforeAll(async () => {
         wording(["par_1", "par_2-odst_3-pism_a"]),
       ),
       version("2094-01-01", null, asTestRaw<DocumentAst>({ blocks: "torn" })),
+      version("2090-01-01", null, wording(["par_1"]), OTHER_ELI),
     ]);
   legislationDb = async (read) =>
     await withPublicLawReaderRole(
@@ -120,34 +125,38 @@ test("an act's provisions are those of its wording on the day, with what they si
   });
 });
 
+const bookOf = (texts: readonly string[]) => ({
+  sections: [
+    {
+      id: toSafeId<"librarySection">("0198e331-e578-7000-8000-0000000003a1"),
+      sectionIndex: 0,
+      slug: "section",
+      title: "Section",
+      blocks: texts.map((text, index) => ({
+        id: `b-${String(index)}`,
+        anchorId: `b-${String(index)}`,
+        type: "paragraph" as const,
+        inlines: [{ type: "text" as const, text }],
+        plainText: text,
+      })),
+      notes: [],
+      scopeActEli: null,
+    },
+  ],
+  workKind: "commentary" as const,
+  // The library stores the address without its host.
+  workPrimaryActEli: "eli/cz/sb/2090/12",
+  editionPrimaryActEliOverride: null,
+  jurisdiction: "CZE",
+  language: "cs",
+});
+
 test("a book's reference is linked only to a provision the act has that day", async () => {
   const text = "Srov. § 1 a § 2 odst. 3.";
   const linked = async (editorialCutoffDate: string) =>
     (
       await extractLibraryRevisionCitations({
-        sections: [
-          {
-            id: toSafeId<"librarySection">(
-              "0198e331-e578-7000-8000-0000000003a1",
-            ),
-            sectionIndex: 0,
-            slug: "section",
-            title: "Section",
-            blocks: wording(["b-1"]).blocks.map((block) => ({
-              ...block,
-              inlines: [{ type: "text" as const, text }],
-              plainText: text,
-            })),
-            notes: [],
-            scopeActEli: null,
-          },
-        ],
-        workKind: "commentary",
-        // The library stores the address without its host.
-        workPrimaryActEli: "eli/cz/sb/2090/12",
-        editionPrimaryActEliOverride: null,
-        jurisdiction: "CZE",
-        language: "cs",
+        ...bookOf([text]),
         editorialCutoffDate,
         readActProvisions: actProvisionsReaderFor(legislationDb),
       })
@@ -158,18 +167,77 @@ test("a book's reference is linked only to a provision the act has that day", as
   expect(await linked("2093-01-01")).toEqual(["par_1", "par_2-odst_3"]);
 });
 
-test("a text that is held but cannot be read is a failure, not an absent act", async () => {
-  const torn = await actProvisionsReaderFor(legislationDb)({
-    eli: ELI,
-    jurisdiction: "CZE",
-    citedOn: "2094-06-01",
-  });
-  expect(torn.isErr()).toBe(true);
+test("a text that is held but cannot be read says so, and is not an absent act", async () => {
+  expect(
+    (
+      await actProvisionsReaderFor(legislationDb)({
+        eli: ELI,
+        jurisdiction: "CZE",
+        citedOn: "2094-06-01",
+      })
+    ).unwrap(),
+  ).toEqual({ type: "unreadable" });
 });
 
-test("a failed read is no answer about the act", async () => {
+test("an act whose text cannot be read leaves the other acts' links in place", async () => {
+  const occurrences = (
+    await extractLibraryRevisionCitations({
+      ...bookOf([
+        "Viz § 1 zákona č. 12/2090 Sb.",
+        "Viz § 1 zákona č. 34/2090 Sb.",
+      ]),
+      editorialCutoffDate: "2094-06-01",
+      readActProvisions: actProvisionsReaderFor(legislationDb),
+    })
+  ).unwrap();
+  expect(
+    occurrences.map(
+      ({ targetEli, targetProvisionAnchor, resolutionStatus }) => [
+        targetEli,
+        targetProvisionAnchor,
+        resolutionStatus,
+      ],
+    ),
+  ).toEqual([
+    ["eli/cz/sb/2090/12", "par_1", "unresolved"],
+    ["eli/cz/sb/2090/34", "par_1", "resolved"],
+  ]);
+});
+
+const connectionLost = () =>
+  new DatabaseError({
+    message: "Database query failed",
+    cause: Object.assign(new Error("connection closed"), {
+      code: PG_DRIVER_ERROR.CONNECTION_CLOSED,
+    }),
+  });
+
+test("a read that fails for the moment is made again", async () => {
+  let failures = 2;
+  const recovering: LegislationReadDb = async (read) => {
+    if (failures > 0) {
+      failures -= 1;
+      throw connectionLost();
+    }
+    return await legislationDb(read);
+  };
+  const read = await actProvisionsReaderFor(recovering)({
+    eli: ELI,
+    jurisdiction: "CZE",
+    citedOn: "2091-06-01",
+  });
+  expect(read.unwrap()).toEqual({
+    type: "provisions",
+    anchors: new Set(["par_1"]),
+  });
+});
+
+test("a read that keeps failing is no answer about the act", async () => {
+  let attempts = 0;
   const failed = await actProvisionsReaderFor(async () => {
-    throw new TypeError("connection lost");
+    attempts += 1;
+    throw connectionLost();
   })({ eli: ELI, jurisdiction: "CZE", citedOn: "2093-01-01" });
   expect(failed.isErr()).toBe(true);
+  expect(attempts).toBe(3);
 });
