@@ -71,7 +71,7 @@ const edit = fc.oneof(
 describe("the files of a skill draft", () => {
   test("a draft shows exactly the folder its edits describe", () => {
     assertProperty(
-      "agent-skills/draft-files/edits-describe-folder",
+      "a draft shows exactly the folder its edits describe",
       fc.property(
         fc.dictionary(pathOf, textOf),
         fc.array(edit, { maxLength: 12 }),

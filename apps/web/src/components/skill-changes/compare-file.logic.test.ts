@@ -49,7 +49,7 @@ describe("comparing two versions of a skill file", () => {
     const withoutNumbers = (value: string) =>
       value.replaceAll(/^\d+(?=\.)/gmu, "");
     assertProperty(
-      "skill-file-diff-reconstructs-both-versions",
+      "both versions can be read back from the comparison, whole",
       fc.property(text, text, (before, after) => {
         const lines = foldUnchangedLines(compareLines(before, after)).flatMap(
           (run) => run.lines,

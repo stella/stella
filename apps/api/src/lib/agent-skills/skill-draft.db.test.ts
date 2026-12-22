@@ -504,7 +504,7 @@ const step = fc.oneof(
 
 test("any run of edits, publications and discards keeps both folders exact", async () => {
   await assertProperty(
-    "agent-skills/skill-draft/folders-stay-exact",
+    "any run of edits, publications and discards keeps both folders exact",
     fc.asyncProperty(fc.array(step, { maxLength: 10 }), async (steps) => {
       const skillId = await seed();
       let live = new Map<string, string>();
@@ -619,7 +619,7 @@ const publishedWrite = fc.record({
 
 test("no write to the published files removes what the draft holds", async () => {
   await assertProperty(
-    "agent-skills/skill-draft/published-writes-keep-the-draft",
+    "no write to the published files removes what the draft holds",
     fc.asyncProperty(
       fc.array(textOf, { minLength: 1, maxLength: PATHS.length }),
       fc.array(fc.oneof(editStep, publishedWrite), { maxLength: 10 }),

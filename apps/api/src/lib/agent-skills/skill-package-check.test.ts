@@ -155,7 +155,7 @@ describe("checkSkillPackage", () => {
       "archive.pdf.md",
     );
     await assertProperty(
-      "agent-skills/package-check/import-keeps-what-a-save-accepts",
+      "an import keeps exactly the text files a save accepts",
       fc.asyncProperty(fc.tuple(folder, name), async (parts) => {
         const path = parts.join("");
         const instructions = skillMd({ body: "No references." });
