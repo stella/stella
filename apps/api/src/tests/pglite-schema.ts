@@ -1304,7 +1304,7 @@ export const installPgliteInvoiceLinks = async (
   const balance = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261222104913_invoice_link_refunds",
+      "20261222133536_invoice_link_refunds",
       "migration.sql",
     ),
   ).filter((statement) =>

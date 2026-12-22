@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const introducedBy = "20261222104913_invoice_link_refunds";
+const introducedBy = "20261222133536_invoice_link_refunds";
 
 export default {
   id: "indexes-monthly-invoice-reports",
