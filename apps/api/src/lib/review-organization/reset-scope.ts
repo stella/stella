@@ -148,6 +148,8 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "agent_skill_grants",
   "agent_skill_comments",
   "agent_skill_proposals",
+  "agent_skill_draft_files",
+  "agent_skill_drafts",
   "agent_skill_resources",
   "agent_skill_revisions",
   "skill_builds", // Its sources and checks are its author's private record.

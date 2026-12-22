@@ -823,7 +823,9 @@ export const folioCollabRooms = p.pgTable(
     /** Persisted snapshot hash captured with this checkpoint, before any normalization. */
     docxCheckpointSnapshotSha256Hex: p.varchar(
       "docx_checkpoint_snapshot_sha256_hex",
-      { length: 64 },
+      {
+        length: 64,
+      },
     ),
     docxCheckpointSizeBytes: p.integer("docx_checkpoint_size_bytes"),
     docxCheckpointScanWarnings: jsonb("docx_checkpoint_scan_warnings").$type<
@@ -1533,6 +1535,10 @@ export const bufferObjectCleanupIntents = p.pgTable(
       AND NOT EXISTS (
         SELECT 1 FROM agent_skill_resources r
         WHERE r.original_s3_key = ${table.objectKey}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM agent_skill_draft_files d
+        WHERE d.original_s3_key = ${table.objectKey}
       )
     )`;
     // Internal library source writers reserve cleanup intents for

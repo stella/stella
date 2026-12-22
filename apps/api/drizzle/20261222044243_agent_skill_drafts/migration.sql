@@ -1,0 +1,1030 @@
+-- requires: 20261217121611_skill_write_timestamps
+SET LOCAL lock_timeout = '1s';--> statement-breakpoint
+SET LOCAL statement_timeout = '5s';--> statement-breakpoint
+
+-- Whether a skill was ever published. Every existing skill is; the constant
+-- default is a catalog-only change that rewrites no row.
+ALTER TABLE "agent_skills" ADD COLUMN "publication" text DEFAULT 'published' NOT NULL;--> statement-breakpoint
+ALTER TABLE "agent_skills" ADD CONSTRAINT "agent_skills_publication_check" CHECK ("publication" IN ('unpublished', 'published')) NOT VALID;--> statement-breakpoint
+ALTER TABLE "agent_skills" ADD CONSTRAINT "agent_skills_unpublished_off_check" CHECK ("publication" <> 'unpublished' OR NOT "enabled") NOT VALID;--> statement-breakpoint
+
+CREATE TABLE "agent_skill_drafts" (
+  "skill_id" uuid PRIMARY KEY,
+  "organization_id" varchar(128) NOT NULL,
+  "fields" jsonb DEFAULT '{}' NOT NULL,
+  "body" text,
+  "base_body_sha256" varchar(64),
+  "content_hash" varchar(64) NOT NULL,
+  "text_updated_by" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT "agent_skill_drafts_body_base_check" CHECK (("body" IS NULL) = ("base_body_sha256" IS NULL)),
+  CONSTRAINT "agent_skill_drafts_skill_id_agent_skills_id_fkey" FOREIGN KEY ("skill_id") REFERENCES "agent_skills"("id") ON DELETE CASCADE,
+  CONSTRAINT "agent_skill_drafts_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE,
+  CONSTRAINT "agent_skill_drafts_text_updated_by_user_id_fkey" FOREIGN KEY ("text_updated_by") REFERENCES "user"("id") ON DELETE SET NULL
+);--> statement-breakpoint
+CREATE INDEX "agent_skill_drafts_org_idx" ON "agent_skill_drafts" ("organization_id");--> statement-breakpoint
+
+CREATE TABLE "agent_skill_draft_files" (
+  "id" uuid PRIMARY KEY,
+  "organization_id" varchar(128) NOT NULL,
+  "skill_id" uuid NOT NULL,
+  "resource_id" uuid,
+  "path" varchar(512),
+  "content" text,
+  "size_bytes" integer,
+  "original_s3_key" text,
+  "original_sha256" varchar(64),
+  "original_size_bytes" integer,
+  "original_media_type" text,
+  "updated_by" text,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+  CONSTRAINT "agent_skill_draft_files_change_check" CHECK (
+    ("resource_id" IS NOT NULL OR "content" IS NOT NULL)
+    AND ("path" IS NOT NULL OR "content" IS NULL)
+    AND ("content" IS NULL) = ("size_bytes" IS NULL)
+    AND ("content" IS NOT NULL OR "original_s3_key" IS NULL)
+  ),
+  CONSTRAINT "agent_skill_draft_files_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE,
+  CONSTRAINT "agent_skill_draft_files_draft_fk" FOREIGN KEY ("skill_id") REFERENCES "agent_skill_drafts"("skill_id") ON DELETE CASCADE,
+  CONSTRAINT "agent_skill_draft_files_resource_fk" FOREIGN KEY ("resource_id") REFERENCES "agent_skill_resources"("id") ON DELETE CASCADE,
+  CONSTRAINT "agent_skill_draft_files_updated_by_user_id_fkey" FOREIGN KEY ("updated_by") REFERENCES "user"("id") ON DELETE SET NULL
+);--> statement-breakpoint
+CREATE UNIQUE INDEX "agent_skill_draft_files_skill_path_uidx" ON "agent_skill_draft_files" ("skill_id", "path");--> statement-breakpoint
+CREATE UNIQUE INDEX "agent_skill_draft_files_resource_uidx" ON "agent_skill_draft_files" ("resource_id");--> statement-breakpoint
+CREATE INDEX "agent_skill_draft_files_org_skill_idx" ON "agent_skill_draft_files" ("organization_id", "skill_id");--> statement-breakpoint
+CREATE INDEX "agent_skill_draft_files_original_s3_key_idx" ON "agent_skill_draft_files" ("original_s3_key") WHERE original_s3_key IS NOT NULL;--> statement-breakpoint
+
+ALTER TABLE "agent_skill_drafts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "agent_skill_drafts" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "agent_skill_draft_files" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "agent_skill_draft_files" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+
+GRANT SELECT, INSERT, UPDATE ON TABLE "agent_skill_drafts" TO "stella";--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "agent_skill_draft_files" TO "stella";--> statement-breakpoint
+
+CREATE POLICY "agent_skill_draft_select" ON "agent_skill_drafts" AS PERMISSIVE FOR SELECT TO "stella" USING ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1
+    FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_drafts.organization_id
+      AND (s.scope = 'team' OR s.user_id = (SELECT current_setting(
+        'app.user_id', true
+      )))
+      AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+));--> statement-breakpoint
+CREATE POLICY "agent_skill_draft_insert" ON "agent_skill_drafts" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_drafts.organization_id
+      AND (
+    (
+      (s.scope = 'team' AND (
+        EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+        OR (s.bound_workspace_id IS NOT NULL AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )))
+      ))
+      OR (s.scope = 'private' AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )) AND (
+        s.bound_client_id IS NULL OR EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+      ))
+    )
+    AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+  )
+));--> statement-breakpoint
+CREATE POLICY "agent_skill_draft_update" ON "agent_skill_drafts" AS PERMISSIVE FOR UPDATE TO "stella" USING ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_drafts.organization_id
+      AND (
+    (
+      (s.scope = 'team' AND (
+        EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+        OR (s.bound_workspace_id IS NOT NULL AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )))
+      ))
+      OR (s.scope = 'private' AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )) AND (
+        s.bound_client_id IS NULL OR EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+      ))
+    )
+    AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+  )
+)) WITH CHECK ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_drafts.organization_id
+      AND (
+    (
+      (s.scope = 'team' AND (
+        EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+        OR (s.bound_workspace_id IS NOT NULL AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )))
+      ))
+      OR (s.scope = 'private' AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )) AND (
+        s.bound_client_id IS NULL OR EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+      ))
+    )
+    AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+  )
+));--> statement-breakpoint
+CREATE POLICY "agent_skill_draft_file_select" ON "agent_skill_draft_files" AS PERMISSIVE FOR SELECT TO "stella" USING ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1
+    FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_draft_files.organization_id
+      AND (s.scope = 'team' OR s.user_id = (SELECT current_setting(
+        'app.user_id', true
+      )))
+      AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+));--> statement-breakpoint
+CREATE POLICY "agent_skill_draft_file_insert" ON "agent_skill_draft_files" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_draft_files.organization_id
+      AND (
+    (
+      (s.scope = 'team' AND (
+        EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+        OR (s.bound_workspace_id IS NOT NULL AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )))
+      ))
+      OR (s.scope = 'private' AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )) AND (
+        s.bound_client_id IS NULL OR EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+      ))
+    )
+    AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+  )
+));--> statement-breakpoint
+CREATE POLICY "agent_skill_draft_file_update" ON "agent_skill_draft_files" AS PERMISSIVE FOR UPDATE TO "stella" USING ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_draft_files.organization_id
+      AND (
+    (
+      (s.scope = 'team' AND (
+        EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+        OR (s.bound_workspace_id IS NOT NULL AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )))
+      ))
+      OR (s.scope = 'private' AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )) AND (
+        s.bound_client_id IS NULL OR EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+      ))
+    )
+    AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+  )
+)) WITH CHECK ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_draft_files.organization_id
+      AND (
+    (
+      (s.scope = 'team' AND (
+        EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+        OR (s.bound_workspace_id IS NOT NULL AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )))
+      ))
+      OR (s.scope = 'private' AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )) AND (
+        s.bound_client_id IS NULL OR EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+      ))
+    )
+    AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+  )
+));--> statement-breakpoint
+CREATE POLICY "agent_skill_draft_file_delete" ON "agent_skill_draft_files" AS PERMISSIVE FOR DELETE TO "stella" USING ((
+  organization_id =
+  (SELECT current_setting(
+    'app.organization_id', true
+  )) AND EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_id
+      AND s.organization_id = agent_skill_draft_files.organization_id
+      AND (
+    (
+      (s.scope = 'team' AND (
+        EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+        OR (s.bound_workspace_id IS NOT NULL AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )))
+      ))
+      OR (s.scope = 'private' AND s.user_id = (SELECT current_setting(
+    'app.user_id', true
+  )) AND (
+        s.bound_client_id IS NULL OR EXISTS (
+  SELECT 1
+  FROM member m
+  WHERE m.organization_id = (SELECT current_setting(
+      'app.organization_id', true
+    ))
+    AND m.user_id = (SELECT current_setting(
+      'app.user_id', true
+    ))
+    AND m.role IN ('owner', 'admin')
+)
+      ))
+    )
+    AND (
+  (s.bound_workspace_id IS NULL
+    OR CASE
+  WHEN s.bound_workspace_id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE s.bound_workspace_id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END)
+  AND (s.bound_client_id IS NULL OR EXISTS (
+    SELECT 1
+    FROM workspaces bound_matter
+    WHERE bound_matter.organization_id = s.organization_id
+      AND bound_matter.client_id = s.bound_client_id
+      AND CASE
+  WHEN bound_matter.id = ANY(
+    COALESCE(
+      NULLIF(
+        (SELECT pg_catalog.current_setting(
+          'app.workspace_ids', true
+        )),
+        ''
+      )::uuid[],
+      ARRAY[]::uuid[]
+    )
+  )
+  THEN true
+  ELSE bound_matter.id IN (
+    SELECT aw.authorized_workspace_id
+    FROM public.stella_authorized_workspaces aw
+  )
+END
+  ))
+)
+  )
+  )
+));--> statement-breakpoint
+
+-- A draft's version is always newer than the skill's at the time of the
+-- write, so the newer of the two identifies what an editor last read.
+CREATE FUNCTION "advance_agent_skill_draft_write_timestamp"() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  NEW.updated_at := greatest(
+    clock_timestamp(),
+    CASE WHEN TG_OP = 'UPDATE' THEN OLD.updated_at + interval '1 millisecond' END,
+    (SELECT skill.updated_at + interval '1 millisecond' FROM public.agent_skills skill WHERE skill.id = NEW.skill_id)
+  );
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "advance_agent_skill_draft_write_timestamp"() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER "agent_skill_drafts_advance_write_timestamp"
+  BEFORE INSERT OR UPDATE ON "agent_skill_drafts"
+  FOR EACH ROW EXECUTE FUNCTION "advance_agent_skill_draft_write_timestamp"();--> statement-breakpoint
+
+-- A draft file's original is queued for erasure when nothing names it any
+-- more. Publishing first stores the file that takes it over.
+-- stella-migration-safety: reviewed security-definer - trigger-only function with a fixed search path and PUBLIC execute revoked below; it only inserts the removed rows' original keys into the erasure queue
+CREATE FUNCTION "queue_agent_skill_draft_original_cleanup"() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.agent_skill_original_cleanup_requests (organization_id, s3_keys)
+  SELECT removed.organization_id,
+    pg_catalog.array_agg(removed.original_s3_key ORDER BY removed.original_s3_key)
+  FROM removed_rows removed
+  WHERE removed.original_s3_key IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM public.agent_skill_draft_files kept
+      WHERE kept.original_s3_key = removed.original_s3_key
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM public.agent_skill_resources published
+      WHERE published.original_s3_key = removed.original_s3_key
+    )
+  GROUP BY removed.organization_id;
+  RETURN NULL;
+END;
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "queue_agent_skill_draft_original_cleanup"() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER "agent_skill_draft_files_original_cleanup_delete"
+  AFTER DELETE ON "agent_skill_draft_files"
+  REFERENCING OLD TABLE AS removed_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION "queue_agent_skill_draft_original_cleanup"();--> statement-breakpoint
+CREATE TRIGGER "agent_skill_draft_files_original_cleanup_update"
+  AFTER UPDATE ON "agent_skill_draft_files"
+  REFERENCING OLD TABLE AS removed_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION "queue_agent_skill_draft_original_cleanup"();--> statement-breakpoint
+CREATE TRIGGER "agent_skill_draft_files_original_staleness"
+  BEFORE UPDATE OF "content" ON "agent_skill_draft_files"
+  FOR EACH ROW
+  WHEN (OLD.original_s3_key IS NOT NULL)
+  EXECUTE FUNCTION "drop_stale_agent_skill_original"();--> statement-breakpoint
+
+-- stella-migration-safety: reviewed alter-policy - narrows the agent-skill branch: a key a draft file names cannot be reserved for cleanup either; every other branch is unchanged
+ALTER POLICY "buffer_object_cleanup_insert"
+ON "buffer_object_cleanup_intents"
+WITH CHECK (
+  organization_id = (SELECT pg_catalog.current_setting('app.organization_id', true))
+  AND writer_user_id = (SELECT pg_catalog.current_setting('app.user_id', true))
+  AND (
+    (
+      (
+        chat_thread_id IS NOT NULL
+        AND pg_catalog.split_part(object_key, '/', 1) IN (
+          organization_id,
+          (SELECT pg_catalog.current_setting('app.user_id', true))
+        )
+        AND EXISTS (
+          SELECT 1
+          FROM chat_threads ct
+          WHERE ct.id = "buffer_object_cleanup_intents".chat_thread_id
+            AND ct.organization_id =
+              "buffer_object_cleanup_intents".organization_id
+            AND ct.user_id =
+              (SELECT pg_catalog.current_setting('app.user_id', true))
+            AND (
+              (
+                "buffer_object_cleanup_intents".workspace_id IS NULL
+                AND ct.workspace_id IS NULL
+                AND pg_catalog.cardinality(ct.data_workspace_ids) = 0
+              )
+              OR (
+                "buffer_object_cleanup_intents".workspace_id IS NOT NULL
+                AND (
+                  ct.workspace_id =
+                    "buffer_object_cleanup_intents".workspace_id
+                  OR ct.data_workspace_ids @>
+                    ARRAY["buffer_object_cleanup_intents".workspace_id]::uuid[]
+                )
+              )
+            )
+        )
+      )
+      OR (
+        chat_thread_id IS NULL
+        AND workspace_id IS NOT NULL
+        AND CASE
+          WHEN workspace_id = ANY(
+            COALESCE(
+              NULLIF(
+                (SELECT pg_catalog.current_setting('app.workspace_ids', true)),
+                ''
+              )::uuid[],
+              ARRAY[]::uuid[]
+            )
+          ) THEN true
+          ELSE workspace_id IN (
+            SELECT aw.authorized_workspace_id
+            FROM public.stella_authorized_workspaces aw
+          )
+        END
+        AND pg_catalog.split_part(object_key, '/', 1) = organization_id
+        AND pg_catalog.split_part(object_key, '/', 2) = workspace_id::text
+      )
+    )
+    OR (
+      chat_thread_id IS NULL
+      AND workspace_id IS NULL
+      AND pg_catalog.split_part(object_key, '/', 1) = organization_id
+      AND pg_catalog.split_part(object_key, '/', 2) = 'templates'
+      AND pg_catalog.split_part(object_key, '/', 4) ~
+        '^write-[0-9a-f-]{36}[.]docx$'
+      AND pg_catalog.array_length(
+        pg_catalog.string_to_array(object_key, '/'),
+        1
+      ) = 4
+      AND EXISTS (
+        SELECT 1
+        FROM templates t
+        WHERE t.organization_id =
+          "buffer_object_cleanup_intents".organization_id
+          AND t.id::text = pg_catalog.split_part(object_key, '/', 3)
+      )
+    )
+    OR (
+      chat_thread_id IS NULL
+      AND workspace_id IS NULL
+      AND pg_catalog.split_part(object_key, '/', 1) = organization_id
+      AND pg_catalog.split_part(object_key, '/', 2) = 'templates'
+      AND pg_catalog.split_part(object_key, '/', 3) ~
+        '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]docx$'
+      AND pg_catalog.array_length(pg_catalog.string_to_array(object_key, '/'), 1) = 3
+      AND NOT EXISTS (
+        SELECT 1 FROM templates t
+        WHERE t.organization_id = "buffer_object_cleanup_intents".organization_id
+          AND (t.s3_key = "buffer_object_cleanup_intents".object_key
+            OR t.id::text || '.docx' = pg_catalog.split_part(object_key, '/', 3))
+      )
+    )
+    OR (
+      chat_thread_id IS NULL
+      AND workspace_id IS NOT NULL
+      AND CASE
+        WHEN workspace_id = ANY(
+          COALESCE(
+            NULLIF(
+              (SELECT pg_catalog.current_setting('app.workspace_ids', true)),
+              ''
+            )::uuid[],
+            ARRAY[]::uuid[]
+          )
+        ) THEN true
+        ELSE workspace_id IN (
+          SELECT aw.authorized_workspace_id
+          FROM public.stella_authorized_workspaces aw
+        )
+      END
+      AND pg_catalog.split_part(object_key, '/', 1) = 'exports'
+      AND pg_catalog.split_part(object_key, '/', 2) = organization_id
+      AND pg_catalog.split_part(object_key, '/', 3) = workspace_id::text
+      AND pg_catalog.split_part(object_key, '/', 4) ~
+        '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](docx|pdf)$'
+      AND pg_catalog.array_length(
+        pg_catalog.string_to_array(object_key, '/'),
+        1
+      ) = 4
+    )
+    OR (
+      chat_thread_id IS NULL
+      AND workspace_id IS NULL
+      AND pg_catalog.split_part(object_key, '/', 1) = organization_id
+      AND pg_catalog.split_part(object_key, '/', 2) = 'agent-skills'
+      AND pg_catalog.split_part(object_key, '/', 3) = 'originals'
+      AND pg_catalog.split_part(object_key, '/', 4) ~
+        '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      AND pg_catalog.array_length(
+        pg_catalog.string_to_array(object_key, '/'),
+        1
+      ) = 4
+      AND NOT EXISTS (
+        SELECT 1
+        FROM agent_skill_resources r
+        WHERE r.original_s3_key = "buffer_object_cleanup_intents".object_key
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM agent_skill_draft_files d
+        WHERE d.original_s3_key = "buffer_object_cleanup_intents".object_key
+      )
+    )
+    OR (
+      chat_thread_id IS NULL
+      AND workspace_id IS NULL
+      AND pg_catalog.split_part(object_key, '/', 1) = organization_id
+      AND pg_catalog.split_part(object_key, '/', 2) = 'library'
+      AND pg_catalog.split_part(object_key, '/', 3) ~
+        '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      AND pg_catalog.split_part(object_key, '/', 4) <> ''
+      AND pg_catalog.array_length(
+        pg_catalog.string_to_array(object_key, '/'),
+        1
+      ) = 4
+    )
+  )
+);

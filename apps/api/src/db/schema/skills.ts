@@ -28,6 +28,10 @@ import {
 } from "./files-views";
 import { signals } from "./signals";
 
+/** Whether a skill was ever published; see `agent_skills.publication`. */
+export const AGENT_SKILL_PUBLICATIONS = ["unpublished", "published"] as const;
+export type AgentSkillPublication = (typeof AGENT_SKILL_PUBLICATIONS)[number];
+
 const sqlValueList = (values: readonly string[]) =>
   sql.join(
     values.map((value) => sql`${value}`),
@@ -58,6 +62,14 @@ export const agentSkills = p.pgTable(
     contentHash: p.varchar("content_hash", { length: 64 }).notNull(),
     body: p.text().notNull(),
     enabled: p.boolean().notNull().default(true),
+    // Whether the skill was ever published. An `unpublished` one is only its
+    // editors' work in progress: edits write this row, and it stays off until
+    // its first publication. Edits to a `published` skill go to its draft
+    // (`agent_skill_drafts`), so readers of this row never see them.
+    publication: p
+      .text("publication", { enum: AGENT_SKILL_PUBLICATIONS })
+      .notNull()
+      .default("published"),
     invocation: p
       .text("invocation", { enum: AGENT_SKILL_INVOCATIONS })
       .notNull()
@@ -99,6 +111,14 @@ export const agentSkills = p.pgTable(
     p.check(
       "agent_skills_invocation_check",
       sql`${table.invocation} IN (${sqlValueList(AGENT_SKILL_INVOCATIONS)})`,
+    ),
+    p.check(
+      "agent_skills_publication_check",
+      sql`${table.publication} IN (${sqlValueList(AGENT_SKILL_PUBLICATIONS)})`,
+    ),
+    p.check(
+      "agent_skills_unpublished_off_check",
+      sql`${table.publication} <> 'unpublished' OR NOT ${table.enabled}`,
     ),
     p.check(
       "agent_skills_single_binding_check",

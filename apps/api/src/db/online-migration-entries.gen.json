@@ -15,6 +15,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-agent-skill-publication",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-billing-activity-hour-cap-constraints",
     "lifecycle": "finalized",
     "type": "constraints"

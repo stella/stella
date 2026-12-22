@@ -285,6 +285,7 @@ export const WORKSPACE_STORAGE_DISPOSITION = {
 >;
 
 export const WORKSPACE_STORAGE_REFERENCE_DISPOSITION = {
+  "agent_skill_draft_files.original_s3_key": "cleanup-request",
   // A skill file's original: its row's delete trigger queues the object in
   // agent_skill_original_cleanup_requests whatever removed the row.
   "agent_skill_resources.original_s3_key": "cleanup-request",

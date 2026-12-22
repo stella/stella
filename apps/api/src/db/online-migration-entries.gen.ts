@@ -1,6 +1,7 @@
 export { default as constraints_account_audit_constraint } from "./online-migration-entries/constraints-account-audit-constraint";
 export { default as constraints_agent_skill_binding_constraints } from "./online-migration-entries/constraints-agent-skill-binding-constraints";
 export { default as constraints_agent_skill_grants } from "./online-migration-entries/constraints-agent-skill-grants";
+export { default as constraints_agent_skill_publication } from "./online-migration-entries/constraints-agent-skill-publication";
 export { default as constraints_billing_activity_hour_cap_constraints } from "./online-migration-entries/constraints-billing-activity-hour-cap-constraints";
 export { default as constraints_billing_drafts_constraints } from "./online-migration-entries/constraints-billing-drafts-constraints";
 export { default as constraints_case_law_bulk_load_constraints } from "./online-migration-entries/constraints-case-law-bulk-load-constraints";

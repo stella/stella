@@ -1,0 +1,8 @@
+{
+  "add-column": "One constant text default takes PostgreSQL's fast-default catalog path, so agent_skills is not rewritten; lock acquisition is bounded by 1s and each statement by 5s.",
+  "add-constraint": "Both CHECKs on agent_skills are added NOT VALID without scanning existing rows; an online migration validates them after COMMIT.",
+  "create-table-references": "The two new tables are empty; the referenced organization, user, agent_skills and agent_skill_resources are locked only to attach the foreign keys, under the 1s lock_timeout.",
+  "row-level-security": "ENABLE and FORCE RLS apply only to the two tables this migration creates empty.",
+  "create-policy": "Policies are added to the two tables this migration creates empty; ALTER POLICY on buffer_object_cleanup_intents changes catalog metadata without reading rows.",
+  "create-trigger": "Triggers are installed only on the two tables this migration creates empty."
+}

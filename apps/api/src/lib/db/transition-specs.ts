@@ -708,6 +708,7 @@ export const TRANSITIONS = {
   accountDeletionRequests: { unmanaged: UNMANAGED_REASONS.cleanup },
   accountExports: ACCOUNT_EXPORT_TRANSITIONS,
   agentSkillProposals: SKILL_PROPOSAL_TRANSITIONS,
+  agentSkills: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   aiMemories: { unmanaged: UNMANAGED_REASONS.userDecision },
   auditLogs: { unmanaged: UNMANAGED_REASONS.userDecision },
   bilingualTranslationRows: { unmanaged: UNMANAGED_REASONS.workerRun },

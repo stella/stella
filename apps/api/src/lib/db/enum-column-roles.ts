@@ -43,6 +43,7 @@ export const ENUM_COLUMN_ROLES = {
   agent_skills: {
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
+    publication: LIFECYCLE,
     scope: ATTRIBUTE,
   },
   ai_execution_records: {

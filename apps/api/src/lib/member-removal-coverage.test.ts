@@ -444,6 +444,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_matter_links.linked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "agent_skill_draft_files.updated_by":
+    "Attribution of an unpublished change; this column grants no access.",
+  "agent_skill_drafts.text_updated_by":
+    "Attribution of an unpublished change; this column grants no access.",
   "agent_skill_grants.created_by": "Historical attribution for skill access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",
