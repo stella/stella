@@ -182,7 +182,6 @@
     "@stll/typescript-config": "workspace:^0.0.0",
     "@tanstack/eslint-plugin-query": "catalog:",
     "@tanstack/eslint-plugin-router": "catalog:",
-    "better-auth": "catalog:",
     "better-result": "catalog:",
     "bun-types": "catalog:",
     "drizzle-kit": "catalog:",

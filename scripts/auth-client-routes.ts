@@ -4,11 +4,6 @@
 // configuration: one that only answers GET reads, every other one writes. The
 // entries here are the rest: routes that change nothing a client lists, each
 // with its reason, and client methods that send no request of their own name.
-import type {
-  lastLoginMethodClient,
-  organizationClient,
-} from "better-auth/client/plugins";
-
 import {
   SESSION_SIGN_IN_MAP_PATH,
   SESSION_SIGN_IN_REVIEW_PATH,
@@ -22,22 +17,18 @@ type ActionsOf<
     getActions: (...args: never[]) => unknown;
   },
 > = ReturnType<ReturnType<TPlugin>["getActions"]>;
-// Without the type argument the client's actions resolve to `any`.
-type OrganizationAction = keyof ActionsOf<
-  typeof organizationClient<object>
->["organization"];
 type SignInsAction = keyof ActionsOf<
   typeof sessionSignInsClient
 >["sessionSignIns"];
 
-/** Client methods that answer from this browser and send no request. */
+/**
+ * Client methods that answer from this browser and send no request. A renamed
+ * method needs no check here: its call then becomes a finding.
+ */
 export const AUTH_CLIENT_LOCAL_METHODS: ReadonlySet<string> = new Set([
   "organization.checkRolePermission",
   "getLastUsedLoginMethod",
-] satisfies (
-  | `organization.${OrganizationAction}`
-  | keyof ActionsOf<typeof lastLoginMethodClient>
-)[]);
+]);
 
 /** Client methods whose route is not their own name in kebab case. */
 export const AUTH_CLIENT_METHOD_ROUTES: ReadonlyMap<string, string> = new Map(
