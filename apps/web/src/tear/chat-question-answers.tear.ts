@@ -24,6 +24,9 @@ import {
   CHAT_TURN_STEERING_EVENT,
 } from "@stll/api-contract/chat-send-intent";
 
+// The reply loads this on its first use, outside the model's schedule.
+import "@stll/chat/html-to-markdown";
+
 import { openSendWaitOf } from "@/components/chat/chat-ui-tools";
 import {
   type ChatSendDestination,

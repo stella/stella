@@ -11,6 +11,7 @@ import {
   type LocalRunAnsweredQuestion,
   localRunAnswersOf,
   localRunOptionLayout,
+  localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
@@ -34,7 +35,7 @@ import type {
   ChatAnswerDelivery,
   ChatQuestionAnswer,
 } from "@/features/chat/chat-question-answers";
-import { localRunCardDrafts } from "@/features/chat/chat-question-drafts";
+import { localRunCardPicks } from "@/features/chat/chat-question-drafts";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   useFormattingLocale,
@@ -111,8 +112,12 @@ export const LocalRunQuestionCard = ({
 
   // A message that answers the question takes the options picked here too.
   useExternalSyncEffect(
-    () => localRunCardDrafts.share(pause.interruptId, drafts),
-    [drafts, pause.interruptId],
+    () =>
+      localRunCardPicks.share(
+        pause.interruptId,
+        localRunPickedOptionsOf(questions, drafts),
+      ),
+    [drafts, pause.interruptId, questions],
   );
 
   const send = (answers: Record<string, string[]> | null) => {

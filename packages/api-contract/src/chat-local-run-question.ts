@@ -3,9 +3,10 @@ import * as v from "valibot";
 import { CHAT_SEND_WAIT, type ChatSendWait } from "./chat-send-intent";
 import {
   DESKTOP_RUNNER_ANSWER_LIMITS,
-  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   desktopRunnerQuestionAnswersSchema,
   desktopRunnerQuestionIdSchema,
+  type TurnMessage,
+  turnTakesMessage,
 } from "./desktop-runner-answers";
 
 // A leaf: it imports nothing of the runner protocol, so the phone can ask and
@@ -339,6 +340,43 @@ export const localRunAnswerOf = (
   return words.trim() === "" ? [] : [words];
 };
 
+/**
+ * What an open card shares with a message sent beside it: the options picked
+ * for each question, by question id. It has no place for typed words, so a
+ * secret's value cannot leave its card this way.
+ */
+export type LocalRunPickedOptions = Readonly<Record<string, readonly string[]>>;
+
+/**
+ * The options picked on a card. A question the member answers in their own
+ * words has none picked, and one that asks for a secret is left out: a
+ * message never answers it.
+ */
+export const localRunPickedOptionsOf = (
+  questions: readonly ChatLocalRunQuestion[],
+  drafts: Readonly<Record<string, LocalRunQuestionDraft>>,
+): LocalRunPickedOptions =>
+  Object.fromEntries(
+    questions.flatMap((question) => {
+      const draft = Object.hasOwn(drafts, question.id)
+        ? drafts[question.id]
+        : undefined;
+      return question.secret ||
+        draft === undefined ||
+        answersInOwnWords(question, draft)
+        ? []
+        : [[question.id, draft.picked]];
+    }),
+  );
+
+const pickedFor = (
+  question: ChatLocalRunQuestion,
+  picked: LocalRunPickedOptions | undefined,
+): readonly string[] =>
+  picked !== undefined && Object.hasOwn(picked, question.id)
+    ? (picked[question.id] ?? [])
+    : [];
+
 /** The answers the drafts give, keyed by question id as the resume payload carries them. */
 export const localRunAnswersOf = (
   questions: readonly ChatLocalRunQuestion[],
@@ -357,6 +395,14 @@ export const localRunAnswersOf = (
   );
 
 /**
+ * Whether any of `questions` asks for a secret. A message typed while one is
+ * open may be that secret, so it stays in the box whatever else waits.
+ */
+export const asksForSecret = (
+  questions: readonly ChatLocalRunQuestion[],
+): boolean => questions.some(({ secret }) => secret);
+
+/**
  * What a message typed while the run waits on `questions` finds. The answers
  * are keyed by question and every harness takes them only so, which leaves
  * no place for a reply to several questions at once: the words follow the
@@ -365,7 +411,7 @@ export const localRunAnswersOf = (
 export const localRunQuestionSendWait = (
   questions: readonly ChatLocalRunQuestion[],
 ): ChatSendWait => {
-  if (questions.some(({ secret }) => secret)) {
+  if (asksForSecret(questions)) {
     return CHAT_SEND_WAIT.secretQuestion;
   }
   const [only] = questions;
@@ -381,28 +427,21 @@ export const localRunQuestionSendWait = (
  * The options picked on the card of several questions, as the answer a
  * message to all of them follows: every other question is left unanswered,
  * and words typed on the card stay the member's, unsent. `null` when the run
- * would not take the message (`text`, as it is handed over), so its options
- * never go without it.
+ * would not take the message, so its options never go without it.
  */
 export const localRunPickedAnswers = (
   questions: readonly ChatLocalRunQuestion[],
-  drafts: Readonly<Record<string, LocalRunQuestionDraft>> | undefined,
-  text: string,
+  picked: LocalRunPickedOptions | undefined,
+  message: TurnMessage,
 ): Record<string, string[]> | null =>
-  text.length > DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH
-    ? null
-    : Object.fromEntries(
-        questions.map((question) => {
-          const draft =
-            drafts !== undefined && Object.hasOwn(drafts, question.id)
-              ? (drafts[question.id] ?? EMPTY_LOCAL_RUN_QUESTION_DRAFT)
-              : EMPTY_LOCAL_RUN_QUESTION_DRAFT;
-          return [
-            question.id,
-            answersInOwnWords(question, draft) ? [] : [...draft.picked],
-          ];
-        }),
-      );
+  turnTakesMessage(message)
+    ? Object.fromEntries(
+        questions.map((question) => [
+          question.id,
+          [...pickedFor(question, picked)],
+        ]),
+      )
+    : null;
 
 /**
  * The answers a message typed into the composer gives a run's only question,
@@ -412,7 +451,7 @@ export const localRunPickedAnswers = (
  */
 export const localRunAnswersOfReply = (
   questions: readonly ChatLocalRunQuestion[],
-  drafts: Readonly<Record<string, LocalRunQuestionDraft>> | undefined,
+  picked: LocalRunPickedOptions | undefined,
   words: string,
 ): Record<string, string[]> | null => {
   const [only] = questions;
@@ -422,15 +461,11 @@ export const localRunAnswersOfReply = (
   ) {
     return null;
   }
-  const draft =
-    drafts !== undefined && Object.hasOwn(drafts, only.id)
-      ? (drafts[only.id] ?? EMPTY_LOCAL_RUN_QUESTION_DRAFT)
-      : EMPTY_LOCAL_RUN_QUESTION_DRAFT;
-  const picked = answersInOwnWords(only, draft) ? [] : draft.picked;
+  const options = pickedFor(only, picked);
   const answers = {
     [only.id]: only.multiSelect
-      ? [...picked, words]
-      : [[...picked, words].join("\n")],
+      ? [...options, words]
+      : [[...options, words].join("\n")],
   };
   return v.is(chatLocalRunQuestionReplySchema, { answers }) &&
     chatLocalRunAnswersRefusal(questions, answers) === null

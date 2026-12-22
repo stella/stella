@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
@@ -25,10 +25,11 @@ import {
   createDocumentInputSchema,
 } from "@stll/api-contract/chat-create-document";
 import {
+  asksForSecret,
   type ChatLocalRunQuestionReply,
   localRunAnswersOfReply,
   localRunPickedAnswers,
-  type LocalRunQuestionDraft,
+  type LocalRunPickedOptions,
   type LocalRunQuestionPause,
   localRunQuestionPauseOf,
   localRunQuestionSendWait,
@@ -37,7 +38,7 @@ import {
   type ChatLocalRunRequest,
   type ChatLocalRunRequestAnswer,
   type ChatLocalRunRequestAnswerOutcome,
-  isChatLocalRunRequestAnswerable,
+  openLocalRunRequestForMessage,
 } from "@stll/api-contract/chat-local-run-request";
 import { memberWaitPartsOf } from "@stll/api-contract/chat-member-wait";
 import { createQuestionDrafts } from "@stll/api-contract/chat-question-drafts";
@@ -237,7 +238,13 @@ export type PendingDocument = {
  * token); or anything else this build cannot read.
  */
 export type ElsewhereReason =
-  "browser" | "secret" | "connector" | "review" | "other";
+  | "browser"
+  | "secret"
+  /** A question for a secret, beside waits this phone cannot answer with it. */
+  | "secret-question"
+  | "connector"
+  | "review"
+  | "other";
 
 /**
  * What a paused turn waits for: the steps of one model turn (approvals of
@@ -388,6 +395,11 @@ export const pendingInputOf = ({
     return elsewhere("other");
   }
   const { bound, nestedInterrupts } = bindings;
+  const asksSecret = bound.some(
+    ({ pause }) => pause !== null && asksForSecret(pause.questions),
+  );
+  const unanswerable = (reason: ElsewhereReason) =>
+    elsewhere(asksSecret ? "secret-question" : reason);
   const approvals: PendingApproval[] = [];
   const asks: PendingAsk[] = [];
   const documents: PendingDocument[] = [];
@@ -400,7 +412,7 @@ export const pendingInputOf = ({
     }
     if (call.state === "approval-requested") {
       if (call.approval?.id !== interruptId) {
-        return elsewhere("other");
+        return unanswerable("other");
       }
       approvals.push({
         interruptId,
@@ -419,7 +431,7 @@ export const pendingInputOf = ({
         documents.push(step.document);
         continue;
       case "elsewhere":
-        return elsewhere(step.reason);
+        return unanswerable(step.reason);
     }
   }
 
@@ -429,7 +441,7 @@ export const pendingInputOf = ({
   );
   const [question, ...moreQuestions] = questions;
   if (owner === undefined || moreQuestions.length > 0) {
-    return elsewhere("other");
+    return unanswerable("other");
   }
   const resumable = {
     messageId: message.id,
@@ -440,7 +452,7 @@ export const pendingInputOf = ({
   if (question !== undefined) {
     return steps === 0
       ? { ...resumable, type: "question", ...question }
-      : elsewhere("other");
+      : unanswerable("other");
   }
   return steps === 0
     ? elsewhere("other")
@@ -584,8 +596,8 @@ export const declinedForSteer = (
 /** What each open card holds, by the interrupt it answers. */
 export const askCardDrafts =
   createQuestionDrafts<Readonly<Record<number, AskUserDraft>>>();
-export const questionCardDrafts =
-  createQuestionDrafts<Readonly<Record<string, LocalRunQuestionDraft>>>();
+/** The options picked on a coding agent's question cards. */
+export const questionCardPicks = createQuestionDrafts<LocalRunPickedOptions>();
 
 type AskedQuestion = { readonly options?: readonly unknown[] | undefined };
 
@@ -618,7 +630,9 @@ export const replyPlaceholderKey = (
 export const sendWaitOf = (pending: PendingInput): ChatSendWait => {
   switch (pending.type) {
     case "elsewhere":
-      return CHAT_SEND_WAIT.other;
+      return pending.reason === "secret-question"
+        ? CHAT_SEND_WAIT.secretQuestion
+        : CHAT_SEND_WAIT.other;
     case "question":
       return localRunQuestionSendWait(pending.pause.questions);
     case "steps":
@@ -676,7 +690,7 @@ export const pendingAnswerOfReply = (
     const { interruptId, questions } = pending.pause;
     const answers = localRunAnswersOfReply(
       questions,
-      questionCardDrafts.read(interruptId),
+      questionCardPicks.read(interruptId),
       words,
     );
     return answers === null ? null : { type: "question", answers };
@@ -699,8 +713,8 @@ export const pendingAnswerOfReply = (
  * message goes: answered with its words (`answer_question`), or with the
  * options picked on the card and the words right after (`answer_then_steer`);
  * or one that asks for a secret, which the box then holds back
- * (`enter_in_card`). It is the oldest open request, the one its card shows;
- * `null` for any other.
+ * (`enter_in_card`), whatever else is open. Any other is the oldest open
+ * request, the one its card shows; `null` when that asks no question.
  */
 export const liveQuestionOf = (
   requests: readonly ChatLocalRunRequest[],
@@ -709,7 +723,7 @@ export const liveQuestionOf = (
   readonly intent: "answer_question" | "answer_then_steer" | "enter_in_card";
   readonly pause: LocalRunQuestionPause;
 } | null => {
-  const open = requests.find(isChatLocalRunRequestAnswerable);
+  const open = openLocalRunRequestForMessage(requests);
   if (open?.ask.kind !== "question") {
     return null;
   }
@@ -819,25 +833,39 @@ export const replyToLiveQuestion = ({
   readonly steer: () => DraftTake;
   readonly words: string;
 }): DraftTake => {
-  const drafts = questionCardDrafts.read(interruptId);
+  const picks = questionCardPicks.read(interruptId);
   switch (intent) {
     case CHAT_SEND_INTENT.enterInCard:
       return "reply-secret-in-card";
     case CHAT_SEND_INTENT.answerThenSteer: {
-      const answers = localRunPickedAnswers(questions, drafts, words);
-      if (answers === null) {
-        return "reply-too-long";
-      }
-      void answerThenSteer({
-        answer: async () =>
-          await answer(interruptId, { type: "question", answers }),
-        onNotTaken: onRefused,
-        steer,
-      });
+      void (async () => {
+        // The reader brings an HTML parser, which only this message needs.
+        const reader = await Result.tryPromise(
+          async () => await import("@stll/chat/html-to-markdown"),
+        );
+        if (Result.isError(reader)) {
+          onRefused("reply-not-sent");
+          return;
+        }
+        const answers = localRunPickedAnswers(questions, picks, {
+          sent: words,
+          read: reader.value.readMessageHtml(words),
+        });
+        if (answers === null) {
+          onRefused("reply-too-long");
+          return;
+        }
+        await answerThenSteer({
+          answer: async () =>
+            await answer(interruptId, { type: "question", answers }),
+          onNotTaken: onRefused,
+          steer,
+        });
+      })();
       return DRAFT_TAKEN;
     }
     case CHAT_SEND_INTENT.answerQuestion: {
-      const answers = localRunAnswersOfReply(questions, drafts, words);
+      const answers = localRunAnswersOfReply(questions, picks, words);
       if (answers === null) {
         return "reply-too-long";
       }

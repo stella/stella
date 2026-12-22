@@ -15,10 +15,15 @@ import {
 } from "@stll/api-contract/chat";
 import { askUserInputSchema } from "@stll/api-contract/chat-ask-user";
 import {
+  asksForSecret,
   CHAT_LOCAL_RUN_QUESTION_TOOL,
   type LocalRunQuestionPause,
   localRunQuestionSendWait,
 } from "@stll/api-contract/chat-local-run-question";
+import {
+  chatLocalRunRequestsOf,
+  openLocalRunRequestForMessage,
+} from "@stll/api-contract/chat-local-run-request";
 import type { LocalRunToolTitleKind } from "@stll/api-contract/chat-local-run-steps";
 import { isMemberAnsweredPart } from "@stll/api-contract/chat-member-wait";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
@@ -868,10 +873,21 @@ export const openSendWaitOf = ({
       : withWaitingSubagentRunParts(awaited.parts).filter((part) =>
           isMemberAnsweredPart(part),
         );
+  const isOwnTurn = awaited === null || actsOnTurnOf(awaited.id);
+  const asked = openLocalRunRequestForMessage(
+    chatLocalRunRequestsOf(messages.at(-1)?.metadata),
+  )?.ask;
+  if (
+    isOwnTurn &&
+    ((localRunQuestion !== null && asksForSecret(localRunQuestion.questions)) ||
+      (asked?.kind === "question" && asksForSecret(asked.questions)))
+  ) {
+    return { wait: CHAT_SEND_WAIT.secretQuestion };
+  }
   if (waiting.some((part) => isApprovalRequestPart(part))) {
     return { wait: CHAT_SEND_WAIT.approval };
   }
-  if (awaited !== null && !actsOnTurnOf(awaited.id)) {
+  if (!isOwnTurn) {
     return { wait: CHAT_SEND_WAIT.other };
   }
   // The question's own call waits beside the interrupt that carries it.

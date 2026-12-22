@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import {
+  asksForSecret,
   chatLocalRunQuestionReplySchema,
   chatLocalRunQuestionsSchema,
   type LocalRunAnsweredQuestion,
@@ -272,6 +273,23 @@ export const pendingLocalRunQuestionOf = (
     }
   }
   return null;
+};
+
+/**
+ * The open request a message typed now concerns: one that asks for a secret
+ * before any other, since the words may be that secret, else the oldest.
+ */
+export const openLocalRunRequestForMessage = (
+  requests: readonly ChatLocalRunRequest[],
+): ChatLocalRunRequest | null => {
+  const open = requests.filter(isChatLocalRunRequestAnswerable);
+  return (
+    open.find(
+      ({ ask }) => ask.kind === "question" && asksForSecret(ask.questions),
+    ) ??
+    open.at(0) ??
+    null
+  );
 };
 
 /** The approval a message's run still waits on for call `toolCallId`, if any. */

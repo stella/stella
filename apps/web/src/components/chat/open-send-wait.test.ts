@@ -4,6 +4,7 @@ import type {
   ChatLocalRunQuestion,
   LocalRunQuestionPause,
 } from "@stll/api-contract/chat-local-run-question";
+import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
@@ -126,6 +127,18 @@ const CASES: readonly {
     asked: pause(question({ secret: true })),
     wait: CHAT_SEND_WAIT.secretQuestion,
   },
+  {
+    name: "a local run's secret beside an approval",
+    parts: [approval],
+    asked: pause(question({ secret: true })),
+    wait: CHAT_SEND_WAIT.secretQuestion,
+  },
+  {
+    name: "a local run's secret beside a card",
+    parts: [askUser("ask-1")],
+    asked: pause(question(), question({ id: "term", secret: true })),
+    wait: CHAT_SEND_WAIT.secretQuestion,
+  },
 ];
 
 const messagesOf = (parts: Parts): PersistedChatMessage[] => [
@@ -186,6 +199,41 @@ describe("what a message typed now finds the turn waiting for", () => {
         });
       }
     }
+  });
+
+  test("a secret question behind an earlier one", () => {
+    const asking = (
+      id: string,
+      asked: ChatLocalRunQuestion,
+    ): ChatLocalRunRequest => ({
+      requestId: `0198f3a4-6b1c-7d2e-8f3a-4b5c6d7e8f9${id}`,
+      toolCallId: `call-${id}`,
+      status: "pending",
+      ask: {
+        kind: "question",
+        questions: [{ ...asked, options: [...asked.options] }],
+      },
+    });
+    const messages = messagesOf([]).map((message) =>
+      message.role === "assistant"
+        ? {
+            ...message,
+            metadata: {
+              localRunRequests: [
+                asking("0", question()),
+                asking("1", question({ secret: true })),
+              ],
+            },
+          }
+        : message,
+    );
+    expect(
+      openSendWaitOf({
+        actsOnTurnOf: () => true,
+        localRunQuestion: pause(question()),
+        messages,
+      }),
+    ).toEqual({ wait: CHAT_SEND_WAIT.secretQuestion });
   });
 
   test("never another person's question", () => {

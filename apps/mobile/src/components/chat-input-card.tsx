@@ -29,6 +29,7 @@ import {
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
   localRunAnswersOf,
   localRunOptionLayout,
+  localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   type LocalRunQuestionPause,
   toggleLocalRunOption,
@@ -66,7 +67,7 @@ import {
   draftsOfAsk,
   grantableApproval,
   pendingInputKey,
-  questionCardDrafts,
+  questionCardPicks,
   unsentStepWords,
 } from "@/state/chat-pending-input";
 import type {
@@ -157,7 +158,9 @@ export const ChatInputCard = ({
         ) : null}
         <Text>{t(ELSEWHERE_NOTES[pending.reason])}</Text>
         <View className="flex-row flex-wrap gap-2">
-          {pending.reason === "review" || pending.reason === "other" ? (
+          {pending.reason === "review" ||
+          pending.reason === "secret-question" ||
+          pending.reason === "other" ? (
             <Button
               disabled={busy || refreshing}
               onPress={() => {
@@ -216,6 +219,7 @@ export const ChatInputCard = ({
 const ELSEWHERE_NOTES = {
   browser: "elsewhereBrowser",
   secret: "elsewhereSecret",
+  "secret-question": "elsewhereUnreadable",
   connector: "elsewhereConnector",
   other: "elsewhereUnreadable",
   review: "elsewhereReview",
@@ -717,8 +721,12 @@ export const QuestionCard = ({
   const markSent = useKeepUnsentWords(unsentOwnWords(questions, drafts));
   // A message that answers the question takes the options picked here too.
   useExternalSyncEffect(
-    () => questionCardDrafts.share(pause.interruptId, drafts),
-    [drafts, pause.interruptId],
+    () =>
+      questionCardPicks.share(
+        pause.interruptId,
+        localRunPickedOptionsOf(questions, drafts),
+      ),
+    [drafts, pause.interruptId, questions],
   );
   const send = (answers: Record<string, string[]> | null) => {
     onAnswer({ type: "question", answers }, markSent());

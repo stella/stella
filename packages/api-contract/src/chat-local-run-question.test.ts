@@ -10,6 +10,7 @@ import {
   localRunAnswersOf,
   localRunAnswersOfReply,
   localRunPickedAnswers,
+  localRunPickedOptionsOf,
   type LocalRunQuestionDraft,
   localRunQuestionPauseOf,
   localRunQuestionSendWait,
@@ -267,9 +268,24 @@ describe("answers to a local run's question", () => {
 
 describe("a message sent while a local run asks", () => {
   const openChoice = { ...governingLaw, allowsFreeText: true } as const;
-  const picked = (...labels: string[]): LocalRunQuestionDraft => ({
-    ...EMPTY_LOCAL_RUN_QUESTION_DRAFT,
-    picked: labels,
+  const asIs = (text: string) => ({ sent: text, read: text });
+
+  test("takes from the card the options picked, never typed words", () => {
+    const typed = { ownWords: true, picked: ["Lessor"], text: "open sesame" };
+    const asked = [governingLaw, signatories, passphrase];
+    expect(
+      localRunPickedOptionsOf(asked, {
+        law: { ...EMPTY_LOCAL_RUN_QUESTION_DRAFT, picked: ["Czech"] },
+        parties: typed,
+        [passphrase.id]: typed,
+      }),
+    ).toEqual({ law: ["Czech"] });
+    // Not even the options of a question that asks for a secret.
+    expect(
+      localRunPickedOptionsOf([{ ...governingLaw, secret: true }], {
+        law: { ...EMPTY_LOCAL_RUN_QUESTION_DRAFT, picked: ["Czech"] },
+      }),
+    ).toEqual({});
   });
 
   test("answers one open question only", () => {
@@ -297,14 +313,14 @@ describe("a message sent while a local run asks", () => {
     expect(
       localRunAnswersOfReply(
         [signatories],
-        { parties: picked("Lessor") },
+        { parties: ["Lessor"] },
         "and a guarantor",
       ),
     ).toEqual({ parties: ["Lessor", "and a guarantor"] });
     expect(
       localRunAnswersOfReply(
         [openChoice],
-        { law: picked("Czech") },
+        { law: ["Czech"] },
         "but not for the annex",
       ),
     ).toEqual({ law: ["Czech\nbut not for the annex"] });
@@ -316,17 +332,17 @@ describe("a message sent while a local run asks", () => {
     const answers =
       localRunPickedAnswers(
         asked,
-        {
-          parties: { ...picked("Lessor"), ownWords: true, text: words },
-          law: picked("Czech"),
-        },
-        words,
+        localRunPickedOptionsOf(asked, {
+          parties: { picked: ["Lessor"], ownWords: true, text: words },
+          law: { ...EMPTY_LOCAL_RUN_QUESTION_DRAFT, picked: ["Czech"] },
+        }),
+        asIs(words),
       ) ?? panic("The run takes the message");
     // Words typed on the card are never sent for the member.
     expect(answers).toEqual({ parties: [], law: ["Czech"] });
     expect(leavesQuestionsUnanswered(answers)).toBe(true);
     expect(chatLocalRunAnswersRefusal(asked, answers)).toBeNull();
-    expect(localRunPickedAnswers(asked, undefined, words)).toEqual({
+    expect(localRunPickedAnswers(asked, undefined, asIs(words))).toEqual({
       parties: [],
       law: [],
     });
@@ -335,18 +351,27 @@ describe("a message sent while a local run asks", () => {
     expect(
       chatLocalRunAnswersRefusal(asked, { law: ["Czech"] }),
     ).not.toBeNull();
-    expect(canSubmitLocalRunAnswers(asked, { law: picked("Czech") })).toBe(
-      false,
-    );
+    expect(
+      canSubmitLocalRunAnswers(asked, {
+        law: { ...EMPTY_LOCAL_RUN_QUESTION_DRAFT, picked: ["Czech"] },
+      }),
+    ).toBe(false);
   });
 
   test("to several questions answers none when the run would not take the message", () => {
     const longest = "a".repeat(DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH);
-    const pick = { law: picked("Czech") };
-    expect(localRunPickedAnswers([openChoice], pick, longest)).toEqual({
+    const pick = { law: ["Czech"] };
+    expect(localRunPickedAnswers([openChoice], pick, asIs(longest))).toEqual({
       law: ["Czech"],
     });
-    expect(localRunPickedAnswers([openChoice], pick, `${longest}a`)).toBeNull();
+    // Too long as its request carries it, or as the API reads it.
+    const longer = `${longest}a`;
+    for (const message of [
+      { sent: longer, read: "a" },
+      { sent: "a", read: longer },
+    ]) {
+      expect(localRunPickedAnswers([openChoice], pick, message)).toBeNull();
+    }
   });
 
   test("is no answer past the length the run takes", () => {

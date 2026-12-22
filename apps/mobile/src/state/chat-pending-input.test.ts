@@ -646,12 +646,61 @@ describe("a message sent while the turn waits", () => {
       );
       expect(secret?.intent).toBe("enter_in_card");
     }
+    // Whatever the run asked before it.
+    const command = {
+      requestId: "0198f3a4-6b1c-7d2e-8f3a-4b5c6d7e8f91",
+      toolCallId: "call-command",
+      status: "pending",
+      ask: {
+        kind: "approval",
+        message: "Run the tests",
+        reason: null,
+        toolName: null,
+        input: {},
+        approvalKind: null,
+        decisions: ["approve", "deny"],
+      },
+    } satisfies ChatLocalRunRequest;
+    const secretRequest = asking([{ ...passphrase, options: [] }]);
+    for (const earlier of [command, asking([openQuestion()])]) {
+      expect(liveQuestionOf([earlier, secretRequest], steerable)?.intent).toBe(
+        "enter_in_card",
+      );
+    }
     // Several at once: only a turn that then takes the words.
     const several = asking([openQuestion(), { ...openQuestion(), id: "term" }]);
     expect(liveQuestionOf([several], steerable)?.intent).toBe(
       "answer_then_steer",
     );
     expect(liveQuestionOf([several], notSteerable)).toBeNull();
+  });
+
+  test("stays in the box while a secret is asked for beside another wait", () => {
+    const { metadata, parts } = pausedOnQuestion;
+    const { pendingInterrupts, resumeState } = metadata.resumeSnapshot;
+    const pending = pendingInputOf({
+      message: {
+        ...pausedOnQuestion,
+        metadata: {
+          ...metadata,
+          resumeSnapshot: {
+            resumeState,
+            pendingInterrupts: [
+              approvalInterrupt("call-1"),
+              ...pendingInterrupts,
+            ],
+          },
+        },
+        parts: [...parts, serverCall("call-1", "delete_document")],
+      },
+      runTarget: LOCAL_TARGET,
+    });
+    if (pending === null) {
+      throw new Error("The turn waits for nothing");
+    }
+    expect(messageWaitOf({ anonymized: false, mayAnswer: true, pending })).toBe(
+      secretQuestion,
+    );
   });
 
   test("stays in the box while a card asks its reader for a secret, anonymized or not", () => {
@@ -677,13 +726,15 @@ describe("a message sent while the turn waits", () => {
       words: string,
     ) => {
       const calls: string[] = [];
+      const done = Promise.withResolvers<undefined>();
       const taken = replyToLiveQuestion({
         answer: async () => {
           calls.push("answer");
           return await Promise.resolve({ type: "answered" });
         },
-        onRefused: () => {
-          calls.push("refused");
+        onRefused: (reason) => {
+          calls.push(`kept: ${typeof reason === "string" ? reason : "steer"}`);
+          done.resolve(undefined);
         },
         question: {
           intent,
@@ -694,29 +745,33 @@ describe("a message sent while the turn waits", () => {
         },
         steer: () => {
           calls.push("steer");
+          done.resolve(undefined);
           return DRAFT_TAKEN;
         },
         words,
       });
-      return { calls, taken };
+      return { calls, done: done.promise, taken };
     };
-    const tooLong = "a".repeat(DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH + 1);
-    for (const intent of ["answer_question", "answer_then_steer"] as const) {
-      expect(reply(intent, tooLong)).toEqual({
-        calls: [],
-        taken: "reply-too-long",
-      });
-    }
-    expect(reply("enter_in_card", "open sesame")).toEqual({
+    const max = DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH;
+    expect(reply("answer_question", "a".repeat(max + 1))).toMatchObject({
+      calls: [],
+      taken: "reply-too-long",
+    });
+    expect(reply("enter_in_card", "open sesame")).toMatchObject({
       calls: [],
       taken: "reply-secret-in-card",
     });
-    const { calls, taken } = reply("answer_then_steer", "Two years");
-    expect(taken).toBe(DRAFT_TAKEN);
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(calls).toEqual(["answer", "steer"]);
+    // Each `*` reads as an escaped one, which the turn's limit counts.
+    for (const [words, expected] of [
+      ["Two years", ["answer", "steer"]],
+      ["a".repeat(max + 1), ["kept: reply-too-long"]],
+      ["*".repeat(max / 2 + 1), ["kept: reply-too-long"]],
+    ] as const) {
+      const { calls, done, taken } = reply("answer_then_steer", words);
+      expect(taken).toBe(DRAFT_TAKEN);
+      await done;
+      expect(calls).toEqual([...expected]);
+    }
   });
 
   test("hands several questions' words over only once the run took the options", async () => {
@@ -1180,10 +1235,10 @@ describe("a turn a coding agent paused on its question", () => {
         message: pausedOnQuestion,
         runTarget: { kind: "cloud" },
       }),
-    ).toEqual({ type: "elsewhere", reason: "other" });
+    ).toEqual({ type: "elsewhere", reason: "secret-question" });
     expect(
       pendingInputOf({ message: pausedOnQuestion, runTarget: undefined }),
-    ).toEqual({ type: "elsewhere", reason: "other" });
+    ).toEqual({ type: "elsewhere", reason: "secret-question" });
   });
 
   test("sends answers the server accepts, keeping the call as stored", () => {

@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { askUserOutputOfReply } from "@stll/api-contract/chat-ask-user-draft";
 import {
@@ -20,7 +20,7 @@ import type { OpenSendWait } from "@/components/chat/chat-ui-tools";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   askUserCardDrafts,
-  localRunCardDrafts,
+  localRunCardPicks,
 } from "@/features/chat/chat-question-drafts";
 import {
   CHAT_STEER_REFUSAL_MESSAGES,
@@ -287,11 +287,18 @@ export const replyToQuestion = async ({
   };
   if (asked.wait === CHAT_SEND_WAIT.questionSet) {
     const { interruptId, questions } = asked.pause;
-    const picked = localRunPickedAnswers(
-      questions,
-      localRunCardDrafts.read(interruptId),
-      html,
+    const picks = localRunCardPicks.read(interruptId);
+    // The reader brings an HTML parser, which only this message needs.
+    const reader = await Result.tryPromise(
+      async () => await import("@stll/chat/html-to-markdown"),
     );
+    if (Result.isError(reader)) {
+      return kept("not_sent");
+    }
+    const picked = localRunPickedAnswers(questions, picks, {
+      sent: html,
+      read: reader.value.readMessageHtml(html),
+    });
     if (picked === null) {
       return kept("too_long");
     }
@@ -338,7 +345,7 @@ export const replyToQuestion = async ({
       const { interruptId, questions } = question.pause;
       const answers = localRunAnswersOfReply(
         questions,
-        localRunCardDrafts.read(interruptId),
+        localRunCardPicks.read(interruptId),
         words,
       );
       return answers === null

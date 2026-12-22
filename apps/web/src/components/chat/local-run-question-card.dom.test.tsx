@@ -61,6 +61,8 @@ const { openChatThreadDomPage } =
   await import("@/components/chat/chat-thread-dom-page");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
+const { localRunCardPicks } =
+  await import("@/features/chat/chat-question-drafts");
 const { THREAD_MESSAGE } = await import("@/features/chat/chat-question-reply");
 const { invalidateChatThread } = await import("@/features/chat/queries");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -362,6 +364,25 @@ describe("local run question card", () => {
     expect(view.container.textContent).not.toContain(
       messages.chat.localRunQuestion.secretAnswer,
     );
+  });
+
+  test("shares only the options picked on it, never what is typed", async () => {
+    const { view } = mountCard();
+    fireEvent.click(button("Czech"));
+    fireEvent.click(button(messages.chat.askUser.custom));
+    fireEvent.change(screen.getByLabelText(signatories.prompt), {
+      target: { value: "The guarantor signs too" },
+    });
+    fireEvent.change(screen.getByLabelText(passphrase.prompt), {
+      target: { value: "open sesame" },
+    });
+    expect(localRunCardPicks.read(pause.interruptId)).toEqual({
+      [governingLaw.id]: ["Czech"],
+    });
+    await act(async () => {
+      view.unmount();
+    });
+    expect(localRunCardPicks.read(pause.interruptId)).toBeUndefined();
   });
 
   test("own words left unsent go to the composer when the card closes; a secret's never do", async () => {
@@ -1362,17 +1383,20 @@ describe("a local run's question beside its running turn", () => {
   test("a message too long to hand over says so, whatever it asks for", async () => {
     // Longer than a turn takes mid-turn, which once let it wait unanswered.
     const long = `<p>${"a".repeat(DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH)}</p>`;
-    for (const questions of [
-      [openLaw],
-      [openLaw, signatories],
-    ] satisfies AskedQuestions[]) {
+    // Short enough as sent, too long once each `*` reads as an escaped one.
+    const escaped = `<p>${"*".repeat(DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH / 2 + 1)}</p>`;
+    for (const [questions, content] of [
+      [[openLaw], long],
+      [[openLaw, signatories], long],
+      [[openLaw, signatories], escaped],
+    ] satisfies [AskedQuestions, string][]) {
       const { handed, queued, send, server } = await openAsking(
         questions,
         { type: "answered" },
         "steered",
       );
       const notices = heardNotices();
-      expect(await send("send", long)).toEqual({ kind: "kept" });
+      expect(await send("send", content)).toEqual({ kind: "kept" });
       expect(notices()).toMatchObject([{ title: KEPT.tooLong }]);
       expect(handed).toEqual([]);
       expect(queued).toEqual([]);
