@@ -342,7 +342,6 @@
         "warn": "Pytaj, gdy inni mogą otworzyć sprawę"
       },
       "description": "Członkowie łączą własne konto Microsoft i importują pliki do spraw. stella odczytuje tylko to, co dany członek może otworzyć w Microsoft 365.",
-      "disableConfirm": "Wyłącz",
       "disableDescription": "Połączenia wszystkich członków z Microsoft zostaną usunięte, a zapisane logowania skasowane. Zaimportowane już dokumenty pozostaną w swoich sprawach. Jeśli ponownie włączysz tę funkcję, członkowie będą musieli połączyć się ponownie.",
       "disableInputLabel": "Wpisz {confirmation}, aby wyłączyć",
       "disableTitle": "Wyłączyć SharePoint i OneDrive?",

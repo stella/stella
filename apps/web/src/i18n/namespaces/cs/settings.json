@@ -587,8 +587,7 @@
         "regenerateConfirmDescription": "Vaše stávající záložní kódy okamžitě přestanou fungovat.",
         "regenerateConfirmTitle": "Obnovit záložní kódy?",
         "regenerateOtpDescription": "Na váš e-mail jsme odeslali ověřovací kód. Pro potvrzení obnovení záložních kódů jej zadejte níže.",
-        "scanQrDescription": "Naskenujte tento QR kód ověřovací aplikací nebo zadejte klíč nastavení ručně.",
-        "turnOn": "Zapnout"
+        "scanQrDescription": "Naskenujte tento QR kód ověřovací aplikací nebo zadejte klíč nastavení ručně."
       },
       "wordEditIdentity": "Identita pro úpravy ve Wordu",
       "wordEditIdentitySaved": "Identita pro úpravy ve Wordu aktualizována",

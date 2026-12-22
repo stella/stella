@@ -342,7 +342,6 @@
         "warn": "Preguntar si otras personas pueden abrir el asunto"
       },
       "description": "Los miembros conectan su propia cuenta de Microsoft e importan archivos a los asuntos. stella solo lee lo que cada miembro puede abrir en Microsoft 365.",
-      "disableConfirm": "Desactivar",
       "disableDescription": "Se eliminará la conexión de Microsoft de todos los miembros y se borrará su inicio de sesión almacenado. Los documentos ya importados permanecen en sus asuntos. Los miembros tendrán que volver a conectarse si vuelves a activar la función.",
       "disableInputLabel": "Escribe {confirmation} para desactivarlo",
       "disableTitle": "¿Desactivar SharePoint y OneDrive?",

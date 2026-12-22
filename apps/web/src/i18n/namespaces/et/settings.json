@@ -587,8 +587,7 @@
         "regenerateConfirmDescription": "Teie praegused varukoodid lakkavad kohe töötamast.",
         "regenerateConfirmTitle": "Kas luua varukoodid uuesti?",
         "regenerateOtpDescription": "Saatsime teie e-postile kinnituskoodi. Varukoodide taasloomise kinnitamiseks sisestage see allpool.",
-        "scanQrDescription": "Skannige see QR-kood oma autentimisrakendusega või sisestage seadistusvõti käsitsi.",
-        "turnOn": "Lülita sisse"
+        "scanQrDescription": "Skannige see QR-kood oma autentimisrakendusega või sisestage seadistusvõti käsitsi."
       },
       "wordEditIdentity": "Wordi muudatuste identiteet",
       "wordEditIdentitySaved": "Wordi muudatuste isik uuendatud",

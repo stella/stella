@@ -342,7 +342,6 @@
         "warn": "Demander si d’autres personnes peuvent ouvrir le dossier"
       },
       "description": "Les membres connectent leur propre compte Microsoft et importent des fichiers dans les dossiers. stella lit uniquement ce que chaque membre peut ouvrir dans Microsoft 365.",
-      "disableConfirm": "Désactiver",
       "disableDescription": "La connexion Microsoft de chaque membre est supprimée et sa session enregistrée est effacée. Les documents déjà importés restent dans leurs dossiers. Les membres devront se reconnecter si vous réactivez cette fonction.",
       "disableInputLabel": "Saisissez {confirmation} pour désactiver",
       "disableTitle": "Désactiver SharePoint et OneDrive ?",

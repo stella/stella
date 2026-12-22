@@ -30,6 +30,7 @@
     "internalLibrary.footnotesHeading",
     "internalLibrary.notesTab",
     "internalLibrary.organizationVisibility",
+    "knowledge.agentSkills.create.emptyFile",
     "knowledge.agentSkills.renameFile",
     "knowledge.playbooks.approval.approve",
     "knowledge.playbooks.optionsLabel",
@@ -172,6 +173,8 @@
     "inspector.review.presence.present",
     "inspector.review.standardColumn",
     "internalLibrary.caseLawHeading",
+    "internalLibrary.chooseFiles",
+    "internalLibrary.commentariesTab",
     "internalLibrary.contentsTab",
     "internalLibrary.filterShared",
     "internalLibrary.importing",
@@ -183,6 +186,8 @@
     "internalLibrary.titleLabel",
     "internalLibrary.workTitleLabel",
     "internalLibrary.yearLabel",
+    "knowledge.agentSkills.create.chooseFiles",
+    "knowledge.agentSkills.create.sourcesBooks",
     "knowledge.agentSkills.newFolder",
     "knowledge.library.draft",
     "knowledge.library.integrations.title",
@@ -1929,6 +1934,10 @@
       "pl",
       "pt-BR",
       "sk"
+    ],
+    "knowledge.agentSkills.create.countryWithEu": [
+      "de",
+      "hu"
     ],
     "knowledge.agentSkills.newFileFilenamePlaceholder": [
       "ar",

@@ -587,8 +587,7 @@
         "regenerateConfirmDescription": "A meglévő biztonsági kódjai azonnal érvényüket vesztik.",
         "regenerateConfirmTitle": "Újragenerálja a biztonsági kódokat?",
         "regenerateOtpDescription": "Küldtünk egy ellenőrző kódot az e-mail címére. A biztonsági kódok újragenerálásának megerősítéséhez adja meg alább.",
-        "scanQrDescription": "Olvassa be ezt a QR-kódot a hitelesítő alkalmazásával, vagy adja meg manuálisan a beállítási kulcsot.",
-        "turnOn": "Bekapcsolás"
+        "scanQrDescription": "Olvassa be ezt a QR-kódot a hitelesítő alkalmazásával, vagy adja meg manuálisan a beállítási kulcsot."
       },
       "wordEditIdentity": "Word-szerkesztési azonosító",
       "wordEditIdentitySaved": "Word-szerkesztési azonosító frissítve",
