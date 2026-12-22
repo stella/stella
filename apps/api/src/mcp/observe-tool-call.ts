@@ -31,11 +31,17 @@ import { classifyMcpMetricToolName } from "@/api/mcp/metric-tool-name";
 import {
   addMcpSlotWait,
   currentMcpMetricTransport,
+  currentMcpRequestBytes,
+  setMcpMetricCapabilityId,
 } from "@/api/mcp/request-metrics";
 import {
   ALL_MCP_TOOL_DEFINITIONS,
   getStaticMcpToolDefinition,
 } from "@/api/mcp/static-tool-definitions";
+import {
+  type McpToolCallCapability,
+  runWithMcpToolCallCapability,
+} from "@/api/mcp/tool-call-capability";
 import {
   getMcpToolCallAnalyticsOutcome,
   getMcpToolCallOutcome,
@@ -334,14 +340,20 @@ export const observeMcpToolCall = async ({
         let slotWaitMs: number | undefined;
         // Filled only by a tool that times its phases.
         const phases: McpToolCallPhases = {};
+        // Filled only by a capability executor that resolved its capability.
+        const capability: McpToolCallCapability = {};
         try {
           const result = await runWithMcpToolCallPhases(
             phases,
             async () =>
-              await runWithPublicReadSlotWaitSink((waitedMs) => {
-                slotWaitMs = (slotWaitMs ?? 0) + waitedMs;
-                addMcpSlotWait(waitedMs);
-              }, run),
+              await runWithMcpToolCallCapability(
+                capability,
+                async () =>
+                  await runWithPublicReadSlotWaitSink((waitedMs) => {
+                    slotWaitMs = (slotWaitMs ?? 0) + waitedMs;
+                    addMcpSlotWait(waitedMs);
+                  }, run),
+              ),
           );
           outcome = getMcpToolCallOutcome(result);
           resultOutcome = getMcpToolCallAnalyticsOutcome(result);
@@ -352,12 +364,22 @@ export const observeMcpToolCall = async ({
           throw error;
         } finally {
           const durationMs = performance.now() - startedAt;
+          const requestBytes = currentMcpRequestBytes();
+          if (capability.id !== undefined) {
+            setMcpMetricCapabilityId(capability.id);
+          }
           logger.info("mcp.tool_call.completed", {
             event: "mcp_tool_call",
             tool,
             mode,
             outcome,
             duration_ms: durationMs,
+            ...(capability.id === undefined
+              ? {}
+              : { capability_id: capability.id }),
+            ...(requestBytes === undefined
+              ? {}
+              : { request_bytes: requestBytes }),
             ...(slotWaitMs === undefined
               ? {}
               : { slot_wait_ms: Math.round(slotWaitMs) }),

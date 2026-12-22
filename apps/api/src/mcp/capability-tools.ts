@@ -111,6 +111,7 @@ import {
   PUBLIC_FIELD_NAME,
   withPublicFieldNames,
 } from "@/api/mcp/public-field-names";
+import { recordMcpToolCallCapability } from "@/api/mcp/tool-call-capability";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import { defineMcpToolSet } from "@/api/mcp/tool-types";
 import type {
@@ -373,6 +374,18 @@ export const loadCapabilityCatalog = getCatalog;
 const getCatalogById = loadOnce(
   async () => new Map((await getCatalog()).map((entry) => [entry.id, entry])),
 );
+
+/** The entry an executor call names, recorded as what the call is spent on. */
+const resolveCalledCapability = async (
+  id: string,
+): Promise<CatalogEntry | undefined> => {
+  const entry = (await getCatalogById()).get(id);
+  if (entry !== undefined) {
+    recordMcpToolCallCapability(entry);
+  }
+  return entry;
+};
+
 const getDispatchById = loadOnce(async () => {
   const generated = await import("./generated/capability-dispatch");
   return new Map<string, CapabilityDispatchEntry>(
@@ -2231,7 +2244,7 @@ export const invokedCapabilityConsumesServices = async ({
     // Invalid calls reach canonical validation without executing work.
     return Result.ok(false);
   }
-  const entry = (await getCatalogById()).get(parsed.output.capability);
+  const entry = await resolveCalledCapability(parsed.output.capability);
   if (
     entry === undefined ||
     entry.access !== access ||
@@ -2298,7 +2311,7 @@ const invokeCapabilityHandler = async ({
     return catalogRefusal;
   }
 
-  const entry = (await getCatalogById()).get(id);
+  const entry = await resolveCalledCapability(id);
 
   // 1. Unknown id -> not_found with a closest-id hint.
   if (!entry) {
