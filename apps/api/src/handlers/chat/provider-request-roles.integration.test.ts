@@ -11,6 +11,7 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_TOOL_POLICY_KIND } from "@stll/api-contract";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import { CHAT_PROMPT_IMPROVEMENT_STRATEGIES } from "@stll/api-contract/chat-prompt-improvement";
+import type { SkillBlindTestPoint } from "@stll/api-contract/skill-blind-test";
 import { repoRelativePath } from "@stll/portable-path";
 import { createTestState } from "@stll/test-state";
 
@@ -48,6 +49,18 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runChatThreadCompaction } from "@/api/lib/chat/thread-compaction";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createRootRunActor } from "@/api/lib/root-scoped-db";
+import { brandPersistedSkillBlindTestId } from "@/api/lib/safe-id-boundaries";
+import type { FrozenSkill } from "@/api/lib/skill-blind-tests/contract";
+import {
+  answerBlind,
+  explainMisses,
+  listOutcomePoints,
+  matchAnswers,
+  settleAnswerModel,
+} from "@/api/lib/skill-blind-tests/model";
+import type { BlindTestModelDeps } from "@/api/lib/skill-blind-tests/model";
+import { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
 import {
   insertTestSkill,
   latestTestSkillRevisionId,
@@ -91,7 +104,10 @@ import type {
   ReplayedRequest,
 } from "@/api/tests/helpers/provider-wire-replay";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  driverScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -264,6 +280,45 @@ const seedSkill = async () => {
     skillId,
   };
 };
+
+const BLIND_TEST_SKILL: FrozenSkill = {
+  id: toSafeId<"agentSkill">(Bun.randomUUIDv7()),
+  name: "lease-review",
+  description: "Reviews the end of a lease.",
+  files: [
+    { path: "SKILL.md", content: "Read references/term.md first." },
+    { path: "references/term.md", content: "State the date the lease ends." },
+  ],
+};
+
+const BLIND_TEST_POINT = {
+  id: "p1",
+  kind: "conclusion",
+  text: "The lease ended on 30 June.",
+  quote: null,
+} as const satisfies SkillBlindTestPoint;
+
+/** A test's run, whose token ceiling allows every call. */
+const blindTestDeps = (run: TaskRun): BlindTestModelDeps => ({
+  abortSignal: AbortSignal.timeout(TASK_REQUEST_TIMEOUT_MS),
+  actor: createRootRunActor(
+    {
+      organizationId: ids.orgA,
+      runId: Bun.randomUUIDv7(),
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+    },
+    brandPersistedSkillBlindTestId,
+    applicationRoleDatabase(testDb),
+  ),
+  admission: testModelAdmission(ids.orgA, "skill-blind-tests.background"),
+  managedAIResidency: "eu",
+  mayContinue: async () => await Promise.resolve(Result.ok()),
+  orgAIConfig: run.orgAIConfig,
+  reserveTokens: async () => await Promise.resolve(Result.ok()),
+  resolveTextModel: resolveTanStackTextModel,
+  settleTokens: async () => await Promise.resolve(),
+});
 
 /**
  * Every request builder of the chat surface other than the chat turn, keyed
@@ -614,6 +669,52 @@ const TASK_REQUESTS = {
       );
     },
   },
+  // Both answers of a test, then the three requests that compare them.
+  "skill-blind-test": {
+    file: "lib/skill-blind-tests/model.ts",
+    task: "chat",
+    settings: { caching: false, sendMode: false },
+    run: async (run) => {
+      const deps = blindTestDeps(run);
+      const model = (await settleAnswerModel(null, deps)).unwrap(
+        "The organization's model answers a test",
+      );
+      const documents = ["The lease ends on 30 June."];
+      const answer = { text: "The lease ends in June.", filesOpened: [] };
+      await answerBlind({ documents, skill: null }, model, deps);
+      await answerBlind({ documents, skill: BLIND_TEST_SKILL }, model, deps);
+      await listOutcomePoints("The lease ended on 30 June.", deps);
+      await matchAnswers(
+        {
+          outcome: "The lease ended on 30 June.",
+          plainAnswer: answer,
+          points: [BLIND_TEST_POINT],
+          random: () => 0,
+          skillAnswer: answer,
+        },
+        deps,
+      );
+      await explainMisses(
+        {
+          comparison: {
+            extras: [],
+            results: [
+              {
+                cause: null,
+                point: BLIND_TEST_POINT,
+                withSkill: { quote: null, verdict: "missed" },
+                withoutSkill: { quote: null, verdict: "missed" },
+              },
+            ],
+          },
+          documents,
+          skill: BLIND_TEST_SKILL,
+          skillAnswer: answer,
+        },
+        deps,
+      );
+    },
+  },
 } as const satisfies Record<
   string,
   {
@@ -631,7 +732,10 @@ type TaskRequestName = keyof typeof TASK_REQUESTS;
  * no chat-surface builder uses is never sent from it.
  */
 const MODEL_TASK_COVERAGE = {
-  chat: { covered: "The chat turn, and the compaction summaries." },
+  chat: {
+    covered:
+      "The chat turn, the compaction summaries and the blind tests of a skill.",
+  },
   "short-text": {
     covered:
       "Titles, suggestions, recaps, subagents, browsing (the browse role inherits it) and skills.",

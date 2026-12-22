@@ -29,6 +29,7 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { transition } from "@/api/lib/db/transitions";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { STANDARD_DOCUMENT_RUN_LIMITS } from "@/api/lib/queue/document-run-queue";
@@ -257,23 +258,25 @@ export const listSkillBlindTests = async (
     userId,
   }: BlindTestOwner & { skillId: SafeId<"agentSkill"> },
 ) => {
-  const rows = await tx
-    .select({
-      ...SUMMARY,
-      decisions: skillBlindTests.decisions,
-      comparison: STEP_COLUMNS.comparison,
-    })
-    .from(skillBlindTests)
-    .leftJoin(workspaces, MATTER_OF_TEST)
-    .where(
-      and(
-        eq(skillBlindTests.skillId, skillId),
-        eq(skillBlindTests.organizationId, organizationId),
-        eq(skillBlindTests.userId, userId),
-      ),
-    )
-    .orderBy(desc(skillBlindTests.id))
-    .limit(SKILL_BLIND_TEST_LIMITS.listed);
+  const { rows } = await readCapped(
+    tx
+      .select({
+        ...SUMMARY,
+        decisions: skillBlindTests.decisions,
+        comparison: STEP_COLUMNS.comparison,
+      })
+      .from(skillBlindTests)
+      .leftJoin(workspaces, MATTER_OF_TEST)
+      .where(
+        and(
+          eq(skillBlindTests.skillId, skillId),
+          eq(skillBlindTests.organizationId, organizationId),
+          eq(skillBlindTests.userId, userId),
+        ),
+      )
+      .orderBy(desc(skillBlindTests.id)),
+    SKILL_BLIND_TEST_LIMITS.listed,
+  );
   const refusals = await matterRefusals(tx, {
     organizationId,
     userId,

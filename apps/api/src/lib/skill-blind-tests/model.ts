@@ -10,6 +10,10 @@ import type {
 import { runSubagent } from "@/api/handlers/chat/subagent-runner";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
+import {
+  generateArtefact,
+  readUnsourcedArtefact,
+} from "@/api/lib/ai-generation/provenance";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -75,6 +79,8 @@ import { formatModelRef } from "@/api/lib/tanstack-ai-models";
 const SERVICE_TIER = "standard" as const;
 const CALL_TIMEOUT_MS = 180_000;
 const FEATURE = "skill-blind-test";
+/** A test reads documents of a matter and a skill, never a stored decision. */
+const NO_DECISION_SOURCES = { decisionIds: [], inputs: [] } as const;
 const ANSWER_FAILED = failureSink({
   event: "skillblindtest.answer_failed",
   expected: [],
@@ -342,53 +348,65 @@ const generateStep = async <TSchema extends v.GenericSchema>(
   });
   const generated = await Result.tryPromise({
     try: async () =>
-      await generateTanStackObjectForTask({
-        userId: admission.userId,
-        dataClass: "customer",
-        task: BLIND_TEST_MODEL_TASK,
-        orgAIConfig: deps.orgAIConfig,
-        managedAIResidency: deps.managedAIResidency,
-        organizationId: actor.organizationId,
-        admission,
-        analytics,
-        caching: resolveCaching({
-          promptCachingEnabled: false,
-          task: BLIND_TEST_MODEL_TASK,
-          scopeKey: null,
-        }),
-        serviceTier: SERVICE_TIER,
-        tenantWorkspaceIds: [actor.workspaceId],
-        system,
-        messages: [{ role: "user", content }],
-        abortSignal: deps.abortSignal,
-        deadlineMs: CALL_TIMEOUT_MS,
-        outputTokenBudget: comparisonOutputBudget(
-          () => promptTokens + answeredTokens,
-        ),
-        outputSchema,
-        resolveTextModel: deps.resolveTextModel,
-        beforeEachDispatch: async (request) => {
-          const outputLimit = outputLimitOf(request);
-          const reserved = await budget.reserve({
-            promptTokens: promptTokens + writtenTokens,
-            outputLimit,
-          });
-          if (Result.isError(reserved)) {
-            ended.refusal = reserved.error;
-          }
-          writtenTokens += outputLimit;
-          return reserved;
-        },
-        middleware: [
-          {
-            name: "skill-blind-test-tokens",
-            onUsage: async (_ctx, { completionTokens, totalTokens }) => {
-              answeredTokens += completionTokens;
-              await budget.settle(totalTokens);
-            },
-          },
-        ],
-      }),
+      readUnsourcedArtefact(
+        (
+          await generateArtefact({
+            generator: "apps/api/src/lib/skill-blind-tests/model.ts",
+            sources: NO_DECISION_SOURCES,
+            generate: async () =>
+              await generateTanStackObjectForTask({
+                userId: admission.userId,
+                dataClass: "customer",
+                task: BLIND_TEST_MODEL_TASK,
+                orgAIConfig: deps.orgAIConfig,
+                managedAIResidency: deps.managedAIResidency,
+                organizationId: actor.organizationId,
+                admission,
+                analytics,
+                caching: resolveCaching({
+                  promptCachingEnabled: false,
+                  task: BLIND_TEST_MODEL_TASK,
+                  scopeKey: null,
+                }),
+                serviceTier: SERVICE_TIER,
+                tenantWorkspaceIds: [actor.workspaceId],
+                system,
+                messages: [{ role: "user", content }],
+                abortSignal: deps.abortSignal,
+                deadlineMs: CALL_TIMEOUT_MS,
+                outputTokenBudget: comparisonOutputBudget(
+                  () => promptTokens + answeredTokens,
+                ),
+                outputSchema,
+                resolveTextModel: deps.resolveTextModel,
+                beforeEachDispatch: async (request) => {
+                  const outputLimit = outputLimitOf(request);
+                  const reserved = await budget.reserve({
+                    promptTokens: promptTokens + writtenTokens,
+                    outputLimit,
+                  });
+                  if (Result.isError(reserved)) {
+                    ended.refusal = reserved.error;
+                  }
+                  writtenTokens += outputLimit;
+                  return reserved;
+                },
+                middleware: [
+                  {
+                    name: "skill-blind-test-tokens",
+                    onUsage: async (
+                      _ctx,
+                      { completionTokens, totalTokens },
+                    ) => {
+                      answeredTokens += completionTokens;
+                      await budget.settle(totalTokens);
+                    },
+                  },
+                ],
+              }),
+          })
+        ).unwrap("A blind test cites no decisions, so its sources always fit"),
+      ),
     catch: (cause) => cause,
   });
   if (ended.refusal !== null) {
