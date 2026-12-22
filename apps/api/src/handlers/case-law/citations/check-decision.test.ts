@@ -127,10 +127,11 @@ test.each([
         keySource: "byok",
       },
     });
-    if (result.type !== "failed" || result.reason !== "failed") {
-      return panic("Expected a failed check");
-    }
-    const refusal = citationCheckIncomplete(result.failureReason);
+    const failureReason =
+      result.type === "failed" && result.reason === "failed"
+        ? result.failureReason
+        : panic("Expected a failed check");
+    const refusal = citationCheckIncomplete(failureReason);
     expect(readFailureBrand(refusal)?.reason).toBe(reason);
     // The caller's answer does not change with the reason.
     expect(refusal).toMatchObject({

@@ -10,11 +10,14 @@
 import type { ActionAdmissionCode } from "./action-admission";
 import type { AI_FAILURE_CODES } from "./ai-errors";
 import type { DecisionTypeKind } from "./case-law-decision-types";
+import type { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "./citation-check-codes";
 import type {
   API_VALIDATION_ERROR_CODE,
   CHAT_THREAD_NOT_FOUND_ERROR_CODE,
 } from "./error";
 import type { HandlerErrorCode } from "./handler-refusal";
+
+export { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "./citation-check-codes";
 
 /** The findings a judgment can return. `uncertain` is not one of them: it is
  *  what the endpoint answers when the reading did not clear its floor. */
@@ -44,10 +47,6 @@ export const CITED_AS = {
   REFERENCE: "reference",
   LINK: "link",
 } as const;
-
-/** Refuses a check of an answer from a chat that ever used anonymized mode. */
-export const CITATION_CHECK_CHAT_ANONYMIZED_CODE =
-  "citation_check_chat_anonymized";
 
 /**
  * Every code a check ends with instead of an answer: its own refusals, and
