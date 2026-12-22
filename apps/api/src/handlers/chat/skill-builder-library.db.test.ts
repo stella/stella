@@ -22,6 +22,7 @@ import {
 import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -115,8 +116,10 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
     orgAIConfig: null,
     organizationId,
     pastChatScope: { type: PAST_CHAT_SCOPE_TYPE.allChats },
+    pinServerValidatedWorkspaceId: () => true,
     recordAuditEvent: async () => undefined,
     refRegistry,
+    registryDispatch: BUSINESS_REGISTRY_DISPATCH,
     requestWorkspaceId: null,
     resolveMemorySourceWorkspaceIds: () => [],
     safeDb,
