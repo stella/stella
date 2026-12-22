@@ -13,7 +13,7 @@ import type {
   ChatStepLedger,
   ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
-import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
+import { isPublicLegislationPageCountry } from "@stll/api-contract/legislation-publication";
 import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
 import {
   polishActCitation,
@@ -1005,7 +1005,7 @@ const actNameInAnswer = (
 export const groupSourceEntries = ({
   appOrigins,
   entries,
-  isPublished = isPublicLegislationCountry,
+  isPublished = isPublicLegislationPageCountry,
   parts,
 }: {
   appOrigins: ReadonlySet<string>;
