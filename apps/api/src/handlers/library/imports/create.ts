@@ -16,6 +16,7 @@ import {
   LIBRARY_WORK_NOT_FOUND_CODE,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
+import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -69,8 +70,6 @@ import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
-const MAX_IMPORT_BATCH_FILES = 100;
-
 const trimmedString = (maxLength: number) =>
   v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxLength));
 
@@ -110,7 +109,7 @@ export const importCommitManifestSchema = v.strictObject({
   parts: v.pipe(
     v.array(importPartManifestSchema),
     v.minLength(1),
-    v.maxLength(MAX_IMPORT_BATCH_FILES),
+    v.maxLength(LIBRARY_IMPORT_MAX_FILES),
   ),
 });
 
@@ -123,7 +122,7 @@ const commitLibraryImportBodySchema = v.strictObject({
     v.pipe(
       v.array(fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.document })),
       v.minLength(1),
-      v.maxLength(MAX_IMPORT_BATCH_FILES),
+      v.maxLength(LIBRARY_IMPORT_MAX_FILES),
     ),
   ]),
 });

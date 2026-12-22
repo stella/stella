@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import type { LibraryCitationResolutionReason } from "@stll/api-contract/library";
+import { LIBRARY_MARKDOWN_MAX_LISTED_LINKS } from "@stll/api-contract/library-markdown";
 import type { Temporal } from "@stll/time";
 
 import { getAppOrigins } from "@/api/lib/mcp-connectors/app-urls";
@@ -31,9 +32,6 @@ const STATED_LINK_CHECK_SINK = failureSink({
   event: "library.stated_link_check_failed",
   expected: [],
 });
-
-/** A book with more is wrong in one way many times; the count tells how many. */
-const MAX_LISTED_LINKS = 200;
 
 type UnconfirmedLink = {
   /** The line of the file. */
@@ -122,7 +120,10 @@ export const reportStatedLinks = async ({
     ...countStatedLinks(
       checked.value.map(({ target }) => target.resolutionReason),
     ),
-    unconfirmed: [...notFound, ...notChecked].slice(0, MAX_LISTED_LINKS),
-    truncated: unconfirmed.length > MAX_LISTED_LINKS,
+    unconfirmed: [...notFound, ...notChecked].slice(
+      0,
+      LIBRARY_MARKDOWN_MAX_LISTED_LINKS,
+    ),
+    truncated: unconfirmed.length > LIBRARY_MARKDOWN_MAX_LISTED_LINKS,
   };
 };

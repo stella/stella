@@ -7,6 +7,7 @@ import {
   LIBRARY_EDITION_NOT_FOUND_CODE,
   LIBRARY_SOURCE_EMPTY_CODE,
 } from "@stll/api-contract/library";
+import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { Temporal } from "@stll/time";
 
@@ -33,7 +34,6 @@ import { reportStatedLinks } from "@/api/lib/library/stated-link-report";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
-const MAX_IMPORT_BATCH_FILES = 100;
 const LINK_REPORT_CONCURRENCY = 2;
 
 export const editorialCutoffDateSchema = v.nullable(
@@ -67,7 +67,7 @@ const singleOrManyFilesSchema = v.union([
   v.pipe(
     v.array(fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.document })),
     v.minLength(1),
-    v.maxLength(MAX_IMPORT_BATCH_FILES),
+    v.maxLength(LIBRARY_IMPORT_MAX_FILES),
   ),
 ]);
 
@@ -310,12 +310,12 @@ const inspectLibraryImport = createSafeRootHandler(
     const organizationId = session.activeOrganizationId;
     const rawFiles = Array.isArray(body.files) ? body.files : [body.files];
 
-    if (rawFiles.length === 0 || rawFiles.length > MAX_IMPORT_BATCH_FILES) {
+    if (rawFiles.length === 0 || rawFiles.length > LIBRARY_IMPORT_MAX_FILES) {
       return Result.err(
         new HandlerError({
           status: 400,
           code: LIBRARY_SOURCE_EMPTY_CODE,
-          message: `Import batch must contain between 1 and ${String(MAX_IMPORT_BATCH_FILES)} files.`,
+          message: `Import batch must contain between 1 and ${String(LIBRARY_IMPORT_MAX_FILES)} files.`,
         }),
       );
     }

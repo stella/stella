@@ -3,6 +3,14 @@ import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { isApiDate } from "@stll/api-contract/api-date";
+import {
+  LIBRARY_FRONT_MATTER_FIELDS,
+  LIBRARY_LAW_REFERENCE_TYPES,
+  LIBRARY_MARKDOWN_MAX_AUTHORS,
+  LIBRARY_MARKDOWN_MAX_REFERENCES,
+  LIBRARY_MARKDOWN_MAX_VALUE_LENGTH,
+  type LibraryFrontMatterField,
+} from "@stll/api-contract/library-markdown";
 
 import { arrayOrEmpty } from "@/api/lib/array";
 import { isRecord } from "@/api/lib/type-guards";
@@ -16,23 +24,11 @@ import { parseLawAddress } from "./law-address";
  * read is named in `problems` and the rest still counts.
  */
 
-const FIELDS = [
-  "title",
-  "author",
-  "edition",
-  "issued",
-  "publisher",
-  "ISBN",
-  "language",
-  "law-as-of",
-  "comments-on",
-  "references",
-] as const;
-type FieldName = (typeof FIELDS)[number];
+type FieldName = LibraryFrontMatterField;
 
 const frontMatterProblemSchema = v.strictObject({
   /** The field that could not be used; `block` where no field could be read. */
-  field: v.picklist([...FIELDS, "block"]),
+  field: v.picklist([...LIBRARY_FRONT_MATTER_FIELDS, "block"]),
   /** The line of the file. */
   line: v.number(),
 });
@@ -75,14 +71,7 @@ export const bookDescriptionSchema = v.strictObject({
 });
 export type BookDescription = v.InferOutput<typeof bookDescriptionSchema>;
 
-/** The CSL item types of statutes, treaties and decisions. */
-const LAW_TYPES: ReadonlySet<string> = new Set([
-  "bill",
-  "legal_case",
-  "legislation",
-  "regulation",
-  "treaty",
-]);
+const LAW_TYPES: ReadonlySet<string> = new Set(LIBRARY_LAW_REFERENCE_TYPES);
 
 export type BookReference = {
   /** What the text shows in place of the key. */
@@ -92,10 +81,6 @@ export type BookReference = {
   /** What its CSL type says it is; a file may leave the type out. */
   kind: "law" | "other";
 };
-
-const MAX_AUTHORS = 64;
-const MAX_REFERENCES = 10_000;
-const MAX_VALUE_LENGTH = 1024;
 
 const NOT_STATED = { type: "not_stated" } as const;
 const UNREADABLE = { type: "unreadable" } as const;
@@ -118,7 +103,7 @@ const textOf = (value: unknown): string | null => {
     return null;
   }
   const text = String(value).replace(/\s+/gu, " ").trim();
-  return text === "" ? null : text.slice(0, MAX_VALUE_LENGTH);
+  return text === "" ? null : text.slice(0, LIBRARY_MARKDOWN_MAX_VALUE_LENGTH);
 };
 
 const authorOf = (value: unknown): string | null => {
@@ -155,7 +140,7 @@ const dayOf = (value: unknown): string | null => {
 
 const referencesOf = (value: unknown): Map<string, BookReference> => {
   const references = new Map<string, BookReference>();
-  for (const item of listOf(value).slice(0, MAX_REFERENCES)) {
+  for (const item of listOf(value).slice(0, LIBRARY_MARKDOWN_MAX_REFERENCES)) {
     if (!isRecord(item)) {
       continue;
     }
@@ -210,7 +195,7 @@ const actAtAddress = (
 const fieldLines = (yaml: string): ReadonlyMap<FieldName, number> => {
   const lines = new Map<FieldName, number>();
   for (const [index, text] of yaml.split("\n").entries()) {
-    const field = FIELDS.find((name) =>
+    const field = LIBRARY_FRONT_MATTER_FIELDS.find((name) =>
       [name, `"${name}"`, `'${name}'`].some(
         (key) =>
           text.startsWith(key) && /^[ \t]*:/u.test(text.slice(key.length)),
@@ -248,7 +233,9 @@ const describeBook = (
     return readable;
   };
   const authors = read("author", (value) => {
-    const names = listOf(value).slice(0, MAX_AUTHORS).map(authorOf);
+    const names = listOf(value)
+      .slice(0, LIBRARY_MARKDOWN_MAX_AUTHORS)
+      .map(authorOf);
     return names.includes(null) ? null : names.filter((name) => name !== null);
   });
   const day = read("law-as-of", dayOf);
@@ -321,7 +308,9 @@ export const openFrontMatter = (
           problems: [{ field: "block", line: 1 }],
         });
   }
-  if (!FIELDS.some((field) => Object.hasOwn(fields, field))) {
+  if (
+    !LIBRARY_FRONT_MATTER_FIELDS.some((field) => Object.hasOwn(fields, field))
+  ) {
     return textOnly();
   }
   return {

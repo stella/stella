@@ -10,6 +10,9 @@ YAML front matter with [CSL](https://citationstyles.org/) field names, citation
 keys as written by Zotero and Pandoc, ELI addresses for legislation and ECLI for
 decisions. The file stays readable in any editor.
 
+The import dialog offers instructions for an AI agent that turns a PDF, Word or
+other source into such a file. They state the same rules and limits.
+
 ## Complete example
 
 The act, the decision, the people and the publisher are invented.
@@ -55,18 +58,18 @@ Posádka má kapitána [@lode, § 2 odst. 1]. Soud to potvrdil v
 
 ## The front matter
 
-| Field         | Meaning                                                     |
-| ------------- | ----------------------------------------------------------- |
-| `title`       | The title of the book                                       |
-| `author`      | Names, or `family` and `given`                              |
-| `edition`     | The edition                                                 |
-| `issued`      | The year or day of publication                              |
-| `publisher`   | The publisher                                               |
-| `ISBN`        | The ISBN                                                    |
-| `language`    | The language, such as `cs` or `de`                          |
-| `law-as-of`   | The day of the law the book describes, `YYYY-MM-DD`         |
-| `comments-on` | The address of the act a commentary explains                |
-| `references`  | Sources with a short key, as exported by Zotero in CSL form |
+| Field         | Meaning                                                      | Value                                                                                                                                   |
+| ------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`       | The title of the book                                        | Text                                                                                                                                    |
+| `author`      | The authors                                                  | A name, or `family` and `given`; a list for several                                                                                     |
+| `edition`     | The edition                                                  | Text                                                                                                                                    |
+| `issued`      | The year or day of publication                               | `YYYY`, `YYYY-MM` or `YYYY-MM-DD`                                                                                                       |
+| `publisher`   | The publisher                                                | Text                                                                                                                                    |
+| `ISBN`        | The ISBN                                                     | Text                                                                                                                                    |
+| `language`    | The language                                                 | A code such as `cs` or `de`                                                                                                             |
+| `law-as-of`   | The day of the law the book describes                        | `YYYY-MM-DD`                                                                                                                            |
+| `comments-on` | The act a commentary explains                                | The address of the act                                                                                                                  |
+| `references`  | Sources with a short key, as Zotero exports them in CSL form | A list of `id`, `type`, `title` and `URL` or `ECLI`; for the law, `type` is `bill`, `legal_case`, `legislation`, `regulation`, `treaty` |
 
 `law-as-of` and `comments-on` are the two fields that CSL does not have. Other
 tools ignore them.
@@ -91,6 +94,18 @@ nothing is guessed in its place:
   `references`. A key with a dated address means the text of that day.
 - **A decision:** a link to its ECLI, `[label](ecli:ECLI:...)`.
 
+The addresses that are looked up:
+
+| Source                | Address                                     | One provision         | The text of one day                                    |
+| --------------------- | ------------------------------------------- | --------------------- | ------------------------------------------------------ |
+| Czech act             | `https://www.e-sbirka.cz/eli/cz/sb/2090/12` | `#par_2-odst_1`       | `https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01` |
+| Slovak act            | `https://www.slov-lex.sk/eli/sk/zz/2090/34` | `#paragraf-2.odsek-1` | `https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101`   |
+| EU act                | `http://data.europa.eu/eli/reg/2090/1/oj`   | `#art_6.par_1`        | `http://data.europa.eu/eli/reg/2090/1/2090-01-01`      |
+| Decision with an ECLI | `ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1`       |                       |                                                        |
+
+The address of an act in another official ELI portal is kept as a link and not
+checked.
+
 A link without a date means the text on the day of the law of the edition. A new
 edition takes that day from `law-as-of`, and the person importing the book may
 change it; a file added to an existing edition uses the day of that edition.
@@ -106,28 +121,38 @@ Text set as code, inline or in a block, is never read as a citation.
 A stated link is never changed. One that cannot be found stays in the book as
 written.
 
+## Limits
+
+| What                                            | Limit     | Past it                                                      |
+| ----------------------------------------------- | --------- | ------------------------------------------------------------ |
+| Size of one Markdown file                       | 5 MB      | The file is refused; split the book into several files       |
+| Files in one import                             | 100       | The import is refused                                        |
+| Lists, quotes and formatting inside one another | 48 levels | The file is refused                                          |
+| Names in `author`                               | 64        | Further names are left out                                   |
+| Sources in `references`                         | 10000     | Further sources are left out                                 |
+| Characters in one front matter value            | 1024      | The rest of the value is left out                            |
+| Links the check lists for one file              | 200       | `truncated` is true; correct the listed ones and check again |
+
 ## Check the file before the import
 
 ```bash
 stella library import --file book.md --dry-run --json
 ```
 
-A Markdown file may have up to 5 MB. Split a longer book into several files and
-import them together.
-
 The links are checked for the edition the command imports into, so pass
 `--edition-id` or `--work-id` to the check as well. `files[].frontMatterProblems`
-names the fields that cannot be used. `files[].statedLinks` counts the links stated, found, not found and not checked,
-and lists the last two with the line, the text and the reason:
+names the fields that cannot be used. `files[].statedLinks` counts the links
+stated, found, not found and not checked, and lists the last two with the line,
+the text and the reason:
 
 | Reason                   | What to do                                                    |
 | ------------------------ | ------------------------------------------------------------- |
+| `act_not_held`           | Check the address; the act may be missing from the database   |
+| `no_text_on_date`        | Check the date; there is no text of the act for that day      |
+| `provision_not_found`    | Check the provision and the day                               |
+| `decision_not_held`      | Check the ECLI; the decision may be missing from the database |
 | `address_not_understood` | Use the address from the official portal                      |
 | `reference_not_found`    | Add the key to `references`, or correct it                    |
-| `provision_not_found`    | Check the provision and the day                               |
-| `no_text_on_date`        | Check the date; there is no text of the act for that day      |
-| `act_not_held`           | Check the address; the act may be missing from the database   |
-| `decision_not_held`      | Check the ECLI; the decision may be missing from the database |
 | `not_checked`            | Nothing; no text is held to check this source against         |
 
 Links that were not found do not block the import; a file that cannot be read

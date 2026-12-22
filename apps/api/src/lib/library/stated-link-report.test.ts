@@ -2,6 +2,7 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { LIBRARY_MARKDOWN_MAX_LISTED_LINKS } from "@stll/api-contract/library-markdown";
 import { Temporal } from "@stll/time";
 
 import type { ActProvisionsReader } from "./cited-acts";
@@ -73,17 +74,32 @@ test("the report counts the links and names those not found by line", async () =
 });
 
 test("a long list is cut and says so, and the counts stay whole", async () => {
-  const links = Array.from(
-    { length: 250 },
-    (_, index) => `[§ ${String(index + 2)}](${HELD}#par_${String(index + 2)})`,
-  );
-  const report = await reportOf(`# Kniha\n\n${links.join("\n")}\n`);
-  expect(report).toMatchObject({
-    type: "checked",
-    notFound: 250,
+  const reportOfMissing = async (count: number) => {
+    const links = Array.from(
+      { length: count },
+      (_, index) =>
+        `[§ ${String(index + 2)}](${HELD}#par_${String(index + 2)})`,
+    );
+    const report = await reportOf(`# Kniha\n\n${links.join("\n")}\n`);
+    return report.type === "checked"
+      ? {
+          notFound: report.notFound,
+          listed: report.unconfirmed.length,
+          truncated: report.truncated,
+        }
+      : report;
+  };
+  const limit = LIBRARY_MARKDOWN_MAX_LISTED_LINKS;
+  expect(await reportOfMissing(limit)).toEqual({
+    notFound: limit,
+    listed: limit,
+    truncated: false,
+  });
+  expect(await reportOfMissing(limit + 1)).toEqual({
+    notFound: limit + 1,
+    listed: limit,
     truncated: true,
   });
-  expect(report.type === "checked" && report.unconfirmed.length).toBe(200);
 });
 
 test("a corpus that does not answer leaves the links unchecked", async () => {

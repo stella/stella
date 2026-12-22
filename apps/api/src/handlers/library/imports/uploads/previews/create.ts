@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
+
 import {
   executeInspectLibraryImport,
   libraryImportTargetSchema,
@@ -17,8 +19,6 @@ import {
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
-const MAX_IMPORT_BATCH_FILES = 100;
-
 export const libraryImportUploadRefSchema = v.strictObject({
   uploadId: resourceIdSchema("libraryImportUpload"),
   fileName: displayNameSchema({ maxLength: 255 }),
@@ -29,7 +29,7 @@ const bodySchema = v.strictObject({
   uploads: v.pipe(
     v.array(libraryImportUploadRefSchema),
     v.minLength(1),
-    v.maxLength(MAX_IMPORT_BATCH_FILES),
+    v.maxLength(LIBRARY_IMPORT_MAX_FILES),
   ),
   target: v.optional(libraryImportTargetSchema),
 });

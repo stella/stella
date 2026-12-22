@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
+import { LIBRARY_MARKDOWN_MAX_BYTES } from "@stll/api-contract/library-markdown";
 import {
   DOCX_MIME_TYPE,
   MARKDOWN_MIME_TYPE,
@@ -9,7 +10,6 @@ import {
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
 import { createSafeId } from "@/api/lib/branded-types";
-import { MAX_MARKDOWN_BYTES } from "@/api/lib/library/source-upload";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -101,7 +101,7 @@ test("a Markdown book over the size limit is refused before it is read", async (
       type: MARKDOWN_MIME_TYPE,
     });
   expect(
-    await inspect({ files: bookOf(MAX_MARKDOWN_BYTES + 1) }),
+    await inspect({ files: bookOf(LIBRARY_MARKDOWN_MAX_BYTES + 1) }),
   ).toMatchObject({
     code: 400,
     response: { hint: expect.stringContaining("Split the book") },

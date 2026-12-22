@@ -11,6 +11,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import * as v from "valibot";
 
+import { LIBRARY_MARKDOWN_MAX_NESTING } from "@stll/api-contract/library-markdown";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
@@ -103,8 +104,6 @@ export const markdownBookSchema = v.strictObject({
 });
 export type MarkdownBook = v.InferOutput<typeof markdownBookSchema>;
 
-/** Nesting past which a file is not a book but an attack on its reader. */
-const MAX_DEPTH = 48;
 /**
  * The parser's time grows faster than the text it is given at once, so a book
  * is read in pieces of about this size.
@@ -518,7 +517,7 @@ const readLine = ({
   };
 
   const walk = (nodes: readonly LineContent[], depth: number): Inline[] => {
-    if (depth > MAX_DEPTH) {
+    if (depth > LIBRARY_MARKDOWN_MAX_NESTING) {
       isTooDeep = true;
       return [];
     }
@@ -790,7 +789,7 @@ const createBookReader = (
     context: Context,
   ): Result<void, MarkdownBookError> =>
     Result.gen(function* () {
-      if (context.depth > MAX_DEPTH) {
+      if (context.depth > LIBRARY_MARKDOWN_MAX_NESTING) {
         return Result.err(tooDeep());
       }
       const addAll = (nodes: readonly RootContent[], inner: Context) =>

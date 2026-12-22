@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 
+import { LIBRARY_MARKDOWN_MAX_BYTES } from "@stll/api-contract/library-markdown";
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 import { deriveLibraryFileMetadata } from "./derive-metadata";
 import { ingestMarkdownBook, parseMarkdownBook } from "./ingest-markdown";
-import { MAX_MARKDOWN_BYTES } from "./source-upload";
 
 const BOOK = `---
 title: Zákon o fiktivních lodích
@@ -161,6 +161,6 @@ test("text between two rules stays in the book unless it is front matter", async
 test("a book of the largest size is read within the bounded worker", async () => {
   const line = "Vymyšlená věta o ničem.\n\n";
   const size = new TextEncoder().encode(line).byteLength;
-  const text = line.repeat(Math.floor(MAX_MARKDOWN_BYTES / size));
+  const text = line.repeat(Math.floor(LIBRARY_MARKDOWN_MAX_BYTES / size));
   expect((await ingestMarkdownBook(fileOf(text))).isOk()).toBe(true);
 }, 60_000);

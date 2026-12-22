@@ -5,6 +5,10 @@ import {
   LIBRARY_UNSUPPORTED_FORMAT_CODE,
 } from "@stll/api-contract/library";
 import {
+  LIBRARY_MARKDOWN_MAX_BYTES,
+  LIBRARY_MARKDOWN_MAX_SIZE_TEXT,
+} from "@stll/api-contract/library-markdown";
+import {
   DOCX_MIME_TYPE,
   EPUB_MIME_TYPE,
   MARKDOWN_EXTENSIONS,
@@ -59,20 +63,17 @@ export type LibrarySourceUploadMimeType =
 
 const UPLOAD_READ_TIMEOUT_MS = 60_000;
 
-/** Text is read whole, so a book in Markdown is smaller than a document. */
-export const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
-
 /** Whether a file is small enough for its format, before it is uploaded. */
 export const checkLibrarySourceSize = (
   format: LibrarySourceFormat,
   byteSize: number,
 ): Result<void, HandlerError> =>
-  format === "markdown" && byteSize > MAX_MARKDOWN_BYTES
+  format === "markdown" && byteSize > LIBRARY_MARKDOWN_MAX_BYTES
     ? Result.err(
         new HandlerError({
           status: 400,
           code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
-          message: "The Markdown file is larger than 5 MB.",
+          message: `The Markdown file is larger than ${LIBRARY_MARKDOWN_MAX_SIZE_TEXT}.`,
           hint: "Split the book into several files and import them together.",
         }),
       )
