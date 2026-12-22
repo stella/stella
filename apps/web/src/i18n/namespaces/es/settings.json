@@ -589,8 +589,7 @@
         "regenerateConfirmDescription": "Sus códigos de copia de seguridad actuales dejarán de funcionar de inmediato.",
         "regenerateConfirmTitle": "¿Regenerar los códigos de copia de seguridad?",
         "regenerateOtpDescription": "Hemos enviado un código de verificación a su correo electrónico. Ingréselo a continuación para confirmar la regeneración de sus códigos de copia de seguridad.",
-        "scanQrDescription": "Escanee este código QR con su aplicación de autenticación o introduzca la clave de configuración manualmente.",
-        "turnOn": "Activar"
+        "scanQrDescription": "Escanee este código QR con su aplicación de autenticación o introduzca la clave de configuración manualmente."
       },
       "wordEditIdentity": "Identidad para ediciones en Word",
       "wordEditIdentitySaved": "Identidad de edición en Word actualizada",

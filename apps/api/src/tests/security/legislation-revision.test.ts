@@ -69,7 +69,9 @@ test("revision writers reject separately assembled metadata and body", async () 
       return Result.ok(plan);
     },
   });
-  expect(writeInputs).toEqual([second.values(sourceRaw).fulltext ?? ""]);
+  expect(writeInputs).toEqual([
+    second.values(sourceRaw, classification).fulltext ?? "",
+  ]);
 });
 
 test("caller mutations cannot change a captured revision", () => {
@@ -81,8 +83,12 @@ test("caller mutations cannot change a captured revision", () => {
   const read = revision.input;
   read.fulltext = "Changed through getter";
   expect(revision.sourceHash(classification)).toBe(before);
-  expect(revision.values(sourceRaw).fulltext).toBe(fetched.fulltext);
-  expect(revision.values(sourceRaw).metadata).toEqual(fetched.metadata);
+  expect(revision.values(sourceRaw, classification).fulltext).toBe(
+    fetched.fulltext,
+  );
+  expect(revision.values(sourceRaw, classification).metadata).toEqual(
+    fetched.metadata,
+  );
 });
 
 test("non-cloneable metadata values are sanitized instead of aborting the revision", () => {

@@ -54,7 +54,8 @@ import type {
   WorkspaceFieldContent,
   WorkspaceProperty,
 } from "@/lib/types";
-import { entitiesKeys, entityOptions } from "@/lib/workspaces/queries/entities";
+import { entityOptions } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type EditableFieldProps = {
   workspaceId: string;
@@ -242,8 +243,10 @@ const InlineEditor = ({
       }
       // A refused or lost response can follow an earlier successful edit.
       // Keep the latest write pending until active readers refresh.
-      await queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(workspaceId),
+      await invalidateChangedEntities({
+        queryClient,
+        workspaceId,
+        entityIds: [entityId],
       });
     },
     onSuccess: (_data, { owner }) => {

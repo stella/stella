@@ -589,8 +589,7 @@
         "regenerateConfirmDescription": "Twoje obecne kody zapasowe natychmiast przestaną działać.",
         "regenerateConfirmTitle": "Wygenerować nowe kody zapasowe?",
         "regenerateOtpDescription": "Wysłaliśmy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić wygenerowanie nowych kodów zapasowych.",
-        "scanQrDescription": "Zeskanuj ten kod QR aplikacją uwierzytelniającą lub wprowadź klucz konfiguracji ręcznie.",
-        "turnOn": "Włącz"
+        "scanQrDescription": "Zeskanuj ten kod QR aplikacją uwierzytelniającą lub wprowadź klucz konfiguracji ręcznie."
       },
       "wordEditIdentity": "Tożsamość edycji w Wordzie",
       "wordEditIdentitySaved": "Zaktualizowano tożsamość do edycji w programie Word",

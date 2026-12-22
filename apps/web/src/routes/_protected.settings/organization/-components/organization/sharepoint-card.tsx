@@ -234,7 +234,7 @@ const SharepointEnablement = ({
       <QueryViewFeedback view={access} />
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
-        confirmLabel={t("sharepoint.admin.disableConfirm")}
+        confirmLabel={t("common.turnOff")}
         confirmation={DISABLE_CONFIRMATION}
         description={t("sharepoint.admin.disableDescription")}
         inputLabel={t("sharepoint.admin.disableInputLabel", {

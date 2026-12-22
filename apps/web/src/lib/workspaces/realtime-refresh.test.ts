@@ -5,7 +5,7 @@ import {
   QueryObserver,
 } from "@tanstack/react-query";
 import type { QueryFunctionContext } from "@tanstack/react-query";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import { createRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
 
@@ -214,5 +214,28 @@ test("an idle notification query trims and refreshes its first page once", async
     pages: ["refreshed notification page 1"],
     pageParams: [0],
   });
+  harness.close();
+});
+
+test("other queries' cache events leave a retained refresh unread until its own fetch settles", async () => {
+  const harness = createHarness();
+  harness.scheduler.refresh(QUERY_KEY);
+  const lookups = spyOn(harness.client.getQueryCache(), "findAll");
+  try {
+    for (let index = 0; index < 50; index += 1) {
+      harness.client.setQueryData(["unrelated", index], index);
+    }
+    await settle();
+    expect(lookups).not.toHaveBeenCalled();
+    expect(harness.requests).toHaveLength(1);
+
+    harness.requests[0]?.resolve(1);
+    await settle();
+    expect(harness.requests).toHaveLength(2);
+    harness.requests[1]?.resolve(2);
+    await settle();
+  } finally {
+    lookups.mockRestore();
+  }
   harness.close();
 });

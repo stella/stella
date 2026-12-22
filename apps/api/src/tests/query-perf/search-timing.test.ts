@@ -161,7 +161,7 @@ describe.skipIf(!enabled)(
               max: 10,
               connection: QUERY_PERF_CONNECTION_SETTINGS,
             });
-            await deadline.run(
+            const groups = await deadline.run(
               "seed",
               async () =>
                 await seedRequestWorkCorpus(db, { languageAlternates: true }),
@@ -176,6 +176,7 @@ describe.skipIf(!enabled)(
               resetPublicCaseLawConfigForTesting(caseLawDb);
               // A fresh queue per call: one call's reads, production's slots.
               const engine = installSearchScoreEngine({
+                groups,
                 delayMs: ENGINE_DELAY_MS,
                 admission: createCorpusSearchAdmission({
                   slots: LIMITS.corpusIndexSearchConcurrency,
@@ -289,7 +290,7 @@ describe.skipIf(!enabled || CONCURRENT_CALLERS.length === 0)(
               max: 20,
               connection: QUERY_PERF_CONNECTION_SETTINGS,
             });
-            await deadline.run(
+            const groups = await deadline.run(
               "seed",
               async () =>
                 await seedRequestWorkCorpus(db, { languageAlternates: true }),
@@ -301,6 +302,7 @@ describe.skipIf(!enabled || CONCURRENT_CALLERS.length === 0)(
               const admissions: ConcurrentAdmission[] = [];
               // One queue for the round: the process's, shared by every caller.
               const engine = installSearchScoreEngine({
+                groups,
                 delayMs: ENGINE_DELAY_MS,
                 admission: createCorpusSearchAdmission({
                   slots: LIMITS.corpusIndexSearchConcurrency,
@@ -464,7 +466,7 @@ describe.skipIf(!enabled)(
               max: 10,
               connection: QUERY_PERF_CONNECTION_SETTINGS,
             });
-            await deadline.run(
+            const groups = await deadline.run(
               "seed",
               async () =>
                 await seedRequestWorkCorpus(db, { languageAlternates: true }),
@@ -478,6 +480,7 @@ describe.skipIf(!enabled)(
               resetCaseLawSearchAnswersForTesting();
               resetPublicCaseLawConfigForTesting(caseLawDb);
               const engine = installSearchScoreEngine({
+                groups,
                 delayMs: ENGINE_DELAY_MS,
                 admission: createCorpusSearchAdmission({
                   slots: LIMITS.corpusIndexSearchConcurrency,

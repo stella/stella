@@ -514,6 +514,7 @@
       "show_in_document": "Affichage dans le document",
       "show_visual": "Vue générée",
       "skill-edit": "Modifier",
+      "skill_build": "Mise à jour de la création de la compétence",
       "spawn_subagents": "Délégation à des sous-agents",
       "suggest_changes": "Préparation des modifications",
       "suggest_template_fields": "Suggestion des champs du modèle",

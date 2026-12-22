@@ -92,11 +92,19 @@ const ComboboxInput = ({
   clearLabel,
   startAddon,
   size,
+  onClick,
+  onFocus,
+  onPointerDown,
   ...props
 }: ComboboxInputProps) => {
   const sizeValue = size ?? CONTROL_SIZE.default;
   const controlSize =
     typeof sizeValue === "number" ? CONTROL_SIZE.default : sizeValue;
+
+  const { multiple } = React.use(ComboboxContext);
+  // A click places its caret after the focus it causes, so the text is
+  // selected again once the click is over.
+  const isFocusingClick = React.useRef(false);
 
   return (
     <ComboboxPrimitive.InputGroup className="text-foreground relative w-full not-has-[>*.w-full]:w-fit has-disabled:opacity-64">
@@ -112,23 +120,56 @@ const ComboboxInput = ({
           {startAddon}
         </div>
       )}
-      <ComboboxPrimitive.Input
-        className={cn(
-          Boolean(startAddon) &&
-            COMBOBOX_INPUT_START_ADDON_SIZE_CLASS_NAMES[controlSize],
-          COMBOBOX_INPUT_SIZE_CLASS_NAMES[controlSize],
-          className,
-        )}
-        data-slot="combobox-input"
-        render={
-          <Input
-            className="has-disabled:opacity-100"
-            nativeInput
-            size={sizeValue}
-          />
-        }
-        {...props}
-      />
+      {/* A shown choice is selected on focus, so typing replaces it. */}
+      <ComboboxPrimitive.Value>
+        {(chosen: unknown) => {
+          const hasChoice =
+            !multiple && chosen !== null && chosen !== undefined;
+          return (
+            <ComboboxPrimitive.Input
+              className={cn(
+                Boolean(startAddon) &&
+                  COMBOBOX_INPUT_START_ADDON_SIZE_CLASS_NAMES[controlSize],
+                COMBOBOX_INPUT_SIZE_CLASS_NAMES[controlSize],
+                className,
+              )}
+              data-slot="combobox-input"
+              render={
+                <Input
+                  className="has-disabled:opacity-100"
+                  nativeInput
+                  size={sizeValue}
+                />
+              }
+              onClick={(event) => {
+                onClick?.(event);
+                const input = event.currentTarget;
+                if (
+                  isFocusingClick.current &&
+                  hasChoice &&
+                  input.selectionStart === input.selectionEnd
+                ) {
+                  input.select();
+                }
+                isFocusingClick.current = false;
+              }}
+              onFocus={(event) => {
+                onFocus?.(event);
+                if (hasChoice) {
+                  event.currentTarget.select();
+                }
+              }}
+              onPointerDown={(event) => {
+                onPointerDown?.(event);
+                isFocusingClick.current =
+                  event.currentTarget.ownerDocument.activeElement !==
+                  event.currentTarget;
+              }}
+              {...props}
+            />
+          );
+        }}
+      </ComboboxPrimitive.Value>
       {showTrigger && (
         <ComboboxTrigger
           aria-label={triggerLabel}

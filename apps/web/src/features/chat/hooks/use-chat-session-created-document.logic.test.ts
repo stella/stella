@@ -13,6 +13,8 @@ import type {
   InspectorTabsStore,
 } from "@/components/inspector/inspector-store-types";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
+import { workspacesKeys } from "@/lib/workspaces/queries.logic";
+import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
 import {
   bindCreateDocumentDraftInspectorChatThread,
@@ -28,26 +30,32 @@ import {
 describe("invalidateCreatedDocumentQueries", () => {
   test("invalidates entity and activity caches only for the target matter", async () => {
     const queryClient = new QueryClient();
-    const targetEntityRootKey = ["entities", "matter-a"];
-    const targetEntityKey = [...targetEntityRootKey, "list"];
-    const otherEntityKey = ["entities", "matter-b", "list"];
-    const targetActivityRootKey = ["workspaces", "matter-a", "activity"];
-    const targetActivityKey = [
-      ...targetActivityRootKey,
+    const target = "00000000-0000-4000-8000-0000000000a1";
+    const other = "00000000-0000-4000-8000-0000000000a2";
+    const created = "00000000-0000-4000-8000-0000000000e1";
+    const unchanged = "00000000-0000-4000-8000-0000000000e2";
+    const reader = { userId: "user-a" };
+    const targetEntityKey = entitiesKeys.folders(target);
+    const otherEntityKey = entitiesKeys.folders(other);
+    const unchangedDetailKey = entitiesKeys.detail(target, unchanged);
+    const targetActivityKey = workspacesKeys.activity("organization-a", {
+      ...reader,
+      workspaceId: target,
+    });
+    const otherActivityKey = workspacesKeys.activity("organization-a", {
+      ...reader,
+      workspaceId: other,
+    });
+    const targetOverviewKey = [
+      ...workspacesKeys.overviewActivityAll(target),
       "organization-a",
-      "user-a",
-    ];
-    const otherActivityKey = [
-      "workspaces",
-      "matter-b",
-      "activity",
-      "organization-a",
-      "user-a",
     ];
     for (const key of [
       targetEntityKey,
       otherEntityKey,
+      unchangedDetailKey,
       targetActivityKey,
+      targetOverviewKey,
       otherActivityKey,
     ]) {
       queryClient.setQueryData(key, { pages: [] });
@@ -55,8 +63,16 @@ describe("invalidateCreatedDocumentQueries", () => {
 
     await invalidateCreatedDocumentQueries({
       queryClient,
-      queryKeys: [targetEntityRootKey, targetActivityRootKey],
+      workspaceId: target,
+      entityId: created,
     });
+
+    expect(queryClient.getQueryState(targetOverviewKey)?.isInvalidated).toBe(
+      true,
+    );
+    expect(queryClient.getQueryState(unchangedDetailKey)?.isInvalidated).toBe(
+      false,
+    );
 
     expect(queryClient.getQueryState(targetEntityKey)?.isInvalidated).toBe(
       true,

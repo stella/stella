@@ -2249,19 +2249,19 @@
     },
     "term/none/1/first+broad": {
       "work": {
-        "pgSharedBlocks": 428,
-        "pgStatements": 12,
-        "candidatesHydrated": 42,
+        "pgSharedBlocks": 1403,
+        "pgStatements": 14,
+        "candidatesHydrated": 210,
         "candidatesRanked": 300,
-        "candidatesProbed": 42,
+        "candidatesProbed": 210,
         "pageRowsRead": 20,
-        "engineRequests": 4,
-        "engineSearchRounds": 3,
+        "engineRequests": 3,
+        "engineSearchRounds": 2,
         "engineAggregations": 2,
-        "engineRequestedHits": 381,
+        "engineRequestedHits": 380,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 72,
-        "engineDepth": 4
+        "engineOrLeaves": 68,
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -2270,28 +2270,28 @@
       },
       "answers": 0,
       "page": [
-        "01990000-0e06-7000-8000-000000000002",
-        "01990000-0e06-7000-8000-000000000012",
-        "01990000-0e06-7000-8000-000000000000",
-        "01990000-0e06-7000-8000-000000000022",
-        "01990000-0e06-7000-8000-000000000010",
-        "01990000-0e06-7000-8000-000000000007",
         "01990000-0e06-7000-8000-000000000004",
-        "01990000-0e06-7000-8000-000000000032",
+        "01990000-0e06-7000-8000-000000000003",
+        "01990000-0e06-7000-8000-000000000000",
+        "01990000-0e06-7000-8000-000000000024",
+        "01990000-0e06-7000-8000-000000000007",
         "01990000-0e06-7000-8000-00000000000b",
         "01990000-0e06-7000-8000-000000000008",
+        "01990000-0e06-7000-8000-000000000023",
+        "01990000-0e06-7000-8000-00000000000c",
+        "01990000-0e06-7000-8000-00000000000f",
         "01990000-0e06-7000-8000-000000000020",
+        "01990000-0e06-7000-8000-000000000013",
+        "01990000-0e06-7000-8000-000000000010",
         "01990000-0e06-7000-8000-000000000017",
         "01990000-0e06-7000-8000-000000000014",
-        "01990000-0e06-7000-8000-000000000042",
+        "01990000-0e06-7000-8000-000000000044",
+        "01990000-0e06-7000-8000-000000000026",
         "01990000-0e06-7000-8000-000000000018",
-        "01990000-0e06-7000-8000-00000000001b",
-        "01990000-0e06-7000-8000-00000000000c",
-        "01990000-0e06-7000-8000-000000000030",
-        "01990000-0e06-7000-8000-00000000000f",
-        "01990000-0e06-7000-8000-000000000052"
+        "01990000-0e06-7000-8000-00000000002b",
+        "01990000-0e06-7000-8000-00000000001b"
       ],
-      "reason": "Czech district courts gain their district weight, so a district court decision passes a closely scored supreme court decision."
+      "reason": "The seed now holds each pair as one judgment with a shared court and docket. The first probe returns 20 judgments, so the page needs a second admission step."
     },
     "term/none/2-3/deep": {
       "work": {

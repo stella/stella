@@ -38,7 +38,7 @@ export const dockedChatMessagePage = {
   context: {
     source: "estimate" as const,
     estimatedTokens: 0,
-    triggerTokens: 0,
+    triggerTokens: 200_000,
     cacheStableTokens: 0,
     summarizedMessageCount: 0,
     breakdown: {

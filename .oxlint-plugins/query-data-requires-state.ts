@@ -474,6 +474,8 @@ const collect = (nodes: AstNode[], node: unknown) => {
   }
 };
 
+const QUERY_MODULE = "@tanstack/react-query";
+
 type TrackImportsOptions = {
   context: ScopeContext;
   node: AstNode;
@@ -485,7 +487,7 @@ const trackImports = ({ context, node, syntax }: TrackImportsOptions) => {
     return;
   }
   const source = node.source.value;
-  const queryModule = source === "@tanstack/react-query";
+  const queryModule = source === QUERY_MODULE;
   const chromeModule =
     typeof source === "string" &&
     /(?:^|\/)use-chrome-query(?:\.[jt]sx?)?$/.test(source);
@@ -699,6 +701,9 @@ const trackIterationBindings = ({
   binding,
   syntax,
 }: QueryAnalysisOptions) => {
+  if (binding.arrays.size === 0) {
+    return;
+  }
   for (const iteration of syntax.iterations) {
     if (!isTrackedArray({ context, binding, node: iteration.right })) {
       continue;
@@ -730,6 +735,9 @@ const trackCollectionCallbacks = ({
   binding,
   syntax,
 }: QueryAnalysisOptions) => {
+  if (binding.arrays.size === 0) {
+    return;
+  }
   for (const candidate of syntax.calls) {
     const callee = unwrapExpression(candidate.callee);
     if (
@@ -1022,6 +1030,11 @@ export default {
             syntax.declarations.length = 0;
             syntax.iterations.length = 0;
             syntax.throws.length = 0;
+            // Every query binding starts at an import from one of these.
+            const { text } = context.sourceCode;
+            return (
+              text.includes(QUERY_MODULE) || text.includes("use-chrome-query")
+            );
           },
           ImportDeclaration(node) {
             if (isAstNode(node)) {
@@ -1052,6 +1065,9 @@ export default {
             collect(syntax.throws, node);
           },
           "Program:exit"() {
+            if (syntax.imports.size === 0 && syntax.namespaces.size === 0) {
+              return;
+            }
             reportQueryViolations(context, syntax);
           },
         };

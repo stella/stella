@@ -589,8 +589,7 @@
         "regenerateConfirmDescription": "Vaše existujúce záložné kódy okamžite prestanú fungovať.",
         "regenerateConfirmTitle": "Obnoviť záložné kódy?",
         "regenerateOtpDescription": "Na váš e-mail sme odoslali overovací kód. Pre potvrdenie obnovenia záložných kódov ho zadajte nižšie.",
-        "scanQrDescription": "Naskenujte tento QR kód overovacou aplikáciou alebo zadajte kľúč nastavenia manuálne.",
-        "turnOn": "Zapnúť"
+        "scanQrDescription": "Naskenujte tento QR kód overovacou aplikáciou alebo zadajte kľúč nastavenia manuálne."
       },
       "wordEditIdentity": "Identita pre úpravy vo Worde",
       "wordEditIdentitySaved": "Identita pre úpravy vo Worde aktualizovaná",

@@ -348,7 +348,6 @@
         "warn": "Klausti, kai bylą gali atidaryti ir kiti"
       },
       "description": "Nariai prijungia savo Microsoft paskyrą ir importuoja failus į bylas. stella skaito tik tai, ką kiekvienas narys gali atidaryti Microsoft 365.",
-      "disableConfirm": "Išjungti",
       "disableDescription": "Visų narių Microsoft ryšys bus pašalintas, o jų išsaugotas prisijungimas ištrintas. Jau importuoti dokumentai liks savo bylose. Jei vėl įjungsite šią funkciją, nariams reikės prisijungti iš naujo.",
       "disableInputLabel": "Įveskite {confirmation}, kad išjungtumėte",
       "disableTitle": "Išjungti SharePoint ir OneDrive?",

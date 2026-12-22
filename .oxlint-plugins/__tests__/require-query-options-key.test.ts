@@ -90,3 +90,34 @@ cache.getQueryData(key);`,
     ),
   ).toEqual([4]);
 });
+
+test("requires an options key when a state read uses the cached data", async () => {
+  expect(
+    await lintSingleRule(
+      "require-query-options-key",
+      `const state = client.getQueryState(invoicesKeys.byId(ws, id));
+const same = state?.status === "success" && state.data === invoice;
+const { data } = client.getQueryState(["invoice", id]);
+render(client.getQueryState(invoicesKeys.byId(ws, id))?.data);
+hand(client.getQueryState(invoicesKeys.byId(ws, id)));
+const field = client.getQueryState(invoicesKeys.byId(ws, id))[name];`,
+    ),
+  ).toEqual([1, 3, 4, 5, 6]);
+});
+
+test("allows any key for a state read that stays on metadata", async () => {
+  expect(
+    await lintSingleRule(
+      "require-query-options-key",
+      `import { queryOptions } from "@tanstack/react-query";
+const state = client.getQueryState(queryKey);
+if (state?.error === null && state.dataUpdatedAt > newest) refresh();
+const { status, fetchStatus: phase = "idle" } = client.getQueryState(queryKey);
+const stale = client.getQueryState(queryKey)?.isInvalidated ?? false;
+const seen = client.getQueryState(queryKey) !== undefined;
+if (!client.getQueryState(queryKey)) seed();
+const options = queryOptions({ queryKey: ["invoice"], queryFn });
+const read = client.getQueryState(options.queryKey)?.data;`,
+    ),
+  ).toEqual([]);
+});

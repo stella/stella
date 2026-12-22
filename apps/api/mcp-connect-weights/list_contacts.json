@@ -1,0 +1,9 @@
+{
+  "name": "list_contacts",
+  "nameChars": 13,
+  "descriptionChars": 233,
+  "inputSchemaChars": 566,
+  "totalChars": 812,
+  "estimatedTokens": 318,
+  "modelVisibleTokens": 352
+}

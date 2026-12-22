@@ -36,12 +36,6 @@
       "time-entries.report.get.query.from": "the route's earlier name for dateFrom, renamed with the route",
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
-    "connectBudgetCeilings": {
-      "modelVisibleTokens": 58777,
-      "modelVisibleTools": 80,
-      "perToolConnectCharacters": 8110,
-      "totalConnectCharacters": 155579
-    },
     "dateInputsThatAreNotACalendarDate": {
       "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
       "search_boe_legislation.date_to": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it"

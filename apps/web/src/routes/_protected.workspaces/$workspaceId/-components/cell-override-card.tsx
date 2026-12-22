@@ -29,7 +29,7 @@ import type {
   WorkspaceEntity,
   WorkspaceProperty,
 } from "@/lib/types";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type CellOverride = NonNullable<WorkspaceCellMetadata["override"]>;
 
@@ -172,8 +172,10 @@ const OverrideReason = ({
     scope: { id: `cell-metadata:${workspaceId}:${entityId}:${propertyId}` },
     onSuccess: () => {
       detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [entityId],
         }),
         "cell-override-card.invalidate",
       );

@@ -202,6 +202,20 @@ export const useResourceMutationTypeContracts = () => {
   // @ts-expect-error -- changedEntity contracts require the entity id variable at call time
   rename.mutate({ workspaceId: "ws-1" });
 
+  // Valid: the answer names the entities the write changed
+  useResourceMutation({
+    resource: { mutation: "translateAnswers" },
+    mutationFn: async (_vars: { workspaceId: string }) => ({
+      changedEntities: { type: "named" as const, entityIds: ["entity-1"] },
+    }),
+  });
+
+  useResourceMutation({
+    // @ts-expect-error -- the answer must name what the write changed
+    resource: { mutation: "translateAnswers" },
+    mutationFn: async (_vars: { workspaceId: string }) => ({ translated: 1 }),
+  });
+
   useResourceMutation({
     // @ts-expect-error -- explicit opt-out requires a reason string
     resource: { type: "none" },

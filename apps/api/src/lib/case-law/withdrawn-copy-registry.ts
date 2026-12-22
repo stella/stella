@@ -102,7 +102,8 @@ type DecisionPayloadTable =
   | "chatMessageSearchDocuments"
   | "chatThreadSearchDocuments"
   | "chatThreadSearchPreviewPassages"
-  | "libraryCitationOccurrences";
+  | "libraryCitationOccurrences"
+  | "skillBuilds";
 
 type CopyField = {
   kind: "identity" | "user-text" | "quote" | "generated" | "snapshot";
@@ -113,6 +114,7 @@ type CopyField = {
     | "answerMessage"
     | "chat"
     | "marker"
+    | "skillBuild"
     | "compaction"
     | "thread"
   >;
@@ -430,6 +432,25 @@ export const WITHDRAWN_COPY_REGISTRY = {
     ],
     decision: "targetDecisionId",
     fields: {},
+  },
+  skillBuilds: {
+    metadata: [
+      "id",
+      "organizationId",
+      "userId",
+      "threadId",
+      "skillId",
+      "mode",
+      "country",
+      "language",
+      "bookUse",
+      "folders",
+      "checks",
+      "createdAt",
+      "updatedAt",
+    ],
+    decision: "sources",
+    fields: { sources: { kind: "generated", projection: "skillBuild" } },
   },
 } as const satisfies DecisionCopyRegistry;
 

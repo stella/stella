@@ -589,8 +589,7 @@
         "regenerateConfirmDescription": "Jūsų dabartiniai atsarginiai kodai iškart nustos veikti.",
         "regenerateConfirmTitle": "Sugeneruoti naujus atsarginius kodus?",
         "regenerateOtpDescription": "Išsiuntėme patvirtinimo kodą į jūsų el. paštą. Įveskite jį žemiau, kad patvirtintumėte atsarginių kodų sugeneravimą iš naujo.",
-        "scanQrDescription": "Nuskaitykite šį QR kodą autentifikavimo programėle arba įveskite nustatymo raktą rankiniu būdu.",
-        "turnOn": "Įjungti"
+        "scanQrDescription": "Nuskaitykite šį QR kodą autentifikavimo programėle arba įveskite nustatymo raktą rankiniu būdu."
       },
       "wordEditIdentity": "„Word“ redagavimo tapatybė",
       "wordEditIdentitySaved": "Word redagavimo tapatybė atnaujinta",

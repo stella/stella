@@ -13,6 +13,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { BilingualAIContext } from "@/api/lib/bilingual/ai";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   paginationCursorSchema,
   resourceIdSchema,
@@ -244,7 +245,13 @@ const cellsTranslate = createSafeHandler(
         : [],
     );
     if (cells.length === 0) {
-      return Result.ok({ translated: 0, unchanged: 0, failed: 0, nextCursor });
+      return Result.ok({
+        translated: 0,
+        unchanged: 0,
+        failed: 0,
+        changedEntityIds: [],
+        nextCursor,
+      });
     }
 
     const organizationId = session.activeOrganizationId;
@@ -296,6 +303,7 @@ const cellsTranslate = createSafeHandler(
 
     let written = 0;
     let unchanged = 0;
+    const changedEntityIds = new Set<SafeId<"entity">>();
     for (const cell of cells) {
       const text = translated.get(cell.fieldId);
       if (text === undefined) {
@@ -324,12 +332,14 @@ const cellsTranslate = createSafeHandler(
       );
       if (Result.isOk(result)) {
         written += 1;
+        changedEntityIds.add(cell.entityId);
       }
     }
     return Result.ok({
       translated: written,
       unchanged,
       failed: cells.length - written - unchanged,
+      changedEntityIds: [...changedEntityIds],
       nextCursor,
     });
   },

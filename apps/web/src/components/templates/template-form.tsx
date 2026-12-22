@@ -117,7 +117,7 @@ import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { resolveCanonicalDocumentDestinationQuery } from "@/lib/workspaces/resolve-document-destination-query";
 import { useCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
 import { resolveWorkspaceViewParams } from "@/lib/workspaces/view-params.logic";
@@ -2685,8 +2685,10 @@ export const useFillToMatterSaveTarget = (
     onCreated: (created) => {
       const { workspaceId, entityId } = created;
       detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [entityId],
         }),
         "template-form.invalidate",
       );

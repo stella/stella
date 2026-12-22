@@ -514,6 +514,7 @@
       "show_in_document": "Showing in document",
       "show_visual": "Generated view",
       "skill-edit": "Edit",
+      "skill_build": "Updating the skill build",
       "spawn_subagents": "Delegating to subagents",
       "suggest_changes": "Preparing document edits",
       "suggest_template_fields": "Suggesting template fields",

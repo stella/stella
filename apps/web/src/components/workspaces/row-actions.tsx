@@ -167,7 +167,7 @@ import {
   useDeleteEntities,
 } from "@/lib/workspaces/mutations/entities";
 import { useUploadVersion } from "@/lib/workspaces/mutations/use-upload-version";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
@@ -870,8 +870,10 @@ export const RowActions = ({
       }
 
       if (requested.value.released) {
-        await queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        await invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [file.entityId],
         });
         return;
       }
@@ -895,8 +897,10 @@ export const RowActions = ({
         return result.status === "released" ? "released" : result.onExpiry;
       },
       refresh: async () =>
-        await queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        await invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [file.entityId],
         }),
       forceTakeover: forceTakeoverWithFeedback,
       awaitConsent: (afterWait) => {
@@ -1025,8 +1029,10 @@ export const RowActions = ({
         return;
       }
 
-      await queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(workspaceId),
+      await invalidateChangedEntities({
+        queryClient,
+        workspaceId,
+        entityIds: [],
       });
       stellaToast.update(toastId, {
         title: t("common.duplicated"),
@@ -1097,8 +1103,10 @@ export const RowActions = ({
         fieldId: source.fieldId,
         workspaceId,
       });
-      await queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(workspaceId),
+      await invalidateChangedEntities({
+        queryClient,
+        workspaceId,
+        entityIds: [entity.entityId],
       });
       stellaToast.add({
         title: t(manualOcrSuccessKey(response)),

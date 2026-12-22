@@ -32,6 +32,7 @@ import { OpenOriginalButton } from "@/components/legal-reader/open-original-butt
 import { useReaderElement } from "@/components/legal-reader/use-reader-element";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import Tooltip from "@/components/tooltip";
+import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteReaderBody } from "@/features/statutes/components/statute-reader-body";
 import {
   statuteOptions,
@@ -207,14 +208,19 @@ export const StatuteInspectorView = ({
                 </div>
               )}
               {statute !== undefined && (
-                <StatuteReaderBody
-                  blocks={preparedReader.blocks}
-                  landingAnchorIds={landingAnchorIds}
-                  masthead={preparedReader.masthead}
-                  scrollContainerRef={contentRef}
-                  statute={statute}
-                  versionCount={versionCount}
-                />
+                <>
+                  {statute.expressionKind === "promulgated" && (
+                    <StatuteIneligibleVersionNotice version={statute} />
+                  )}
+                  <StatuteReaderBody
+                    blocks={preparedReader.blocks}
+                    landingAnchorIds={landingAnchorIds}
+                    masthead={preparedReader.masthead}
+                    scrollContainerRef={contentRef}
+                    statute={statute}
+                    versionCount={versionCount}
+                  />
+                </>
               )}
             </div>
           </div>
