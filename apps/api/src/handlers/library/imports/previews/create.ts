@@ -3,6 +3,7 @@ import { and, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
+import { jsonFromString } from "@stll/api-contract/http-input";
 import {
   LIBRARY_EDITION_NOT_FOUND_CODE,
   LIBRARY_SOURCE_EMPTY_CODE,
@@ -76,15 +77,7 @@ const singleOrManyFilesSchema = v.union([
 
 const inspectLibraryImportBodySchema = v.strictObject({
   files: singleOrManyFilesSchema,
-  /** A form field holds text, so the target is JSON. */
-  targetJson: v.optional(
-    v.pipe(
-      v.string(),
-      v.maxLength(1000),
-      v.parseJson(),
-      libraryImportTargetSchema,
-    ),
-  ),
+  target: v.optional(jsonFromString(libraryImportTargetSchema)),
 });
 
 const config = {
@@ -365,7 +358,7 @@ const inspectLibraryImport = createSafeRootHandler(
           safeDb,
           organizationId,
           inputs,
-          target: body.targetJson,
+          target: body.target,
         }),
       ),
     );

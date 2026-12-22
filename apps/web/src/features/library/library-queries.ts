@@ -169,7 +169,7 @@ export const libraryImportLinksOptions = ({
           async (request) =>
             unwrapApiResponse(
               await api.library.imports.inspect.post(
-                { files: [...files], targetJson: JSON.stringify(target) },
+                { files: [...files], target },
                 { ...request, fetch: { signal } },
               ),
             ),

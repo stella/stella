@@ -87,7 +87,7 @@ test("a preview for an edition of nobody is refused", async () => {
   expect(
     await inspect({
       files: file,
-      targetJson: {
+      target: {
         type: "existing_edition",
         editionId: createSafeId<"libraryEdition">(),
       },
