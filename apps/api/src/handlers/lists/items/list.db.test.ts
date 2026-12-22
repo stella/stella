@@ -256,9 +256,9 @@ const testSafeDb: SafeDb = async (fn) =>
       new DatabaseError({ message: "test transaction failed", cause }),
   });
 
-const listedItems = async (granted = true) => {
+const featureSnapshot = (granted: boolean) => {
   const organizationGrant = { type: "organization", organizationId } as const;
-  const featureAccessSnapshot = createFeatureAccessSnapshot({
+  return createFeatureAccessSnapshot({
     organizationId,
     userId,
     decisions: new Map(
@@ -283,6 +283,9 @@ const listedItems = async (granted = true) => {
       ),
     ),
   });
+};
+
+const listedItems = async (granted = true) => {
   const result = await readListItems.handler(
     createTestHandlerContext<ReadListItemsCtx>({
       audit: NO_AUDIT,
@@ -291,7 +294,7 @@ const listedItems = async (granted = true) => {
       session: { activeOrganizationId: organizationId },
       user: { id: userId },
       safeDb: testSafeDb,
-      featureAccessSnapshot,
+      featureAccessSnapshot: featureSnapshot(granted),
       params: { workspaceId, listId },
       query: {},
     }),
@@ -402,15 +405,20 @@ test("edits of different details by two people both stay", async () => {
         session: { activeOrganizationId: organizationId },
         user: { id: userId },
         safeDb: testSafeDb,
+        featureAccessSnapshot: featureSnapshot(true),
         body: { listId, itemEntityId: bareFactId, ...changes },
       }),
     );
   const note = "The invoice date is disputed.";
   try {
     // Neither edit read the other's: each names only its own detail.
-    await edit({ scoring: "held" });
-    await edit({ interpretationNote: note });
-    await edit({ occurredOn: { date: "2021-07-19", precision: "month" } });
+    expect(await edit({ scoring: "held" })).toMatchObject({ scoring: "held" });
+    expect(await edit({ interpretationNote: note })).toMatchObject({
+      interpretationNote: note,
+    });
+    expect(
+      await edit({ occurredOn: { date: "2021-07-19", precision: "month" } }),
+    ).toMatchObject({ occurredOn: "2021-07-01" });
     const stored = {
       confidence: null,
       occurredOn: "2021-07-01",
