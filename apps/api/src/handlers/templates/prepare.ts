@@ -21,6 +21,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { scanTemplateUpload } from "@/api/lib/templates/scan-template-upload";
 import {
   suggestTemplateFieldsOrEmpty,
@@ -47,6 +48,9 @@ const config = {
   // read; this also keeps a read-only role from spending org AI here.
   permissions: { template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: noResourceSetUpdates(
+    "The prepared document goes back to the caller and nothing is stored until it is uploaded.",
+  ),
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

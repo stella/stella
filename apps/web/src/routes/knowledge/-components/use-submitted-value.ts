@@ -1,39 +1,32 @@
 import { useState } from "react";
 
-import { Result } from "better-result";
+import type { FieldSaveTarget } from "@/routes/knowledge/-components/use-last-field-save";
+import { useLastFieldSave } from "@/routes/knowledge/-components/use-last-field-save";
 
 /**
  * A field that saves on commit, between the save and the refresh that brings
- * it back. It shows the person's last submitted value until then, so the next
+ * it back. It is the person's last submitted value until then, so the next
  * edit starts from, and is compared with, what they last chose rather than an
- * older stored value. A refused save returns to the stored value.
+ * older stored value, also when the view was closed and opened meanwhile. A
+ * refused save returns to the stored value.
  */
-export const useSubmittedValue = <TValue extends string | null>(
-  stored: TValue,
+export const useSubmittedValue = (
+  stored: string | null,
+  target: FieldSaveTarget,
 ) => {
-  const [submitted, setSubmitted] = useState<{ value: TValue } | null>(null);
-  const [inFlight, setInFlight] = useState(0);
+  const { last } = useLastFieldSave(target);
+  const settledId = last !== null && last.status !== "pending" ? last.id : null;
+  // A save waits for its refresh, so a view opened after it has read it.
+  const [supersededId, setSupersededId] = useState(settledId);
   const [delivered, setDelivered] = useState(stored);
   if (delivered !== stored) {
     setDelivered(stored);
     // A value read between two saves is not the last word yet.
-    if (inFlight === 0) {
-      setSubmitted(null);
+    if (settledId !== null) {
+      setSupersededId(settledId);
     }
   }
-
-  const submit = async (value: TValue, write: () => Promise<unknown>) => {
-    const entry = { value };
-    setSubmitted(entry);
-    setInFlight((count) => count + 1);
-    const saved = await Result.tryPromise(write);
-    setInFlight((count) => count - 1);
-    if (saved.isErr()) {
-      // A later submission keeps its own value.
-      setSubmitted((current) => (current === entry ? null : current));
-    }
-    return saved;
-  };
-
-  return { value: submitted === null ? stored : submitted.value, submit };
+  return last === null || last.status === "refused" || last.id === supersededId
+    ? stored
+    : last.value;
 };

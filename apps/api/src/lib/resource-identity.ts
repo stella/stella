@@ -134,7 +134,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   templateChatThread: { type: "non_resource", reason: "association" },
   templateDeletionCleanupRequest: { type: "non_resource", reason: "job" },
   agentSkillOriginalCleanupRequest: { type: "non_resource", reason: "job" },
-  templateLookupFormat: { type: "non_resource", reason: "subresource" },
+  templateLookupFormat: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT,
+  },
   clause: { type: "resource", resourceType: RESOURCE_TYPE.CLAUSE },
   clauseCategory: {
     type: "resource",
@@ -370,7 +373,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "resource",
     resourceType: RESOURCE_TYPE.TEMPLATE_CLAUSE,
   },
-  templateRecipe: { type: "non_resource", reason: "subresource" },
+  templateRecipe: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.TEMPLATE_RECIPE,
+  },
   templateFill: { type: "non_resource", reason: "workflow" },
   templatePersistenceRequest: { type: "non_resource", reason: "workflow" },
   templateVersion: {

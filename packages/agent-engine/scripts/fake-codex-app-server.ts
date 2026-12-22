@@ -541,6 +541,19 @@ export const FAKE_SCENARIOS = {
       params: { threadId: FAKE_THREAD_ID, turn: continuedTurn("completed") },
     },
   ],
+  /** As above, but the next turn runs until it is interrupted. */
+  background_terminal_next_waits: [
+    ...freshTurn(),
+    item("started", devServer("inProgress")),
+    { terminals: ["call-serve"] },
+    completed(),
+    { expect: "turn/start", result: { turn: continuedTurn("inProgress") } },
+    { expect: "turn/interrupt", result: {} },
+    {
+      notify: "turn/completed",
+      params: { threadId: FAKE_THREAD_ID, turn: continuedTurn("interrupted") },
+    },
+  ],
   /**
    * A turn that leaves a dev server running and answers the client's list
    * of background terminals late: a stop can arrive after the turn

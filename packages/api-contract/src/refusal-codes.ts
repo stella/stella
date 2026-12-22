@@ -78,6 +78,7 @@ import type {
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
+  FLOW_REVIEW_STEP_CHANGED_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
@@ -251,6 +252,7 @@ export type DomainApiRefusalCode =
   | typeof DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE
   | typeof ENCRYPTED_CONTENT_ERROR_CODE
   | typeof FILE_PROPERTY_TYPE_IMMUTABLE_CODE
+  | typeof FLOW_REVIEW_STEP_CHANGED_CODE
   | typeof FOLIO_COLLAB_SEED_PREPARING_CODE
   | typeof IDEMPOTENCY_IN_PROGRESS_CODE
   | typeof IDEMPOTENCY_KEY_REUSED_CODE
@@ -350,12 +352,15 @@ export type StructuralApiRefusalCode =
   | "chronology_too_large"
   | "claim_changed_during_recheck"
   | "claim_not_found"
+  | "clause_not_found"
+  | "clause_variant_not_found"
   | "client_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
   | "company_not_found"
   | "contact_export_too_large"
   | "conflict"
+  | "copy_target_id_unsupported"
   | "corpus_maintenance"
   | "credit_note_released_work"
   | "credited_line_amount_fixed"
@@ -608,7 +613,11 @@ export type StructuralApiRefusalCode =
   | "sso_saml_metadata_invalid_url"
   | "stream_incomplete"
   | "style_set_cleanup_pending"
+  | "style_set_not_found"
   | "target_file_not_found"
+  | "template_clause_link_not_found"
+  | "template_lookup_format_not_found"
+  | "template_not_found"
   | "time_entry_invoiced"
   | "time_entry_not_found"
   | "time_timer_not_found"

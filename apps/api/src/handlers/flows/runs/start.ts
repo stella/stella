@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { IDEMPOTENCY_KEY_REUSED_CODE } from "@stll/api-contract";
+
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import { entities } from "@/api/db/schema";
 import {
@@ -19,6 +21,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { estimateFlowRunUnits } from "@/api/lib/flows/flow-run-estimate";
 import {
   FlowRunStartError,
+  resumeStartedFlowRun,
   startFlowRun,
 } from "@/api/lib/flows/start-flow-run";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
@@ -29,7 +32,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status.",
+    "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status. Send your own runId to repeat a start safely: a repeat returns the run it already started.",
   permissions: { flow: ["run"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: flowRunRealtimeUpdates,
@@ -56,6 +59,25 @@ const startFlowRunHandler = createSafeHandler(
     getOrgAISettings,
   }) {
     const organizationId = session.activeOrganizationId;
+    const triggerSource = { type: "manual", userId: user.id } as const;
+
+    // Before the checks for a new run: the workflow may have been switched off
+    // since the first start.
+    if (body.runId !== undefined) {
+      const earlier = yield* Result.await(
+        resumeStartedFlowRun({
+          safeDb,
+          workspaceId,
+          definitionId: body.definitionId,
+          inputEntityIds: body.inputEntityIds,
+          runId: body.runId,
+          triggerSource,
+        }).then((result) => Result.mapError(result, toHandlerError)),
+      );
+      if (earlier !== null) {
+        return Result.ok(earlier);
+      }
+    }
 
     // The input documents must belong to this workspace (ownership comes from
     // the validated path, not the body).
@@ -91,8 +113,16 @@ const startFlowRunHandler = createSafeHandler(
         organizationId,
         workspaceId,
         definitionId: body.definitionId,
-        triggerSource: { type: "manual", userId: user.id },
+        triggerSource,
         inputEntityIds: body.inputEntityIds,
+        runId: body.runId,
+        recordStart: async (tx, runId) =>
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.EXECUTE,
+            resourceType: AUDIT_RESOURCE_TYPE.FLOW_RUN,
+            resourceId: runId,
+            metadata: { definitionId: body.definitionId },
+          }),
         // Size the whole run before any row is written: every AI step's
         // prompt is bounded by the executor's caps, so the estimate is an
         // upper bound. Large runs need the client to restate it.
@@ -127,18 +157,6 @@ const startFlowRunHandler = createSafeHandler(
       }).then((result) => Result.mapError(result, toHandlerError)),
     );
 
-    yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.EXECUTE,
-            resourceType: AUDIT_RESOURCE_TYPE.FLOW_RUN,
-            resourceId: started.runId,
-            metadata: { definitionId: body.definitionId },
-          }),
-      ),
-    );
-
     return Result.ok({ runId: started.runId, status: started.status });
   },
 );
@@ -162,6 +180,13 @@ const toHandlerError = (
           return error.cause;
         }
         return new HandlerError({ status: 500, message: error.message });
+      case "run-id-reused":
+        return new HandlerError({
+          status: 422,
+          code: IDEMPOTENCY_KEY_REUSED_CODE,
+          message: error.message,
+          hint: "Send a new runId, or omit it, to start another run.",
+        });
       case "enqueue-failed":
         return new HandlerError({
           status: 500,

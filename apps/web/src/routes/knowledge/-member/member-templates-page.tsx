@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { getRouteApi, Link } from "@tanstack/react-router";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
@@ -15,13 +16,14 @@ import { StyleSetPickerDialog } from "@/features/style-sets/style-set-picker-dia
 import type { StyleSelection } from "@/features/style-sets/style-set-picker-dialog";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { APIError, toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { APIError } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { TemplateList } from "@/routes/knowledge/-components/template-list";
 import { TemplateStudioPage } from "@/routes/knowledge/-components/template-studio";
 import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
+import { useOpenTemplate } from "@/routes/knowledge/-member/use-open-template";
 import { useTemplateNavStore } from "@/stores/knowledge/template-nav-store";
 
 const DOCX_EXTENSION_RE = /\.docx$/iu;
@@ -53,9 +55,7 @@ export function MemberTemplatesPage({
     activeOrganizationId,
     selectedCategoryId,
   );
-  const templateActions =
-    memberKnowledgeActions.useTemplateActions(activeOrganizationId);
-  const { invalidateTemplates } = templateActions;
+  const templateActions = memberKnowledgeActions.useTemplateActions();
 
   const handleCategorySelect = (id: string | null) => {
     setSelectedCategoryId(id);
@@ -80,51 +80,52 @@ export function MemberTemplatesPage({
   const [uploading, setUploading] = useState(false);
   const openUploadedTemplate = async (file: File) => {
     setUploading(true);
-    const response = await templateActions.upload(
-      file,
-      file.name.replace(DOCX_EXTENSION_RE, ""),
+    const created = await Result.tryPromise(
+      async () =>
+        await templateActions.upload({
+          file,
+          name: file.name.replace(DOCX_EXTENSION_RE, ""),
+        }),
     );
-    if (response.error) {
+    if (created.isErr()) {
       setUploading(false);
-      notifyUserError(toAPIError(response.error), t("templates.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
+      notifyUserError(created.error.cause, t("templates.saveFailed"), {
+        description: userErrorFromThrown(
+          created.error,
           t("common.unexpectedError"),
         ),
       });
       return;
     }
-    invalidateTemplates();
     // Hold the upload placeholder until the Studio's URL has landed, so the
     // list cannot flash between the two.
-    await openStudio(response.data.id);
+    await openStudio(created.value.id);
     setUploading(false);
   };
 
   const openBlankTemplate = async (name: string, style: StyleSelection) => {
-    const response =
+    const created = await Result.tryPromise(async () =>
       style.type === "stella"
         ? await templateActions.createBlank(name)
-        : await templateActions.createFromStyleSet(name, style.styleSetId);
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("templates.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
+        : await templateActions.createFromStyleSet({
+            name,
+            styleSetId: style.styleSetId,
+          }),
+    );
+    if (created.isErr()) {
+      notifyUserError(created.error.cause, t("templates.saveFailed"), {
+        description: userErrorFromThrown(
+          created.error,
           t("common.unexpectedError"),
         ),
       });
       return false;
     }
-    invalidateTemplates();
-    await openStudio(response.data.id);
+    await openStudio(created.value.id);
     return true;
   };
 
   if (openTemplateId !== undefined) {
-    const exitDetail = () => {
-      closeStudio();
-      invalidateTemplates();
-    };
     return (
       <>
         <TemplateDetail
@@ -135,7 +136,7 @@ export function MemberTemplatesPage({
               setConfirmLeave(true);
               return;
             }
-            exitDetail();
+            closeStudio();
           }}
           onMissing={closeStudio}
           templateId={openTemplateId}
@@ -155,7 +156,7 @@ export function MemberTemplatesPage({
                     .getState()
                     .actions?.save();
                   if (saved) {
-                    exitDetail();
+                    closeStudio();
                   }
                 })(),
                 "knowledge-templates.save",
@@ -165,7 +166,7 @@ export function MemberTemplatesPage({
           secondary={{
             label: t("folio.discardChanges"),
             variant: "destructive",
-            onClick: exitDetail,
+            onClick: closeStudio,
           }}
         />
       </>
@@ -188,7 +189,6 @@ export function MemberTemplatesPage({
         }
         onCategorySelect={handleCategorySelect}
         onCreateBlank={() => setStylePickerOpen(true)}
-        onDeleted={invalidateTemplates}
         onDiscovered={(file) => {
           detached(
             openUploadedTemplate(file),
@@ -238,27 +238,10 @@ const TemplateDetail = ({
   const setNavOpen = useTemplateNavStore((s) => s.setOpen);
   const clearNav = useTemplateNavStore((s) => s.clear);
 
-  const {
-    data: detailData,
-    isLoading,
-    isError,
-    error,
-  } = memberKnowledgeSource.useTemplateDetail(activeOrganizationId, templateId);
-
-  const detail =
-    detailData && !(detailData instanceof Response) && "download" in detailData
-      ? detailData
-      : null;
-
-  const state: "loading" | "error" | "ready" = (() => {
-    if (isLoading) {
-      return "loading";
-    }
-    if (isError || !detail) {
-      return "error";
-    }
-    return "ready";
-  })();
+  const { detail, error, state } = useOpenTemplate(
+    activeOrganizationId,
+    templateId,
+  );
 
   // A `?template=` naming a template this org cannot open (deleted, or never
   // theirs) is not a state to sit on: drop the param and show the list. Silent
@@ -308,7 +291,7 @@ const TemplateDetail = ({
           manifest={detail.manifest}
           metaLabel={`${t("templates.fieldCount", { count: fieldCount })} \u00b7 ${format.dateTime(new Date(detail.createdAt), { dateStyle: "medium" })}`}
           name={detail.name}
-          presignedUrl={detail.download.downloadUrl}
+          source={detail.download}
           templateId={templateId}
         />
       )}

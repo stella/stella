@@ -18,6 +18,7 @@
 // parser-output-unchanged: gate definitions share their owner; response parsing and stored output are unchanged.
 // parser-output-unchanged: every request waits for its slot; response parsing and stored output are unchanged.
 // parser-output-unchanged: gates that opt in pace adaptively from request outcomes; response parsing and stored output are unchanged.
+// parser-output-unchanged: exclusive gates admit requests through their one connection; response parsing and stored output are unchanged.
 /**
  * What each publisher costs, declared once, and the only fetch that spends it.
  *
@@ -44,17 +45,21 @@ import { DAY_IN_MS } from "@stll/time";
 import type { AdapterFetchError } from "./adapter-fetch-error";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import {
+  type ExclusivePublisherGateId,
   PUBLISHER_GATES,
   type PublisherGateId,
   publisherGatePaceLimit,
+  type SharedPublisherGateId,
 } from "./publisher-gates";
 import {
   getPublisherRequestGate,
+  type PublisherConnection,
   type PublisherPaceOutcome,
   type PublisherPaceStep,
   type PublisherRequestGateDependencies,
   type PublisherRequestGateImplementation,
   type PublisherRequestSlot,
+  releasePublisherConnection,
 } from "./publisher-request-gate-hook";
 
 export {
@@ -115,6 +120,15 @@ export const ADAPTER_PUBLISHER_GATES = {
   [ADAPTER_KEYS.CZ_ISIR]: "isir-justice-cz",
 } as const satisfies Record<AdapterKey, PublisherGateId>;
 
+/** Adapters whose publisher lets a caller reserve a slot and send by itself. */
+export type SharedGateAdapterKey = {
+  [
+    Key in AdapterKey
+  ]: (typeof ADAPTER_PUBLISHER_GATES)[Key] extends SharedPublisherGateId
+    ? Key
+    : never;
+}[AdapterKey];
+
 const CHECKED_CASE_LAW_GATES = new Set<PublisherGateId>([
   "nsud-sk",
   "nssud-sk",
@@ -131,7 +145,10 @@ export const publisherHosts = (adapterKey: AdapterKey): readonly string[] =>
 export const publisherRequestIntervalMs = (adapterKey: AdapterKey): number =>
   PUBLISHER_GATES[ADAPTER_PUBLISHER_GATES[adapterKey]].intervalMs;
 
-/** What the declared interval leaves the whole slice per publisher per day. */
+/**
+ * What the declared interval leaves the whole slice per publisher per day. An
+ * upper bound for a gate with request hours, which admits only part of it.
+ */
 export const publisherRequestsPerDay = (gateId: PublisherGateId): number =>
   Math.floor(DAY_IN_MS / PUBLISHER_GATES[gateId].intervalMs);
 
@@ -142,7 +159,7 @@ export const publisherRequestsPerDay = (gateId: PublisherGateId): number =>
  * or a clock; production goes through {@link fetchPublisher}.
  */
 export const createPublisherSlot = (
-  adapterKey: AdapterKey,
+  adapterKey: SharedGateAdapterKey,
   dependencies?: PublisherRequestGateDependencies,
 ) => createPublisherGateSlot(ADAPTER_PUBLISHER_GATES[adapterKey], dependencies);
 
@@ -152,7 +169,7 @@ export const createPublisherSlot = (
  * spends against is not the one any adapter's cursor walks.
  */
 export const createPublisherGateSlot = (
-  gateId: PublisherGateId,
+  gateId: SharedPublisherGateId,
   dependencies?: PublisherRequestGateDependencies,
 ): PublisherRequestSlot =>
   createPublisherGateSlotAtInterval({
@@ -246,7 +263,12 @@ const getPublisherGateSlot = (
     slotsByGate.get(implementation) ??
     new Map<PublisherGateId, PublisherRequestSlot>();
   slotsByGate.set(implementation, slots);
-  const slot = slots.get(gateId) ?? createPublisherGateSlot(gateId);
+  const slot =
+    slots.get(gateId) ??
+    createPublisherGateSlotAtInterval({
+      gateId,
+      intervalMs: PUBLISHER_GATES[gateId].intervalMs,
+    });
   slots.set(gateId, slot);
   return slot;
 };
@@ -298,13 +320,13 @@ export const withPublisherRequestRateLimit = async <T>({
 };
 
 export const reservePublisherSlot = async (
-  adapterKey: AdapterKey,
+  adapterKey: SharedGateAdapterKey,
   signal?: AbortSignal,
 ): Promise<void> =>
   await reservePublisherGateSlot(ADAPTER_PUBLISHER_GATES[adapterKey], signal);
 
 export const reservePublisherGateSlot = async (
-  gateId: PublisherGateId,
+  gateId: SharedPublisherGateId,
   signal?: AbortSignal,
 ): Promise<void> => {
   const runLimit = runPublisherLimit.getStore();
@@ -316,6 +338,30 @@ export const reservePublisherGateSlot = async (
     return;
   }
   await getPublisherGateSlot(gateId)(signal);
+};
+
+/**
+ * Run one operation on an exclusive publisher's only connection. The
+ * operation reserves each request it sends and finishes reading every body
+ * before it settles, because the connection is released then.
+ */
+export const withPublisherConnection = async <T>(
+  gateId: ExclusivePublisherGateId,
+  signal: AbortSignal | undefined,
+  operation: (connection: PublisherConnection) => Promise<T>,
+): Promise<T> => {
+  const connection = await getPublisherRequestGate().openPublisherConnection(
+    gateId,
+    signal,
+  );
+  try {
+    return await operation(connection);
+  } finally {
+    await releasePublisherConnection(
+      gateId,
+      async () => await connection.release(),
+    );
+  }
 };
 
 export const deferPublisherGate = async (
@@ -356,10 +402,11 @@ export const readPublisherCooldown = async (
   dependencies?: PublisherRequestGateDependencies,
 ): Promise<number | null> => {
   if (dependencies !== undefined) {
-    return await createPublisherGateSlot(
-      publisherKey,
+    return await createPublisherGateSlotAtInterval({
+      gateId: publisherKey,
+      intervalMs: PUBLISHER_GATES[publisherKey].intervalMs,
       dependencies,
-    ).readCooldown();
+    }).readCooldown();
   }
   const runLimit = runPublisherLimit.getStore();
   const reserve =

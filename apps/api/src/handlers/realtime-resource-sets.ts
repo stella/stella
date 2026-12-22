@@ -73,6 +73,27 @@ export const templateCategoryDeleteRealtimeUpdates =
     RESOURCE_TYPE.TEMPLATE_CATEGORY,
   ]);
 
+export const templateRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE,
+);
+
+/** A stored document is the template's next version and its field list. */
+export const templateDocumentRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.TEMPLATE,
+  RESOURCE_TYPE.TEMPLATE_VERSION,
+]);
+
+export const templateClauseRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE_CLAUSE,
+);
+
+export const templateLookupFormatRealtimeUpdates =
+  organizationResourceSetUpdates(RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT);
+
+export const templateRecipeRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE_RECIPE,
+);
+
 export const documentVersionRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,
   RESOURCE_TYPE.ENTITY_VERSION,
@@ -166,6 +187,10 @@ export const skillRealtimeUpdates = organizationResourceSetUpdates([
   RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
   RESOURCE_TYPE.AGENT_SKILL_REVISION,
 ]);
+
+export const styleSetRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.STYLE_SET,
+);
 
 export const taskCreateRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,
