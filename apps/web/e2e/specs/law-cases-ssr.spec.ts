@@ -74,7 +74,9 @@ test("an unmatched public path keeps its not-found page after hydration", async 
 }) => {
   const errors: Error[] = [];
   page.on("pageerror", (error) => errors.push(error));
-  const response = await page.goto("/law/cze/cases");
+  const response = await page.goto("/law/cze/cases", {
+    waitUntil: "domcontentloaded",
+  });
   expect(response?.status()).toBe(404);
   const heading = page.getByRole("heading", {
     name: "We could not find what you requested.",
