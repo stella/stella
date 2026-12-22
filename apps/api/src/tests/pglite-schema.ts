@@ -688,7 +688,7 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   const drafts = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261222121000_agent_skill_drafts",
+      "20261222160000_agent_skill_drafts",
       "migration.sql",
     ),
   ).filter((statement) =>
