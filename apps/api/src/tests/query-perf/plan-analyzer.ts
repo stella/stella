@@ -143,6 +143,33 @@ export const relationRowsVisited = (
   );
 };
 
+/**
+ * The planner reads a table this small whole whatever its indexes, as it does
+ * the usage policies: a page or two costs less than an index descent. Past
+ * this size a table's discarded rows count.
+ */
+const WHOLE_READ_TABLE_PAGES = 8;
+
+const readsSmallTableWhole = (node: Record<string, unknown>) =>
+  node["Node Type"] === "Seq Scan" &&
+  rowCounter(node, "Shared Hit Blocks") +
+    rowCounter(node, "Shared Read Blocks") <=
+    WHOLE_READ_TABLE_PAGES * rowCounter(node, "Actual Loops");
+
+/**
+ * Rows a plan's nodes read and then rejected, over all their loops: the work
+ * an index that matched the predicate would not do.
+ */
+export const discardedRows = (node: Record<string, unknown>): number =>
+  children(node).reduce(
+    (sum, child) => sum + discardedRows(child),
+    readsSmallTableWhole(node)
+      ? 0
+      : (rowCounter(node, "Rows Removed by Filter") +
+          rowCounter(node, "Rows Removed by Index Recheck")) *
+          rowCounter(node, "Actual Loops"),
+  );
+
 const hasOuterStreamBound = (node: Record<string, unknown>): boolean => {
   if (node["Node Type"] === "Limit" || typeof node["Index Cond"] === "string") {
     return true;

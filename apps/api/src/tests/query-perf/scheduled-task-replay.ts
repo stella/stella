@@ -22,6 +22,7 @@ import {
   type QueryPerfMetrics,
   sumMetrics,
 } from "./measurement";
+import { discardedRows } from "./plan-analyzer";
 import {
   type CapturedStatement,
   classifyMeasuredStatement,
@@ -94,7 +95,7 @@ type ScheduledTaskReplayOptions = {
  * Run a registered writing task once inside a rolled-back transaction while
  * recording its statements, then replay those statements in order under
  * `EXPLAIN (ANALYZE, BUFFERS)`, rolled back too, and sum what its reads and
- * its writes touched.
+ * its writes touched and the rows they read and discarded.
  */
 export const measureScheduledTaskReplay = async ({
   openClient,
@@ -151,6 +152,7 @@ export const measureScheduledTaskReplay = async ({
   const measured: {
     kind: "read" | "write";
     metrics: QueryPerfMetrics;
+    discardedRows: number;
     writtenRows: number;
   }[] = [];
   await rollbackMeasurement({
@@ -169,6 +171,7 @@ export const measureScheduledTaskReplay = async ({
             plan: plan.Plan,
           }),
           metrics: metricsFromPlan(plan),
+          discardedRows: discardedRows(plan.Plan),
         });
       }
     },
@@ -183,6 +186,10 @@ export const measureScheduledTaskReplay = async ({
     metrics: metricsOf(),
     readMetrics: metricsOf("read"),
     writeMetrics: metricsOf("write"),
+    discardedRows: measured.reduce(
+      (total, statement) => total + statement.discardedRows,
+      0,
+    ),
     writtenRows: measured.reduce(
       (total, { writtenRows }) => total + writtenRows,
       0,

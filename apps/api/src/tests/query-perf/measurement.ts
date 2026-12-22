@@ -231,6 +231,7 @@ export const scheduledJobBudgetProblems = (
  */
 const SCALE_TOLERANCE = 1.1;
 const SCALE_SLACK_PAGES = 64;
+const SCALE_SLACK_ROWS = 64;
 
 export const scaleViolations = ({
   size,
@@ -273,6 +274,26 @@ export const statementScaleViolations = ({
         `statements grow with the corpus: ${String(size)} per run at one size, ${String(double)} at the larger size`,
       ]
     : [];
+
+/**
+ * Rows a run reads and then discards may not grow with the corpus either. The
+ * discard shows before the pages do: a scan that walks an item's whole history
+ * still fits the page tolerance while the history is short.
+ */
+export const discardScaleViolations = ({
+  size,
+  double,
+}: {
+  size: number;
+  double: number;
+}) => {
+  const allowed = Math.floor(size * SCALE_TOLERANCE) + SCALE_SLACK_ROWS;
+  return double > allowed
+    ? [
+        `discarded rows grow with the corpus: ${String(size)} at one size, ${String(double)} at the larger size (at most ${String(allowed)})`,
+      ]
+    : [];
+};
 
 type ScheduledWriteMeasurement = {
   writeMetrics: QueryPerfMetrics;

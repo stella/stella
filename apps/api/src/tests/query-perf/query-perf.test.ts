@@ -65,6 +65,7 @@ import {
 import {
   budgetProblem,
   budgetViolations,
+  discardScaleViolations,
   explainOwnerStatement,
   measureOwnerStatement,
   measureQueryPerf,
@@ -1026,6 +1027,10 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                 ...statementScaleViolations({
                   size: small.statements,
                   double: large.statements,
+                }),
+                ...discardScaleViolations({
+                  size: small.discardedRows,
+                  double: large.discardedRows,
                 }),
               ]) {
                 note(`${jobId}: ${violation}`);

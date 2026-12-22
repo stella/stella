@@ -8,6 +8,7 @@ import { projectionStateRowsVisited } from "./legislation-candidate-plan";
 import {
   budgetProblem,
   budgetViolations,
+  discardScaleViolations,
   indexSearchesOf,
   metricsFromPlan,
   scaleViolations,
@@ -21,6 +22,7 @@ import {
 } from "./measurement";
 import {
   analyzePlan,
+  discardedRows,
   exceedsScaledTimeAllowance,
   relationRowsVisited,
   scaledTimeViolations,
@@ -93,6 +95,8 @@ test("visited relation rows include repeated and rejected work without counting 
   };
   expect(relationRowsVisited(tree, "organization_data_exports")).toBe(15);
   expect(projectionStateRowsVisited(tree)).toBe(21);
+  // 2 loops of 3 + 1 and 3 loops of 1 + 2, whatever the relation.
+  expect(discardedRows(tree)).toBe(17);
   expect(() => relationRowsVisited({ Plans: [null] }, "exports")).toThrow(
     "Plan children are malformed",
   );
@@ -795,6 +799,30 @@ test("a run issues no more statements at the larger corpus than at one size", ()
   expect(statementScaleViolations({ size: 9, double: 8 })).toEqual([]);
   expect(statementScaleViolations({ size: 5008, double: 5009 })).toEqual([
     "statements grow with the corpus: 5008 per run at one size, 5009 at the larger size",
+  ]);
+});
+
+test("a whole read of a small table discards nothing, and of a larger one all it rejects", () => {
+  const scan = (pages: number) => ({
+    "Node Type": "Seq Scan",
+    "Rows Removed by Filter": 100,
+    "Actual Loops": 2,
+    "Shared Hit Blocks": pages,
+    "Shared Read Blocks": 1,
+  });
+  // Buffers are summed over the loops: 16 pages in two loops are 8 a read.
+  expect(discardedRows(scan(15))).toBe(0);
+  expect(discardedRows(scan(16))).toBe(200);
+  expect(discardedRows({ ...scan(1), "Node Type": "Bitmap Heap Scan" })).toBe(
+    200,
+  );
+});
+
+test("a run discards no more rows at the larger history than the tolerance allows", () => {
+  expect(discardScaleViolations({ size: 0, double: 0 })).toEqual([]);
+  expect(discardScaleViolations({ size: 1640, double: 1868 })).toEqual([]);
+  expect(discardScaleViolations({ size: 1640, double: 10_640 })).toEqual([
+    "discarded rows grow with the corpus: 1640 at one size, 10640 at the larger size (at most 1868)",
   ]);
 });
 
