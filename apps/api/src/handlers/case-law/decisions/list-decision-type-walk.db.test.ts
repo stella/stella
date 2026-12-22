@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq, not, sql } from "drizzle-orm";
+import { and, eq, inArray, not, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -34,6 +34,7 @@ import { languageVersionRankSql } from "@/api/lib/case-law/decision-language-sql
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { DECISION_SOURCE_REDISTRIBUTION } from "@/api/lib/case-law/redistribution-sql";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { fixtureWorkVersionIds } from "@/api/tests/helpers/decision-work-oracle";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const DB_TEST_TIMEOUT_MS = 240_000;
@@ -66,7 +67,7 @@ const oracleSibling = alias(publishedCaseLawDecisions, "oracle_sibling");
  * The listing walk before the type ranges, kept only as this test's oracle:
  * the band's own range with every row's type tested by the type filter.
  */
-const filteredWalkOracle = (
+const filteredWalkOracle = async (
   tx: Tx,
   query: Query,
   sort: DecisionListSort,
@@ -75,6 +76,26 @@ const filteredWalkOracle = (
   take: number,
   offset: number,
 ) => {
+  const groupedRows = await tx
+    .select({
+      id: publishedCaseLawDecisions.id,
+      languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+      language: publishedCaseLawDecisions.language,
+    })
+    .from(publishedCaseLawDecisions)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+    )
+    .where(
+      and(
+        redistributableCaseLawSource,
+        sql`${publishedCaseLawDecisions.languageGroupKey} IS NOT NULL`,
+      ),
+    );
+  const versionIds = [
+    ...Map.groupBy(groupedRows, (row) => row.languageGroupKey),
+  ].flatMap(([key, rows]) => (key === null ? [] : fixtureWorkVersionIds(rows)));
   const columns = {
     decisionDate: publishedCaseLawDecisions.decisionDate,
     id: publishedCaseLawDecisions.id,
@@ -85,6 +106,12 @@ const filteredWalkOracle = (
     .from(oracleSibling)
     .where(
       and(
+        versionIds.length === 0
+          ? sql`false`
+          : and(
+              inArray(publishedCaseLawDecisions.id, versionIds),
+              inArray(oracleSibling.id, versionIds),
+            ),
         eq(
           oracleSibling.languageGroupKey,
           publishedCaseLawDecisions.languageGroupKey,
@@ -94,7 +121,7 @@ const filteredWalkOracle = (
       ),
     )
     .limit(1);
-  return tx
+  return await tx
     .select({
       id: publishedCaseLawDecisions.id,
       decisionDate: publishedCaseLawDecisions.decisionDate,

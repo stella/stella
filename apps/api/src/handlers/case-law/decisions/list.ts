@@ -316,8 +316,17 @@ const decisionBandWalk = (options: DecisionTypeRangeOptions) => {
     publishedCaseLawDecisions,
     readingLanguages,
   );
-  const earlierSibling = tx
-    .select({ id: sibling.id })
+  // Select better siblings with the cheap group and filter predicates inside
+  // an `OFFSET 0` fence, then apply `isWorkVersionSql` outside it. Without
+  // the fence, the correlated version probes make the scan filter look costly
+  // enough that the planner combines the group index with the type index
+  // (`BitmapAnd`) on every candidate row.
+  const betterSibling = tx
+    .select({
+      id: sibling.id,
+      languageGroupKey: sibling.languageGroupKey,
+      language: sibling.language,
+    })
     .from(sibling)
     .innerJoin(siblingSource, eq(siblingSource.id, sibling.sourceId))
     .where(
@@ -335,9 +344,15 @@ const decisionBandWalk = (options: DecisionTypeRangeOptions) => {
         ),
         redistributableCaseLawSourceFor(siblingSource.descriptor),
         ...decisionFilterConditions(query, sibling),
-        isWorkVersionSql(sibling, publishedCaseLawDecisions),
       ]),
     )
+    .limit(DECISION_WORK_MANIFESTATIONS_MAX)
+    .offset(0)
+    .as("better_sibling");
+  const earlierSibling = tx
+    .select({ id: betterSibling.id })
+    .from(betterSibling)
+    .where(isWorkVersionSql(betterSibling, publishedCaseLawDecisions))
     .limit(1);
   const hasEarlierSibling = sql`exists (${earlierSibling} offset 0)`;
 
