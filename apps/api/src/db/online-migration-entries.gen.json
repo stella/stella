@@ -2836,6 +2836,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-agent-skill-publication",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-better-auth-oauth-resource-repair",
     "lifecycle": "finalized",
     "type": "repairs"

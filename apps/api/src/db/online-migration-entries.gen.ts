@@ -256,6 +256,7 @@ export { default as maintenance_space_reclaim } from "./online-migration-entries
 export { default as repairs_account_audit_constraint_validation } from "./online-migration-entries/repairs-account-audit-constraint-validation";
 export { default as repairs_agent_skill_binding_constraint_validations } from "./online-migration-entries/repairs-agent-skill-binding-constraint-validations";
 export { default as repairs_agent_skill_grants } from "./online-migration-entries/repairs-agent-skill-grants";
+export { default as repairs_agent_skill_publication } from "./online-migration-entries/repairs-agent-skill-publication";
 export { default as repairs_better_auth_oauth_resource_repair } from "./online-migration-entries/repairs-better-auth-oauth-resource-repair";
 export { default as repairs_billing_activity_hour_cap_constraint_validations } from "./online-migration-entries/repairs-billing-activity-hour-cap-constraint-validations";
 export { default as repairs_billing_drafts_constraint_validations } from "./online-migration-entries/repairs-billing-drafts-constraint-validations";
