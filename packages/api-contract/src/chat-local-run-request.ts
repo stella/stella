@@ -171,8 +171,8 @@ export type ChatLocalRunRequestAnswer = v.InferOutput<
 
 /**
  * `POST /chat/threads/:threadId/turns/:turnId/requests/:requestId/answer`.
- * An answer is keyed by its request: the first one reaches the run, and a
- * repeat replays its receipt.
+ * An answer is keyed by its request: the first one reaches the run, the same
+ * one again replays its receipt, and a different one is `already_resolved`.
  */
 export const chatLocalRunRequestAnswerRequestSchema = v.object({
   answer: chatLocalRunRequestAnswerSchema,
@@ -180,9 +180,10 @@ export const chatLocalRunRequestAnswerRequestSchema = v.object({
 
 /**
  * What became of an answer:
- * - `answered`: it is on its way to the run (a repeat while it is, too); the
- *   run's stream says once it resolved the request.
- * - `already_resolved`: the run had already taken an answer to it.
+ * - `answered`: it is on its way to the run (the same answer again while it
+ *   is, too); the run's stream says once it resolved the request.
+ * - `already_resolved`: another answer to it is on its way or was taken; this
+ *   one was not sent.
  * - `expired`: the run no longer waits for it (`expiry` says why); nothing
  *   was sent.
  * - `cancelled`: the member stopped the run's turn before; nothing was sent.

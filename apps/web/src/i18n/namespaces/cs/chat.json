@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nejsou vybrané žádné možnosti, které lze zrušit.",
       "placeholder": "Vaše odpověď",
       "rerun": "Spustit znovu odsud",
-      "submit": "Odeslat odpovědi"
+      "submit": "Odeslat odpovědi",
+      "waitsForOthers": "Čeká na vaše další odpovědi"
     },
     "attachFile": "Připojit soubor",
     "attachedImage": "Přiložený obrázek",

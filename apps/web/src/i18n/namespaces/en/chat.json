@@ -210,7 +210,8 @@
       "noOptionsSelected": "There are no selected options to clear.",
       "placeholder": "Your answer",
       "rerun": "Re-run from here",
-      "submit": "Submit answers"
+      "submit": "Submit answers",
+      "waitsForOthers": "Waiting for your other answers"
     },
     "attachFile": "Attach file",
     "attachedImage": "Attached image",

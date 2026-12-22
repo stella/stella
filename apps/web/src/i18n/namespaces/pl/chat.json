@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nie wybrano żadnych opcji do wyczyszczenia.",
       "placeholder": "Twoja odpowiedź",
       "rerun": "Uruchom ponownie od tego miejsca",
-      "submit": "Wyślij odpowiedzi"
+      "submit": "Wyślij odpowiedzi",
+      "waitsForOthers": "Czeka na pozostałe odpowiedzi"
     },
     "attachFile": "Załącz plik",
     "attachedImage": "Załączony obraz",

@@ -1,4 +1,4 @@
-import { use, useRef, useState, useTransition } from "react";
+import { use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import * as WebBrowser from "expo-web-browser";
@@ -46,6 +46,7 @@ import {
   getReadableInputRows,
   humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
+import { createUnsentWords } from "@stll/api-contract/chat-unsent-words";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
@@ -61,10 +62,13 @@ import { useSession } from "@/connection/session-provider";
 import { compileDraftDocument } from "@/state/chat-documents";
 import {
   allowedWithGrant,
+  draftsOfAsk,
   grantableApproval,
   pendingInputKey,
+  unsentStepWords,
 } from "@/state/chat-pending-input";
 import type {
+  AskDrafts,
   ElsewhereReason,
   PendingAnswer,
   PendingApproval,
@@ -215,13 +219,6 @@ const ELSEWHERE_NOTES = {
   review: "elsewhereReview",
 } as const satisfies Record<ElsewhereReason, string>;
 
-type AskDrafts = Readonly<
-  Record<string, Readonly<Record<number, AskUserDraft>>>
->;
-
-const draftsOfAsk = (drafts: AskDrafts, interruptId: string) =>
-  Object.hasOwn(drafts, interruptId) ? (drafts[interruptId] ?? {}) : {};
-
 /**
  * The steps of one model turn, answered together as the server takes them:
  * each call it asks to run, its clarifying questions (option chips, several
@@ -267,14 +264,18 @@ const StepsCard = ({
   );
   const complete = decided && asked.length === asks.length;
   const loneApproval = approvals.length === 1 && asks.length === 0;
+  const markSent = useKeepUnsentWords(unsentStepWords(asks, drafts));
 
   const send = (decisions: Readonly<Record<string, boolean>>) => {
-    onAnswer({
-      type: "steps",
-      allowed: decisions,
-      asked: Object.fromEntries<readonly AskUserAnswer[]>(asked),
-      documents: compiledDocuments(documents, t("documentFailed")),
-    });
+    onAnswer(
+      {
+        type: "steps",
+        allowed: decisions,
+        asked: Object.fromEntries<readonly AskUserAnswer[]>(asked),
+        documents: compiledDocuments(documents, t("documentFailed")),
+      },
+      markSent(),
+    );
   };
   const decide = (decisions: Readonly<Record<string, boolean>>) => {
     if (loneApproval) {
@@ -661,35 +662,23 @@ const ApprovalRow = ({
  * Keeps words typed into a card that closes without the turn taking them (it
  * stopped, or it was answered elsewhere): they wait in the thread's drafts.
  * Returns what to call as the answer goes out, which returns what to call if
- * the turn did not take it. The card may be gone by then, so that keeps the
- * words itself.
+ * the turn did not take it, also once the card is gone.
  */
 const useKeepUnsentWords = (words: string) => {
   const { drafts } = useThreadDrafts();
-  const sent = useRef(false);
-  const closed = useRef(false);
-  const keepUnsent = useLatestCallback(() => {
-    if (!sent.current && words !== "") {
-      drafts.handBack(words);
-    }
+  const keep = useLatestCallback((unsentWords: string) => {
+    drafts.handBack(unsentWords);
   });
-  // Only on unmount: the callback is stable, so no re-render runs it.
+  const [unsent] = useState(() => createUnsentWords(keep));
+  const close = useLatestCallback(() => {
+    unsent.closed(words);
+  });
+  // Only on unmount: both are stable, so no re-render runs it.
   useExternalSyncEffect(() => {
-    closed.current = false;
-    return () => {
-      closed.current = true;
-      keepUnsent();
-    };
-  }, [keepUnsent]);
-  return () => {
-    sent.current = true;
-    return () => {
-      sent.current = false;
-      if (closed.current && words !== "") {
-        drafts.handBack(words);
-      }
-    };
-  };
+    unsent.opened();
+    return close;
+  }, [close, unsent]);
+  return () => unsent.sent(words);
 };
 
 /**

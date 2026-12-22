@@ -771,6 +771,7 @@ const TemplateStudioChatInner = ({
     messages,
     refreshAnswers,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     continuePausedTurn,
     resendLatestMessage,
@@ -1374,7 +1375,9 @@ const TemplateStudioChatInner = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -1393,7 +1396,9 @@ const TemplateStudioChatInner = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,

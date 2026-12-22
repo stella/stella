@@ -210,7 +210,8 @@
       "noOptionsSelected": "Es sind keine Optionen ausgewählt, deren Auswahl aufgehoben werden kann.",
       "placeholder": "Ihre Antwort",
       "rerun": "Ab hier neu ausführen",
-      "submit": "Antworten absenden"
+      "submit": "Antworten absenden",
+      "waitsForOthers": "Wartet auf Ihre weiteren Antworten"
     },
     "attachFile": "Datei anhängen",
     "attachedImage": "Angehängtes Bild",
