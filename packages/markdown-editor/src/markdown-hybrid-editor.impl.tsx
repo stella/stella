@@ -67,6 +67,8 @@ export type MarkdownHybridEditorProps = {
   markdown: string;
   /** Fired with the current markdown on every edit; debounced by default. */
   onMarkdownChange: (markdown: string) => void;
+  /** Called once the text is on the page, after the engine has loaded. */
+  onReady?: (() => void) | undefined;
   /** The editor region's accessible name, in the member's language. */
   label: string;
   /**
@@ -117,6 +119,7 @@ export const MarkdownHybridEditor = ({
   ref,
   markdown,
   onMarkdownChange,
+  onReady,
   label,
   onOpenLink,
   changeEmission = "debounced",
@@ -158,6 +161,7 @@ export const MarkdownHybridEditor = ({
   const selectionHandler = useLatest(onRangeSelection);
   const observeSelection = readOnly && onRangeSelection !== undefined;
   const openLink = useLatest(onOpenLink);
+  const ready = useLatest(onReady);
   const [mountChoices] = useState(() => ({ allowsImageSource }));
   useImperativeHandle(ref, () => ({
     currentMarkdown: () => model.sourceText.get().value,
@@ -233,6 +237,7 @@ export const MarkdownHybridEditor = ({
       }
     });
     viewRef.current = view;
+    ready.current?.();
     // Seeded content must not read as an edit; only later changes emit.
     let lastEmitted = model.sourceText.get().value;
     const subscription = createEffect((reader) => {
@@ -253,7 +258,7 @@ export const MarkdownHybridEditor = ({
       view.dispose();
       view.element.remove();
     };
-  }, [emit, hostReadOnly, model, mountChoices, openLink, publishChange]);
+  }, [emit, hostReadOnly, model, mountChoices, openLink, publishChange, ready]);
 
   // Pushes the host's lock into the engine whenever it changes.
   useExternalSyncEffect(() => {

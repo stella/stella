@@ -26,6 +26,7 @@ import {
   parseResourceRef,
   RESOURCE_TYPE,
   resourceRef,
+  SKILL_STATES,
 } from "@stll/api-contract";
 import {
   isBrowserResolvedChatToolCall,
@@ -96,7 +97,6 @@ import type {
   PersistedChatMessageContent,
   PersistedChatMessageContentV3,
 } from "@/api/handlers/chat/types";
-import { SKILL_STATES } from "@/api/lib/agent-skills/skill-folder";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import {

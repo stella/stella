@@ -132,7 +132,7 @@ test(
 
     try {
       // 1. The owner starts a team skill from a blueprint, describes it, and
-      //    enables it with the editor's one enable control.
+      //    publishes it, which also switches it on.
       const createdTeamSkillId = await createSkillFromBlueprint({
         blueprint: "Check against rules",
         page,
@@ -144,7 +144,10 @@ test(
         name: "Description",
         exact: true,
       });
-      const enableSkill = page.getByRole("button", { name: "Enable skill" });
+      const publish = page.getByRole("button", {
+        name: "Publish",
+        exact: true,
+      });
       const disableSkill = page.getByRole("button", { name: "Disable skill" });
       await expect(name).toBeEditable({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -163,14 +166,11 @@ test(
         skillId: teamSkillId,
         value: teamSkillDescription,
       });
+      await publish.click();
+      await expect(publish).toHaveCount(0);
       await openSkillSettings(page);
       await expect(page.getByText("Everyone in the team")).toBeVisible();
-
-      const enabled = page.waitForResponse(isSkillPatch(teamSkillId));
-      await enableSkill.click();
-      expect((await enabled).ok()).toBe(true);
       await expect(disableSkill).toBeVisible();
-      await expect(enableSkill).toHaveCount(0);
 
       const expectedSkill = {
         id: createdTeamSkillId,

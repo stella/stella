@@ -32,6 +32,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 
 import { CommentList } from "./comment-list";
 import { ProposalReview } from "./proposal-review";
+import { SettledSkillBody } from "./settled-skill-body";
 import { SkillBodyToolbar } from "./skill-body-toolbar";
 import { SkillCommentEditor } from "./skill-comment-editor";
 import { SkillCommentTarget } from "./skill-comment-target";
@@ -141,6 +142,7 @@ export const SkillBodyWorkspace = ({
   // The engine reads its text once per mount, so a body replaced underneath it
   // (a restore, an accepted proposal) needs a fresh instance.
   const [editorGeneration, setEditorGeneration] = useState(0);
+  const [editorStands, setEditorStands] = useState(false);
 
   const bodyEditor = useSkillFileBuffer(
     skillId,
@@ -215,6 +217,10 @@ export const SkillBodyWorkspace = ({
   // published.
   const canCompose =
     isProposable && (canManage || !showsUnpublished(detail.data, state));
+
+  // The text, whether it can be edited, and the composer arrive as one.
+  const settled =
+    editorStands && ![detail, role].some(({ isPending }) => isPending);
 
   // Every published body records a revision, so the newest one is what the live
   // text corresponds to; comment mode is read-only, so the text cannot drift
@@ -304,6 +310,7 @@ export const SkillBodyWorkspace = ({
         ref={bodyEditor}
         key={editorGeneration}
         {...editor}
+        onReady={() => setEditorStands(true)}
         readOnly={!canManage || !isProposable}
       />
     );
@@ -389,7 +396,7 @@ export const SkillBodyWorkspace = ({
         <FileViewerWithAI
           className="flex min-h-0 flex-1 flex-col"
           overlayActivation={
-            canCompose && !commenting && !compareRevisionId
+            settled && canCompose && !commenting && !compareRevisionId
               ? FILE_CHAT_OVERLAY_ACTIVATION.active
               : FILE_CHAT_OVERLAY_ACTIVATION.deferred
           }
@@ -404,7 +411,9 @@ export const SkillBodyWorkspace = ({
             className="flex min-h-0 flex-1 flex-col"
             {...DOCKED_COMPOSER_CLEARANCE}
           >
-            {liveBody}
+            <SettledSkillBody settled={settled} text={liveMarkdown}>
+              {liveBody}
+            </SettledSkillBody>
           </div>
         </FileViewerWithAI>
       )}

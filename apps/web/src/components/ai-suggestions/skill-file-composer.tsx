@@ -305,6 +305,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
             surface="document"
             text={
               <Textarea
+                appearance="composer"
                 aria-label={label}
                 placeholder={label}
                 value={prompt}
