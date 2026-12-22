@@ -171,9 +171,11 @@ export const undeterminedWordingMessage = ({
         : `${type === "from" ? "from" : "before"} ${date}`,
     )
     .join("; ");
-  const retry = printed.some(({ date }) => date !== null)
-    ? " Pass as_of with a day one of them covers."
-    : "";
+  // A change without its date leaves every day open, so no other day helps.
+  const settlable =
+    printed.some(({ date }) => date !== null) &&
+    !printed.some(({ type, date }) => type !== null && date === null);
+  const retry = settlable ? " Pass as_of with a day one of them covers." : "";
   return `No wording of this provision is determined for ${day}: ${UNDETERMINED_WORDING[reason]}. Printed wordings: ${dates}.${retry}`;
 };
 
