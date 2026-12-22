@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
+import type { HarnessChatToolName } from "@stll/api-contract/chat-tool-activity";
 
 import en from "@/i18n/langs/en.json";
 import { askedToolTitle } from "@/state/asked-tool-title";
@@ -34,6 +35,24 @@ describe("what an approval calls its tool", () => {
     [CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool, { tool: "SomeLaterTool" }],
   ])("is a text of the phone's language for %s", (name, input) => {
     expect(isTranslated(askedToolTitle({ name, input }))).toBe(true);
+  });
+
+  test("is one for every step a coding agent takes, whatever it was given", () => {
+    const names = {
+      command_execution: true,
+      file_change: true,
+      harness_native_tool: true,
+      harness_unsupported_item: true,
+      harness_web_search: true,
+      local_browser: true,
+      request_permissions: true,
+      request_user_input: true,
+    } as const satisfies Record<HarnessChatToolName, true>;
+    for (const name of Object.keys(names)) {
+      expect(isTranslated(askedToolTitle({ name, input: { later: 1 } }))).toBe(
+        true,
+      );
+    }
   });
 
   test("is a connected tool's own name", () => {
