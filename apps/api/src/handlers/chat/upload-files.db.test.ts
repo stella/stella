@@ -25,7 +25,10 @@ import {
 import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withCommitFault } from "@/api/tests/helpers/commit-faults";
+import {
+  COMMIT_FAULTS,
+  withCommitFault,
+} from "@/api/tests/helpers/commit-faults";
 import type { CommitFault } from "@/api/tests/helpers/commit-faults";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -136,7 +139,15 @@ const uploadUnder = async (fault: CommitFault) => {
   return { intents, result, rows, written };
 };
 
-test.each(["commit-answer-lost", "commit-answer-and-read-lost"] as const)(
+/** Whether the file row is stored in the end, whatever the upload was told. */
+const ROW_IS_STORED = {
+  "write-refused": false,
+  "commit-answer-lost": true,
+  "commit-answer-and-read-lost": true,
+  "commit-lost": false,
+} as const satisfies Record<CommitFault, boolean>;
+
+test.each(COMMIT_FAULTS.filter((fault) => ROW_IS_STORED[fault]))(
   "a saved attachment keeps its file and thumbnail after %s",
   async (fault) => {
     const { intents, result, rows, written } = await uploadUnder(fault);
@@ -154,7 +165,7 @@ test.each(["commit-answer-lost", "commit-answer-and-read-lost"] as const)(
   },
 );
 
-test.each(["write-refused", "commit-lost"] as const)(
+test.each(COMMIT_FAULTS.filter((fault) => !ROW_IS_STORED[fault]))(
   "an attachment that was not saved leaves nothing after %s",
   async (fault) => {
     const { intents, result, rows, written } = await uploadUnder(fault);

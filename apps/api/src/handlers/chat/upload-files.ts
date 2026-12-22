@@ -832,42 +832,56 @@ type DiscardUnsavedChatObjectOptions = {
 };
 
 /**
- * Deletes a stored object whose save did not answer. The save retires the
- * object's intents, so a file row that committed keeps its object.
+ * Deletes a stored object whose save did not answer. The save retires every
+ * intent of the object in its own transaction, so claiming one of them proves
+ * that no file row committed; the others then settle with it.
  */
 const discardUnsavedChatObject = async ({
-  intentIds,
+  intentIds: [claimedIntentId, ...otherIntentIds],
   ledgerDeleteOptions,
   objectKey,
   safeDb,
 }: DiscardUnsavedChatObjectOptions): Promise<Result<void, unknown>> => {
-  // db-await-in-loop: bounded by the thread's matters, each owning one intent for this key
-  const discards = await Promise.all(
-    intentIds.map(async (intentId): Promise<Result<void, unknown>> => {
-      let deletion: Result<void, unknown> = Result.ok();
-      const settled = await cleanupObjectAfterWriter({
-        deleteObject: async () => {
-          deletion = Result.flatten(
-            await Result.tryPromise({
-              try: async () =>
-                await deleteOrganizationFileWithSignal(
-                  objectKey,
-                  AbortSignal.timeout(CHAT_ATTACHMENT_DELETE_TIMEOUT_MS),
-                  ledgerDeleteOptions,
-                ),
-              catch: (cause) => cause,
-            }),
-          );
-          return Result.isOk(deletion);
-        },
-        intentId,
-        safeDb,
-        writeState: S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
-      });
-      return Result.isError(settled) ? settled : deletion;
-    }),
-  );
-  return discards.find((discard) => Result.isError(discard)) ?? Result.ok();
+  if (claimedIntentId === undefined) {
+    return Result.ok();
+  }
+  const attempt: { deletion: Result<void, unknown> | null } = {
+    deletion: null,
+  };
+  const claimed = await cleanupObjectAfterWriter({
+    deleteObject: async () => {
+      const deletion = Result.flatten(
+        await Result.tryPromise({
+          try: async () =>
+            await deleteOrganizationFileWithSignal(
+              objectKey,
+              AbortSignal.timeout(CHAT_ATTACHMENT_DELETE_TIMEOUT_MS),
+              ledgerDeleteOptions,
+            ),
+          catch: (cause) => cause,
+        }),
+      );
+      attempt.deletion = deletion;
+      return Result.isOk(deletion);
+    },
+    intentId: claimedIntentId,
+    safeDb,
+    writeState: S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
+  });
+  if (attempt.deletion === null) {
+    return claimed;
+  }
+  const settled = await settleObjectCleanupIntentsAfterWriter({
+    intentIds: otherIntentIds,
+    objectState: Result.isOk(attempt.deletion)
+      ? "object-deleted"
+      : "cleanup-required",
+    safeDb,
+  });
+  if (Result.isError(attempt.deletion)) {
+    return attempt.deletion;
+  }
+  return Result.isError(claimed) ? claimed : settled;
 };
 
 // A ledger refusal keeps its client status; only an unmetered write failure is
