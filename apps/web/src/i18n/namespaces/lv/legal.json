@@ -881,7 +881,7 @@
         "kindDeadline": "Datums vai termiņš",
         "laterDocuments": "Pievienots pēc dokumenta ar rezultātu. Šie dokumenti var to atklāt.",
         "listingPoints": "stella lasa lietas iznākumu. Atrastos punktus pēc tam pārbaudīsiet jūs.",
-        "modelTooSmall": "Šie teksti un prasme izvēlētajam MI modelim ir pārāk gari. Izvēlieties īsākus dokumentus vai modeli, kas pieņem garākus tekstus.",
+        "modelTooSmall": "Šie teksti un prasme izvēlētajam AI modelim ir pārāk gari. Izvēlieties īsākus dokumentus vai modeli, kas pieņem garākus tekstus.",
         "newTest": "Jauns tests",
         "noFilesOpened": "Prasme neatvēra nevienu savu failu.",
         "noScore": "Neviens no šiem punktiem netiek skaitīts, tāpēc rezultāta nav.",
