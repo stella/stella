@@ -839,6 +839,12 @@ export const TRANSITIONS = {
         "targetProvisionAnchor",
         "targetDecisionId",
         "targetReferenceLabel",
+        // An EU link is resolved with a reason, a detected citation is
+        // unresolved without one: the origin and the act decide, not the state.
+        "resolutionReason",
+        "statedAddress",
+        // The day is kept whether or not the wording confirmed the citation.
+        "appliedOn",
       ],
     },
   }),

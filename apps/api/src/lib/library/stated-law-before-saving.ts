@@ -36,7 +36,7 @@ const PUBLIC_LAW_READERS: LawReaders = {
 };
 
 /** Readers that ask the corpus once for each law; a failed read is not kept. */
-export const rememberLawReads = ({
+const rememberLawReads = ({
   readActProvisions,
   readHeldLaws,
 }: LawReaders): LawReaders => {

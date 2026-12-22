@@ -1,11 +1,4 @@
 import { panic, Result, TaggedError } from "better-result";
-import type {
-  Definition,
-  FootnoteDefinition,
-  PhrasingContent,
-  RootContent,
-  TableCell as MarkdownTableCell,
-} from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
@@ -238,6 +231,17 @@ const withDefinitions = (pieces: readonly Piece[]): string[] => {
       : `${text}\n\n${[...needed].map((label) => `[${label}]: x`).join("\n\n")}\n`;
   });
 };
+
+/** The nodes of a parsed file, as the parser types them. */
+type RootContent = ReturnType<typeof fromMarkdown>["children"][number];
+type NodeOf<Type extends RootContent["type"]> = Extract<
+  RootContent,
+  { type: Type }
+>;
+type Definition = NodeOf<"definition">;
+type FootnoteDefinition = NodeOf<"footnoteDefinition">;
+type PhrasingContent = NodeOf<"paragraph">["children"][number];
+type MarkdownTableCell = NodeOf<"tableCell">;
 
 type Node = { node: RootContent; linesBefore: number };
 
