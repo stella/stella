@@ -35,7 +35,9 @@ test("an archive reader that does not load is reported and the archive can be pi
       <EDoreczenia
         disabled={false}
         disabledReason=""
-        onUpload={(tree) => uploads.push(tree)}
+        onUpload={(tree) => {
+          uploads.push(tree);
+        }}
       />
     </IntlProvider>,
   );

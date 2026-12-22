@@ -396,10 +396,9 @@ test.describe("global create actions", () => {
     for (const { parentId, entityId, name } of saved) {
       expect(parentId).not.toBeNull();
       const entity = await readEntity(request, id, entityId);
-      const field = findFileFieldForProperty(entity, filePropertyId);
-      if (!field) {
-        return panic("Missing stored delivery file");
-      }
+      const field =
+        findFileFieldForProperty(entity, filePropertyId) ??
+        panic("Missing stored delivery file");
       const bytes = await apiDownloadFileField(request, id, field.id);
       expect(bytes).toEqual(files.get(name));
     }
