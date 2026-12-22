@@ -12,7 +12,7 @@ type OrganizationDataBoxesKey = {
   organizationId: string;
 };
 
-export const organizationDataBoxesKeys = {
+const organizationDataBoxesKeys = {
   all: [
     ...organizationSettingsQueryRoot(),
     "correspondence-data-boxes",

@@ -9,7 +9,7 @@ import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-export const numberSeriesKeys = {
+const numberSeriesKeys = {
   all: (organizationId: string) => ["number-series", organizationId] as const,
   preview: ({
     organizationId,

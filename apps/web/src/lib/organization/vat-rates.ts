@@ -12,7 +12,7 @@ import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-export const vatRatesKeys = {
+const vatRatesKeys = {
   all: (organizationId: string) => ["vat-rates", organizationId] as const,
 };
 const listVatRates = async (cursor: string | undefined, signal: AbortSignal) =>

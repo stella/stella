@@ -11,7 +11,7 @@ type OrganizationAnonymizationBlacklistKey = {
   organizationId: string;
 };
 
-export const organizationAnonymizationBlacklistKeys = {
+const organizationAnonymizationBlacklistKeys = {
   byOrganization: ({ organizationId }: OrganizationAnonymizationBlacklistKey) =>
     [
       "organization-settings",

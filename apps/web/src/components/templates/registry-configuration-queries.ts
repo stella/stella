@@ -7,7 +7,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-export const businessRegistryConfigurationKeys = {
+const businessRegistryConfigurationKeys = {
   scoped: (organizationId: string) =>
     ["business-registry-configuration", organizationId] as const,
 };
