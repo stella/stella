@@ -2389,11 +2389,22 @@ describe("harness holder over its socket", () => {
           return answer();
         },
       });
-      const apiOrigin = `http://127.0.0.1:${String(api.port)}`;
-      if (reach === "away") {
-        // Nothing listens there any more: the API cannot be reached.
-        await api.stop(true);
-      }
+      // The API cannot be reached: every connection to it is dropped. The port
+      // stays held, so no other process can answer there meanwhile.
+      const unreachable =
+        reach === "away"
+          ? Bun.listen({
+              hostname: "127.0.0.1",
+              port: 0,
+              socket: {
+                open: (socket) => {
+                  socket.terminate();
+                },
+                data: () => {},
+              },
+            })
+          : null;
+      const apiOrigin = `http://127.0.0.1:${String((unreachable ?? api).port)}`;
       const { promise: finished, resolve } =
         Promise.withResolvers<
           Extract<SidecarHostOutput, { type: "run.finished" }>
@@ -2431,6 +2442,7 @@ describe("harness holder over its socket", () => {
       cleanups.push(async () => {
         await host.shutdown();
         await api.stop(true);
+        unreachable?.stop(true);
         rmSync(root, { recursive: true, force: true });
       });
       host.configure("1.4.0", apiOrigin);
