@@ -159,7 +159,7 @@ export const TestRow = ({
           </ListItemDescription>
         )}
         {test.contaminations.map((sign) => (
-          <ListItemDescription key={sign} variant="paragraph">
+          <ListItemDescription key={sign} lines={3}>
             {t(CONTAMINATION_KEY[sign])}
           </ListItemDescription>
         ))}
