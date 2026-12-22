@@ -117,7 +117,7 @@ export const readChatThreadAuthorshipOnTx = async ({
     written.map((row) => [row.messageId, brandPersistedUserId(row.authorId)]),
   );
   return {
-    type: "shared",
+    type: "members",
     owner: personOf(ownerUserId),
     authors: messageIds.flatMap((messageId) => {
       const authorId = authorOf.get(messageId);
@@ -155,7 +155,7 @@ export const readPageAuthorshipOnTx = async ({
 }: ReadPageAuthorshipOptions): Promise<ChatThreadAuthorship> => {
   switch (writers) {
     case "owner":
-      return { type: "private" };
+      return { type: "owner" };
     case "members":
       return await readChatThreadAuthorshipOnTx({
         ...thread,

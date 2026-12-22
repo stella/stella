@@ -93,7 +93,7 @@ describe("how a reader reaches a thread", () => {
 
   test("reads who wrote each message of a shared page", () => {
     const authorship: ChatThreadAuthorship = {
-      type: "shared",
+      type: "members",
       owner: OWNER,
       authors: [
         { messageId: "m1", author: OWNER, edit: null, rewrite: null },
@@ -292,7 +292,7 @@ describe("who a shared chat names", () => {
     image: null,
   } as const;
   const named = namedPeople(new Map(), {
-    type: "shared",
+    type: "members",
     owner: petra,
     authors: [
       {
@@ -359,7 +359,7 @@ describe("who a shared chat names", () => {
   });
 
   test("keeps everyone earlier pages named, a private read adding no one", () => {
-    expect(namedPeople(named, { type: "private" })).toBe(named);
+    expect(namedPeople(named, { type: "owner" })).toBe(named);
     expect([...named.keys()].toSorted()).toEqual(["user-2", "user-9"]);
   });
 });

@@ -331,9 +331,9 @@ export const callerVisibleMessages = ({
   messages: readonly ClientMessage[];
 }): ClientMessage[] => {
   switch (authorship.type) {
-    case "private":
+    case "owner":
       return [...messages];
-    case "shared": {
+    case "members": {
       const authorOf = new Map(
         authorship.authors.map(({ messageId, author }) => [
           messageId,
@@ -373,7 +373,7 @@ export const callerVisibleKeptMessage = ({
 
 type ChatThreadAuthorshipEntry = Extract<
   ChatThreadAuthorship,
-  { type: "shared" }
+  { type: "members" }
 >["authors"][number];
 
 /**

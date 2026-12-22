@@ -528,7 +528,7 @@ const getMessages = createSafeRootHandler(
             sharing: CHAT_THREAD_SHARING.private,
           },
           activeSkill: null,
-          authorship: { type: "private" } as const,
+          authorship: { type: "owner" } as const,
           activeTurnId: null,
           activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
           attachedFiles: EMPTY_CHAT_THREAD_ATTACHED_FILES,

@@ -7,6 +7,7 @@ import {
   CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   CHAT_THREAD_SHARE_TARGET,
+  CHAT_THREAD_SHARING,
   type ChatMessageRewriteMark,
   type ChatThreadAccess,
   type ChatThreadAuthorship,
@@ -29,6 +30,14 @@ export const readerAccessOf = (
   access: ChatThreadAccess,
 ): ChatThreadReaderAccess | null =>
   access.type === CHAT_THREAD_ACCESS_TYPE.participant ? access : null;
+
+/**
+ * Whether anyone besides its owner reads the thread now. Its pages may hold
+ * what others wrote after the last share ended (`ChatThreadAuthorship`).
+ */
+export const isThreadShared = (access: ChatThreadAccess): boolean =>
+  access.type === CHAT_THREAD_ACCESS_TYPE.participant ||
+  access.sharing === CHAT_THREAD_SHARING.shared;
 
 /**
  * Where the signed-in member sits in a thread: its owner, who runs it and
@@ -103,8 +112,8 @@ export type MessageAuthorOf = (message: {
 }) => ChatThreadPerson | null;
 
 /**
- * Each message's author in a shared thread; nobody in a private one, which
- * renders as it always has. Every saved message has an author, so the page
+ * Each message's author where a thread's members wrote it; nobody where its
+ * owner alone did, which renders as it always has. Every saved message has an author, so the page
  * names each one it holds. A message it does not hold yet is either the
  * member's own message on its way (only their own send puts a message of
  * theirs on the page before the server has it), which names them at once,
@@ -115,9 +124,9 @@ export const messageAuthors = (
   self: ChatThreadPerson | null = null,
 ): MessageAuthorOf => {
   switch (authorship.type) {
-    case "private":
+    case "owner":
       return () => null;
-    case "shared": {
+    case "members": {
       const byMessage = new Map(
         authorship.authors.map(({ messageId, author }) => [messageId, author]),
       );
@@ -130,24 +139,40 @@ export const messageAuthors = (
   }
 };
 
-/** Who wrote the older pages loaded after a thread's newest page. */
-export type OlderPageAuthors = Extract<
-  ChatThreadAuthorship,
-  { type: "shared" }
->["authors"];
+/** One loaded page of a thread: who wrote it, and the messages it holds. */
+export type ThreadPageAuthorship = {
+  authorship: ChatThreadAuthorship;
+  messageIds: readonly string[];
+};
 
 /**
- * A thread's authorship with its loaded older pages' authors added: the
- * thread read names only its newest page, and each older page names its own.
- * A private thread stays private.
+ * Who wrote the loaded pages of a thread together, oldest page first. Each
+ * page names its own authors, so once one is the members' the whole is, and
+ * a page its owner alone wrote names the owner for each of its messages.
  */
-export const withOlderAuthors = (
-  authorship: ChatThreadAuthorship,
-  older: OlderPageAuthors,
-): ChatThreadAuthorship =>
-  authorship.type === "shared" && older.length > 0
-    ? { ...authorship, authors: [...older, ...authorship.authors] }
-    : authorship;
+export const threadAuthorshipOf = (
+  pages: readonly ThreadPageAuthorship[],
+): ChatThreadAuthorship => {
+  const owner = pages
+    .map(({ authorship }) => authorship)
+    .find((authorship) => authorship.type === "members")?.owner;
+  return owner === undefined
+    ? { type: "owner" }
+    : {
+        type: "members",
+        owner,
+        authors: pages.flatMap(({ authorship, messageIds }) =>
+          authorship.type === "members"
+            ? authorship.authors
+            : messageIds.map((messageId) => ({
+                messageId,
+                author: owner,
+                edit: null,
+                rewrite: null,
+              })),
+        ),
+      };
+};
 
 /** What the signed-in member may do with one message waiting in the queue. */
 export type QueuedMessageRights = {
@@ -213,16 +238,17 @@ export const viewerRewritesMessages = (seat: ChatThreadSeat): boolean =>
   canSendInThread(seat);
 
 /**
- * Each message's latest rewrite in a shared thread, as the page names it;
- * none in a private one, or for a message the page does not name.
+ * Each message's latest rewrite where a thread's members wrote it, as the
+ * page names it; none where its owner alone did, or for a message the page
+ * does not name.
  */
 export const messageRewrites = (
   authorship: ChatThreadAuthorship,
 ): ((message: { id: string }) => ChatMessageRewriteMark | null) => {
   switch (authorship.type) {
-    case "private":
+    case "owner":
       return () => null;
-    case "shared": {
+    case "members": {
       const byMessage = new Map(
         authorship.authors.map(({ messageId, rewrite }) => [
           messageId,
@@ -281,10 +307,10 @@ export const answerAttributionOf = ({
 /**
  * Whether the member may act on one turn of a thread: answer its prompts
  * (approvals, questions, secrets, connectors), continue it when paused, edit
- * its answer or restore a revision of it. In a shared thread a turn is its
- * sender's alone; nobody acts on another person's turn, the owner included
- * (Stop excepted, which is not per turn). In a thread shared with no one its
- * owner acts on every turn. A turn the page does not name yet is one
+ * its answer or restore a revision of it. A turn is its sender's alone;
+ * nobody acts on another person's turn, the owner included (Stop excepted,
+ * which is not per turn), and a share that ended changes nothing about it. A
+ * turn that names no one is either on a page its owner alone wrote or
  * streaming into the member's own session, since the API sends a turn's
  * prompts to its sender alone.
  *
@@ -294,14 +320,9 @@ export const answerAttributionOf = ({
  * rewrite replaced.
  */
 export const viewerActsOnTurn = ({
-  authorship,
   authorOf,
   viewerUserId,
 }: {
-  authorship: ChatThreadAuthorship;
   authorOf: ChatThreadPerson | null;
   viewerUserId: string;
-}): boolean =>
-  authorship.type === "private" ||
-  authorOf === null ||
-  authorOf.id === viewerUserId;
+}): boolean => authorOf === null || authorOf.id === viewerUserId;

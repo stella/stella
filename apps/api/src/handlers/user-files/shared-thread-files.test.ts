@@ -12,6 +12,7 @@ import {
   userFiles,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
 import {
   createChatAttachmentPart,
   toPersistedChatMessageContentV3,
@@ -20,10 +21,10 @@ import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { toResponse } from "@/api/http/respond";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { createUserFileKey } from "@/api/lib/file-key";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { testFileKey } from "@/api/tests/helpers/file-key";
 import {
   createTestHandlerContext,
   NO_DB,
@@ -61,10 +62,20 @@ const COWORKER = ids.userA2;
 const VIEWER = ids.userAdmin;
 const PLACEHOLDER = "data:image/png;base64,AAAA";
 
+/**
+ * Where a file's bytes and thumbnail may be stored: under its organization,
+ * or, as older files are, under whoever uploaded it.
+ */
+const KEY_FOLDERS = { organization: ids.orgA, uploader: COWORKER } as const;
+
 /** A thread its owner shares, and a file its co-worker sent to it. */
-const sharedThreadFile = async () => {
+const sharedThreadFile = async (
+  folder: keyof typeof KEY_FOLDERS = "organization",
+) => {
   const threadId = createSafeId<"chatThread">();
   const fileId = createSafeId<"userFile">();
+  const thumbnailFileId = Bun.randomUUIDv7();
+  const s3Key = testFileKey(`${KEY_FOLDERS[folder]}/${fileId}.txt`);
   await database.insert(chatThreads).values({
     id: threadId,
     organizationId: ids.orgA,
@@ -88,13 +99,9 @@ const sharedThreadFile = async () => {
     mimeType: "text/plain",
     sizeBytes: 10,
     sha256Hex: "e".repeat(64),
-    s3Key: createUserFileKey({
-      fileId,
-      mimeType: "text/plain",
-      organizationId: ids.orgA,
-    }),
+    s3Key,
     threadId,
-    thumbnailFileId: Bun.randomUUIDv7(),
+    thumbnailFileId,
     placeholder: PLACEHOLDER,
   });
   await database.insert(chatMessages).values({
@@ -112,11 +119,23 @@ const sharedThreadFile = async () => {
       ],
     }),
   });
-  return { fileId, threadId };
+  const thumbnailKey = `${KEY_FOLDERS[folder]}/${thumbnailFileId}.webp`;
+  return {
+    fileId,
+    threadId,
+    found: {
+      content: { status: 302, key: s3Key },
+      thumbnail: { status: 302, key: thumbnailKey },
+      visual: { status: 200, key: s3Key },
+    },
+  };
 };
 
-const visual = createReadUserFileVisual(async () =>
-  testScannedFile({
+/** The storage key each generated view was read from. */
+const viewedKeys: string[] = [];
+const visual = createReadUserFileVisual(async ({ key }) => {
+  viewedKeys.push(key);
+  return testScannedFile({
     bytes: new TextEncoder().encode(
       JSON.stringify({
         title: "Court overview",
@@ -126,10 +145,18 @@ const visual = createReadUserFileVisual(async () =>
       }),
     ).buffer,
     mimeType: "text/plain",
-  }),
-);
+  });
+});
 
-/** The status each way of opening the file answers `userId` with. */
+/** The storage key a redirect to a stored file asks for, if it is one. */
+const redirectedKey = ({ headers }: Response): string | null => {
+  const location = headers.get("Location");
+  return location === null
+    ? null
+    : new URL(location).pathname.replace(`/${envBase.S3_BUCKET}/`, "");
+};
+
+/** What each way of opening the file answers `userId`, and the key it reads. */
 const opened = async (fileId: SafeId<"userFile">, userId: SafeId<"user">) => {
   const request = new Request("https://example.test/file");
   const base = {
@@ -158,32 +185,47 @@ const opened = async (fileId: SafeId<"userFile">, userId: SafeId<"user">) => {
     >(linked);
   const view =
     createTestHandlerContext<Parameters<typeof visual.handler>[0]>(base);
+  const contentResponse = toResponse(
+    await readUserFileContent.handler(content),
+    content.set,
+  );
+  const thumbnailResponse = toResponse(
+    await readUserFileThumbnail.handler(thumbnail),
+    thumbnail.set,
+  );
+  viewedKeys.length = 0;
+  const viewResponse = toResponse(await visual.handler(view), view.set);
   return {
-    content: toResponse(await readUserFileContent.handler(content), content.set)
-      .status,
-    thumbnail: toResponse(
-      await readUserFileThumbnail.handler(thumbnail),
-      thumbnail.set,
-    ).status,
-    visual: toResponse(await visual.handler(view), view.set).status,
+    content: {
+      status: contentResponse.status,
+      key: redirectedKey(contentResponse),
+    },
+    thumbnail: {
+      status: thumbnailResponse.status,
+      key: redirectedKey(thumbnailResponse),
+    },
+    visual: { status: viewResponse.status, key: viewedKeys.at(0) ?? null },
   };
 };
 
-const FOUND = { content: 302, thumbnail: 302, visual: 200 };
-const NOT_FOUND = { content: 404, thumbnail: 404, visual: 404 };
+const MISSING = { status: 404, key: null };
+const NOT_FOUND = { content: MISSING, thumbnail: MISSING, visual: MISSING };
 
 describe("a file a co-worker sent to a shared thread", () => {
-  test("opens for everyone who reads the thread", async () => {
-    const { fileId } = await sharedThreadFile();
-    expect({
-      owner: await opened(fileId, OWNER),
-      coworker: await opened(fileId, COWORKER),
-      viewer: await opened(fileId, VIEWER),
-    }).toEqual({ owner: FOUND, coworker: FOUND, viewer: FOUND });
-  });
+  test.each(["organization", "uploader"] as const)(
+    "stored under its %s, opens for everyone who reads the thread",
+    async (folder) => {
+      const { fileId, found } = await sharedThreadFile(folder);
+      expect({
+        owner: await opened(fileId, OWNER),
+        coworker: await opened(fileId, COWORKER),
+        viewer: await opened(fileId, VIEWER),
+      }).toEqual({ owner: found, coworker: found, viewer: found });
+    },
+  );
 
   test("opens for its thread's owner alone once the thread is no longer shared", async () => {
-    const { fileId, threadId } = await sharedThreadFile();
+    const { fileId, found, threadId } = await sharedThreadFile();
     await database
       .delete(chatThreadShares)
       .where(eq(chatThreadShares.threadId, threadId));
@@ -191,7 +233,7 @@ describe("a file a co-worker sent to a shared thread", () => {
       owner: await opened(fileId, OWNER),
       coworker: await opened(fileId, COWORKER),
       viewer: await opened(fileId, VIEWER),
-    }).toEqual({ owner: FOUND, coworker: NOT_FOUND, viewer: NOT_FOUND });
+    }).toEqual({ owner: found, coworker: NOT_FOUND, viewer: NOT_FOUND });
   });
 
   /** The thread's page as `reader` loads it. */

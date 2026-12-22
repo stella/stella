@@ -38,11 +38,13 @@ afterAll(async () => {
 const PAGE = LIMITS.chatMessagesPageSizeDefault;
 
 /**
- * A thread of two pages whose share has ended, each page with one message of
- * its former co-worker among the owner's. Every message holds what only its
- * author is shown.
+ * A thread of two pages whose share has ended: its former co-worker wrote one
+ * message on each of `coworkerPages`, the owner the rest. Every message holds
+ * what only its author is shown.
  */
-const formerlySharedThread = async () => {
+const formerlySharedThread = async (
+  coworkerPages: readonly ("oldest" | "newest")[],
+) => {
   const threadId = createSafeId<"chatThread">();
   threads.push(threadId);
   await database.insert(chatThreads).values({
@@ -61,8 +63,12 @@ const formerlySharedThread = async () => {
   });
   const written = Array.from({ length: PAGE * 2 }, (_, index) => ({
     id: createSafeId<"chatMessage">(),
-    // The second message of each page.
-    userId: index % PAGE === 1 ? ids.userA2 : ids.userA1,
+    // The second message of the page.
+    userId:
+      index % PAGE === 1 &&
+      coworkerPages.includes(index < PAGE ? "oldest" : "newest")
+        ? ids.userA2
+        : ids.userA1,
     createdAt: new Date(Date.UTC(2026, 4, 1, 0, 0, index)),
   }));
   await database.insert(chatMessages).values(
@@ -107,8 +113,8 @@ const ownerContext = () => ({
   user: { id: ids.userA1 },
 });
 
-test("a page keeps a former co-worker's messages as a reader sees them, and the owner's own whole", async () => {
-  const { newest, oldest, threadId } = await formerlySharedThread();
+/** The thread's newest and its older page, as its owner reads them. */
+const pagesOf = async (threadId: SafeId<"chatThread">) => {
   const first = await getMessages.handler(
     createTestHandlerContext<Parameters<typeof getMessages.handler>[0]>({
       ...ownerContext(),
@@ -120,8 +126,6 @@ test("a page keeps a former co-worker's messages as a reader sees them, and the 
   if (!("messages" in first) || first.olderCursor === null) {
     throw new TypeError("The thread's first page was not read");
   }
-  expect(wholeOf(first.messages)).toEqual(newest);
-
   const older = await getOlderMessages.handler(
     createTestHandlerContext<Parameters<typeof getOlderMessages.handler>[0]>({
       ...ownerContext(),
@@ -133,11 +137,37 @@ test("a page keeps a former co-worker's messages as a reader sees them, and the 
   if (!("messages" in older)) {
     throw new TypeError("The thread's older page was not read");
   }
+  return { first, older };
+};
+
+test("a page keeps a former co-worker's messages as a reader sees them, and the owner's own whole", async () => {
+  const { newest, oldest, threadId } = await formerlySharedThread([
+    "oldest",
+    "newest",
+  ]);
+  const { first, older } = await pagesOf(threadId);
+  expect(wholeOf(first.messages)).toEqual(newest);
+  expect(wholeOf(older.messages)).toEqual(oldest);
+});
+
+test("an older page names its authors when the newest is the owner's alone", async () => {
+  const { newest, oldest, threadId } = await formerlySharedThread(["oldest"]);
+  const { first, older } = await pagesOf(threadId);
+  expect(first.access).toMatchObject({ sharing: "private" });
+  expect(first.authorship).toEqual({ type: "owner" });
+  expect(wholeOf(first.messages)).toEqual(newest);
+  expect(older.authorship).toMatchObject({
+    type: "members",
+    authors: oldest.map(({ id, whole }) => ({
+      messageId: id,
+      author: { id: whole ? ids.userA1 : ids.userA2 },
+    })),
+  });
   expect(wholeOf(older.messages)).toEqual(oldest);
 });
 
 test("so does the page of a file's thread", async () => {
-  const { newest, threadId } = await formerlySharedThread();
+  const { newest, threadId } = await formerlySharedThread(["newest"]);
   const page = await createSafeDb(
     database,
     [],

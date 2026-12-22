@@ -128,7 +128,7 @@ const getOlderMessages = createSafeRootHandler(
     );
     const authorship =
       page.writers === "owner"
-        ? ({ type: "private" } as const)
+        ? ({ type: "owner" } as const)
         : yield* Result.await(
             safeDb(
               async (tx) =>
