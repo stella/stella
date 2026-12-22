@@ -149,6 +149,8 @@ type Snap = {
   /** Runs started, and whether the last still goes on. */
   runs: number;
   isRunning: boolean;
+  /** Whether the page saw the last run end, and starts another. */
+  isIdle: boolean;
   /** The questions with an answer the page never heard back about. */
   unheard: readonly string[];
   openOnServer: string | null;
@@ -182,6 +184,11 @@ const answerBodySchema = v.object({
   answer: v.object({ answers: v.record(v.string(), v.array(v.string())) }),
 });
 const steerBodySchema = v.object({ inputId: v.string(), text: v.string() });
+
+const startedHeaders = ({ turnId }: (typeof RUNS)[number]) => ({
+  [CHAT_RESPONSE_HEADER.turnId]: turnId,
+  "Content-Type": "text/event-stream",
+});
 
 const startedEvents = (run: (typeof RUNS)[number]): unknown[] => [
   { type: "RUN_STARTED", runId: run.runId, threadId: THREAD_ID },
@@ -284,13 +291,17 @@ const createServer = () => {
   const open = () =>
     [...requests.values()].find(({ request }) => request.status === "pending")
       ?.request;
-  /** The run's stream from its start, which stays open while it goes on. */
+  /** The run's stream from its start, open for as long as it goes on. */
   const stream = () =>
     new ReadableStream<Uint8Array>({
       start: (controller) => {
         joined = controller;
         for (const [index, event] of log.entries()) {
           write(event, index);
+        }
+        if (!isRunning) {
+          controller.close();
+          joined = null;
         }
       },
       cancel: () => {
@@ -346,10 +357,7 @@ const createServer = () => {
       isRunning = true;
       log = startedEvents(run);
       return new Response(stream(), {
-        headers: {
-          [CHAT_RESPONSE_HEADER.turnId]: run.turnId,
-          "Content-Type": "text/event-stream",
-        },
+        headers: startedHeaders(run),
       });
     }
     return Response.json({
@@ -563,12 +571,14 @@ const write = (page: Page): string => {
   return words;
 };
 
-/** What a kept message's reason says of where its words may be; elsewhere
- *  they are only with the member. */
-const FATE_OF_LOST_WORDS = new Map<QuestionReplyRefusal, Fate>([
-  ["answer_unconfirmed", "unconfirmed"],
-  ["message_unconfirmed", "unsettled"],
-]);
+/** What a kept message's reason says of where its words may be; unless it
+ *  names somewhere else, they are only with the member. */
+const keptFateOf = (reason: QuestionReplyRefusal): Fate => {
+  if (reason === "answer_unconfirmed") {
+    return "unconfirmed";
+  }
+  return reason === "message_unconfirmed" ? "unsettled" : "kept";
+};
 
 /** The composer hands a prepared message to where it was sent. */
 const deliver = async (page: Page) => {
@@ -587,7 +597,7 @@ const deliver = async (page: Page) => {
       written.fate = "sent";
       break;
     case "kept":
-      written.fate = FATE_OF_LOST_WORDS.get(route.reason) ?? "kept";
+      written.fate = keptFateOf(route.reason);
       break;
     case "thread":
       written.fate = "thread";
@@ -706,6 +716,7 @@ const chat = host<Page, Act, Act["op"], Snap>({
     ),
     runs: page.server.runs(),
     isRunning: page.server.run() !== null,
+    isIdle: !page.runtime.getSnapshot().isLoading,
     unheard: [...page.server.unheard],
     openOnServer: page.server.open()?.requestId ?? null,
     preparing: page.preparing.length,
@@ -745,7 +756,7 @@ export default test<Act, Record<string, never>, { chat: typeof chat }>({
           // More often while an answer's response is out.
           choice<Act>({ op: "end" }, snap.isTaken ? 6 : 1),
         );
-      } else if (snap.runs < RUNS.length) {
+      } else if (snap.isIdle && snap.runs < RUNS.length) {
         out.push(choice<Act>({ op: "next" }, 6));
       }
     } else {
