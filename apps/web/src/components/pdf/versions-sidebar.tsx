@@ -41,6 +41,7 @@ import Tooltip from "@/components/tooltip";
 import { versionDisplayLabel } from "@/components/versions/version-label";
 import { VersionList, VersionRow } from "@/components/versions/version-list";
 import type { VersionDiffSegment } from "@/components/versions/version-list";
+import { useTextSubmission } from "@/hooks/use-text-submission";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
@@ -230,7 +231,11 @@ export const VersionsSidebar = ({
     }
   };
 
-  const handleSetLabel = async (versionId: string, label: string | null) => {
+  /** Whether the label was saved; a refusal has already been reported. */
+  const handleSetLabel = async (
+    versionId: string,
+    label: string | null,
+  ): Promise<boolean> => {
     const requested = await Result.tryPromise(async () =>
       unwrapApiResponse(
         await api
@@ -251,6 +256,7 @@ export const VersionsSidebar = ({
     }
 
     await invalidateVersions();
+    return Result.isOk(requested);
   };
 
   const handleRestore = async (versionId: string) => {
@@ -473,7 +479,7 @@ type VersionItemProps = {
   summarize: (() => Promise<string | null>) | null;
   onSwitchVersion: (fieldId: string, versionId: string) => Promise<void> | void;
   onDelete: (versionId: string) => Promise<void>;
-  onSetLabel: (versionId: string, label: string | null) => Promise<void>;
+  onSetLabel: (versionId: string, label: string | null) => Promise<boolean>;
   onRestore: (versionId: string) => void;
   onDownload: (fieldId: string) => void;
 };
@@ -607,24 +613,11 @@ const VersionItem = ({
             );
           })}
 
-          {/* Custom label input — the form action resets the
-              uncontrolled input automatically once the mutation
-              settles; we just close the menu after the action
-              finishes. */}
           <div className="px-2 py-1.5">
-            <Form
-              action={async (formData) => {
-                const raw = formData.get("customLabel");
-                const value = typeof raw === "string" ? raw.trim() : "";
-                if (!value) {
-                  return;
-                }
-                await onSetLabel(version.id, value);
-                setContextAnchor(null);
-              }}
-            >
-              <VersionLabelInput placeholder={t("fileDetail.label")} />
-            </Form>
+            <VersionLabelForm
+              onSaved={() => setContextAnchor(null)}
+              onSubmit={async (label) => await onSetLabel(version.id, label)}
+            />
           </div>
 
           <MenuSeparator />
@@ -701,20 +694,41 @@ const VersionItem = ({
 
 const DEFAULT_LABEL_COLOR = "bg-foreground-disabled";
 
-// Uncontrolled custom-label field (the form action reads it via FormData). It
-// is free text in any language; `Input` resolves its direction from the typed
-// content (empty inherits the UI direction; first character sets LTR vs RTL).
-const VersionLabelInput = ({ placeholder }: { placeholder: string }) => (
-  <Input
-    autoComplete="off"
-    maxLength={DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength}
-    name="customLabel"
-    onKeyDown={(event) => {
-      if (!isMenuNavigationKey(event.key, "field")) {
-        event.stopPropagation();
-      }
-    }}
-    placeholder={placeholder}
-    size="sm"
-  />
-);
+type VersionLabelFormProps = {
+  /** Resolves to whether the label was saved. */
+  onSubmit: (label: string) => Promise<boolean>;
+  onSaved: () => void;
+};
+
+/** A custom label. The typed text stays until it is saved. It is free text in
+ * any language; `Input` resolves its direction from the typed content. */
+const VersionLabelForm = ({ onSubmit, onSaved }: VersionLabelFormProps) => {
+  const t = useTranslations();
+  const draft = useTextSubmission({ onSubmit, onAcknowledged: onSaved });
+
+  return (
+    <Form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (draft.text.trim() !== "") {
+          draft.save();
+        }
+      }}
+    >
+      <Input
+        autoComplete="off"
+        maxLength={DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength}
+        name="customLabel"
+        onChange={(event) => draft.edit(event.target.value)}
+        onKeyDown={(event) => {
+          if (!isMenuNavigationKey(event.key, "field")) {
+            event.stopPropagation();
+          }
+        }}
+        placeholder={t("fileDetail.label")}
+        size="sm"
+        value={draft.text}
+      />
+    </Form>
+  );
+};

@@ -133,3 +133,45 @@ test("a version that could not be uploaded is reported to the person", async () 
   );
   expect(paths).toContain(`/v1/uploads/${workspaceId}/presign`);
 });
+
+test("a refused label stays in the open editor, and saving it closes the editor", async () => {
+  const shown = spyOn(stellaToast, "add");
+  const labels: unknown[] = [];
+  const view = mount(async (request) => {
+    if (request.method !== "PATCH") {
+      return Response.json({});
+    }
+    labels.push(await request.json());
+    return labels.length === 1 ? refusal() : Response.json({});
+  });
+  const editor = () =>
+    view.queryByPlaceholderText<HTMLInputElement>(messages.fileDetail.label);
+  const submit = () => {
+    const form = editor()?.form;
+    if (form) {
+      fireEvent.submit(form);
+    }
+  };
+
+  fireEvent.contextMenu(view.getByText("v1"));
+  await waitFor(() => expect(editor()).not.toBeNull());
+  fireEvent.change(editor() ?? panic("Expected the label editor"), {
+    target: { value: "Signed by both" },
+  });
+  submit();
+  await waitFor(() =>
+    expect(shown).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "error" }),
+    ),
+  );
+  // The editor takes the next submit once the refused save has settled.
+  await waitFor(() => {
+    submit();
+    expect(labels).toHaveLength(2);
+  });
+  await waitFor(() => expect(editor()).toBeNull());
+  expect(labels).toEqual([
+    { label: "Signed by both" },
+    { label: "Signed by both" },
+  ]);
+});
