@@ -44,6 +44,7 @@ type StellaSkillBuildProps = {
 
 /** What the chat has so far: the files, their sources and the checks. */
 export const StellaSkillBuild = (props: StellaSkillBuildProps) => {
+  const tNew = useTranslations("knowledge.agentSkills.create");
   const { organizationId, threadId, userId } = props;
   const view = queryView(
     useQuery(threadSkillBuildOptions(organizationId, userId, threadId)),
@@ -62,11 +63,20 @@ export const StellaSkillBuild = (props: StellaSkillBuildProps) => {
       );
     case "items":
       return (
-        <SkillBuildTabs
-          {...props}
-          build={view.items.build}
-          defaults={view.items.defaults}
-        />
+        <>
+          {view.refetchError !== undefined && (
+            <SkillBuildLoadFailed
+              className="mx-auto w-full max-w-4xl px-6 py-3"
+              message={tNew("refreshFailed")}
+              onRetry={() => detached(view.retry(), "new-skill.refresh-build")}
+            />
+          )}
+          <SkillBuildTabs
+            {...props}
+            build={view.items.build}
+            defaults={view.items.defaults}
+          />
+        </>
       );
     default:
       view satisfies never;
@@ -249,6 +259,7 @@ const SavedFiles = ({
   skillId,
   userId,
 }: SavedFilesProps) => {
+  const tNew = useTranslations("knowledge.agentSkills.create");
   const view = queryView(
     useQuery(skillDetailOptions(organizationId, userId, skillId)),
   );
@@ -269,14 +280,22 @@ const SavedFiles = ({
       );
     case "items":
       return (
-        <SkillBuildFiles
-          notes={notes}
-          paths={view.items.resources.map(({ path }) => ({
-            path,
-            type: "file",
-          }))}
-          use={{ type: "saved", onOpen }}
-        />
+        <>
+          {view.refetchError !== undefined && (
+            <SkillBuildLoadFailed
+              message={tNew("refreshFailed")}
+              onRetry={() => detached(view.retry(), "new-skill.refresh-files")}
+            />
+          )}
+          <SkillBuildFiles
+            notes={notes}
+            paths={view.items.resources.map(({ path }) => ({
+              path,
+              type: "file",
+            }))}
+            use={{ type: "saved", onOpen }}
+          />
+        </>
       );
     default:
       view satisfies never;

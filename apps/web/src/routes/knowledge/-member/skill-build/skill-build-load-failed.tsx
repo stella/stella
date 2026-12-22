@@ -7,12 +7,15 @@ import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 
 type SkillBuildLoadFailedProps = {
   className?: string | undefined;
+  /** Names what failed where the place around it does not. */
+  message?: string | undefined;
   onRetry: () => void;
 };
 
 /** A part of the page that could not be read, with the way to read it again. */
 export const SkillBuildLoadFailed = ({
   className,
+  message,
   onRetry,
 }: SkillBuildLoadFailedProps) => {
   const t = useTranslations();
@@ -24,7 +27,7 @@ export const SkillBuildLoadFailed = ({
         </Button>
       }
       className={cn("flex flex-wrap items-center gap-3", className)}
-      message={t("common.loadFailed")}
+      message={message ?? t("common.loadFailed")}
       messageClassName="text-muted-foreground text-sm"
     />
   );
