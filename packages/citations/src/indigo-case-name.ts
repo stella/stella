@@ -1,5 +1,5 @@
 import { shortCaseName } from "./citation-draft";
-import { isPlaceName, truncatedCaseName } from "./indigo-case-truncation";
+import { isStateName, truncatedCaseName } from "./indigo-case-truncation";
 import { STATES } from "./indigo-court";
 import { PLACES } from "./indigo-places";
 
@@ -443,8 +443,9 @@ const singularsOf = (word: string): readonly string[] => [
   ...(word.endsWith("s") ? [word.slice(0, -1)] : []),
 ];
 
-const abbreviatedWord = (word: string): string => {
-  const listed = WORD_ABBREVIATIONS.get(word) ?? PLACE_ABBREVIATIONS.get(word);
+/** A word of T11, whatever place it may also name. */
+const abbreviatedCommonWord = (word: string): string => {
+  const listed = WORD_ABBREVIATIONS.get(word);
   if (listed !== undefined) {
     return listed;
   }
@@ -457,19 +458,62 @@ const abbreviatedWord = (word: string): string => {
   return word;
 };
 
+const abbreviatedWord = (word: string): string => {
+  const common = abbreviatedCommonWord(word);
+  return common === word ? (PLACE_ABBREVIATIONS.get(word) ?? word) : common;
+};
+
 /** A whole word: never part of a hyphenated or already abbreviated name. */
 const WORD_RE = /(?<![\p{L}\p{N}.’'-])\p{Lu}\p{Ll}+(?![\p{L}\p{N}.-])/gu;
 const AND_RE = / and /gu;
 const LEADING_PHRASE_RE = /^(?:In re|Ex parte) (?:the )?/u;
-/** R11.5.13; every other party of one word is a name, kept as it stands. */
+/** R11.5.13; every other party of one word is kept as it stands. */
 const COMMISSIONER = "Commissioner";
 
 const RELATOR_SEPARATOR = " ex rel. ";
 
 /**
+ * What makes a party recognisably an institution. "Washington", "Law" and
+ * "Industry" are surnames and towns as well, so a party without one of these
+ * is printed as stored: a long name costs less than a wrong one. Words that
+ * are also surnames ("Church", "Service") count only in a longer phrase.
+ */
+const INSTITUTION_RE = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:${[
+    // Business endings.
+    String.raw`Inc\.?|Incorporated|Corp\.?|Corporation|Cos?\.|Company|Companies`,
+    String.raw`L\.?L\.?[CP]\.?|L\.?P\.?|P\.?C\.?|N\.A\.|Ltd\.?|Limited|Bros\.`,
+    // Words of T11 that name a body.
+    "Academy|Administration|Alliance|Association|Authority|Board|Brotherhood",
+    "Coalition|College|Commission|Committee|Conference|Cooperative|Department",
+    "District|Division|Enterprises?|Federation|Foundation|Hospital|Industries",
+    "Institut(?:e|ion)|Library|Litigation|Organization|Partnership|Railroad",
+    "Railway|School|Society|Subcommittee|University",
+    // The same words where the source already shortens them.
+    "Ass’n|Bd\\.|Comm’n|Dep’t|Fed’n|Dist\\.|Sch\\.|Soc’y|Univ\\.|R\\.R\\.|Ry\\.",
+    "(?:Bank|Church) of|National Bank",
+  ].join("|")})(?![\p{L}\p{N}])`,
+  "u",
+);
+
+/** "City of X", whose name T12 never shortens (R11.3.2). */
+const MUNICIPALITY_RE =
+  /^(?:City|County|Borough|Town|Township|Village) of [^ ]+/u;
+
+/** The words of an institution's name, abbreviated by table T11. */
+const abbreviatedWords = (
+  text: string,
+  abbreviate: (word: string) => string,
+): string =>
+  text.replaceAll(AND_RE, " & ").replaceAll(WORD_RE, (word, offset: number) =>
+    // T11: "Law" as the first word is not abbreviated.
+    word === "Law" && offset === 0 ? word : abbreviate(word),
+  );
+
+/**
  * One side of a truncated case name as a citation abbreviates it (R11.3). A
  * place that is itself the party is spelled out (R11.3.2, R11.5.8), and so is
- * a party of one word, which is a surname far more often than a common word.
+ * every party that is not recognisably an institution.
  */
 const abbreviatedParty = (party: string): string => {
   const lead = LEADING_PHRASE_RE.exec(party)?.[0] ?? "";
@@ -477,31 +521,22 @@ const abbreviatedParty = (party: string): string => {
   if (name === COMMISSIONER) {
     return `${lead}${abbreviatedWord(name)}`;
   }
-  if (!name.includes(" ") || isPlaceName(name) || isMunicipality(name)) {
+  if (!name.includes(" ") || !INSTITUTION_RE.test(name)) {
     return party;
+  }
+  const municipality = MUNICIPALITY_RE.exec(name)?.[0];
+  if (municipality !== undefined) {
+    // A body of the place: "City of New York Police Dep’t".
+    return `${lead}${municipality}${abbreviatedWords(
+      name.slice(municipality.length),
+      abbreviatedCommonWord,
+    )}`;
   }
   let shortened = name;
   for (const [phrase, abbreviation] of PHRASES) {
     shortened = shortened.replaceAll(phrase, () => abbreviation);
   }
-  return `${lead}${shortened
-    .replaceAll(AND_RE, " & ")
-    .replaceAll(WORD_RE, (word, offset: number) =>
-      // T11: "Law" as the first word is not abbreviated.
-      word === "Law" && offset === 0 ? word : abbreviatedWord(word),
-    )}`;
-};
-
-const MUNICIPALITY_RE =
-  /^(?:City|County|Borough|Town|Township|Village) of .*?(?<last>[^ ]+)$/u;
-
-/**
- * "City of New York", "Town of North Hempstead": the party is the place. One
- * that ends on a common word is a body of it: "City of Chattanooga Beer Bd."
- */
-const isMunicipality = (party: string): boolean => {
-  const last = MUNICIPALITY_RE.exec(party)?.groups?.["last"];
-  return last !== undefined && !WORD_ABBREVIATIONS.has(last);
+  return `${lead}${abbreviatedWords(shortened, abbreviatedWord)}`;
 };
 
 const PARTIES_SEPARATOR = " v. ";
@@ -526,12 +561,16 @@ export const abbreviatedCaseName = (
   courtOf: string | null,
 ): string => abbreviated(truncatedCaseName(name, courtOf));
 
-/** R15.2.2 and R15.2.3: the name a later note calls the case by. */
+/**
+ * R15.2.2 and R15.2.3: the name a later note calls the case by. Only a party
+ * that is a government for certain gives way to the other: a surname may be a
+ * city or a country too ("Houston v. Lack").
+ */
 export const laterCaseName = (name: string, courtOf: string | null): string => {
   const truncated = truncatedCaseName(name, courtOf);
   const [first = truncated, second] = truncated.split(PARTIES_SEPARATOR);
   return abbreviated(
-    second !== undefined && isPlaceName(first)
+    second !== undefined && isStateName(first)
       ? second
       : shortCaseName(truncated),
   );

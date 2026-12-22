@@ -15,7 +15,11 @@ const PLACE_NAMES: ReadonlySet<string> = new Set([
   ...Object.keys(PLACES),
 ]);
 
-export const isPlaceName = (name: string): boolean => PLACE_NAMES.has(name);
+const isPlaceName = (name: string): boolean => PLACE_NAMES.has(name);
+
+/** A state as a party, once `truncatedCaseName` left "State of" out. */
+export const isStateName = (name: string): boolean =>
+  Object.hasOwn(STATES, name);
 
 /** R11.5.3: the agencies and organizations the rule itself names. */
 const INITIALISMS = new Map([

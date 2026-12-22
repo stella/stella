@@ -1,11 +1,14 @@
 import { panic } from "better-result";
 
+import type { Temporal } from "@stll/time";
+
 import { createGaps, statuteDetails } from "./citation-details";
 import type { Details, Gaps } from "./citation-details";
 import { draftOf, repetitionOf } from "./citation-draft";
 import type { CitationDraft } from "./citation-draft";
 import type {
   NotePosition,
+  OfficialJournalReference,
   ProvisionPinpoint,
   StatuteKind,
   StatuteSource,
@@ -79,8 +82,14 @@ const britishStatute = ({
 };
 
 const YEARLY_CODE_RE = /C\.?F\.?R\.?$/u;
-/** R16.1.2, R23.1: the current text of these goes without a year. */
-const UNDATED_CODE_RE = /(?:U\.?S\.?C\.?|Const\.?)$/u;
+/** R16.1.2: the current text goes without a year. */
+const FEDERAL_CODE_RE = /U\.?S\.?C\.?$/u;
+const CONSTITUTION_RE = /Const\.?$/u;
+/** R16.1.4: unofficial codes, each cited with its publisher. */
+const ANNOTATED_CODES = [
+  { code: /U\.?S\.?C\.?A\.?$/u, publisher: "West" },
+  { code: /U\.?S\.?C\.?S\.?$/u, publisher: "LexisNexis" },
+] as const;
 
 /** Indigo Book R16.1 and R19.1: "17 U.S.C. § 107". */
 const americanStatute = ({
@@ -95,12 +104,32 @@ const americanStatute = ({
   const code =
     style === "oscola" ? (number?.replaceAll(".", "") ?? null) : number;
   const cited = joined([code ?? source.title, pinpoint?.label ?? null], " ");
+  if (code !== null && CONSTITUTION_RE.test(code)) {
+    if (gaps.allow(source.asOf, "R23.1: current text has no date") !== null) {
+      gaps.miss("code-year");
+    }
+    return cited;
+  }
   const named =
     code === null || note.type !== "first"
       ? cited
       : joined([source.title, cited], ", ");
+  const annotated = ANNOTATED_CODES.find((known) =>
+    known.code.test(code ?? ""),
+  );
+  if (annotated !== undefined) {
+    const day = gaps.allow(
+      source.asOf,
+      "R16.1.5: the current code has no year",
+    );
+    const edition = joined(
+      [annotated.publisher, day === null ? null : String(day.year)],
+      " ",
+    );
+    return `${named} (${edition})`;
+  }
   const isState =
-    code !== null && !YEARLY_CODE_RE.test(code) && !UNDATED_CODE_RE.test(code);
+    code !== null && !YEARLY_CODE_RE.test(code) && !FEDERAL_CODE_RE.test(code);
   if (isState) {
     // R17.2.1: a state code names its publisher unless it is official.
     gaps.miss("code-publisher");
@@ -123,26 +152,62 @@ const ARTICLE_RE = /^Article(?<several>s?) /u;
 const oscolaArticle = (label: string): string =>
   label.replace(ARTICLE_RE, "art$<several> ");
 
-const euAct = ({ gaps, pinpoint, source, style }: StatuteCitation): string => {
+const journalDay = (day: Temporal.PlainDate): string =>
+  `${String(day.day)}.${String(day.month)}.${String(day.year)}`;
+
+/** OSCOLA 4.4.1: "[2016] OJ L119/1", and by the day where no page exists. */
+const datedJournal = (gazette: OfficialJournalReference): string => {
+  const { place, publishedOn, series } = gazette;
+  const at =
+    place.type === "page"
+      ? `${series}${place.issue}/${place.page}`
+      : `${series} ${journalDay(publishedOn)}`;
+  return `[${String(publishedOn.year)}] OJ ${at}`;
+};
+
+/** EU Interinstitutional Style Guide 3.1: "OJ L 119, 4.5.2016, p. 1". */
+const numberedJournal = (gazette: OfficialJournalReference): string => {
+  const { place, publishedOn, series } = gazette;
+  const day = journalDay(publishedOn);
+  return place.type === "page"
+    ? `OJ ${series} ${place.issue}, ${day}, p. ${place.page}`
+    : `OJ ${series}, ${place.number}, ${day}`;
+};
+
+const euAct = ({
+  gaps,
+  note,
+  pinpoint,
+  source,
+  style,
+}: StatuteCitation): string => {
   const label = pinpoint?.label ?? null;
+  const requiredJournal = () => {
+    const gazette = gaps.require(source.gazette, "gazette");
+    return gazette === null ? null : datedJournal(gazette);
+  };
   switch (style) {
     case "oscola":
       // OSCOLA 4.4.1: title, Official Journal, then the article.
       return joined(
         [
-          joined([source.title, gaps.require(source.gazette, "gazette")], " "),
+          joined([source.title, requiredJournal()], " "),
           label === null ? null : oscolaArticle(label),
         ],
         ", ",
       );
     case "us-indigo":
-      return joined(
-        [source.title, label, gaps.require(source.gazette, "gazette")],
-        ", ",
-      );
+      return joined([source.title, label, requiredJournal()], ", ");
     case "eu": {
+      const act = label === null ? source.title : `${label} of ${source.title}`;
+      // 3.2.1 and 3.2.2: the first footnote adds the Official Journal, later
+      // references do not; 5.9.1 lets other publications cite more loosely.
+      const gazette =
+        note.type === "first"
+          ? gaps.allow(source.gazette, "5.9.1: acts may be cited more loosely")
+          : null;
       const cited =
-        label === null ? source.title : `${label} of ${source.title}`;
+        gazette === null ? act : `${act} (${numberedJournal(gazette)})`;
       const day = gaps.allow(source.asOf, UNDATED);
       return day === null ? cited : `${cited} (version of ${englishDate(day)})`;
     }
@@ -185,8 +250,10 @@ const statuteOf = (citation: StatuteCitation): string => {
 };
 
 const repeatedStatute = ({
+  gaps,
   note,
   pinpoint,
+  source,
   style,
 }: StatuteCitation): CitationPart[] | null => {
   const repetition = repetitionOf(note, pinpoint);
@@ -199,7 +266,13 @@ const repeatedStatute = ({
     case "cz":
       return [joined(["Tamtéž", place], ", ")];
     case "us-indigo":
-      return [italic("Id."), place === null ? null : ` ${place}`];
+      // R23.4: a constitution is cited in full unless the provision repeats.
+      return place !== null &&
+        CONSTITUTION_RE.test(
+          gaps.allow(source.number, "an act may go by its title") ?? "",
+        )
+        ? null
+        : [italic("Id."), place === null ? null : ` ${place}`];
     // Neither guide abbreviates a repeated act.
     case "eu":
     case "oscola":

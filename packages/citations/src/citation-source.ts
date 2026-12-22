@@ -50,14 +50,23 @@ export type DecisionSource = Omit<
 export type StatuteKind =
   "act" | "constitutional-act" | "decree" | "government-regulation";
 
+/** Where the Official Journal of the European Union printed an act. */
+export type OfficialJournalReference = {
+  series: "C" | "L";
+  publishedOn: Temporal.PlainDate;
+  place:
+    | { type: "page"; issue: string; page: string }
+    /** Since 1 October 2023 each act is an issue of its own. */
+    | { type: "act"; number: string };
+};
+
 export type StatuteSource = {
   country: string;
   eli: string;
   kind: StatuteKind | null;
   /** "89/2012 Sb.", "17 U.S.C."; null where the title identifies the act. */
   number: string | null;
-  /** The official journal the act is published in: "[2016] OJ L119/1". */
-  gazette: string | null;
+  gazette: OfficialJournalReference | null;
   title: string;
   /** The day whose text is cited; null cites the act without a day. */
   asOf: Temporal.PlainDate | null;

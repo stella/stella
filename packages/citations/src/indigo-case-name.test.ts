@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import { abbreviatedCaseName, laterCaseName } from "./indigo-case-name";
 import { truncatedCaseName } from "./indigo-case-truncation";
@@ -55,11 +58,21 @@ describe("R11.3: words and places in a citation", () => {
     ["In re Justice", "In re Justice"],
     ["Georgia-Pacific Company v. Texas", "Georgia-Pacific Co. v. Texas"],
     // R11.3.2 and R11.5.10: a municipality that is the party, and a body of it.
-    ["Penn Central v. City of New York", "Penn Cent. v. City of New York"],
+    ["Penn Central v. City of New York", "Penn Central v. City of New York"],
     ["Smith v. Town of North Hempstead", "Smith v. Town of North Hempstead"],
     [
       "Smith v. City of New York Police Department",
-      "Smith v. City of N.Y. Police Dep’t",
+      "Smith v. City of New York Police Dep’t",
+    ],
+    [
+      "City of Industry v. City of Industry Planning Commission",
+      "City of Industry v. City of Industry Plan. Comm’n",
+    ],
+    // Nothing says that these are institutions, so they stand as stored.
+    ["George Washington v. Jude Law", "George Washington v. Jude Law"],
+    [
+      "Virginia Woolf v. Secretary of State",
+      "Virginia Woolf v. Secretary of State",
     ],
     ["Bank of Boston v. Bank of France", "Bank of Bos. v. Bank of Fr."],
   ])("%s", (name, expected) => {
@@ -184,6 +197,44 @@ test.each([
   ["Washington v. Glucksberg", null, "Glucksberg"],
   ["State of Texas v. Johnson", null, "Johnson"],
   ["Home Depot v. Jackson", null, "Home Depot"],
+  ["City of Boerne v. Flores", null, "Flores"],
+  // A surname, although a city or a country bears it too.
+  ["Houston v. Lack", null, "Houston"],
+  ["England v. Sample", null, "England"],
 ])("R15.2.3: %s", (name, courtOf, expected) => {
   expect(laterCaseName(name, courtOf)).toBe(expected);
+});
+
+/** Words of T11 and T12 that people and towns are called, too. */
+const PLAIN_WORDS = [
+  "George",
+  "Washington",
+  "Jude",
+  "Law",
+  "Virginia",
+  "Woolf",
+  "Industry",
+  "Justice",
+  "West",
+  "Church",
+  "Service",
+  "General",
+  "New York",
+  "England",
+  "and",
+] as const;
+
+test("a party not marked as an institution is only truncated", () => {
+  const partyArb = fc
+    .array(fc.constantFrom(...PLAIN_WORDS), { minLength: 1, maxLength: 4 })
+    .map((words) => words.join(" "));
+  assertProperty(
+    "citations: only an institution's name is abbreviated",
+    fc.property(partyArb, partyArb, (first, second) => {
+      const name = `${first} v. ${second}`;
+      expect(abbreviatedCaseName(name, null)).toBe(
+        truncatedCaseName(name, null),
+      );
+    }),
+  );
 });

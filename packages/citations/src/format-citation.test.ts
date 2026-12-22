@@ -405,6 +405,32 @@ describe("The Indigo Book, 2nd edition", () => {
     ).toBe("<i>Id.</i> § 106");
   });
 
+  test("R16.1.5: an unofficial code names its publisher, a year only if known", () => {
+    const annotated = (number: string, asOf: StatuteSource["asOf"] = null) =>
+      statute({ country: "USA", title: "", number, asOf }, "§ 572");
+    expect(note("us-indigo", annotated("5 U.S.C.A."))).toBe(
+      "5 U.S.C.A. § 572 (West)",
+    );
+    expect(
+      note(
+        "us-indigo",
+        annotated("5 U.S.C.S.", Temporal.PlainDate.from("2021-07-22")),
+      ),
+    ).toBe("5 U.S.C.S. § 572 (LexisNexis 2021)");
+  });
+
+  test("R23.4: a constitution is cited in full unless the provision repeats", () => {
+    const amendment = (label: string) =>
+      statute({ country: "USA", title: "", number: "U.S. Const." }, label);
+    const after = nextAfter(provision("amend. XIII, § 1"));
+    expect(note("us-indigo", amendment("amend. XIII, § 2"), after)).toBe(
+      "U.S. Const. amend. XIII, § 2",
+    );
+    expect(note("us-indigo", amendment("amend. XIII, § 1"), after)).toBe(
+      "<i>Id.</i>",
+    );
+  });
+
   test("R28 and R6.2.3: a book", () => {
     const cited = literature(AUTHORED, page("1240", "1241"));
     expect(note("us-indigo", cited)).toBe(
@@ -553,6 +579,29 @@ describe("a required detail left out makes the citation incomplete", () => {
     expect(missing("oscola", unnamed, LATER)).toEqual(["case-name"]);
   });
 
+  test("a later US note without a name, reported or not", () => {
+    const unnamed = {
+      ...eu,
+      country: "USA",
+      court: "Supreme Court of the United States",
+      name: null,
+    };
+    const reported = decision({
+      ...unnamed,
+      caseNumber: "427 U.S. 445",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+    });
+    const slip = decision({ ...unnamed, caseNumber: "22-451" });
+    expect(missing("us-indigo", reported, LATER)).toEqual(["case-name"]);
+    expect(missing("us-indigo", slip, LATER)).toEqual(["case-name"]);
+  });
+
+  test("an opinion without its Advocate General", () => {
+    const opinion = decision({ ...eu, decisionType: "opinion" });
+    expect(missing("eu", opinion)).toEqual(["advocate-general"]);
+    expect(missing("oscola", opinion)).toEqual(["advocate-general"]);
+  });
+
   test("a form that goes without the detail stays complete", () => {
     const bare = decision({ ...eu, ecli: null, name: null });
     expect(note("cz", bare)).toBe(
@@ -593,7 +642,7 @@ describe("Indigo Book R12.3.2 and T3: medium-neutral citations", () => {
       "2021-Ohio-726",
       "Court of Appeals of Ohio",
       undefined,
-      "2021-Ohio-726, ¶ 9 (Ohio Ct. App.)",
+      "2021-Ohio-726, ¶ 9 (Ct. App.)",
     ],
     [
       "2019-Ohio-2880",
@@ -642,6 +691,45 @@ test("a Czech note names a volume after the title", () => {
   ).toBe(
     "SPECIMEN, J. Q., TEMPLATE, P. <i>The Invented Contract</i>. Sv. 2. 2. vyd. Praha: Sample Press, 2022",
   );
+});
+
+describe("an EU act and the Official Journal", () => {
+  const act = (gazette: StatuteSource["gazette"]) =>
+    statute(
+      { country: "EU", title: "Regulation (EU) 2016/679", gazette },
+      "Article 5",
+    );
+  const paged = act({
+    series: "L",
+    publishedOn: Temporal.PlainDate.from("2016-05-04"),
+    place: { type: "page", issue: "119", page: "1" },
+  });
+  const unpaged = act({
+    series: "L",
+    publishedOn: Temporal.PlainDate.from("2024-04-17"),
+    place: { type: "act", number: "2024/1083" },
+  });
+
+  test("EU style: in the first note where it is known, not in later ones", () => {
+    expect(note("eu", paged)).toBe(
+      "Article 5 of Regulation (EU) 2016/679 (OJ L 119, 4.5.2016, p. 1)",
+    );
+    expect(note("eu", unpaged)).toBe(
+      "Article 5 of Regulation (EU) 2016/679 (OJ L, 2024/1083, 17.4.2024)",
+    );
+    const bare = "Article 5 of Regulation (EU) 2016/679";
+    expect(note("eu", paged, LATER)).toBe(bare);
+    expect(note("eu", act(null))).toBe(bare);
+  });
+
+  test("OSCOLA 4.4.1: by page, and by day since October 2023", () => {
+    expect(note("oscola", paged)).toBe(
+      "Regulation (EU) 2016/679 [2016] OJ L119/1, art 5",
+    );
+    expect(note("oscola", unpaged)).toBe(
+      "Regulation (EU) 2016/679 [2024] OJ L 17.4.2024, art 5",
+    );
+  });
 });
 
 describe("a page of a PDF file is never named as a printed page", () => {

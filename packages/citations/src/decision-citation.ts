@@ -475,13 +475,15 @@ const oscolaUkDecision = (citation: DecisionCitation): CitationPart[] => {
   ];
 };
 
-const EU_OPINION = "opinion";
+/** An opinion is cited under its Advocate General, whom no record names. */
+const isEuOpinion = (type: string | null): boolean =>
+  type?.toLowerCase() === "opinion";
 
 /** OSCOLA 4.4.2: number, name, ECLI without its prefix. */
 const oscolaEuDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, source } = citation;
   const type = gaps.allow(source.decisionType, "4.4.2 names no type");
-  if (type?.toLowerCase() === EU_OPINION) {
+  if (isEuOpinion(type)) {
     gaps.miss("advocate-general");
   }
   const ecli = gaps.require(source.ecli, "ecli");
@@ -636,6 +638,9 @@ const euDecision = (citation: DecisionCitation): CitationPart[] => {
   }
   const type = gaps.require(source.decisionType, "decision-type");
   const kind = capitalized(type ?? "decision");
+  if (isEuOpinion(type)) {
+    gaps.miss("advocate-general");
+  }
   if (note.type !== "first") {
     const cases = SEVERAL_NUMBERS_RE.test(source.caseNumber)
       ? "Joined Cases"
@@ -686,13 +691,9 @@ const besidePlace = (citation: DecisionCitation): string => {
 const usLaterDecision = (citation: DecisionCitation): CitationPart[] => {
   const { gaps, pinpoint, source, style } = citation;
   const short = gaps.allow(source.shortName, "the parties' names shorten");
-  const full =
-    short === null
-      ? gaps.allow(
-          source.name,
-          "R15.1: the reporter alone, where the sentence names the case",
-        )
-      : null;
+  // R15.1 drops the name only where the sentence states it, which a note
+  // cannot tell.
+  const full = short === null ? gaps.require(source.name, "case-name") : null;
   const name =
     short ??
     (full === null ? null : laterCaseName(full, courtState(source.court)));
@@ -722,12 +723,14 @@ const usCourtAndYear = (citation: DecisionCitation): string => {
 
 /** Ohio numbers the decisions of all its courts in one series. */
 const OHIO_CITATION_RE = /^\d{4}-Ohio-\d+$/u;
+const OHIO_PREFIX_RE = /^Ohio /u;
 /** T3: "2019 CO 44", "2011 IL App (1st) 101234", "2021-NCSC-57". */
 const COURT_AND_YEAR_RE = /^\d{4}(?: [A-Z].* |-[A-Z]+-)\d+[A-Z]?$/u;
 /**
  * What a medium-neutral citation leaves unsaid of its court and year. The year
  * is never repeated where the citation holds it (R12.3.2), although the
- * guide's examples for Ohio repeat it. Table T3 dates Louisiana's numbers in
+ * guide's examples for Ohio repeat it; those of R11.7.3 leave out the state
+ * the number names, as beside a reporter: "(Ct. App.)". Table T3 dates Louisiana's numbers in
  * full, and gives court and year beside Mississippi's docket numbers.
  */
 const besideNeutralCitation = (citation: DecisionCitation): string | null => {
@@ -735,7 +738,7 @@ const besideNeutralCitation = (citation: DecisionCitation): string | null => {
   if (OHIO_CITATION_RE.test(source.caseNumber)) {
     return source.court === "Supreme Court of Ohio"
       ? null
-      : usCourtOf(citation);
+      : (usCourtOf(citation)?.replace(OHIO_PREFIX_RE, "") ?? null);
   }
   const court = indigoCourt(source.court);
   if (court?.startsWith(LOUISIANA_COURT_PREFIX)) {

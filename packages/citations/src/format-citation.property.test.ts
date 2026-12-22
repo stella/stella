@@ -167,9 +167,25 @@ const statuteArb = fc.record({
     ),
   ),
   number: orNull(
-    fc.constantFrom("89/2012 Sb.", "17 U.S.C.", "36 C.F.R.", "Cal. Penal Code"),
+    fc.constantFrom(
+      "89/2012 Sb.",
+      "17 U.S.C.",
+      "5 U.S.C.A.",
+      "36 C.F.R.",
+      "U.S. Const.",
+      "Cal. Penal Code",
+    ),
   ),
-  gazette: orNull(fc.constant("[2016] OJ L119/1")),
+  gazette: orNull(
+    fc.record({
+      series: fc.constantFrom("C", "L"),
+      publishedOn: dateArb,
+      place: fc.constantFrom(
+        { type: "page", issue: "119", page: "1" } as const,
+        { type: "act", number: "2024/1083" } as const,
+      ),
+    }),
+  ),
   title: textArb,
   asOf: orNull(dateArb),
 });
