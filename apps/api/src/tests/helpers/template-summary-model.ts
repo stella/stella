@@ -1,10 +1,8 @@
-import { createTestState } from "@stll/test-state";
+import { withTestConfig } from "@stll/test-state";
 
 import { env } from "@/api/env";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { captureTemplateModel } from "@/api/tests/helpers/template-model";
-
-const testState = createTestState({ file: import.meta.path, config: env });
 
 export const withSummaryModel = async (
   summary: string,
@@ -12,16 +10,17 @@ export const withSummaryModel = async (
     prompts: readonly string[],
     store: ReturnType<typeof startFakeS3>,
   ) => Promise<void>,
-) => {
-  const model = captureTemplateModel(testState, { summary });
-  try {
-    const store = startFakeS3();
+) =>
+  await withTestConfig(env, async (testState) => {
+    const model = captureTemplateModel(testState, { summary });
     try {
-      await run(model.prompts, store);
+      const store = startFakeS3();
+      try {
+        await run(model.prompts, store);
+      } finally {
+        store.stop();
+      }
     } finally {
-      store.stop();
+      model.restore();
     }
-  } finally {
-    model.restore();
-  }
-};
+  });
