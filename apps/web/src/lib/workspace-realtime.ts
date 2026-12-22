@@ -587,6 +587,80 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deleteTemplateCategory: {
     resources: [RESOURCE_TYPE.TEMPLATE, RESOURCE_TYPE.TEMPLATE_CATEGORY],
   },
+  createTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  createBlankTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  createTemplateFromStyleSet: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  installCatalogueTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  // A template's name, category, tags, languages or guidance.
+  updateTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  // The document and the slot names its markers carry change together.
+  saveTemplateDocument: {
+    resources: [
+      RESOURCE_TYPE.TEMPLATE,
+      RESOURCE_TYPE.TEMPLATE_CLAUSE,
+      RESOURCE_TYPE.TEMPLATE_VERSION,
+    ],
+  },
+  deleteTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  linkTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  unlinkTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  syncTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  syncTemplateClauses: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  createTemplateLookupFormat: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  setTemplateLookupFormatDefault: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  setOwnTemplateLookupFormatDefault: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  importStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  renameStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  replaceStyleSetSource: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  createStyleSetFromEditor: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  updateStyleSetFromEditor: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  deleteStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  createTemplateRecipe: {
+    resources: [RESOURCE_TYPE.TEMPLATE_RECIPE],
+  },
+  // The filled template becomes a document of the matter, named by the answer.
+  fillTemplateToMatter: {
+    resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE],
+    changedEntities: "answer",
+  },
   updateNativeTool: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
@@ -1361,6 +1435,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.TEMPLATE]: [],
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: [],
   [RESOURCE_TYPE.TEMPLATE_CLAUSE]: [],
+  [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT]: [],
+  [RESOURCE_TYPE.TEMPLATE_RECIPE]: [],
   [RESOURCE_TYPE.TEMPLATE_VERSION]: [],
   [RESOURCE_TYPE.TIME_ENTRY]: [RESOURCE_QUERY_SCOPE.TIME_ENTRIES],
   [RESOURCE_TYPE.USER]: [],

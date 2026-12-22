@@ -65,18 +65,16 @@ import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import {
-  invalidateTemplateClauseSources,
-  knowledgeKeys,
-  templateClausesOptions,
-} from "@/lib/knowledge/queries";
+import { templateClausesOptions } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind, VALUE_TYPE_META } from "@/lib/value-types";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { LinkClauseDialog } from "@/routes/knowledge/-components/link-clause-dialog";
 import type { LinkedClause } from "@/routes/knowledge/-components/template-clauses-tab";
 import {
@@ -125,7 +123,6 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
   const actions = useTemplateStudioStore((s) => s.actions);
   const templateId = useTemplateStudioStore((s) => s.templateId);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
-  const queryClient = useQueryClient();
   const [linkOpen, setLinkOpen] = useState(false);
   const clausesOptions = templateClausesOptions(
     activeOrganizationId,
@@ -167,13 +164,6 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
           (l) => (effectiveSlots.get(l.id) ?? l.slotName) === selected.expr,
         )
       : undefined;
-
-  const invalidateLinks = () => {
-    detached(
-      invalidateTemplateClauseSources(queryClient, activeOrganizationId),
-      "template-studio-fields.invalidate",
-    );
-  };
 
   // Rename a clause slot. Rewrite the clause markers in the document now
   // (this marks the session dirty). When a clause is linked, the link row
@@ -231,11 +221,7 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
           </p>
         )}
         {link !== undefined && templateId !== null && (
-          <LinkedClauseCard
-            link={link}
-            onChanged={invalidateLinks}
-            templateId={templateId}
-          />
+          <LinkedClauseCard link={link} templateId={templateId} />
         )}
         <Button
           className="self-start"
@@ -249,7 +235,6 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
       {templateId === null ? null : (
         <LinkClauseDialog
           defaultSlotName={selected.expr}
-          onLinked={invalidateLinks}
           onOpenChange={setLinkOpen}
           open={linkOpen}
           reservedSlotNames={reservedSlotNames}
@@ -267,11 +252,9 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
 const LinkedClauseCard = ({
   link,
   templateId,
-  onChanged,
 }: {
   link: LinkedClause;
   templateId: string;
-  onChanged: () => void;
 }) => {
   const t = useTranslations();
 
@@ -283,12 +266,7 @@ const LinkedClauseCard = ({
           <p className="text-destructive text-sm font-medium">
             {t("clauses.clauseDeletedTombstone")}
           </p>
-          <UnlinkButton
-            destructive
-            linkId={link.id}
-            onChanged={onChanged}
-            templateId={templateId}
-          />
+          <UnlinkButton destructive linkId={link.id} templateId={templateId} />
         </div>
       </div>
     );
@@ -333,17 +311,9 @@ const LinkedClauseCard = ({
 
       <div className="flex items-center gap-1">
         {link.isOutdated && (
-          <SlotSyncButton
-            linkId={link.id}
-            onChanged={onChanged}
-            templateId={templateId}
-          />
+          <SlotSyncButton linkId={link.id} templateId={templateId} />
         )}
-        <UnlinkButton
-          linkId={link.id}
-          onChanged={onChanged}
-          templateId={templateId}
-        />
+        <UnlinkButton linkId={link.id} templateId={templateId} />
       </div>
     </div>
   );
@@ -354,27 +324,37 @@ const LinkedClauseCard = ({
 const SlotSyncButton = ({
   linkId,
   templateId,
-  onChanged,
 }: {
   linkId: string;
   templateId: string;
-  onChanged: () => void;
 }) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
+  const syncClause = resourceMutation({
+    mutation: "syncTemplateClause",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () =>
+      unwrapApiResponse(
+        await invokeCapability("templates.clauses.sync", async (request) =>
+          api
+            .templates({ templateId: toSafeId<"template">(templateId) })
+            .clauses({ linkId: toSafeId<"templateClause">(linkId) })
+            .sync.post(undefined, request),
+        ),
+      ),
+  });
 
   const handleSync = async () => {
     setSyncing(true);
-    const response = await api
-      .templates({ templateId: toSafeId<"template">(templateId) })
-      .clauses({ linkId: toSafeId<"templateClause">(linkId) })
-      .sync.post();
+    const synced = await Result.tryPromise(async () => await syncClause());
     setSyncing(false);
 
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.syncFailed"), {
-        description: userErrorMessage(
-          response.error,
+    if (synced.isErr()) {
+      notifyUserError(synced.error.cause, t("clauses.syncFailed"), {
+        description: userErrorFromThrown(
+          synced.error,
           t("common.unexpectedError"),
         ),
       });
@@ -382,7 +362,6 @@ const SlotSyncButton = ({
     }
 
     stellaToast.add({ type: "success", title: t("clauses.synced") });
-    onChanged();
   };
 
   return (
@@ -1570,6 +1549,8 @@ export const FieldFace = ({
 /** The four mutually exclusive ways a field's value is produced at fill time. */
 type ValueSource = "person" | "textAi" | "ai" | "formula";
 
+type CreateRecipeBody = Parameters<(typeof api)["template-recipes"]["put"]>[0];
+
 /**
  * Save the field's configuration as an org-wide recipe, insertable into any
  * template. When the field's marker sits inside a `{% for %}` block, the
@@ -1587,24 +1568,38 @@ const SaveRecipeDialog = ({
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const outline = useTemplateStudioStore((s) => s.outline);
   const fields = useTemplateStudioStore((s) => s.fields);
   const [name, setName] = useState("");
   const definition = buildRecipeDefinition(fieldPath, outline, fields);
   const trimmed = name.trim();
+  const createRecipe = resourceMutation({
+    mutation: "createTemplateRecipe",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (recipe: CreateRecipeBody) =>
+      unwrapApiResponse(
+        await idempotentSubmit.run({
+          operation: "template-recipes.create",
+          body: recipe,
+          send: async (body, replay) =>
+            await invokeCapability("template-recipes.create", async (request) =>
+              api["template-recipes"].put(body, {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              }),
+            ),
+        }),
+      ),
+  });
   const { pending: saving, submit } = useBlockingSubmission({
     validate: () => trimmed !== "",
     onSubmit: async () => {
-      const result = await Result.tryPromise(async () =>
-        unwrapApiResponse(
-          await idempotentSubmit.run({
-            operation: "template-recipes.create",
-            body: { name: trimmed, definition },
-            send: async (body, request) =>
-              api["template-recipes"].put(body, request),
-          }),
-        ),
+      const result = await Result.tryPromise(
+        async () => await createRecipe({ name: trimmed, definition }),
       );
       if (result.isErr()) {
         notifyUserError(
@@ -1613,9 +1608,6 @@ const SaveRecipeDialog = ({
         );
         return;
       }
-      await queryClient.invalidateQueries({
-        queryKey: knowledgeKeys.templateRecipes.all(activeOrganizationId),
-      });
       stellaToast.add({
         type: "success",
         title: t("templates.studio.recipeSaved"),

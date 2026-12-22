@@ -14,6 +14,7 @@ import {
   playbookRunRealtimeUpdates,
   taskCreateRealtimeUpdates,
   taskRealtimeUpdates,
+  templateRealtimeUpdates,
   timeEntryRealtimeUpdates,
   workspaceContactRealtimeUpdates,
   workspaceRealtimeUpdates,
@@ -77,7 +78,7 @@ export const WRITE_TOOL_REALTIME = {
   set_practice_jurisdictions: NO_ROUTE_REALTIME,
   fill_template: NO_ROUTE_REALTIME,
   save_filled_template: NO_ROUTE_REALTIME,
-  create_template: NO_ROUTE_REALTIME,
+  create_template: [templateRealtimeUpdates],
   reformat_into_template: NO_ROUTE_REALTIME,
   configure_template_fields: NO_ROUTE_REALTIME,
   // The executor runs the capability's safe handler, which announces itself.

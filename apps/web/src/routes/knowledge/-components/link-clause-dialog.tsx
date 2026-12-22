@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -36,9 +36,8 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import {
   clauseCategoriesOptions,
   clausesOptions,
@@ -46,11 +45,14 @@ import {
   templatePreviewOptions,
 } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
-import type { SafeId } from "@/lib/safe-id";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceQuery } from "@/lib/workspace-realtime";
 import { ClauseBody } from "@/routes/knowledge/-components/clause-body";
 import { filterClauseLinkCandidates } from "@/routes/knowledge/-components/link-clause-dialog.logic";
+import {
+  type ClauseLink,
+  useLinkTemplateClause,
+} from "@/routes/knowledge/-components/use-link-template-clause";
 
 // ── Types ────────────────────────────────────────────
 
@@ -58,7 +60,6 @@ type LinkClauseDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   templateId: string;
-  onLinked: () => void;
   /** Preselect this slot (e.g. opened from the slot's inspector face). */
   defaultSlotName?: string | undefined;
   /** Slot names already claimed by a not-yet-saved (deferred) link-row rename.
@@ -112,11 +113,10 @@ export const LinkClauseDialog = ({
   open,
   onOpenChange,
   templateId,
-  onLinked,
   defaultSlotName,
   reservedSlotNames,
 }: LinkClauseDialogProps) => {
-  const idempotentSubmit = useIdempotentSubmit();
+  const linkClause = useLinkTemplateClause(templateId);
   const t = useTranslations();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const [selectedCategory, setSelectedCategory] = useState("");
@@ -289,11 +289,7 @@ export const LinkClauseDialog = ({
 
     setLinking(true);
 
-    const body: {
-      clauseId: SafeId<"clause">;
-      variantId?: SafeId<"clauseVariant">;
-      slotName?: string;
-    } = { clauseId: toSafeId<"clause">(selectedClauseId) };
+    const body: ClauseLink = { clauseId: toSafeId<"clause">(selectedClauseId) };
     if (selectedVariantId) {
       body.variantId = toSafeId<"clauseVariant">(selectedVariantId);
     }
@@ -302,21 +298,14 @@ export const LinkClauseDialog = ({
       body.slotName = slotName;
     }
 
-    const response = await idempotentSubmit.run({
-      operation: `templates.${templateId}.clauses.create`,
-      body,
-      send: async (payload) =>
-        api
-          .templates({ templateId: toSafeId<"template">(templateId) })
-          .clauses.put(payload),
-    });
+    const linked = await Result.tryPromise(async () => await linkClause(body));
 
     setLinking(false);
 
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.linkFailed"), {
-        description: userErrorMessage(
-          response.error,
+    if (linked.isErr()) {
+      notifyUserError(linked.error.cause, t("clauses.linkFailed"), {
+        description: userErrorFromThrown(
+          linked.error,
           t("common.unexpectedError"),
         ),
       });
@@ -332,7 +321,6 @@ export const LinkClauseDialog = ({
     setSelectedVariantId(null);
     setSearch("");
     onOpenChange(false);
-    onLinked();
   };
 
   const resolveLinkClauseDisabledReason = () => {

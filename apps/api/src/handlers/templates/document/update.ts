@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { templateDocumentRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
@@ -38,6 +39,7 @@ const config = {
     "template holds its maximum number of versions.",
   permissions: { template: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateDocumentRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

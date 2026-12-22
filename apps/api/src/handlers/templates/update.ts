@@ -6,6 +6,7 @@ import { TEMPLATE_GUIDANCE_MAX_LENGTH } from "@stll/api-contract/limits";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { templates } from "@/api/db/schema";
+import { templateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -204,6 +205,7 @@ const config = {
     "configure_template_fields.",
   permissions: { template: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

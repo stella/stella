@@ -98,6 +98,8 @@ export const CHAT_RESOURCE_LINK_DISPOSITION = {
   [RESOURCE_TYPE.TEMPLATE]: { type: "unsupported" },
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: { type: "unsupported" },
   [RESOURCE_TYPE.TEMPLATE_CLAUSE]: { type: "unsupported" },
+  [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT]: { type: "unsupported" },
+  [RESOURCE_TYPE.TEMPLATE_RECIPE]: { type: "unsupported" },
   [RESOURCE_TYPE.TEMPLATE_VERSION]: { type: "unsupported" },
   [RESOURCE_TYPE.TIME_ENTRY]: { type: "unsupported" },
   [RESOURCE_TYPE.USER]: {
