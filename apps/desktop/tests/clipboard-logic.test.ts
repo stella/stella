@@ -11,8 +11,10 @@ import {
   clipboardByteSize,
   clipboardCardRenderFormat,
   clipboardControlsKeyAction,
+  clipboardCursorIndex,
   clipboardDraggedGroupId,
   clipboardDraggedItemId,
+  clipboardHeldCursor,
   clipboardItemLink,
   clipboardLongClipByteSize,
   clipboardPastePreview,
@@ -368,6 +370,31 @@ describe("clipboard search options", () => {
         wholeWords: true,
       }),
     ).toBe(2);
+  });
+});
+
+describe("clipboardHeldCursor", () => {
+  const items = [TEXT_ITEM, FORMATTED_ITEM];
+  const held = (index: number, searching: boolean) =>
+    clipboardHeldCursor({ cursor: { id: null, index }, items, searching });
+
+  test("keeps the selected clip when another one appears before it", () => {
+    const next = [IMAGE_ITEM, ...items];
+    expect(clipboardCursorIndex(held(0, true), next)).toBe(1);
+    expect(clipboardCursorIndex(held(1, true), next)).toBe(2);
+    expect(clipboardCursorIndex(held(1, false), next)).toBe(2);
+  });
+
+  test("keeps the newest copy selected at the start of the timeline", () => {
+    expect(clipboardCursorIndex(held(0, false), [IMAGE_ITEM, ...items])).toBe(
+      0,
+    );
+  });
+
+  test("keeps the place of a clip that is gone", () => {
+    const next = [TEXT_ITEM, IMAGE_ITEM];
+    expect(clipboardCursorIndex(held(1, false), next)).toBe(1);
+    expect(clipboardCursorIndex(held(1, false), [TEXT_ITEM])).toBe(0);
   });
 });
 

@@ -2355,16 +2355,19 @@ impl ClipboardManager {
     self.items.iter().find(|item| item.id() == id).cloned()
   }
 
+  /// One clip for a window that shows it alone, without the words only search
+  /// needs.
   pub fn item_for_webview(
     &self,
     id: &str,
     _caller: &ClipboardCaller,
   ) -> Option<ClipboardItem> {
-    self
-      .items
-      .iter()
-      .find(|item| item.id() == id)
-      .map(|item| self.webview_item(item))
+    let item = self.items.iter().find(|item| item.id() == id)?;
+    let mut webview = self.webview_item(item);
+    if let ClipboardItem::Image { image_text, .. } = &mut webview {
+      *image_text = None;
+    }
+    Some(webview)
   }
 
   /// The webview copy of an item, with the visual it should render resolved
@@ -2827,11 +2830,11 @@ impl ClipboardManager {
   }
 
   /// Keeps the words read in the pictures with `checksum`; false when they left
-  /// history meanwhile.
+  /// history meanwhile. Only the changed records are written, and the revision
+  /// stays: no clip, group or pin changed, so nothing open has to start over.
   fn set_image_text(&mut self, checksum: &str, text: &str) -> Result<bool, String> {
-    let checkpoint = self.checkpoint();
-    let mut found = false;
-    for item in &mut self.items {
+    let mut changed = Vec::new();
+    for (index, item) in self.items.iter_mut().enumerate() {
       if let ClipboardItem::Image {
         checksum: item_checksum,
         image_text: image_text @ None,
@@ -2840,13 +2843,21 @@ impl ClipboardManager {
         && item_checksum == checksum
       {
         *image_text = Some(bounded_image_text(text).to_string());
-        found = true;
+        changed.push(index);
       }
     }
-    if found {
-      self.persist_or_restore(checkpoint)?;
+    if !changed.is_empty()
+      && let ClipboardPersistence::Encrypted(store) = &self.persistence
+      && let Err(error) = store.persist(&self.persisted_state())
+    {
+      for index in changed {
+        if let ClipboardItem::Image { image_text, .. } = &mut self.items[index] {
+          *image_text = None;
+        }
+      }
+      return Err(error);
     }
-    Ok(found)
+    Ok(!changed.is_empty())
   }
 
   pub fn prune_expired(&mut self, now: DateTime<Utc>) -> Result<bool, String> {
@@ -2939,6 +2950,22 @@ impl ClipboardManager {
     Ok(())
   }
 
+  fn persisted_state(&self) -> PersistedClipboardState {
+    let mut source_app_visuals: Vec<ClipboardSourceAppVisual> =
+      self.source_app_visuals.values().cloned().collect();
+    source_app_visuals.sort_by(|left, right| left.key.cmp(&right.key));
+    PersistedClipboardState {
+      capture_status: self.capture_status,
+      groups: self.groups.clone(),
+      image_source_name_migrated: self.image_source_name_migrated,
+      items: self.items.clone(),
+      pending_image_blob_ids: self.pending_image_blob_ids.clone(),
+      retention: self.retention,
+      source_app_exclusions: self.source_app_exclusions.clone(),
+      source_app_visuals,
+    }
+  }
+
   fn persist(&mut self) -> Result<(), String> {
     let ids = self.items.iter().map(ClipboardItem::id).collect();
     self
@@ -3020,19 +3047,7 @@ impl ClipboardManager {
       return Err(format!("{error}; {}", cleanup_errors.join("; ")));
     }
     self.image_discovery_status = ClipboardImageCleanupStatus::Idle;
-    let mut source_app_visuals: Vec<ClipboardSourceAppVisual> =
-      self.source_app_visuals.values().cloned().collect();
-    source_app_visuals.sort_by(|left, right| left.key.cmp(&right.key));
-    let state = PersistedClipboardState {
-      capture_status: self.capture_status,
-      groups: self.groups.clone(),
-      image_source_name_migrated: self.image_source_name_migrated,
-      items: self.items.clone(),
-      pending_image_blob_ids: self.pending_image_blob_ids.clone(),
-      retention: self.retention,
-      source_app_exclusions: self.source_app_exclusions.clone(),
-      source_app_visuals,
-    };
+    let state = self.persisted_state();
     if let Err(error) = store.persist(&state) {
       let cleanup_errors = remove_created_image_blobs(
         store,
@@ -7731,10 +7746,21 @@ mod tests {
       Some(("original".to_string(), vec![1, 2, 3]))
     );
     assert_eq!(words(&manager.items[0]), serde_json::Value::Null);
+    let revision = manager.revision;
     assert!(
       manager
         .set_image_text("original", " IBAN CZ65 0800\n")
         .unwrap()
+    );
+    assert_eq!(manager.revision, revision);
+    let caller = ClipboardCaller::for_test();
+    assert_eq!(
+      words(
+        &manager
+          .item_for_webview(manager.items[0].id(), &caller)
+          .unwrap()
+      ),
+      serde_json::Value::Null
     );
     assert_eq!(unread(&manager, &none), None);
 
@@ -7761,6 +7787,9 @@ mod tests {
     // A picture without words counts as read.
     assert!(manager.set_image_text("marked", "").unwrap());
     assert_eq!(unread(&manager, &none), None);
+
+    let stored = store.load().unwrap().unwrap();
+    assert_eq!(words(&stored.items[1]), "IBAN CZ65 0800");
 
     // The same picture copied again keeps its words, also after a restart.
     manager
