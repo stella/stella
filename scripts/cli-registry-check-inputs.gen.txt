@@ -106,6 +106,7 @@ apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
 apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/view-schema.ts
+apps/api/src/lib/skill-builds/store.ts
 apps/api/src/lib/skills/install.ts
 apps/api/src/lib/skills/skill-package.ts
 apps/api/src/lib/skills/skipped-skill-file.ts
