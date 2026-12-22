@@ -457,6 +457,7 @@ export type StructuralApiRefusalCode =
   | "invoice_removal_reason_required"
   | "invoice_seller_unavailable"
   | "invoice_send_limit"
+  | "invoice_send_outcome_unknown"
   | "invoice_send_state_changed"
   | "invoice_total_changed"
   | "last_provider_while_required"

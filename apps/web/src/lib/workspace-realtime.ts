@@ -236,6 +236,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   transitionInvoice: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  sendInvoice: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   revokeInvoiceSend: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
@@ -254,6 +257,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // by a signed token, outside any member session.
   unsubscribeFromEmail: {
     resources: [RESOURCE_TYPE.USER],
+  },
+  // A task's owner, kind of work and deadline, and its acknowledgement or
+  // reopening. The work belongs to its task, so the task's readers refresh.
+  updateWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  advanceWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
   },
   updateTask: {
     resources: [RESOURCE_TYPE.ENTITY],
