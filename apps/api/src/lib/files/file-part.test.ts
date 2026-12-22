@@ -1,4 +1,3 @@
-import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import { legalFileFormat } from "@stll/api-contract/document-format";
@@ -19,6 +18,7 @@ import {
   XML_FILE_FORMAT,
 } from "@stll/api-contract/legal-file-formats";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { readDataBoxPreview } from "@/api/lib/email/correspondence/data-box/read-preview";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -59,14 +59,14 @@ import { LEGAL_FILE_PARTS, readPartOfFile } from "./file-part";
 const encode = (text: string) => new TextEncoder().encode(text);
 
 const pdfBytes = async (text: string) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 300, height: 200 }).drawText(text, {
     x: 20,
     y: 60,
     size: 14,
-    font: StandardFonts.Helvetica,
+    font: "Helvetica",
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const PNG = Buffer.from(

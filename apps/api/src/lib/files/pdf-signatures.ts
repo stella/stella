@@ -1,5 +1,5 @@
 /**
- * Signature checks shared by the PDF writers and LibPDF save helpers.
+ * Signature checks shared by the PDF writers.
  *
  * A digital signature covers the exact bytes of the revision it was made over.
  * A full save renumbers and re-encodes every object, so the covered ranges no
@@ -14,8 +14,7 @@
  * or silently change the document's protection.
  */
 
-import type { PDF } from "@libpdf/core";
-import { Result, TaggedError } from "better-result";
+import { TaggedError } from "better-result";
 
 /** An appended revision was asked for where only a rewrite is possible. */
 export class PdfRevisionAppendError extends TaggedError(
@@ -62,88 +61,4 @@ export const rawBytesCarrySignature = (source: Uint8Array): boolean => {
     }
   }
   return false;
-};
-
-type PdfSource = {
-  pdf: PDF;
-  /** The exact bytes `pdf` was loaded from. */
-  source: Uint8Array;
-};
-
-/**
- * Whether the PDF has, or ever had, a signature. Conservative by design: a
- * false positive keeps a file unchanged, a false negative breaks a signature.
- */
-export const isSignedPdf = ({ pdf, source }: PdfSource): boolean =>
-  pdf.getForm()?.properties.hasSignatures === true ||
-  rawBytesCarrySignature(source);
-
-/**
- * Whether any revision holds a signature value. Unlike {@link isSignedPdf}
- * it ignores the form's SigFlags, which ISO 32000 sets for an empty
- * signature field too: the field a form leaves for its signer.
- */
-export const carriesSignatureValue = ({ pdf, source }: PdfSource): boolean =>
-  pdf
-    .getForm()
-    ?.getSignatureFields()
-    .some((field) => field.isSigned()) === true ||
-  rawBytesCarrySignature(source);
-
-/**
- * Appends a signing revision: the incremental update a signature, the
- * validation data that goes with it, and the field appearances an unsigned
- * form needs before it (see `sign-pdf.ts`), are written as. Nothing already
- * in the file is rewritten, so every earlier signature keeps covering its
- * bytes; this is the one save that is meant for a signed PDF, and the
- * signing pipeline is its only caller.
- */
-export const appendSigningRevision = async (
-  pdf: PDF,
-): Promise<Result<Uint8Array, PdfRevisionAppendError>> => {
-  // LibPDF quietly falls back to a full rewrite when it cannot append (a
-  // pending encryption change, a linearized or repaired file). For a signed
-  // file that rewrite is exactly what this helper exists to prevent.
-  const blocker = pdf.canSaveIncrementally();
-  if (blocker !== null) {
-    return Result.err(
-      new PdfRevisionAppendError({
-        blocker,
-        message: `This PDF cannot take an appended revision (${blocker}).`,
-      }),
-    );
-  }
-  return Result.ok(await pdf.save({ incremental: true }));
-};
-
-/**
- * Appends a revision that adds only annotations: a reader's marks on a copy
- * that is downloaded. The stored bytes stay a byte-for-byte prefix of the
- * copy, so every signature keeps covering its revision. Whether a
- * certification allows annotations is the caller's to decide first
- * (`marked-pdf.ts`, the only caller); this helper refuses what no caller may
- * do: rewrite instead of append, or touch an encrypted file.
- */
-export const appendAnnotationRevision = async (
-  pdf: PDF,
-): Promise<Result<Uint8Array, PdfRevisionAppendError>> => {
-  if (pdf.isEncrypted) {
-    return Result.err(
-      new PdfRevisionAppendError({
-        blocker: "encrypted",
-        message: "An encrypted PDF is not given an appended revision.",
-      }),
-    );
-  }
-  // The same quiet rewrite fallback `appendSigningRevision` guards against.
-  const blocker = pdf.canSaveIncrementally();
-  if (blocker !== null) {
-    return Result.err(
-      new PdfRevisionAppendError({
-        blocker,
-        message: `This PDF cannot take an appended revision (${blocker}).`,
-      }),
-    );
-  }
-  return Result.ok(await pdf.save({ incremental: true }));
 };

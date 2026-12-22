@@ -3,8 +3,6 @@
  * each rule: every rule that drops a line is pinned beside the line of the
  * same text it must keep.
  */
-
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -12,6 +10,7 @@ import {
   extractPdfBodyAndNotes,
   PDF_PARAGRAPH_START,
 } from "@stll/case-law-parsers/pdf-bands";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 type Drawn = { text: string; x: number; y: number; size: number };
 
@@ -33,14 +32,14 @@ const BODY = [
 ] as const;
 
 const builtPdf = async (pages: readonly (readonly Drawn[])[]) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (const drawn of pages) {
     const page = pdf.addPage({ size: "letter" });
     for (const { text, x, y, size } of drawn) {
       page.drawText(text, { x, y, size });
     }
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const read = async (pages: readonly (readonly Drawn[])[]) => {

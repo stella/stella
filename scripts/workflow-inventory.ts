@@ -166,13 +166,13 @@ const modelActionReport = (
     `${String(missingActions.length)} actions without a static reference. ${String(unresolved.length)} actionKind sites require manual tracing.`,
   );
   if (!details) {
-    lines.push(
-      ...missingActions.map(({ kind }) => `- trace indirect owner for ${kind}`),
-    );
+    for (const { kind } of missingActions) {
+      lines.push(`- trace indirect owner for ${kind}`);
+    }
   } else {
-    lines.push(
-      ...unresolved.map((path) => `- unresolved actionKind at ${path}`),
-    );
+    for (const path of unresolved) {
+      lines.push(`- unresolved actionKind at ${path}`);
+    }
   }
 
   return lines;
@@ -317,7 +317,9 @@ const inventory = (details: boolean) => {
     "Includes curated tools and capability commands. No CLI invocation or MCP transport coverage inferred.",
   );
 
-  lines.push(...modelActionReport(details, section));
+  for (const line of modelActionReport(details, section)) {
+    lines.push(line);
+  }
 
   const writes = writeCapabilities(read(coverage));
   const rows = writeInventory(writes, (file) =>

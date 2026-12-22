@@ -292,6 +292,7 @@ const getMessages = createSafeRootHandler(
           templateAuthoring: false,
           webResearch,
           folioAgentDocTools: false,
+          library: false,
           subagents: areSubagentToolsRegistered({ delegationDepth: 0 }),
         },
       });

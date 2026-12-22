@@ -1,5 +1,15 @@
 # @stll/cli
 
+## 9.13.0
+
+### Minor Changes
+
+- [#11897](https://github.com/stella/stella/pull/11897) [`6d9b5e4`](https://github.com/stella/stella/commit/6d9b5e4c885e26b7ec7255f9d4d08003c57a5c7e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_statute` answers `pendingChanges` and each version's `amendedBy` with a list that always states its `coverage`. `not-tracked`, with a null `observedAt`, means no amendment data was read for the act; it replaces a null answer.
+
+### Patch Changes
+
+- [#11897](https://github.com/stella/stella/pull/11897) [`6d9b5e4`](https://github.com/stella/stella/commit/6d9b5e4c885e26b7ec7255f9d4d08003c57a5c7e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An empty table page that has a cursor prints "(no results on this page)" instead of "(no results)".
+
 ## 9.12.0
 
 ### Minor Changes

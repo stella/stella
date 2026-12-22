@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -41,6 +40,7 @@ import { STRUCTURED_DOCUMENT_FORMATS } from "@stll/api-contract/structured-docum
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { encodeDosCodePage } from "@stll/mojibake/dos-code-pages";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
@@ -1334,9 +1334,9 @@ const docxBytes = async () => {
 };
 
 const pdfBytes = async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ size: "a4" }).drawText("Rozsudek", { x: 72, y: 700, size: 12 });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const seedStored = async (stored: StoredFile, bytes: Uint8Array) => {

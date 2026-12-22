@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -6,6 +5,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { rootDb } from "@/api/db/root";
 import { fields, justifications, properties } from "@/api/db/schema";
@@ -17,6 +17,7 @@ import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { configureS3ForTesting, resetS3ForTesting } from "@/api/lib/s3";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -124,14 +125,9 @@ describe.skipIf(!enabled).each(SOURCE_KINDS)(
       await withJustification(source, async ({ key, prepare }) => {
         const store = startFakeS3();
         try {
-          const document = PDF.create();
+          const document = new PdfFixture();
           document.addPage({ width: 612, height: 792 });
-          store.put(
-            envBase.S3_BUCKET,
-            key,
-            await document.save(),
-            PDF_MIME_TYPE,
-          );
+          store.put(envBase.S3_BUCKET, key, document.bytes(), PDF_MIME_TYPE);
 
           const result = await prepare();
           expect(Result.isOk(result)).toBe(true);
@@ -146,7 +142,7 @@ describe.skipIf(!enabled).each(SOURCE_KINDS)(
             const page = pdf.extractPage(1);
             expect(page.width).toBe(612);
             expect(page.height).toBe(792);
-            expect((await PDF.load(page.pdfData)).getPageCount()).toBe(1);
+            expect((await inspectPdfPages(page.pdfData)).length).toBe(1);
           }
           expect(
             store.requests.map(({ method, key: requested }) => [

@@ -1,21 +1,7 @@
-/**
- * Long-term validation data (PAdES B-LT), gathered and embedded here rather
- * than by LibPDF.
- *
- * LibPDF's own gatherer rebuilds the signer's chain from the leaf's AIA URL
- * with the global `fetch` even when the chain it was given is complete, and
- * it offers no way to substitute the fetcher. The chain is already complete
- * and verified by phase 1, so all that is left is revocation data, which is
- * fetched through the guarded PKI fetcher and written as a Document Security
- * Store in one more incremental update (ISO 32000-2 12.8.4.3).
- */
+import { Result } from "better-result";
 
-import { PdfArray, PdfDict, PdfName, PdfStream } from "@libpdf/core";
-import type { PDF, PdfObject, PdfRef } from "@libpdf/core";
-import type { Result } from "better-result";
-
-import { appendSigningRevision } from "@/api/lib/files/pdf-signatures";
-import type { PdfRevisionAppendError } from "@/api/lib/files/pdf-signatures";
+import { openSigningEditor } from "@/api/lib/files/darkline-page-editor";
+import { PdfRevisionAppendError } from "@/api/lib/files/pdf-signatures";
 import { parseCertificate } from "@/api/lib/files/pdf-signing/certificate-chain";
 import type { TrackedRevocationProvider } from "@/api/lib/files/pdf-signing/revocation";
 
@@ -200,33 +186,26 @@ export const hasValidationMaterial = ({
  * data other signers left behind stays with the document.
  */
 export const embedValidationData = async (
-  pdf: PDF,
+  source: Uint8Array,
   material: ValidationMaterial,
-): Promise<Result<Uint8Array, PdfRevisionAppendError>> => {
-  const resolve = (ref: PdfRef): PdfObject | null => pdf.getObject(ref);
-  const catalog = pdf.getCatalog();
-  const existing = catalog.getDict("DSS", resolve);
-  const dss = PdfDict.of({ Type: PdfName.of("DSS") });
-
-  const streams = (key: string, entries: readonly Uint8Array[]) => {
-    // A first DSS, or one without this kind of entry yet, keeps nothing.
-    const previous = existing?.getArray(key);
-    const kept = previous === undefined ? [] : previous.toArray();
-    const added = entries.map((entry) =>
-      pdf.context.registry.register(new PdfStream(new PdfDict(), entry)),
-    );
-    if (kept.length + added.length > 0) {
-      dss.set(key, new PdfArray([...kept, ...added]));
-    }
-  };
-  streams("Certs", material.certificates);
-  streams("OCSPs", material.ocspResponses);
-  streams("CRLs", material.crls);
-  const vri = existing?.get("VRI");
-  if (vri !== undefined) {
-    dss.set("VRI", vri);
-  }
-
-  catalog.set("DSS", pdf.context.registry.register(dss));
-  return await appendSigningRevision(pdf);
-};
+) =>
+  Result.tryPromise({
+    try: async () => {
+      using editor = await openSigningEditor(source);
+      for (const entry of material.certificates) {
+        editor.evidence("Certs", entry);
+      }
+      for (const entry of material.ocspResponses) {
+        editor.evidence("OCSPs", entry);
+      }
+      for (const entry of material.crls) {
+        editor.evidence("CRLs", entry);
+      }
+      return editor.appendEvidence();
+    },
+    catch: (cause) =>
+      new PdfRevisionAppendError({
+        blocker: String(cause),
+        message: "Could not append validation data.",
+      }),
+  });

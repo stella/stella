@@ -1,9 +1,9 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 
 import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingestion-types";
 import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/ingestion-types";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { skCourtsAdapter } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -73,13 +73,13 @@ export const deferredSkDocumentRawFixture = async (
 export const capturedSkDocumentReplayInput = async (
   stored: StoredRawReparseInput,
 ) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf
     .addPage({ size: "letter" })
     .drawText("Stored decision text.", { x: 72, y: 720, size: 12 });
   const captured = await deferredSkDocumentRawFixture(
     new TextDecoder().decode(stored.raw),
-    await pdf.save(),
+    pdf.bytes(),
   );
   return {
     raw: new TextEncoder().encode(captured.raw),

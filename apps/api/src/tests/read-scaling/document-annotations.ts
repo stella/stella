@@ -1,8 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { eq } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -163,11 +163,11 @@ export const seedDocumentAnnotationScaling = async ({
   const versionId = createSafeId<"entityVersion">();
   const propertyId = createSafeId<"property">();
   const fileId = Bun.randomUUIDv7();
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf
     .addPage({ size: "letter" })
     .drawText(PAGE_TEXT, { x: 72, y: 700, size: 12 });
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   fakeS3.put(
     envBase.S3_BUCKET,
     createFileKey({
@@ -309,14 +309,14 @@ export const markedPdfDownloadScalingScenario = {
         return panic("Marked PDF download scaling requires the PDF");
       }
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const page =
-        (await PDF.load(bytes)).getPages().at(0) ??
-        panic("Marked PDF download scaling requires a first page");
+      const annotations = Buffer.from(bytes)
+        .toString("latin1")
+        .matchAll(/\/Type\/Annot\/Subtype\//gu);
       return {
         statements: counter.count,
         transactionRoundTrips: counter.transactions,
         responseBytes: bytes.byteLength,
-        rows: page.getAnnotations().length,
+        rows: Array.from(annotations).length,
       };
     }),
 };

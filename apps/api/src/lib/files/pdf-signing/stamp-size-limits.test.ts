@@ -1,8 +1,9 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import { PDF_SIGNING_STAMP_SIZE_LIMITS_PT } from "@stll/api-contract/limits";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
+import { openSigningEditor } from "@/api/lib/files/darkline-page-editor";
 import { placeStamp } from "@/api/lib/files/pdf-signing/stamp";
 
 /**
@@ -13,9 +14,9 @@ import { placeStamp } from "@/api/lib/files/pdf-signing/stamp";
 const PAGE = { height: 800, width: 600 } as const;
 
 const placeSized = async (widthPt: number, heightPt: number) => {
-  const created = PDF.create();
+  const created = new PdfFixture();
   created.addPage(PAGE);
-  const pdf = await PDF.load(await created.save());
+  using pdf = await openSigningEditor(created.bytes());
   const placed = placeStamp({
     box: {
       height: heightPt / PAGE.height,

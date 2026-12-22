@@ -133,6 +133,20 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/seller-profiles/:sellerProfileId/archive",
     },
   ],
+  updateContact: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/contacts/:contactId",
+    },
+  ],
+  deleteContact: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/contacts/:contactId",
+    },
+  ],
   changeSellerLogo: [
     {
       type: "handler-route",

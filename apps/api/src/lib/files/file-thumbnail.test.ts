@@ -1,8 +1,8 @@
-import { PDF, rgb } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { waitFor } from "@stll/test-kit";
 
 import { SubprocessError } from "@/api/lib/errors/tagged-errors";
@@ -20,15 +20,14 @@ const PNG_PLACEHOLDER_PREFIX = "data:image/png;base64,";
 
 /** A 600 x 800 pt page whose top half is black and bottom half blank. */
 const topHalfBlackPdf = async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 600, height: 800 }).drawRectangle({
     x: 0,
     y: 400,
     width: 600,
     height: 400,
-    color: rgb(0, 0, 0),
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const decodeWebp = async (webp: Uint8Array) => {

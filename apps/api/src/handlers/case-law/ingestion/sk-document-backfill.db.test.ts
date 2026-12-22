@@ -7,8 +7,6 @@
  *
  * Runs in the nightly Postgres job; skipped elsewhere.
  */
-
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
@@ -19,6 +17,7 @@ import {
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { PUBLISHER_REFUSAL_BASE_HOLD_MS } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -969,16 +968,16 @@ if (!databaseUrl || !runPostgresTests) {
         });
 
       test("buffered decisions use the claimed URL and metadata for every old response", async () => {
-        const pdf = PDF.create();
+        const pdf = new PdfFixture();
         pdf
           .addPage({ size: "letter" })
           .drawText("Current decision text", { x: 72, y: 720, size: 12 });
-        const bytes = await pdf.save();
-        const oldPdf = PDF.create();
+        const bytes = pdf.bytes();
+        const oldPdf = new PdfFixture();
         oldPdf
           .addPage({ size: "letter" })
           .drawText("Old decision text", { x: 72, y: 720, size: 12 });
-        const oldBytes = await oldPdf.save();
+        const oldBytes = oldPdf.bytes();
         const currentUrl = PUBLISHER_URL.replace("0b7e8a8e", "1b7e8a8e");
         for (const oldStatus of [200, 404]) {
           const label = `buffered-${oldStatus}`;

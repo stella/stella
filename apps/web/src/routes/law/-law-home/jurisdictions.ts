@@ -39,7 +39,7 @@ const LAW_HOME_EXAMPLES = {
   },
   POL: {
     decisions: ["II CSK 123/19"],
-    statutes: [],
+    statutes: ["Dz. U. 1964 poz. 93", "art. 415 k.c."],
   },
   SVK: {
     decisions: ["1Cdo/12/2020"],

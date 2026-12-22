@@ -25,6 +25,26 @@ export default {
     specifiers: ["@stll/pdf-engine"],
     allowed: [
       {
+        path: "apps/web/e2e/anonymized-export/main.ts",
+        reason:
+          "The browser harness independently reads text, metadata and attachments from the masked export.",
+      },
+      {
+        path: "apps/web/e2e/specs/pdf-save-and-sign.spec.ts",
+        reason:
+          "Playwright reopens the downloaded version to verify page rotations before signing.",
+      },
+      {
+        path: "apps/web/e2e/specs/verification-review.spec.ts",
+        reason:
+          "Creates a deterministic text fixture for the claim navigation journey.",
+      },
+      {
+        path: "apps/web/src/lib/pdf/page-geometry.fixture.ts",
+        reason:
+          "Shares typed geometry readback between Bun and browser tests of emitted PDF pages.",
+      },
+      {
         path: "apps/web/src/lib/anonymize/pdf-anonymization.fixture.ts",
         reason:
           "Bun geometry tests open the real reader directly to supply the same glyph buffers as the browser worker.",

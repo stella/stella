@@ -111,6 +111,9 @@ export const BUILT_IN_CHAT_TOOL_POLICY_KINDS = {
   save_skill_package: CHAT_TOOL_POLICY_KIND.mutation,
   "search-chat-history": CHAT_TOOL_POLICY_KIND.internal,
   "search-memory": CHAT_TOOL_POLICY_KIND.internal,
+  // The organization's own books, which every member may read.
+  search_library: CHAT_TOOL_POLICY_KIND.internal,
+  read_library_section: CHAT_TOOL_POLICY_KIND.internal,
   "search-past-chats": CHAT_TOOL_POLICY_KIND.internal,
   // Crosses from this chat's matters into every chat the user has, so the
   // user approves each widening.

@@ -151,7 +151,7 @@ launch(
   "lib/file-scan/signatures.ts",
 );
 launch(
-  "lib/files/pdf-utils.artifact.test.ts:94",
+  "lib/files/pdf-utils.artifact.test.ts:95",
   "Temporary bundled PDF caller",
   "lib/files/pdf-utils.ts",
   "lib/files/pdf-text-lines.ts",
@@ -232,9 +232,9 @@ const packageLaunches = [
   "packages/cli/src/commands/update.test.ts:357",
   "packages/cli/src/missing-dependency.test.ts:60",
   "packages/cli/src/runtime-asset-url.test.ts:65",
-  "packages/decision-reader/src/reader-outline.test.ts:231",
   "packages/decision-reader/src/reader-outline.test.ts:233",
-  "packages/decision-reader/src/reader-outline.test.ts:253",
+  "packages/decision-reader/src/reader-outline.test.ts:235",
+  "packages/decision-reader/src/reader-outline.test.ts:255",
   "packages/errors/src/script-error.test.ts:29",
   "packages/invoicing/src/ksef/client.test.ts:81",
   "packages/render-probe/src/probe.ts:292",

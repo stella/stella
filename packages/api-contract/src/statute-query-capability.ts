@@ -8,12 +8,14 @@ type StatuteCapabilityCountry = Lowercase<PublicCountry>;
  * which grammar. A `gazette_number` country has a number grammar (with the
  * collection a bare number belongs to), aliases and gazette spellings; a
  * `magyar_kozlony` country reads the gazette's act designations
- * (`magyar-kozlony-designation`); every other public country searches titles
- * only.
+ * (`magyar-kozlony-designation`); a `polish_gazette` country reads a gazette
+ * position or a code's short title (`statute-identity`); every other
+ * public country searches titles only.
  */
 type StatuteQueryCapability =
   | { type: "supported"; grammar: "gazette_number"; defaultCollection: string }
   | { type: "supported"; grammar: "magyar_kozlony" }
+  | { type: "supported"; grammar: "polish_gazette" }
   | { type: "unsupported"; reason: "no_query_grammar" };
 
 const NO_QUERY_GRAMMAR = {
@@ -36,7 +38,7 @@ export const STATUTE_QUERY_CAPABILITIES = {
   gbr: NO_QUERY_GRAMMAR,
   hun: { type: "supported", grammar: "magyar_kozlony" },
   ita: NO_QUERY_GRAMMAR,
-  pol: NO_QUERY_GRAMMAR,
+  pol: { type: "supported", grammar: "polish_gazette" },
   svk: {
     type: "supported",
     grammar: "gazette_number",
