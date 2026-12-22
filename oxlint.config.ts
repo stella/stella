@@ -3723,10 +3723,16 @@ const config = {
     {
       files: [
         ".oxlint-plugins/__fixtures__/query-invalidation-scope.fixture.ts",
-        "apps/web/src/lib/workspaces/mutations/entities.ts",
-        "apps/web/src/lib/workspaces/mutations/entities.logic.ts",
-        "apps/web/src/lib/workspaces/queries/entities.ts",
+        "apps/web/src/components/*.{ts,tsx}",
+        "apps/web/src/components/{docx,entity-views,file-parts,templates,workspaces}/**/*.{ts,tsx}",
+        "apps/web/src/components/inspector/inspector-group-transfer.tsx",
+        "apps/web/src/components/inspector/use-markdown-file-draft.ts",
+        "apps/web/src/lib/**/*.{ts,tsx}",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/{add-entity-menu,cell-override-card,existing-file-organizer-dialog,new-document-from-template-dialog}.tsx",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/{calendar,kanban,table}/**/*.{ts,tsx}",
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-tracker.tsx",
       ],
+      excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
         "query-invalidation-scope/query-invalidation-scope": "error",
       },

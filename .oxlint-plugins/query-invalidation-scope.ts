@@ -6,16 +6,53 @@ import {
   getPropertyName,
   isAstNode,
   isIdentifier,
+  isIdentifierReference,
   isImportedFrom,
+  memberPropertyName,
+  resolveVariable,
   type ScopeContext,
+  stableInitializer,
   staticStringValue,
   unwrapExpression,
 } from "./utils.ts";
 
-// The module that owns the entity query keys and the collection predicate.
-const ENTITY_KEYS_MODULE = "apps/web/src/lib/workspaces/queries/entities.logic";
+// Entity-root refreshes mark every cached entity detail of the matter stale, so
+// one edit refetches details nobody changed. The rule reads the filter's
+// `queryKey`, through stable local aliases and conditional branches, and
+// requires the owned collection predicate whenever it can be the bare root.
+//
+// Flags:
+//   queryClient.invalidateQueries({ queryKey: entitiesKeys.all(workspaceId) })
+//   const queryKey = entitiesKeys.all(workspaceId);
+//   queryClient.refetchQueries({ queryKey })
+//
+// Allows:
+//   invalidateQueries({ queryKey: entitiesKeys.detail(workspaceId, entityId) })
+//   invalidateQueries({ queryKey: [...entitiesKeys.all(workspaceId), "files"] })
+//   invalidateQueries({
+//     queryKey: entitiesKeys.all(workspaceId),
+//     predicate: ({ queryKey }) => isEntityCollectionQueryKey(queryKey),
+//   })
+//
+// A key received as a parameter or built by another module's helper is not
+// traced; the helper's own module is checked when it refreshes there.
+
+// Every module that hands out the entity key factory.
+const ENTITY_KEYS_MODULES = [
+  "apps/web/src/lib/workspaces/queries/entities.logic",
+  "apps/web/src/lib/workspaces/queries/entities",
+];
+const ROOT_KEY_MODULES = [
+  "apps/web/src/lib/workspaces/queries/entity-keys.logic",
+];
 const ENTITY_KEYS = new Set(["entitiesKeys"]);
+const ROOT_KEY = new Set(["entitiesRootKey"]);
 const COLLECTION_PREDICATE = new Set(["isEntityCollectionQueryKey"]);
+const REFRESH_METHODS = new Set([
+  "invalidateQueries",
+  "refetchQueries",
+  "resetQueries",
+]);
 
 type RuleContext = ScopeContext & FilenameContext;
 
@@ -48,32 +85,86 @@ const objectProperty = (node: unknown, name: string): AstNode | undefined => {
   return found;
 };
 
-const isOwnedImport = (
-  context: RuleContext,
-  node: unknown,
-  names: ReadonlySet<string>,
-) => isImportedFrom({ context, node, modules: [ENTITY_KEYS_MODULE], names });
+// The value a stable local alias holds, or the expression itself.
+const localValue = (context: RuleContext, node: unknown): AstNode | null => {
+  const seen = new Set<unknown>();
+  let current = unwrapExpression(node);
+  while (isIdentifierReference(current) && !seen.has(current)) {
+    seen.add(current);
+    const variable = resolveVariable(context, current);
+    const definition: unknown = variable?.defs.at(0)?.node;
+    const initializer = variable === null ? null : stableInitializer(variable);
+    // Destructuring reads a member of the initializer, not the value itself.
+    if (
+      initializer === null ||
+      !isAstNode(definition) ||
+      !isIdentifier(definition.id)
+    ) {
+      return current;
+    }
+    current = unwrapExpression(initializer);
+  }
+  return current;
+};
 
-const containsEntityRoot = (context: RuleContext, node: unknown): boolean => {
-  if (Array.isArray(node)) {
-    return node.some((child) => containsEntityRoot(context, child));
-  }
-  if (!isAstNode(node)) {
-    return false;
-  }
-  const callee = unwrapExpression(node.callee);
+const isEntityRootCall = (context: RuleContext, call: AstNode): boolean => {
+  const callee = unwrapExpression(call.callee);
   if (
-    node.type === "CallExpression" &&
-    isAstNode(callee) &&
-    callee.type === "MemberExpression" &&
-    propertyName(callee) === "all" &&
-    isOwnedImport(context, callee.object, ENTITY_KEYS)
+    isImportedFrom({
+      context,
+      node: callee,
+      modules: ROOT_KEY_MODULES,
+      names: ROOT_KEY,
+    })
   ) {
     return true;
   }
-  return Object.entries(node).some(
-    ([key, value]) => key !== "parent" && containsEntityRoot(context, value),
+  return (
+    callee?.type === "MemberExpression" &&
+    memberPropertyName(callee) === "all" &&
+    isImportedFrom({
+      context,
+      node: callee.object,
+      modules: ENTITY_KEYS_MODULES,
+      names: ENTITY_KEYS,
+    })
   );
+};
+
+/** Whether a key can be the bare entity root, with no narrowing segment. */
+const canBeEntityRoot = (context: RuleContext, node: unknown): boolean => {
+  const value = localValue(context, node);
+  if (value === null) {
+    return false;
+  }
+  switch (value.type) {
+    case "CallExpression":
+      return isEntityRootCall(context, value);
+    case "ConditionalExpression":
+      return (
+        canBeEntityRoot(context, value.consequent) ||
+        canBeEntityRoot(context, value.alternate)
+      );
+    case "LogicalExpression":
+      return (
+        canBeEntityRoot(context, value.left) ||
+        canBeEntityRoot(context, value.right)
+      );
+    case "ArrayExpression": {
+      const elements: unknown[] = Array.isArray(value.elements)
+        ? value.elements
+        : [];
+      const only = elements.at(0);
+      return (
+        elements.length === 1 &&
+        isAstNode(only) &&
+        only.type === "SpreadElement" &&
+        canBeEntityRoot(context, only.argument)
+      );
+    }
+    default:
+      return false;
+  }
 };
 
 const hasCollectionPredicate = (
@@ -111,7 +202,12 @@ const hasCollectionPredicate = (
   return (
     isAstNode(body) &&
     body.type === "CallExpression" &&
-    isOwnedImport(context, body.callee, COLLECTION_PREDICATE) &&
+    isImportedFrom({
+      context,
+      node: body.callee,
+      modules: ENTITY_KEYS_MODULES,
+      names: COLLECTION_PREDICATE,
+    }) &&
     Array.isArray(body.arguments) &&
     body.arguments.length === 1 &&
     isIdentifier(body.arguments.at(0), queryKey.value.name)
@@ -127,7 +223,7 @@ export default {
         schema: [],
         messages: {
           broadMutation:
-            "Entity-root invalidation must use isEntityCollectionQueryKey as its predicate; invalidate changed details separately.",
+            "This refreshes every cached entity detail of the matter. Call invalidateChangedEntities({ queryClient, workspaceId, entityIds }) with the entities the write changed, or pass isEntityCollectionQueryKey as the predicate and invalidate each changed entitiesKeys.detail separately.",
         },
       },
       createOnce(context) {
@@ -135,14 +231,25 @@ export default {
           CallExpression(node) {
             const callee = unwrapExpression(node.callee);
             if (
-              isAstNode(callee) &&
-              callee.type === "MemberExpression" &&
-              propertyName(callee) === "invalidateQueries" &&
-              containsEntityRoot(context, node.arguments) &&
-              !hasCollectionPredicate(
-                context,
-                unwrapExpression(node.arguments.at(0)),
-              )
+              callee?.type !== "MemberExpression" ||
+              !REFRESH_METHODS.has(memberPropertyName(callee) ?? "")
+            ) {
+              return;
+            }
+            const filters = localValue(context, node.arguments.at(0));
+            // A later spread may replace the key; the root written here still
+            // reaches the call when it does not.
+            const key = Array.isArray(filters?.properties)
+              ? filters.properties.findLast(
+                  (property: unknown) =>
+                    isAstNode(property) &&
+                    property.type === "Property" &&
+                    propertyName(property) === "queryKey",
+                )?.value
+              : undefined;
+            if (
+              canBeEntityRoot(context, key) &&
+              !hasCollectionPredicate(context, filters)
             ) {
               context.report({ node, messageId: "broadMutation" });
             }

@@ -24,7 +24,7 @@ import { TemplateForm } from "@/components/templates/template-form";
 import { useTemplateFillSchema } from "@/components/templates/use-template-fill-schema";
 import { detached } from "@/lib/detached";
 import { templatesOptions } from "@/lib/knowledge/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { useWorkspaceViewParams } from "@/lib/workspaces/use-workspace-view-params";
 
 import { filterTemplatesByName } from "./new-document-from-template-dialog.logic";
@@ -253,8 +253,10 @@ const FillStep = ({
         onCreated: (created) => {
           const { entityId } = created;
           detached(
-            queryClient.invalidateQueries({
-              queryKey: entitiesKeys.all(workspaceId),
+            invalidateChangedEntities({
+              queryClient,
+              workspaceId,
+              entityIds: [entityId],
             }),
             "new-document-from-template-dialog.invalidate",
           );

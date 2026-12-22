@@ -31,7 +31,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesRouteOptions } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type PendingTransfer =
   | {
@@ -221,8 +221,10 @@ export const useInspectorGroupTransfer = (
       }
       const invalidation = await Result.tryPromise(
         async () =>
-          await queryClient.invalidateQueries({
-            queryKey: entitiesKeys.all(pending.workspaceId),
+          await invalidateChangedEntities({
+            queryClient,
+            workspaceId: pending.workspaceId,
+            entityIds: [result.value.entityId],
           }),
       );
       if (Result.isError(invalidation)) {
