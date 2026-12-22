@@ -180,7 +180,7 @@ const widenMemory = createSafeRootHandler(
         return Result.err(
           new HandlerError({
             status: 404,
-            code: "memory_not_found",
+            code: "not_found",
             message: "Memory not found",
           }),
         );
@@ -188,7 +188,7 @@ const widenMemory = createSafeRootHandler(
         return Result.err(
           new HandlerError({
             status: 403,
-            code: "memory_forbidden",
+            code: "forbidden",
             message: "Forbidden",
           }),
         );

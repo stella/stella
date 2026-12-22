@@ -1243,6 +1243,8 @@
     "enterMemory": "Zadajte text, ktorý chcete uložiť do pamäte.",
     "everywhere": {
       "action": "Používať vo všetkých mojich spisoch",
+      "alreadySaved": "Rovnaká poznámka je už uložená pre všetky vaše spisy. Vymažte túto kópiu alebo obnovte tú druhú, ak je archivovaná.",
+      "changed": "Poznámka sa medzitým zmenila. Skontrolujte ju a skúste to znova.",
       "description": "Asistent bude môcť túto poznámku použiť vo všetkých spisoch, na ktorých pracujete. Uvidíte ju len vy. Skontrolujte, že neobsahuje nič dôverné z jedného spisu.",
       "doneToast": "Poznámka teraz platí vo všetkých vašich spisoch",
       "title": "Používať túto poznámku vo všetkých vašich spisoch?"

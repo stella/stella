@@ -1243,6 +1243,8 @@
     "enterMemory": "Ievadiet tekstu, ko vēlaties saglabāt atmiņā.",
     "everywhere": {
       "action": "Izmantot visās manās lietās",
+      "alreadySaved": "Tāda pati piezīme jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
+      "changed": "Šī piezīme pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
       "description": "Asistents varēs izmantot šo piezīmi katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
       "doneToast": "Piezīme tagad attiecas uz visām jūsu lietām",
       "title": "Vai izmantot šo piezīmi visās jūsu lietās?"

@@ -1243,6 +1243,8 @@
     "enterMemory": "Saisissez le texte à conserver en mémoire.",
     "everywhere": {
       "action": "Utiliser dans tous mes dossiers",
+      "alreadySaved": "La même note est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
+      "changed": "Cette note a changé entre-temps. Vérifiez-la, puis réessayez.",
       "description": "L'assistant pourra utiliser cette note dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
       "doneToast": "La note s'applique désormais à tous vos dossiers",
       "title": "Utiliser cette note dans tous vos dossiers ?"

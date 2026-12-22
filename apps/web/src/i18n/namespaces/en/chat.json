@@ -1243,6 +1243,8 @@
     "enterMemory": "Enter the text you want to remember.",
     "everywhere": {
       "action": "Use in all my matters",
+      "alreadySaved": "The same note is already saved for all your matters. Delete this copy, or restore the other one if it is archived.",
+      "changed": "This note changed in the meantime. Check it and try again.",
       "description": "The assistant will be able to use this note in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
       "doneToast": "The note now applies in all your matters",
       "title": "Use this note in all your matters?"

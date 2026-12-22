@@ -1243,6 +1243,8 @@
     "enterMemory": "Įveskite tekstą, kurį norite išsaugoti atmintyje.",
     "everywhere": {
       "action": "Naudoti visose mano bylose",
+      "alreadySaved": "Ta pati pastaba jau išsaugota visoms jūsų byloms. Ištrinkite šią kopiją arba atkurkite kitą, jei ji suarchyvuota.",
+      "changed": "Ši pastaba tuo metu pasikeitė. Patikrinkite ją ir bandykite dar kartą.",
       "description": "Asistentas galės naudoti šią pastabą kiekvienoje byloje, su kuria dirbate. Ją matote tik jūs. Patikrinkite, ar joje nėra konfidencialios vienos bylos informacijos.",
       "doneToast": "Pastaba dabar taikoma visose jūsų bylose",
       "title": "Naudoti šią pastabą visose jūsų bylose?"

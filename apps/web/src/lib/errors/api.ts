@@ -666,6 +666,9 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   mcp_oauth_registration_unusable:
     "errors.apiCodes.mcpOAuthRegistrationAnswerUnusable",
+  memory_already_everywhere: "memory.everywhere.alreadySaved",
+  memory_content_changed: "memory.everywhere.changed",
+  memory_not_in_use: "memory.everywhere.changed",
   practice_jurisdiction_limit_reached:
     "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",

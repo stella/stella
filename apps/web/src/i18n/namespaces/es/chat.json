@@ -1243,6 +1243,8 @@
     "enterMemory": "Introduzca el texto que desea guardar en la memoria.",
     "everywhere": {
       "action": "Usar en todos mis asuntos",
+      "alreadySaved": "Ya tienes guardada la misma nota para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
+      "changed": "Esta nota ha cambiado entretanto. Revísala e inténtalo de nuevo.",
       "description": "El asistente podrá usar esta nota en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
       "doneToast": "La nota ya se aplica en todos tus asuntos",
       "title": "¿Usar esta nota en todos tus asuntos?"

@@ -1243,6 +1243,8 @@
     "enterMemory": "Geben Sie den Text ein, den Sie im Gedächtnis speichern möchten.",
     "everywhere": {
       "action": "In allen meinen Akten nutzen",
+      "alreadySaved": "Dieselbe Notiz ist bereits für alle Ihre Akten gespeichert. Löschen Sie diese Kopie oder stellen Sie die andere wieder her, falls sie archiviert ist.",
+      "changed": "Diese Notiz wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
       "description": "Der Assistent kann diese Notiz dann in jeder Akte nutzen, an der Sie arbeiten. Nur Sie können sie sehen. Prüfen Sie, dass sie nichts Vertrauliches aus einer einzelnen Akte enthält.",
       "doneToast": "Die Notiz gilt jetzt in allen Ihren Akten",
       "title": "Diese Notiz in allen Ihren Akten nutzen?"

@@ -1243,6 +1243,8 @@
     "enterMemory": "Inserisci il testo che vuoi ricordare.",
     "everywhere": {
       "action": "Usa in tutte le mie pratiche",
+      "alreadySaved": "La stessa nota è già salvata per tutte le tue pratiche. Elimina questa copia o ripristina l’altra se è archiviata.",
+      "changed": "Questa nota è cambiata nel frattempo. Controllala e riprova.",
       "description": "L’assistente potrà usare questa nota in tutte le pratiche su cui lavori. Solo tu puoi vederla. Controlla che non contenga nulla di riservato relativo a una singola pratica.",
       "doneToast": "La nota ora vale in tutte le tue pratiche",
       "title": "Usare questa nota in tutte le tue pratiche?"

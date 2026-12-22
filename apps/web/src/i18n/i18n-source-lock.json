@@ -5367,6 +5367,8 @@
   "memory.empty": "No memory yet.",
   "memory.enterMemory": "Enter the text you want to remember.",
   "memory.everywhere.action": "Use in all my matters",
+  "memory.everywhere.alreadySaved": "The same note is already saved for all your matters. Delete this copy, or restore the other one if it is archived.",
+  "memory.everywhere.changed": "This note changed in the meantime. Check it and try again.",
   "memory.everywhere.description": "The assistant will be able to use this note in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
   "memory.everywhere.doneToast": "The note now applies in all your matters",
   "memory.everywhere.title": "Use this note in all your matters?",
