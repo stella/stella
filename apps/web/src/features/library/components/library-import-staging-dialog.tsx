@@ -15,6 +15,7 @@ import {
   DialogClose,
   DialogDescription,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -586,6 +587,16 @@ type InitialStagingState = {
   parts: StagedPartItem[];
 };
 
+type StagedDraft = Omit<InitialStagingState, "initialGroup">;
+
+/** Equal for two drafts whose every field is equal. */
+const draftKey = (draft: StagedDraft) =>
+  JSON.stringify(
+    Object.entries(draft).toSorted(([left], [right]) =>
+      left < right ? -1 : 1,
+    ),
+  );
+
 const buildInitialStagingState = (
   preview: StagedImportPreview | null,
   existingWorks: readonly ExistingWorkSummary[],
@@ -721,8 +732,11 @@ export const LibraryImportStagingDialog = ({
   onCommitted,
 }: LibraryImportStagingDialogProps) => {
   const t = useTranslations();
-  const initial = buildInitialStagingState(preview, existingWorks);
-  const { initialGroup } = initial;
+  // Kept as opened: works that load later are no change of the draft.
+  const [initial] = useState(() =>
+    buildInitialStagingState(preview, existingWorks),
+  );
+  const { initialGroup, ...openedDraft } = initial;
 
   const [title, setTitle] = useState(initial.title);
   const [authorLines, setAuthorLines] = useState(initial.authorLines);
@@ -857,6 +871,23 @@ export const LibraryImportStagingDialog = ({
     return null;
   }
 
+  const dirty =
+    draftKey(openedDraft) !==
+    draftKey({
+      title,
+      authorLines,
+      editionLabel,
+      publicationYear,
+      lawAsOf,
+      publisher,
+      isbn,
+      primaryActEli,
+      mode,
+      targetWorkId,
+      targetEditionId,
+      parts,
+    });
+
   const movePart = (from: number, to: number) => {
     setParts((current) => {
       const moved = current.at(from);
@@ -899,6 +930,7 @@ export const LibraryImportStagingDialog = ({
       open
     >
       <DialogPopup className="max-w-3xl">
+        <DialogFormState dirty={dirty} submitting={commitMutation.isPending} />
         <DialogHeader>
           <div className="flex items-center gap-2">
             <SparklesIcon className="text-primary size-4" />

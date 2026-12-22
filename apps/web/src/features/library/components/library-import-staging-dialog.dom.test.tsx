@@ -29,11 +29,16 @@ type MountOptions = {
   existingTitles?: readonly string[];
   /** The work the import is offered to as a new edition. */
   suggestedWork?: string;
+  onClose?: () => void;
 };
 
 const mount = (
   names: readonly string[],
-  { existingTitles = [], suggestedWork }: MountOptions = {},
+  {
+    existingTitles = [],
+    suggestedWork,
+    onClose = () => undefined,
+  }: MountOptions = {},
 ) => {
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
@@ -54,7 +59,7 @@ const mount = (
                   },
                 ],
               }))}
-              onClose={() => undefined}
+              onClose={onClose}
               onCommitted={async () => await Promise.resolve()}
               organizationId="organization"
               preview={{
@@ -138,6 +143,8 @@ const mount = (
   };
 };
 
+type Mounted = ReturnType<typeof mount>;
+
 /** The parts the import request sends, each with the file it belongs to. */
 const importedParts = async (list: ReturnType<typeof mount>) => {
   const sent: FormData[] = [];
@@ -209,6 +216,52 @@ test("a dragged file takes its place in the import request with its name", async
       { fileIndex: 1, logicalPartId: "part-B", partLabel: "B" },
     ],
   });
+});
+
+test.each([
+  ["a new name", (list: Mounted) => list.rename("First", "Preface")],
+  ["a removed file", (list: Mounted) => list.remove("First")],
+  [
+    "another order",
+    (list: Mounted) =>
+      fireEvent.keyDown(list.handle("First"), { key: "ArrowDown" }),
+  ],
+  [
+    "another title",
+    ({ view }: Mounted) =>
+      fireEvent.change(view.getByDisplayValue("An invented book"), {
+        target: { value: "Another invented book" },
+      }),
+  ],
+])("closing asks before it drops %s", async (_, change) => {
+  let closed = 0;
+  const onClose = () => {
+    closed += 1;
+  };
+  const list = mount(["First", "Second", "Third"], { onClose });
+  change(list);
+  const cancel = () =>
+    fireEvent.click(
+      list.view.getByRole("button", { name: messages.common.cancel }),
+    );
+  cancel();
+  await list.view.findByText(messages.common.unsavedChangesClose);
+  expect(closed).toBe(0);
+  cancel();
+  expect(closed).toBe(1);
+});
+
+test("closing an import nobody changed asks nothing", () => {
+  let closed = 0;
+  const list = mount(["First", "Second"], {
+    onClose: () => {
+      closed += 1;
+    },
+  });
+  fireEvent.click(
+    list.view.getByRole("button", { name: messages.common.cancel }),
+  );
+  expect(closed).toBe(1);
 });
 
 test("the arrow keys move the row of the focused handle and say where it stands", async () => {
