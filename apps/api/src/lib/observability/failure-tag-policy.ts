@@ -33,6 +33,7 @@ export const TAGGED_FAILURE_REASON = {
   AdapterFetchError: "tagged_failure",
   AggregateLockBusy: "tagged_failure",
   AggregateLockUpgradeRefused: "tagged_failure",
+  AliasPageTooLarge: "request_invalid",
   AnonymizedFieldBoundaryError: "tagged_failure",
   ApiAccessTokenError: "tagged_failure",
   ApiProtocolFailure: "tagged_failure",
