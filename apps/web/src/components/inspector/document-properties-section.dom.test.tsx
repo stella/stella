@@ -1,0 +1,191 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000" });
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const { stellaToast } = await import("@stll/ui/toast");
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { documentPropertiesOptions } = await import("@/lib/files/queries");
+const { toSafeId } = await import("@/lib/safe-id");
+const { DocumentPropertiesSection } =
+  await import("./document-properties-section");
+
+const workspaceId = "019a0000-0000-7000-8000-000000000301";
+const fieldId = "019a0000-0000-7000-8000-000000000302";
+const clients: InstanceType<typeof QueryClient>[] = [];
+
+const inputElement = (element: HTMLElement) =>
+  element instanceof HTMLInputElement
+    ? element
+    : panic("The field is not an input");
+
+afterEach(() => {
+  cleanup();
+  for (const client of clients.splice(0)) {
+    client.clear();
+  }
+  mock.restore();
+});
+afterAll(unregisterDomEnvironment);
+
+test("a refused save keeps the typed author, and leaving the field again saves it", async () => {
+  const shown = spyOn(stellaToast, "add");
+  const saves: unknown[] = [];
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: Parameters<typeof globalThis.fetch>[1],
+      ) => {
+        const request = new Request(input, init);
+        if (request.method === "PATCH") {
+          saves.push(await request.json());
+          return saves.length === 1
+            ? Response.json({ message: "Conflict" }, { status: 409 })
+            : Response.json({});
+        }
+        return Response.json({
+          status: "available",
+          editable: true,
+          properties: [
+            {
+              key: "author",
+              value: {
+                type: "text",
+                value: saves.length > 1 ? "Rosa Villalba" : "Former author",
+              },
+            },
+          ],
+        });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <QueryClientProvider client={client}>
+          <DocumentPropertiesSection
+            fileFieldId={fieldId}
+            workspaceId={workspaceId}
+          />
+        </QueryClientProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  const author = async () =>
+    inputElement(await view.findByLabelText(messages.common.author));
+
+  fireEvent.change(await author(), { target: { value: "Rosa Villalba" } });
+  fireEvent.blur(await author());
+  await waitFor(() =>
+    expect(shown).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "error" }),
+    ),
+  );
+  expect((await author()).value).toBe("Rosa Villalba");
+
+  fireEvent.blur(await author());
+  await waitFor(() => expect(saves).toHaveLength(2));
+  expect(saves).toEqual([
+    { author: "Rosa Villalba" },
+    { author: "Rosa Villalba" },
+  ]);
+});
+
+test("a draft kept for one file is neither shown nor saved in the next", async () => {
+  const nextFieldId = "019a0000-0000-7000-8000-000000000303";
+  const shown = spyOn(stellaToast, "add");
+  const saves: string[] = [];
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: Parameters<typeof globalThis.fetch>[1],
+      ) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        if (request.method === "PATCH") {
+          saves.push(pathname);
+          return Response.json({ message: "Conflict" }, { status: 409 });
+        }
+        return Response.json({
+          status: "available",
+          editable: true,
+          properties: [
+            {
+              key: "author",
+              value: {
+                type: "text",
+                value: pathname.includes(nextFieldId)
+                  ? "Second author"
+                  : "First author",
+              },
+            },
+          ],
+        });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  // Both files are cached, so the switch keeps the section on screen.
+  await Promise.all(
+    [fieldId, nextFieldId].map(
+      async (id) =>
+        await client.query(
+          documentPropertiesOptions({
+            fieldId: toSafeId<"field">(id),
+            workspaceId: toSafeId<"workspace">(workspaceId),
+          }),
+        ),
+    ),
+  );
+  const tree = (id: string) => (
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <QueryClientProvider client={client}>
+          <DocumentPropertiesSection
+            fileFieldId={id}
+            workspaceId={workspaceId}
+          />
+        </QueryClientProvider>
+      </FormattingProvider>
+    </IntlProvider>
+  );
+  const view = render(tree(fieldId));
+  const author = () =>
+    inputElement(view.getByLabelText(messages.common.author));
+
+  fireEvent.change(author(), { target: { value: "Typed for the first" } });
+  fireEvent.blur(author());
+  await waitFor(() =>
+    expect(shown).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "error" }),
+    ),
+  );
+  expect(author().value).toBe("Typed for the first");
+
+  view.rerender(tree(nextFieldId));
+  expect(author().value).toBe("Second author");
+  fireEvent.blur(author());
+  expect(saves).toHaveLength(1);
+  expect(saves.at(0)).toContain(fieldId);
+});

@@ -205,6 +205,8 @@ export const DocumentPropertiesSection = ({
       </span>
       {property.kind === "editable" ? (
         <EditablePropertyValue
+          // A draft belongs to one file and never follows to the next.
+          key={fileFieldId}
           fileFieldId={fileFieldId}
           label={t(PROPERTY_LABEL_KEYS[property.key])}
           propertyKey={property.key}
@@ -316,8 +318,9 @@ const EditablePropertyValue = ({
     );
     setSaving(false);
 
+    // A refused save leaves the typed text in the field, so leaving it again
+    // retries; Escape goes back to the saved value.
     if (Result.isError(result)) {
-      setDraft(value);
       notifyUserError(
         result.error,
         t("inspector.metadata.documentProperties.saveFailed"),

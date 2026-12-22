@@ -195,6 +195,10 @@ const ALWAYS_ON_ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
     "Organization owners export the activity log before deleting the organization on every deployment",
   ],
   [
+    "/v1/organizations/leave",
+    "Every member may leave their organization on every deployment",
+  ],
+  [
     "/v1/organizations/slug",
     "Organization slug settings are available to authorized owners and admins on every deployment",
   ],

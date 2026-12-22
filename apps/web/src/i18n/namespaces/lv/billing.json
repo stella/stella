@@ -335,6 +335,7 @@
         "notDelivered": "Nav piegādāts: {addresses}",
         "notOpened": "Vēl nav atvērts",
         "opened": "Atvērts {date}",
+        "outcomeUnknown": "Nav skaidrs, vai šis rēķins tika nosūtīts pa e-pastu. Pirms sūtāt to vēlreiz, jautājiet saņēmējiem vai pārbaudiet sūtīšanas vēsturi.",
         "recipients": "Saņēmēji",
         "recipientsHint": "Viena adrese katrā rindā vai atdalītas ar komatiem, ne vairāk kā {max, number}.",
         "recipientsInvalid": "Pārbaudiet e-pasta adreses.",

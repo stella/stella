@@ -223,6 +223,11 @@ const GENERATION_UPGRADES: Partial<
     reasoning: "gpt-6.2-sol",
     pdf: "gpt-6.2-sol",
   },
+  anthropic: {
+    chat: "claude-opus-5-6",
+    reasoning: "claude-opus-5-6",
+    pdf: "claude-opus-5-6",
+  },
   mistral: {
     chat: "mistral-large-4",
     reasoning: "mistral-large-4",

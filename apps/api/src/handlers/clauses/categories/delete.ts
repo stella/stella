@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { clauseAndCategoryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -19,6 +20,7 @@ const config = {
     "and its child categories are re-parented to its own parent.",
   permissions: { clause: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseAndCategoryRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

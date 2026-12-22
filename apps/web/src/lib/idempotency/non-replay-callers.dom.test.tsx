@@ -430,6 +430,7 @@ test("the real invoice send form sends its capability request without an idempot
     "invoices.sends.create",
   );
   expect(await request?.json()).toEqual({
+    requestId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
     recipients: ["recipient@example.test"],
   });
 });

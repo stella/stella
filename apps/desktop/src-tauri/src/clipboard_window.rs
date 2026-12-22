@@ -267,12 +267,13 @@ fn position_window(app: &AppHandle, window: &WebviewWindow) {
   };
   let frame = docked_frame(work_area);
   best_effort(
-    window.set_size(LogicalSize::new(frame.width, frame.height)),
-    "clipboard window size was not applied",
-  );
-  best_effort(
-    window.set_position(LogicalPosition::new(frame.x, frame.y)),
-    "clipboard window position was not applied",
+    window_placement::place_window(
+      window,
+      work_area,
+      LogicalPosition::new(frame.x, frame.y),
+      LogicalSize::new(frame.width, frame.height),
+    ),
+    "clipboard window was not placed",
   );
 }
 
@@ -1013,13 +1014,16 @@ fn build_editor(app: &AppHandle, content: EditorContent) -> Result<(), String> {
 fn place_editor(app: &AppHandle, window: &WebviewWindow, content: EditorContent) {
   let work_area = window_placement::target_work_area(app);
   let size = editor_size(content, work_area);
-  crate::logging::best_effort(window.set_size(size), "resize clipboard window");
-  if let Some(work_area) = work_area {
-    crate::logging::best_effort(
-      window.set_position(window_placement::centered_origin(work_area, size)),
-      "center clipboard window",
-    );
-  }
+  let placed = match work_area {
+    Some(work_area) => window_placement::place_window(
+      window,
+      work_area,
+      window_placement::centered_origin(work_area, size),
+      size,
+    ),
+    None => window.set_size(size),
+  };
+  crate::logging::best_effort(placed, "place clipboard editor");
 }
 
 #[cfg(test)]
@@ -1034,6 +1038,7 @@ mod tests {
         y: 0.0,
         width,
         height,
+        scale_factor: 1.0,
       })
     };
     let large = screen(1920.0, 1040.0);
@@ -1182,6 +1187,7 @@ mod tests {
       y: -1415.0,
       width: 2560.0,
       height: 1415.0,
+      scale_factor: 1.0,
     });
 
     assert_eq!(
@@ -1203,6 +1209,7 @@ mod tests {
       y: 25.0,
       width: 1728.0,
       height: 1022.0,
+      scale_factor: 1.0,
     });
 
     assert_eq!(frame.x, 18.0);
@@ -1217,6 +1224,7 @@ mod tests {
       y: 0.0,
       width: 400.0,
       height: 200.0,
+      scale_factor: 1.0,
     });
 
     assert_eq!(frame.height, 200.0 - 36.0);

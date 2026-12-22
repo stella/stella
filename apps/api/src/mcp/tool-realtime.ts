@@ -1,8 +1,11 @@
 import { Result } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 
 import {
+  clauseDeleteRealtimeUpdates,
+  clauseRealtimeUpdates,
   documentVersionRealtimeUpdates,
   entityFileRealtimeUpdates,
   entityRealtimeUpdates,
@@ -23,6 +26,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   announceResourceSetUpdates,
   noResourceSetUpdates,
+  organizationResourceSetUpdates,
   type ResourceSetRealtime,
 } from "@/api/lib/resource-set-realtime";
 import type { McpWriteToolName } from "@/api/mcp/matter-requirement";
@@ -60,9 +64,9 @@ export const WRITE_TOOL_REALTIME = {
   set_field_value: [fieldRealtimeUpdates],
   save_time_entry: [timeEntryRealtimeUpdates],
   delete_time_entry: [timeEntryRealtimeUpdates],
-  save_clause: NO_ROUTE_REALTIME,
+  save_clause: [clauseRealtimeUpdates],
   save_playbook: NO_ROUTE_REALTIME,
-  delete_clause: NO_ROUTE_REALTIME,
+  delete_clause: [clauseDeleteRealtimeUpdates],
   run_document_review: NO_ROUTE_REALTIME,
   run_playbook: [playbookRunRealtimeUpdates],
   create_reader_annotation: NO_ROUTE_REALTIME,
@@ -72,7 +76,9 @@ export const WRITE_TOOL_REALTIME = {
   remove_matter_member: [organizationWorkspaceRealtimeUpdates],
   create_organization: NO_ROUTE_REALTIME,
   update_organization_settings: NO_ROUTE_REALTIME,
-  set_practice_jurisdictions: NO_ROUTE_REALTIME,
+  set_practice_jurisdictions: [
+    organizationResourceSetUpdates(RESOURCE_TYPE.ORGANIZATION),
+  ],
   fill_template: NO_ROUTE_REALTIME,
   save_filled_template: NO_ROUTE_REALTIME,
   create_template: NO_ROUTE_REALTIME,
