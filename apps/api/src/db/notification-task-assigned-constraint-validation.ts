@@ -21,7 +21,7 @@ export const NOTIFICATION_TASK_ASSIGNED_CONSTRAINTS = [
   {
     tableName: "notifications",
     constraintName: "notifications_entity_type_check",
-    introducedBy: "20261222073018_document_mention_target",
+    introducedBy: "20261222104907_document_mention_target",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;
