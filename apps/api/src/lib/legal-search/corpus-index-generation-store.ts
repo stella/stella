@@ -298,11 +298,11 @@ export const requireRemovedDocumentsErasedTx = async (
   if (ORPHAN_ERASE_POLICY[target.family] === "require_applied") {
     const [row] = await pendingLegislationOrphanErases(tx, target.generation);
     if (!row || !Number.isSafeInteger(row.pending) || row.pending < 0) {
-      return panic("Invalid pending legislation erase count");
+      panic("Invalid pending legislation erase count");
     }
     if (row.pending > 0) {
       // Both callers must abort their transaction before writing a receipt.
-      return abortTransaction(
+      abortTransaction(
         new CorpusOrphanErasesPendingError({
           pending: row.pending,
           message: `${row.pending} erases for removed legislation documents are pending. Wait for projection cleanup to settle, then retry the switch.`,

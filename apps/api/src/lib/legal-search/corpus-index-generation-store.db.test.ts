@@ -258,8 +258,8 @@ test("activation waits for removed legislation copies and permits ongoing case-l
   const isolated = await createTestPglite();
   try {
     const store = drizzle({ client: isolated });
-    const activate = (target: CorpusIndexGenerationTarget) =>
-      store.transaction(
+    const activate = async (target: CorpusIndexGenerationTarget) =>
+      await store.transaction(
         async (tx) =>
           await setServingCorpusIndexGenerationTx(testTransaction(tx), target),
       );
