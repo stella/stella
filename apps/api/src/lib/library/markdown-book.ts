@@ -69,7 +69,7 @@ const textSpanSchema = v.strictObject({
   startOffset: v.number(),
   endOffset: v.number(),
 });
-export type TextSpan = v.InferOutput<typeof textSpanSchema>;
+export type MarkdownTextSpan = v.InferOutput<typeof textSpanSchema>;
 
 const statedLinkSchema = v.strictObject({
   ...textSpanSchema.entries,
@@ -396,7 +396,7 @@ type ReadLine = {
 /** Words of the book's own that are no Markdown, such as those of raw HTML. */
 type LineContent = PhrasingContent | { type: "literal"; value: string };
 
-export const markdownNoteId = (key: string): string => `fn:${key}`;
+const markdownNoteId = (key: string): string => `fn:${key}`;
 
 const isLawAddress = (
   address: string,
@@ -451,7 +451,7 @@ const readLine = ({
   let sourceLine = firstLine;
   const noteIds: string[] = [];
   let length = 0;
-  let isTooDeep = false;
+  let deepest = 0;
 
   const text = (value: string): Inline[] => {
     length += value.length;
@@ -553,8 +553,8 @@ const readLine = ({
   };
 
   const walk = (nodes: readonly LineContent[], depth: number): Inline[] => {
+    deepest = Math.max(deepest, depth);
     if (depth > LIBRARY_MARKDOWN_MAX_NESTING) {
-      isTooDeep = true;
       return [];
     }
     const inlines = nodes.flatMap((node): Inline[] => {
@@ -618,7 +618,7 @@ const readLine = ({
   };
 
   const inlines = walk(content, 0);
-  if (isTooDeep) {
+  if (deepest > LIBRARY_MARKDOWN_MAX_NESTING) {
     return Result.err(tooDeep());
   }
   const line = normalizeInlineLine(inlines);
@@ -678,10 +678,10 @@ const codeLines = (code: string): PhrasingContent[] =>
 /** Keeps where the links and the code of each line stand in its block. */
 const createPlacedSpans = () => {
   const links: StatedLink[] = [];
-  const codeSpans: TextSpan[] = [];
+  const codeSpans: MarkdownTextSpan[] = [];
   const placeSpans = (
     line: ReadLine,
-    at: Pick<TextSpan, "blockId" | "blockAnchorId">,
+    at: Pick<MarkdownTextSpan, "blockId" | "blockAnchorId">,
   ) => {
     for (const { start, end, ...link } of line.links) {
       links.push({

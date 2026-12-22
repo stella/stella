@@ -422,7 +422,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
                 ],
               },
             };
-          default:
+          case LIBRARY_IMPORT_CAPABILITIES.commit:
             return {
               status: "ok",
               payload: {
@@ -436,6 +436,11 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
                 statedLinks: stored,
               },
             };
+          case LIBRARY_IMPORT_CAPABILITIES.assignCollections:
+            return panic("These imports name no collection");
+          default:
+            capability satisfies never;
+            return panic("Unhandled capability");
         }
       },
     });

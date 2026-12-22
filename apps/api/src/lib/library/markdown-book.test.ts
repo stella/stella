@@ -256,8 +256,8 @@ const bookSource = (
   ].join("\n\n");
 
 // Every stated link is kept, and taking them all out changes no text.
-test("library.markdown-book.stated-links", async () => {
-  await assertProperty(
+test("library.markdown-book.stated-links", () => {
+  assertProperty(
     "library.markdown-book.stated-links",
     fc.property(
       fc.array(part, { minLength: 1, maxLength: 12 }),

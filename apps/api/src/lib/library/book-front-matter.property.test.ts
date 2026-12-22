@@ -145,8 +145,8 @@ const NOTHING_STATED = {
 const fileWith = (lines: readonly string[]) =>
   `---\n${lines.join("\n")}\n---\n\nText.\n`;
 
-test("library.front-matter.used-or-reported", async () => {
-  await assertProperty(
+test("library.front-matter.used-or-reported", () => {
+  assertProperty(
     "library.front-matter.used-or-reported",
     fc.property(
       fc
@@ -167,7 +167,7 @@ test("library.front-matter.used-or-reported", async () => {
         for (const [, { outcome }] of stated) {
           Object.assign(expected, outcome.description);
         }
-        expect<unknown>(rest).toEqual(expected);
+        expect(rest).toEqual(expected);
         expect(
           problems
             .map(({ field, line }) => `${field}:${String(line)}`)
@@ -211,8 +211,8 @@ const isUsableText = (value: unknown): boolean =>
   value === undefined ||
   (typeof value === "string" && value !== "" && value.length < 1000);
 
-test("library.front-matter.references-used-or-reported", async () => {
-  await assertProperty(
+test("library.front-matter.references-used-or-reported", () => {
+  assertProperty(
     "library.front-matter.references-used-or-reported",
     fc.property(
       fc.array(fc.oneof(listedSource, fc.constantFrom("text", null)), {
@@ -241,18 +241,18 @@ test("library.front-matter.references-used-or-reported", async () => {
         );
         const seen = new Set<unknown>();
         for (const [index, source] of sources.entries()) {
-          const isUsed =
+          if (
             typeof source === "object" &&
             source !== null &&
             typeof source.id === "string" &&
             [source.id, source.title, source.URL].every(isUsableText) &&
-            !seen.has(source.id);
-          if (isUsed) {
+            !seen.has(source.id)
+          ) {
             seen.add(source.id);
-            const { id, title = id, URL: address = null } = source;
-            expect<unknown>(references.get(id)).toEqual({
-              title,
-              address,
+            const kept: unknown = references.get(source.id);
+            expect(kept).toEqual({
+              title: source.title ?? source.id,
+              address: source.URL ?? null,
               kind: source.type === "legislation" ? "law" : "other",
             });
           } else {

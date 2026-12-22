@@ -62,7 +62,7 @@ type LibraryConversionPromptOptions = {
 export const libraryConversionPrompt = ({
   serverUrl,
 }: LibraryConversionPromptOptions): string => {
-  const server = serverUrl.replace(/\/+$/u, "");
+  const server = serverUrl.replace(/\/$/u, "");
   const importCommand = `${STELLA_CLI_LIBRARY_IMPORT_COMMAND} --file "book.md" --server ${server} --json`;
   return `# Convert a book for the stella library
 

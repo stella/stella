@@ -305,10 +305,10 @@ describe("login orchestration", () => {
 
   test("keeps the name of the organization chosen in the browser, unless the person labelled it", async () => {
     const provider = startProvider();
-    onBrowserOpen = driveCallback({ organizationName: "Example Organization" });
+    onBrowserOpen = driveCallback({ organizationName: "Harbrook & Partners" });
     try {
       for (const { orgHint, orgLabel } of [
-        { orgHint: undefined, orgLabel: "Example Organization" },
+        { orgHint: undefined, orgLabel: "Harbrook & Partners" },
         { orgHint: "example", orgLabel: "example" },
       ]) {
         const result = await login(

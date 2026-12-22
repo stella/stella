@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
@@ -30,8 +31,11 @@ const nextVersion = (): string => {
       return `${String(major)}.${String(minor + 1)}.0`;
     case "patch":
       return `${String(major)}.${String(minor)}.${String(patch + 1)}`;
-    default:
+    case undefined:
       return packageJson.version;
+    default:
+      bump satisfies never;
+      return panic("Unhandled version bump");
   }
 };
 

@@ -1,5 +1,5 @@
 import type { LawDay } from "./book-front-matter";
-import type { StatedLink, TextSpan } from "./markdown-book";
+import type { MarkdownTextSpan, StatedLink } from "./markdown-book";
 
 /** Whose provisions a section's headings and bare references mean. */
 export type SectionActScope =
@@ -15,7 +15,7 @@ export type SectionStatements = {
   /** The links to the law in the section and its notes. */
   links: StatedLink[];
   /** Text set as code, in which nothing is a citation. */
-  codeSpans: TextSpan[];
+  codeSpans: MarkdownTextSpan[];
   lawDay: LawDay["type"];
   actScope: SectionActScope;
 };

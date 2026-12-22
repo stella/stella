@@ -55,7 +55,7 @@ import {
   type CitedActs,
   readCitedActs,
 } from "./cited-acts";
-import type { TextSpan } from "./markdown-book";
+import type { MarkdownTextSpan } from "./markdown-book";
 import { actUnitOf, readProvisionActContexts } from "./provision-act-context";
 import type { SectionActScope, SectionStatements } from "./section-statements";
 import {
@@ -356,7 +356,7 @@ type PieceContext = {
   scopeActEli: string | null;
   actContextBasis: LibraryActContextBasis;
   statedLinks: readonly WordedLink[];
-  codeSpans: readonly TextSpan[];
+  codeSpans: readonly MarkdownTextSpan[];
 };
 
 type CollectPiecesOptions = {

@@ -447,9 +447,9 @@ test("a stated link opens the wording it names, else the page its author wrote",
     unie: null,
   });
   expect(listed["dříve"]?.sourceUrl).toBe(addresses["dříve"]);
-  expect(listed["jinde"]?.sourceUrl).toBe(addresses["jinde"]);
+  expect(listed.jinde?.sourceUrl).toBe(addresses["jinde"]);
   // The page built for the act would lead to the article alone.
-  expect(listed["unie"]?.sourceUrl).toBe(addresses["unie"]);
+  expect(listed.unie?.sourceUrl).toBe(addresses["unie"]);
 });
 
 test("an act its source does not let be published opens nothing", async () => {
