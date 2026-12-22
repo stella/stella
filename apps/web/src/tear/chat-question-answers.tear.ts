@@ -300,20 +300,52 @@ const createServer = () => {
   };
 };
 
-const createPage = () => {
-  const server = createServer();
+type Page = {
+  closed: boolean;
+  readonly leaveNetwork: () => void;
+  readonly runtime: ReturnType<typeof createChatRuntime>;
+  readonly server: ReturnType<typeof createServer>;
+  /** Stops viewing the thread; `null` while the member is elsewhere. */
+  leave: (() => void) | null;
+  readonly preparing: {
+    readonly destination: ChatSendDestination;
+    readonly words: string;
+  }[];
+  readonly thread: string[];
+  readonly words: Map<string, Words>;
+};
+
+/**
+ * Answers what the page fetches with `serve`, in a process with a window: the
+ * API client asks for a server request's headers where there is none. Returns
+ * what puts both back.
+ */
+const joinNetwork = (
+  serve: ReturnType<typeof createServer>["serve"],
+): (() => void) => {
   const previousFetch = globalThis.fetch;
-  const modelFetch = async (
-    ...request: Parameters<typeof server.serve>
-  ): Promise<Response> => await server.serve(...request);
-  modelFetch.preconnect = previousFetch.preconnect;
-  globalThis.fetch = modelFetch;
-  // The API client asks for a server request's headers where no window is.
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  globalThis.fetch = Object.assign(
+    async (...request: Parameters<typeof serve>) => await serve(...request),
+    { preconnect: previousFetch.preconnect },
+  );
   Object.defineProperty(globalThis, "window", {
     configurable: true,
-    value: globalThis,
+    value: {},
   });
+  return () => {
+    globalThis.fetch = previousFetch;
+    Object.defineProperty(
+      globalThis,
+      "window",
+      previousWindow ?? { configurable: true, value: undefined },
+    );
+  };
+};
+
+const createPage = (): Page => {
+  const server = createServer();
+  const leaveNetwork = joinNetwork(server.serve);
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
@@ -332,17 +364,15 @@ const createPage = () => {
   });
   return {
     closed: false,
-    previousFetch,
-    previousWindow,
+    leaveNetwork,
     runtime,
     server,
-    leave: runtime.subscribe(() => undefined) as (() => void) | null,
-    preparing: [] as { destination: ChatSendDestination; words: string }[],
-    thread: [] as string[],
-    words: {} as Record<string, Words>,
+    leave: runtime.subscribe(() => undefined),
+    preparing: [],
+    thread: [],
+    words: new Map(),
   };
 };
-type Page = ReturnType<typeof createPage>;
 
 const readThread = ({ runtime }: Page): ChatThreadSendRead => {
   const { isLoading, localRunQuestion, messages, turnSteering } =
@@ -374,8 +404,11 @@ const shownQuestion = ({ runtime }: Page): string | null =>
   runtime.getSnapshot().localRunQuestion?.interruptId ?? null;
 
 const write = (page: Page): string => {
-  const words = `words-${String(Object.keys(page.words).length)}`;
-  page.words[words] = { askedAtSend: shownQuestion(page), fate: "preparing" };
+  const words = `words-${String(page.words.size)}`;
+  page.words.set(words, {
+    askedAtSend: shownQuestion(page),
+    fate: "preparing",
+  });
   return words;
 };
 
@@ -383,7 +416,7 @@ const write = (page: Page): string => {
 const deliver = async (page: Page) => {
   const { destination, words } =
     page.preparing.shift() ?? panic("No message in preparation");
-  const written = page.words[words] ?? panic("Unknown words");
+  const written = page.words.get(words) ?? panic("Unknown words");
   written.fate = "sending";
   const route = await routeMessage({
     destination,
@@ -414,7 +447,7 @@ const deliver = async (page: Page) => {
 const submit = async (page: Page) => {
   const questionId = shownQuestion(page) ?? panic("No card is shown");
   const words = write(page);
-  const written = page.words[words] ?? panic("Unknown words");
+  const written = page.words.get(words) ?? panic("Unknown words");
   written.fate = "sending";
   const delivery = await page.runtime.answerLocalRunQuestion(questionId, {
     law: [words],
@@ -482,7 +515,7 @@ const chat = host<Page, Act, Act["op"], Snap>({
     return action.op;
   },
   observe: (page) => ({
-    words: structuredClone(page.words),
+    words: structuredClone(Object.fromEntries(page.words)),
     taken: Object.fromEntries(page.server.taken),
     thread: [...page.thread],
     shown: Object.fromEntries(
@@ -500,12 +533,7 @@ const chat = host<Page, Act, Act["op"], Snap>({
   close: (page) => {
     page.closed = true;
     page.leave?.();
-    globalThis.fetch = page.previousFetch;
-    if (page.previousWindow === undefined) {
-      Reflect.deleteProperty(globalThis, "window");
-    } else {
-      Object.defineProperty(globalThis, "window", page.previousWindow);
-    }
+    page.leaveNetwork();
   },
 });
 
