@@ -111,8 +111,8 @@ export const useTypedSkillWork = ({
     }
     return saved;
   };
-  /** Save a field, and what is typed into it while that runs. */
-  const settleField = async (
+  /** Save a field as it stands. */
+  const saveField = async (
     write: SkillTextWrite,
     justSaved?: SkillTextWrite,
   ): Promise<boolean> => {
@@ -145,13 +145,27 @@ export const useTypedSkillWork = ({
     if (edit !== undefined) {
       savedEdits.set(field, edit);
     }
+    return settled(field, true);
+  };
+  /** Save a field, and what is typed into it while that runs. */
+  const settleField = async (
+    write: SkillTextWrite,
+    justSaved?: SkillTextWrite,
+  ): Promise<boolean> => {
+    const { field } = write;
+    const edit = edits.get(field);
+    if (!(await saveField(write, justSaved))) {
+      return false;
+    }
     const later = edits.get(field);
-    return later === undefined || later === edit
-      ? settled(field, true)
-      : await settleField(
-          skillTextWrite(field, { base: bases[field], raw: later.raw }),
-          write,
-        );
+    return (
+      later === undefined ||
+      later === edit ||
+      (await settleField(
+        skillTextWrite(field, { base: bases[field], raw: later.raw }),
+        write,
+      ))
+    );
   };
 
   const unsavedFields =
@@ -197,12 +211,12 @@ export const useTypedSkillWork = ({
     },
   };
   return {
-    /** The person left the field. */
+    /** The person left the field; what they type next waits for its own turn. */
     commitField: async (field: SkillTextField) => {
       const write = shownWrite(field);
       // Nothing typed, and nothing there to suggest.
       if (write.base !== undefined || isSavableSkillText(write)) {
-        await settleField(write);
+        await saveField(write);
       }
     },
     forgetEdit: (field: SkillTextField) => {

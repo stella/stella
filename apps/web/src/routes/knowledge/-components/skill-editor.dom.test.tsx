@@ -2889,11 +2889,7 @@ test("the page says it is out of date only until it has read the skill again", a
   answer.readStatus = 500;
   fireEvent.click(fileButton());
   drag(screen.getByRole("button", { name: "references" }))();
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toContain(
-      messages.errors.apiCodes.versionConflict,
-    ),
-  );
+  await screen.findByText(messages.errors.apiCodes.versionConflict);
   answer.readStatus = 200;
   await act(async () => {
     await client.refetchQueries({
