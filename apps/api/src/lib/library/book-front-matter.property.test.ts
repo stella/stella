@@ -140,7 +140,7 @@ const NOTHING_STATED = {
   language: null,
   lawAsOf: { type: "not_stated" },
   commentsOn: { type: "not_stated" },
-};
+} satisfies Omit<BookDescription, "problems">;
 
 const fileWith = (lines: readonly string[]) =>
   `---\n${lines.join("\n")}\n---\n\nText.\n`;

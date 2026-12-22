@@ -450,12 +450,13 @@ test("a stated link opens the wording it names, else the page its author wrote",
     příloha: null,
     odůvodnění: null,
   });
-  expect(listed["dříve"]?.sourceUrl).toBe(addresses["dříve"]);
-  expect(listed.jinde?.sourceUrl).toBe(addresses["jinde"]);
-  // The page built for the act leads to an article alone, or to the act.
-  expect(listed.unie?.sourceUrl).toBe(addresses["unie"]);
-  expect(listed["příloha"]?.sourceUrl).toBe(addresses["příloha"]);
-  expect(listed["odůvodnění"]?.sourceUrl).toBe(addresses["odůvodnění"]);
+  const { dříve, jinde, unie, příloha, odůvodnění } = addresses;
+  expect(
+    Object.fromEntries(
+      Object.entries(listed).map(([text, { sourceUrl }]) => [text, sourceUrl]),
+    ),
+    // The page built for an EU act leads to an article alone, or to the act.
+  ).toMatchObject({ dříve, jinde, unie, příloha, odůvodnění });
 });
 
 test("an act its source does not let be published opens nothing", async () => {

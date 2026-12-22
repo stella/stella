@@ -115,14 +115,18 @@ test("a file that holds only front matter cannot be imported", async () => {
 });
 
 test("the addresses said to be looked up are, and those kept are not", async () => {
-  for (const { address, provision, check } of LIBRARY_LAW_ADDRESSES) {
+  for (const { address, provisions, check } of LIBRARY_LAW_ADDRESSES) {
+    const links = [
+      address,
+      ...provisions.map(({ fragment }) => `${address}${fragment}`),
+    ];
     const report = await reportOf(
-      `# Kniha\n\n[odkaz](${address}${provision?.fragment ?? ""})\n`,
+      `# Kniha\n\n${links.map((link) => `[odkaz](${link})`).join(" ")}\n`,
     );
     expect(report).toMatchObject({
       type: "checked",
-      stated: 1,
-      notChecked: check === "kept" ? 1 : 0,
+      stated: links.length,
+      notChecked: check === "kept" ? links.length : 0,
     });
   }
 });

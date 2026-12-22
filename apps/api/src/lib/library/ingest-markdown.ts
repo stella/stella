@@ -4,10 +4,10 @@ import * as v from "valibot";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 
 import type { LibraryShardNote } from "@/api/db/schema";
-import { getAppOrigins } from "@/api/lib/app-origins";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { LIMITS } from "@/api/lib/limits";
+import { getAppOrigins } from "@/api/lib/mcp-connectors/app-origins";
 import { runExtractionBinaryWorker } from "@/api/lib/search/extract-content";
 
 import { createBookSections, type ShardOptions } from "./book-sections";

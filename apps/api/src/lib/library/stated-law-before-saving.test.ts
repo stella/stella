@@ -60,11 +60,12 @@ const read = async (books: (typeof linked)[], readers?: LawReaders) =>
 describe("reading the law a book links to before it is saved", () => {
   test("refuses the import when the corpus does not answer, and says what to do", async () => {
     const { readers } = countingReaders({ acts: false });
-    const refused = await read([unlinked, linked], readers);
-    if (Result.isOk(refused)) {
-      return panic("The import went on without the law");
-    }
-    const { status, code, message, hint } = refused.error;
+    const { status, code, message, hint } = (
+      await read([unlinked, linked], readers)
+    ).match({
+      ok: () => panic("The import went on without the law"),
+      err: (error) => error,
+    });
     expect({ status, code }).toEqual({
       status: 503,
       code: "upstream_unavailable",

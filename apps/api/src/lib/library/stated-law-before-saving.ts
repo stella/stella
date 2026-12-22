@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { mapWithConcurrency } from "@stll/concurrency";
 import type { Temporal } from "@stll/time";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -21,7 +22,7 @@ import {
   type HeldLaw,
   type HeldLawReader,
 } from "./stated-citations";
-import { reportStatedLinks } from "./stated-link-report";
+import { readStatedTargets } from "./stated-link-report";
 
 /** The two reads of the public corpus a book's links are resolved with. */
 export type LawReaders = {
@@ -76,23 +77,20 @@ export const rememberLawReads = ({
   };
 };
 
+/** Each book is parsed in a process of its own; one runs at a time. */
+const PARSE_CONCURRENCY = 1;
+
 /** The Markdown books among files that are not described yet. */
 export const readMarkdownBooks = async (
   files: readonly ScannedFile[],
 ): Promise<MarkdownBook[]> => {
-  const books: MarkdownBook[] = [];
-  for (const file of files) {
-    if (file.mimeType !== MARKDOWN_MIME_TYPE) {
-      continue;
-    }
-    // db-await-in-loop: each file is parsed in its own bounded process, no database is read
-    const book = await parseMarkdownBook(file);
-    // One that cannot be parsed fails its own import, which says why.
-    if (Result.isOk(book)) {
-      books.push(book.value);
-    }
-  }
-  return books;
+  const books = await mapWithConcurrency({
+    items: files.filter(({ mimeType }) => mimeType === MARKDOWN_MIME_TYPE),
+    limit: PARSE_CONCURRENCY,
+    operation: parseMarkdownBook,
+  });
+  // One that cannot be parsed fails its own import, which says why.
+  return books.flatMap((book) => (Result.isOk(book) ? [book.value] : []));
 };
 
 /** Kept from the request's time for storing and parsing the checked book. */
@@ -122,29 +120,23 @@ export const readStatedLawBeforeSaving = async ({
   return await runBeforeRequestDeadline(
     { label: "library.stated_law", reserveMs: SAVE_RESERVE_MS },
     async () => {
-      for (const book of books) {
-        if (book.links.length === 0) {
-          continue;
-        }
-        // db-await-in-loop: one book's acts are parsed at a time, and later books reuse them
-        const report = await reportStatedLinks({
-          book: Result.ok(book),
-          editorialCutoffDate,
-          now,
-          ...remembered,
-        });
-        if (report.type === "unavailable") {
-          return Result.err(
-            new HandlerError({
-              status: 503,
-              code: "upstream_unavailable",
-              message:
-                "The book was not imported and nothing was saved: its links to the law could not be checked now.",
-              hint: "Import the book again in a few minutes. If it still fails, split the book into several files or import fewer files at once.",
-              retryable: true,
-            }),
-          );
-        }
+      const targets = await readStatedTargets({
+        books,
+        editorialCutoffDate,
+        now,
+        ...remembered,
+      });
+      if (Result.isError(targets)) {
+        return Result.err(
+          new HandlerError({
+            status: 503,
+            code: "upstream_unavailable",
+            message:
+              "The book was not imported and nothing was saved: its links to the law could not be checked now.",
+            hint: "Import the book again in a few minutes. If it still fails, split the book into several files or import fewer files at once.",
+            retryable: true,
+          }),
+        );
       }
       return Result.ok(remembered);
     },
