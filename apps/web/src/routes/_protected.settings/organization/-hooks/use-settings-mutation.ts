@@ -9,7 +9,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isUnconfirmedWriteError } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, REPORTS_OWN_FAILURE } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { checkSettingsOrganization } from "@/lib/organization/settings-write";
@@ -49,9 +49,9 @@ const settingsMutationScopeId = (key: QueryKey): string =>
   `settings:${hashKey(key)}`;
 
 /**
- * Shared plumbing for organization-settings mutations: always captures the
- * error (telemetry) and invalidates the affected query, and optionally shows a
- * success/error toast. Each card supplies its mutation fn, invalidation key, and
+ * Shared plumbing for organization-settings mutations: captures each error
+ * once (telemetry), under the calling card's scope, invalidates the affected
+ * query, and optionally shows a success/error toast. Each card supplies its mutation fn, invalidation key, and
  * toast copy; the helper owns the identical `captureError + invalidate + toast`
  * boilerplate and makes the missing-`onError` class structurally impossible.
  *
@@ -100,6 +100,7 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
   return useIdempotentMutation({
     idempotencyScope: activeOrganizationId,
     scope: { id: settingsMutationScopeId(options.invalidate) },
+    meta: REPORTS_OWN_FAILURE,
     mutationFn: async (variables: TVariables, request) => {
       // A changed organization rejects before the write is sent.
       readQueryResult(await checkSettingsOrganization(activeOrganizationId));
@@ -133,6 +134,7 @@ export const useSettingsMutation = <TVariables = void, TData = unknown>(
       });
       if (options.errorToast) {
         notifyUserError(error, options.errorToast.title, {
+          reportedBy: "caller",
           ...(options.errorToast.description
             ? {
                 description: userErrorFromThrown(
