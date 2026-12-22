@@ -678,6 +678,7 @@
       "skillFromChatThreadNotFound": "Tuto konverzaci se nepodařilo najít.",
       "skillFromChatWithdrawn": "Obsah této konverzace byl stažen, proto z ní nelze vytvořit dovednost.",
       "skillProposalNotFound": "Tento návrh změny byl smazán, nebo už nemáte přístup k jeho dovednosti.",
+      "skillResourceLinksTooLarge": "Při tomto přesunu by se musely upravit odkazy v příliš dlouhém textu. Rozdělte velké soubory Markdown nebo přesuňte méně souborů najednou.",
       "skillSourceUnreachable": "Zdroj dovednosti se nepodařilo načíst. Zkontrolujte, že odkaz vede na veřejný repozitář GitHub, nebo to zkuste později.",
       "ssoAlreadyReviewed": "Tato žádost už byla schválena nebo zamítnuta.",
       "ssoDomainAlreadyExists": "Tato doména už je přidaná.",

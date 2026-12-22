@@ -3763,6 +3763,7 @@
   "errors.apiCodes.skillFromChatThreadNotFound": "This conversation could not be found.",
   "errors.apiCodes.skillFromChatWithdrawn": "This conversation's content was withdrawn, so a skill cannot be made from it.",
   "errors.apiCodes.skillProposalNotFound": "This proposal was deleted, or you no longer have access to its skill.",
+  "errors.apiCodes.skillResourceLinksTooLarge": "This move would have to update links in too much text. Split large Markdown files, or move fewer files at once.",
   "errors.apiCodes.skillSourceUnreachable": "The skill source could not be loaded. Check that the link points to a public GitHub repository, or try again later.",
   "errors.apiCodes.ssoAlreadyReviewed": "This request has already been approved or declined.",
   "errors.apiCodes.ssoDomainAlreadyExists": "This domain is already added.",

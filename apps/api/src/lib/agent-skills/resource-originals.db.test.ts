@@ -20,6 +20,7 @@ import { createSafeDb } from "@/api/db/scoped";
 import renameSkillResource from "@/api/handlers/skills/resources/rename";
 import { createUploadSkillResource } from "@/api/handlers/skills/resources/upload";
 import { readSkillResourceOriginals } from "@/api/lib/agent-skills/resource-originals";
+import { readSkillSnapshot } from "@/api/lib/agent-skills/skill-snapshot";
 import type { SafeId } from "@/api/lib/branded-types";
 import { SKILL_PACKAGE_SIZE_CONSTRAINT } from "@/api/lib/db/constraint-refusals";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -189,6 +190,22 @@ describe("skill file originals", () => {
     const original =
       (await originalsOf(skillId)).get("assets/logo.png") ??
       panic("missing binary");
+    const textOf = async (originalTextOf?: readonly string[]) => {
+      const snapshot = await readSkillSnapshot(memberSafeDb(), {
+        skillId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        originalTextOf,
+      });
+      return new Map(
+        snapshot.unwrap().files.map(({ path, content }) => [path, content]),
+      );
+    };
+    const all = await textOf();
+    const text = all.get("assets/logo.png");
+    expect(text).toContain("logo.png");
+    expect(await textOf(["assets/logo.png"])).toEqual(all);
+    expect(await textOf([])).toEqual(new Map(all).set("assets/logo.png", ""));
     const result = await renameSkillResource.handler(
       skillHandlerContext<Parameters<typeof renameSkillResource.handler>[0]>({
         organizationId: ids.orgA,
@@ -204,6 +221,7 @@ describe("skill file originals", () => {
     );
     expect(handlerFailure(result)).toBeNull();
     expect(result).toMatchObject({
+      content: text,
       rewrites: { body: "Use `images/logo.png`." },
     });
     expect((await originalsOf(skillId)).get("images/logo.png")).toMatchObject({

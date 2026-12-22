@@ -128,7 +128,13 @@ const renameSkillResource = createSafeRootHandler(
       loadManagedSkill({ ...access, action: "edit" }),
     );
     yield* requireEditableSkillOrigin(skill.origin);
-    const snapshot = yield* Result.await(readSkillSnapshot(safeDb, access));
+    const snapshot = yield* Result.await(
+      readSkillSnapshot(safeDb, {
+        ...access,
+        // The response carries the first moved file's text.
+        originalTextOf: requested.slice(0, 1).map(({ oldPath }) => oldPath),
+      }),
+    );
 
     const files = new Map(snapshot.files.map((file) => [file.path, file]));
     const moved: MovedResource[] = [];
@@ -154,11 +160,13 @@ const renameSkillResource = createSafeRootHandler(
       return Result.err(collision());
     }
 
-    const fileChanges = moveSkillFiles({
-      files: snapshot.files,
-      moves,
-      expectedUpdatedAt: body.expectedUpdatedAt,
-    });
+    const fileChanges = yield* Result.await(
+      moveSkillFiles({
+        files: snapshot.files,
+        moves,
+        expectedUpdatedAt: body.expectedUpdatedAt,
+      }),
+    );
     const relinked = fileChanges.some(
       ({ path, content }) => content !== files.get(path)?.content,
     );

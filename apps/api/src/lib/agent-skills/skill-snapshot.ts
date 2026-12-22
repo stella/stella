@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { SKILL_PACKAGE_REFUSAL_CODE } from "@stll/api-contract";
 import {
@@ -48,11 +48,17 @@ export const readSkillSnapshot = async (
     userId,
     expectedUpdatedAt,
     resourcePath,
+    originalTextOf,
   }: {
     skillId: SafeId<"agentSkill">;
     organizationId: SafeId<"organization">;
     userId: SafeId<"user">;
     resourcePath?: string | undefined;
+    /**
+     * Of the files kept as their uploaded bytes, which come with their
+     * extracted text; the rest come with none. All of them when left out.
+     */
+    originalTextOf?: readonly string[] | undefined;
     expectedUpdatedAt?: string | undefined;
   },
 ): Promise<Result<Snapshot, HandlerError | SafeDbError>> => {
@@ -88,7 +94,13 @@ export const readSkillSnapshot = async (
           id: agentSkillResources.id,
           path: agentSkillResources.path,
           sizeBytes: agentSkillResources.sizeBytes,
-          content: agentSkillResources.content,
+          content:
+            originalTextOf === undefined
+              ? agentSkillResources.content
+              : sql<string>`case when ${or(
+                  isNull(agentSkillResources.originalMediaType),
+                  inArray(agentSkillResources.path, [...originalTextOf]),
+                )} then ${agentSkillResources.content} else '' end`,
           originalMediaType: agentSkillResources.originalMediaType,
         })
         .from(agentSkillResources)

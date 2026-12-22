@@ -678,6 +678,7 @@
       "skillFromChatThreadNotFound": "Seda vestlust ei leitud.",
       "skillFromChatWithdrawn": "Selle vestluse sisu on tagasi võetud, seega ei saa sellest oskust luua.",
       "skillProposalNotFound": "See muudatusettepanek on kustutatud või teil pole enam juurdepääsu selle oskusele.",
+      "skillResourceLinksTooLarge": "Selle teisaldamise korral tuleks linke uuendada liiga suures tekstimahus. Jagage suured Markdowni failid osadeks või teisaldage korraga vähem faile.",
       "skillSourceUnreachable": "Oskuse allikat ei saanud laadida. Kontrollige, kas link viitab avalikule GitHubi hoidlale, või proovige hiljem uuesti.",
       "ssoAlreadyReviewed": "See taotlus on juba kinnitatud või tagasi lükatud.",
       "ssoDomainAlreadyExists": "See domeen on juba lisatud.",

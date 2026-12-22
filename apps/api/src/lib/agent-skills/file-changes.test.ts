@@ -5,8 +5,8 @@ import { isSkillFileTree, moveSkillFiles } from "./file-changes";
 type Files = Readonly<Record<string, string>>;
 
 /** Every file's text after the moves, by the path it ends up at. */
-const move = (files: Files, moves: Files): Files => {
-  const changes = moveSkillFiles({
+const move = async (files: Files, moves: Files): Promise<Files> => {
+  const moved = await moveSkillFiles({
     files: Object.entries(files).map(([path, content]) => ({
       path,
       content,
@@ -15,6 +15,7 @@ const move = (files: Files, moves: Files): Files => {
     moves: new Map(Object.entries(moves)),
     expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
   });
+  const changes = moved.unwrap();
   const after = new Map(Object.entries(files));
   for (const { path } of changes) {
     after.delete(path);
@@ -28,18 +29,23 @@ const move = (files: Files, moves: Files): Files => {
 };
 
 /** SKILL.md after one file moves. */
-const inbound = (from: string, to: string, skill: string) =>
-  move({ "SKILL.md": skill, [from]: "Text" }, { [from]: to })["SKILL.md"];
+const inbound = async (from: string, to: string, skill: string) => {
+  const files = await move(
+    { "SKILL.md": skill, [from]: "Text" },
+    { [from]: to },
+  );
+  return files["SKILL.md"];
+};
 
 describe("links after a move", () => {
-  test("a move rebases both sides and preserves labels, titles and external URLs", () => {
+  test("a move rebases both sides and preserves labels, titles and external URLs", async () => {
     const link = (href: string) => `[terms](${href}#heading "see terms")`;
     const kept = [
       "[site](https://example.com/src/check.md)",
       "[nowhere](../absent.md)",
       "```md\n[quote](../assets/terms.md)\n```",
     ];
-    const after = move(
+    const after = await move(
       {
         "SKILL.md": "Body",
         "src/check.md": [
@@ -69,11 +75,15 @@ describe("links after a move", () => {
     expect(after["SKILL.md"]).toBe("Body");
   });
 
-  test("links, images, definitions and footnotes refer to the moved file", () => {
+  test("links, images, definitions and footnotes refer to the moved file", async () => {
     const render = (href: string) =>
       `[src/check.md](${href}) ![preview](${href}?v=2) [^1]\n\n[ref]: <${href}> "title"\n\n[^1]: [note](${href})`;
     expect(
-      inbound("src/check.md", "new folder/check.md", render("src/check.md")),
+      await inbound(
+        "src/check.md",
+        "new folder/check.md",
+        render("src/check.md"),
+      ),
     ).toBe(render("new%20folder/check.md"));
   });
 
@@ -97,8 +107,8 @@ describe("links after a move", () => {
     ["a.md", "b.md", "[x](a.md?q=\\(1\\)#p)", "[x](b.md?q=\\(1\\)#p)"],
     ["a.md", "b.md", "[ref]: <a.md#a\\>b>", "[ref]: <b.md#a\\>b>"],
     ["a.md", "b`c.md", "`a.md`", "``b`c.md``"],
-  ])("%s to %s in %s", (from, to, before, after) => {
-    expect(inbound(from, to, before)).toBe(after);
+  ])("%s to %s in %s", async (from, to, before, after) => {
+    expect(await inbound(from, to, before)).toBe(after);
   });
 });
 

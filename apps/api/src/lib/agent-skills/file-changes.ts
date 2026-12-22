@@ -7,6 +7,7 @@ import * as v from "valibot";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
 import { pushEach } from "@stll/collections";
+import { createEventLoopSlicer } from "@stll/concurrency/event-loop";
 import {
   isKnownBinaryResourcePath,
   resourcePathCollisionKey,
@@ -14,6 +15,10 @@ import {
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
 
+import {
+  createMovedLinkFilter,
+  type MovedText,
+} from "@/api/lib/agent-skills/moved-link-filter";
 import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
@@ -168,7 +173,8 @@ const codeSpan = (text: string) => {
   return `${fence}${pad}${text}${pad}${fence}`;
 };
 
-const updateLinks = (
+/** Point a text's links at where files went, whatever its file name says. */
+export const relinkMarkdown = (
   content: string,
   from: string,
   to: string,
@@ -218,16 +224,6 @@ const updateLinks = (
       )
       .join("/");
   };
-  if (!moved.size && from === to) {
-    return content;
-  }
-  if (
-    !content.includes("](") &&
-    !content.includes("]:") &&
-    !content.includes("\x60")
-  ) {
-    return content;
-  }
   // Use source offsets so titles, anchors, escapes and adjacent Markdown survive.
   const nodes = parseMarkdown(content).children.toReversed();
   const edits: { start: number; end: number; text: string }[] = [];
@@ -290,12 +286,50 @@ const updateLinks = (
   return output + content.slice(cursor);
 };
 
+// Parsing grows faster than the text and cannot pause, so one file's size
+// bounds how long a move holds the event loop, and the sum how long it takes.
+export const RELINK_FILE_MAX_CHARS = 250_000;
+const RELINK_TOTAL_MAX_CHARS = 2_000_000;
+
+/** Relinks the texts of one change, giving way to other work between them. */
+const createRelinker = (context: {
+  moved: ReadonlyMap<string, string>;
+  paths: ReadonlySet<string>;
+}) => {
+  const mayChange = createMovedLinkFilter(context.moved);
+  const pause = createEventLoopSlicer();
+  let parsedChars = 0;
+  return async (text: MovedText): Promise<Result<string, HandlerError>> => {
+    if (!context.moved.size) {
+      return Result.ok(text.content);
+    }
+    await pause();
+    if (!mayChange(text)) {
+      return Result.ok(text.content);
+    }
+    parsedChars += text.content.length;
+    if (
+      text.content.length > RELINK_FILE_MAX_CHARS ||
+      parsedChars > RELINK_TOTAL_MAX_CHARS
+    ) {
+      return Result.err(
+        new HandlerError({
+          status: 413,
+          code: SKILL_RESOURCE_REFUSAL_CODE.linksTooLarge,
+          message: `This move would have to update links in too much text (${text.from}). Split large Markdown files, or move fewer files at once.`,
+        }),
+      );
+    }
+    return Result.ok(relinkMarkdown(text.content, text.from, text.to, context));
+  };
+};
+
 /**
  * Move files that exist to paths that are free, and point every link in the
  * skill at the new paths. Text files come back as changes; any other file
  * keeps its bytes, so its caller only moves the row.
  */
-export const moveSkillFiles = ({
+export const moveSkillFiles = async ({
   files,
   moves,
   expectedUpdatedAt,
@@ -303,7 +337,7 @@ export const moveSkillFiles = ({
   files: readonly FileSnapshot[];
   moves: ReadonlyMap<string, string>;
   expectedUpdatedAt: string;
-}): FileChange[] => {
+}): Promise<Result<FileChange[], HandlerError>> => {
   const changes = new Map<string, FileChange>();
   for (const file of files) {
     const to = moves.get(file.path);
@@ -316,14 +350,14 @@ export const moveSkillFiles = ({
       });
     }
   }
-  appendLinkedChanges({
+  const linked = await appendLinkedChanges({
     files,
     changes,
     moved: moves,
     paths: new Set(files.map((file) => file.path)),
     expectedUpdatedAt,
   });
-  return [...changes.values()];
+  return linked.map(() => [...changes.values()]);
 };
 
 /**
@@ -345,11 +379,11 @@ export const isSkillFileTree = (paths: readonly string[]) => {
   return true;
 };
 
-const previewSkillChanges = (
+const previewSkillChanges = async (
   files: readonly FileSnapshot[],
   operations: readonly Operation[],
   expectedUpdatedAt: string,
-) => {
+): Promise<Result<FileChange[], HandlerError>> => {
   const byPath = new Map(files.map((file) => [file.path, file]));
   const paths = new Set(byPath.keys());
   const moved = new Map<string, string>();
@@ -399,7 +433,16 @@ const previewSkillChanges = (
       return Result.err(invalidChanges());
     }
   }
-  appendLinkedChanges({ files, changes, moved, paths, expectedUpdatedAt });
+  const linked = await appendLinkedChanges({
+    files,
+    changes,
+    moved,
+    paths,
+    expectedUpdatedAt,
+  });
+  if (Result.isError(linked)) {
+    return Result.err(linked.error);
+  }
   if (!changes.size) {
     return Result.err(invalidChanges());
   }
@@ -470,7 +513,7 @@ ${JSON.stringify({ instruction, openFile: path, tree: files.map((file) => file.p
       ) {
         return Result.err(invalidChanges());
       }
-      return previewSkillChanges(files, parsed.output.changes, updatedAt);
+      return await previewSkillChanges(files, parsed.output.changes, updatedAt);
     }
     for (const requested of parsed.output.readFiles) {
       const text = available.get(requested);
@@ -487,7 +530,7 @@ ${JSON.stringify({ instruction, openFile: path, tree: files.map((file) => file.p
   return Result.err(invalidChanges());
 };
 
-const appendLinkedChanges = ({
+const appendLinkedChanges = async ({
   files,
   changes,
   moved,
@@ -499,13 +542,19 @@ const appendLinkedChanges = ({
   moved: ReadonlyMap<string, string>;
   paths: ReadonlySet<string>;
   expectedUpdatedAt: string;
-}) => {
+}): Promise<Result<void, HandlerError>> => {
+  const relink = createRelinker({ moved, paths });
   for (const change of changes.values()) {
     if (!paths.has(change.path) && change.content) {
-      change.content = updateLinks(change.content, change.path, change.path, {
-        moved,
-        paths,
+      const linked = await relink({
+        content: change.content,
+        from: change.path,
+        to: change.path,
       });
+      if (Result.isError(linked)) {
+        return Result.err(linked.error);
+      }
+      change.content = linked.value;
     }
   }
   for (const file of files) {
@@ -517,14 +566,18 @@ const appendLinkedChanges = ({
       continue;
     }
     const to = change?.to ?? file.path;
-    const linked = updateLinks(change?.content ?? file.content, file.path, to, {
-      moved,
-      paths,
+    const linked = await relink({
+      content: change?.content ?? file.content,
+      from: file.path,
+      to,
     });
+    if (Result.isError(linked)) {
+      return Result.err(linked.error);
+    }
     const content =
-      file.path === SKILL_FILE_NAME && linked !== file.content
-        ? linked.trim()
-        : linked;
+      file.path === SKILL_FILE_NAME && linked.value !== file.content
+        ? linked.value.trim()
+        : linked.value;
     if (content !== file.content || to !== file.path) {
       changes.set(file.path, {
         path: file.path,
@@ -536,4 +589,5 @@ const appendLinkedChanges = ({
       changes.delete(file.path);
     }
   }
+  return Result.ok(undefined);
 };

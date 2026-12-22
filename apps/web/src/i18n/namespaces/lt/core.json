@@ -678,6 +678,7 @@
       "skillFromChatThreadNotFound": "Šio pokalbio rasti nepavyko.",
       "skillFromChatWithdrawn": "Šio pokalbio turinys buvo atšauktas, todėl iš jo negalima sukurti įgūdžio.",
       "skillProposalNotFound": "Šis pakeitimo pasiūlymas ištrintas arba nebeturite prieigos prie jo įgūdžio.",
+      "skillResourceLinksTooLarge": "Perkeliant reikėtų atnaujinti nuorodas per dideliame teksto kiekyje. Padalykite didelius „Markdown“ failus arba vienu metu perkelkite mažiau failų.",
       "skillSourceUnreachable": "Nepavyko įkelti įgūdžio šaltinio. Patikrinkite, ar nuoroda veda į viešą „GitHub“ saugyklą, arba bandykite vėliau.",
       "ssoAlreadyReviewed": "Šis prašymas jau patvirtintas arba atmestas.",
       "ssoDomainAlreadyExists": "Šis domenas jau pridėtas.",

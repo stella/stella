@@ -678,6 +678,7 @@
       "skillFromChatThreadNotFound": "Não foi possível encontrar esta conversa.",
       "skillFromChatWithdrawn": "O conteúdo desta conversa foi retirado, então não é possível criar uma habilidade a partir dela.",
       "skillProposalNotFound": "Esta proposta foi excluída ou você não tem mais acesso à habilidade dela.",
+      "skillResourceLinksTooLarge": "Para mover estes arquivos, seria preciso atualizar links em texto demais. Divida os arquivos Markdown grandes ou mova menos arquivos de cada vez.",
       "skillSourceUnreachable": "Não foi possível carregar a origem da habilidade. Verifique se o link aponta para um repositório público do GitHub ou tente novamente mais tarde.",
       "ssoAlreadyReviewed": "Esta solicitação já foi aprovada ou recusada.",
       "ssoDomainAlreadyExists": "Este domínio já foi adicionado.",

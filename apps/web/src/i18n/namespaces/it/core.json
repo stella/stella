@@ -678,6 +678,7 @@
       "skillFromChatThreadNotFound": "Questa conversazione non è stata trovata.",
       "skillFromChatWithdrawn": "Il contenuto di questa conversazione è stato ritirato, quindi non è possibile creare una skill a partire da essa.",
       "skillProposalNotFound": "Questa proposta è stata eliminata oppure non hai più accesso alla sua skill.",
+      "skillResourceLinksTooLarge": "Questo spostamento richiederebbe di aggiornare i link in troppo testo. Dividi i file Markdown di grandi dimensioni oppure sposta meno file alla volta.",
       "skillSourceUnreachable": "Non è stato possibile caricare la fonte della skill. Verifica che il link punti a un repository GitHub pubblico, oppure riprova più tardi.",
       "ssoAlreadyReviewed": "Questa richiesta è già stata approvata o rifiutata.",
       "ssoDomainAlreadyExists": "Questo dominio è già stato aggiunto.",
