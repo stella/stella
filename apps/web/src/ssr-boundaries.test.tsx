@@ -177,6 +177,8 @@ const renderSplitLayouts = async (routeId: string, pathname: string) => {
   return { errors, html: await html, status: rendered.value.response.status };
 };
 
+type NamedRoute = { id: string; options: { pendingComponent?: unknown } };
+
 // Nothing is split here, so the real tree still shows which component each
 // route names; the build's decision has to agree with it on every route.
 test("the build keeps exactly the layouts' delegated pending views unsplit", async () => {
@@ -205,8 +207,10 @@ test("the build keeps exactly the layouts' delegated pending views unsplit", asy
     history: createMemoryHistory(),
   });
   const delegating = Object.values(routesById)
-    .filter(({ options }) => options.pendingComponent === LeafPendingView)
-    .map(({ id }) => id);
+    .filter(
+      ({ options }: NamedRoute) => options.pendingComponent === LeafPendingView,
+    )
+    .map(({ id }: NamedRoute) => id);
   expect(delegating).not.toBeEmpty();
   expect([...delegated].toSorted()).toEqual(delegating.toSorted());
 });

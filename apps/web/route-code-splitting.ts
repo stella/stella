@@ -23,15 +23,10 @@ const DELEGATED_VIEW = "LeafPendingView";
 
 /** Whether a node names the view: an identifier, a JSX tag or a string key. */
 const namesDelegatedView = (node: Node): boolean => {
-  switch (node.type) {
-    case "Identifier":
-    case "JSXIdentifier":
-      return node.name === DELEGATED_VIEW;
-    case "Literal":
-      return node.value === DELEGATED_VIEW;
-    default:
-      return false;
+  if (node.type === "Identifier" || node.type === "JSXIdentifier") {
+    return node.name === DELEGATED_VIEW;
   }
+  return node.type === "Literal" && node.value === DELEGATED_VIEW;
 };
 
 /**
@@ -42,7 +37,9 @@ const delegatingRouteId = (
   view: Node,
   ancestors: readonly Node[],
 ): string | undefined => {
-  const [call, options, property] = ancestors.slice(-3);
+  const call = ancestors.at(-3);
+  const options = ancestors.at(-2);
+  const property = ancestors.at(-1);
   if (
     property === undefined ||
     !isKeyValueProperty(property, options) ||
@@ -83,23 +80,23 @@ export const readDelegatedPendingRouteId = (
     return undefined;
   }
   const ids: (string | undefined)[] = [];
-  let mentioned = false;
+  const mentions = new Set<Node>();
   walk(program, (node, ancestors) => {
     if (
       node.type === "ImportSpecifier" &&
       node.local.name === DELEGATED_VIEW &&
       namesDelegatedView(node.imported)
     ) {
-      mentioned = true;
+      mentions.add(node);
       return "skip-children";
     }
     if (namesDelegatedView(node)) {
-      mentioned = true;
+      mentions.add(node);
       ids.push(delegatingRouteId(node, ancestors));
     }
     return undefined;
   });
-  if (!mentioned) {
+  if (mentions.size === 0) {
     return undefined;
   }
   const id = ids.length === 1 ? ids[0] : undefined;
