@@ -1,8 +1,12 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 
+import type { AccessTokenSource } from "@/connection/session";
 import { APP_VARIANT, PUSH_NOTIFICATIONS } from "@/env";
-import type { PushDevice } from "@/state/push-devices";
+import { createPhonePushStore } from "@/state/phone-push";
+import type { PhonePushStore } from "@/state/phone-push";
+import { createPushRegistration } from "@/state/push-devices";
+import type { PushAddress, PushRegistration } from "@/state/push-devices";
 
 // A notification that arrives while the app is open still shows, as a banner.
 if (PUSH_NOTIFICATIONS) {
@@ -21,14 +25,12 @@ if (PUSH_NOTIFICATIONS) {
  * This phone as the server should know it, asking the person's leave the
  * first time when `ask` says so; null without their leave or a token.
  */
-export const currentPushDevice = async ({
+const currentPushDevice = async ({
   ask,
-  locale,
 }: {
   /** Whether to ask the person when they have not been asked yet. */
   readonly ask: boolean;
-  readonly locale: string;
-}): Promise<PushDevice | null> => {
+}): Promise<PushAddress | null> => {
   let settings = await Notifications.getPermissionsAsync();
   if (ask && !settings.granted && settings.canAskAgain) {
     settings = await Notifications.requestPermissionsAsync();
@@ -42,8 +44,42 @@ export const currentPushDevice = async ({
         environment: APP_VARIANT === "development" ? "sandbox" : "production",
         appVersion: Constants.expoConfig?.version ?? "0",
         bundleId: Constants.expoConfig?.ios?.bundleIdentifier ?? "",
-        locale,
         token: token.data,
       }
     : null;
+};
+
+// One owner per sign-in, so its sign-out and its registration cannot cross.
+const registrations = new WeakMap<AccessTokenSource, PushRegistration>();
+
+/** Who registers and removes this phone for `source`; null without push. */
+export const pushRegistrationFor = (
+  source: AccessTokenSource,
+): PushRegistration | null => {
+  if (!PUSH_NOTIFICATIONS) {
+    return null;
+  }
+  const existing = registrations.get(source);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const created = createPushRegistration({
+    currentDevice: currentPushDevice,
+    fetch,
+    source,
+  });
+  registrations.set(source, created);
+  return created;
+};
+
+let phonePush: PhonePushStore | undefined;
+
+/** Whether alerts can reach this phone. */
+export const getPhonePush = (): PhonePushStore => {
+  phonePush ??= createPhonePushStore(
+    PUSH_NOTIFICATIONS
+      ? async () => (await Notifications.getPermissionsAsync()).granted
+      : null,
+  );
+  return phonePush;
 };

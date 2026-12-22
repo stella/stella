@@ -35,6 +35,7 @@ import {
   KeyboardIcon,
 } from "@/icons.gen";
 import { keyboardDictationAvailable } from "@/native/keyboard-dictation";
+import { getPhonePush } from "@/native/push-device";
 import {
   readTimerActivityDetails,
   TIMER_ACTIVITY_PUSH,
@@ -118,6 +119,7 @@ const SettingsScreen = () => {
                 // Each opening reads what other devices saved; a save still
                 // on its way keeps the value it shows.
                 void notificationPreferencesFor(state.source).refresh();
+                void getPhonePush().refresh();
                 setNotificationsOpen(true);
               }}
             />
@@ -353,7 +355,10 @@ const NotificationsSheet = ({
           contentContainerStyle={{ paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
         >
-          <NotificationPreferencesSetting store={store} />
+          <NotificationPreferencesSetting
+            phonePush={getPhonePush()}
+            store={store}
+          />
         </ScrollView>
       </SheetPopup>
     </Sheet>

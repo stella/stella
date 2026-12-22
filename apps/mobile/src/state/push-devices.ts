@@ -12,7 +12,7 @@ const PUSH_DEVICES_PATH = "/v1/me/push-devices";
 /** Which APNs gateway serves a build: Xcode-signed development builds get sandbox tokens. */
 type ApsEnvironment = "sandbox" | "production";
 
-export type PushDevice = {
+type PushDevice = {
   /** The APNs device token, as hex. */
   readonly token: string;
   readonly environment: ApsEnvironment;
@@ -22,11 +22,14 @@ export type PushDevice = {
   readonly locale: string;
 };
 
+/** This phone as an alert address, whatever language the app is in. */
+export type PushAddress = Omit<PushDevice, "locale">;
+
 /**
  * Tells the server this phone takes the person's notifications, or that it
  * still does: registering again refreshes the device rather than adding one.
  */
-export const registerPushDevice = async ({
+const registerPushDevice = async ({
   device,
   fetch,
   source,
@@ -49,54 +52,8 @@ export const registerPushDevice = async ({
     return Result.ok(undefined);
   });
 
-/**
- * Registers this phone once per sign-in: now, asking the person's leave,
- * and again each time the app comes back to the front until that worked. An
- * attempt without their leave, a device token or an answer leaves it to the
- * next one, so allowing notifications in the system settings and coming back
- * is enough. Returns how to stop.
- */
-export const keepPushRegistered = ({
-  currentDevice,
-  onForeground,
-  onRegistered,
-  register,
-}: {
-  /** This phone, or null without the person's leave or a device token. */
-  readonly currentDevice: (options: {
-    readonly ask: boolean;
-  }) => Promise<PushDevice | null>;
-  /** Calls back when the app comes to the front; returns how to stop. */
-  readonly onForeground: (listener: () => void) => () => void;
-  readonly onRegistered: () => void;
-  readonly register: (device: PushDevice) => Promise<Result<void, ApiError>>;
-}): (() => void) => {
-  let state: "idle" | "attempting" | "registered" = "idle";
-  const attempt = async ({ ask }: { readonly ask: boolean }) => {
-    if (state !== "idle") {
-      return;
-    }
-    state = "attempting";
-    const device = await Result.tryPromise(
-      async () => await currentDevice({ ask }),
-    );
-    const registered =
-      device.isOk() && device.value !== null
-        ? (await register(device.value)).isOk()
-        : false;
-    state = registered ? "registered" : "idle";
-    if (registered) {
-      onRegistered();
-    }
-  };
-  void attempt({ ask: true });
-  return onForeground(() => {
-    void attempt({ ask: false });
-  });
-};
-
 /** Stops the server sending to this phone, as the person signs out. */
-export const unregisterPushDevice = async ({
+const unregisterPushDevice = async ({
   fetch,
   source,
   token,
@@ -117,3 +74,129 @@ export const unregisterPushDevice = async ({
     );
     return Result.ok(undefined);
   });
+
+/**
+ * The one owner of whether the server alerts this phone for a sign-in: it
+ * alone sends the registration and its removal, one at a time.
+ *
+ * Started, it registers the phone in the app's language, asking the person's
+ * leave, and tries again each time the app comes back to the front until
+ * that worked. A return during an attempt that then fails counts, and so
+ * does a language changed meanwhile. Ended, it starts no registration, waits
+ * for one already sent, and only then removes the phone, so a signed-out
+ * phone is not registered again.
+ */
+export const createPushRegistration = ({
+  currentDevice,
+  fetch,
+  source,
+}: {
+  /** This phone, or null without the person's leave or a device token. */
+  readonly currentDevice: (options: {
+    readonly ask: boolean;
+  }) => Promise<PushAddress | null>;
+  readonly fetch: Fetch;
+  readonly source: AccessTokenSource;
+}) => {
+  let phase: "active" | "ended" = "active";
+  /** The app's language, or null while nothing asks for a registration. */
+  let locale: string | null = null;
+  /** The language the server last confirmed. */
+  let registeredLocale: string | null = null;
+  /** The token last sent, which removing the phone must name. */
+  let sentToken: string | undefined;
+  let writing: Promise<Result<void, ApiError>> | undefined;
+  let attempts: "idle" | "running" | "again" = "idle";
+
+  /** The language to register in, or null when there is nothing to do. */
+  const wanted = (): string | null =>
+    phase === "active" && locale !== registeredLocale ? locale : null;
+
+  const findDevice = async (ask: boolean): Promise<PushAddress | null> =>
+    (
+      await Result.tryPromise(async () => await currentDevice({ ask }))
+    ).unwrapOr(null);
+
+  const attempt = async (ask: boolean) => {
+    const device = await findDevice(ask);
+    // Read after the lookup: it can outlast the sign-in or the language.
+    const target = wanted();
+    if (device === null || target === null) {
+      return;
+    }
+    sentToken = device.token;
+    // Unknown until answered: a lost answer can hide a stored registration.
+    registeredLocale = null;
+    writing = registerPushDevice({
+      device: { ...device, locale: target },
+      fetch,
+      source,
+    });
+    const written = await writing;
+    if (written.isOk()) {
+      registeredLocale = target;
+    }
+  };
+
+  const run = async (ask: boolean): Promise<void> => {
+    if (attempts !== "idle") {
+      attempts = "again";
+      return;
+    }
+    if (wanted() === null) {
+      return;
+    }
+    attempts = "running";
+    await attempt(ask);
+    const again = isAgain(attempts);
+    attempts = "idle";
+    if (again) {
+      await run(false);
+    }
+  };
+
+  return {
+    /** Keeps the phone registered in `locale`; returns how to stop. */
+    start: ({
+      locale: next,
+      onForeground,
+    }: {
+      readonly locale: string;
+      /** Calls back when the app comes to the front; returns how to stop. */
+      readonly onForeground: (listener: () => void) => () => void;
+    }): (() => void) => {
+      locale = next;
+      void run(true);
+      const stopListening = onForeground(() => {
+        void run(false);
+      });
+      return () => {
+        stopListening();
+        locale = null;
+      };
+    },
+    /** The sign-in is ending: removes the phone, best effort. */
+    end: async (): Promise<void> => {
+      phase = "ended";
+      await writing;
+      const token = sentToken ?? (await findDevice(false))?.token;
+      if (token !== undefined) {
+        (await unregisterPushDevice({ fetch, source, token })).unwrapOr(
+          undefined,
+        );
+      }
+      registeredLocale = null;
+    },
+    /** The sign-out did not go through, so the phone registers again. */
+    resume: (): void => {
+      phase = "active";
+      void run(false);
+    },
+  };
+};
+
+export type PushRegistration = ReturnType<typeof createPushRegistration>;
+
+/** Read through a parameter, since attempts change it across an await. */
+const isAgain = (attempts: "idle" | "running" | "again"): boolean =>
+  attempts === "again";

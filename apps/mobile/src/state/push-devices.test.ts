@@ -1,138 +1,261 @@
-import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { ApiRequestError } from "@/state/api-request";
-import { keepPushRegistered } from "@/state/push-devices";
-import type { PushDevice } from "@/state/push-devices";
+import type { Fetch } from "@/connection/http";
+import {
+  createAccessTokenSource,
+  createSessionStore,
+} from "@/connection/session";
+import type { StoredSession } from "@/connection/session";
+import { createPushRegistration } from "@/state/push-devices";
+import type { PushAddress } from "@/state/push-devices";
 
-const DEVICE: PushDevice = {
+const SESSION: StoredSession = {
+  signInId: "sign-in-1",
+  serverUrl: "https://stella.example.com",
+  issuer: "https://stella.example.com/api/auth",
+  clientId:
+    "https://stella.example.com/v1/mcp/oauth/mobile-client-metadata.json",
+  tokenEndpoint: "https://stella.example.com/api/auth/oauth2/token",
+  resource: "https://stella.example.com/v1",
+  refreshToken: "refresh-1",
+  userId: "user-1",
+};
+
+const ADDRESS: PushAddress = {
   token: "abc123",
   environment: "production",
   bundleId: "app.example.stella",
   appVersion: "1.0.0",
-  locale: "en",
 };
 
-/** A phone whose permission and server the test sets between attempts. */
-const phone = (state: {
-  device: "allowed" | "not-allowed" | "unreadable";
-  server: "up" | "down";
-}) => {
-  const asked: boolean[] = [];
-  const sent: PushDevice[] = [];
-  let registered = 0;
-  let foreground: (() => void) | undefined;
-  const settle = async () => {
-    await new Promise((resolve) => {
-      setImmediate(resolve);
+const settle = async () => {
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+};
+
+/** A phone and a server whose every answer the test gives, in its order. */
+const phone = async () => {
+  const lookups: {
+    readonly ask: boolean;
+    readonly answer: (device: PushAddress | null) => void;
+    readonly fail: () => void;
+  }[] = [];
+  const requests: {
+    readonly line: string;
+    readonly answer: (response: Response) => void;
+  }[] = [];
+  const fetch: Fetch = async (input, init) =>
+    await new Promise<Response>((resolve) => {
+      const path = input.replace(`${SESSION.serverUrl}/v1/me/`, "");
+      const locale =
+        typeof init?.body === "string"
+          ? (/"locale":"(?<locale>[^"]+)"/u.exec(init.body)?.groups?.[
+              "locale"
+            ] ?? "")
+          : "";
+      requests.push({
+        line: `${init?.method ?? "GET"} ${path} ${locale}`.trim(),
+        answer: resolve,
+      });
     });
-  };
-  const stop = keepPushRegistered({
-    currentDevice: async ({ ask }) => {
-      asked.push(ask);
-      if (state.device === "unreadable") {
-        return await Promise.reject(new TypeError("no token"));
-      }
-      return await Promise.resolve(state.device === "allowed" ? DEVICE : null);
+  const store = createSessionStore({
+    read: async () => await Promise.resolve(SESSION),
+    write: async () => {
+      await Promise.resolve();
     },
-    onForeground: (listener) => {
-      foreground = listener;
-      return () => {
-        foreground = undefined;
-      };
+    prepareClear: async () => {
+      await Promise.resolve();
     },
-    onRegistered: () => {
-      registered += 1;
-    },
-    register: async (device) => {
-      sent.push(device);
-      return await Promise.resolve(
-        state.server === "up"
-          ? Result.ok(undefined)
-          : Result.err(new ApiRequestError({ message: "offline" })),
-      );
+    clear: async () => {
+      await Promise.resolve();
     },
   });
+  const registration = createPushRegistration({
+    currentDevice: async ({ ask }) =>
+      await new Promise<PushAddress | null>((resolve, reject) => {
+        lookups.push({
+          ask,
+          answer: resolve,
+          fail: () => {
+            reject(new TypeError("no token"));
+          },
+        });
+      }),
+    fetch,
+    source: createAccessTokenSource({
+      fetch,
+      initialAccess: { token: "access-0", expiresAt: Number.MAX_SAFE_INTEGER },
+      now: () => 0,
+      session: SESSION,
+      generation: store.generation(),
+      store,
+    }),
+  });
+  let foreground: (() => void) | undefined;
+  const start = (locale: string) =>
+    registration.start({
+      locale,
+      onForeground: (listener) => {
+        foreground = listener;
+        return () => {
+          foreground = undefined;
+        };
+      },
+    });
+  const stop = start("en");
+  await settle();
   return {
-    asked,
-    registered: () => registered,
+    asked: () => lookups.map(({ ask }) => ask),
+    /** Answers the latest lookup. */
+    lookUp: async (result: "allowed" | "not-allowed" | "unreadable") => {
+      const lookup = lookups.at(-1);
+      if (result === "unreadable") {
+        lookup?.fail();
+      } else {
+        lookup?.answer(result === "allowed" ? ADDRESS : null);
+      }
+      await settle();
+    },
+    registration,
+    /** Answers the latest request. */
+    reply: async (status: 200 | 503) => {
+      requests.at(-1)?.answer(Response.json({}, { status }));
+      await settle();
+    },
     /** The app comes back to the front, as from the system settings. */
-    returnToApp: () => foreground?.(),
-    sent,
-    settle,
-    state,
+    returnToApp: async () => {
+      foreground?.();
+      await settle();
+    },
+    sent: () => requests.map(({ line }) => line),
+    start,
     stop,
   };
 };
+
+const PUT_EN = "PUT push-devices en";
+const PUT_CS = "PUT push-devices cs";
+const DELETE = "DELETE push-devices/abc123";
 
 describe("registering this phone for alerts", () => {
   test.each(["not-allowed", "unreadable"] as const)(
     "a phone that was %s registers when the person comes back, without asking again",
     async (before) => {
-      const { asked, registered, returnToApp, sent, settle, state } = phone({
-        device: before,
-        server: "up",
-      });
-      await settle();
-      expect({ registered: registered(), sent: [...sent] }).toEqual({
-        registered: 0,
-        sent: [],
-      });
+      const app = await phone();
+      await app.lookUp(before);
+      expect(app.sent()).toEqual([]);
 
-      state.device = "allowed";
-      returnToApp();
-      await settle();
+      await app.returnToApp();
+      await app.lookUp("allowed");
 
-      expect(asked).toEqual([true, false]);
-      expect({ registered: registered(), sent }).toEqual({
-        registered: 1,
-        sent: [DEVICE],
-      });
+      expect(app.asked()).toEqual([true, false]);
+      expect(app.sent()).toEqual([PUT_EN]);
     },
   );
 
   test("a registration the server never took is tried again; one it took is not", async () => {
-    const { registered, returnToApp, sent, settle, state } = phone({
-      device: "allowed",
-      server: "down",
-    });
-    await settle();
-    expect(registered()).toBe(0);
+    const app = await phone();
+    await app.lookUp("allowed");
+    await app.reply(503);
+    await app.returnToApp();
+    await app.lookUp("allowed");
+    await app.reply(200);
+    await app.returnToApp();
 
-    state.server = "up";
-    returnToApp();
-    await settle();
-    returnToApp();
-    await settle();
-
-    expect(sent).toHaveLength(2);
-    expect(registered()).toBe(1);
+    expect(app.sent()).toEqual([PUT_EN, PUT_EN]);
+    expect(app.asked()).toHaveLength(2);
   });
 
-  test("returning from the permission prompt does not start a second registration", async () => {
-    const { registered, returnToApp, sent, settle } = phone({
-      device: "allowed",
-      server: "up",
-    });
-    returnToApp();
-    await settle();
+  test("a return during an attempt that fails is one more try, without asking", async () => {
+    const app = await phone();
+    await app.returnToApp();
+    await app.returnToApp();
+    await app.lookUp("not-allowed");
+    expect(app.asked()).toEqual([true, false]);
 
-    expect(sent).toEqual([DEVICE]);
-    expect(registered()).toBe(1);
+    await app.lookUp("not-allowed");
+    expect(app.asked()).toEqual([true, false]);
+  });
+
+  test("a return during an attempt that works starts no second one", async () => {
+    const app = await phone();
+    await app.returnToApp();
+    await app.lookUp("allowed");
+    await app.reply(200);
+
+    expect(app.asked()).toEqual([true]);
+    expect(app.sent()).toEqual([PUT_EN]);
+  });
+
+  test("a language changed during a slow registration is the last one sent", async () => {
+    const app = await phone();
+    await app.lookUp("allowed");
+    app.stop();
+    app.start("cs");
+    await settle();
+    expect(app.sent()).toEqual([PUT_EN]);
+
+    await app.reply(200);
+    await app.lookUp("allowed");
+    await app.reply(200);
+
+    expect(app.sent()).toEqual([PUT_EN, PUT_CS]);
+  });
+
+  test("a sign-out waits for a registration on its way, then removes the phone", async () => {
+    const app = await phone();
+    await app.lookUp("allowed");
+    const ended = app.registration.end();
+    await app.returnToApp();
+    expect(app.sent()).toEqual([PUT_EN]);
+
+    await app.reply(200);
+    expect(app.sent()).toEqual([PUT_EN, DELETE]);
+    await app.reply(200);
+    await ended;
+    await app.returnToApp();
+
+    expect(app.sent()).toEqual([PUT_EN, DELETE]);
+  });
+
+  test("a device lookup that outlasts the sign-out registers nothing", async () => {
+    const app = await phone();
+    const ended = app.registration.end();
+    await settle();
+    // The sign-out's own lookup answers first, and the first one last.
+    await app.lookUp("allowed");
+    await app.reply(200);
+    await ended;
+    await app.returnToApp();
+
+    expect(app.sent()).toEqual([DELETE]);
+  });
+
+  test("a sign-out that did not go through registers the phone again", async () => {
+    const app = await phone();
+    await app.lookUp("allowed");
+    await app.reply(200);
+    const ended = app.registration.end();
+    await settle();
+    await app.reply(200);
+    await ended;
+
+    app.registration.resume();
+    await settle();
+    await app.lookUp("allowed");
+
+    expect(app.asked()).toEqual([true, false]);
+    expect(app.sent()).toEqual([PUT_EN, DELETE, PUT_EN]);
   });
 
   test("stopped, a return registers nothing", async () => {
-    const { asked, returnToApp, sent, settle, state, stop } = phone({
-      device: "not-allowed",
-      server: "up",
-    });
-    await settle();
-    stop();
-    state.device = "allowed";
-    returnToApp();
-    await settle();
+    const app = await phone();
+    await app.lookUp("not-allowed");
+    app.stop();
+    await app.returnToApp();
 
-    expect(asked).toEqual([true]);
-    expect(sent).toEqual([]);
+    expect(app.asked()).toEqual([true]);
+    expect(app.sent()).toEqual([]);
   });
 });

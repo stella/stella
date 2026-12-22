@@ -502,26 +502,6 @@ describe("the phone's notification switches", () => {
     expect(notices(phone.preferences.read())?.refused).toBeNull();
   });
 
-  test("push opens once this phone registers, whatever an earlier read answers", async () => {
-    const phone = scriptedPhone();
-    const withoutPhone = { ...stored(), pushDeviceRegistered: false };
-    const pushOpen = () => {
-      const view = phone.preferences.read();
-      return view.status === "ready" && view.pushDeviceRegistered;
-    };
-    phone.answer(withoutPhone);
-    await phone.preferences.refresh();
-    expect(pushOpen()).toBe(false);
-    const answerRead = phone.hold(withoutPhone);
-    const reading = phone.preferences.refresh();
-
-    phone.preferences.pushRegistered();
-    expect(pushOpen()).toBe(true);
-    answerRead();
-    await reading;
-    expect(pushOpen()).toBe(true);
-  });
-
   test("a lost save that cannot be read back is marked unconfirmed, not guessed", async () => {
     const phone = scriptedPhone();
     phone.answer(stored());

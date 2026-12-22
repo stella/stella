@@ -28,10 +28,9 @@ import { keepSignIn, signOutSession } from "@/connection/session-actions";
 import type { BeforeSessionEnd } from "@/connection/session-end";
 import { signIn as signInToServer } from "@/connection/sign-in";
 import type { SignInError } from "@/connection/sign-in";
-import { APP_VARIANT, PUSH_NOTIFICATIONS } from "@/env";
-import { currentPushDevice } from "@/native/push-device";
+import { APP_VARIANT } from "@/env";
+import { pushRegistrationFor } from "@/native/push-device";
 import { stopTimerActivityUpdates } from "@/native/timer-activity-device";
-import { unregisterPushDevice } from "@/state/push-devices";
 
 export type SessionState =
   | {
@@ -61,25 +60,6 @@ type SessionContextValue = {
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
-
-/**
- * Tells the server to stop sending to this phone, without asking the person
- * anything. Best effort: should it fail, the server stops once Apple reports
- * the token gone.
- */
-const stopPushNotifications = async (source: AccessTokenSource) => {
-  if (!PUSH_NOTIFICATIONS) {
-    return;
-  }
-  const device = await currentPushDevice({ ask: false, locale: "" }).catch(
-    () => null,
-  );
-  if (device !== null) {
-    (
-      await unregisterPushDevice({ fetch, source, token: device.token })
-    ).unwrapOr(undefined);
-  }
-};
 
 export const SessionProvider = ({ children }: React.PropsWithChildren) => {
   const restored = use(restoredSource);
@@ -153,7 +133,7 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
             ending.add(state.source);
             await stopTimerActivityUpdates(state.source);
             await boundary.run("signed-out", session);
-            await stopPushNotifications(state.source);
+            await pushRegistrationFor(state.source)?.end();
           }
         },
         revoke: revokeSession,
@@ -169,6 +149,7 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
         kept: () => {
           if (state.status === "signed-in") {
             ending.delete(state.source);
+            pushRegistrationFor(state.source)?.resume();
           }
         },
       }),
@@ -189,7 +170,7 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
       const signOutAfterHandlers = async () => {
         await stopTimerActivityUpdates(source);
         await boundary.run("ended", session);
-        await stopPushNotifications(source);
+        await pushRegistrationFor(source)?.end();
         setState(
           (current) =>
             deviceSessionStore.commit(generation, () =>

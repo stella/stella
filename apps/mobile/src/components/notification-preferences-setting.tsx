@@ -16,7 +16,6 @@ import { Text } from "@stll/ui/text";
 
 import { LoadFailedCard } from "@/components/load-failure";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
-import { PUSH_NOTIFICATIONS } from "@/env";
 import { notificationCell } from "@/state/notification-preferences";
 import type {
   NotificationCell,
@@ -24,6 +23,8 @@ import type {
   NotificationPreferenceRow,
   NotificationPreferencesStore,
 } from "@/state/notification-preferences";
+import { pushSettings } from "@/state/phone-push";
+import type { PhonePushStore } from "@/state/phone-push";
 
 /** What each channel's column is called, the same words the web uses. */
 const CHANNEL_LABEL_KEYS = {
@@ -41,13 +42,16 @@ const COLUMN_WIDTH = 60;
  * lists them. The store keeps the state, so a save outlives the sheet.
  */
 export const NotificationPreferencesSetting = ({
+  phonePush,
   store,
 }: {
+  readonly phonePush: PhonePushStore;
   readonly store: NotificationPreferencesStore;
 }) => {
   const t = useTranslations("notifications.preferences");
   const errors = useTranslations("errors");
   const view = useSyncExternalStore(store.subscribe, store.read);
+  const phone = useSyncExternalStore(phonePush.subscribe, phonePush.read);
 
   if (view.status === "loading") {
     return <Loader />;
@@ -64,7 +68,10 @@ export const NotificationPreferencesSetting = ({
       />
     );
   }
-  const pushOff = !view.pushDeviceRegistered;
+  const push = pushSettings({
+    accountHasPhone: view.pushDeviceRegistered,
+    phone,
+  });
   return (
     <View className="gap-2">
       <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
@@ -80,7 +87,9 @@ export const NotificationPreferencesSetting = ({
         </View>
         {view.rows.map((row, index) => (
           <KindRow
-            disabledChannels={pushOff ? [NOTIFICATION_CHANNEL.PUSH] : []}
+            disabledChannels={
+              push.switches === "closed" ? [NOTIFICATION_CHANNEL.PUSH] : []
+            }
             key={row.kind}
             last={index === view.rows.length - 1}
             onToggle={(channel, enabled) => {
@@ -92,7 +101,7 @@ export const NotificationPreferencesSetting = ({
           />
         ))}
       </View>
-      {pushOff ? <PushOffNotice /> : null}
+      {push.guidance === null ? null : <PushOffNotice reason={push.guidance} />}
       {view.notices.map((notice) => (
         <SaveNotice
           key={notice.kind}
@@ -135,14 +144,15 @@ const SaveNotice = ({
   );
 };
 
-/**
- * Why the push switches are off: the person is signed in here, so either this
- * phone has not been allowed to notify them, or this build has no push.
- */
-const PushOffNotice = () => {
+/** Why push does not reach this phone, and what to change. */
+const PushOffNotice = ({
+  reason,
+}: {
+  readonly reason: "unsupported" | "not-allowed";
+}) => {
   const t = useTranslations("notifications.preferences");
   const keyboard = useTranslations("keyboardDictation");
-  if (!PUSH_NOTIFICATIONS) {
+  if (reason === "unsupported") {
     return (
       <View className="px-1">
         <Text variant="caption">{t("pushUnsupported")}</Text>

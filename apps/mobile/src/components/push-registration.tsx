@@ -9,9 +9,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { useSession } from "@/connection/session-provider";
 import { PUSH_NOTIFICATIONS } from "@/env";
-import { currentPushDevice } from "@/native/push-device";
-import { notificationPreferencesFor } from "@/state/notification-preferences";
-import { keepPushRegistered, registerPushDevice } from "@/state/push-devices";
+import { getPhonePush, pushRegistrationFor } from "@/native/push-device";
 import { routeForPush } from "@/state/push-route";
 
 /**
@@ -30,25 +28,24 @@ export const PushRegistration = () => {
   const opened = useRef<string | null>(null);
 
   useExternalSyncEffect(() => {
-    if (!PUSH_NOTIFICATIONS || source === null) {
+    const registration = source === null ? null : pushRegistrationFor(source);
+    if (registration === null) {
       return undefined;
     }
-    return keepPushRegistered({
-      currentDevice: async ({ ask }) =>
-        await currentPushDevice({ ask, locale }),
+    void getPhonePush().refresh();
+    return registration.start({
+      locale,
       onForeground: (listener) => {
         const returns = AppState.addEventListener("change", (next) => {
           if (next === "active") {
             listener();
+            void getPhonePush().refresh();
           }
         });
         return () => {
           returns.remove();
         };
       },
-      onRegistered: notificationPreferencesFor(source).pushRegistered,
-      register: async (device) =>
-        await registerPushDevice({ device, fetch, source }),
     });
   }, [locale, source]);
 

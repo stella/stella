@@ -30,7 +30,7 @@ export type NotificationPreferenceRow = {
 export type NotificationPreferences = {
   /** Every kind, in the order every client lists them. */
   readonly rows: readonly NotificationPreferenceRow[];
-  /** Whether a phone is registered for alerts in this organization. */
+  /** Whether any phone of theirs is registered in this organization. */
   readonly pushDeviceRegistered: boolean;
 };
 
@@ -230,8 +230,6 @@ export const createNotificationPreferencesStore = ({
   const unconfirmed = new Set<NotificationCell>();
   /** The last refusal, and when it came, against `clock`. */
   let refused: { readonly error: ApiError; readonly at: number } | null = null;
-  /** Whether this phone registered for alerts during this sign-in. */
-  let registeredHere = false;
   /** When each switch last changed, against `clock`. */
   const changedAt = new Map<
     NotificationCell,
@@ -257,8 +255,7 @@ export const createNotificationPreferencesStore = ({
   ): NotificationPreferencesView => ({
     status: "ready",
     rows,
-    // A read sent before this phone registered must not undo that.
-    pushDeviceRegistered: pushDeviceRegistered || registeredHere,
+    pushDeviceRegistered,
     saving: new Set(saving),
     unconfirmed: new Set(unconfirmed),
     notices: noticesOf(refused?.error ?? null, unconfirmed),
@@ -423,13 +420,6 @@ export const createNotificationPreferencesStore = ({
       await refresh();
     },
     toggle,
-    /** This phone registered for alerts, so push reaches the person now. */
-    pushRegistered: () => {
-      registeredHere = true;
-      if (view.status === "ready") {
-        publish(ready(view.rows, true));
-      }
-    },
   };
 };
 
