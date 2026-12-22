@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
 import { UNSCANNED_CONTENT_WARNING } from "@stll/api-contract/file-scan-warnings";
@@ -94,17 +94,27 @@ const sharedThreadFile = async (
     { ...share, userId: COWORKER, role: CHAT_THREAD_PARTICIPANT_ROLE.cowork },
     { ...share, userId: VIEWER, role: CHAT_THREAD_PARTICIPANT_ROLE.view },
   ]);
-  await database.insert(userFiles).values({
-    id: fileId,
-    userId: COWORKER,
-    fileName: "overview.txt",
-    mimeType: "text/plain",
-    sizeBytes: 10,
-    sha256Hex: "e".repeat(64),
-    s3Key,
-    threadId,
-    thumbnailFileId,
-    placeholder: PLACEHOLDER,
+  // Files stored under their uploader are older than the guard that now
+  // refuses such keys, so one is written as it was then: without it.
+  await database.transaction(async (tx) => {
+    await tx.execute(
+      sql`ALTER TABLE user_files DISABLE TRIGGER user_files_organization_key_guard`,
+    );
+    await tx.insert(userFiles).values({
+      id: fileId,
+      userId: COWORKER,
+      fileName: "overview.txt",
+      mimeType: "text/plain",
+      sizeBytes: 10,
+      sha256Hex: "e".repeat(64),
+      s3Key,
+      threadId,
+      thumbnailFileId,
+      placeholder: PLACEHOLDER,
+    });
+    await tx.execute(
+      sql`ALTER TABLE user_files ENABLE TRIGGER user_files_organization_key_guard`,
+    );
   });
   await database.insert(chatMessages).values({
     id: createSafeId<"chatMessage">(),
