@@ -1,7 +1,12 @@
-import { hashKey } from "@tanstack/react-query";
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import { hashKey, matchQuery } from "@tanstack/react-query";
+import type {
+  QueryCacheNotifyEvent,
+  QueryClient,
+  QueryKey,
+} from "@tanstack/react-query";
 
 import { isObservedSessionQueryOwner } from "@/lib/account/auth-query-owner";
+import { sessionOptions } from "@/lib/auth-query-options";
 import { detached } from "@/lib/detached";
 import {
   canInvalidateResourceQuery,
@@ -149,9 +154,22 @@ export const createRealtimeRefreshScheduler = (
     }
     detached(invalidate(refresh, false), "realtime-refresh.invalidate");
   };
-  queryCache.subscribe(() => {
+  // A retained refresh waits for its own queries to settle or for the session
+  // that owns them to be confirmed; no other cache event can release it.
+  const sessionHash = hashKey(sessionOptions.queryKey);
+  const mayRelease = (
+    { queryKey, context }: PendingRefresh,
+    { query }: QueryCacheNotifyEvent,
+  ) =>
+    query.queryHash === sessionHash ||
+    query === context.query ||
+    matchQuery({ queryKey, exact: context.match === "exact" }, query);
+  queryCache.subscribe((event) => {
     for (const [identity, entries] of pending) {
       for (const [key, refresh] of entries) {
+        if (!mayRelease(refresh, event)) {
+          continue;
+        }
         if (!isCurrent(refresh)) {
           entries.delete(key);
         } else if (awaitsAuthority(refresh)) {

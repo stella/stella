@@ -110,6 +110,8 @@ export type AppOnlyWriteId =
   | "sharepoint.connection.delete"
   | "sharepoint.enablement.update"
   | "sharepoint.imports.create"
+  | "skill-builds.create"
+  | "skill-builds.update"
   | "skills.from-chat.read"
   | "skills.save-draft.create"
   | "uploads.entity-create.preflight"

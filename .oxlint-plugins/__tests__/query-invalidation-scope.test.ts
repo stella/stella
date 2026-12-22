@@ -36,6 +36,23 @@ test("rejects entity-root invalidation extracted into a helper", async () => {
   ).toEqual([2]);
 });
 
+test("accepts a whole-matter refresh only in the function that owns it", async () => {
+  const refresh = (name: string) => `const ${name} = async () =>
+  await queryClient.invalidateQueries({ queryKey: entitiesKeys.all(workspaceId) });`;
+  const source = `${IMPORTS}
+export ${refresh("invalidateEveryEntity")}
+export ${refresh("invalidateOthers")}
+const nested = () => { ${refresh("invalidateEveryEntity")} };`;
+  expect(
+    await lintSingleRule(RULE, source, {
+      ...OPTIONS,
+      sourcePath: "apps/web/src/lib/workspaces/queries/entity-refresh.logic.ts",
+    }),
+  ).toEqual([5, 7]);
+  // The same name in another module owns nothing.
+  expect(await lintSingleRule(RULE, source, OPTIONS)).toEqual([3, 5, 7]);
+});
+
 test("accepts collection predicates and independently targeted detail invalidation", async () => {
   expect(
     await lint(`queryClient.invalidateQueries({ queryKey: entitiesKeys.all(workspaceId), predicate: ({ queryKey }) => isEntityCollectionQueryKey(queryKey) });
@@ -79,5 +96,40 @@ test("ignores same-named key factories from other modules", async () => {
 queryClient.invalidateQueries({ queryKey: entitiesKeys.all(workspaceId) });`,
       OPTIONS,
     ),
+  ).toEqual([]);
+});
+
+test("recognizes the key factory through every module that hands it out", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      `import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { entitiesRootKey as root } from "@/lib/workspaces/queries/entity-keys.logic";
+queryClient.invalidateQueries({ queryKey: entitiesKeys.all(workspaceId) });
+queryClient.invalidateQueries({ queryKey: root(workspaceId) });`,
+      OPTIONS,
+    ),
+  ).toEqual([3, 4]);
+});
+
+test("follows a root key through aliases, branches, copies and other refreshes", async () => {
+  expect(
+    await lint(`const queryKey = entitiesKeys.all(workspaceId);
+const filters = { queryKey };
+queryClient.invalidateQueries({ queryKey });
+queryClient.invalidateQueries(filters);
+queryClient.invalidateQueries({ queryKey: one ? entitiesKeys.detail(workspaceId, one) : queryKey });
+queryClient.invalidateQueries({ queryKey: [...entitiesKeys.all(workspaceId)] });
+queryClient.refetchQueries({ queryKey });
+queryClient.resetQueries({ queryKey });`),
+  ).toEqual([4, 5, 6, 7, 8, 9]);
+});
+
+test("accepts keys built on the root that name a narrower query", async () => {
+  expect(
+    await lint(`queryClient.invalidateQueries({ queryKey: [...entitiesKeys.all(workspaceId), "files"] });
+queryClient.setQueryData(entitiesKeys.all(workspaceId), next);
+const { queryKey } = optionsFor(entitiesKeys.all(workspaceId));
+queryClient.invalidateQueries({ queryKey });`),
   ).toEqual([]);
 });

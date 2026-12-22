@@ -615,9 +615,16 @@ const resolveSearchResultsStatus = ({
 };
 
 const UploadDocumentDialog = lazy(async () => {
-  const module =
-    await import("@/features/command-palette/components/upload-document-dialog");
-  return { default: module.UploadDocumentDialog };
+  const [{ UploadDocumentDialog: Dialog }, { DeliveryUploadOptions }] =
+    await Promise.all([
+      import("@/features/command-palette/components/upload-document-dialog"),
+      import("@/features/correspondence/delivery-upload-options"),
+    ]);
+  return {
+    default: (props: Omit<ComponentProps<typeof Dialog>, "UploadOptions">) => (
+      <Dialog {...props} UploadOptions={DeliveryUploadOptions} />
+    ),
+  };
 });
 
 type SearchDialogProps = {

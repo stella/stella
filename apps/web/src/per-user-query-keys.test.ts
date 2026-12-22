@@ -52,6 +52,7 @@ import {
   skillsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
+import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
@@ -877,6 +878,12 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     keys: () => [inboxCountOptions(ORG, USER).queryKey],
   },
   "signals/list.ts": { kind: "no-web-caller", calls: ["api.signals.get"] },
+  "skill-builds/get-by-thread.ts": {
+    kind: "keyed",
+    calls: ['api["skill-builds"].threads().get'],
+    files: ["lib/knowledge/skill-build-queries.ts"],
+    keys: () => [threadSkillBuildOptions(ORG, USER, "thread").queryKey],
+  },
   "skills/commands/list.ts": {
     kind: "no-web-caller",
     calls: ["api.skills.commands.get"],

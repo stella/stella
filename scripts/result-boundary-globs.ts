@@ -30,6 +30,8 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/file-delivery/**/*.ts",
   "apps/api/src/lib/openai-compatible/**/*.ts",
+  "apps/api/src/lib/skill-builds/**/*.ts",
+  "apps/api/src/handlers/skill-builds/**/*.ts",
   "apps/api/src/lib/templates/library-usage/**/*.ts",
   "packages/registry-protocols/src/**/*.ts",
   "packages/normattiva/src/**/*.ts",

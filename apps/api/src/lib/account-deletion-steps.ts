@@ -94,6 +94,7 @@ import {
   securityEmailLog,
   sharepointConnections,
   sharepointOAuthState,
+  skillBuilds,
   taskAssignees,
   templateLookupFormatUserDefaults,
   timerActivityDevices,
@@ -1808,6 +1809,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
   savedTimeNarratives,
   billingDraftUserSettings,
   savedSearches,
+  skillBuilds,
   templateLookupFormatUserDefaults,
   userProfessionalUseAcceptances,
   feedbackReports,
@@ -1818,7 +1820,7 @@ const DELETE_PERSONAL_RECORDS_TABLES = [
 
 /**
  * 17. Personal records including encrypted clipboard pins, private reader notes,
- * saved narratives and searches, billing-draft and template preferences, the
+ * saved narratives and searches, skill builds, billing-draft and template preferences, the
  * dictation fixes learned from the member's corrections, the research notes
  * the agent kept about websites, and the professional-use acceptance. Shared reader notes stay with the
  * organization. Filed feedback stays with the maintainers without its
@@ -1855,6 +1857,8 @@ export const deletePersonalRecords = async (
   );
   // audit: skip - the account deletion request records this erasure
   await tx.delete(savedSearches).where(eq(savedSearches.userId, currentUserId));
+  // audit: skip - the account deletion request records this erasure
+  await tx.delete(skillBuilds).where(eq(skillBuilds.userId, currentUserId));
   // audit: skip - the account deletion request records this erasure
   await tx
     .delete(templateLookupFormatUserDefaults)

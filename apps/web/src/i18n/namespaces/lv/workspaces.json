@@ -9,6 +9,11 @@
       "unknown": "Nav noteikts"
     },
     "backToList": "Atpakaļ uz saraksti",
+    "courtPortal": {
+      "details": "Ielīmējiet vienas piegādes datus. Tie tiks saglabāti teksta failā kopā ar atlasīto EPOK apliecinājumu un pielikumiem.",
+      "invalid": "Atsevišķās rindās norādiet vienu Identyfikator un vienu Sygnatura, kopā ne vairāk kā {limit, number} rakstzīmju.",
+      "upload": "Atlasīt un augšupielādēt failus"
+    },
     "createAddress": "Izveidot adresi",
     "dataBox": {
       "acceptedAt": "Paziņots",
@@ -55,6 +60,7 @@
     "forwardedBy": "Pārsūtīja <address>{sender}</address>",
     "forwardedByAuthenticated": "Pārsūtīja <address>{sender}</address> · autentificēts",
     "inboundNotConfigured": "Ienākošais e-pasts nav konfigurēts. Lūdziet administratoram konfigurēt ienākošā pasta domēnu.",
+    "invalidDeliveryArchive": "Izvēlieties lasāmu e-Doręczenia ZIP arhīvu ar vienu PPSA-E ziņojumu PDF formātā, līdz {size, number} MB un {entries, number} ierakstiem.",
     "markHandled": "Atzīmēt kā izskatītu",
     "markNew": "Atzīmēt kā jaunu",
     "noAddress": "Nav aktīvas e-pasta adreses.",
@@ -342,7 +348,6 @@
         "warn": "Jautāt, ja lietu var atvērt arī citi"
       },
       "description": "Dalībnieki pievieno savu Microsoft kontu un importē failus lietās. stella nolasa tikai to, ko katrs dalībnieks var atvērt pakalpojumā Microsoft 365.",
-      "disableConfirm": "Izslēgt",
       "disableDescription": "Visu dalībnieku Microsoft savienojums tiks noņemts, un viņu saglabātā pieslēgšanās dzēsta. Jau importētie dokumenti paliks savās lietās. Ja šo funkciju ieslēgsiet atkal, dalībniekiem būs jāpievienojas vēlreiz.",
       "disableInputLabel": "Ievadiet {confirmation}, lai izslēgtu",
       "disableTitle": "Izslēgt SharePoint un OneDrive?",

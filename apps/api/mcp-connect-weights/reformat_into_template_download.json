@@ -1,0 +1,9 @@
+{
+  "name": "reformat_into_template_download",
+  "nameChars": 31,
+  "descriptionChars": 375,
+  "inputSchemaChars": 1682,
+  "totalChars": 2088,
+  "estimatedTokens": 837,
+  "modelVisibleTokens": 837
+}

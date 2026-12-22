@@ -77,7 +77,7 @@ const ALLOWED_RECEIVER_METHODS = new Set([
   "close",
 ]);
 
-const FUNCTION_NODE_TYPES = new Set([
+const INLINE_FUNCTION_TYPES = new Set([
   "ArrowFunctionExpression",
   "FunctionExpression",
 ]);
@@ -284,7 +284,7 @@ const createHandlerResolver = (context: ScopeContext) => {
     if (current === null) {
       return null;
     }
-    if (FUNCTION_NODE_TYPES.has(current.type)) {
+    if (INLINE_FUNCTION_TYPES.has(current.type)) {
       return current;
     }
     if (!isIdentifierReference(current)) {
@@ -465,8 +465,8 @@ export default {
               if (
                 resolvedSuccess === resolved ||
                 (isAstNode(success) &&
-                  FUNCTION_NODE_TYPES.has(success.type) &&
-                  FUNCTION_NODE_TYPES.has(handler.type) &&
+                  INLINE_FUNCTION_TYPES.has(success.type) &&
+                  INLINE_FUNCTION_TYPES.has(handler.type) &&
                   context.sourceCode.getText(success) ===
                     context.sourceCode.getText(handler))
               ) {

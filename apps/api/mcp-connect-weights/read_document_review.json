@@ -1,0 +1,9 @@
+{
+  "name": "read_document_review",
+  "nameChars": 20,
+  "descriptionChars": 236,
+  "inputSchemaChars": 392,
+  "totalChars": 648,
+  "estimatedTokens": 249,
+  "modelVisibleTokens": null
+}

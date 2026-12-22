@@ -376,6 +376,7 @@
     "credentialSendDescription": "Sūtiet tikai tad, ja vēlaties šo vērtību kopīgot sarunā.",
     "credentialSendTitle": "Šajā ziņojumā var būt piekļuves informācija",
     "deleteThread": "Dzēst sarunu",
+    "describeWork": "Aprakstiet darbu",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop jūsu datorā jautā katrā vietnē, arī tajās, kuras vienmēr atļaujat, līdz to atjaunināsiet."
     },
@@ -1124,6 +1125,7 @@
       "set_practice_jurisdictions": "Iestatīt prakses jurisdikcijas",
       "show_app": "Rāda interaktīvu skatu",
       "show_in_document": "Rādīšana dokumentā",
+      "skill_build": "Atjaunina prasmes izveidi",
       "spawn_subagents": "Deleģēšana apakšaģentiem",
       "suggestChangesApplied": "{applied, plural, zero {Nav lietots neviens labojums} one {Lietots # labojums} other {Lietoti # labojumi}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, zero {Nav lietots neviens labojums} one {Lietots # labojums} other {Lietoti # labojumi}} ({skipped, plural, zero {neviens nav izlaists} one {izlaists #} other {izlaisti #}})",

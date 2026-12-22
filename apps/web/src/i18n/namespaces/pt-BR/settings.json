@@ -587,8 +587,7 @@
         "regenerateConfirmDescription": "Seus códigos de backup atuais deixarão de funcionar imediatamente.",
         "regenerateConfirmTitle": "Gerar novos códigos de backup?",
         "regenerateOtpDescription": "Enviamos um código de verificação para o seu e-mail. Insira-o abaixo para confirmar a geração de novos códigos de backup.",
-        "scanQrDescription": "Escaneie este código QR com seu aplicativo autenticador ou insira a chave de configuração manualmente.",
-        "turnOn": "Ativar"
+        "scanQrDescription": "Escaneie este código QR com seu aplicativo autenticador ou insira a chave de configuração manualmente."
       },
       "wordEditIdentity": "Identidade para edições no Word",
       "wordEditIdentitySaved": "Identidade de edição do Word atualizada",

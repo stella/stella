@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.125.2
+
+### Patch Changes
+
+- [#12167](https://github.com/stella/stella/pull/12167) [`fb27972`](https://github.com/stella/stella/commit/fb2797272cbe0b3056a998e70c9a3ec50961cb6d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the arrow and text tool icons.
+
 ## 0.125.1
 
 ### Patch Changes

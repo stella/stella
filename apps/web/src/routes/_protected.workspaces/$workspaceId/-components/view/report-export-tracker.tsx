@@ -10,7 +10,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import {
   reportExportDetailOptions,
   reportExportsKeys,
@@ -171,19 +171,19 @@ export const ReportExportTracker = ({
     }
 
     if (typeof settledDetail.resultEntityId === "string") {
-      queryClient
-        .invalidateQueries({
-          queryKey: entitiesKeys.all(settledExport.workspaceId),
-        })
-        .catch((error: unknown) =>
-          analytics.captureError(error, {
-            fingerprintKey: "ReportExportTracker:failure-2",
-            scope: {
-              type: "handler",
-              handlerId: "ReportExportTracker:failure-2",
-            },
-          }),
-        );
+      invalidateChangedEntities({
+        queryClient,
+        workspaceId: settledExport.workspaceId,
+        entityIds: [settledDetail.resultEntityId],
+      }).catch((error: unknown) =>
+        analytics.captureError(error, {
+          fingerprintKey: "ReportExportTracker:failure-2",
+          scope: {
+            type: "handler",
+            handlerId: "ReportExportTracker:failure-2",
+          },
+        }),
+      );
       const handleOpen = async () => {
         const result = await Result.tryPromise(async () => {
           const destination = await resolveReportExportDestinationQuery({

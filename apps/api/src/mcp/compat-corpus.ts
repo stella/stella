@@ -46,6 +46,7 @@ import {
 } from "@/api/lib/chat/case-law-result-projections";
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
+  askedCorpusCountries,
   corpusCountryQuotas,
   type CorpusCountryTiers,
   type CorpusSubCursors,
@@ -541,10 +542,7 @@ const searchCorpusTiers = async <TCountry extends string>({
   }) => Promise<CorpusPageOutcome>;
   tiers: CorpusCountryTiers<TCountry>;
 }): Promise<CorpusPageOutcome> => {
-  const asked = [
-    ...tiers.first,
-    ...tiers.rest.filter((country) => Object.hasOwn(cursors, country)),
-  ];
+  const asked = askedCorpusCountries(tiers, cursors);
   const unasked = unaskedCountries(tiers, cursors);
   const first = await run({ cap, countries: asked });
   if (first.type === "failed") {

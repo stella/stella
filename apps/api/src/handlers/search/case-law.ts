@@ -40,7 +40,7 @@ import {
  * per-country case-law search behind `search_case_law` and
  * `POST /v1/case/decisions/search`. This route asks that engine once per
  * country the organization practises in (every admitted country when it has
- * recorded none) and answers in the global-search hit shape, so the palette
+ * recorded none), retaining admitted countries from prior pages. The palette
  * lists, previews and opens a decision exactly as it does any other hit.
  */
 
@@ -128,6 +128,7 @@ export const searchCaseLawSectionHandler = async ({
     practisedCorpusCountries(
       await loadJurisdictions({ scopedDb, organizationId }),
     ),
+    cursors,
   );
   const outcome = await searchCaseLawCountries({
     query: body.query,

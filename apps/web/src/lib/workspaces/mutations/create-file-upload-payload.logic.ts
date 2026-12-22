@@ -1,6 +1,8 @@
+import type { QueryClient } from "@tanstack/react-query";
+
 import { toSafeId } from "@/lib/safe-id";
 import { workspacesKeys } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 export type EntityCreatePresignPayloadInput = {
   propertyId: string;
@@ -28,8 +30,17 @@ export const buildEntityCreatePresignPayload = ({
   sha256Hex,
 });
 
-export const entityCreateLocalInvalidationKeys = (workspaceId: string) => [
-  entitiesKeys.all(workspaceId),
-  // This prefix also invalidates every overview activity category.
-  workspacesKeys.overview(workspaceId),
-];
+/** Refresh a matter after uploads added documents to it: a new document is on
+ *  every list and changes no other document's own reads. */
+export const invalidateCreatedEntities = async (
+  queryClient: QueryClient,
+  workspaceId: string,
+): Promise<void> => {
+  await Promise.all([
+    invalidateChangedEntities({ queryClient, workspaceId, entityIds: [] }),
+    // This prefix also invalidates every overview activity category.
+    queryClient.invalidateQueries({
+      queryKey: workspacesKeys.overview(workspaceId),
+    }),
+  ]);
+};

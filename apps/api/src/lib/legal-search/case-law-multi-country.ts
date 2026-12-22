@@ -52,12 +52,9 @@ import {
  * One country's position (`MergedSearchPart`), keyed by country. A key absent
  * means that country has not been asked yet (its first page).
  *
- * Keyed by country rather than by position in a list, so neither the order
- * the countries are asked in nor a change to the practice jurisdictions
- * between pages moves any country's place. A cursor minted before a country
- * was asked resumes each country it names where it stopped and starts the
- * others at their first page: nothing already returned repeats and nothing is
- * skipped.
+ * Each later page keeps every still-admitted country named by the cursor,
+ * even after a practice change. Its key preserves its position or budget
+ * stop while newly selected countries start at their first page.
  */
 export type CorpusSubCursors = Readonly<Record<string, MergedSearchPartWire>>;
 
@@ -119,21 +116,41 @@ export const rankCorpusCountries = <TCountry extends string>(
     .map(({ country }) => country);
 };
 
+/** Keep prior countries behind the current first tier, in ranked order. */
+export const askedCorpusCountries = <TCountry extends string>(
+  { first, rest }: CorpusCountryTiers<TCountry>,
+  cursors: CorpusSubCursors,
+): readonly TCountry[] => [
+  ...first,
+  ...rest.filter((country) => Object.hasOwn(cursors, country)),
+];
+
 /**
  * The admitted case-law countries an organization practises in, primary
- * first. When it has recorded none the corpus admits, every admitted country
+ * first, followed by any other admitted countries seen on earlier pages.
+ * When it has recorded none the corpus admits, every admitted country
  * in admitted order: an organization that has not said where it practises (or
  * practises only where the corpus holds nothing yet) still gets case law,
  * rather than an empty section with no way to change it from the search box.
  */
 export const practisedCaseLawCountries = (
   practised: readonly PractisedCountry[],
+  cursors: CorpusSubCursors,
   admitted: readonly PublicCaseLawCountry[] = PUBLIC_CASE_LAW_COUNTRIES,
 ): readonly PublicCaseLawCountry[] => {
   const practisedSet = new Set(practised.map(({ alpha3 }) => alpha3));
   const ranked = rankCorpusCountries(admitted, practised);
   const selected = ranked.filter((country) => practisedSet.has(country));
-  return selected.length > 0 ? selected : ranked;
+  if (selected.length === 0) {
+    return ranked;
+  }
+  return askedCorpusCountries(
+    {
+      first: selected,
+      rest: ranked.filter((country) => !practisedSet.has(country)),
+    },
+    cursors,
+  );
 };
 
 /** EU law binds every member state, so a practised country's search asks it too. */

@@ -38,7 +38,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type CopyToMatterDialogProps = {
   open: boolean;
@@ -239,8 +239,10 @@ const CopyToMatterForm = ({
 
     // The resource mutation refreshes the source. A partial batch can
     // also have committed items in the other matter.
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(targetWorkspaceId),
+    await invalidateChangedEntities({
+      queryClient,
+      workspaceId: targetWorkspaceId,
+      entityIds: [],
     });
 
     if (failedCount === entityIds.length) {

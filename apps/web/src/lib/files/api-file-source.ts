@@ -214,7 +214,18 @@ const requestStorageLink = async (file: ApiFile, signal: AbortSignal) => {
   }
 };
 
-const STORAGE_LINK_KEY = "storage-link";
+/** The links of one file share a prefix; each generation is one entry. */
+const storageLinkKeys = {
+  file: (fileUrl: string | null) => ["storage-link", fileUrl] as const,
+  link: (fileUrl: string | null, generation: number) =>
+    [...storageLinkKeys.file(fileUrl), generation] as const,
+};
+
+/** The generation `storageLinkKeys.link` put last, or null for another key. */
+const generationOfKey = (queryKey: readonly unknown[]): number | null => {
+  const generation = queryKey.at(-1);
+  return typeof generation === "number" ? generation : null;
+};
 
 /** A link as the cache holds it. */
 const heldLinkSchema = v.object({ url: v.string(), freshMs: v.number() });
@@ -248,11 +259,10 @@ export const storageLinkOptions = ({
 }) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: [
-        STORAGE_LINK_KEY,
+      queryKey: storageLinkKeys.link(
         file === undefined ? null : apiFileUrl(file),
         generation,
-      ],
+      ),
       queryFn:
         file === undefined
           ? skipToken
@@ -301,9 +311,9 @@ const linkGeneration = ({
   let joinable: number | null = null;
   for (const query of queryClient
     .getQueryCache()
-    .findAll({ queryKey: [STORAGE_LINK_KEY, file] })) {
-    const generation = query.queryKey.at(2);
-    if (typeof generation !== "number") {
+    .findAll({ queryKey: storageLinkKeys.file(file) })) {
+    const generation = generationOfKey(query.queryKey);
+    if (generation === null) {
       continue;
     }
     newest = Math.max(newest, generation);

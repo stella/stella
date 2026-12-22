@@ -948,6 +948,18 @@ const COPY_READS = {
       DECISION_ID,
     ),
   marker: (verdict) => verdict.marker({ decisionId: DECISION_ID }),
+  skillBuild: (verdict) =>
+    verdict.skillBuild({
+      sources: [
+        {
+          kind: "case_law",
+          title: QUOTE,
+          lawAsOf: null,
+          note: null,
+          reference: { type: "decision", decisionId: DECISION_ID },
+        },
+      ],
+    }),
   thread: (verdict) =>
     verdict.thread({
       title: QUOTE,

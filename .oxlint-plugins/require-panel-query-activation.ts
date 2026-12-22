@@ -29,7 +29,11 @@ import type {
 } from "oxc-parser";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
-import { exactModuleId, repoRelativeFilename } from "./utils.ts";
+import {
+  exactModuleId,
+  filenameForContext,
+  repoRelativeFilename,
+} from "./utils.ts";
 
 const RULE_NAME = "require-panel-query-activation";
 const QUERY_MODULE = "@tanstack/react-query";
@@ -1613,6 +1617,10 @@ export default {
         return {
           before() {
             const { text } = context.sourceCode;
+            // A report starts at a JSX tag, which a `.ts` file cannot hold.
+            if (filenameForContext(context).endsWith(".ts")) {
+              return false;
+            }
             return (
               /(?:\shidden\s*=|["'`]\s*hidden\s*["'`]|\bdisplay\s*:|\bkeepMounted\b|\bforceMount\b)/u.test(
                 text,
