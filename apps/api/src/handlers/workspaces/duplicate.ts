@@ -7,8 +7,6 @@ import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { member } from "@/api/db/auth-schema";
-import { resultTx } from "@/api/db/safe-db";
-import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   type fields,
   properties,
@@ -55,6 +53,7 @@ import {
 import type { EntityVersionValues } from "@/api/lib/entity-versions/insert-entity-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
+import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
   abortCopyPublicationTransaction,
   copyOrganizationFilesForPublication,
@@ -573,59 +572,6 @@ const completeReceipt = async (
     ? Result.ok(undefined)
     : await requestReceipt.complete(tx, { workspaceId });
 
-type WrittenCopy = {
-  workspaceId: SafeId<"workspace">;
-  entityIds: Record<SearchIndexOwner, SafeId<"entity">[]>;
-  nativeExtractionRunIds: SafeId<"documentProcessingRun">[];
-};
-
-type CopyCommit =
-  | { status: "committed"; copy: WrittenCopy }
-  | {
-      status: "rolled-back" | "unknown";
-      error: HandlerError | SafeDbError;
-    };
-
-/**
- * Run the transaction that writes the copy, and say whether it committed. A
- * failure after the callback has finished can be a commit whose answer was
- * lost; the new matter, read in a fresh transaction, proves that it was not.
- * Not finding it proves nothing, because the commit may still be under way.
- */
-const commitCopy = async (
-  safeDb: SafeDb,
-  write: (tx: Transaction) => Promise<Result<WrittenCopy, HandlerError>>,
-): Promise<CopyCommit> => {
-  const finished: WrittenCopy[] = [];
-  const result = await resultTx(safeDb, async (tx) => {
-    // A retried callback starts afresh.
-    finished.length = 0;
-    const written = await write(tx);
-    if (written.isOk()) {
-      finished.push(written.value);
-    }
-    return written;
-  });
-  if (result.isOk()) {
-    return { status: "committed", copy: result.value };
-  }
-  const copy = finished.at(0);
-  if (copy === undefined) {
-    return { status: "rolled-back", error: result.error };
-  }
-  const stored = await safeDb(
-    async (tx) =>
-      await tx
-        .select({ id: workspaces.id })
-        .from(workspaces)
-        .where(eq(workspaces.id, copy.workspaceId))
-        .limit(1),
-  );
-  return stored.isOk() && stored.value.length > 0
-    ? { status: "committed", copy }
-    : { status: "unknown", error: result.error };
-};
-
 export const createDuplicateWorkspace = (
   dependencies: DuplicateWorkspaceDependencies = defaultDuplicateWorkspaceDependencies,
 ) =>
@@ -806,463 +752,469 @@ export const createDuplicateWorkspace = (
         copyCleanupIntentIds = copyResult.value;
       }
 
-      // Every rejection below is an err, which `commitCopy` rolls back: a
+      // Every rejection below is an err, which `commitFileCopy` rolls back: a
       // committed partial matter would leave rows pointing at the objects the
       // caller deletes on failure.
-      const commit = await commitCopy(safeDb, async (tx) => {
-        abortCopyPublicationTransaction(
-          await lockCopyPublicationIntentsInTransaction({
-            intentIds: copyCleanupIntentIds,
-            organizationId,
-            pendingWorkspaceIds: [targetWorkspaceId],
-            tx,
-            workspaceIds: [targetWorkspaceId],
-            workspaceMode: "update",
-          }),
-        );
-        const [countResult, duplicatedNames, settings, orgMembers] =
-          await Promise.all([
-            tx
-              .select({ total: count() })
-              .from(workspaces)
-              .where(eq(workspaces.organizationId, organizationId)),
-            tx
-              .select({ name: workspaces.name })
-              .from(workspaces)
-              .where(
-                and(
-                  eq(workspaces.organizationId, organizationId),
-                  ilike(
-                    workspaces.name,
-                    `${escapeLike(snapshot.workspace.name)}%`,
+      const written = await commitFileCopy(
+        async (tx) => {
+          abortCopyPublicationTransaction(
+            await lockCopyPublicationIntentsInTransaction({
+              intentIds: copyCleanupIntentIds,
+              organizationId,
+              pendingWorkspaceIds: [targetWorkspaceId],
+              tx,
+              workspaceIds: [targetWorkspaceId],
+              workspaceMode: "update",
+            }),
+          );
+          const [countResult, duplicatedNames, settings, orgMembers] =
+            await Promise.all([
+              tx
+                .select({ total: count() })
+                .from(workspaces)
+                .where(eq(workspaces.organizationId, organizationId)),
+              tx
+                .select({ name: workspaces.name })
+                .from(workspaces)
+                .where(
+                  and(
+                    eq(workspaces.organizationId, organizationId),
+                    ilike(
+                      workspaces.name,
+                      `${escapeLike(snapshot.workspace.name)}%`,
+                    ),
                   ),
                 ),
-              ),
-            tx.query.organizationSettings.findFirst({
-              where: { organizationId: { eq: organizationId } },
-              columns: {
-                matterNumberPattern: true,
-                matterNumberPadding: true,
-              },
-            }),
-            snapshot.members.length > 0
-              ? tx
-                  .select({ userId: member.userId })
-                  .from(member)
-                  .where(
-                    and(
-                      eq(member.organizationId, organizationId),
-                      inArray(
-                        member.userId,
-                        snapshot.members.map((m) => m.userId),
-                      ),
-                    ),
-                  )
-                  // Same order as organization removal's membership locks.
-                  .orderBy(member.userId)
-                  .limit(snapshot.members.length)
-                  .for("key share")
-              : Promise.resolve([]),
-          ]);
-
-        const activeCount = countResult.at(0)?.total ?? 0;
-        if (activeCount >= LIMITS.workspacesCount) {
-          return Result.err(
-            new HandlerError({
-              status: 400,
-              message: "Workspaces limit reached",
-            }),
-          );
-        }
-
-        if (orgMembers.length !== snapshot.members.length) {
-          return Result.err(
-            new HandlerError({
-              status: 400,
-              message: "Some users are not members of this organization",
-            }),
-          );
-        }
-
-        const newName = duplicatedMatterName(
-          snapshot.workspace.name,
-          duplicatedNames.length,
-        );
-        const pattern =
-          settings?.matterNumberPattern ?? DEFAULT_MATTER_NUMBER_PATTERN;
-        const padding =
-          settings?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING;
-        const now = new Date();
-        const referenceResult = await allocateMatterReference({
-          tx,
-          organizationId,
-          pattern,
-          now,
-          padding,
-        });
-
-        if (Result.isError(referenceResult)) {
-          return Result.err(referenceResult.error);
-        }
-        const reference = referenceResult.value;
-
-        await createWorkspaceInTransaction(tx, {
-          id: targetWorkspaceId,
-          clientId: snapshot.workspace.clientId,
-          billingReference: snapshot.workspace.billingReference,
-          color: snapshot.workspace.color,
-          leadUserId: snapshot.workspace.leadUserId,
-          name: newName,
-          reference,
-          // The copy is visible to the same people as the original.
-          visibility: effectiveMatterVisibility(snapshot.workspace),
-        });
-
-        if (snapshot.members.length > 0) {
-          await tx
-            .insert(workspaceMembers)
-            .values(
-              snapshot.members.map((workspaceMember) => ({
-                workspaceId: targetWorkspaceId,
-                userId: workspaceMember.userId,
-              })),
-            )
-            .onConflictDoNothing({
-              target: [workspaceMembers.workspaceId, workspaceMembers.userId],
-            });
-        }
-
-        const propertyIdMap = new Map<string, SafeId<"property">>();
-        let newProperties: (typeof properties.$inferInsert)[] = [];
-        if (snapshot.properties.length > 0) {
-          newProperties = snapshot.properties.map((property) => {
-            const id = createSafeId<"property">();
-            propertyIdMap.set(property.id, id);
-            return {
-              id,
-              workspaceId: targetWorkspaceId,
-              name: property.name,
-              status: property.status,
-              content: property.content,
-              tool: property.tool,
-              system: property.system,
-              kinds: property.kinds,
-              role: property.role,
-            };
-          });
-          await tx.insert(properties).values(newProperties);
-        }
-
-        const newDependencies = snapshot.dependencies
-          .map((dependency) => {
-            const propertyId = propertyIdMap.get(dependency.propertyId);
-            // Remaps the edge and the gate condition together so the copy can't
-            // remap one without the other; null when the edge endpoint is gone.
-            const refs = remapDependencyRefs(
-              {
-                dependsOnPropertyId: dependency.dependsOnPropertyId,
-                condition: dependency.condition,
-              },
-              (id) => propertyIdMap.get(id),
-            );
-            if (!propertyId || !refs) {
-              return null;
-            }
-            return {
-              id: createSafeId<"propertyDependency">(),
-              workspaceId: targetWorkspaceId,
-              propertyId,
-              dependsOnPropertyId: refs.dependsOnPropertyId,
-              condition: refs.condition,
-            };
-          })
-          .filter((dependency) => dependency !== null);
-
-        const wiredDependencies = wireDuplicatedComputedInputs({
-          newProperties,
-          dependencies: newDependencies,
-          workspaceId: targetWorkspaceId,
-        });
-        if (Result.isError(wiredDependencies)) {
-          return Result.err(wiredDependencies.error);
-        }
-        if (wiredDependencies.value.length > 0) {
-          await tx.insert(propertyDependencies).values(wiredDependencies.value);
-        }
-
-        if (snapshot.views.length > 0) {
-          await tx.insert(workspaceViews).values(
-            snapshot.views.map((view) => ({
-              id: createSafeId<"workspaceView">(),
-              workspaceId: targetWorkspaceId,
-              name: view.name,
-              layout: remapLayout(view.layout, propertyIdMap),
-              position: view.position,
-            })),
-          );
-        }
-
-        if (snapshot.contacts.length > 0) {
-          await tx.insert(workspaceContacts).values(
-            snapshot.contacts.map((contact) => ({
-              id: createSafeId<"workspaceContact">(),
-              organizationId,
-              workspaceId: targetWorkspaceId,
-              contactId: contact.contactId,
-              role: contact.role,
-              isPrimary: contact.isPrimary,
-              notes: contact.notes,
-            })),
-          );
-        }
-
-        const entityIdMap = new Map<string, SafeId<"entity">>();
-        // Split by which mechanism owns each copy's search projection, so every
-        // duplicated entity is covered exactly once: a durable extraction run
-        // indexes the documents it extracts, and a dirty mark committed with
-        // this transaction covers everything else.
-        const duplicatedEntityIds: Record<
-          SearchIndexOwner,
-          SafeId<"entity">[]
-        > = {
-          [SEARCH_INDEX_OWNER.durableExtraction]: [],
-          [SEARCH_INDEX_OWNER.searchMark]: [],
-        };
-        const nativeExtractionRequests: NativeExtractionRunRequest[] = [];
-        const entitiesToDuplicate = orderEntitiesForDuplicate(
-          snapshot.entities,
-        );
-
-        if (includeContent && entitiesToDuplicate.length > 0) {
-          // The document rows are known before the duplicate starts, so the
-          // whole run of sequence numbers is allocated in one counter upsert
-          // plus one reference read instead of two statements per document.
-          // The filter keeps duplicate order, so each document consumes the
-          // stamp for its own position.
-          const documentStamps = await allocateEntityStamps({
-            tx,
-            workspaceId: targetWorkspaceId,
-            count: entitiesToDuplicate.filter(
-              (source) => source.kind === "document",
-            ).length,
-          });
-          let nextStampIndex = 0;
-          // Ids are minted here and parents resolve from `entityIdMap`, so the
-          // loop only builds rows and `insertEntityBatch` writes them after it;
-          // `orderEntitiesForDuplicate` puts parents first.
-          const entityRows: NamedEntityInsert[] = [];
-          const resolvePlannedName = await createSiblingNamePlan({
-            tx,
-            workspaceId: targetWorkspaceId,
-          });
-          const versionRows: EntityVersionValues[] = [];
-          const currentVersions: CurrentVersionAssignment[] = [];
-          const fieldRows: (typeof fields.$inferInsert)[] = [];
-
-          for (const source of entitiesToDuplicate) {
-            if (!source.currentVersion) {
-              return Result.err(
-                new HandlerError({
-                  status: 400,
-                  message: "Entity has no current version",
-                }),
-              );
-            }
-
-            const newEntityId = createSafeId<"entity">();
-            const newVersionId = createSafeId<"entityVersion">();
-            const entityStamp =
-              source.kind === "document"
-                ? (documentStamps.at(nextStampIndex++) ??
-                  panic(
-                    "Fewer document stamps allocated than documents copied",
-                  ))
-                : null;
-            const newParentId = source.parentId
-              ? (entityIdMap.get(source.parentId) ?? null)
-              : null;
-
-            const resolvedName = resolvePlannedName({
-              parentId: newParentId,
-              name: source.name,
-              kind: source.kind,
-            });
-            const primaryFile = findExtractionFileFieldRow(
-              source.currentVersion.fields,
-            );
-            entityRows.push({
-              id: newEntityId,
-              workspaceId: targetWorkspaceId,
-              kind: source.kind,
-              parentId: newParentId,
-              name: resolvedName.name,
-              createdBy: user.id,
-              lastEditedBy: user.id,
-              docSequence: entityStamp?.docSequence ?? null,
-              status: source.status,
-              priority: source.priority,
-              dueDate: source.dueDate,
-              agendaKind: source.agendaKind,
-              startAt: source.startAt,
-              endAt: source.endAt,
-              occurredAt: source.occurredAt,
-              remindAt: source.remindAt,
-              allDay: source.allDay,
-              timeZone: source.timeZone,
-              location: source.location,
-              onlineMeetingUrl: source.onlineMeetingUrl,
-              availability: source.availability,
-              sensitivity: source.sensitivity,
-              organizer: source.organizer,
-              attendees: source.attendees,
-              recurrence: source.recurrence,
-              agendaSource: source.agendaSource,
-              externalSource: null,
-              externalId: null,
-              externalChangeKey: null,
-              externalICalUid: null,
-              externalData: null,
-              readOnly: false,
-              sortOrder: source.sortOrder,
-              metadata: source.metadata,
-            });
-
-            versionRows.push({
-              id: newVersionId,
-              workspaceId: targetWorkspaceId,
-              entityId: newEntityId,
-              versionNumber: 1,
-              stamp: entityStamp?.stamp ?? null,
-              createdBy: user.id,
-            });
-            currentVersions.push({
-              entityId: newEntityId,
-              versionId: newVersionId,
-            });
-
-            const newFields = source.currentVersion.fields.flatMap((field) => {
-              const propertyId = propertyIdMap.get(field.propertyId);
-              if (!propertyId) {
-                return [];
-              }
-              return [
-                {
-                  id: createSafeId<"field">(),
-                  workspaceId: targetWorkspaceId,
-                  propertyId,
-                  entityVersionId: newVersionId,
-                  content: remapFieldContent(
-                    primaryFile !== null && field === primaryFile
-                      ? {
-                          ...primaryFile.content,
-                          fileName: resolvedName.fileName,
-                        }
-                      : field.content,
-                    fileIdMap,
-                  ),
+              tx.query.organizationSettings.findFirst({
+                where: { organizationId: { eq: organizationId } },
+                columns: {
+                  matterNumberPattern: true,
+                  matterNumberPadding: true,
                 },
-              ];
-            });
-            pushEach(fieldRows, newFields);
+              }),
+              snapshot.members.length > 0
+                ? tx
+                    .select({ userId: member.userId })
+                    .from(member)
+                    .where(
+                      and(
+                        eq(member.organizationId, organizationId),
+                        inArray(
+                          member.userId,
+                          snapshot.members.map((m) => m.userId),
+                        ),
+                      ),
+                    )
+                    // Same order as organization removal's membership locks.
+                    .orderBy(member.userId)
+                    .limit(snapshot.members.length)
+                    .for("key share")
+                : Promise.resolve([]),
+            ]);
 
-            entityIdMap.set(source.id, newEntityId);
-            // IDs are minted in source field order, so the transactional run
-            // uses the same selected file the post-commit processor would read.
-            const extractionRequest = nativeExtractionRunRequestForFields({
-              entityId: newEntityId,
-              entityVersionId: newVersionId,
-              fields: newFields,
-              organizationId,
-              workspaceId: targetWorkspaceId,
-            });
-            if (extractionRequest === null) {
-              duplicatedEntityIds[SEARCH_INDEX_OWNER.searchMark].push(
-                newEntityId,
-              );
-            } else {
-              duplicatedEntityIds[SEARCH_INDEX_OWNER.durableExtraction].push(
-                newEntityId,
-              );
-              nativeExtractionRequests.push(extractionRequest);
-            }
+          const activeCount = countResult.at(0)?.total ?? 0;
+          if (activeCount >= LIMITS.workspacesCount) {
+            return Result.err(
+              new HandlerError({
+                status: 400,
+                message: "Workspaces limit reached",
+              }),
+            );
           }
 
-          await insertEntityBatch({
-            tx,
-            entityRows,
-            versionRows,
-            stampOrigin: "issued",
-            currentVersions,
-            fieldRows,
-          });
-        }
+          if (orgMembers.length !== snapshot.members.length) {
+            return Result.err(
+              new HandlerError({
+                status: 400,
+                message: "Some users are not members of this organization",
+              }),
+            );
+          }
 
-        await recordAuditEvent(tx, {
-          workspaceId: targetWorkspaceId,
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-          resourceId: targetWorkspaceId,
-          changes: {
-            created: {
-              old: { sourceWorkspaceId, includeContent },
-              new: { name: newName, reference },
-            },
-          },
-        });
-
-        await dependencies.enqueueEntitySearchRepairs(tx, [
-          ...duplicatedEntityIds[SEARCH_INDEX_OWNER.searchMark],
-          ...duplicatedEntityIds[SEARCH_INDEX_OWNER.durableExtraction],
-        ]);
-        const nativeExtractionRunIds =
-          await dependencies.requestNativeExtractionRuns({
-            requests: nativeExtractionRequests,
+          const newName = duplicatedMatterName(
+            snapshot.workspace.name,
+            duplicatedNames.length,
+          );
+          const pattern =
+            settings?.matterNumberPattern ?? DEFAULT_MATTER_NUMBER_PATTERN;
+          const padding =
+            settings?.matterNumberPadding ?? DEFAULT_MATTER_NUMBER_PADDING;
+          const now = new Date();
+          const referenceResult = await allocateMatterReference({
             tx,
-          });
-        await dependencies.enqueueWorkspaceSearchRepairs(tx, [
-          targetWorkspaceId,
-        ]);
-        abortCopyPublicationTransaction(
-          await retirePublishedCopyIntentsInTransaction({
-            intentIds: copyCleanupIntentIds,
             organizationId,
-            tx,
-            workspaceIds: [targetWorkspaceId],
-          }),
-        );
-
-        // Last: from here on a repeat of this request answers with this matter.
-        const completed = await completeReceipt(tx, {
-          requestReceipt,
-          workspaceId: targetWorkspaceId,
-        });
-        return completed.map(() => ({
-          workspaceId: targetWorkspaceId,
-          entityIds: duplicatedEntityIds,
-          nativeExtractionRunIds,
-        }));
-      });
-
-      switch (commit.status) {
-        case "committed":
-          break;
-        case "rolled-back":
-          // No target matter exists, so every object copied for it is an
-          // orphan and the whole set goes back.
-          await (dependencies.cleanupCopiedS3Keys ?? cleanupCopiedS3Keys)({
-            copiedS3Keys,
-            targetWorkspaceId,
+            pattern,
+            now,
+            padding,
           });
-          return Result.err(commit.error);
-        case "unknown":
-          // The objects stay for their cleanup intents, which a committed
-          // copy has retired and a rolled back one has not.
-          return Result.err(commit.error);
-        default:
-          commit satisfies never;
-          return panic("Unknown matter copy commit");
+
+          if (Result.isError(referenceResult)) {
+            return Result.err(referenceResult.error);
+          }
+          const reference = referenceResult.value;
+
+          await createWorkspaceInTransaction(tx, {
+            id: targetWorkspaceId,
+            clientId: snapshot.workspace.clientId,
+            billingReference: snapshot.workspace.billingReference,
+            color: snapshot.workspace.color,
+            leadUserId: snapshot.workspace.leadUserId,
+            name: newName,
+            reference,
+            // The copy is visible to the same people as the original.
+            visibility: effectiveMatterVisibility(snapshot.workspace),
+          });
+
+          if (snapshot.members.length > 0) {
+            await tx
+              .insert(workspaceMembers)
+              .values(
+                snapshot.members.map((workspaceMember) => ({
+                  workspaceId: targetWorkspaceId,
+                  userId: workspaceMember.userId,
+                })),
+              )
+              .onConflictDoNothing({
+                target: [workspaceMembers.workspaceId, workspaceMembers.userId],
+              });
+          }
+
+          const propertyIdMap = new Map<string, SafeId<"property">>();
+          let newProperties: (typeof properties.$inferInsert)[] = [];
+          if (snapshot.properties.length > 0) {
+            newProperties = snapshot.properties.map((property) => {
+              const id = createSafeId<"property">();
+              propertyIdMap.set(property.id, id);
+              return {
+                id,
+                workspaceId: targetWorkspaceId,
+                name: property.name,
+                status: property.status,
+                content: property.content,
+                tool: property.tool,
+                system: property.system,
+                kinds: property.kinds,
+                role: property.role,
+              };
+            });
+            await tx.insert(properties).values(newProperties);
+          }
+
+          const newDependencies = snapshot.dependencies
+            .map((dependency) => {
+              const propertyId = propertyIdMap.get(dependency.propertyId);
+              // Remaps the edge and the gate condition together so the copy can't
+              // remap one without the other; null when the edge endpoint is gone.
+              const refs = remapDependencyRefs(
+                {
+                  dependsOnPropertyId: dependency.dependsOnPropertyId,
+                  condition: dependency.condition,
+                },
+                (id) => propertyIdMap.get(id),
+              );
+              if (!propertyId || !refs) {
+                return null;
+              }
+              return {
+                id: createSafeId<"propertyDependency">(),
+                workspaceId: targetWorkspaceId,
+                propertyId,
+                dependsOnPropertyId: refs.dependsOnPropertyId,
+                condition: refs.condition,
+              };
+            })
+            .filter((dependency) => dependency !== null);
+
+          const wiredDependencies = wireDuplicatedComputedInputs({
+            newProperties,
+            dependencies: newDependencies,
+            workspaceId: targetWorkspaceId,
+          });
+          if (Result.isError(wiredDependencies)) {
+            return Result.err(wiredDependencies.error);
+          }
+          if (wiredDependencies.value.length > 0) {
+            await tx
+              .insert(propertyDependencies)
+              .values(wiredDependencies.value);
+          }
+
+          if (snapshot.views.length > 0) {
+            await tx.insert(workspaceViews).values(
+              snapshot.views.map((view) => ({
+                id: createSafeId<"workspaceView">(),
+                workspaceId: targetWorkspaceId,
+                name: view.name,
+                layout: remapLayout(view.layout, propertyIdMap),
+                position: view.position,
+              })),
+            );
+          }
+
+          if (snapshot.contacts.length > 0) {
+            await tx.insert(workspaceContacts).values(
+              snapshot.contacts.map((contact) => ({
+                id: createSafeId<"workspaceContact">(),
+                organizationId,
+                workspaceId: targetWorkspaceId,
+                contactId: contact.contactId,
+                role: contact.role,
+                isPrimary: contact.isPrimary,
+                notes: contact.notes,
+              })),
+            );
+          }
+
+          const entityIdMap = new Map<string, SafeId<"entity">>();
+          // Split by which mechanism owns each copy's search projection, so every
+          // duplicated entity is covered exactly once: a durable extraction run
+          // indexes the documents it extracts, and a dirty mark committed with
+          // this transaction covers everything else.
+          const duplicatedEntityIds: Record<
+            SearchIndexOwner,
+            SafeId<"entity">[]
+          > = {
+            [SEARCH_INDEX_OWNER.durableExtraction]: [],
+            [SEARCH_INDEX_OWNER.searchMark]: [],
+          };
+          const nativeExtractionRequests: NativeExtractionRunRequest[] = [];
+          const entitiesToDuplicate = orderEntitiesForDuplicate(
+            snapshot.entities,
+          );
+
+          if (includeContent && entitiesToDuplicate.length > 0) {
+            // The document rows are known before the duplicate starts, so the
+            // whole run of sequence numbers is allocated in one counter upsert
+            // plus one reference read instead of two statements per document.
+            // The filter keeps duplicate order, so each document consumes the
+            // stamp for its own position.
+            const documentStamps = await allocateEntityStamps({
+              tx,
+              workspaceId: targetWorkspaceId,
+              count: entitiesToDuplicate.filter(
+                (source) => source.kind === "document",
+              ).length,
+            });
+            let nextStampIndex = 0;
+            // Ids are minted here and parents resolve from `entityIdMap`, so the
+            // loop only builds rows and `insertEntityBatch` writes them after it;
+            // `orderEntitiesForDuplicate` puts parents first.
+            const entityRows: NamedEntityInsert[] = [];
+            const resolvePlannedName = await createSiblingNamePlan({
+              tx,
+              workspaceId: targetWorkspaceId,
+            });
+            const versionRows: EntityVersionValues[] = [];
+            const currentVersions: CurrentVersionAssignment[] = [];
+            const fieldRows: (typeof fields.$inferInsert)[] = [];
+
+            for (const source of entitiesToDuplicate) {
+              if (!source.currentVersion) {
+                return Result.err(
+                  new HandlerError({
+                    status: 400,
+                    message: "Entity has no current version",
+                  }),
+                );
+              }
+
+              const newEntityId = createSafeId<"entity">();
+              const newVersionId = createSafeId<"entityVersion">();
+              const entityStamp =
+                source.kind === "document"
+                  ? (documentStamps.at(nextStampIndex++) ??
+                    panic(
+                      "Fewer document stamps allocated than documents copied",
+                    ))
+                  : null;
+              const newParentId = source.parentId
+                ? (entityIdMap.get(source.parentId) ?? null)
+                : null;
+
+              const resolvedName = resolvePlannedName({
+                parentId: newParentId,
+                name: source.name,
+                kind: source.kind,
+              });
+              const primaryFile = findExtractionFileFieldRow(
+                source.currentVersion.fields,
+              );
+              entityRows.push({
+                id: newEntityId,
+                workspaceId: targetWorkspaceId,
+                kind: source.kind,
+                parentId: newParentId,
+                name: resolvedName.name,
+                createdBy: user.id,
+                lastEditedBy: user.id,
+                docSequence: entityStamp?.docSequence ?? null,
+                status: source.status,
+                priority: source.priority,
+                dueDate: source.dueDate,
+                agendaKind: source.agendaKind,
+                startAt: source.startAt,
+                endAt: source.endAt,
+                occurredAt: source.occurredAt,
+                remindAt: source.remindAt,
+                allDay: source.allDay,
+                timeZone: source.timeZone,
+                location: source.location,
+                onlineMeetingUrl: source.onlineMeetingUrl,
+                availability: source.availability,
+                sensitivity: source.sensitivity,
+                organizer: source.organizer,
+                attendees: source.attendees,
+                recurrence: source.recurrence,
+                agendaSource: source.agendaSource,
+                externalSource: null,
+                externalId: null,
+                externalChangeKey: null,
+                externalICalUid: null,
+                externalData: null,
+                readOnly: false,
+                sortOrder: source.sortOrder,
+                metadata: source.metadata,
+              });
+
+              versionRows.push({
+                id: newVersionId,
+                workspaceId: targetWorkspaceId,
+                entityId: newEntityId,
+                versionNumber: 1,
+                stamp: entityStamp?.stamp ?? null,
+                createdBy: user.id,
+              });
+              currentVersions.push({
+                entityId: newEntityId,
+                versionId: newVersionId,
+              });
+
+              const newFields = source.currentVersion.fields.flatMap(
+                (field) => {
+                  const propertyId = propertyIdMap.get(field.propertyId);
+                  if (!propertyId) {
+                    return [];
+                  }
+                  return [
+                    {
+                      id: createSafeId<"field">(),
+                      workspaceId: targetWorkspaceId,
+                      propertyId,
+                      entityVersionId: newVersionId,
+                      content: remapFieldContent(
+                        primaryFile !== null && field === primaryFile
+                          ? {
+                              ...primaryFile.content,
+                              fileName: resolvedName.fileName,
+                            }
+                          : field.content,
+                        fileIdMap,
+                      ),
+                    },
+                  ];
+                },
+              );
+              pushEach(fieldRows, newFields);
+
+              entityIdMap.set(source.id, newEntityId);
+              // IDs are minted in source field order, so the transactional run
+              // uses the same selected file the post-commit processor would read.
+              const extractionRequest = nativeExtractionRunRequestForFields({
+                entityId: newEntityId,
+                entityVersionId: newVersionId,
+                fields: newFields,
+                organizationId,
+                workspaceId: targetWorkspaceId,
+              });
+              if (extractionRequest === null) {
+                duplicatedEntityIds[SEARCH_INDEX_OWNER.searchMark].push(
+                  newEntityId,
+                );
+              } else {
+                duplicatedEntityIds[SEARCH_INDEX_OWNER.durableExtraction].push(
+                  newEntityId,
+                );
+                nativeExtractionRequests.push(extractionRequest);
+              }
+            }
+
+            await insertEntityBatch({
+              tx,
+              entityRows,
+              versionRows,
+              stampOrigin: "issued",
+              currentVersions,
+              fieldRows,
+            });
+          }
+
+          await recordAuditEvent(tx, {
+            workspaceId: targetWorkspaceId,
+            action: AUDIT_ACTION.CREATE,
+            resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+            resourceId: targetWorkspaceId,
+            changes: {
+              created: {
+                old: { sourceWorkspaceId, includeContent },
+                new: { name: newName, reference },
+              },
+            },
+          });
+
+          await dependencies.enqueueEntitySearchRepairs(tx, [
+            ...duplicatedEntityIds[SEARCH_INDEX_OWNER.searchMark],
+            ...duplicatedEntityIds[SEARCH_INDEX_OWNER.durableExtraction],
+          ]);
+          const nativeExtractionRunIds =
+            await dependencies.requestNativeExtractionRuns({
+              requests: nativeExtractionRequests,
+              tx,
+            });
+          await dependencies.enqueueWorkspaceSearchRepairs(tx, [
+            targetWorkspaceId,
+          ]);
+          abortCopyPublicationTransaction(
+            await retirePublishedCopyIntentsInTransaction({
+              intentIds: copyCleanupIntentIds,
+              organizationId,
+              tx,
+              workspaceIds: [targetWorkspaceId],
+            }),
+          );
+
+          // Last: from here on a repeat of this request answers with this matter.
+          const completed = await completeReceipt(tx, {
+            requestReceipt,
+            workspaceId: targetWorkspaceId,
+          });
+          return completed.map(() => ({
+            workspaceId: targetWorkspaceId,
+            entityIds: duplicatedEntityIds,
+            nativeExtractionRunIds,
+          }));
+        },
+        {
+          safeDb,
+          isStored: async (tx, copy) =>
+            (
+              await tx
+                .select({ id: workspaces.id })
+                .from(workspaces)
+                .where(eq(workspaces.id, copy.workspaceId))
+                .limit(1)
+            ).length > 0,
+          deleteCopiedFiles: async () => {
+            await (dependencies.cleanupCopiedS3Keys ?? cleanupCopiedS3Keys)({
+              copiedS3Keys,
+              targetWorkspaceId,
+            });
+          },
+        },
+      );
+      if (Result.isError(written)) {
+        return Result.err(written.error);
       }
-      const { copy: writtenCopy } = commit;
+      const writtenCopy = written.value;
 
       // These post-commit calls only accelerate work the transaction already
       // made durable: projection marks and immutable-source extraction runs.

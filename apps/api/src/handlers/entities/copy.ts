@@ -7,7 +7,6 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
-import { transactionAbortError } from "@/api/db/safe-db";
 import { entities, workspaces } from "@/api/db/schema";
 import {
   collectFileCopySources,
@@ -21,6 +20,7 @@ import {
   EVERY_VERSION_SELECT,
   folderSubtreeWhere,
   getFolderSubtree,
+  isEntityCopyStored,
   remapFileIds,
   rollbackS3Copies,
   snapshotOfCurrentVersion,
@@ -46,6 +46,7 @@ import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
 } from "@/api/lib/file-derivative-queue";
+import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
   abortCopyPublicationTransaction,
   lockCopyPublicationIntentsInTransaction,
@@ -721,118 +722,113 @@ const copyToWorkspaceHandler = async function* ({
   // DB transaction phase: copy (and delete for moves) in a single transaction
   // to ensure atomicity — either both succeed or neither does.
   const sourceEntityIds = sourceEntities.map((e) => e.id);
-  const txResultResult = await safeDb(async (tx) => {
-    const copyCleanupIntentIds = fileMappings.value.flatMap(
-      ({ cleanupIntentIds }) => cleanupIntentIds,
-    );
-    abortCopyPublicationTransaction(
-      await lockCopyPublicationIntentsInTransaction({
-        intentIds: copyCleanupIntentIds,
-        organizationId,
-        tx,
-        workspaceIds: [targetWorkspaceId],
-        workspaceMode: "update",
-      }),
-    );
-    if (deleteSource) {
-      const hold = await requireNoHold({
-        tx,
-        organizationId,
-        target: { type: "entities", entityIds: sourceEntityIds },
-      });
-      if (hold.isErr()) {
-        return Result.err(hold.error);
-      }
-    }
-    const copyResult = await copyEntities({
-      organizationId,
-      tx,
-      targetWorkspaceId,
-      targetParentId,
-      userId,
-      recordAuditEvent: recordTargetAuditEvent,
-      sourceEntityId,
-      sourceEntities: remappedEntities,
-      targetRootEntityId: targetEntityId,
-      sourceWorkspaceId,
-      propertyIds: propertyIdMap,
-      transfer: deleteSource
-        ? { type: "move", sourceWorkspaceId, sourceSnapshot: sourceEntities }
-        : { type: "copy" },
-      fieldMapping:
-        sourceFieldId === undefined
-          ? { type: "omit" }
-          : { type: "single", sourceFieldId },
-      dependencies,
-    });
-    // Rejected before its first write, so returning commits nothing.
-    if (Result.isError(copyResult)) {
-      return copyResult;
-    }
-    abortCopyPublicationTransaction(
-      await retirePublishedCopyIntentsInTransaction({
-        intentIds: copyCleanupIntentIds,
-        organizationId,
-        tx,
-        workspaceIds: [targetWorkspaceId],
-      }),
-    );
-
-    // For move operations, delete source entities in the same transaction.
-    if (deleteSource) {
-      // The whole moved subtree goes in one statement. Ordering the deletes
-      // bought nothing: `entities.parent_id` is ON DELETE SET NULL, so no
-      // child is ever left referencing a removed parent, and every child is
-      // in this set anyway. Versions and fields still cascade.
-      await tx.delete(entities).where(inArray(entities.id, sourceEntityIds));
-
-      await tx
-        .update(workspaces)
-        .set({ lastActivityAt: new Date() })
-        .where(eq(workspaces.id, sourceWorkspaceId));
-
-      await recordSourceAuditEvent(
-        tx,
-        copyResult.value.copiedEntities.map((entity) => ({
-          action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-          resourceId: entity.sourceId,
-          changes: {
-            deleted: {
-              old: { kind: entity.kind, name: entity.name },
-              new: { movedToWorkspaceId: targetWorkspaceId },
-            },
-          },
-        })),
+  const copied = await commitFileCopy(
+    async (tx) => {
+      const copyCleanupIntentIds = fileMappings.value.flatMap(
+        ({ cleanupIntentIds }) => cleanupIntentIds,
       );
-    }
+      abortCopyPublicationTransaction(
+        await lockCopyPublicationIntentsInTransaction({
+          intentIds: copyCleanupIntentIds,
+          organizationId,
+          tx,
+          workspaceIds: [targetWorkspaceId],
+          workspaceMode: "update",
+        }),
+      );
+      if (deleteSource) {
+        const hold = await requireNoHold({
+          tx,
+          organizationId,
+          target: { type: "entities", entityIds: sourceEntityIds },
+        });
+        if (hold.isErr()) {
+          return Result.err(hold.error);
+        }
+      }
+      const copyResult = await copyEntities({
+        organizationId,
+        tx,
+        targetWorkspaceId,
+        targetParentId,
+        userId,
+        recordAuditEvent: recordTargetAuditEvent,
+        sourceEntityId,
+        sourceEntities: remappedEntities,
+        targetRootEntityId: targetEntityId,
+        sourceWorkspaceId,
+        propertyIds: propertyIdMap,
+        transfer: deleteSource
+          ? { type: "move", sourceWorkspaceId, sourceSnapshot: sourceEntities }
+          : { type: "copy" },
+        fieldMapping:
+          sourceFieldId === undefined
+            ? { type: "omit" }
+            : { type: "single", sourceFieldId },
+        dependencies,
+      });
+      if (Result.isError(copyResult)) {
+        return copyResult;
+      }
+      abortCopyPublicationTransaction(
+        await retirePublishedCopyIntentsInTransaction({
+          intentIds: copyCleanupIntentIds,
+          organizationId,
+          tx,
+          workspaceIds: [targetWorkspaceId],
+        }),
+      );
 
-    return copyResult;
-  });
+      // For move operations, delete source entities in the same transaction.
+      if (deleteSource) {
+        // The whole moved subtree goes in one statement. Ordering the deletes
+        // bought nothing: `entities.parent_id` is ON DELETE SET NULL, so no
+        // child is ever left referencing a removed parent, and every child is
+        // in this set anyway. Versions and fields still cascade.
+        await tx.delete(entities).where(inArray(entities.id, sourceEntityIds));
 
-  // An aborted copy leaves no rows in the target and no deletions in the
-  // source, so every object copied for it is an orphan and the whole set
-  // goes back.
-  const copied = txResultResult
-    .mapError(transactionAbortError)
-    .andThen((copyResult) => copyResult);
+        await tx
+          .update(workspaces)
+          .set({ lastActivityAt: new Date() })
+          .where(eq(workspaces.id, sourceWorkspaceId));
+
+        await recordSourceAuditEvent(
+          tx,
+          copyResult.value.copiedEntities.map((entity) => ({
+            action: AUDIT_ACTION.DELETE,
+            resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+            resourceId: entity.sourceId,
+            changes: {
+              deleted: {
+                old: { kind: entity.kind, name: entity.name },
+                new: { movedToWorkspaceId: targetWorkspaceId },
+              },
+            },
+          })),
+        );
+      }
+
+      return copyResult;
+    },
+    {
+      safeDb,
+      isStored: isEntityCopyStored,
+      deleteCopiedFiles: async () => {
+        await rollbackS3Copies(copiedS3Keys, dependencies.deleteCopiedObjects);
+      },
+    },
+  );
   if (Result.isError(copied)) {
-    const failure = LegalHoldActiveError.is(copied.error)
-      ? legalHoldRefusal(copied.error)
-      : copied.error;
-    if (readReplay !== undefined) {
-      const replayed = await readReplay();
-      if (Result.isError(replayed)) {
-        // Whether the copy committed is unknown, so its objects stay for the
-        // cleanup intents, which know when nothing references them.
-        return Result.err(failure);
-      }
-      if (replayed.value !== null) {
-        return Result.ok(replayed.value);
-      }
+    // Another request may have made the copy under this target id.
+    const replayed = await readReplay?.();
+    if (replayed?.isOk() && replayed.value !== null) {
+      return Result.ok(replayed.value);
     }
-    await rollbackS3Copies(copiedS3Keys, dependencies.deleteCopiedObjects);
-    return Result.err(failure);
+    return Result.err(
+      LegalHoldActiveError.is(copied.error)
+        ? legalHoldRefusal(copied.error)
+        : copied.error,
+    );
   }
 
   const txResult = copied.value;
