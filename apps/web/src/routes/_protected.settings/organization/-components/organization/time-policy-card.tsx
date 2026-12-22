@@ -38,10 +38,7 @@ import { schemaFormOptions } from "@/lib/schema";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
-import {
-  organizationSettingsKeys,
-  organizationSettingsOptions,
-} from "@/queries/organization-settings";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import { MonthLockPicker } from "@/routes/_protected.settings/organization/-components/organization/month-lock-picker";
 import {
   TIME_POLICY_MONTH_ROW_CLASS,
@@ -56,6 +53,7 @@ import {
   timePolicyPatch,
   type TimePolicySettings,
 } from "@/routes/_protected.settings/organization/-components/organization/time-policy.logic";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 export const TimePolicyCard = () => {
@@ -258,9 +256,7 @@ const TimePolicyForm = ({
         onUnconfirmed(next);
       }
     },
-    invalidate: organizationSettingsKeys.byOrganization(
-      user.activeOrganizationId,
-    ),
+    saveOrder: SETTINGS_SAVE_ORDER.timePolicy(user.activeOrganizationId),
     successToast: { title: t("common.saved") },
     onSuccess: () => {
       refreshTimeEntries(queryClient, user.activeOrganizationId);

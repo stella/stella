@@ -74,8 +74,10 @@ describe("ask-user clarification card", () => {
       test(`renders ${format} image labels in ${mode} analysis`, () => {
         const html = renderWithIntl(
           <AskUserCard
+            answer={undefined}
             isAwaitingUser
-            onSubmit={() => {}}
+            onSubmit={async () => await Promise.resolve("sent")}
+            onUnsentWords={() => undefined}
             part={createAskUserPart(
               [
                 {
@@ -108,8 +110,10 @@ describe("ask-user clarification card", () => {
   test("shows only its heading once a later message withdrew it", () => {
     const html = renderWithIntl(
       <AskUserCard
+        answer={undefined}
         isAwaitingUser={false}
-        onSubmit={() => {}}
+        onSubmit={async () => await Promise.resolve("sent")}
+        onUnsentWords={() => undefined}
         part={createAskUserPart([
           {
             question: "Which jurisdiction should I use?",
@@ -127,8 +131,10 @@ describe("ask-user clarification card", () => {
   test("renders free-text prompts as a submit form", () => {
     const html = renderWithIntl(
       <AskUserCard
+        answer={undefined}
         isAwaitingUser
-        onSubmit={() => {}}
+        onSubmit={async () => await Promise.resolve("sent")}
+        onUnsentWords={() => undefined}
         part={createAskUserPart([
           {
             question: "Which jurisdiction should I use?",
@@ -148,8 +154,10 @@ describe("ask-user clarification card", () => {
   test("keeps option chips out of form submission semantics", () => {
     const html = renderWithIntl(
       <AskUserCard
+        answer={undefined}
         isAwaitingUser
-        onSubmit={() => {}}
+        onSubmit={async () => await Promise.resolve("sent")}
+        onUnsentWords={() => undefined}
         part={createAskUserPart([
           {
             options: ["Czech law", "Spanish law"],

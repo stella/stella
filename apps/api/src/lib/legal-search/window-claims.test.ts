@@ -15,6 +15,10 @@ const DATE_ONLY_SELECTORS: Record<string, string> = {
     "owns the predicates and the status-aware rule built on them",
   "src/handlers/legislation/by-eli.ts":
     "point-in-time read: serves the wording on record for a date, labelled with its status",
+  "src/lib/legal-search/statute-expression-batch.ts":
+    "point-in-time read of cited acts: the wording a citation was read against",
+  "src/lib/library/corpus-act-links.ts":
+    "chooses the version a book's citation opens, by the day it was read for",
   "src/lib/legal-search/legislation-works-at-date.ts":
     "batch twin of the point-in-time read",
   "src/handlers/legislation/work-key.ts":

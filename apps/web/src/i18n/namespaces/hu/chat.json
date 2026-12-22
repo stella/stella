@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nincs kiválasztott lehetőség, amelyet törölni lehetne.",
       "placeholder": "Az Ön válasza",
       "rerun": "Újrafuttatás innen",
-      "submit": "Válaszok elküldése"
+      "submit": "Válaszok elküldése",
+      "waitsForOthers": "A többi válaszára vár"
     },
     "attachFile": "Fájl csatolása",
     "attachedImage": "Csatolt kép",

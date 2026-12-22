@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Trascina libri o cartelle di capitoli per importarli",
     "editionLabel": "Etichetta edizione",
     "editionLabelPlaceholder": "2ª edizione, 2025",
+    "editionNotStated": "Edizione non indicata",
     "editionsCount": "{count, plural, one {# edizione} many {# edizioni} other {# edizioni}}",
     "editionsHeading": "Edizioni",
     "empty": "Nessuna opera di riferimento nella tua biblioteca.",

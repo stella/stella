@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Väljaande tähis",
     "editionLabelPlaceholder": "2. väljaanne, 2025",
+    "editionNotStated": "Väljaanne märkimata",
     "editionsCount": "{count, plural, one {# edition} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "Teie raamatukogus ei ole veel ühtegi teost.",
@@ -764,8 +765,8 @@
     "isbnLabel": "ISBN",
     "isbnPlaceholder": "Auto-validated",
     "jurisdictionLabel": "Jurisdiction",
-    "legalStateAsOf": "Legal state as of {date}",
-    "legalStateLabel": "Legal state",
+    "legalStateAsOf": "Õiguslik seis: {date}",
+    "legalStateLabel": "Õiguslik seis",
     "linkedToCaseLaw": "Linked to case law",
     "matchProgress": "Match {current} of {total} in chapter",
     "newCollection": "Uus kogu",
@@ -819,7 +820,7 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Tsiviilseadustiku kommentaar",
-    "yearLabel": "Year"
+    "yearLabel": "Aasta"
   },
   "knowledge": {
     "agentSkills": {

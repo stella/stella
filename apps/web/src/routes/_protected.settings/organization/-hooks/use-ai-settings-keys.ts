@@ -5,10 +5,9 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { api } from "@/lib/api";
-import { deepLKeys } from "@/lib/deepl/queries";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
-import { webSearchKeysKeys } from "@/lib/web-search/queries";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 
 import type {
   KeySettingsDraft,
@@ -79,7 +78,10 @@ const useKeySection = (section: KeySection) => {
       type: "handler",
       handlerId: `settings.key.${section}.${change.action}`,
     }),
-    invalidate: section === "deepl" ? deepLKeys.all : webSearchKeysKeys.all,
+    saveOrder:
+      section === "deepl"
+        ? SETTINGS_SAVE_ORDER.deepLKey
+        : SETTINGS_SAVE_ORDER.webSearchKeys,
     mutationFn: saveKey,
     onSuccess: () => {
       setDraft({ action: "untouched" });

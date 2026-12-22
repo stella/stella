@@ -11,8 +11,7 @@ import { useState } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
-import { useQuery } from "@tanstack/react-query";
-import { useRouteContext } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
@@ -49,15 +48,19 @@ import {
 } from "@/components/drag-and-drop-live-region.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   draggable,
   dropTargetForElements,
 } from "@/lib/drag-and-drop/element-registration";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { documentTypesOptions, knowledgeKeys } from "@/lib/knowledge/queries";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import { documentTypesOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -76,34 +79,48 @@ type DocumentType = {
   sortOrder: number;
 };
 
-// Shared across the settings list and the playbook editor's Type picker, so
-// invalidating the factory's root refreshes wherever the taxonomy is shown.
-const documentTypesInvalidationKey = knowledgeKeys.documentTypes.root;
+/** The types in the order they were saved in; one it does not name goes last. */
+const inDocumentTypeOrder = <TItem extends { id: SafeId<"documentType"> }>(
+  items: readonly TItem[],
+  orderedIds: readonly SafeId<"documentType">[],
+): TItem[] => {
+  const position = new Map(orderedIds.map((id, index) => [id, index]));
+  return items.toSorted(
+    (left, right) =>
+      (position.get(left.id) ?? orderedIds.length) -
+      (position.get(right.id) ?? orderedIds.length),
+  );
+};
 
 export const DocumentTypesCard = () => {
   const t = useTranslations();
-  const activeOrganizationId = useRouteContext({
-    from: "/_protected",
-    select: (ctx) => ctx.user.activeOrganizationId,
-  });
+  const { activeOrganizationId } = useAuthenticatedUser();
 
-  const settingsQuery = useQuery(documentTypesOptions(activeOrganizationId));
+  const queryClient = useQueryClient();
+  const options = documentTypesOptions(activeOrganizationId);
+  const settingsQuery = useQuery(options);
   const settingsView = queryView(settingsQuery, {
     isEmpty: (data) => data.items.length === 0,
   });
   const data = settingsView.type === "items" ? settingsView.items : undefined;
-  const items = data ? data.items : [];
+  const storedItems = data ? data.items : [];
 
   const [newLabel, setNewLabel] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<DocumentType | null>(null);
+  const createDocumentType = resourceMutation({
+    mutation: "createDocumentType",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (label: string, request: IdempotentRequest) =>
+      unwrapApiResponse(await api["document-types"].post({ label }, request)),
+  });
   const createMutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: "DocumentTypesCard.createMutation.useSettingsMutation",
     },
-    mutationFn: async (label: string, request) =>
-      unwrapApiResponse(await api["document-types"].post({ label }, request)),
-    invalidate: documentTypesInvalidationKey,
+    mutationFn: createDocumentType,
+    saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: {
       title: t("errors.actionFailed"),
       description: t("errors.actionFailed"),
@@ -111,30 +128,58 @@ export const DocumentTypesCard = () => {
     onSuccess: () => setNewLabel(""),
   });
 
+  const reorderDocumentTypes = resourceMutation({
+    mutation: "reorderDocumentTypes",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (orderedIds: SafeId<"documentType">[]) =>
+      unwrapApiResponse(
+        await api["document-types"].reorder.post({ orderedIds }),
+      ),
+  });
   const reorderMutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: "DocumentTypesCard.reorderMutation.useSettingsMutation",
     },
-    mutationFn: async (orderedIds: SafeId<"documentType">[]) =>
-      unwrapApiResponse(
-        await api["document-types"].reorder.post({ orderedIds }),
-      ),
-    invalidate: documentTypesInvalidationKey,
-    invalidateOn: "settled",
+    mutationFn: reorderDocumentTypes,
+    saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: { title: t("errors.actionFailed") },
+    // Shown until the refreshed list arrives.
+    onSuccess: (_data, orderedIds) => {
+      queryClient.setQueryData(options.queryKey, (current) =>
+        current === undefined
+          ? current
+          : {
+              ...current,
+              items: inDocumentTypeOrder(current.items, orderedIds),
+            },
+      );
+    },
   });
 
+  // The order last submitted shows at once and is what the next move changes.
+  // A refusal leaves the stored order, which shows again.
+  const items = reorderMutation.isPending
+    ? inDocumentTypeOrder(storedItems, reorderMutation.variables)
+    : storedItems;
+
+  const deleteDocumentType = resourceMutation({
+    mutation: "deleteDocumentType",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (documentTypeId: SafeId<"documentType">) =>
+      unwrapApiResponse(
+        await api["document-types"]({ documentTypeId }).delete(),
+      ),
+  });
   const deleteMutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: "DocumentTypesCard.deleteMutation.useSettingsMutation",
     },
-    mutationFn: async (documentTypeId: SafeId<"documentType">) =>
-      unwrapApiResponse(
-        await api["document-types"]({ documentTypeId }).delete(),
-      ),
-    invalidate: documentTypesInvalidationKey,
+    mutationFn: deleteDocumentType,
+    saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     // Surfaces the API's "in use by N playbook(s)" guard message.
     errorToast: {
       title: t("settings.organization.documentTypes.deleteFailed"),
@@ -199,7 +244,6 @@ export const DocumentTypesCard = () => {
             <DocumentTypeRow
               canMoveDown={index < items.length - 1}
               canMoveUp={index > 0}
-              isReordering={reorderMutation.isPending}
               key={item.id}
               onMoveDown={() => handleMove(index, 1)}
               onMoveUp={() => handleMove(index, -1)}
@@ -298,7 +342,6 @@ type DocumentTypeRowProps = {
   type: DocumentType;
   canMoveUp: boolean;
   canMoveDown: boolean;
-  isReordering: boolean;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onReorder: (
@@ -312,13 +355,13 @@ export const DocumentTypeRow = ({
   type,
   canMoveUp,
   canMoveDown,
-  isReordering,
   onMoveUp,
   onMoveDown,
   onReorder,
   onRequestDelete,
 }: DocumentTypeRowProps) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const [rowRef, setRowRef] = useState<HTMLLIElement | null>(null);
   const [gripRef, setGripRef] = useState<HTMLButtonElement | null>(null);
   const [isDropTarget, setIsDropTarget] = useState(false);
@@ -379,18 +422,24 @@ export const DocumentTypeRow = ({
     );
   }, [rowRef, gripRef, type.id, type.label, handleReorder]);
 
-  const renameMutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "DocumentTypeRow.renameMutation.useSettingsMutation",
-    },
+  const renameDocumentType = resourceMutation({
+    mutation: "renameDocumentType",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (label: string) =>
       unwrapApiResponse(
         await api["document-types"]({ documentTypeId: type.id }).patch({
           label,
         }),
       ),
-    invalidate: documentTypesInvalidationKey,
+  });
+  const renameMutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "DocumentTypeRow.renameMutation.useSettingsMutation",
+    },
+    mutationFn: renameDocumentType,
+    saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: {
       title: t("errors.actionFailed"),
       description: t("errors.actionFailed"),
@@ -417,13 +466,13 @@ export const DocumentTypeRow = ({
     {
       label: t("common.moveUp"),
       icon: <ArrowUpIcon className="size-3.5" />,
-      disabled: !canMoveUp || isReordering,
+      disabled: !canMoveUp,
       onClick: onMoveUp,
     },
     {
       label: t("common.moveDown"),
       icon: <ArrowDownIcon className="size-3.5" />,
-      disabled: !canMoveDown || isReordering,
+      disabled: !canMoveDown,
       onClick: onMoveDown,
     },
     {

@@ -195,6 +195,9 @@ const SQL_HELPER_CALLERS = {
   "apps/api/src/lib/legal-search/legislation-work-names.ts": "search",
   "apps/api/src/lib/legal-search/legislation-facet-refresh.ts": "search",
   "apps/api/src/mcp/legislation-tools.ts": "search",
+  // A library citation is read against a searchable act and opens its page.
+  "apps/api/src/lib/library/act-provisions.ts": "search",
+  "apps/api/src/lib/library/corpus-act-links.ts": "pages",
 } as const satisfies Record<string, "pages" | "search">;
 
 /**
@@ -205,6 +208,7 @@ const SQL_HELPER_CALLERS = {
 const SQL_HELPER_DEFINERS = [
   "apps/api/src/lib/legal-search/legislation-redistribution.ts",
   "apps/api/src/lib/legal-search/legislation-version-blocks.ts",
+  "apps/api/src/lib/legal-search/statute-expression-batch.ts",
   "apps/api/src/handlers/legislation/by-eli.ts",
   "apps/api/src/handlers/legislation/get.ts",
   "apps/api/src/handlers/legislation/work-key.ts",

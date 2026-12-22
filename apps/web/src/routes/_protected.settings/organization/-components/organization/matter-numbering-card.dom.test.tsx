@@ -95,6 +95,7 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { MatterNumberingCard } = await import("./matter-numbering-card");
 
 afterEach(() => {
@@ -119,6 +120,7 @@ const mountAndSave = async (reply: Reply) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  await client.query(sessionOptions);
   const view = render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">

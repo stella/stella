@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Leidimo žymuo",
     "editionLabelPlaceholder": "2-asis leidimas, 2025",
+    "editionNotStated": "Leidimas nenurodytas",
     "editionsCount": "{count, plural, one {# edition} few {# editions} many {# editions} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "Jūsų bibliotekoje dar nėra leidinių.",
@@ -764,8 +765,8 @@
     "isbnLabel": "ISBN",
     "isbnPlaceholder": "Auto-validated",
     "jurisdictionLabel": "Jurisdiction",
-    "legalStateAsOf": "Legal state as of {date}",
-    "legalStateLabel": "Legal state",
+    "legalStateAsOf": "Teisinė būklė {date}",
+    "legalStateLabel": "Teisinė būklė",
     "linkedToCaseLaw": "Linked to case law",
     "matchProgress": "Match {current} of {total} in chapter",
     "newCollection": "Nauja kolekcija",
@@ -819,7 +820,7 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Civilinio kodekso komentaras",
-    "yearLabel": "Year"
+    "yearLabel": "Metai"
   },
   "knowledge": {
     "agentSkills": {

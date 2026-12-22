@@ -12,6 +12,11 @@ import {
   askUserInputSchema,
   type AskUserQuestion,
 } from "@stll/api-contract/chat-ask-user";
+import {
+  type AskUserDraft,
+  initialAskUserDrafts,
+  unsentAskUserWords,
+} from "@stll/api-contract/chat-ask-user-draft";
 import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
 import {
   type CreateDocumentInput,
@@ -126,6 +131,33 @@ type PendingAsk = {
   readonly questions: readonly AskUserQuestion[];
   readonly call: StoredToolCall;
 };
+
+/** What the person entered for each ask of a turn, by interrupt id. */
+export type AskDrafts = Readonly<
+  Record<string, Readonly<Record<number, AskUserDraft>>>
+>;
+
+export const draftsOfAsk = (drafts: AskDrafts, interruptId: string) =>
+  Object.hasOwn(drafts, interruptId) ? (drafts[interruptId] ?? {}) : {};
+
+/**
+ * The person's own words in a turn's steps that closed without sending, with
+ * the question each answers (`unsentAskUserWords`), in the order asked.
+ */
+export const unsentStepWords = (
+  asks: readonly Pick<PendingAsk, "interruptId" | "questions">[],
+  drafts: AskDrafts,
+): string =>
+  asks
+    .map(({ interruptId, questions }) =>
+      unsentAskUserWords(
+        questions,
+        draftsOfAsk(drafts, interruptId),
+        initialAskUserDrafts(questions),
+      ),
+    )
+    .filter((words) => words !== "")
+    .join("\n\n");
 
 /**
  * Whose calls a paused turn holds: stella's own models (`cloud`), or a

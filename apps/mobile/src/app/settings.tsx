@@ -21,23 +21,28 @@ import { AppUpdateBanner } from "@/components/app-update-banner";
 import { DevicePrivacySetting } from "@/components/device-privacy-setting";
 import { DictationSetting } from "@/components/dictation-setting";
 import { screenStyles } from "@/components/empty-state-screen";
+import { NotificationPreferencesSetting } from "@/components/notification-preferences-setting";
 import { useCurrentUser } from "@/components/role";
 import { UserAvatar } from "@/components/user-avatar";
 import { accountPageUrl } from "@/connection/account-page";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
+  BellIcon,
   ChevronRightIcon,
   DictateIcon,
   ExternalLinkIcon,
   KeyboardIcon,
 } from "@/icons.gen";
 import { keyboardDictationAvailable } from "@/native/keyboard-dictation";
+import { getPhonePush } from "@/native/push-device";
 import {
   readTimerActivityDetails,
   TIMER_ACTIVITY_PUSH,
   writeTimerActivityDetails,
 } from "@/native/timer-activity-device";
+import { notificationPreferencesFor } from "@/state/notification-preferences";
+import type { NotificationPreferencesStore } from "@/state/notification-preferences";
 import { useUiColors } from "@/theme";
 
 const serverHostOf = (serverUrl: string | null): string | null => {
@@ -61,6 +66,7 @@ const SettingsScreen = () => {
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [dictationOpen, setDictationOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const session =
     state.status === "signed-in" ? (state.source.session() ?? null) : null;
   const serverUrl = session?.serverUrl ?? null;
@@ -105,6 +111,18 @@ const SettingsScreen = () => {
 
         {session !== null && state.status === "signed-in" ? (
           <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
+            <SettingsDisclosureRow
+              Icon={BellIcon}
+              label={t("notifications.title")}
+              last={false}
+              onPress={() => {
+                // Each opening reads what other devices saved; a save still
+                // on its way keeps the value it shows.
+                void notificationPreferencesFor(state.source).refresh();
+                void getPhonePush().refresh();
+                setNotificationsOpen(true);
+              }}
+            />
             <SettingsDisclosureRow
               Icon={DictateIcon}
               label={t("settings.dictationTitle")}
@@ -177,6 +195,14 @@ const SettingsScreen = () => {
           open={dictationOpen}
           session={session}
           source={state.source}
+        />
+      ) : null}
+
+      {session !== null && state.status === "signed-in" ? (
+        <NotificationsSheet
+          onOpenChange={setNotificationsOpen}
+          open={notificationsOpen}
+          store={notificationPreferencesFor(state.source)}
         />
       ) : null}
     </>
@@ -300,6 +326,38 @@ const DictationSheet = ({
             key={session.signInId}
             session={session}
             source={source}
+          />
+        </ScrollView>
+      </SheetPopup>
+    </Sheet>
+  );
+};
+
+const NotificationsSheet = ({
+  onOpenChange,
+  open,
+  store,
+}: {
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly store: NotificationPreferencesStore;
+}) => {
+  const t = useTranslations();
+  return (
+    <Sheet onOpenChange={onOpenChange} open={open}>
+      <SheetPopup>
+        <SheetHeader>
+          <SheetTitle>{t("notifications.title")}</SheetTitle>
+          <SheetClose>{t("signIn.done")}</SheetClose>
+        </SheetHeader>
+        <ScrollView
+          alwaysBounceVertical={false}
+          contentContainerStyle={{ paddingBottom: 24 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <NotificationPreferencesSetting
+            phonePush={getPhonePush()}
+            store={store}
           />
         </ScrollView>
       </SheetPopup>

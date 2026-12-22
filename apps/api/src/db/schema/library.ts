@@ -141,8 +141,8 @@ export const libraryEditions = p.pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     workId: safeUuid<"libraryWork">("work_id").notNull(),
-    /** Human-readable edition label (e.g. "2nd edition, 2025"). */
-    editionLabel: p.varchar("edition_label", { length: 128 }).notNull(),
+    /** Edition label the book states (e.g. "2nd edition, 2025"); null when unknown. */
+    editionLabel: p.varchar("edition_label", { length: 128 }),
     publicationYear: p.integer("publication_year"),
     publisher: p.varchar({ length: 160 }),
     isbn: p.varchar({ length: 32 }),

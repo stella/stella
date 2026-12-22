@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Edition label",
     "editionLabelPlaceholder": "2nd edition, 2025",
+    "editionNotStated": "Edition not stated",
     "editionsCount": "{count, plural, one {# edition} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "No reference works in your library yet.",

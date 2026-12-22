@@ -210,7 +210,8 @@
       "noOptionsSelected": "Non ci sono opzioni selezionate da deselezionare.",
       "placeholder": "La tua risposta",
       "rerun": "Riesegui da qui",
-      "submit": "Invia risposte"
+      "submit": "Invia risposte",
+      "waitsForOthers": "In attesa delle altre risposte"
     },
     "attachFile": "Allega file",
     "attachedImage": "Immagine allegata",

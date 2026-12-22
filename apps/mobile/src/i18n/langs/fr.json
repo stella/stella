@@ -998,6 +998,59 @@
   "network": {
     "offline": "Hors ligne · synchronisation dès le retour en ligne"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "Dans l’app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quand votre organisation publie une annonce.",
+          "title": "Annonces"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quand un workflow attend votre approbation.",
+          "title": "Approbations"
+        },
+        "flowRunCompleted": {
+          "description": "Quand un workflow que vous avez lancé se termine.",
+          "title": "Workflows terminés"
+        },
+        "flowRunFailed": {
+          "description": "Quand un workflow que vous avez lancé échoue.",
+          "title": "Workflows échoués"
+        },
+        "localRunLimitReset": {
+          "description": "Quand l’agent de programmation de votre ordinateur peut reprendre une conversation que vous avez suivie.",
+          "title": "L’agent peut reprendre"
+        },
+        "mention": {
+          "description": "Quand quelqu’un vous mentionne dans un commentaire.",
+          "title": "Mentions"
+        },
+        "reportExportFailed": {
+          "description": "Quand un export de rapport que vous avez lancé échoue.",
+          "title": "Exports de rapports échoués"
+        },
+        "reportExportSucceeded": {
+          "description": "Quand un export de rapport que vous avez lancé est prêt.",
+          "title": "Exports de rapports prêts"
+        },
+        "taskAssigned": {
+          "description": "Quand quelqu’un vous attribue une tâche.",
+          "title": "Tâches attribuées"
+        }
+      },
+      "loadFailed": "Vos réglages de notifications n’ont pas pu être chargés.",
+      "pushNotAllowed": "Le push n’est pas activé pour stella sur ce téléphone. Autorisez les notifications dans Réglages, puis revenez ici.",
+      "pushUnsupported": "Cette version de l’app ne peut pas recevoir de notifications push.",
+      "saveFailed": "Ce réglage n’a pas pu être enregistré. Réessayez.",
+      "saveUnconfirmed": "Votre serveur n’a pas répondu : ce réglage n’est peut-être pas enregistré. Rechargez pour voir ce qui a été enregistré."
+    },
+    "title": "Vos notifications"
+  },
   "palette": {
     "noResults": "Aucun résultat pour « {query} »",
     "placeholder": "Rechercher des dossiers et des conversations, ou lancer une commande"

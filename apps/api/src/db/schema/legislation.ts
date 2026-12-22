@@ -2,12 +2,17 @@ import type { SQLWrapper } from "drizzle-orm";
 import * as p from "drizzle-orm/pg-core";
 
 import {
+  LEGISLATION_BINDING_NOT_STATED,
+  LEGISLATION_BINDING_STATUSES,
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_IDENTITY_MODES,
   LEGISLATION_WINDOW_DISPOSITION_BASES,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
-import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
+import type {
+  LegislationBindingStatus,
+  LegislationWindowDispositionBasis,
+} from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { STATUTE_SLUG_PATTERN } from "@stll/api-contract/statute-route";
@@ -308,6 +313,15 @@ export const legislationDocuments = p.pgTable(
     wordingPublication: jsonb(
       "wording_publication",
     ).$type<LegislationWordingPublication>(),
+    /**
+     * Whether this text is the legally binding one, as its source states;
+     * `not-stated` where the source says nothing.
+     */
+    bindingStatus: p
+      .varchar("binding_status", { length: 32 })
+      .$type<LegislationBindingStatus>()
+      .notNull()
+      .default(LEGISLATION_BINDING_NOT_STATED),
     fulltext: p.text(),
     sections: jsonb().$type<DecisionSection[]>(),
     documentAst: jsonb("document_ast").$type<DocumentAst | EmptyAst>(),
@@ -392,6 +406,10 @@ export const legislationDocuments = p.pgTable(
     p.check(
       "legislation_documents_wording_publication_shape",
       WORDING_PUBLICATION_SHAPE,
+    ),
+    p.check(
+      "legislation_documents_binding_status_values",
+      sql`${t.bindingStatus} IN (${sqlValues(LEGISLATION_BINDING_STATUSES)})`,
     ),
     p.check(
       "legislation_documents_identity_mode_values",

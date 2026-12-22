@@ -29,9 +29,10 @@ const config = {
     "computer, asked you: an approval of one step or a blocking question. " +
     "The turn keeps running while it waits; the answer goes to the run " +
     "beside it. An answer is keyed by its request: the first one reaches " +
-    "the run and a repeat replays its receipt. `answered`: on its way, and " +
-    "the turn's stream says once the run took it. `already_resolved`: the " +
-    "run had taken an answer to it. `expired` with an `expiry` " +
+    "the run and the same answer again replays its receipt. `answered`: on " +
+    "its way, and the turn's stream says once the run took it. " +
+    "`already_resolved`: another answer to it is on its way or was taken, " +
+    "and this one was not sent. `expired` with an `expiry` " +
     "(`run_finished`, `run_failed`, `withdrawn`, `run_lost`): the run no " +
     "longer waits for it. `cancelled`: the turn was stopped first. " +
     "`refused` with a `reason` (`invalid_answer`, `run_full`). A request " +

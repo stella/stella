@@ -38,7 +38,11 @@ export const loadRateEntry = async ({
 
     if (tables.length === 0) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Rate table not found" }),
+        new HandlerError({
+          status: 404,
+          code: "rate_table_not_found",
+          message: "Rate table not found",
+        }),
       );
     }
 
@@ -60,7 +64,11 @@ export const loadRateEntry = async ({
 
     if (!existing) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Rate entry not found" }),
+        new HandlerError({
+          status: 404,
+          code: "rate_entry_not_found",
+          message: "Rate entry not found",
+        }),
       );
     }
 

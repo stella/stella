@@ -49,6 +49,11 @@ export default {
         reason:
           "Replays each scripted chat request against the live tools and mints that request's registry, as send-message does; refs never outlive the replayed request.",
       },
+      {
+        path: "apps/api/evals/document-review-routing.ts",
+        reason:
+          "Builds one chat request's prompt offline and mints that request's refs, as send-message does; refs never outlive the request.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

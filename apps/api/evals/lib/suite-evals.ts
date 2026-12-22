@@ -49,6 +49,11 @@ export const SUITE_EVALS = {
     before: [],
     type: SUITE_EVAL_TYPE.tested,
   },
+  "document-review-routing": {
+    file: "document-review-routing.ts",
+    before: [],
+    type: SUITE_EVAL_TYPE.tested,
+  },
   "sharepoint-refusal": {
     file: "sharepoint-refusal.ts",
     before: [],

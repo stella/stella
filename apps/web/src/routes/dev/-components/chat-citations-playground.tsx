@@ -175,7 +175,7 @@ export function ChatCitationsPlayground({
               isGenerating={frame.isGenerating}
               key={`run-${run}`}
               messages={frame.messages}
-              onAskUserSubmit={noop}
+              onAskUserSubmit={() => undefined}
               onCreateDocumentResolve={noop}
               onOpenCreatedDocument={noop}
               onResend={noop}

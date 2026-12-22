@@ -104,6 +104,7 @@ const promptFor = async (
       toolAvailability: {
         docxEditMode: null,
         templateAuthoring: false,
+        documentReview: false,
         webResearch: false,
         folioAgentDocTools: false,
         library: options.library ?? false,

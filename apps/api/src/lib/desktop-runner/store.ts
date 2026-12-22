@@ -3130,19 +3130,20 @@ export const readRunRequestClosure = async (
 };
 
 /**
- * Whether an answer to request `requestId` of run `runId` is queued: an
- * approval's decision or a question's answers, keyed by the request.
+ * The command that answers request `requestId` of run `runId`, as the queue
+ * stores it: an approval's decision or a question's answers, keyed by the
+ * request. `null` while none is queued.
  */
-export const readRunRequestAnswered = async (
+export const readRunRequestAnswer = async (
   db: Pick<DesktopRunnerDb, "select">,
   {
     owner,
     runId,
     requestId,
   }: { owner: RunOwner; runId: string; requestId: string },
-): Promise<boolean> => {
+): Promise<{ payload: unknown } | null> => {
   const [answer] = await db
-    .select({ id: desktopRunnerCommands.id })
+    .select({ payload: desktopRunnerCommands.payload })
     .from(desktopRunnerCommands)
     .innerJoin(runs, eq(runs.runId, desktopRunnerCommands.runId))
     .where(
@@ -3158,7 +3159,7 @@ export const readRunRequestAnswered = async (
       ),
     )
     .limit(1);
-  return answer !== undefined;
+  return answer ?? null;
 };
 
 export type ChatTurnRunOptions = { owner: RunOwner; chat: ChatRunBinding };

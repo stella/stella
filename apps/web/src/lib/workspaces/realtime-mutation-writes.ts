@@ -514,6 +514,27 @@ export const RESOURCE_MUTATION_WRITES = {
   deleteMemory: [
     { type: "handler-route", method: "DELETE", route: "/memories/:memoryId" },
   ],
+  createBillingCode: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/billing-codes/:workspaceId",
+    },
+  ],
+  updateBillingCode: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/billing-codes/:workspaceId",
+    },
+  ],
+  deleteBillingCode: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/billing-codes/:workspaceId",
+    },
+  ],
   createTeamBillingCode: [
     { type: "handler-route", method: "PUT", route: "/firm-billing-codes" },
   ],
@@ -522,6 +543,48 @@ export const RESOURCE_MUTATION_WRITES = {
   ],
   deleteTeamBillingCode: [
     { type: "handler-route", method: "DELETE", route: "/firm-billing-codes" },
+  ],
+  createRateTable: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  updateRateTable: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  deleteRateTable: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  createRateEntry: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  deleteRateEntry: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  updateRateArrangement: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/arrangement",
+    },
   ],
   createRateCard: [
     { type: "handler-route", method: "PUT", route: "/rate-cards" },
@@ -891,6 +954,144 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/organization-settings/web-search-key",
+    },
+  ],
+  updateAnonymizationDenyList: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/anonymization-blacklist",
+    },
+  ],
+  addOrganizationDataBox: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/correspondence/data-boxes",
+    },
+  ],
+  removeOrganizationDataBox: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/correspondence/data-boxes/:boxId",
+    },
+  ],
+  saveBusinessRegistryCredential: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/business-registry-credentials",
+    },
+  ],
+  removeBusinessRegistryCredential: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/business-registry-credentials",
+    },
+  ],
+  createDocumentType: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/document-types",
+    },
+  ],
+  renameDocumentType: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/document-types/:documentTypeId",
+    },
+  ],
+  reorderDocumentTypes: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/document-types/reorder",
+    },
+  ],
+  deleteDocumentType: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/document-types/:documentTypeId",
+    },
+  ],
+  changeNumberSeries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/number-series",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/number-series/:numberSeriesId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/number-series/:numberSeriesId/default",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/number-series/:numberSeriesId/archive",
+    },
+  ],
+  changeVatRates: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/vat-rates",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/vat-rates/:vatRateId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/vat-rates/:vatRateId/archive",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/vat-rates/apply-preset",
+    },
+  ],
+  changeFeatureEnrolment: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/feature-enrolments/:featureId",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/feature-enrolments/:featureId",
+    },
+  ],
+  setSharepointEnablement: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/sharepoint/enablement",
+    },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/sharepoint/capabilities",
+    },
+  ],
+  updateSkillResource: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/skills/:skillId/resources",
     },
   ],
   updateDocumentDesigns: [

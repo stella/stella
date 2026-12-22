@@ -998,6 +998,59 @@
   "network": {
     "offline": "Offline · změny se synchronizují po připojení"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "V aplikaci",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Když vaše organizace zveřejní oznámení.",
+          "title": "Oznámení organizace"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Když workflow čeká na vaše schválení.",
+          "title": "Schvalování"
+        },
+        "flowRunCompleted": {
+          "description": "Když workflow, které jste spustili, skončí.",
+          "title": "Dokončená workflow"
+        },
+        "flowRunFailed": {
+          "description": "Když workflow, které jste spustili, selže.",
+          "title": "Neúspěšná workflow"
+        },
+        "localRunLimitReset": {
+          "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
+          "title": "Agent může pokračovat"
+        },
+        "mention": {
+          "description": "Když vás někdo zmíní v komentáři.",
+          "title": "Zmínky"
+        },
+        "reportExportFailed": {
+          "description": "Když export reportu, který jste spustili, selže.",
+          "title": "Neúspěšné exporty reportů"
+        },
+        "reportExportSucceeded": {
+          "description": "Když je export reportu, který jste spustili, připravený.",
+          "title": "Hotové exporty reportů"
+        },
+        "taskAssigned": {
+          "description": "Když vám někdo přidělí úkol.",
+          "title": "Přidělené úkoly"
+        }
+      },
+      "loadFailed": "Nastavení oznámení se nepodařilo načíst.",
+      "pushNotAllowed": "Push oznámení nejsou pro aplikaci stella v tomto telefonu zapnutá. Povolte oznámení v Nastavení a pak se vraťte sem.",
+      "pushUnsupported": "Tato verze aplikace neumí přijímat push oznámení.",
+      "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
+      "saveUnconfirmed": "Server neodpověděl, takže toto nastavení možná není uložené. Načtěte znovu a uvidíte, co se uložilo."
+    },
+    "title": "Oznámení"
+  },
   "palette": {
     "noResults": "Nic neodpovídá „{query}“",
     "placeholder": "Hledejte spisy a konverzace, nebo spusťte příkaz"
