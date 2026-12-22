@@ -7,6 +7,7 @@ import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { queryResultWithExpectedRefusal } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   type SkillBuild,
@@ -18,7 +19,7 @@ import {
   type SkillBuildEdit,
 } from "@/routes/knowledge/-member/skill-build/skill-build.logic";
 
-const isVersionConflict = (error: unknown) =>
+const isVersionConflict = (error: unknown): error is APIError =>
   APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
 
 type WriteEditArgs = {
@@ -83,14 +84,13 @@ export const useSkillBuildEdit = ({
     scope: { id: `skill-build-${threadId}` },
     mutationFn: async (edit: SkillBuildEdit) => {
       const current = await queryClient.query(options);
-      const first = await Result.tryPromise(
-        async () => await writeEdit({ build: current.build, edit, threadId }),
-      );
+      const first = await queryResultWithExpectedRefusal({
+        run: async () =>
+          await writeEdit({ build: current.build, edit, threadId }),
+        isExpectedRefusal: isVersionConflict,
+      });
       if (Result.isOk(first)) {
         return first.value;
-      }
-      if (!isVersionConflict(first.error.cause)) {
-        throw first.error.cause;
       }
       const latest = await queryClient.query({ ...options, staleTime: 0 });
       return await writeEdit({ build: latest.build, edit, threadId });

@@ -83,14 +83,13 @@ const contextFor = (
 const scopedDbOf = (caller: Caller) =>
   createOrganizationScopedTestDb(testDb, caller);
 
-const succeeded = <T>(result: T): Exclude<T, { code: number }> => {
-  const failure = handlerFailure(result);
-  if (failure !== null) {
-    return panic(`Expected success, got ${JSON.stringify(failure)}`);
-  }
-  // SAFETY: a result that is not a failure is the handler's success value.
-  return result as Exclude<T, { code: number }>;
-};
+const isSuccess = <T>(result: T): result is Exclude<T, { code: number }> =>
+  handlerFailure(result) === null;
+
+const succeeded = <T>(result: T): Exclude<T, { code: number }> =>
+  isSuccess(result)
+    ? result
+    : panic(`Expected success, got ${JSON.stringify(handlerFailure(result))}`);
 
 const start = async (threadId: SafeId<"chatThread">, caller = author()) =>
   succeeded(
@@ -387,7 +386,9 @@ describe("page and chat write the same build", () => {
       patch(created, { language: "sk" }),
     ]);
     expect(
-      results.map((result) => handlerFailure(result)?.code ?? 200).toSorted(),
+      results
+        .map((result) => handlerFailure(result)?.code ?? 200)
+        .toSorted((a, b) => a - b),
     ).toEqual([200, 409]);
   });
 });
@@ -505,7 +506,7 @@ describe("files the author brought", () => {
   test("are recorded against the saved skill, without a chat", async () => {
     const skillId = await insertTestSkill(testDb, {
       ...author(),
-      body: "Podklady pro společnost Vzorová Stavba s.r.o. se ukládají zvlášť.",
+      body: "Podklady pro společnost Stavby Lhotecký s.r.o. se ukládají zvlášť.",
     });
     const { build: created, names } = succeeded(
       await createSkillBuild.handler(
@@ -522,7 +523,7 @@ describe("files the author brought", () => {
       names: [
         {
           kind: "organization",
-          value: expect.stringContaining("Vzorová Stavba s.r.o."),
+          value: expect.stringContaining("Stavby Lhotecký s.r.o."),
         },
       ],
     });

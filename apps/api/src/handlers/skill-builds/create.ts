@@ -70,17 +70,18 @@ const createSkillBuild = createSafeRootHandler(
     user,
   }) {
     const created = yield* Result.await(
-      safeDb((tx) =>
-        insertSkillBuild(tx, {
-          build: toNewBuild(body),
-          interfaceLanguage: extractLangFromRequest(request),
-          memberRole,
-          owner: {
-            organizationId: session.activeOrganizationId,
-            userId: user.id,
-          },
-          recordAuditEvent,
-        }),
+      safeDb(
+        async (tx) =>
+          await insertSkillBuild(tx, {
+            build: toNewBuild(body),
+            interfaceLanguage: extractLangFromRequest(request),
+            memberRole,
+            owner: {
+              organizationId: session.activeOrganizationId,
+              userId: user.id,
+            },
+            recordAuditEvent,
+          }),
       ),
     );
     const build = toSkillBuildResponse(yield* created);

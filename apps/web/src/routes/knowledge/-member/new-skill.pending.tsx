@@ -21,10 +21,7 @@ export const SkillBuildPending = () => (
     <div className="border-b px-6">
       <div className="mx-auto flex h-9 w-full max-w-4xl items-center gap-5 px-2.5 text-sm font-medium">
         <PendingText barClassName="w-14" id="common.files" />
-        <PendingText
-          barClassName="w-14"
-          id="knowledge.agentSkills.create.sources"
-        />
+        <PendingText barClassName="w-14" id="chat.webSearch.sources" />
         <PendingText
           barClassName="w-14"
           id="knowledge.agentSkills.create.checks"

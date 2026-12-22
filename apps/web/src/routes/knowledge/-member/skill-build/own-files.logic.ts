@@ -36,7 +36,7 @@ const isSystemFile = (path: string) =>
 
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
-export const describePaths = (paths: readonly string[]) => {
+const describePaths = (paths: readonly string[]) => {
   const files = paths.filter(
     (path) => !path.endsWith("/") && !isSystemFile(path),
   );

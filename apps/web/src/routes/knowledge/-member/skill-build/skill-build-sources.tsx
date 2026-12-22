@@ -47,6 +47,7 @@ export const SkillBuildSources = ({
   removingKey,
   sources,
 }: SkillBuildSourcesProps) => {
+  const t = useTranslations();
   const tNew = useTranslations("knowledge.agentSkills.create");
   if (sources.length === 0) {
     return (
@@ -63,7 +64,9 @@ export const SkillBuildSources = ({
           </ListGroupHeading>
           <ListGroupDescription>
             {group === "extras"
-              ? tNew("fileCount", { count: countSources(grouped) })
+              ? t("workspaces.filesystem.fileCount", {
+                  count: countSources(grouped),
+                })
               : tNew(GROUP_ORIGIN_KEY[group])}
           </ListGroupDescription>
         </ListGroupHeader>

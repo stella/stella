@@ -333,7 +333,7 @@ export const createSkillBuildTool = ({
       if (writesNothing(input)) {
         return await answer("read", stored);
       }
-      const changes = toChanges(input, stored?.checks ?? []);
+      const changes = toChanges(input, stored === null ? [] : stored.checks);
       if (Result.isError(changes)) {
         return Result.err(changes.error);
       }

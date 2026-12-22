@@ -105,8 +105,8 @@ const SkillBuildTabs = ({
   const edit = useSkillBuildEdit({ organizationId, threadId, userId });
   const [tab, setTab] = useState("files");
 
-  const sources = build?.sources ?? [];
-  const checks = build?.checks ?? [];
+  const sources = build === null ? [] : build.sources;
+  const checks = build === null ? [] : build.checks;
   const sourceCount = countSources(sources);
   const openCount = checks.filter(({ state }) => state === "unverified").length;
 
@@ -120,7 +120,7 @@ const SkillBuildTabs = ({
         <TabsList className="mx-auto w-full max-w-4xl" variant="underline">
           <TabsTab value="files">{t("common.files")}</TabsTab>
           <TabsTab value="sources">
-            {tNew("sources")}
+            {t("chat.webSearch.sources")}
             {sourceCount > 0 && (
               <span className="text-muted-foreground font-normal">
                 {format.number(sourceCount)}
@@ -239,7 +239,7 @@ const SkillBuildTabs = ({
 
 const notesOf = (build: SkillBuild | null): ReadonlyMap<string, string> =>
   new Map(
-    (build?.folders ?? []).flatMap(({ path, note }) =>
+    (build === null ? [] : build.folders).flatMap(({ path, note }) =>
       note === null ? [] : [[path, note]],
     ),
   );

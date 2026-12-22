@@ -47,6 +47,13 @@ type SkillBuildFieldsProps = {
 const matchesCountry = (option: SkillCountryOption, query: string) =>
   createSearchQueryMatcher(query)([option.label, option.code].join(" "));
 
+const primaryFirst = <T extends { isPrimary: boolean }>(
+  items: readonly T[],
+): T[] => [
+  ...items.filter(({ isPrimary }) => isPrimary),
+  ...items.filter(({ isPrimary }) => !isPrimary),
+];
+
 /** Whose law the skill applies, and the language it is written in. */
 export const SkillBuildFields = ({
   country,
@@ -68,14 +75,12 @@ export const SkillBuildFields = ({
   useQueryViewError(settingsView, "SkillBuildFields:settings");
   const practiceJurisdictions =
     settingsView.type === "items"
-      ? settingsView.items.practiceJurisdictions.toSorted(
-          (a, b) => Number(b.isPrimary) - Number(a.isPrimary),
-        )
+      ? primaryFirst(settingsView.items.practiceJurisdictions)
       : [];
 
   const countries = skillCountryOptions({
     countryLabel: (code) => countryName(code, format.displayName),
-    euLabel: format.displayName("EU", { type: "region" }) ?? "EU",
+    euLabel: format.displayName("EU", { type: "region" }),
     isEuMember: (code) => EU_MEMBER_STATES.has(code),
     keep: country,
     locale,
@@ -157,7 +162,7 @@ export const SkillBuildFields = ({
           <ComboboxInput
             clearLabel={t("common.clearSelection")}
             id={`${id}-language`}
-            placeholder={tNew("languagePlaceholder")}
+            placeholder={t("translate.dialog.selectPlaceholder")}
             showClear
             triggerLabel={t("common.showOptions")}
           />

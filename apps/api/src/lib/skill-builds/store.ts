@@ -29,7 +29,6 @@ import {
   canManageSkill,
   loadVisibleSkill,
 } from "@/api/lib/agent-skills/access";
-import { captureError } from "@/api/lib/analytics/capture";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -43,7 +42,8 @@ import {
 } from "@/api/lib/case-law/withdrawn-copy-read";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
@@ -636,6 +636,11 @@ export const writeLockedSkillBuild = async (
   return Result.ok(await toReadable(reader, updated));
 };
 
+const SKILL_LINK_SINK = failureSink({
+  event: "skill_build.skill_link_failed",
+  expected: [],
+});
+
 /**
  * Name the skill a build chat saved, once: later saves of the same skill, or
  * of another one, keep the first. One statement decides it, so a build the
@@ -684,11 +689,9 @@ export const linkSavedSkillToBuild = async ({
   });
   const settled = linked.andThen<unknown, Error>((result) => result);
   if (Result.isError(settled)) {
-    captureError(
-      settled.error,
-      handlerErrorContext("skillBuilds.linkSavedSkillToBuild", {
-        source: "skill-builds",
-      }),
-    );
+    observeFailure(settled.error, {
+      sink: SKILL_LINK_SINK,
+      ctx: { organizationId: owner.organizationId },
+    });
   }
 };

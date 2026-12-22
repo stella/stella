@@ -145,7 +145,9 @@ export const SkillBuildFiles = ({
     if (node.kind === "file" || expandedIds.has(node.id)) {
       return note;
     }
-    const files = tNew("fileCount", { count: countFiles(node) });
+    const files = t("workspaces.filesystem.fileCount", {
+      count: countFiles(node),
+    });
     return note === undefined ? files : tNew("folderNote", { note, files });
   };
 
@@ -187,7 +189,7 @@ export const SkillBuildFiles = ({
               />
             ) : null
           }
-          renderRow={(node, row) =>
+          renderRow={(node, row): ReactNode =>
             use.type === "proposal" ? (
               <ProposedRow
                 key={node.id}
@@ -217,9 +219,14 @@ export const SkillBuildFiles = ({
 };
 
 const allFolders = (nodes: readonly FileTreeNode[]): FileTreeNode[] =>
-  nodes.flatMap((node) =>
-    node.kind === "folder" ? [node, ...allFolders(node.children ?? [])] : [],
-  );
+  nodes.flatMap((node) => {
+    if (node.kind === "file") {
+      return [];
+    }
+    return node.children === undefined
+      ? [node]
+      : [node, ...allFolders(node.children)];
+  });
 
 /** A skill's entry file: always first, and never moved or renamed. */
 export const SkillEntryRow = ({

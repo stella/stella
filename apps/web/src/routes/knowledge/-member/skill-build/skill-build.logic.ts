@@ -149,7 +149,7 @@ export const skillFileNodes = (
 export const countFiles = (node: FileTreeNode): number =>
   node.kind === "file"
     ? 1
-    : (node.children ?? []).reduce((sum, child) => sum + countFiles(child), 0);
+    : (node.children?.reduce((sum, child) => sum + countFiles(child), 0) ?? 0);
 
 export const renamedPath = (path: string, name: string): string => {
   const parent = parentPath(path);
@@ -217,7 +217,7 @@ const checkFolder = (path: string): string => {
     : named;
 };
 
-export type SkillCheckFolder = {
+type SkillCheckFolder = {
   folder: string;
   /** Citations that match their source, corrected ones included. */
   checked: number;
@@ -330,7 +330,10 @@ export const changesOfEdit = (
     case "language":
       return { language: edit.language };
     case "remove_source": {
-      const sources = build?.sources ?? [];
+      if (build === null) {
+        return null;
+      }
+      const { sources } = build;
       const kept = sources.filter(
         (source) => skillBuildSourceKey(source) !== edit.key,
       );

@@ -313,7 +313,7 @@ export const OwnFilesSkill = ({
                             : "filesWithoutEntry",
                           {
                             files: tNew("filesInFolders", {
-                              files: tNew("fileCount", {
+                              files: t("workspaces.filesystem.fileCount", {
                                 count: files.fileCount,
                               }),
                               folders: files.folderCount,
@@ -409,7 +409,7 @@ const OptionalCheck = ({ busy, check, isOn, onToggle }: OptionalCheckProps) => {
           size="sm"
           variant="outline"
         >
-          {tNew(isOn ? "turnOff" : "turnOn")}
+          {t(isOn ? "common.turnOff" : "common.turnOn")}
         </Button>
       </ListItemActions>
     </ListItem>

@@ -7,13 +7,19 @@ import {
   findSkillDraftNames,
   type SkillDraftName,
 } from "@/api/lib/agent-skills/draft-names";
-import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 /** Characters one scan reads; a skill holding more is answered as unread. */
 const SCAN_MAX_CHARS = 1_000_000;
+
+const NAME_SCAN_SINK = failureSink({
+  event: "skill_build.name_scan_failed",
+  expected: [],
+});
 
 /** The names a skill's files hold, or that nobody looked for them. */
 export type SkillNameScan =
@@ -55,18 +61,23 @@ export const scanSavedSkillNames = async ({
           .from(agentSkills)
           .where(eq(agentSkills.id, skillId))
           .limit(1);
-        const files = await tx
-          .select({
-            path: agentSkillResources.path,
-            text: agentSkillResources.content,
-          })
-          .from(agentSkillResources)
-          .where(eq(agentSkillResources.skillId, skillId))
-          .orderBy(asc(agentSkillResources.path))
-          .limit(LIMITS.agentSkillResourcesPerSkill);
+        const files = await readBounded(
+          tx
+            .select({
+              path: agentSkillResources.path,
+              text: agentSkillResources.content,
+            })
+            .from(agentSkillResources)
+            .where(eq(agentSkillResources.skillId, skillId))
+            .orderBy(asc(agentSkillResources.path)),
+          LIMITS.agentSkillResourcesPerSkill,
+        );
+        if (files.type === "overflow") {
+          return null;
+        }
         return [
           ...bodies.map(({ text }) => text),
-          ...files.flatMap(({ path, text }) => [path, text]),
+          ...files.rows.flatMap(({ path, text }) => [path, text]),
         ];
       }),
     );
@@ -84,12 +95,10 @@ export const scanSavedSkillNames = async ({
     return Result.ok<SkillNameScan>({ status: "scanned", names });
   });
   if (Result.isError(scan)) {
-    captureError(
-      scan.error,
-      handlerErrorContext("skillBuilds.scanSavedSkillNames", {
-        source: "skill-builds",
-      }),
-    );
+    observeFailure(scan.error, {
+      sink: NAME_SCAN_SINK,
+      ctx: { organizationId },
+    });
     return { status: "not_scanned" };
   }
   return scan.value;
