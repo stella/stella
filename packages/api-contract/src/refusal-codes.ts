@@ -607,6 +607,8 @@ export type StructuralApiRefusalCode =
   | "style_set_cleanup_pending"
   | "target_file_not_found"
   | "time_entry_invoiced"
+  | "time_entry_not_found"
+  | "time_timer_not_found"
   | "time_entry_limit"
   | "time_entry_narrative_input_required"
   | "time_entry_rate_required"

@@ -162,7 +162,7 @@ const previousInvalidationFor = (factory: string): PreviousInvalidation => {
     case "timeEntriesKeys.all": {
       const target = timeEntriesKeys.all(WORKSPACE_ID);
       const { queryKey, meta } = timeEntriesOptions(WORKSPACE_ID, USER_ID);
-      return { target, readers: [{ queryKey, ...(meta ? { meta } : {}) }] };
+      return { target, readers: [{ queryKey, meta }] };
     }
     case "taskKeys.all": {
       const target = taskKeys.all(WORKSPACE_ID);

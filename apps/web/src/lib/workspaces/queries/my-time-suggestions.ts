@@ -12,7 +12,7 @@ type MyTimeSuggestionsRange = {
   timezoneId: string;
 };
 
-export const myTimeSuggestionsKeys = {
+const myTimeSuggestionsKeys = {
   all: (organizationId: string) => ["myTimeSuggestions", organizationId],
   range: (
     organizationId: string,

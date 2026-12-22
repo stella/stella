@@ -1,6 +1,7 @@
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import {
+  noResourceSetUpdates,
   organizationResourceSetUpdates,
   workspaceResourceSetUpdates,
 } from "@/api/lib/resource-set-realtime";
@@ -173,6 +174,25 @@ export const taskCreateRealtimeUpdates = workspaceResourceSetUpdates([
 
 export const taskRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.ENTITY,
+);
+
+/** Timers are personal: only their owner's own devices show them. */
+export const timerRealtimeUpdates = noResourceSetUpdates(
+  "Personal timers: the owner's devices learn of it from the timers.changed user event `announceTimerChange` sends.",
+);
+
+/**
+ * A timer that ends as a time entry changes the time of its matter and of
+ * its owner's week. The timer itself reaches its owner's devices as every
+ * other timer change does.
+ */
+export const timerCompletionRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TIME_ENTRY,
+);
+
+/** Submitted, approved and returned time spans matters in one call. */
+export const timeReviewRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TIME_ENTRY,
 );
 
 export const timeEntryRealtimeUpdates = workspaceResourceSetUpdates(
