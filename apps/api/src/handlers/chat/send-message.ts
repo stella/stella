@@ -3725,8 +3725,10 @@ export const createSendMessage = (
 
         // Never fails the turn: a failed compaction carries the newest history
         // that fits instead (`compactChatMessages`).
-        const messagesForContext = await dependencies.compactMessagesForContext(
-          {
+        const messagesForContext = await compactBeforeResponse({
+          body,
+          compact: dependencies.compactMessagesForContext,
+          input: {
             abortSignal: createMeteredAIAbortSignal(),
             admission: modelAdmission,
             boundary: thirdPartyBoundary,
@@ -3742,7 +3744,7 @@ export const createSendMessage = (
             userId: user.id,
             workspaceId,
           },
-        );
+        });
         if (isClientConnectionAborted()) {
           yield* Result.await(lifecycle.interruptCurrentTurn());
           return Result.err(
@@ -4646,6 +4648,29 @@ const turnRunModeOf = (
   body: Pick<ChatSendRequest, "runMode" | "runTarget">,
 ): ChatSendRequest["runMode"] =>
   body.runTarget?.kind === "local" ? CHAT_RUN_MODE.agent : body.runMode;
+
+type CompactBeforeResponseOptions = {
+  body: Pick<ChatSendRequest, "consult" | "runMode" | "runTarget">;
+  compact: SendMessageDependencies["compactMessagesForContext"];
+  input: Parameters<SendMessageDependencies["compactMessagesForContext"]>[0];
+};
+
+/**
+ * A harness and a consult's participants read the history as the send hands it
+ * over, so their turns compact it before the response starts. Every other turn
+ * brings it within budget at its own model steps, the first included, inside
+ * the open response, where a summary has the time it needs.
+ */
+const compactBeforeResponse = async ({
+  body,
+  compact,
+  input,
+}: CompactBeforeResponseOptions): ReturnType<
+  SendMessageDependencies["compactMessagesForContext"]
+> =>
+  turnRunModeOf(body) === CHAT_RUN_MODE.agent || body.consult !== undefined
+    ? await compact(input)
+    : { messages: input.messages, notice: null };
 
 type PrepareChatContextProps = {
   /** What the turn may draw on that is one person's own. */
