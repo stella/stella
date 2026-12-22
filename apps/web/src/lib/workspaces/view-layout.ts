@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { ViewLayoutPatch } from "@/lib/api-contract";
+import { toSafeId } from "@/lib/safe-id";
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
 
 /**
@@ -147,8 +148,17 @@ export const applyViewLayoutPatch = (
       return layout.type === "correspondence"
         ? mergeLayout(layout, patch)
         : layout;
-    case "avt":
-      return layout.type === "avt" ? mergeLayout(layout, patch) : layout;
+    case "avt": {
+      if (layout.type !== "avt") {
+        return layout;
+      }
+      const { listId = layout.listId, ...sent } = patch;
+      return {
+        ...layout,
+        ...sent,
+        listId: listId === null ? null : toSafeId<"legalList">(listId),
+      };
+    }
     case "table": {
       if (layout.type !== "table") {
         return layout;
