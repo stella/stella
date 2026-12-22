@@ -56,16 +56,24 @@ const budgetForWindow = (
   };
 };
 
-/** The budget of a run whose model is already resolved. */
-export const compactionBudgetForModel = ({
+/**
+ * The budget of a run whose serving model and prompt are known. The trigger
+ * weighs messages alone, so the history shares what the system prompt and
+ * tools leave of the window.
+ */
+export const compactionBudgetForRun = ({
   model: { modelId, provider },
   orgAIConfig,
+  promptTokens,
 }: {
   model: { modelId: string; provider: TanStackTextProvider };
   orgAIConfig: OrgAIConfig | null;
+  /** The estimated size of the system prompt and tools. */
+  promptTokens: number;
 }): ChatCompactionBudget =>
   budgetForWindow(
-    modelContextWindowTokens({ provider, modelId, orgConfig: orgAIConfig }),
+    modelContextWindowTokens({ provider, modelId, orgConfig: orgAIConfig }) -
+      promptTokens,
   );
 
 /**

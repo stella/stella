@@ -1,5 +1,6 @@
 import {
   convertMessagesToModelMessages,
+  convertSchemaToJsonSchema,
   EventType,
   uiMessagesToWire,
 } from "@tanstack/ai";
@@ -272,6 +273,7 @@ import {
   providerStatusFields,
 } from "@/api/lib/ai-error";
 import type { AIErrorKind } from "@/api/lib/ai-error";
+import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
@@ -287,7 +289,10 @@ import {
   type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
-import { compactionBudgetForModel } from "@/api/lib/chat/compaction-budget";
+import {
+  type ChatCompactionBudget,
+  compactionBudgetForRun,
+} from "@/api/lib/chat/compaction-budget";
 import {
   type ContextNoticeStamp,
   createContextNoticeStamp,
@@ -2870,6 +2875,10 @@ const runChatAttempt = async function* (
       caching,
       compactionAnalytics,
       compactionFeature,
+      // The sandbox's Codex harness runs its own OpenAI model.
+      compactionModel: sandboxRun
+        ? { modelId: sandboxRun.harnessModel, provider: "openai" }
+        : model,
       onHistoryTrimmed,
       model,
       modelId,
@@ -3057,6 +3066,8 @@ type ChatRuntimeMiddlewareProps = {
   caching: CachingDecision;
   compactionAnalytics: TanStackAIAnalyticsCallbacks;
   compactionFeature: ChatCompactionFeature;
+  /** The model whose window the run's history has to fit. */
+  compactionModel: Pick<ResolvedTanStackTextModel, "modelId" | "provider">;
   onHistoryTrimmed: (notice: ChatContextNotice) => void;
   model: ResolvedTanStackTextModel;
   modelId: string | undefined;
@@ -3071,12 +3082,28 @@ type ChatRuntimeMiddlewareProps = {
   threadId: SafeId<"chatThread">;
 };
 
+/** What a request carries besides its messages. */
+const estimatePromptTokens = (
+  config: Pick<ChatMiddlewareConfig, "systemPrompts" | "tools">,
+): number =>
+  estimateTextTokens(
+    JSON.stringify([
+      config.systemPrompts,
+      config.tools.map(({ description, inputSchema, name }) => ({
+        description,
+        inputSchema: convertSchemaToJsonSchema(inputSchema),
+        name,
+      })),
+    ]),
+  );
+
 const createChatRuntimeMiddleware = ({
   abortSignal,
   baseSystem,
   caching,
   compactionAnalytics,
   compactionFeature,
+  compactionModel,
   onHistoryTrimmed,
   model,
   modelId,
@@ -3091,10 +3118,7 @@ const createChatRuntimeMiddleware = ({
   threadId,
 }: ChatRuntimeMiddlewareProps): ChatMiddleware => {
   let lastLoopRecoveryKey: string | null = null;
-  const { preserveTokens, triggerTokens } = compactionBudgetForModel({
-    model,
-    orgAIConfig,
-  });
+  let compactionBudget: ChatCompactionBudget | null = null;
   const terminalHooks = createTanStackTerminalHooks((event) => {
     switch (event.type) {
       case "completed":
@@ -3161,7 +3185,13 @@ const createChatRuntimeMiddleware = ({
       const projectedMessages = browseWebResultsForModel(
         retainToolResultsForModel(config.messages),
       );
+      compactionBudget ??= compactionBudgetForRun({
+        model: compactionModel,
+        orgAIConfig,
+        promptTokens: estimatePromptTokens(config),
+      });
       const compactedMessages = await compactModelMessagesForModel({
+        ...compactionBudget,
         abortSignal,
         aiAnalytics: compactionAnalytics,
         messages: projectedMessages,
@@ -3170,10 +3200,8 @@ const createChatRuntimeMiddleware = ({
         admission: modelAdmission,
         orgAIConfig,
         managedAIResidency,
-        preserveTokens,
         task,
         tenantWorkspaceIds,
-        triggerTokens,
         onSummaryError: (error) => {
           captureError(
             error,

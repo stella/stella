@@ -3,13 +3,17 @@ import type { AnyTextAdapter, ModelMessage, StreamChunk } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { CONTEXT_WINDOW_TOKENS } from "@stll/ai-catalog";
 import { readFailureBrand } from "@stll/errors";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
-import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
+import {
+  compactionBudgetForRun,
+  resolveChatCompactionBudget,
+} from "@/api/lib/chat/compaction-budget";
 import {
   COMPACTION_SYSTEM_PROMPT,
   parseChatCompactionSummary,
@@ -1457,6 +1461,21 @@ describe("per-model compaction budget", () => {
     expect(resolveCompactionTriggerTokens(undefined)).toBe(
       DEFAULT_TRIGGER_TOKENS,
     );
+  });
+
+  test("a run's history and prompt share the window of every catalog model", () => {
+    const promptTokens = 80_000;
+    for (const [modelId, window] of Object.entries(CONTEXT_WINDOW_TOKENS)) {
+      const { triggerTokens } = compactionBudgetForRun({
+        model: { modelId, provider: "openai" },
+        orgAIConfig: null,
+        promptTokens,
+      });
+      expect(triggerTokens).toBeLessThanOrEqual(200_000);
+      if (triggerTokens > DEFAULT_TRIGGER_TOKENS) {
+        expect(promptTokens + triggerTokens * 2).toBeLessThanOrEqual(window);
+      }
+    }
   });
 
   test("scales the preserved tail proportionally to the trigger", () => {
