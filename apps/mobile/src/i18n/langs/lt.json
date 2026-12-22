@@ -809,6 +809,7 @@
     "noResultsHint": "Pabandykite mažiau arba kitų žodžių: terminų, kuriuos vartotų teismo sprendimas, o ne sakinio, kuriuo užduodamas klausimas.",
     "openSource": "Atverti pirminį šaltinį",
     "retry": "Bandyti dar kartą",
+    "searchStopped": "Paieška sustojo nebaigta, todėl gali būti rezultatų, kurių ji nepasiekė. Pabandykite siauresnę paiešką.",
     "share": "Bendrinti",
     "textLeftCorpus": "Šis sprendimas čia nebepasiekiamas",
     "textPending": "Sprendimo tekstas dar gaunamas",

@@ -52,8 +52,8 @@ import {
   searchDecisionsResponseSchema,
 } from "@/api/handlers/case-law/decisions/search-schema";
 import {
+  answeredSearchCallOutcome,
   recordCaseLawSearchCall,
-  SEARCH_CALL_OUTCOME,
   SEARCH_CALL_SURFACE,
   type SearchCallOutcome,
   type SearchCallSettlement,
@@ -118,6 +118,7 @@ import {
 } from "@/api/lib/case-law/decision-read-timing";
 import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { answeredPageOutcome } from "@/api/lib/legal-search/merged-search-part";
 import {
   readPublicLawCountry,
   tPublicLawCountry,
@@ -467,7 +468,7 @@ const searchDecisionsPage = (answer: SearchDecisionsAnswer) =>
   "hits" in answer ? answer : null;
 
 /** How an HTTP search call ended, from what its handler settled with. */
-const searchDecisionsCallOutcome = (
+export const searchDecisionsCallOutcome = (
   settled: SearchCallSettlement<SearchDecisionsAnswer>,
 ): SearchCallOutcome => {
   if (settled.type === "thrown") {
@@ -477,12 +478,10 @@ const searchDecisionsCallOutcome = (
   if (page === null) {
     return caseLawSearchFailureOutcome(settled.answer);
   }
-  if (page.paginationOutcome.type === "truncated") {
-    return SEARCH_CALL_OUTCOME.partial;
-  }
-  return page.hits.length === 0
-    ? SEARCH_CALL_OUTCOME.miss
-    : SEARCH_CALL_OUTCOME.hit;
+  return answeredSearchCallOutcome({
+    outcome: answeredPageOutcome(page),
+    shown: page.hits.length,
+  });
 };
 
 const searchDecisions = createSafeBoundedPublicHandler(

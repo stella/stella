@@ -809,6 +809,7 @@
     "noResultsHint": "Tente menos palavras ou outras: os termos que uma decisão usaria, não a frase em que se faz uma pergunta.",
     "openSource": "Abrir fonte original",
     "retry": "Tente novamente",
+    "searchStopped": "A pesquisa parou antes de terminar, portanto pode haver resultados que ela não alcançou. Tente uma pesquisa mais restrita.",
     "share": "Compartilhar",
     "textLeftCorpus": "Esta decisão não está mais disponível aqui",
     "textPending": "O texto da decisão ainda está sendo obtido",

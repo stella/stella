@@ -31,13 +31,10 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
   searchPageEnd,
-  searchPageOutcome,
-  type SearchPaginationOutcome,
   type SearchPhaseCompletion,
   type SearchTotal,
 } from "@stll/api-contract/search";
@@ -440,6 +437,7 @@ import {
   readWordsAtCopies,
   type RelaxedExclusions,
   relaxedFetchLimit,
+  relaxedPhaseOutcome,
   type RelaxedTopUpOutcome,
   relaxedTopUpOutcome,
   shouldRelaxCaseLawSearch,
@@ -1935,17 +1933,13 @@ export const searchPostgresDecisions = async (
       facets,
       total,
       nextCursor,
-      // The partial statement pages no further than its first page, so a
-      // partial page with rows past it stopped short of its results.
       phases: {
         scan: SEARCH_PAGINATION_COMPLETE,
         partialMatches: relaxed
-          ? {
-              state: "finished",
-              outcome: hasMore
-                ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-                : SEARCH_PAGINATION_COMPLETE,
-            }
+          ? relaxedPhaseOutcome(
+              { provider: "postgres", rows: hitsResult.length, slots: limit },
+              SEARCH_PAGINATION_COMPLETE,
+            )
           : SEARCH_PHASE_NOT_DUE,
       },
       pageReach: SEARCH_PAGE_REACH.REACHED,
@@ -4530,20 +4524,18 @@ const topUpSignal = (
  * is reported, and its state goes back to the caller, so a page short of its
  * partial matches does not read as a complete one.
  */
-const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
+const settledRelaxedTopUp = <
+  Hits extends { completion: SearchPhaseCompletion },
+>(
   outcome: RelaxedTopUpOutcome<Hits> | null,
-  none: Hits,
-): { value: Hits; completion: SearchPhaseCompletion } => {
+) => {
+  const none = { hits: [], scan: emptyCorpusIndexScan() };
   if (outcome === null) {
-    return { value: none, completion: SEARCH_PHASE_NOT_DUE };
+    return { ...none, completion: SEARCH_PHASE_NOT_DUE };
   }
   switch (outcome.type) {
     case "read":
-      // Its own scan's stop is the phase's: finished is not complete.
-      return {
-        value: outcome.value,
-        completion: { state: "finished", outcome: outcome.value.outcome },
-      };
+      return outcome.value;
     case "degraded":
       // Its budget ran out, as a bounded optional step may: an incomplete
       // answer, counted, and not an error.
@@ -4552,7 +4544,7 @@ const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
         reason: "relaxed_top_up_skipped",
         count: 1,
       });
-      return { value: none, completion: { state: "skipped" } };
+      return { ...none, completion: { state: "skipped" } as const };
     case "skipped":
       observeFailure(outcome.error, { sink: RELAXED_TOP_UP_SKIPPED_SINK });
       reportCaseLawIncompleteAnswer({
@@ -4560,7 +4552,7 @@ const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
         reason: "relaxed_top_up_skipped",
         count: 1,
       });
-      return { value: none, completion: { state: "skipped" } };
+      return { ...none, completion: { state: "skipped" } as const };
     default:
       outcome satisfies never;
       return panic("Unhandled relaxed top-up outcome");
@@ -5836,7 +5828,10 @@ const answerCorpusIndexSearch = async (
       return Result.ok({
         hits: [],
         scan: emptyCorpusIndexScan(),
-        outcome: SEARCH_PAGINATION_COMPLETE,
+        completion: {
+          state: "finished",
+          outcome: SEARCH_PAGINATION_COMPLETE,
+        } as const,
       });
     }
     const needed = limit - page.hits.length;
@@ -5954,13 +5949,15 @@ const answerCorpusIndexSearch = async (
     return Result.ok({
       hits: relaxedHitsPage.hits,
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
-      // The relaxed scan's own stop: a page cut at its exclusion budget, or
-      // one that read empty, is not the end of the partial matches.
-      outcome: searchPageOutcome({
-        hitCount: relaxedHitsPage.hits.length,
-        nextCursor: null,
-        outcome: relaxedPage.paginationOutcome,
-      }),
+      completion: relaxedPhaseOutcome(
+        {
+          provider: "index",
+          candidates: relaxedPage.pageRanked.length,
+          shown: ranked.length,
+          nextCursor: relaxedPage.nextCursor,
+        },
+        relaxedPage.paginationOutcome,
+      ),
     });
   };
   // Which word is the rare one, said whenever fewer decisions than the page
@@ -6091,14 +6088,8 @@ const answerCorpusIndexSearch = async (
         timedArm("countsMs", readCountsIfDue, earlyCounts?.startedAt),
       ]),
   );
-  const { value: relaxed, completion: partialMatches } = settledRelaxedTopUp(
-    relaxedOutcome,
-    {
-      hits: [],
-      scan: emptyCorpusIndexScan(),
-      outcome: SEARCH_PAGINATION_COMPLETE,
-    },
-  );
+  const relaxed = settledRelaxedTopUp(relaxedOutcome);
+  const partialMatches = relaxed.completion;
   const { counts: termDecisionCounts, parts: answerParts } = settleAnswerParts({
     counts: countsOutcome,
     facets: facetsOutcome,

@@ -1,5 +1,6 @@
 import {
   countedSearchTotal,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
@@ -14,6 +15,7 @@ export const answeredCaseLawSearchPage = (query: string) => {
   const caseNumber = `25 Cdo ${String(query.length)}/2024`;
   return {
     paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    pageReach: SEARCH_PAGE_REACH.REACHED,
     facets: null,
     hits: [
       {

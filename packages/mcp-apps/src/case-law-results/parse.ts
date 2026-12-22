@@ -44,6 +44,7 @@ export const createCaseLawParser = () => {
       results: view.results,
       facets: courtFacets,
       nextCursor: view.nextCursor,
+      end: view.end,
       searches: view.searches,
     };
   };

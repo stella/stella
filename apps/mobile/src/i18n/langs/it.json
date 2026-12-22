@@ -809,6 +809,7 @@
     "noResultsHint": "Prova con meno parole o con parole diverse: i termini che userebbe una sentenza, non la frase con cui si formula una domanda.",
     "openSource": "Apri la fonte originale",
     "retry": "Riprova",
+    "searchStopped": "La ricerca si è interrotta prima di terminare, quindi potrebbero esserci risultati che non ha raggiunto. Prova con una ricerca più ristretta.",
     "share": "Condividi",
     "textLeftCorpus": "Questa decisione non è più disponibile qui",
     "textPending": "Il testo della decisione è ancora in fase di recupero",

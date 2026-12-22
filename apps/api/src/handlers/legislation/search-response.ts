@@ -3,6 +3,7 @@ import type * as v from "valibot";
 
 import {
   LEGISLATION_SEARCH_MATCH_TYPES,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
@@ -113,6 +114,7 @@ export const PUBLIC_LEGISLATION_SEARCH_RESPONSE_MAX_BYTES =
       nextCursor: "",
       // The longest pagination outcome the schema admits.
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+      pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
       total: SEARCH_TOTAL_NOT_COUNTED,
     }),
     "utf-8",
