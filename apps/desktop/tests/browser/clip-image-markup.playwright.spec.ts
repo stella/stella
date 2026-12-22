@@ -465,3 +465,15 @@ test("text read without the language's accents says so", async ({ page }) => {
     "Text copied, but accents may be wrong.",
   );
 });
+
+test("the new group form leaves the picture its size", async ({ page }) => {
+  await openImageClip(page);
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: "New group…" }).click();
+  await expect(page.getByRole("group", { name: "New group" })).toBeVisible();
+  const picture = await page
+    .locator("canvas")
+    .first()
+    .evaluate((element) => element.getBoundingClientRect().height);
+  expect(picture).toBeGreaterThan(150);
+});
