@@ -879,7 +879,13 @@ export const ToolApprovalCard = ({
   const t = useTranslations();
   const name = getApprovalToolName(part);
   const submittedApprovalIdRef = useRef<string | null>(null);
-  const [responded, setResponded] = useState(false);
+  // One call may ask again under a new approval, which has no answer yet.
+  const [respondedApprovalId, setRespondedApprovalId] = useState<string | null>(
+    null,
+  );
+  const approvalId =
+    part.state === "approval-requested" ? getApprovalId(part) : null;
+  const responded = approvalId !== null && approvalId === respondedApprovalId;
   // The approval a stored grant could not be confirmed for: that card asks.
   const [unconfirmedGrantApprovalId, setUnconfirmedGrantApprovalId] = useState<
     string | null
@@ -919,7 +925,6 @@ export const ToolApprovalCard = ({
     ? toolFailureLabelKey({ name, output: part.output, state: part.state })
     : undefined;
 
-  const approvalId = isApprovalRequested ? getApprovalId(part) : null;
   const browserCommand =
     name === BROWSER_CONTROL_TOOL_NAME
       ? parseBrowserControlCommand(getApprovalPartInput(part))
@@ -970,7 +975,7 @@ export const ToolApprovalCard = ({
       : {
           key: `${approvalId}:${isBlocked ? "deny" : "approve"}`,
           respond: () => {
-            setResponded(true);
+            setRespondedApprovalId(approvalId);
             if (isBlocked) {
               onDeny(approvalId);
             } else if (browserApproval.answersByLevel) {
@@ -986,7 +991,9 @@ export const ToolApprovalCard = ({
                   return;
                 }
                 setUnconfirmedGrantApprovalId(approvalId);
-                setResponded(false);
+                setRespondedApprovalId((current) =>
+                  current === approvalId ? null : current,
+                );
               };
               detached(
                 answerIfConfirmed(),
@@ -1013,7 +1020,7 @@ export const ToolApprovalCard = ({
     }
 
     submittedApprovalIdRef.current = id;
-    setResponded(true);
+    setRespondedApprovalId(id);
     return true;
   };
 
@@ -1234,6 +1241,36 @@ const ApprovalAnswers = ({
   );
 };
 
+/** What a call of stella's own asks for, read from its checked input. */
+const ValidatedInputSummary = ({
+  activeFileName,
+  part,
+}: {
+  activeFileName: string | undefined;
+  part: Exclude<ApprovalToolPart, { state: "input-streaming" }>;
+}) => (
+  <>
+    {part.name === "update-entity-fields" && part.input !== undefined && (
+      <UpdateSummary input={part.input} />
+    )}
+    {part.name === "suggest_changes" && part.input !== undefined && (
+      <SuggestChangesSummary
+        activeFileName={activeFileName}
+        input={part.input}
+      />
+    )}
+    {part.name === "create_matter_document" && part.input !== undefined && (
+      <CreateWorkspaceDocumentSummary input={part.input} />
+    )}
+    {part.name === "search-all-past-chats" && part.input !== undefined && (
+      <SearchAllPastChatsSummary
+        isAwaitingDecision={part.state === "approval-requested"}
+        query={part.input.query}
+      />
+    )}
+  </>
+);
+
 const ToolApprovalSummary = ({
   activeFileName,
   browserSite,
@@ -1259,21 +1296,16 @@ const ToolApprovalSummary = ({
   const input = getApprovalPartInput(part);
   const proposedPlan = localRunProposedPlan({ name, input });
   // A run's approval of a tool that is not its agent's own: every argument
-  // goes to the tool as given, so the card reads each whole.
+  // goes to the tool as given, so the card reads each whole. Nothing has
+  // checked them against the tool's schema yet.
   const isRunToolCall =
     name === LOCAL_RUN_PERMISSIONS_TOOL ||
     (scope !== null && !isChatLocalRunToolName(name));
   return (
     <>
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
-      {part.name === "update-entity-fields" && part.input !== undefined && (
-        <UpdateSummary input={part.input} />
-      )}
-      {part.name === "suggest_changes" && part.input !== undefined && (
-        <SuggestChangesSummary
-          activeFileName={activeFileName}
-          input={part.input}
-        />
+      {!isRunToolCall && (
+        <ValidatedInputSummary activeFileName={activeFileName} part={part} />
       )}
       {part.name === "suggest_changes" &&
         part.state === "complete" &&
@@ -1281,15 +1313,6 @@ const ToolApprovalSummary = ({
         isSuggestChangesApplyOutput(part.output) && (
           <SuggestChangesApplyResult output={part.output} />
         )}
-      {part.name === "create_matter_document" && part.input !== undefined && (
-        <CreateWorkspaceDocumentSummary input={part.input} />
-      )}
-      {part.name === "search-all-past-chats" && part.input !== undefined && (
-        <SearchAllPastChatsSummary
-          isAwaitingDecision={part.state === "approval-requested"}
-          query={part.input.query}
-        />
-      )}
       {name === BROWSER_CONTROL_TOOL_NAME && input !== undefined && (
         <BrowserControlInputSummary
           input={input}

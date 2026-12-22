@@ -684,6 +684,21 @@ test("a run's card offers the answers the run takes, and always a denial", async
   }
 });
 
+test("a call that asks again can be answered again", async () => {
+  const { answered, askAgain, view } = renderRunAsk({ requestId: "first" });
+  const allow = async () => {
+    await act(async () => {
+      view.getByRole("button", { name: ANSWER_NAMES.approve }).click();
+      await Promise.resolve();
+    });
+  };
+  await allow();
+  expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
+  askAgain({ requestId: "second" });
+  await allow();
+  expect(answered).toEqual(["once first", "once second"]);
+});
+
 test("a shortened command says so and opens whole", async () => {
   const command = "cat > a.md <<'EOF'\nfirst  line\nEOF\nrm b.md";
   const view = renderScope(
@@ -744,6 +759,13 @@ test("a stella tool a run asks about shows every argument whole", () => {
       selector: "span",
     }),
   ).toBeDefined();
+});
+
+test("a run's call shows its arguments whatever their shape", () => {
+  const view = renderRunAsk({
+    tool: { name: "suggest_changes", input: { operations: "all of them" } },
+  }).view;
+  expect(view.getByText("all of them")).toBeDefined();
 });
 
 test("a command shown whole offers nothing more", () => {
