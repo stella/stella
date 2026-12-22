@@ -2,11 +2,14 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+
 import { createSkCollectionConnector } from "@/api/handlers/case-law/ingestion/adapters/sk-collections";
 import {
   advanceSkCourtIndexRun,
   joinSkCourtIndex,
   nextSkCourtIndexPage,
+  readSavedSkCourtIndexRun,
   readSkCourtIndexPage,
   reportSkCourtIndex,
   SK_COURT_INDEX_PAGE_SIZE,
@@ -18,10 +21,9 @@ import {
   readPresent,
   readUnavailable,
 } from "@/api/lib/errors/read-outcome";
-import {
-  type SkCourtIndexHeldDecision,
-  type SkCourtIndexRun,
-  skCourtIndexRunSchema,
+import type {
+  SkCourtIndexHeldDecision,
+  SkCourtIndexRun,
 } from "@/api/lib/legal-search/sk-collection-enrichment";
 
 // Synthetic records in the publisher's shape; no published text.
@@ -109,7 +111,9 @@ const walk = (listAt: (request: number) => readonly PublisherRecord[]) => {
     }
     const answered = pageOf(answer(listAt(request), page));
     // A page repeated from the saved run changes nothing.
-    const saved = v.parse(skCourtIndexRunSchema, structuredClone(run));
+    const saved =
+      readSavedSkCourtIndexRun(structuredClone(run)) ??
+      panic("Every state the walk reaches must load again");
     run = advanceSkCourtIndexRun(run, answered);
     expect(advanceSkCourtIndexRun(saved, answered)).toEqual(run);
   }
@@ -125,6 +129,7 @@ const heldOf = (index: number): SkCourtIndexHeldDecision => {
   const { ecli, spis, ics } = publisherRecord(index);
   return {
     id: `held-${index}`,
+    adapterKey: ADAPTER_KEYS.SK_COURTS,
     ecli,
     docket: spis,
     fileNumber: ics,
@@ -221,7 +226,7 @@ describe("court index walk", () => {
     });
   });
 
-  test("any change of the list at any request ends incomplete", () => {
+  test("a changed membership or total at any request ends incomplete", () => {
     const changes = {
       removed: LIST.slice(1),
       prepended: [added, ...LIST],
@@ -239,6 +244,12 @@ describe("court index walk", () => {
     }
   });
 
+  test("a reordering with the same members loses nothing and completes", () => {
+    // Between the passes, so both list every member once.
+    const run = walk((request) => (request <= 3 ? LIST : LIST.toReversed()));
+    expect(run).toMatchObject({ status: "complete", total: LIST.length });
+  });
+
   test("a repeated or unidentified record ends incomplete", () => {
     expect(walk(() => [publisherRecord(1), publisherRecord(1)])).toMatchObject({
       defect: "duplicate-ecli",
@@ -254,19 +265,95 @@ describe("court index walk", () => {
       { page: 2 },
       { perPage: 25 },
       { items: LIST.slice(0, 3) },
+      { hasMore: false },
     ]) {
       expect(
         advanceSkCourtIndexRun(run, pageOf({ ...answer(LIST, 1), ...changed })),
       ).toMatchObject({ status: "incomplete", defect: "unexpected-page" });
     }
+    const collected = advanceSkCourtIndexRun(run, pageOf(answer(LIST, 1)));
+    expect(collected.status).toBe("collecting");
+    expect(
+      advanceSkCourtIndexRun(
+        advanceSkCourtIndexRun(collected, pageOf(answer(LIST, 2))),
+        pageOf({ ...answer(LIST, 3), hasMore: true }),
+      ),
+    ).toMatchObject({
+      status: "incomplete",
+      defect: "unexpected-page",
+      page: 3,
+    });
     for (const changed of [
       { timed_out: true },
+      { hasMore: undefined },
       { total_relation: "gte" },
       { total: 0 },
     ]) {
       expect(
         readSkCourtIndexPage({ ...answer(LIST, 1), ...changed }),
       ).toBeUndefined();
+    }
+  });
+});
+
+describe("saved court index run", () => {
+  const LIST = records(SK_COURT_INDEX_PAGE_SIZE * 2 + 5);
+  const runs: SkCourtIndexRun[] = [startSkCourtIndexRun()];
+  for (let request = 0; request < 6; request++) {
+    const run = runs.at(-1) ?? panic("A walk starts with a run");
+    const page = nextSkCourtIndexPage(run) ?? panic("Six pages are read");
+    runs.push(advanceSkCourtIndexRun(run, pageOf(answer(LIST, page))));
+  }
+
+  test("loads every state the walk writes", () => {
+    expect(runs.map(({ status }) => status)).toEqual([
+      "not-started",
+      "collecting",
+      "collecting",
+      "verifying",
+      "verifying",
+      "verifying",
+      "complete",
+    ]);
+    for (const run of runs) {
+      expect(readSavedSkCourtIndexRun(structuredClone(run))).toEqual(run);
+    }
+  });
+
+  test("refuses entries, verified decisions, page or total that disagree", () => {
+    for (const run of runs) {
+      if (run.status === "not-started" || run.status === "incomplete") {
+        continue;
+      }
+      const first = run.entries.at(0);
+      const broken: unknown[] = [
+        { ...run, entries: run.entries.slice(1) },
+        { ...run, entries: [first, ...run.entries.slice(0, -1)] },
+      ];
+      if (run.status !== "complete") {
+        broken.push(
+          { ...run, nextPage: run.nextPage + 1 },
+          { ...run, nextPage: 4 },
+        );
+      }
+      if (run.status !== "collecting") {
+        broken.push({ ...run, total: run.total + 1 });
+      }
+      if (run.status === "verifying") {
+        broken.push({ ...run, verified: [...run.verified, "unlisted"] });
+      }
+      if (run.status === "verifying" && run.verified.length > 0) {
+        broken.push(
+          { ...run, verified: ["unlisted", ...run.verified.slice(1)] },
+          {
+            ...run,
+            verified: [run.verified.at(1), ...run.verified.slice(1)],
+          },
+        );
+      }
+      for (const value of broken) {
+        expect(readSavedSkCourtIndexRun(value)).toBeUndefined();
+      }
     }
   });
 });
@@ -306,6 +393,30 @@ describe("court index join", () => {
     });
   });
 
+  test("another source's row is reported apart and never matches", () => {
+    const other = { ...held, id: "other", adapterKey: "sk-us" };
+    const holder = {
+      ecli: held.ecli,
+      decisionId: "other",
+      adapterKey: "sk-us",
+    };
+    expect(join(other)).toMatchObject({
+      status: "held-by-other-source",
+      held: [holder],
+    });
+    expect(join(other, held)).toMatchObject({
+      status: "matched",
+      decisionId: "held-1",
+    });
+    // Another source's sibling says nothing about the portal's ECLI.
+    expect(
+      join({ ...other, ecli: "ECLI:SK:NSSSR:2024:9600000001.2" })?.status,
+    ).toBe("not-held");
+    const report = reportSkCourtIndex(completeRun(records(1)), [held, other]);
+    expect(report.counts.matched).toBe(1);
+    expect(report.otherSourceHolders).toMatchObject([holder]);
+  });
+
   test("never joins across the ECLI counter", () => {
     const sibling = { ...held, ecli: "ECLI:SK:NSSSR:2024:9600000001.2" };
     expect(join(sibling)).toMatchObject({
@@ -335,6 +446,7 @@ describe("court index join", () => {
       ambiguous: 0,
       conflicting: 0,
       "ecli-differs": 0,
+      "held-by-other-source": 0,
       "not-held": SK_COURT_INDEX_PAGE_SIZE + 1,
       unreadable: 1,
     });

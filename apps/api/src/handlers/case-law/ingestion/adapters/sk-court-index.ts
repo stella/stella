@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { Temporal } from "@stll/time";
 
 import {
@@ -12,8 +13,10 @@ import {
   type SkCourtIndexEntry,
   type SkCourtIndexHeldDecision,
   type SkCourtIndexJoinOutcome,
+  type SkCourtIndexOtherHolder,
   type SkCourtIndexRecord,
   type SkCourtIndexRun,
+  skCourtIndexRunSchema,
 } from "@/api/lib/legal-search/sk-collection-enrichment";
 
 /** The largest page the court's own search form offers. */
@@ -103,6 +106,7 @@ const publisherPageSchema = v.object({
   page: v.number(),
   perPage: v.number(),
   total: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  hasMore: v.boolean(),
   total_relation: v.literal("eq"),
   timed_out: v.literal(false),
 });
@@ -209,6 +213,43 @@ export const startSkCourtIndexRun = (): SkCourtIndexRun => ({
   version: SK_COURT_INDEX_VERSION,
 });
 
+/** Whether a run's progress is one the walk itself can have reached. */
+const hasConsistentProgress = (run: SkCourtIndexRun): boolean => {
+  if (run.status === "not-started" || run.status === "incomplete") {
+    return true;
+  }
+  const eclis = new Set(run.entries.map(entryEcli));
+  if (run.total > MAX_RECORDS || eclis.size !== run.entries.length) {
+    return false;
+  }
+  if (run.status === "complete") {
+    return eclis.size === run.total;
+  }
+  const listed = (run.nextPage - 1) * SK_COURT_INDEX_PAGE_SIZE;
+  if (listed >= run.total) {
+    return false;
+  }
+  if (run.status === "collecting") {
+    return listed > 0 && eclis.size === listed;
+  }
+  return (
+    eclis.size === run.total &&
+    run.verified.length === listed &&
+    new Set(run.verified).size === listed &&
+    run.verified.every((ecli) => eclis.has(ecli))
+  );
+};
+
+/** A saved run, or undefined when it is not one the walk can have written. */
+export const readSavedSkCourtIndexRun = (
+  value: unknown,
+): SkCourtIndexRun | undefined => {
+  const parsed = v.safeParse(skCourtIndexRunSchema, value);
+  return parsed.success && hasConsistentProgress(parsed.output)
+    ? parsed.output
+    : undefined;
+};
+
 /** The page an unfinished run reads next, or null once it is settled. */
 export const nextSkCourtIndexPage = (run: SkCourtIndexRun): number | null => {
   switch (run.status) {
@@ -244,15 +285,18 @@ const pageDefect = (
   );
   return page.page === number &&
     page.perPage === SK_COURT_INDEX_PAGE_SIZE &&
-    page.items.length === expected
+    page.items.length === expected &&
+    page.hasMore === number * SK_COURT_INDEX_PAGE_SIZE < total
     ? null
     : "unexpected-page";
 };
 
 /**
  * Fold one page into the run. The result depends only on its arguments, so
- * repeating a page after a crash yields the same run. Any sign that the list
- * moved under the offsets ends the run as `incomplete`, without its records.
+ * repeating a page after a crash yields the same run. A changed total, a
+ * repeated decision, or a second pass naming other decisions ends the run as
+ * `incomplete`, without its records. A list reordered with the same members
+ * loses nothing and is not detected.
  */
 export const advanceSkCourtIndexRun = (
   run: SkCourtIndexRun,
@@ -400,8 +444,27 @@ const grouped = <T>(items: readonly T[], key: (item: T) => string | null) => {
   return groups;
 };
 
+const isPortalDecision = ({ adapterKey }: SkCourtIndexHeldDecision) =>
+  adapterKey === ADAPTER_KEYS.SK_COURTS;
+
+const otherHoldersOf = (
+  decisions: readonly SkCourtIndexHeldDecision[],
+): SkCourtIndexOtherHolder[] =>
+  decisions.flatMap((held) =>
+    isPortalDecision(held) || held.ecli === null
+      ? []
+      : [
+          {
+            ecli: held.ecli,
+            decisionId: held.id,
+            adapterKey: held.adapterKey,
+          },
+        ],
+  );
+
 /**
- * One outcome per index record, in index order. The complete ECLI names the
+ * One outcome per index record, in index order. Only the portal's decisions
+ * can match or make a match ambiguous. The complete ECLI names the
  * decision, its counter included, since one file can hold several decisions
  * of one day; docket, file number and date then have to agree.
  */
@@ -409,9 +472,11 @@ export const joinSkCourtIndex = (
   entries: readonly SkCourtIndexEntry[],
   decisions: readonly SkCourtIndexHeldDecision[],
 ): readonly SkCourtIndexJoinOutcome[] => {
-  const byEcli = grouped(decisions, ({ ecli }) => ecli);
+  const portal = decisions.filter(isPortalDecision);
+  const byEcli = grouped(portal, ({ ecli }) => ecli);
+  const elsewhere = grouped(otherHoldersOf(decisions), ({ ecli }) => ecli);
   const byTuple = grouped(
-    decisions,
+    portal,
     ({ docket, fileNumber, decisionDate: date }) =>
       fileNumber === null || date === null
         ? null
@@ -430,7 +495,18 @@ export const joinSkCourtIndex = (
       const siblings = (
         byTuple.get(tupleKey(docket, fileNumber, date)) ?? []
       ).filter((held) => held.ecli === null || !indexed.has(held.ecli));
-      return siblings.length === 0
+      if (siblings.length > 0) {
+        return {
+          status: "ecli-differs",
+          ecli,
+          held: siblings.map((held) => ({
+            decisionId: held.id,
+            ecli: held.ecli,
+          })),
+        };
+      }
+      const held = elsewhere.get(ecli);
+      return held === undefined
         ? {
             status: "not-held",
             ecli,
@@ -439,14 +515,7 @@ export const joinSkCourtIndex = (
             decisionDate: date,
             form,
           }
-        : {
-            status: "ecli-differs",
-            ecli,
-            held: siblings.map((held) => ({
-              decisionId: held.id,
-              ecli: held.ecli,
-            })),
-          };
+        : { status: "held-by-other-source", ecli, held };
     }
     if (others.length > 0) {
       return {
@@ -466,6 +535,8 @@ export type SkCourtIndexReport = {
   total: number;
   counts: Record<SkCourtIndexJoinOutcome["status"], number>;
   unknownFields: readonly string[];
+  /** Every holder of a listed ECLI outside the portal, matched or not. */
+  otherSourceHolders: readonly SkCourtIndexOtherHolder[];
   outcomes: readonly SkCourtIndexJoinOutcome[];
 };
 
@@ -487,10 +558,12 @@ export const reportSkCourtIndex = (
       ambiguous: count("ambiguous"),
       conflicting: count("conflicting"),
       "ecli-differs": count("ecli-differs"),
+      "held-by-other-source": count("held-by-other-source"),
       "not-held": count("not-held"),
       unreadable: count("unreadable"),
     },
     unknownFields: run.unknownFields,
+    otherSourceHolders: otherHoldersOf(decisions),
     outcomes,
   };
 };

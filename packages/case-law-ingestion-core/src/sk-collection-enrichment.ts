@@ -238,6 +238,8 @@ export type SkCourtIndexReadOutcome =
 /** A held decision's identity, as its own source states it. */
 export type SkCourtIndexHeldDecision = {
   id: string;
+  /** The source holding it; only the portal's decisions can match. */
+  adapterKey: string;
   ecli: string | null;
   docket: string;
   fileNumber: string | null;
@@ -255,6 +257,12 @@ type SkCourtIndexIdentity = Pick<
   "ecli" | "docket" | "fileNumber" | "decisionDate" | "form"
 >;
 
+export type SkCourtIndexOtherHolder = {
+  ecli: string;
+  decisionId: string;
+  adapterKey: string;
+};
+
 /** Only `matched` names one decision; every other outcome is for a reader. */
 export type SkCourtIndexJoinOutcome =
   | { status: "matched"; ecli: string; decisionId: string }
@@ -270,6 +278,12 @@ export type SkCourtIndexJoinOutcome =
       status: "ecli-differs";
       ecli: string;
       held: readonly { decisionId: string; ecli: string | null }[];
+    }
+  /** The portal holds no such decision; another source states this ECLI. */
+  | {
+      status: "held-by-other-source";
+      ecli: string;
+      held: readonly SkCourtIndexOtherHolder[];
     }
   | ({ status: "not-held" } & SkCourtIndexIdentity)
   | { status: "unreadable"; ecli: string; fields: readonly string[] };

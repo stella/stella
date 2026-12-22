@@ -13,6 +13,7 @@ export {
   type SkCourtIndexEntry,
   type SkCourtIndexHeldDecision,
   type SkCourtIndexJoinOutcome,
+  type SkCourtIndexOtherHolder,
   type SkCourtIndexReadOutcome,
   type SkCourtIndexRecord,
   type SkCourtIndexRun,
