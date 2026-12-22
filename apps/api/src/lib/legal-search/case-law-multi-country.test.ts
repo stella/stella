@@ -84,18 +84,33 @@ describe("which countries the palette asks", () => {
           // Not admitted: never asked, and not a reason to ask every country.
           { alpha3: "DEU", isPrimary: false },
         ],
+        {},
         ADMITTED,
       ),
     ).toEqual(["SVK", "POL"].map(country));
   });
 
+  test("keeps earlier admitted countries in ranked order after the current practice", () => {
+    expect(
+      practisedCaseLawCountries(
+        [{ alpha3: "SVK", isPrimary: true }],
+        { POL: null, DEU: "out", CZE: "next", SVK: "current" },
+        ADMITTED,
+      ),
+    ).toEqual(["SVK", "CZE", "POL"].map(country));
+  });
+
   test("every admitted country, in admitted order, when none is recorded", () => {
-    expect(practisedCaseLawCountries([], ADMITTED)).toEqual(ADMITTED);
+    expect(practisedCaseLawCountries([], {}, ADMITTED)).toEqual(ADMITTED);
   });
 
   test("every admitted country when none of the practised ones is admitted", () => {
     expect(
-      practisedCaseLawCountries([{ alpha3: "DEU", isPrimary: true }], ADMITTED),
+      practisedCaseLawCountries(
+        [{ alpha3: "DEU", isPrimary: true }],
+        {},
+        ADMITTED,
+      ),
     ).toEqual(ADMITTED);
   });
 

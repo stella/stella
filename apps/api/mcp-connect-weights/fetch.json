@@ -1,0 +1,9 @@
+{
+  "name": "fetch",
+  "nameChars": 5,
+  "descriptionChars": 413,
+  "inputSchemaChars": 585,
+  "totalChars": 1003,
+  "estimatedTokens": 384,
+  "modelVisibleTokens": 384
+}

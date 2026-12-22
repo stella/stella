@@ -28,6 +28,7 @@ import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
+import { deferred } from "@stll/test-kit";
 
 import { getChatAssistantTurnError } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -55,6 +56,8 @@ import {
   applyChatModelChange,
   type ChatThreadFetched,
   chatThreadOptions,
+  chatThreadRecapOptions,
+  chatThreadSuggestedPromptsOptions,
   chatThreadTitleOptions,
   fileChatThreadOptions,
   groupedChatThreadsOptions,
@@ -64,6 +67,7 @@ import {
   matchesChatThread,
   matchesChatThreadAcrossScopes,
   mergeGroupedChatThreadPages,
+  modelOptionsOptions,
   nextChatThreadTick,
 } from "@/features/chat/queries";
 import { capturedExceptionIdentity } from "@/lib/analytics/exception-fingerprint";
@@ -350,6 +354,105 @@ describe("chat thread fetch failures", () => {
       scope: { type: "workspace", workspaceId: "ws_test" },
     });
   });
+
+  const threadRef = {
+    scope: "global",
+    threadId: toChatThreadId("thread-abandoned"),
+  } as const satisfies ChatThreadRef;
+  const generatedRead = {
+    activeOrganizationId: "org_test",
+    enabled: true,
+    lastMessageId: "message-1",
+    threadRef,
+  };
+  const messagesRead = options(false);
+  const recapRead = chatThreadRecapOptions(generatedRead);
+  const promptsRead = chatThreadSuggestedPromptsOptions(generatedRead);
+  const modelsRead = modelOptionsOptions("org_test");
+  for (const { name, queryKey, start } of [
+    {
+      name: "messages",
+      queryKey: messagesRead.queryKey,
+      start: async (client: QueryClient) => await client.query(messagesRead),
+    },
+    {
+      name: "model options",
+      queryKey: modelsRead.queryKey,
+      start: async (client: QueryClient) => await client.query(modelsRead),
+    },
+  ]) {
+    test(`an abandoned ${name} read stops its request`, async () => {
+      const signals: (AbortSignal | null | undefined)[] = [];
+      const requested = deferred<undefined>();
+      globalThis.fetch = Object.assign(
+        async (input: string | Request | URL, init?: RequestInit) => {
+          const signal =
+            init?.signal ?? (input instanceof Request ? input.signal : null);
+          signals.push(signal);
+          requested.resolve(undefined);
+          return await new Promise<Response>((_resolve, reject) => {
+            signal?.addEventListener("abort", () =>
+              reject(new DOMException("Read abandoned", "AbortError")),
+            );
+          });
+        },
+        { preconnect: previousFetch.preconnect },
+      );
+      const client = queryClient();
+      const outcome = Result.tryPromise(
+        async (): Promise<unknown> => await start(client),
+      );
+      await requested.promise;
+      await client.cancelQueries({ queryKey });
+      expect((await outcome).isErr()).toBe(true);
+      expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
+      expect(client.getQueryState(queryKey)?.status).toBe("pending");
+    });
+  }
+
+  for (const { name, answer, observe, read } of [
+    {
+      name: "recap",
+      answer: { recap: "Where we left off" },
+      observe: (client: QueryClient) =>
+        new QueryObserver(client, recapRead).subscribe(() => undefined),
+      read: async (client: QueryClient): Promise<unknown> =>
+        await client.query(recapRead),
+    },
+    {
+      name: "suggested prompts",
+      answer: { prompts: ["Summarise the changes"] },
+      observe: (client: QueryClient) =>
+        new QueryObserver(client, promptsRead).subscribe(() => undefined),
+      read: async (client: QueryClient): Promise<unknown> =>
+        await client.query(promptsRead),
+    },
+  ]) {
+    test(`a return to an abandoned ${name} read reuses its request`, async () => {
+      const signals: (AbortSignal | null | undefined)[] = [];
+      const requested = deferred<undefined>();
+      const answered = deferred<Response>();
+      globalThis.fetch = Object.assign(
+        async (input: string | Request | URL, init?: RequestInit) => {
+          signals.push(
+            init?.signal ?? (input instanceof Request ? input.signal : null),
+          );
+          requested.resolve(undefined);
+          return await answered.promise;
+        },
+        { preconnect: previousFetch.preconnect },
+      );
+      const client = queryClient();
+      const leave = observe(client);
+      await requested.promise;
+      leave();
+      const returned = read(client);
+      answered.resolve(Response.json(answer));
+      expect(await returned).toEqual(answer);
+      expect(signals).toHaveLength(1);
+      expect(signals.at(0)?.aborted ?? false).toBe(false);
+    });
+  }
 
   test("returns an empty draft for an allowed missing thread", async () => {
     globalThis.fetch = createFetchMock(404, { message: "Thread not found" });

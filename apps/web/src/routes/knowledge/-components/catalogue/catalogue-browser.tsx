@@ -43,10 +43,6 @@ import {
   isEffectivelyInstalled,
 } from "@/lib/knowledge/catalogue-types";
 import { useChatUnavailableSkills } from "@/lib/prompts/use-chat-unavailable-skills";
-import {
-  type BlueprintCreatedSkill,
-  BlueprintGallerySheet,
-} from "@/routes/knowledge/-components/blueprint-gallery-sheet";
 import { ImportSkillDialog } from "@/routes/knowledge/-components/import-skill-dialog";
 
 import { addCustomActions } from "./add-custom-actions.logic";
@@ -132,7 +128,6 @@ const CatalogueBrowser = ({
     return active.id;
   });
   const [addMcpOpen, setAddMcpOpen] = useState(false);
-  const [blueprintGalleryOpen, setBlueprintGalleryOpen] = useState(false);
   const [importSkillOpen, setImportSkillOpen] = useState(false);
 
   const entries = data.entries;
@@ -168,15 +163,9 @@ const CatalogueBrowser = ({
 
   const onSkillSheetChanged = toolsActions.invalidateSkillsAndCatalogue;
 
-  // A blueprint instantiates a disabled draft; drop the user straight into the
-  // full-screen editor route to customise and enable it.
-  const onBlueprintCreated = (skill: BlueprintCreatedSkill) => {
-    onSkillSheetChanged();
+  const openNewSkill = () => {
     detached(
-      navigate({
-        to: "/knowledge/tools/skills/$skillId",
-        params: { skillId: skill.id },
-      }),
+      navigate({ to: "/knowledge/tools/skills/new", search: {} }),
       "catalogue-browser.navigate",
     );
   };
@@ -227,10 +216,7 @@ const CatalogueBrowser = ({
                     );
                   case "skill-blueprint":
                     return (
-                      <MenuItem
-                        key={action}
-                        onClick={() => setBlueprintGalleryOpen(true)}
-                      >
+                      <MenuItem key={action} onClick={openNewSkill}>
                         <SkillIcon className="size-4" />
                         {t("catalogue.addCustomSkill")}
                       </MenuItem>
@@ -297,12 +283,6 @@ const CatalogueBrowser = ({
         onOpenChange={setAddMcpOpen}
         open={addMcpOpen}
         organizationId={organizationId}
-      />
-      <BlueprintGallerySheet
-        canManageTeam={canManageCustomTools}
-        onCreated={onBlueprintCreated}
-        onOpenChange={setBlueprintGalleryOpen}
-        open={blueprintGalleryOpen}
       />
       {canCreateSkills && (
         <ImportSkillDialog

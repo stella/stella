@@ -86,6 +86,11 @@ const AGENT_SKILL_REVISIONS_MIGRATION_PATH = nodePath.join(
   "20260827080000_agent_skill_revisions",
   "migration.sql",
 );
+const SKILL_BUILDS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261222070624_skill_builds",
+  "migration.sql",
+);
 const AGENT_SKILL_CITATIONS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261217121621_agent_skill_citations",
@@ -622,6 +627,7 @@ const restoreSchemaPolicies = async (
 const AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES = [
   "CREATE FUNCTION",
   "REVOKE ALL ON FUNCTION",
+  "GRANT EXECUTE ON FUNCTION",
   "CREATE TRIGGER",
 ] as const;
 
@@ -631,6 +637,7 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   const statements = [
     ...readMigrationStatements(AGENT_SKILL_REVISIONS_MIGRATION_PATH),
     ...readMigrationStatements(AGENT_SKILL_CITATIONS_MIGRATION_PATH),
+    ...readMigrationStatements(SKILL_BUILDS_MIGRATION_PATH),
   ].filter((statement) =>
     AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
       executableSql(statement).startsWith(prefix),
@@ -2301,16 +2308,12 @@ export const installPgliteOrganizationMemberCapacity = async (
     ...readMigrationStatements(
       nodePath.join(
         DRIZZLE_DIR,
-        "20261025104500_per_seat_member_capacity",
-        "migration.sql",
-      ),
-    ),
-    ...readMigrationStatements(
-      nodePath.join(
-        DRIZZLE_DIR,
         "20261025120000_manual_entitlement_period_bound",
         "migration.sql",
       ),
+    ),
+    latestMigrationStatementContaining(
+      'CREATE OR REPLACE FUNCTION "organization_member_capacity"(',
     ),
   ].filter((statement) =>
     ORGANIZATION_MEMBER_CAPACITY_STATEMENT_PREFIXES.some((prefix) =>

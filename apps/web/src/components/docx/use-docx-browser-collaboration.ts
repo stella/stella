@@ -119,6 +119,7 @@ export const useDocxBrowserCollaboration = ({
     userId: currentUser?.id ?? null,
     collaborationSession,
     collaborationStatus: collaborationState.status,
+    entityId,
     hasSessionChangesRef,
     onPublished: () => onVersionPublished(cancelCollaboration),
     workspaceId,

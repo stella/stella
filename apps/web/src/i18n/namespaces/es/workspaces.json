@@ -9,6 +9,11 @@
       "unknown": "Sin determinar"
     },
     "backToList": "Volver a correspondencia",
+    "courtPortal": {
+      "details": "Pega los datos de una notificación. Se guardarán en un archivo de texto junto con el acuse EPOK y los adjuntos que elijas.",
+      "invalid": "Incluye un solo Identyfikator y una sola Sygnatura en líneas separadas, con un máximo de {limit, number} caracteres en total.",
+      "upload": "Elegir archivos y subirlos"
+    },
     "createAddress": "Crear dirección",
     "dataBox": {
       "acceptedAt": "Notificado",
@@ -55,6 +60,7 @@
     "forwardedBy": "Reenviado por <address>{sender}</address>",
     "forwardedByAuthenticated": "Reenviado por <address>{sender}</address> · autenticado",
     "inboundNotConfigured": "El correo entrante no está configurado. Pida al administrador que configure el dominio de correo entrante.",
+    "invalidDeliveryArchive": "Elige un ZIP legible de e-Doręczenia con un mensaje PPSA-E en PDF, de hasta {size, number} MB y {entries, number} elementos.",
     "markHandled": "Marcar como tramitado",
     "markNew": "Marcar como nuevo",
     "noAddress": "No hay ninguna dirección de correo activa.",
@@ -342,7 +348,6 @@
         "warn": "Preguntar si otras personas pueden abrir el asunto"
       },
       "description": "Los miembros conectan su propia cuenta de Microsoft e importan archivos a los asuntos. stella solo lee lo que cada miembro puede abrir en Microsoft 365.",
-      "disableConfirm": "Desactivar",
       "disableDescription": "Se eliminará la conexión de Microsoft de todos los miembros y se borrará su inicio de sesión almacenado. Los documentos ya importados permanecen en sus asuntos. Los miembros tendrán que volver a conectarse si vuelves a activar la función.",
       "disableInputLabel": "Escribe {confirmation} para desactivarlo",
       "disableTitle": "¿Desactivar SharePoint y OneDrive?",

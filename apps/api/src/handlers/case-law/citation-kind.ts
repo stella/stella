@@ -17,6 +17,7 @@ import { panic } from "better-result";
  */
 
 import {
+  DECISION_DASH_CLASS_SOURCE,
   isPolishConstitutionalDocket,
   polishAdministrativeDocketOf,
   polishKioDocketKey,
@@ -25,12 +26,18 @@ import {
   CITATION_PREFIX_SOURCE,
   stripCitationPrefix,
 } from "@stll/legal-ast/citation-prefix";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  type DecisionIdentifierType,
+} from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   bareCitationKey,
   CZ_US_REPORT_SOURCE,
   CZECH_REPORTER_CITATION_SOURCE,
+  decisionIdentifierTypeOfCitation,
+  extractCitations,
   hungarianCitationForm,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { isRecord } from "@/api/lib/type-guards";
@@ -160,6 +167,22 @@ const HUNGARIAN_AUTHORITY_REGISTRIES = new Set([
   "jpe",
 ]);
 
+/** A CJEU docket ("C-73/12"), a soft hyphen read as its dash. */
+const CJEU_DOCKET_START = new RegExp(
+  String.raw`^[CTF]\s*[${DECISION_DASH_CLASS_SOURCE}\u00AD]`,
+  "u",
+);
+
+/**
+ * An ECLI or a CJEU docket, read by the citation scanner as one reference
+ * covering the whole text. Both name a published decision.
+ */
+const isPublishedIdentifier = (text: string): boolean =>
+  (CJEU_DOCKET_START.test(text) ||
+    decisionIdentifierTypeOfCitation(text) ===
+      DECISION_IDENTIFIER_TYPES.ECLI) &&
+  extractCitations([{ index: 0, text }]).at(0)?.citationText === text;
+
 /**
  * The registry tier: whether the cited court's publication status makes the
  * citation authority. A Hungarian published designation (a reporter entry, a
@@ -185,7 +208,8 @@ const isAuthorityByRegistry = (citationText: string): boolean => {
     if (
       polishAdministrativeDocketOf(caseNumber) !== null ||
       isPolishConstitutionalDocket(caseNumber) ||
-      polishKioDocketKey(caseNumber) !== null
+      polishKioDocketKey(caseNumber) !== null ||
+      isPublishedIdentifier(caseNumber)
     ) {
       return true;
     }
@@ -383,6 +407,9 @@ const registryOf = (rawCitationText: string): string | null => {
 export type ProceduralKeys = ReadonlySet<string>;
 
 export type ClassifyCitationInput = {
+  language?: string | undefined;
+  /** A printed number may be pinned to the ECLI following a joined group. */
+  identifierType?: DecisionIdentifierType | undefined;
   /** The citation as it appears, prefix and all. */
   citationText: string;
   /** Text around the citation; null when it could not be located. */
@@ -403,6 +430,10 @@ export const CITATION_KIND_EVIDENCE = {
   CONTEXT: "context",
   /** Neither spoke; the cited court's publication status decided. */
   REGISTRY: "registry",
+  /** The citing language has no cue rules. */
+  NO_CUES: "no_cues",
+  /** No court could be read from the case number. */
+  UNKNOWN_COURT: "unknown_court",
 } as const;
 
 type CitationKindEvidence =
@@ -413,6 +444,11 @@ export type CitationKindVerdict = {
   evidence: CitationKindEvidence;
 };
 
+// Unlabelled diagnostic samples retain the combined cue reader. A known
+// language without cues cannot supply evidence of procedural history.
+const hasCues = (language: string | undefined) =>
+  language === undefined || /^(?:cs|sk|pl)(?:-|$)/iu.test(language);
+
 const contextSignals = (context: string | null) => ({
   procedural: context !== null && PROCEDURAL_CUE.test(context),
   precedent: context !== null && PRECEDENT_CUE.test(context),
@@ -420,10 +456,12 @@ const contextSignals = (context: string | null) => ({
 
 /** Shared diagnostics for offline review; keep cue and registry rules here. */
 export const citationKindSignals = (input: ClassifyCitationInput) => ({
-  ...contextSignals(input.context),
-  registryKind: isAuthorityByRegistry(input.citationText)
-    ? CITATION_KIND.PRECEDENT
-    : CITATION_KIND.PROCEDURAL,
+  ...contextSignals(hasCues(input.language) ? input.context : null),
+  registryKind:
+    input.identifierType === DECISION_IDENTIFIER_TYPES.ECLI ||
+    isAuthorityByRegistry(input.citationText)
+      ? CITATION_KIND.PRECEDENT
+      : CITATION_KIND.PROCEDURAL,
 });
 
 /**
@@ -435,6 +473,8 @@ export const citationKindSignals = (input: ClassifyCitationInput) => ({
  * silent.
  */
 export const classifyCitationVerdict = ({
+  language,
+  identifierType,
   citationText,
   context,
   citationKey,
@@ -460,7 +500,7 @@ export const classifyCitationVerdict = ({
     };
   }
 
-  if (context !== null) {
+  if (context !== null && hasCues(language)) {
     const { procedural, precedent } = contextSignals(
       citingSentence(citationText, context),
     );
@@ -472,10 +512,32 @@ export const classifyCitationVerdict = ({
     }
   }
 
+  if (
+    identifierType === DECISION_IDENTIFIER_TYPES.ECLI ||
+    isAuthorityByRegistry(citationText)
+  ) {
+    return {
+      kind: CITATION_KIND.PRECEDENT,
+      evidence: CITATION_KIND_EVIDENCE.REGISTRY,
+    };
+  }
+  // A registry decides only a court it can name, in any citing language. An
+  // unread court stays visible: with only two storage kinds that keeps the
+  // reference discoverable and says nothing about agreement, which the
+  // polarity reader decides.
+  if (
+    hungarianCitationForm(citationText) === null &&
+    registryOf(stripCitationPrefix(citationText)) === null
+  ) {
+    return {
+      kind: CITATION_KIND.PRECEDENT,
+      evidence: hasCues(language)
+        ? CITATION_KIND_EVIDENCE.UNKNOWN_COURT
+        : CITATION_KIND_EVIDENCE.NO_CUES,
+    };
+  }
   return {
-    kind: isAuthorityByRegistry(citationText)
-      ? CITATION_KIND.PRECEDENT
-      : CITATION_KIND.PROCEDURAL,
+    kind: CITATION_KIND.PROCEDURAL,
     evidence: CITATION_KIND_EVIDENCE.REGISTRY,
   };
 };
@@ -499,6 +561,8 @@ export const classifyWithoutPublisher = (
 ): CitationKindVerdict =>
   classifyCitationVerdict({
     citationText: input.citationText,
+    identifierType: input.identifierType,
+    language: input.language,
     context: input.context,
   });
 

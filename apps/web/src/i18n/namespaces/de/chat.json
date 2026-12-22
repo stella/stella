@@ -376,6 +376,7 @@
     "credentialSendDescription": "Senden Sie sie nur, wenn Sie diesen Wert in der Unterhaltung teilen möchten.",
     "credentialSendTitle": "Diese Nachricht könnte Zugangsdaten enthalten",
     "deleteThread": "Konversation löschen",
+    "describeWork": "Beschreiben Sie die Aufgabe",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop auf Ihrem Computer fragt auf jeder Website nach, auch auf denen, die Sie immer erlauben, bis es aktualisiert ist."
     },
@@ -1124,6 +1125,7 @@
       "set_practice_jurisdictions": "Jurisdiktionen festlegen",
       "show_app": "Interaktive Ansicht wird angezeigt",
       "show_in_document": "Im Dokument anzeigen",
+      "skill_build": "Skill-Erstellung wird aktualisiert",
       "spawn_subagents": "Delegation an Subagenten",
       "suggestChangesApplied": "{applied, plural, one {# Änderung angewendet} other {# Änderungen angewendet}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# Änderung angewendet} other {# Änderungen angewendet}} ({skipped, plural, one {# übersprungen} other {# übersprungen}})",

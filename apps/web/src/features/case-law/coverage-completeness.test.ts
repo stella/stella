@@ -5,7 +5,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import { caseLawCompletenessPercent } from "@/features/case-law/coverage-completeness";
 
-const unreconciled = { knownMissing: null } as const;
+const unreconciled = { knownMissing: null, verdict: "unverified" } as const;
 
 describe("a completeness percentage never overstates the corpus", () => {
   test("a corpus short of the total rounds down, so 99.6 % prints 99", () => {
@@ -28,31 +28,35 @@ describe("a completeness percentage never overstates the corpus", () => {
     ).toBe(99);
   });
 
-  test("only a corpus holding the whole stated total reaches 100", () => {
-    expect(
-      caseLawCompletenessPercent({
-        reported: 1000,
-        stored: 1000,
-        ...unreconciled,
-      }),
-    ).toBe(100);
+  test("equal totals reach 100 only under a verdict of complete", () => {
     expect(
       caseLawCompletenessPercent({
         reported: 1000,
         stored: 1000,
         knownMissing: 0,
+        verdict: "complete",
       }),
     ).toBe(100);
+    for (const knownMissing of [null, 0]) {
+      expect(
+        caseLawCompletenessPercent({
+          reported: 1000,
+          stored: 1000,
+          knownMissing,
+          verdict: "unverified",
+        }),
+      ).toBeNull();
+    }
   });
 
-  test("holding more than the total caps at 100", () => {
+  test("holding more than the total states no percentage", () => {
     expect(
       caseLawCompletenessPercent({
         reported: 1000,
         stored: 1040,
         ...unreconciled,
       }),
-    ).toBe(100);
+    ).toBeNull();
   });
 
   test("a count past the total with decisions known missing is not complete", () => {
@@ -63,6 +67,7 @@ describe("a completeness percentage never overstates the corpus", () => {
         reported: 554_000,
         stored: 554_614,
         knownMissing: 2729,
+        verdict: "unverified",
       }),
     ).toBe(99);
     expect(
@@ -70,6 +75,7 @@ describe("a completeness percentage never overstates the corpus", () => {
         reported: 1000,
         stored: 1040,
         knownMissing: 300,
+        verdict: "unverified",
       }),
     ).toBe(70);
   });
@@ -86,6 +92,7 @@ describe("a completeness percentage never overstates the corpus", () => {
             reported,
             stored,
             knownMissing,
+            verdict: "incomplete",
           });
           expect(percent).not.toBeNull();
           expect(percent ?? 100).toBeLessThan(100);

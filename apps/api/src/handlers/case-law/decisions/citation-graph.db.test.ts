@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
@@ -119,6 +119,34 @@ const citationId = (value: number): SafeId<"caseLawCitation"> =>
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let caseLawDb: CaseLawPublicReadDb;
+/**
+ * The same reads as the owner. The citation evidence columns are granted to
+ * the public reader outside migrations, so a read that needs them runs here.
+ */
+let ownerCaseLawDb: CaseLawPublicReadDb;
+
+type TestTransaction = Parameters<
+  Parameters<ReturnType<typeof drizzle>["transaction"]>[0]
+>[0];
+
+/** A public read handle whose transactions `open` starts. */
+const publicReadDbOver = (
+  open: <T>(fn: (tx: TestTransaction) => Promise<T>) => Promise<T>,
+): CaseLawPublicReadDb => {
+  const readDb = async <T>(
+    fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+  ) =>
+    await open(
+      async (tx) =>
+        // SAFETY: the test transaction has the same Drizzle read surface as
+        // the public-law handle; writes remain on the owner database.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite test transaction stands in for the public read handle
+        await fn(tx as unknown as CaseLawPublicReadTransaction),
+    );
+  // SAFETY: brand-only wrapper; the reads never inspect the marker.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
+  return readDb as unknown as CaseLawPublicReadDb;
+};
 
 /**
  * Every stored polarity spelling, with the unclassified ones first so the
@@ -137,238 +165,231 @@ beforeAll(
   async () => {
     client = await createTestPglite();
     db = drizzle({ client });
-    const readDb = async <T>(
-      fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-    ) =>
-      await withPublicLawReaderRole(
-        db,
-        async (tx) =>
-          // SAFETY: the role transaction has the same Drizzle read surface as
-          // the public-law handle; writes remain on the owner database above.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite test transaction stands in for the public read handle
-          await fn(tx as unknown as CaseLawPublicReadTransaction),
-      );
-    // SAFETY: brand-only wrapper; the reads never inspect the marker.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
-    caseLawDb = readDb as unknown as CaseLawPublicReadDb;
-
-    await db.insert(caseLawSources).values([
-      caseLawSourceRow({ adapterKey: "open", id: openSourceId, name: "open" }),
-      caseLawSourceRow({
-        adapterKey: "closed",
-        descriptor: {
-          allowsDerivedAi: false,
-          allowsRedistribution: false,
-          attribution: null,
-          license: "restricted",
-        },
-        id: closedSourceId,
-        name: "closed",
-      }),
-      caseLawSourceRow({
-        adapterKey: "withheld",
-        descriptor: {
-          allowsDerivedAi: false,
-          allowsRedistribution: true,
-          attribution: null,
-          license: "permitted-redistribution",
-        },
-        id: withheldSourceId,
-        name: "withheld",
-      }),
-    ]);
-    await db.insert(caseLawDecisions).values([
-      {
-        caseNumber: "subject",
-        country: "CZE",
-        court: "Court",
-        id: subjectId,
-        language: "cs",
-        sourceId: openSourceId,
-      },
-      {
-        caseNumber: "open-related",
-        country: "CZE",
-        court: "Related court",
-        sourceUrl: "https://example.test/decision/open-related",
-        decisionDate: "2020-02-03",
-        decisionType: "nález",
-        ecli: "ECLI:CZ:US:2020:1.US.1.20.2",
-        id: openRelatedId,
-        language: "cs",
-        slug: "open-related",
-        sourceId: openSourceId,
-      },
-      {
-        caseNumber: "closed-related",
-        country: "CZE",
-        court: "Court",
-        id: closedRelatedId,
-        language: "cs",
-        sourceId: closedSourceId,
-      },
-      {
-        caseNumber: "withheld-subject",
-        country: "CZE",
-        court: "Court",
-        id: withheldSubjectId,
-        language: "cs",
-        sourceId: withheldSourceId,
-      },
-      {
-        caseNumber: "unavailable-related",
-        country: "XAA",
-        court: "Synthetic court",
-        decisionDate: "2018-04-05",
-        id: unavailableRelatedId,
-        language: "xx",
-        sourceId: openSourceId,
-      },
-      {
-        caseNumber: "ranked-subject",
-        country: "CZE",
-        court: "Court",
-        id: rankedSubjectId,
-        language: "cs",
-        sourceId: openSourceId,
-      },
-      ...RANKED_LEADERS.map(({ authority, id }) => ({
-        caseNumber: `leader-${String(authority)}`,
-        citationAuthority: authority,
-        country: "CZE",
-        court: "Court",
-        id,
-        language: "cs",
-        languageGroupKey:
-          id === thirdLeaderId ? RANKED_LANGUAGE_GROUP_KEY : null,
-        slug: `leader-${String(authority)}`,
-        sourceId: openSourceId,
-      })),
-      {
-        caseNumber: "third-leader-sibling",
-        country: "CZE",
-        court: "Court",
-        id: thirdLeaderSiblingId,
-        language: "en",
-        languageGroupKey: RANKED_LANGUAGE_GROUP_KEY,
-        slug: "third-leader-sibling",
-        sourceId: openSourceId,
-      },
-      {
-        caseNumber: "listing-only-related",
-        citationAuthority: LISTING_ONLY_AUTHORITY,
-        country: "CZE",
-        court: "Court",
-        id: listingOnlyRelatedId,
-        language: "sk",
-        languageGroupKey: RANKED_LANGUAGE_GROUP_KEY,
-        metadata: LISTING_ONLY_METADATA,
-        slug: "listing-only-related",
-        sourceId: openSourceId,
-      },
-    ]);
-
-    let nextId = 0;
-    const rows: (typeof caseLawCitations.$inferInsert)[] = [];
-    for (const polarity of STORED_POLARITIES) {
-      for (let index = 0; index < INCOMING_PER_POLARITY; index += 1) {
-        rows.push({
-          citedDecisionId: subjectId,
-          citingDecisionId: openRelatedId,
-          citationText: `incoming-${polarity ?? "null"}-${String(index)}`,
-          id: citationId(nextId),
-          polarity,
-        });
-        nextId += 1;
-      }
-    }
-    rows.push(
-      // Restricted citing decision: absent from the list and the rollup.
-      {
-        citedDecisionId: subjectId,
-        citingDecisionId: closedRelatedId,
-        citationText: "restricted-incoming",
-        id: citationId(nextId),
-        polarity: POLARITY.NEGATIVE,
-      },
-      // Procedural history: not part of the graph in either direction.
-      {
-        citedDecisionId: subjectId,
-        citingDecisionId: openRelatedId,
-        citationText: "procedural-incoming",
-        id: citationId(nextId + 1),
-        kind: CITATION_KIND.PROCEDURAL,
-        polarity: POLARITY.NEGATIVE,
-      },
-      {
-        citedDecisionId: openRelatedId,
-        citingDecisionId: subjectId,
-        citationText: "procedural-outgoing",
-        id: citationId(nextId + 2),
-        kind: CITATION_KIND.PROCEDURAL,
-      },
-      // Outgoing: one resolved, one unresolved, one restricted.
-      {
-        citedDecisionId: openRelatedId,
-        citingDecisionId: subjectId,
-        citationText: "outgoing-resolved",
-        id: citationId(nextId + 3),
-        polarity: POLARITY.POSITIVE,
-      },
-      {
-        citedDecisionId: null,
-        citingDecisionId: subjectId,
-        citationText: "outgoing-unresolved",
-        id: citationId(nextId + 4),
-      },
-      {
-        citedDecisionId: closedRelatedId,
-        citingDecisionId: subjectId,
-        citationText: "outgoing-restricted",
-        id: citationId(nextId + 5),
-        polarity: POLARITY.POSITIVE,
-      },
-      {
-        citedDecisionId: subjectId,
-        citingDecisionId: unavailableRelatedId,
-        citationText: "unavailable-incoming",
-        id: citationId(nextId + 6),
-      },
-      {
-        citedDecisionId: unavailableRelatedId,
-        citingDecisionId: subjectId,
-        citationText: "unavailable-outgoing",
-        id: citationId(nextId + 7),
-      },
+    caseLawDb = publicReadDbOver(
+      async (fn) => await withPublicLawReaderRole(db, fn),
     );
-    for (const [index, relatedId] of RANKED_CITATION_ORDER.entries()) {
-      rows.push(
-        {
-          citedDecisionId: rankedSubjectId,
-          citingDecisionId: relatedId,
-          citationText: `ranked-incoming-${String(index)}`,
-          id: citationId(600 + index),
-          polarity: POLARITY.POSITIVE,
-        },
-        {
-          citedDecisionId: relatedId,
-          citingDecisionId: rankedSubjectId,
-          citationText: `ranked-outgoing-${String(index)}`,
-          id: citationId(700 + index),
-          polarity: POLARITY.POSITIVE,
-        },
-      );
-    }
-    await db.insert(caseLawCitations).values(rows);
-    await db.insert(caseLawCitations).values({
-      citedDecisionId: null,
-      citingDecisionId: withheldSubjectId,
-      citationText: "citation-text-fixture",
-      id: citationId(999),
-    });
+    ownerCaseLawDb = publicReadDbOver(async (fn) => await db.transaction(fn));
   },
   { timeout: 120_000 },
 );
+
+// Rebuild the graph with pending projections before each independent read.
+beforeEach(async () => {
+  await client.exec("TRUNCATE TABLE case_law_sources CASCADE");
+  await db.insert(caseLawSources).values([
+    caseLawSourceRow({ adapterKey: "open", id: openSourceId, name: "open" }),
+    caseLawSourceRow({
+      adapterKey: "closed",
+      descriptor: {
+        allowsDerivedAi: false,
+        allowsRedistribution: false,
+        attribution: null,
+        license: "restricted",
+      },
+      id: closedSourceId,
+      name: "closed",
+    }),
+    caseLawSourceRow({
+      adapterKey: "withheld",
+      descriptor: {
+        allowsDerivedAi: false,
+        allowsRedistribution: true,
+        attribution: null,
+        license: "permitted-redistribution",
+      },
+      id: withheldSourceId,
+      name: "withheld",
+    }),
+  ]);
+  await db.insert(caseLawDecisions).values([
+    {
+      caseNumber: "subject",
+      country: "CZE",
+      court: "Court",
+      id: subjectId,
+      language: "cs",
+      sourceId: openSourceId,
+    },
+    {
+      caseNumber: "open-related",
+      country: "CZE",
+      court: "Related court",
+      sourceUrl: "https://example.test/decision/open-related",
+      decisionDate: "2020-02-03",
+      decisionType: "nález",
+      ecli: "ECLI:CZ:US:2020:1.US.1.20.2",
+      id: openRelatedId,
+      language: "cs",
+      slug: "open-related",
+      sourceId: openSourceId,
+    },
+    {
+      caseNumber: "closed-related",
+      country: "CZE",
+      court: "Court",
+      id: closedRelatedId,
+      language: "cs",
+      sourceId: closedSourceId,
+    },
+    {
+      caseNumber: "withheld-subject",
+      country: "CZE",
+      court: "Court",
+      id: withheldSubjectId,
+      language: "cs",
+      sourceId: withheldSourceId,
+    },
+    {
+      caseNumber: "unavailable-related",
+      country: "XAA",
+      court: "Synthetic court",
+      decisionDate: "2018-04-05",
+      id: unavailableRelatedId,
+      language: "xx",
+      sourceId: openSourceId,
+    },
+    {
+      caseNumber: "ranked-subject",
+      country: "CZE",
+      court: "Court",
+      id: rankedSubjectId,
+      language: "cs",
+      sourceId: openSourceId,
+    },
+    ...RANKED_LEADERS.map(({ authority, id }) => ({
+      caseNumber: `leader-${String(authority)}`,
+      citationAuthority: authority,
+      country: "CZE",
+      court: "Court",
+      id,
+      language: "cs",
+      languageGroupKey: id === thirdLeaderId ? RANKED_LANGUAGE_GROUP_KEY : null,
+      slug: `leader-${String(authority)}`,
+      sourceId: openSourceId,
+    })),
+    {
+      caseNumber: "third-leader-sibling",
+      country: "CZE",
+      court: "Court",
+      id: thirdLeaderSiblingId,
+      language: "en",
+      languageGroupKey: RANKED_LANGUAGE_GROUP_KEY,
+      slug: "third-leader-sibling",
+      sourceId: openSourceId,
+    },
+    {
+      caseNumber: "listing-only-related",
+      citationAuthority: LISTING_ONLY_AUTHORITY,
+      country: "CZE",
+      court: "Court",
+      id: listingOnlyRelatedId,
+      language: "sk",
+      languageGroupKey: RANKED_LANGUAGE_GROUP_KEY,
+      metadata: LISTING_ONLY_METADATA,
+      slug: "listing-only-related",
+      sourceId: openSourceId,
+    },
+  ]);
+
+  let nextId = 0;
+  const rows: (typeof caseLawCitations.$inferInsert)[] = [];
+  for (const polarity of STORED_POLARITIES) {
+    for (let index = 0; index < INCOMING_PER_POLARITY; index += 1) {
+      rows.push({
+        citedDecisionId: subjectId,
+        citingDecisionId: openRelatedId,
+        citationText: `incoming-${polarity ?? "null"}-${String(index)}`,
+        id: citationId(nextId),
+        polarity,
+      });
+      nextId += 1;
+    }
+  }
+  rows.push(
+    // Restricted citing decision: absent from the list and the rollup.
+    {
+      citedDecisionId: subjectId,
+      citingDecisionId: closedRelatedId,
+      citationText: "restricted-incoming",
+      id: citationId(nextId),
+      polarity: POLARITY.NEGATIVE,
+    },
+    // Procedural history: not part of the graph in either direction.
+    {
+      citedDecisionId: subjectId,
+      citingDecisionId: openRelatedId,
+      citationText: "procedural-incoming",
+      id: citationId(nextId + 1),
+      kind: CITATION_KIND.PROCEDURAL,
+      polarity: POLARITY.NEGATIVE,
+    },
+    {
+      citedDecisionId: openRelatedId,
+      citingDecisionId: subjectId,
+      citationText: "procedural-outgoing",
+      id: citationId(nextId + 2),
+      kind: CITATION_KIND.PROCEDURAL,
+    },
+    // Outgoing: one resolved, one unresolved, one restricted.
+    {
+      citedDecisionId: openRelatedId,
+      citingDecisionId: subjectId,
+      citationText: "outgoing-resolved",
+      id: citationId(nextId + 3),
+      polarity: POLARITY.POSITIVE,
+    },
+    {
+      citedDecisionId: null,
+      citingDecisionId: subjectId,
+      citationText: "outgoing-unresolved",
+      id: citationId(nextId + 4),
+    },
+    {
+      citedDecisionId: closedRelatedId,
+      citingDecisionId: subjectId,
+      citationText: "outgoing-restricted",
+      id: citationId(nextId + 5),
+      polarity: POLARITY.POSITIVE,
+    },
+    {
+      citedDecisionId: subjectId,
+      citingDecisionId: unavailableRelatedId,
+      citationText: "unavailable-incoming",
+      id: citationId(nextId + 6),
+    },
+    {
+      citedDecisionId: unavailableRelatedId,
+      citingDecisionId: subjectId,
+      citationText: "unavailable-outgoing",
+      id: citationId(nextId + 7),
+    },
+  );
+  for (const [index, relatedId] of RANKED_CITATION_ORDER.entries()) {
+    rows.push(
+      {
+        citedDecisionId: rankedSubjectId,
+        citingDecisionId: relatedId,
+        citationText: `ranked-incoming-${String(index)}`,
+        id: citationId(600 + index),
+        polarity: POLARITY.POSITIVE,
+      },
+      {
+        citedDecisionId: relatedId,
+        citingDecisionId: rankedSubjectId,
+        citationText: `ranked-outgoing-${String(index)}`,
+        id: citationId(700 + index),
+        polarity: POLARITY.POSITIVE,
+      },
+    );
+  }
+  await db.insert(caseLawCitations).values(rows);
+  await db.insert(caseLawCitations).values({
+    citedDecisionId: null,
+    citingDecisionId: withheldSubjectId,
+    citationText: "citation-text-fixture",
+    id: citationId(999),
+  });
+});
 
 afterAll(async () => {
   await client.close();
@@ -1561,6 +1582,9 @@ test("a page names the courts it links only by ECLI, in its own direction", asyn
 });
 
 test("exact totals follow source redistribution changes without rebuilding buckets", async () => {
+  await db.execute(
+    sql`SELECT refresh_decision_citation_stats(${subjectId}::uuid)`,
+  );
   const read = async () =>
     await withSubject(subjectId, async (subject) =>
       summaryOf({ currentYear: 2026, subject }),
@@ -1719,6 +1743,65 @@ test("citation reads carry withheld text dispositions", async () => {
       ],
     },
   });
+});
+
+test("a citation's cited part is read in the citing decision's language, shown text or not", async () => {
+  const citedId = createSafeId<"caseLawDecision">();
+  const withdrawnId = createSafeId<"caseLawDecision">();
+  const unreadLanguageId = createSafeId<"caseLawDecision">();
+  const decisionOf = (
+    id: SafeId<"caseLawDecision">,
+    language: string,
+    textWithdrawnAt: Date | null,
+  ) => ({
+    id,
+    caseNumber: `cited-part-${id}`,
+    country: "CZE",
+    court: "Court",
+    language,
+    sourceId: openSourceId,
+    textWithdrawnAt,
+  });
+  await db
+    .insert(caseLawDecisions)
+    .values([
+      decisionOf(citedId, "cs", null),
+      decisionOf(withdrawnId, "cs", new Date("2026-10-01T00:00:00.000Z")),
+      decisionOf(unreadLanguageId, "de", null),
+    ]);
+  await db.insert(caseLawCitations).values(
+    [withdrawnId, unreadLanguageId].map((citingDecisionId) => ({
+      id: createSafeId<"caseLawCitation">(),
+      citingDecisionId,
+      citedDecisionId: citedId,
+      citationText: "21 Cdo 501/2019",
+      citedPart: "not-stated" as const,
+    })),
+  );
+  const citedPartsOf = async (decisionId: SafeId<"caseLawDecision">) => {
+    const read = await readGatedDecisionCitations({
+      caseLawDb: ownerCaseLawDb,
+      cursor: undefined,
+      decisionId,
+      direction: "cites",
+      limit: 10,
+      surface: "search",
+    });
+    if (read?.type !== "page") {
+      throw new Error("Expected a citation page");
+    }
+    return read.page.items.map(({ citedPart, evidenceIncompleteReason }) => ({
+      citedPart,
+      evidenceIncompleteReason,
+    }));
+  };
+  // Czech opinions are read whether or not the citing text is still shown.
+  expect(await citedPartsOf(withdrawnId)).toEqual([
+    { citedPart: "not-stated", evidenceIncompleteReason: null },
+  ]);
+  expect(await citedPartsOf(unreadLanguageId)).toEqual([
+    { citedPart: "not-checked", evidenceIncompleteReason: null },
+  ]);
 });
 
 test("citation passages retry when sections replace the AST version they accompany", async () => {

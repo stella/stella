@@ -105,6 +105,24 @@ export const knowledgeKeys = {
       skillId,
       "detail",
     ],
+    // Under `all`, so saving a skill from a chat refreshes its build too.
+    builds: (organizationId: string, userId: string) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      "builds",
+    ],
+    build: (organizationId: string, userId: string, threadId: string) => [
+      ...knowledgeKeys.skills.builds(organizationId, userId),
+      threadId,
+    ],
+    citationCheck: (
+      organizationId: string,
+      userId: string,
+      skillId: string,
+    ) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      skillId,
+      "citation-check",
+    ],
     monitor: (
       organizationId: string,
       userId: string,
@@ -949,21 +967,28 @@ export const chatUnavailableSkillsOptions = (
   userId: string,
   chat?: ChatSkillAvailabilityQuery,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.skills.chatUnavailable(
-      organizationId,
-      userId,
-      chat,
-    ),
-    queryFn: async ({ signal }) =>
-      await invokeAppOnlyWrite("chat.skill-availability.read", async () => {
-        const response = await api.chat["skill-availability"].post(chat ?? {}, {
-          fetch: { signal },
-        });
-        return unwrapApiResponse(response);
-      }),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.chatUnavailable(
+        organizationId,
+        userId,
+        chat,
+      ),
+      queryFn: async ({ signal }) =>
+        await invokeAppOnlyWrite("chat.skill-availability.read", async () => {
+          const response = await api.chat["skill-availability"].post(
+            chat ?? {},
+            { fetch: { signal } },
+          );
+          return unwrapApiResponse(response);
+        }),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.MCP_CONNECTOR],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 export const skillDetailOptions = (
   organizationId: string,

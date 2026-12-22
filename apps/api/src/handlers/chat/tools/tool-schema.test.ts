@@ -36,6 +36,7 @@ import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
+import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
 import { parseSuggestChangesInput } from "@stll/folio-agents";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -83,7 +84,10 @@ import {
   UNBOUND,
 } from "@/api/lib/agent-skills/binding";
 import { createSkillTools } from "@/api/lib/agent-skills/skill-tools";
-import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
+import {
+  ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
+  CHAT_SKILL_SOURCE,
+} from "@/api/lib/agent-skills/skills";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -1373,6 +1377,75 @@ describe("chat tool schemas", () => {
     const unaudited = toolsFor("member", undefined);
     expect(unaudited["validate_skill_package"]).toBeDefined();
     expect(unaudited["save_skill_package"]).toBeUndefined();
+  });
+
+  test("offers the build record only in the author's own turn of a chat running the skill builder", () => {
+    const builder: ActiveChatSkillContext = {
+      binding: UNBOUND,
+      body: "Build a skill.",
+      description: "Builds skills.",
+      displayName: "Build skill",
+      documentedChatReads: [],
+      editable: false,
+      excludedChatTools: [],
+      id: null,
+      origin: CHAT_SKILL_SOURCE.builtIn,
+      requiredTools: [],
+      resources: [],
+      source: CHAT_SKILL_SOURCE.builtIn,
+      toolName: "skill-builder",
+      version: null,
+    };
+    const offered = (
+      props: Partial<Parameters<typeof getChatTools>[0]>,
+    ): boolean =>
+      getChatTools({
+        workspaceStatusById: new Map<string, AccessibleWorkspace["status"]>(),
+        orgAIConfig: null,
+        managedAIResidency: "eu" as const,
+        memberRole: sessionMemberRole("member"),
+        organizationId,
+        requestWorkspaceId: workspaceId,
+        thirdPartyBoundary: { type: "raw" },
+        refRegistry: createChatRefRegistry(),
+        toolDefectMemo: createChatToolDefectMemo(),
+        downloadSource: { kind: "background" as const, reason: "test" },
+        safeDb: unusedSafeDb,
+        scopedDb: unusedScopedDb,
+        threadId,
+        pastChatScope: { type: PAST_CHAT_SCOPE_TYPE.allChats },
+        workspaceId: null,
+        userId,
+        userEmail: "standard@example.test",
+        toolWorkspaceIds: resolveToolWorkspaceIds({
+          pinnedIds: [],
+          accessibleWorkspaceIds: [workspaceId],
+        }),
+        hasActiveDocxEditClient: false,
+        hasActiveDocxFileClient: false,
+        docxSuggestionSurface: "template-studio",
+        webSearchEnabled: false,
+        webSearchProviders: { webSearchProvider: null, urlFetcher: null },
+        recordAuditEvent: noopAuditRecorder,
+        resolveMemorySourceWorkspaceIds: () => [],
+        activeSkillContext: builder,
+        ...props,
+      })["skill_build"] !== undefined;
+
+    expect(offered({})).toBe(true);
+    expect(offered({ activeSkillContext: null })).toBe(false);
+    expect(
+      offered({
+        activeSkillContext: { ...builder, toolName: "playbook-builder" },
+      }),
+    ).toBe(false);
+    // The record is private to its author, so a shared chat has none.
+    expect(offered({ contextMode: CHAT_THREAD_CONTEXT_MODE.shared })).toBe(
+      false,
+    );
+    expect(offered({ delegationDepth: 1 })).toBe(false);
+    expect(offered({ memberRole: sessionMemberRole("intern") })).toBe(false);
+    expect(offered({ recordAuditEvent: undefined })).toBe(false);
   });
 
   test("does not expose full body replacement for truncated active skill bodies", () => {

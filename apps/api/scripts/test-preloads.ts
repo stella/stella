@@ -21,6 +21,8 @@ export const API_TEST_PRELOADS = {
   corpusEngineEnvironment: "./scripts/corpus-engine-test-env.ts",
   /** Initializes auth for the Postgres-gated suites after the environment. */
   postgres: "./src/tests/setup-postgres.ts",
+  /** Reports the requests of a script under test instead of sending them. */
+  recordOutboundFetch: "./src/tests/fixtures/record-outbound-fetch.ts",
 } as const;
 
 /** A registered preload, by name: runners pass it on as `API_TEST_PRELOADS[name]`. */

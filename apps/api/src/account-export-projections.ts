@@ -27,6 +27,7 @@ import {
 import { projectFeedbackReportForAccountExport } from "@/api/lib/db/feedback-report-projection";
 import { projectProfessionalUseAcceptanceForAccountExport } from "@/api/lib/db/professional-use-projection";
 import { toLearnedFixesAccountExport } from "@/api/lib/dictation/learned-fixes";
+import { toSkillBuildResponse } from "@/api/lib/skill-builds/response";
 
 /**
  * Binds each exported table to the projection its owning domain already
@@ -53,6 +54,7 @@ export const ACCOUNT_EXPORT_PROJECTIONS = {
   agent_skills: toAgentSkillResponse,
   agent_skill_revisions: toAgentSkillRevisionResponse,
   saved_searches: toSavedSearchResponse,
+  skill_builds: toSkillBuildResponse,
   search_history_entries: toSearchHistoryEntryResponse,
   user_files: toPersonalUserFileResponse,
   workspace_view_templates: toPersonalViewTemplateResponse,

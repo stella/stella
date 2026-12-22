@@ -2,6 +2,7 @@ import { getRouteApi } from "@tanstack/react-router";
 
 import { detached } from "@/lib/detached";
 import { SkillEditor } from "@/routes/knowledge/-components/skill-editor";
+import { SkillCitationCheckNotice } from "@/routes/knowledge/-member/skill-citation-check-notice";
 
 const skillRoute = getRouteApi("/knowledge/tools_/skills/$skillId");
 
@@ -18,21 +19,27 @@ export function MemberSkillEditorPage({
   });
   const navigate = skillRoute.useNavigate();
   return (
-    <SkillEditor
-      key={`${organizationId}:${skillId}`}
-      proposalNavigation={{
-        proposalId,
-        select: (id) => {
-          detached(
-            navigate({
-              replace: true,
-              search: id === undefined ? {} : { proposalId: id },
-            }),
-            "skill-history.select-proposal",
-          );
-        },
-      }}
-      skillId={skillId}
-    />
+    <>
+      <SkillCitationCheckNotice
+        organizationId={organizationId}
+        skillId={skillId}
+      />
+      <SkillEditor
+        key={`${organizationId}:${skillId}`}
+        proposalNavigation={{
+          proposalId,
+          select: (id) => {
+            detached(
+              navigate({
+                replace: true,
+                search: id === undefined ? {} : { proposalId: id },
+              }),
+              "skill-history.select-proposal",
+            );
+          },
+        }}
+        skillId={skillId}
+      />
+    </>
   );
 }

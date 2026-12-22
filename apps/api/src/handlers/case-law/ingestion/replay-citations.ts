@@ -131,6 +131,7 @@ export const plannedReplayCitations = ({
     return { type: "untouched" };
   }
   const { references } = deriveDecisionReferences({
+    language: input.language,
     citingDecisionId,
     citingJurisdiction: input.country,
     citations: projection.citations,

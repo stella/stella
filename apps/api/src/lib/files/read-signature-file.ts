@@ -29,13 +29,21 @@ const isSignatureKind = (
 const NOT_SIGNATURE = { type: "notSignature" } as const;
 
 const previewOf = (
-  { standard, packaging, signers, references, document }: SignatureWorkerReply,
+  {
+    standard,
+    packaging,
+    signers,
+    references,
+    document,
+    deliveryEvidence,
+  }: SignatureWorkerReply,
   signedFiles: SignatureRead["signedFiles"],
 ): SignatureRead => ({
   type: "signature",
   standard,
   packaging,
   signers,
+  ...(deliveryEvidence && { deliveryEvidence }),
   statedFileNames: [
     ...new Set(
       references.flatMap(({ fileName }) =>

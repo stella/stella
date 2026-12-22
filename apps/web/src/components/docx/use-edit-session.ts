@@ -25,7 +25,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { selectStableArrayBuffer } from "@/lib/files/array-buffer-utils";
 import { filesKeys } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 import {
   resolveCheckpointFailure,
@@ -215,8 +215,10 @@ export const useEditSession = ({
       }),
       fileName,
     });
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(workspaceId),
+    await invalidateChangedEntities({
+      queryClient,
+      workspaceId,
+      entityIds: [entityId],
     });
     return true;
   };
@@ -457,8 +459,10 @@ export const useEditSession = ({
       response.data.outcome === "finalized" ? response.data.fieldId : fieldId;
     await Promise.all(
       [
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [entityId],
         }),
         queryClient.invalidateQueries({
           queryKey: filesKeys.byFieldId({

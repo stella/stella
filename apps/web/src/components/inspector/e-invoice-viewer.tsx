@@ -15,6 +15,7 @@ import {
 import { useFilePartActions } from "@/components/file-parts/use-file-part-actions";
 import { EInvoiceDetails } from "@/components/inspector/e-invoice-details";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
+import { DeliveryEvidenceCard } from "@/features/correspondence/delivery-evidence-card";
 import { eInvoicePreviewOptions } from "@/lib/files/legal-file-queries";
 
 export const EInvoiceViewer = ({
@@ -79,6 +80,9 @@ export const EInvoiceViewer = ({
           ) : (
             // XML that holds no invoice: its own markup, indented.
             <>
+              {data.deliveryEvidence && (
+                <DeliveryEvidenceCard evidence={data.deliveryEvidence} />
+              )}
               <pre
                 className="font-mono text-sm leading-relaxed wrap-break-word whitespace-pre-wrap"
                 dir="ltr"

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { ComponentType } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -33,6 +34,7 @@ import {
   toMatterOption,
 } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
+import type { UploadOptionProps } from "@/components/workspaces/upload-option";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
@@ -51,11 +53,14 @@ import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
 
 type UploadDocumentDialogProps = {
+  /** Further ways to upload into the chosen matter, owned by other features. */
+  UploadOptions: ComponentType<UploadOptionProps>;
   onClose: () => void;
   workspaceId?: string | undefined;
 };
 
 export const UploadDocumentDialog = ({
+  UploadOptions,
   onClose,
   workspaceId,
 }: UploadDocumentDialogProps) => {
@@ -68,6 +73,7 @@ export const UploadDocumentDialog = ({
   // suggests its name and client; the upload then opens it.
   const [draftMatterId, setDraftMatterId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState<string | null>(null);
+  const [optionDraft, setOptionDraft] = useState("");
   const createWorkspace = useCreateWorkspace();
   const draftOnce = useSingleFlight();
   const deleteWorkspace = useDeleteWorkspace();
@@ -144,8 +150,11 @@ export const UploadDocumentDialog = ({
     >
       <DialogPopup className="max-w-lg">
         <DialogFormState
-          dirty={submittedDraftName !== ""}
-          onDiscard={() => setDraftName(null)}
+          dirty={submittedDraftName !== "" || optionDraft.trim() !== ""}
+          onDiscard={() => {
+            setDraftName(null);
+            setOptionDraft("");
+          }}
         />
         <DialogHeader>
           <DialogTitle>{t("workspaces.kanban.uploadDocument")}</DialogTitle>
@@ -281,6 +290,9 @@ export const UploadDocumentDialog = ({
             >
               <UploadDocumentForMatter
                 key={selectedMatter.id}
+                UploadOptions={UploadOptions}
+                optionDraft={optionDraft}
+                onOptionDraftChange={setOptionDraft}
                 onClose={() => {
                   onClose();
                   if (draftMatterId === selectedMatter.id) {
@@ -309,6 +321,9 @@ export const UploadDocumentDialog = ({
 };
 
 type UploadDocumentForMatterProps = {
+  UploadOptions: ComponentType<UploadOptionProps>;
+  optionDraft: string;
+  onOptionDraftChange: (draft: string) => void;
   onClose: () => void;
   workspaceId: string;
 };
@@ -350,6 +365,9 @@ const uploadBlockedReason = ({
 };
 
 const UploadDocumentForMatter = ({
+  UploadOptions,
+  optionDraft,
+  onOptionDraftChange,
   onClose,
   workspaceId,
 }: UploadDocumentForMatterProps) => {
@@ -407,6 +425,16 @@ const UploadDocumentForMatter = ({
         <UploadIcon className="size-4" />
         {t("common.uploadFiles")}
       </Button>
+      <UploadOptions
+        disabled={disabled}
+        disabledReason={uploadDisabledReason}
+        draft={optionDraft}
+        onDraftChange={onOptionDraftChange}
+        onUpload={(tree) => {
+          createFileEntities({ tree, parentId: null });
+          onClose();
+        }}
+      />
     </div>
   );
 };

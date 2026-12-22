@@ -1,0 +1,9 @@
+{
+  "name": "list_clauses",
+  "nameChars": 12,
+  "descriptionChars": 303,
+  "inputSchemaChars": 1020,
+  "totalChars": 1335,
+  "estimatedTokens": 530,
+  "modelVisibleTokens": 553
+}

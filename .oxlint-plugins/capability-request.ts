@@ -20,9 +20,11 @@
  *
  * Boundary: the API client write must sit directly in the capability callback (not in
  * a nested function) and be rooted at a registered client import, followed
- * through local immutable aliases. Writes outside capability callbacks are
- * counted by the `undeclared-eden-writes` ratchet metric, which can only
- * shrink; this rule checks the shape of declared writes.
+ * through local immutable aliases of the client, a route or the write method
+ * itself (`const save = api.x.post`, `const { post } = api.x`). Writes outside
+ * capability callbacks are counted by the `undeclared-api-client-writes`
+ * ratchet metric, which can only shrink; this rule checks the shape of
+ * declared writes.
  */
 import type { Plugin } from "@oxlint/plugins";
 
@@ -42,6 +44,7 @@ import {
   isImportedFrom,
   isStringLiteral,
   memberPropertyName,
+  patternKeyFor,
   resolveVariable,
   stableInitializer,
   unwrapExpression,
@@ -99,18 +102,54 @@ const isClientRooted = (
   return initializer !== null && isClientRooted(context, initializer, visited);
 };
 
-const isApiClientWrite = (context: Context, call: AstNode): boolean => {
-  const callee = unwrapExpression(call.callee);
-  if (callee?.type !== "MemberExpression") {
+const isClientWriteMethod = (
+  context: Context,
+  value: unknown,
+  visited = new Set<unknown>(),
+): boolean => {
+  const callee = unwrapExpression(value);
+  if (callee?.type === "MemberExpression") {
+    const method = memberPropertyName(callee);
+    return (
+      method !== null &&
+      API_CLIENT_WRITE_METHODS.has(method) &&
+      isClientRooted(context, callee.object)
+    );
+  }
+  if (!isIdentifierReference(callee)) {
     return false;
   }
-  const method = memberPropertyName(callee);
+  const variable = resolveVariable(context, callee);
+  if (variable === null || visited.has(variable)) {
+    return false;
+  }
+  visited.add(variable);
+  const initializer = stableInitializer(variable);
+  const definition = variable.defs.at(0);
+  const declarator: unknown = definition?.node;
+  if (initializer === null || !isAstNode(declarator)) {
+    return false;
+  }
+  if (isIdentifier(declarator.id)) {
+    return isClientWriteMethod(context, initializer, visited);
+  }
+  // `const { post: save } = api.x` reads the method off its initializer.
+  const method = isAstNode(declarator.id)
+    ? patternKeyFor(declarator.id, definition?.name)
+    : null;
   return (
     method !== null &&
     API_CLIENT_WRITE_METHODS.has(method) &&
-    isClientRooted(context, callee.object)
+    isClientRooted(context, initializer)
   );
 };
+
+const isApiClientWrite = (context: Context, call: AstNode): boolean =>
+  isClientWriteMethod(context, call.callee);
+
+// The wrappers a file can use, by the names they are exported under; an alias
+// still spells the export in its import.
+const WRAPPER_NAMES = [...INVOKE_NAMES, ...MUTATION_NAMES];
 
 const nearestFunction = (node: AstNode): AstNode | null => {
   let current = isAstNode(node.parent) ? node.parent : null;
@@ -319,6 +358,10 @@ export default {
       },
       createOnce(context) {
         return {
+          before() {
+            const { text } = context.sourceCode;
+            return WRAPPER_NAMES.some((name) => text.includes(name));
+          },
           CallExpression(node: unknown) {
             if (!isAstNode(node)) {
               return;

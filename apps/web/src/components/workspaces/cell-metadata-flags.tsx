@@ -47,7 +47,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceCellMetadata } from "@/lib/types";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 const NO_MANUAL_FLAGS: readonly ReviewFlag[] = Object.freeze([]);
 
@@ -550,14 +550,14 @@ export const useCellMetadataFlags = ({
       // read nor a slow sibling may block dispatching the next edit.
       retainUntilCellRead(queryClient, cell, sent);
       detached(
-        queryClient
-          .invalidateQueries(
-            { queryKey: entitiesKeys.all(cell.workspaceId) },
-            { throwOnError: true },
-          )
-          .catch((error: unknown) => {
-            notifyUserError(error, t("errors.actionFailed"));
-          }),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId: cell.workspaceId,
+          entityIds: [cell.entityId],
+          options: { throwOnError: true },
+        }).catch((error: unknown) => {
+          notifyUserError(error, t("errors.actionFailed"));
+        }),
         "cell-metadata-flags.refresh",
       );
       next = store.settle(scope, sent, result.isOk() ? "saved" : "uncertain");

@@ -81,6 +81,42 @@ export type CaseLawKnownGaps =
     }
   | { type: "not_reconciled"; reason: string };
 
+/**
+ * How far a source's listing was compared with the corpus, slice by slice,
+ * and what that comparison found missing.
+ */
+export type SourceReconciliation =
+  | { type: "whole"; missing: number }
+  | { type: "partial"; missing: number }
+  | { type: "none" };
+
+/**
+ * A slice that failed, waits for its first walk or a recheck is not compared.
+ * A whole publication-month ledger means every closed month from the first
+ * was compared. The current month contributes to the publisher total but is
+ * still open, so equal totals can hide offsetting discrepancies there.
+ * A month never walked counts as not surveyed. A year-prefix ledger holds
+ * only the slices walked so far and omits undated ones. It cannot reveal
+ * a year nobody walked, so it is at most partial.
+ */
+export const sourceReconciliationOf = (
+  knownGaps: CaseLawKnownGaps,
+): SourceReconciliation => {
+  if (knownGaps.type === "not_reconciled") {
+    return { type: "none" };
+  }
+  const { basis, summary } = knownGaps;
+  const open =
+    summary.unlistedSlices +
+    (summary.notYetSurveyedSlices ?? 0) +
+    (summary.provedWithIncompleteRecheck ?? 0);
+  return {
+    type:
+      basis === PUBLICATION_COVERAGE_BASIS && open === 0 ? "whole" : "partial",
+    missing: summary.missing,
+  };
+};
+
 type CoverageSliceGrammar =
   | {
       readonly type: "year-prefix";

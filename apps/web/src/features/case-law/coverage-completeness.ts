@@ -9,6 +9,8 @@ type CaseLawCompletenessCounts = {
    * missing from the corpus; null where the source has not been reconciled.
    */
   knownMissing: number | null;
+  /** The API's verdict on the same counts: only `complete` may print 100. */
+  verdict: "complete" | "incomplete" | "unverified";
 };
 
 /**
@@ -31,12 +33,14 @@ type CaseLawCompletenessCounts = {
  * nothing on the page could correct that.
  *
  * Null, not zero, when nothing was reported: a corpus nobody has measured is
- * not a corpus measured at nothing.
+ * not a corpus measured at nothing. Null too where the totals agree without a
+ * verdict of complete: equal totals can hold different decisions.
  */
 export const caseLawCompletenessPercent = ({
   reported,
   stored,
   knownMissing,
+  verdict,
 }: CaseLawCompletenessCounts): number | null => {
   if (reported <= 0) {
     return null;
@@ -44,7 +48,7 @@ export const caseLawCompletenessPercent = ({
   const missing = Math.min(Math.max(knownMissing ?? 0, 0), reported);
   const held = Math.min(stored, reported - missing);
   if (held >= reported) {
-    return 100;
+    return verdict === "complete" ? 100 : null;
   }
   return Math.floor((Math.max(held, 0) / reported) * 100);
 };

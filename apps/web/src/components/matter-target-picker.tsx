@@ -67,11 +67,9 @@ import {
   useMoveEntity,
 } from "@/lib/workspaces/mutations/entities";
 import { workspacesOptions } from "@/lib/workspaces/queries";
-import {
-  entitiesKeys,
-  workspaceFoldersOptions,
-} from "@/lib/workspaces/queries/entities";
+import { workspaceFoldersOptions } from "@/lib/workspaces/queries/entities";
 import type { WorkspaceFolder } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 const MATTER_FOLDER_DRAG_TYPE = "stella.matter-folder-drag";
 
@@ -413,8 +411,10 @@ export const useResolveMatterTarget = () => {
       // Not awaited: the active folder-tree query refetches on invalidation,
       // and the caller's write must not wait behind it.
       detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(target.workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId: target.workspaceId,
+          entityIds: [],
         }),
         "matter-target-picker.invalidate-folders",
       );

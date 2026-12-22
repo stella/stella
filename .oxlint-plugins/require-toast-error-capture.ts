@@ -45,6 +45,7 @@ import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
+  FUNCTION_NODE_TYPES,
   getCalleeName,
   getPropertyName,
   isAstNode,
@@ -59,12 +60,6 @@ const TYPED_TOAST_CALLEES = new Set([
   `${TOAST_RECEIVER}.update`,
 ]);
 const CAPTURE_METHOD = "captureError";
-
-const FUNCTION_NODE_TYPES = new Set([
-  "ArrowFunctionExpression",
-  "FunctionDeclaration",
-  "FunctionExpression",
-]);
 
 // `{ type: "error" }` anywhere in the argument list of a toast call that takes
 // a type in its options (`add`, `update`).

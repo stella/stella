@@ -14,7 +14,7 @@ import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 import { shouldReuseCollaborationPublication } from "./docx-browser-editor.logic";
 import { publicationAttempt } from "./folio-publication-attempt";
@@ -106,6 +106,8 @@ type UseCollaborationVersionPublisherOptions = {
   userId: string | null;
   collaborationSession: FolioCollaborationRoom | null;
   collaborationStatus: FolioCollaborationRoomState["status"];
+  /** The document the room edits. */
+  entityId: string;
   hasSessionChangesRef: RefObject<boolean>;
   /** Runs once a published version is the document's current version. */
   onPublished: () => void;
@@ -121,6 +123,7 @@ export const useCollaborationVersionPublisher = ({
   userId,
   collaborationSession,
   collaborationStatus,
+  entityId,
   hasSessionChangesRef,
   onPublished,
   workspaceId,
@@ -269,8 +272,10 @@ export const useCollaborationVersionPublisher = ({
     hasSessionChangesRef.current =
       pendingPublication.localMutationRevision !==
       collaborationSession.getLocalMutationRevision();
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(workspaceId),
+    await invalidateChangedEntities({
+      queryClient,
+      workspaceId,
+      entityIds: [entityId],
     });
     if (!publishResult.value.data.idempotent) {
       stellaToast.add({

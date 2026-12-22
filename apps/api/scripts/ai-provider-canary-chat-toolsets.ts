@@ -32,6 +32,7 @@ import { SHOW_APP_DEPLOYMENT_FEATURE } from "@/api/handlers/chat/tools/show-app-
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import { offerSkillsToModel } from "@/api/lib/agent-skills/invocation";
+import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -43,6 +44,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { CHAT_ONLY_FEATURE_TOOL_DEFINITIONS } from "@/api/lib/feature-access/registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { SKILL_BUILDER_SKILL_NAME } from "@/api/lib/skill-builds/store";
 import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
 import { hiddenMcpDescriptorIds } from "@/api/mcp/feature-access-prose";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
@@ -93,7 +95,7 @@ const inertUrlFetcher: UrlFetcher = {
     ),
 };
 
-const activeSkillContext: ActiveChatSkillContext = {
+const ownSkillContext: ActiveChatSkillContext = {
   body: "# Synthetic canary skill\nDo not execute tools.",
   description: "Synthetic provider schema canary.",
   displayName: "Provider Schema Canary",
@@ -111,6 +113,34 @@ const activeSkillContext: ActiveChatSkillContext = {
   updatedAt: "2026-03-01T10:00:00.000Z",
   version: null,
 };
+
+const skillBuilderContext: ActiveChatSkillContext = {
+  body: ownSkillContext.body,
+  description: ownSkillContext.description,
+  displayName: ownSkillContext.displayName,
+  editable: false,
+  documentedChatReads: [],
+  excludedChatTools: [],
+  id: null,
+  origin: CHAT_SKILL_SOURCE.builtIn,
+  binding: UNBOUND,
+  requiredTools: ownSkillContext.requiredTools,
+  resources: [],
+  source: CHAT_SKILL_SOURCE.builtIn,
+  toolName: SKILL_BUILDER_SKILL_NAME,
+  version: null,
+};
+
+/**
+ * The skill each scenario's chat runs. Editing the skill in use needs an
+ * editable one and the build record needs the shipped skill builder, so no
+ * one chat offers both; the scenarios share them out instead of adding a
+ * probe.
+ */
+const ACTIVE_SKILL_CONTEXT = {
+  [CHAT_EDIT_APPLY_MODE.manual]: ownSkillContext,
+  [CHAT_EDIT_APPLY_MODE.auto]: skillBuilderContext,
+} as const satisfies Record<ChatEditApplyMode, ActiveChatSkillContext>;
 
 const canaryRegistryDispatch: Record<BusinessRegistrySlug, RegistryHandler> = {
   ...BUSINESS_REGISTRY_DISPATCH,
@@ -171,6 +201,7 @@ const buildChatToolsForScenario = ({
   orgAIConfig: OrgAIConfig;
   scenario: ChatToolsetScenario;
 }) => {
+  const activeSkillContext = ACTIVE_SKILL_CONTEXT[editApplyMode];
   const hasActiveDocxFileClient =
     surface === DOCX_SUGGESTION_SURFACE.fileOverlay;
   const activeFile =

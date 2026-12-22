@@ -11,6 +11,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
+import { SSO_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/sso-entry";
 import { ORGANIZATION_MANAGEMENT_ROLES, roles } from "@stll/permissions";
 import { systemClock } from "@stll/test-kit";
 
@@ -18,6 +19,7 @@ import {
   invitation as invitations,
   member,
   organization as organizationTable,
+  organizationSsoPolicy,
   session,
   user,
 } from "@/api/db/auth-schema";
@@ -338,6 +340,82 @@ describe("live organization ownership", () => {
       emailVerified: false,
     });
     expect(deletedAccount.at(0)?.email).not.toBe(owner.email);
+  });
+
+  test("invite-only seat changes govern invitations, acceptance and direct membership", async () => {
+    const { auth, owner, organization } = await createOrganization();
+    const organizationId = organization.id;
+    const invitee = await signInHuman(
+      `seat-invite-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const other = await signInHuman(
+      `seat-member-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const seats = async (seatLimit: number) => {
+      await testDb
+        .insert(organizationSsoPolicy)
+        .values({
+          organizationId,
+          requirement: "optional",
+          seatLimit,
+        })
+        .onConflictDoUpdate({
+          target: organizationSsoPolicy.organizationId,
+          set: { seatLimit },
+        });
+    };
+    const invite = async (email: string) =>
+      await auth.api.createInvitation({
+        body: { organizationId, email, role: "member" },
+        headers: owner.headers(),
+        asResponse: true,
+      });
+    const refused = async (response: Response) => {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        code: SSO_SETTINGS_REFUSAL_CODE.seatLimitReached,
+      });
+    };
+    await seats(1);
+    await refused(await invite(invitee.email));
+    await seats(2);
+    const pending = await auth.api.createInvitation({
+      body: { organizationId, email: invitee.email, role: "member" },
+      headers: owner.headers(),
+    });
+    await refused(await invite(other.email));
+    const accept = async () =>
+      await auth.api.acceptInvitation({
+        body: { invitationId: pending.id },
+        headers: invitee.headers(),
+        asResponse: true,
+      });
+    await seats(1);
+    await refused(await accept());
+    await refused(
+      await auth.api.addMember({
+        body: { organizationId, userId: other.userId, role: "member" },
+        headers: owner.headers(),
+        asResponse: true,
+      }),
+    );
+    const members = async () =>
+      await testDb
+        .select({ userId: member.userId })
+        .from(member)
+        .where(eq(member.organizationId, organizationId));
+    expect(await members()).toEqual([{ userId: owner.userId }]);
+    expect(
+      await testDb
+        .select({ id: invitations.id, status: invitations.status })
+        .from(invitations)
+        .where(eq(invitations.organizationId, organizationId)),
+    ).toEqual([{ id: pending.id, status: "pending" }]);
+    await seats(2);
+    expect((await accept()).ok).toBe(true);
+    expect((await members()).map(({ userId }) => userId).toSorted()).toEqual(
+      [owner.userId, invitee.userId].toSorted(),
+    );
   });
 
   test("member offboarding closes its active timer while preserving the organization's owner", async () => {

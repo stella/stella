@@ -1,7 +1,7 @@
 use crate::logging::best_effort;
 use serde::{Deserialize, Serialize};
 use std::{sync::PoisonError, time::Instant};
-use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::{
   clipboard::{
@@ -254,10 +254,13 @@ pub fn clipboard_open_editor(
   app: AppHandle,
   state: State<'_, ClipboardAppState>,
 ) -> Result<(), String> {
-  if state.lock().map_err(lock_error)?.item(&id).is_none() {
-    return Err(ITEM_NOT_FOUND_ERROR.to_string());
-  }
-  clipboard_window::open_editor(&app, id)
+  let item = state.lock().map_err(lock_error)?.item(&id);
+  let content = match item {
+    Some(ClipboardItem::Image { .. }) => clipboard_window::EditorContent::Image,
+    Some(_) => clipboard_window::EditorContent::Text,
+    None => return Err(ITEM_NOT_FOUND_ERROR.to_string()),
+  };
+  clipboard_window::open_editor(&app, id, content)
 }
 
 /// The open clip, or `None` while the editor window is idle (prewarmed or
@@ -337,6 +340,77 @@ pub fn clipboard_save_editor_item(
     if !manager.save_editor_item(&id, name, group_id, text)? {
       return Err(ITEM_NOT_FOUND_ERROR.to_string());
     }
+  }
+  best_effort(
+    app.emit(HISTORY_EVENT, ()),
+    "clipboard history change was not announced",
+  );
+  Ok(())
+}
+
+/// The full-size image as PNG bytes, for the editor to draw on.
+#[tauri::command]
+pub async fn clipboard_get_image(
+  _caller: ClipboardCaller,
+  id: String,
+  state: State<'_, ClipboardAppState>,
+) -> Result<tauri::ipc::Response, String> {
+  let image = state.lock().map_err(lock_error)?.image(&id)?;
+  let bytes = tauri::async_runtime::spawn_blocking(move || image.load())
+    .await
+    .map_err(crate::logging::with_cause_logged(
+      "clipboard image could not be read",
+    ))??;
+  Ok(tauri::ipc::Response::new(bytes))
+}
+
+const MARKED_UP_CLIP_HEADER: &str = "x-stella-clip";
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MarkedUpClip {
+  group_id: Option<String>,
+  id: String,
+  name: ClipboardEditorNameUpdate,
+}
+
+/// Saves the PNG in the request body as a new clip beside the image it was
+/// drawn on, which the `x-stella-clip` header names.
+#[tauri::command]
+pub async fn clipboard_save_marked_up_image(
+  _caller: ClipboardCaller,
+  app: AppHandle,
+  request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+  let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+    return Err("the marked-up image must be sent as bytes".to_string());
+  };
+  let header = request
+    .headers()
+    .get(MARKED_UP_CLIP_HEADER)
+    .and_then(|value| value.to_str().ok())
+    .ok_or_else(|| "the marked-up image names no clip".to_string())?;
+  let MarkedUpClip { group_id, id, name } =
+    serde_json::from_str(&crate::transcribe_save::percent_decoded(header)).map_err(
+      crate::logging::with_cause_logged("the marked-up image names no clip"),
+    )?;
+  let png = png.clone();
+  let saving_app = app.clone();
+  let saved = tauri::async_runtime::spawn_blocking(move || {
+    crate::clipboard::save_marked_up_image(
+      &saving_app.state::<ClipboardAppState>(),
+      &id,
+      name,
+      group_id,
+      png,
+    )
+  })
+  .await
+  .map_err(crate::logging::with_cause_logged(
+    "the marked-up image could not be saved",
+  ))??;
+  if !saved {
+    return Err(ITEM_NOT_FOUND_ERROR.to_string());
   }
   best_effort(
     app.emit(HISTORY_EVENT, ()),

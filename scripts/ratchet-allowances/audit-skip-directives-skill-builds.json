@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Account deletion removes the account's own skill builds beside its other personal records. The account deletion request already records the erasure, as for every other table in that step."
+}

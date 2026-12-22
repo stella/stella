@@ -10443,7 +10443,7 @@ describe("OpenAI-compatible MCP tools", () => {
               {
                 health: { state: "current", storedCount: "stale" },
                 healthSentence:
-                  "Updates are current. The stored count is out of date.",
+                  "Checked recently. The stored count is out of date.",
                 completeness: { state: "not-measured-yet" },
               },
             ],
@@ -11718,7 +11718,7 @@ describe("OpenAI-compatible MCP tools", () => {
     // Total over the reasons: a new one fails to compile until it has an
     // answer.
     const HELD_TEXT_ANSWERS = {
-      not_published: {
+      not_served: {
         textUnavailableReason: expect.stringContaining(
           "not available from this corpus",
         ),

@@ -1786,7 +1786,7 @@ describe("compat fetch reaching the public corpus", () => {
 
   // Total over the reasons: a new one fails to compile until it has an answer.
   const HELD_FETCH_ANSWERS = {
-    not_published: { type: "read", textState: "unavailable" },
+    not_served: { type: "read", textState: "unavailable" },
     redistribution_withheld: { type: "withheld" },
     text_changed: { type: "read", textState: "retry" },
     gate_failed: { type: "read", textState: "retry" },

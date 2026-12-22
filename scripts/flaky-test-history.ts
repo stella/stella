@@ -12,8 +12,8 @@
 //   bun scripts/flaky-test-history.ts scan --out <dir> [--summary <file>]
 //       [--pr-body <file>] [--write-registry]
 //     The scheduled scan: collects the last seven days of evidence, writes the
-//     history artifact and summary, and proposes quarantines from retry,
-//     cross-branch, and full-depth main evidence.
+//     history artifact and summary, and proposes quarantines for tests
+//     that failed and passed on the same commit.
 //
 // Network access goes through scripts/gh-retry.sh with GITHUB_REPOSITORY.
 
@@ -88,12 +88,6 @@ const observationSchema = v.variant("kind", [
     failures: v.number(),
     runs: v.number(),
   }),
-  v.strictObject({
-    kind: v.literal("cross-branch-fail"),
-    ...sourceFields,
-    headBranch: v.string(),
-  }),
-  v.strictObject({ kind: v.literal("main-flip"), ...sourceFields }),
   v.strictObject({ kind: v.literal("quarantined-pass"), ...sourceFields }),
   v.strictObject({
     kind: v.literal("quarantined-fail"),
@@ -103,12 +97,11 @@ const observationSchema = v.variant("kind", [
 ]);
 export type Observation = v.InferOutput<typeof observationSchema>;
 
-// Which observations are evidence of a same-commit flake.
+// Which observations are evidence of a flake. Each compares runs of one commit:
+// a failure on one commit and a pass on another can both be right.
 const OBSERVATION_ROLE = {
   "retry-pass": "flake",
   "repeat-flake": "flake",
-  "cross-branch-fail": "flake",
-  "main-flip": "flake",
   "quarantined-pass": "quarantine",
   "quarantined-fail": "quarantine",
 } as const satisfies Record<Observation["kind"], "flake" | "quarantine">;
@@ -132,10 +125,7 @@ const historySchema = v.strictObject({
 export type History = v.InferOutput<typeof historySchema>;
 
 export type CiRun = {
-  readonly id?: number;
   readonly headSha: string;
-  readonly headBranch?: string | null;
-  readonly fullDepth?: boolean;
   readonly conclusion: string | null;
   readonly url?: string;
   // The latest attempt's start: a re-run moves it past the failed attempt.
@@ -149,8 +139,6 @@ export type CiRun = {
 type ArtifactSource = {
   readonly runId?: number;
   readonly headSha: string;
-  readonly headBranch?: string | null;
-  readonly fullDepth?: boolean;
   readonly createdAt: string;
   readonly url: string;
 };
@@ -286,119 +274,6 @@ export const resolveTestFile = (
   return found.length === 1 ? found.at(0) : undefined;
 };
 
-type AddObservation = (id: string, observation: Observation) => void;
-
-const addFailurePatternEvidence = ({
-  evidence,
-  exists,
-  add,
-}: BuildHistoryOptions & { readonly add: AddObservation }): void => {
-  const failuresByTest = new Map<
-    string,
-    {
-      source: ArtifactSource;
-      job: string;
-      step: string;
-    }[]
-  >();
-  for (const digest of evidence.digests) {
-    for (const failed of digest.tests) {
-      const file = resolveTestFile(failed, exists);
-      if (file === undefined) {
-        continue;
-      }
-      const id = testId({ file, name: failed.name });
-      const failures = failuresByTest.get(id) ?? [];
-      failures.push({
-        source: digest,
-        job: jobFamily(failed.job),
-        step: failed.step,
-      });
-      failuresByTest.set(id, failures);
-    }
-  }
-  for (const [id, failures] of failuresByTest) {
-    const ordered = failures.toSorted((left, right) =>
-      compareCodeUnit(left.source.createdAt, right.source.createdAt),
-    );
-    const groups = Map.groupBy(ordered, ({ job, step }) => `${job}\0${step}`);
-    for (const familyFailures of groups.values()) {
-      const heads = new Set(familyFailures.map(({ source }) => source.headSha));
-      const branches = new Set(
-        familyFailures.flatMap(({ source }) =>
-          source.headBranch === undefined || source.headBranch === null
-            ? []
-            : [source.headBranch],
-        ),
-      );
-      const first = familyFailures.at(0);
-      const last = familyFailures.at(-1);
-      if (
-        first === undefined ||
-        last === undefined ||
-        heads.size < PROPOSAL_THRESHOLD ||
-        branches.size < 2 ||
-        !evidence.runs.some(
-          (run) =>
-            run.fullDepth === true &&
-            run.headBranch === "main" &&
-            Date.parse(run.startedAt) >= Date.parse(first.source.createdAt) &&
-            Date.parse(run.startedAt) <= Date.parse(last.source.createdAt) &&
-            run.successfulChecks?.some(
-              (check) =>
-                jobFamily(check.job) === first.job && check.step === first.step,
-            ) === true,
-        )
-      ) {
-        continue;
-      }
-      for (const { source } of familyFailures) {
-        add(id, {
-          kind: "cross-branch-fail",
-          at: source.createdAt,
-          headSha: source.headSha,
-          headBranch: source.headBranch ?? "",
-          url: source.url,
-        });
-      }
-    }
-
-    for (const familyFailures of groups.values()) {
-      const mainFailures = familyFailures.filter(
-        ({ source }) =>
-          source.fullDepth === true && source.headBranch === "main",
-      );
-      for (let index = 0; index < mainFailures.length - 1; index += 1) {
-        const before = mainFailures[index];
-        const after = mainFailures[index + 1];
-        if (before === undefined || after === undefined) {
-          continue;
-        }
-        const passedBetween = evidence.runs.some(
-          (run) =>
-            run.fullDepth === true &&
-            run.headBranch === "main" &&
-            Date.parse(run.startedAt) > Date.parse(before.source.createdAt) &&
-            Date.parse(run.startedAt) < Date.parse(after.source.createdAt) &&
-            run.successfulChecks?.some(
-              (check) =>
-                jobFamily(check.job) === after.job && check.step === after.step,
-            ) === true,
-        );
-        if (passedBetween) {
-          add(id, {
-            kind: "main-flip",
-            at: after.source.createdAt,
-            headSha: after.source.headSha,
-            url: after.source.url,
-          });
-          break;
-        }
-      }
-    }
-  }
-};
-
 type BuildHistoryOptions = {
   readonly evidence: Evidence;
   readonly exists: (file: string) => boolean;
@@ -467,7 +342,6 @@ export const buildHistory = ({
       });
     }
   }
-  addFailurePatternEvidence({ evidence, exists, add });
   for (const report of evidence.flakeReports) {
     for (const result of report.results) {
       for (const [name, failures] of Object.entries(result.failedTests)) {
@@ -524,8 +398,6 @@ export const buildHistory = ({
 export type Candidate = {
   readonly id: string;
   readonly commits: readonly string[];
-  readonly evidenceKind: "same-commit" | "cross-branch-fail" | "main-flip";
-  readonly branches: number;
   readonly observations: readonly Observation[];
 };
 
@@ -534,32 +406,6 @@ type CandidateOptions = {
   readonly registry: Registry;
   readonly now: Date;
   readonly exists: (file: string) => boolean;
-};
-
-type SelectedEvidence = {
-  readonly kind: Candidate["evidenceKind"];
-  readonly observations: readonly Observation[];
-};
-
-const selectCandidateEvidence = (
-  evidence: readonly Observation[],
-): SelectedEvidence => {
-  const mainFlip = evidence.filter(({ kind }) => kind === "main-flip");
-  if (mainFlip.length > 0) {
-    return { kind: "main-flip", observations: mainFlip };
-  }
-  const crossBranch = evidence.filter(
-    ({ kind }) => kind === "cross-branch-fail",
-  );
-  if (crossBranch.length > 0) {
-    return { kind: "cross-branch-fail", observations: crossBranch };
-  }
-  return {
-    kind: "same-commit",
-    observations: evidence.filter(
-      ({ kind }) => kind === "retry-pass" || kind === "repeat-flake",
-    ),
-  };
 };
 
 export const quarantineCandidates = ({
@@ -584,35 +430,10 @@ export const quarantineCandidates = ({
         ({ kind, at }) =>
           OBSERVATION_ROLE[kind] === "flake" && Date.parse(at) >= since,
       );
-      const selected = selectCandidateEvidence(evidence);
-      const commits = [
-        ...new Set(selected.observations.map(({ headSha }) => headSha)),
-      ];
-      if (
-        selected.kind === "same-commit" &&
-        commits.length < PROPOSAL_THRESHOLD
-      ) {
-        return [];
-      }
-      if (selected.observations.length === 0) {
-        return [];
-      }
-      const branches = new Set(
-        selected.observations.flatMap((observation) =>
-          observation.kind === "cross-branch-fail"
-            ? [observation.headBranch]
-            : [],
-        ),
-      ).size;
-      return [
-        {
-          id,
-          commits,
-          evidenceKind: selected.kind,
-          branches,
-          observations: selected.observations,
-        },
-      ];
+      const commits = [...new Set(evidence.map(({ headSha }) => headSha))];
+      return commits.length < PROPOSAL_THRESHOLD
+        ? []
+        : [{ id, commits, observations: evidence }];
     })
     .toSorted((left, right) => compareCodeUnit(left.id, right.id));
 };
@@ -631,20 +452,6 @@ export type Proposal = {
   readonly added: readonly QuarantineEntry[];
   // Candidates whose test file has no matching CODEOWNERS rule.
   readonly unowned: readonly Candidate[];
-};
-
-const candidateReason = (candidate: Candidate): string => {
-  switch (candidate.evidenceKind) {
-    case "cross-branch-fail":
-      return `Cross-branch failure: failed on ${candidate.commits.length} commits across ${candidate.branches} branches while main passed it.`;
-    case "main-flip":
-      return "Main flip: failed, passed, then failed again on main.";
-    case "same-commit":
-      return `Same-commit flake: failed, then passed on the same commit, on ${candidate.commits.length} commits in ${HISTORY_WINDOW_DAYS} days.`;
-    default:
-      candidate.evidenceKind satisfies never;
-      return panic("Unhandled candidate evidence kind");
-  }
 };
 
 export const proposeQuarantine = ({
@@ -666,7 +473,7 @@ export const proposeQuarantine = ({
     added.push({
       id: candidate.id,
       owner,
-      reason: candidateReason(candidate),
+      reason: `Same-commit flake: failed, then passed on the same commit, on ${candidate.commits.length} commits in ${HISTORY_WINDOW_DAYS} days.`,
       created,
       expires: isoDay(now.getTime() + PROPOSED_QUARANTINE_DAYS * DAY_MS),
     });
@@ -693,10 +500,6 @@ const describeObservation = (observation: Observation): string => {
       return "failed, then passed on retry";
     case "repeat-flake":
       return `failed ${observation.failures} of ${observation.runs} repeats`;
-    case "cross-branch-fail":
-      return `failed on branch ${markdown(observation.headBranch)} while main passed the job family and step`;
-    case "main-flip":
-      return "failed after an intervening full-depth main pass";
     case "quarantined-pass":
       return "passed (quarantined)";
     case "quarantined-fail":
@@ -879,7 +682,7 @@ export const scanSummary = ({
   return [
     "## Flaky-test history",
     "",
-    `Window: ${HISTORY_WINDOW_DAYS} days. A test is proposed from a main fail/pass/fail flip, cross-branch failures with an intervening full-depth main pass, or same-commit flake evidence on ${PROPOSAL_THRESHOLD} commits.`,
+    `Window: ${HISTORY_WINDOW_DAYS} days. A test is proposed when it failed and passed on the same commit, on ${PROPOSAL_THRESHOLD} commits.`,
     ...(skipped > 0
       ? ["", `${skipped} artifacts could not be read and were skipped.`]
       : []),
@@ -907,7 +710,7 @@ export const proposalBody = ({
   flakyChecks,
 }: ProposalBodyOptions): string =>
   [
-    `These tests showed a main fail/pass/fail flip, cross-branch failures with an intervening full-depth main pass, or same-commit flake evidence on at least ${PROPOSAL_THRESHOLD} commits in the last ${HISTORY_WINDOW_DAYS} days. Quarantined, they keep running and reporting, but their failures no longer fail pull requests or merge groups.`,
+    `These tests failed and passed on the same commit, on at least ${PROPOSAL_THRESHOLD} commits in the last ${HISTORY_WINDOW_DAYS} days. Quarantined, they keep running and reporting, but their failures no longer fail pull requests or merge groups.`,
     "",
     `Each entry expires after ${PROPOSED_QUARANTINE_DAYS} days. The owner comes from the last matching rule in \`.github/CODEOWNERS\`.`,
     "",
@@ -971,7 +774,6 @@ const runPagesSchema = v.array(
       v.object({
         id: v.number(),
         head_sha: v.string(),
-        head_branch: v.nullable(v.string()),
         conclusion: v.nullable(v.string()),
         run_started_at: v.string(),
       }),
@@ -979,13 +781,9 @@ const runPagesSchema = v.array(
   }),
 );
 
-type ListedRun = v.InferOutput<
+type WorkflowRun = v.InferOutput<
   typeof runPagesSchema
 >[number]["workflow_runs"][number];
-
-type WorkflowRun = ListedRun & {
-  readonly fullDepth: boolean;
-};
 
 const jobPagesSchema = v.array(
   v.object({
@@ -1161,7 +959,7 @@ const listCreatedRuns = async ({
   date,
   from,
   to,
-}: ListCreatedRunsOptions): Promise<Result<ListedRun[], GhCommandError>> => {
+}: ListCreatedRunsOptions): Promise<Result<WorkflowRun[], GhCommandError>> => {
   const branch = workflow === CI_WORKFLOW ? "" : "&branch=main";
   const response = await gh([
     "api",
@@ -1237,13 +1035,7 @@ const listWorkflowRuns = async ({
       if (runs.isErr()) {
         return runs;
       }
-      pushEach(
-        workflowRuns,
-        runs.value.map((run) => ({
-          ...run,
-          fullDepth: workflow !== CI_WORKFLOW,
-        })),
-      );
+      pushEach(workflowRuns, runs.value);
     }
   }
   return Result.ok(workflowRuns);
@@ -1260,10 +1052,7 @@ type ReadReceiptsOptions = {
   }[];
 };
 
-/**
- * The checks each passing run proved: every full-depth run, and a run that
- * passed a commit an earlier run had failed.
- */
+/** The checks proved by each run that passed a commit an earlier run failed. */
 const readReceipts = async ({
   gh,
   repository,
@@ -1289,8 +1078,8 @@ const readReceipts = async ({
     const failedAt = firstFailure.get(run.head_sha);
     return (
       run.conclusion === "success" &&
-      (run.fullDepth ||
-        (failedAt !== undefined && Date.parse(run.run_started_at) > failedAt))
+      failedAt !== undefined &&
+      Date.parse(run.run_started_at) > failedAt
     );
   });
   const jobs = await readEach(receiptRuns, async (run) =>
@@ -1327,12 +1116,11 @@ export const collectEvidence = async ({
     return listedRuns;
   }
   const workflowRuns = listedRuns.value;
-  const runsById = new Map(workflowRuns.map((run) => [run.id, run]));
+  const listedRunIds = new Set(workflowRuns.map(({ id }) => id));
 
   type Located = ArtifactSource & { readonly dir: string };
   const download = async (
     name: string,
-    keep: (source: ArtifactSource) => boolean,
   ): Promise<Result<Located[], GhCommandError>> => {
     const listed = await gh([
       "api",
@@ -1368,12 +1156,11 @@ export const collectEvidence = async ({
     }[] = [];
     for (const artifact of artifacts) {
       const run = artifact.workflow_run;
-      const workflowRun = run === null ? undefined : runsById.get(run.id);
       if (
         artifact.expired ||
         Date.parse(artifact.expires_at) <= expiryCutoff ||
         run === null ||
-        workflowRun === undefined ||
+        !listedRunIds.has(run.id) ||
         Date.parse(artifact.created_at) < since
       ) {
         continue;
@@ -1381,14 +1168,10 @@ export const collectEvidence = async ({
       const source: ArtifactSource = {
         runId: run.id,
         headSha: run.head_sha,
-        headBranch: workflowRun.head_branch,
-        fullDepth: workflowRun.fullDepth,
         createdAt: artifact.created_at,
         url: `https://github.com/${repository}/actions/runs/${run.id}`,
       };
-      if (keep(source)) {
-        sources.push({ runId: run.id, source });
-      }
+      sources.push({ runId: run.id, source });
     }
     // A week holds one digest per failed CI run, and each download is a
     // listing and a fetch: one at a time, the scan outlasts its step.
@@ -1431,7 +1214,7 @@ export const collectEvidence = async ({
     return parsed.output;
   };
 
-  const digests = await download(FAILURE_DIGEST_ARTIFACT, () => true);
+  const digests = await download(FAILURE_DIGEST_ARTIFACT);
   if (digests.isErr()) {
     return digests;
   }
@@ -1461,13 +1244,13 @@ export const collectEvidence = async ({
   if (receipts.isErr()) {
     return receipts;
   }
-  const flakeReports = await download(FLAKE_REPORT_ARTIFACT, () => true);
+  const flakeReports = await download(FLAKE_REPORT_ARTIFACT);
   if (flakeReports.isErr()) {
     return flakeReports;
   }
   const quarantineReports: Located[] = [];
   for (const shard of FULL_TEST_JOB_SHARDS) {
-    const reports = await download(quarantineArtifactName(shard), () => true);
+    const reports = await download(quarantineArtifactName(shard));
     if (reports.isErr()) {
       return reports;
     }
@@ -1476,10 +1259,7 @@ export const collectEvidence = async ({
   return Result.ok({
     evidence: {
       runs: workflowRuns.map((run) => ({
-        id: run.id,
         headSha: run.head_sha,
-        headBranch: run.head_branch,
-        fullDepth: run.fullDepth,
         conclusion: run.conclusion,
         url: `https://github.com/${repository}/actions/runs/${run.id}`,
         startedAt: run.run_started_at,

@@ -56,6 +56,7 @@ const TreeGuideLines = ({ depth }: { depth: number }) => {
 };
 
 type FileTreeNameCellProps = {
+  className?: string;
   depth: number;
   isFolder: boolean;
   expanded: boolean;
@@ -75,9 +76,13 @@ export const FileTreeNameCell = ({
   expanded,
   icon,
   children,
+  className,
 }: FileTreeNameCellProps) => (
   <span
-    className="relative flex h-full min-w-0 items-center gap-1.5 self-stretch"
+    className={cn(
+      "relative flex h-full min-w-0 items-center gap-1.5 self-stretch",
+      className,
+    )}
     style={{ paddingLeft: `${depth * FILE_TREE_INDENT_PX}px` }}
   >
     <TreeGuideLines depth={depth} />
@@ -342,6 +347,7 @@ export const FileTree = ({
         );
         const nameCell = (content: ReactNode) => (
           <FileTreeNameCell
+            className="flex-1"
             depth={depth}
             expanded={expanded}
             icon={renderIcon?.(node, expanded) ?? defaultIcon(node, expanded)}

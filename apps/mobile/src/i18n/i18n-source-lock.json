@@ -464,6 +464,7 @@
   "chat.tool.show_in_document": "Showing in document",
   "chat.tool.show_visual": "Generated view",
   "chat.tool.skill-edit": "Edit",
+  "chat.tool.skill_build": "Updating the skill build",
   "chat.tool.spawn_subagents": "Delegating to subagents",
   "chat.tool.suggest_changes": "Preparing document edits",
   "chat.tool.suggest_template_fields": "Suggesting template fields",

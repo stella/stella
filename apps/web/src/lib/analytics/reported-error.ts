@@ -18,6 +18,10 @@ export const reportErrorOnce = (
   return true;
 };
 
+/** Whether an owner already sent this Error object to telemetry. */
+export const isReportedError = (error: unknown): boolean =>
+  error instanceof Error && reportedErrors.has(error);
+
 /**
  * The boundary that caught this error decides whether and how it is reported:
  * with its support reference, once its retries run out, or not at all.

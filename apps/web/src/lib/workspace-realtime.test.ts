@@ -4,6 +4,7 @@ import {
   type QueryKey,
   QueryObserver,
 } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { REALTIME_EVENT_TYPE, RESOURCE_TYPE } from "@stll/api-contract";
@@ -21,6 +22,7 @@ import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
 import {
+  type ChangedEntities,
   getWorkspaceRealtimeQueryActions,
   getWorkspaceReconnectQueryActions,
   isWorkspaceQueryKey,
@@ -592,6 +594,62 @@ for (const rowCount of [10, 100]) {
     }
   });
 }
+
+const NAMED_ENTITY = "00000000-0000-4000-8000-0000000000e1";
+const OTHER_ENTITY = "00000000-0000-4000-8000-0000000000e2";
+const LOST_REPLY = new TypeError("Failed to fetch");
+
+test.each<{
+  name: string;
+  answer: ChangedEntities | typeof LOST_REPLY;
+  otherIsStale: boolean;
+}>([
+  {
+    name: "names the changed entities",
+    answer: { type: "named", entityIds: [NAMED_ENTITY] },
+    otherIsStale: false,
+  },
+  {
+    name: "cannot name them",
+    answer: { type: "unknown" },
+    otherIsStale: true,
+  },
+  { name: "is lost", answer: LOST_REPLY, otherIsStale: true },
+])(
+  "a write whose answer $name refreshes the entities that may have changed",
+  async ({ answer, otherIsStale }) => {
+    const client = new QueryClient();
+    const named = entitiesKeys.detail(WORKSPACE_ID, NAMED_ENTITY);
+    const other = entitiesKeys.detail(WORKSPACE_ID, OTHER_ENTITY);
+    const list = entitiesKeys.folders(WORKSPACE_ID);
+    for (const queryKey of [named, other, list]) {
+      client.setQueryData(queryKey, { seeded: true });
+    }
+    try {
+      const outcome = await Result.tryPromise(
+        async () =>
+          await resourceMutation({
+            mutation: "translateAnswers",
+            queryClient: client,
+            mutationFn: async (_variables: { workspaceId: string }) => {
+              if (answer instanceof TypeError) {
+                throw answer;
+              }
+              return { changedEntities: answer };
+            },
+          })({ workspaceId: WORKSPACE_ID }),
+      );
+      expect(Result.isError(outcome)).toBe(answer === LOST_REPLY);
+      const isStale = (queryKey: QueryKey) =>
+        client.getQueryState(queryKey)?.isInvalidated;
+      expect(isStale(named)).toBe(true);
+      expect(isStale(list)).toBe(true);
+      expect(isStale(other)).toBe(otherIsStale);
+    } finally {
+      client.clear();
+    }
+  },
+);
 
 test.each(["local", "event", "reconnect"])(
   "workspace-set readers become stale only for a contained workspace on %s",

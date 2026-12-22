@@ -15,6 +15,7 @@ import { DAY_IN_MS } from "@stll/time";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceTotalOrigin } from "@/api/db/schema";
+import type { SourceReconciliation } from "@/api/handlers/case-law/decisions/coverage-years";
 import type { SourceFailureRuns } from "@/api/handlers/case-law/ingestion/adapter-park";
 import {
   CASE_LAW_COMPLETENESS_REASON,
@@ -479,6 +480,7 @@ export type CaseLawCompletenessReason =
         | typeof CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED
         | typeof CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER
         | typeof CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED
+        | typeof CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED
         | typeof CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT;
     }
   | {
@@ -531,8 +533,10 @@ type CaseLawCompletenessMeasurement = {
  * every condition for it holds: the source is current, both counts fresh and
  * not stamped ahead of now, a total the publisher states in the unit the
  * corpus stores, the publisher's latest read succeeded, no round figure from
- * a listing or a search, and as many held as published. Anything else with
- * both numbers is `unverified`, its ratio still shown with every reason.
+ * a listing or a search, as many held as published, and every closed
+ * publication month compared with no missing decisions. A measured shortfall
+ * is `incomplete` when the counts are reliable. Other comparisons with both
+ * numbers are `unverified`, with the ratio and reasons shown.
  *
  * Two independent things can be unknown and they are kept apart: nobody has
  * asked the publisher what it holds, and nobody has counted what we hold.
@@ -606,8 +610,8 @@ type SourceCompletenessRead = {
   /** The persisted pair; both set together or both null. */
   storedTotal: number | null;
   storedTotalAsOf: Date | null;
-  /** Publisher-listed decisions the reconciliation ledger found missing. */
-  knownMissing?: number;
+  /** How far the publisher's listing was compared, from the slice ledger. */
+  reconciliation: SourceReconciliation;
   now: Date;
 };
 
@@ -711,7 +715,7 @@ export const caseLawSourceCompleteness = ({
   publisherTotal,
   storedTotal,
   storedTotalAsOf,
-  knownMissing = 0,
+  reconciliation,
 }: SourceCompletenessRead): CaseLawSourceCompleteness => {
   const unreadable: PublishedCountUnreadableReason[] =
     publishedTotalRead.state === "unreadable"
@@ -809,18 +813,34 @@ export const caseLawSourceCompleteness = ({
       : []),
   ];
   const [first, ...rest] = reasons;
+  // Listed with the others, never before them: it alone must not turn a
+  // known shortfall below into unverified.
+  const unreconciled = notReconciledReasons(reconciliation);
   if (first !== undefined) {
-    return { state: "unverified", reasons: [first, ...rest], ...measurement };
+    return {
+      state: "unverified",
+      reasons: [first, ...rest, ...unreconciled],
+      ...measurement,
+    };
   }
-  const missing = Math.max(reportedTotal - storedTotal, knownMissing);
-  return missing > 0
-    ? {
-        state: "incomplete",
-        missing,
-        ...measurement,
-      }
-    : { state: "complete", ...measurement };
+  const missing = Math.max(
+    reportedTotal - storedTotal,
+    reconciliation.type === "none" ? 0 : reconciliation.missing,
+  );
+  if (missing > 0) {
+    return { state: "incomplete", missing, ...measurement };
+  }
+  const [notReconciled] = unreconciled;
+  return notReconciled === undefined
+    ? { state: "complete", ...measurement }
+    : { state: "unverified", reasons: [notReconciled], ...measurement };
 };
+
+/** Equal totals alone cannot establish that every closed month was compared. */
+const notReconciledReasons = (reconciliation: SourceReconciliation) =>
+  reconciliation.type === "whole"
+    ? []
+    : [{ type: CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED } as const];
 
 /**
  * A country's completeness, kept as counts per state rather than as one

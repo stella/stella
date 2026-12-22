@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { filePartDescriptorEntries } from "./file-parts";
+import { deliveryEvidenceSchema } from "./signature";
 
 /**
  * A structured invoice as its file states it. Amounts, quantities, rates and
@@ -135,6 +136,7 @@ export const xmlDocumentPreviewSchema = v.variant("type", [
   v.object({ type: v.literal("invoice"), invoice: eInvoicePreviewSchema }),
   v.object({
     type: v.literal("xml"),
+    deliveryEvidence: v.optional(deliveryEvidenceSchema),
     text: v.string(),
     truncated: v.boolean(),
   }),

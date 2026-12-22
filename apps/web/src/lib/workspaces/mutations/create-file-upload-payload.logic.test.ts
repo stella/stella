@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -6,7 +7,7 @@ import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
 import {
   buildEntityCreatePresignPayload,
-  entityCreateLocalInvalidationKeys,
+  invalidateCreatedEntities,
 } from "./create-file-upload-payload.logic";
 
 const baseInput = {
@@ -41,12 +42,28 @@ describe("entity-create upload payload", () => {
     expect(payload.parentId).toBeNull();
   });
 
-  test("invalidates overview and activity once after the upload operation", () => {
-    const workspaceId = "workspace_upload";
+  test("refreshes the lists and overview after an upload, not the other documents", async () => {
+    const workspaceId = "00000000-0000-4000-8000-0000000000a1";
+    const refreshed = [
+      entitiesKeys.folders(workspaceId),
+      entitiesKeys.files(workspaceId),
+      workspacesKeys.activityAll(workspaceId),
+      workspacesKeys.overviewActivityAll(workspaceId),
+    ];
+    const kept = entitiesKeys.detail(
+      workspaceId,
+      "00000000-0000-4000-8000-0000000000e1",
+    );
+    const queryClient = new QueryClient();
+    for (const queryKey of [...refreshed, kept]) {
+      queryClient.setQueryData(queryKey, { seeded: true });
+    }
 
-    expect(entityCreateLocalInvalidationKeys(workspaceId)).toEqual([
-      entitiesKeys.all(workspaceId),
-      workspacesKeys.overview(workspaceId),
-    ]);
+    await invalidateCreatedEntities(queryClient, workspaceId);
+
+    expect(
+      refreshed.map((key) => queryClient.getQueryState(key)?.isInvalidated),
+    ).toEqual(refreshed.map(() => true));
+    expect(queryClient.getQueryState(kept)?.isInvalidated).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Scoping the disabled decision-index read adds a callback without changing parsed decisions.
 // parser-output-unchanged: Proceeding withdrawal callbacks fence reads without changing parsed decisions.
 // parser-output-unchanged: Reconciliation scope checks gate publisher reads without changing document parsing.
 // parser-output-unchanged: Part-retry routing and the shared document identity prefix preserve the accepted decision projection and identity string.
@@ -2700,6 +2701,7 @@ export const defineSourceAdapter = <
           ...collectionEnrichment,
           ...({
             readIssue: scoped(collectionEnrichment.readIssue),
+            readIndexPage: scoped(collectionEnrichment.readIndexPage),
             join: scoped(collectionEnrichment.join),
           } satisfies ScopedCallbacks<SkCollectionConnector>),
         };
