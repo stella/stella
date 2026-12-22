@@ -259,6 +259,8 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
     currency: "USD",
     paidAmount: cents(13_500),
     outstandingAmount: cents(0),
+    documentType: "invoice",
+    refundLimit: null,
     payments: [deposit, settlement],
   } satisfies Detail;
   const reopened = {
@@ -266,6 +268,8 @@ const checkPaymentCorrection = async (reply: "received" | "lost") => {
     currency: "USD",
     paidAmount: deposit.amount,
     outstandingAmount: settlement.amount,
+    documentType: "invoice",
+    refundLimit: null,
     payments: [deposit, receipt],
   } satisfies Detail;
 
