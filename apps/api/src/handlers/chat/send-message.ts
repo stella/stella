@@ -101,6 +101,7 @@ import {
   CLOUD_PROMPT_TARGET,
   extendChatUntrustedPromptSuffix,
   extractTitle,
+  RUN_DOCUMENT_REVIEW_TOOL,
 } from "@/api/handlers/chat/chat-prompt";
 import type {
   ChatPromptTarget,
@@ -3960,6 +3961,12 @@ export const createSendMessage = (
               registeredDocxEditMode,
             ),
             templateAuthoring: areTemplateAuthoringToolsRegistered(memberRole),
+            // Only an open editable DOCX has prompt text that names the tool,
+            // and the MCP surface a local run gets does not serve it.
+            documentReview:
+              promptTarget.value.type === "cloud" &&
+              boundActiveFile?.supportsDocxEdits === true &&
+              offeredToolNamesForSkills().has(RUN_DOCUMENT_REVIEW_TOOL),
             webResearch: areWebResearchToolsRegistered({
               webSearchEnabled: thread.data.webSearchEnabled,
               webSearchProviders,

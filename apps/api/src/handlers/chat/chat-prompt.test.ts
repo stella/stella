@@ -23,6 +23,12 @@ import type {
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import { selectStatuteProvisions } from "@/api/handlers/chat/active-statute-selection.logic";
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
+import { chatScriptReadToolNames } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import {
+  READ_TOOL_REF_FIELD_MAP,
+  WRITE_TOOL_REF_FIELD_MAP,
+} from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
+import type { RegistryRefFieldMapEntry } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import {
   NO_SKILL_BINDING_SCOPE,
   UNBOUND,
@@ -63,6 +69,7 @@ import {
   extractTitle,
   formatAnnotationsForPrompt,
   NO_MATTER_SCOPE_SECTION,
+  RUN_DOCUMENT_REVIEW_TOOL,
 } from "./chat-prompt";
 import type {
   ChatCacheStablePrefix,
@@ -81,6 +88,7 @@ const WORKSPACE_ID = toSafeId<"workspace">("ws_prompt_test");
 const FULL_TOOL_AVAILABILITY = {
   docxEditMode: "manual",
   templateAuthoring: true,
+  documentReview: true,
   webResearch: true,
   folioAgentDocTools: true,
   library: false,
@@ -173,6 +181,7 @@ describe("browser extension line in the chat prompt", () => {
         toolAvailability: {
           docxEditMode: null,
           templateAuthoring: false,
+          documentReview: false,
           webResearch: false,
           folioAgentDocTools: false,
           library: false,
@@ -1039,6 +1048,7 @@ describe("chat prompt builders", () => {
     const toolAvailability = {
       docxEditMode: null,
       templateAuthoring: false,
+      documentReview: false,
       webResearch: false,
       folioAgentDocTools: false,
       library: false,
@@ -1069,6 +1079,7 @@ describe("chat prompt builders", () => {
     const noWeb = {
       docxEditMode: null,
       templateAuthoring: false,
+      documentReview: false,
       webResearch: false,
       folioAgentDocTools: false,
       library: false,
@@ -1885,6 +1896,7 @@ describe("chat prompt builders", () => {
       {
         docxEditMode: "manual",
         templateAuthoring: false,
+        documentReview: false,
         webResearch: true,
         folioAgentDocTools: true,
         library: false,
@@ -2008,6 +2020,7 @@ describe("system prompt tool-reference guard", () => {
     {
       docxEditMode: "manual",
       templateAuthoring: true,
+      documentReview: true,
       webResearch: true,
       folioAgentDocTools: true,
       library: false,
@@ -2016,6 +2029,7 @@ describe("system prompt tool-reference guard", () => {
     {
       docxEditMode: "manual",
       templateAuthoring: true,
+      documentReview: true,
       webResearch: false,
       folioAgentDocTools: true,
       library: false,
@@ -2024,6 +2038,7 @@ describe("system prompt tool-reference guard", () => {
     {
       docxEditMode: "manual",
       templateAuthoring: false,
+      documentReview: false,
       webResearch: true,
       folioAgentDocTools: true,
       library: false,
@@ -2032,6 +2047,7 @@ describe("system prompt tool-reference guard", () => {
     {
       docxEditMode: "manual",
       templateAuthoring: false,
+      documentReview: false,
       webResearch: false,
       folioAgentDocTools: true,
       library: false,
@@ -2065,6 +2081,221 @@ describe("system prompt tool-reference guard", () => {
         }
       }
     }
+  });
+
+  const DOCX_FILE = {
+    docxEditSnapshot: {
+      blocks: [{ id: "b-1", kind: "paragraph", text: "Guard block" }],
+    },
+    entityId: toSafeId<"entity">("entity_guard"),
+    fileName: "Guard.docx",
+    supportsDocxEdits: true,
+  } as const;
+
+  /** Every section that names a read or a chat ref, in each of its shapes. */
+  const buildReadNamingSections = (): string[] => {
+    const refRegistry = createChatRefRegistry();
+    const otherMatter = toSafeId<"workspace">(
+      "00000000-0000-4000-8000-0000000000f2",
+    );
+    const scopes = [[], [WORKSPACE_ID], [WORKSPACE_ID, otherMatter]];
+    return [
+      ...buildAssembledPrompts(FULL_TOOL_AVAILABILITY),
+      ...scopes.map((contextMatterIds) =>
+        buildContextMatterScopeSection({
+          contextMatterIds,
+          hasReachableMatter: true,
+          refRegistry,
+          scope: "global",
+        }),
+      ),
+      buildContextMatterScopeSection({
+        contextMatterIds: [otherMatter],
+        refRegistry,
+        scope: "workspace",
+        workspaceId: WORKSPACE_ID,
+      }),
+      ...(["manual", "auto", null] as const).map((docxEditMode) =>
+        buildActiveFileSection({
+          activeFile: DOCX_FILE,
+          entityExists: true,
+          refRegistry,
+          toolAvailability: { ...FULL_TOOL_AVAILABILITY, docxEditMode },
+          workspaceId: WORKSPACE_ID,
+        }),
+      ),
+    ];
+  };
+
+  test("every read the prompt names is one a script can call", () => {
+    const callable = new Set<string>(
+      chatScriptReadToolNames().map((name) => `external_${name}`),
+    );
+    for (const prompt of buildReadNamingSections()) {
+      const named = [...prompt.matchAll(/\bexternal_[a-z]\w*/giu)].map(
+        ([name]) => name,
+      );
+      expect(named.filter((name) => !callable.has(name))).toEqual([]);
+      expect(prompt).not.toMatch(/\bread\.(?:\*|[a-z]+[A-Z*])/u);
+    }
+  });
+
+  // The sections above are listed by hand; the source holds every section, so
+  // one this file never renders cannot name a read that does not exist.
+  test("the prompt source names no read a script cannot call", async () => {
+    const source = await Bun.file(
+      new URL("chat-prompt.ts", import.meta.url),
+    ).text();
+    const callable = new Set<string>(
+      chatScriptReadToolNames().map((name) => `external_${name}`),
+    );
+    const named = [...source.matchAll(/\bexternal_[a-z]\w*/giu)].map(
+      ([name]) => name,
+    );
+    expect(named.filter((name) => !callable.has(name))).toEqual([]);
+    expect(source).not.toMatch(/`read\.(?:\*|[a-z]+[A-Z*])/u);
+    expect(source).not.toContain("matterRefs");
+  });
+
+  test("a ref passed beside a read sits in that read's own input", () => {
+    const entries: Record<string, RegistryRefFieldMapEntry> =
+      READ_TOOL_REF_FIELD_MAP;
+    const pairs = buildReadNamingSections().flatMap((prompt) =>
+      [
+        ...prompt.matchAll(
+          /external_(?<read>[a-z_]+)(?:\(\{ |` with `)(?<key>\w+): "(?<kind>mat|ent)_\d+"/gu,
+        ),
+      ].map(({ groups }) => ({
+        read: groups?.["read"] ?? "",
+        param: groups?.["key"] ?? "",
+        kind: groups?.["kind"] === "mat" ? "matter" : "entity",
+      })),
+    );
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const { read, param, kind } of pairs) {
+      const entry = entries[read];
+      const inputRefs = entry?.chatProjectable === true ? entry.inputRefs : [];
+      expect(
+        inputRefs.some((ref) => ref.param === param && ref.kind === kind),
+      ).toBe(true);
+    }
+  });
+
+  test("findings may be reported without an edit call", () => {
+    const section = buildActiveFileSection({
+      activeFile: DOCX_FILE,
+      entityExists: true,
+      refRegistry: createChatRefRegistry(),
+      toolAvailability: FULL_TOOL_AVAILABILITY,
+      workspaceId: WORKSPACE_ID,
+    });
+    const forbidden = section
+      .split("\n")
+      .filter((line) => line.startsWith("FORBIDDEN"));
+    expect(forbidden).toHaveLength(1);
+    expect(forbidden.at(0)).toContain("asserts edits have been made");
+    expect(forbidden.at(0)).not.toContain("review is prepared");
+  });
+
+  test("every chat ref the prompt passes sits in an input that takes one", () => {
+    const refInputs = new Set<string>(
+      [READ_TOOL_REF_FIELD_MAP, WRITE_TOOL_REF_FIELD_MAP]
+        .flatMap((map) => Object.values<RegistryRefFieldMapEntry>(map))
+        .flatMap((entry) => (entry.chatProjectable ? entry.inputRefs : []))
+        .map(({ param }) => param),
+    );
+    const passed = buildReadNamingSections().flatMap((prompt) =>
+      [...prompt.matchAll(/(?<key>\w+)"?: ?\[?"(?:mat|ent)_\d+"/gu)].map(
+        (match) => match.groups?.["key"] ?? "",
+      ),
+    );
+    expect(passed.length).toBeGreaterThan(0);
+    expect(passed.filter((key) => !refInputs.has(key))).toEqual([]);
+  });
+
+  test("the pinned scope names the input every matter-scoped tool uses", () => {
+    const refRegistry = createChatRefRegistry();
+    const section = buildContextMatterScopeSection({
+      contextMatterIds: [WORKSPACE_ID],
+      hasReachableMatter: true,
+      refRegistry,
+      scope: "global",
+    });
+    expect(section).toContain(`"${refRegistry.toMatterRef(WORKSPACE_ID)}"`);
+    for (const map of [READ_TOOL_REF_FIELD_MAP, WRITE_TOOL_REF_FIELD_MAP]) {
+      for (const entry of Object.values<RegistryRefFieldMapEntry>(map)) {
+        const params = entry.chatProjectable
+          ? entry.inputRefs.filter(({ kind }) => kind === "matter")
+          : [];
+        for (const { param } of params) {
+          expect(section).toContain(`\`${param.replace("[]", "")}\``);
+        }
+      }
+    }
+  });
+
+  test("a review is an edit request only when mark-up is asked for", () => {
+    const refRegistry = createChatRefRegistry();
+    const sections = [
+      ...(["manual", "auto"] as const).map((docxEditMode) =>
+        buildActiveFileSection({
+          activeFile: DOCX_FILE,
+          entityExists: true,
+          refRegistry,
+          toolAvailability: { ...FULL_TOOL_AVAILABILITY, docxEditMode },
+          workspaceId: WORKSPACE_ID,
+        }),
+      ),
+      buildActiveTemplatePrompt(
+        {
+          templateId: toSafeId<"template">("tpl_guard"),
+          fileName: "Guard template.docx",
+          docxEditSnapshot: DOCX_FILE.docxEditSnapshot,
+        },
+        FULL_TOOL_AVAILABILITY,
+      ),
+    ];
+    for (const section of sections) {
+      const mandatory = section
+        .split("\n")
+        .filter((line) => /MANDATORY|you MUST call/iu.test(line));
+      expect(mandatory.length).toBeGreaterThan(0);
+      for (const line of mandatory) {
+        expect(line).not.toMatch(/\breview\b/iu);
+      }
+      expect(section).toContain("REVIEW REQUESTS");
+    }
+  });
+
+  test("a playbook review is named only where it can run", () => {
+    const refRegistry = createChatRefRegistry();
+    const fileSection = (toolAvailability: ChatToolAvailability) =>
+      buildActiveFileSection({
+        activeFile: DOCX_FILE,
+        entityExists: true,
+        refRegistry,
+        toolAvailability,
+        workspaceId: WORKSPACE_ID,
+      });
+    for (const docxEditMode of ["manual", "auto"] as const) {
+      const offered = { ...FULL_TOOL_AVAILABILITY, docxEditMode };
+      expect(fileSection(offered)).toContain(RUN_DOCUMENT_REVIEW_TOOL);
+      expect(fileSection({ ...offered, documentReview: false })).not.toContain(
+        RUN_DOCUMENT_REVIEW_TOOL,
+      );
+    }
+    expect(
+      buildActiveDraftPrompt(
+        {
+          originChatMessageId: toSafeId<"chatMessage">("message-origin"),
+          originChatThreadId: toSafeId<"chatThread">("thread-origin"),
+          toolCallId: "tool-draft",
+          fileName: "Draft.docx",
+          docxEditSnapshot: DOCX_FILE.docxEditSnapshot,
+        },
+        FULL_TOOL_AVAILABILITY,
+      ),
+    ).not.toContain(RUN_DOCUMENT_REVIEW_TOOL);
   });
 
   // A failed or empty corpus search is the condition under which a model
@@ -2152,6 +2383,7 @@ describe("system prompt tool-reference guard", () => {
     for (const prompt of buildAssembledPrompts({
       docxEditMode: "manual",
       templateAuthoring: true,
+      documentReview: true,
       webResearch: false,
       folioAgentDocTools: true,
       library: false,
@@ -2176,6 +2408,7 @@ describe("system prompt tool-reference guard", () => {
     for (const prompt of buildAssembledPrompts({
       docxEditMode: "manual",
       templateAuthoring: false,
+      documentReview: false,
       webResearch: true,
       folioAgentDocTools: true,
       library: false,
