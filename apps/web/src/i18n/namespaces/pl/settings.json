@@ -153,6 +153,7 @@
       "anthropicKeyDisabled": "Utwórz aktywny klucz API w konsoli Anthropic i zastąp nim ten klucz.",
       "anthropicNoCredits": "Doładuj środki na API w rozliczeniach konsoli Anthropic i spróbuj ponownie.",
       "anthropicOrganizationRestricted": "Poproś administratora organizacji Anthropic o dostęp lub użyj klucza z dozwolonej organizacji.",
+      "anthropicRetentionRequired": "Ten model wymaga, aby Anthropic przechowywał dane przez 30 dni. Włącz przechowywanie dla swojego obszaru roboczego w konsoli Anthropic lub wybierz inny model.",
       "anthropicSubscriptionToken": "Użyj klucza API utworzonego w konsoli Anthropic zamiast tokenu subskrypcji Claude.",
       "anthropicWorkspaceId": "Identyfikator obszaru roboczego",
       "anthropicWorkspaceRequired": "Ten klucz Anthropic wymaga obszaru roboczego. Wprowadź jego identyfikator z konsoli Anthropic i zapisz ponownie.",
