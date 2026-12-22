@@ -482,6 +482,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateClause: {
     resources: [RESOURCE_TYPE.CLAUSE],
   },
+  // A linked slot shows the title of the clause it is filled from.
+  renameClause: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
   // The working text, saved while the person types. The open clause takes the
   // saved text from the answer in place; templates insert published versions
   // only, so they stay as they are.
@@ -722,11 +726,14 @@ const invalidateAfterResourceMutation = async ({
   queryClient,
   scope,
   owner,
+  outcome,
 }: {
   mutation: ResourceMutationName;
   queryClient: QueryClient;
   scope: ResourceMutationScope;
   owner: ResourceQueryOwner;
+  /** Whether the server answered, or its answer was lost on the way. */
+  outcome: "confirmed" | "unconfirmed";
 }) => {
   const resources = RESOURCE_MUTATION_CONTRACTS[mutation].resources;
   const invalidations: ResourceQueryInvalidation[] =
@@ -734,7 +741,9 @@ const invalidateAfterResourceMutation = async ({
       queryClient,
       resources,
       scope,
-      mutation,
+      // A reader the write keeps current has only the answer to go by; with
+      // none, it is read again like the others.
+      ...(outcome === "confirmed" && { mutation }),
       owner,
     })
       .filter(
@@ -869,6 +878,7 @@ const wrapResourceMutation =
             ? scope
             : workspaceMutationScope(mutation, variables),
         owner,
+        outcome: Result.isOk(outcome) ? "confirmed" : "unconfirmed",
       });
     }
     return readQueryResult(outcome);
@@ -1183,6 +1193,7 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.STYLE_SET]: [],
   [RESOURCE_TYPE.TEMPLATE]: [],
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: [],
+  [RESOURCE_TYPE.TEMPLATE_CLAUSE]: [],
   [RESOURCE_TYPE.TEMPLATE_VERSION]: [],
   [RESOURCE_TYPE.TIME_ENTRY]: [RESOURCE_QUERY_SCOPE.TIME_ENTRIES],
   [RESOURCE_TYPE.USER]: [],
@@ -1421,8 +1432,8 @@ type RegisteredResourceQueryActionsOptions = {
   queryClient: QueryClient;
   resources: readonly ResourceType[];
   scope: ResourceChangeScopeIdentity;
-  /** This client's committed write, when the change is one; a realtime
-   *  event names none. */
+  /** This client's write the server confirmed, when the change is one; a
+   *  realtime event or an unconfirmed write names none. */
   mutation?: ResourceMutationName;
   owner?: ResourceQueryOwner;
 };

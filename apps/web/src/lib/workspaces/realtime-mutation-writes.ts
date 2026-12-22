@@ -710,6 +710,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/clauses/:clauseId",
     },
   ],
+  renameClause: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
   saveClauseBody: [
     {
       type: "handler-route",

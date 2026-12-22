@@ -45,6 +45,7 @@ const { toAPIError } = await import("@/lib/errors/api");
 const {
   knowledgeKeys,
   clauseDetailOptions,
+  templateClausesOptions,
   templateFillDiscoverOptions,
   templateRecipesOptions,
 } = await import("@/lib/knowledge/queries");
@@ -339,23 +340,30 @@ describe("clause detail with the real editor", () => {
     const save = mountDetail();
     let reads = 0;
     let recipeReads = 0;
+    let linkReads = 0;
     const schema = renderHook(
       () => {
         useQuery({
-          ...templateRecipesOptions("org_1"),
+          meta: templateRecipesOptions("org_1").meta,
           queryKey: ["recipes"],
           queryFn: async () => ({ revision: ++recipeReads }),
           staleTime: Infinity,
         });
+        useQuery({
+          meta: templateClausesOptions("org_1", "template_1").meta,
+          queryKey: ["links"],
+          queryFn: async () => ({ revision: ++linkReads }),
+          staleTime: Infinity,
+        });
         return useQuery({
-          ...templateFillDiscoverOptions({
+          meta: templateFillDiscoverOptions({
             key: {
               organizationId: "org_1",
               templateId: "template_1",
               sourceStamp: "version_1",
             },
             context: { presignedUrl: "blob:lease", fileName: "Lease.docx" },
-          }),
+          }).meta,
           queryKey: ["discovered"],
           queryFn: async () => ({ revision: ++reads }),
           staleTime: Infinity,
@@ -383,6 +391,7 @@ describe("clause detail with the real editor", () => {
       }),
     );
     expect(reads).toBe(1);
+    expect(linkReads).toBe(1);
     await save.edit(B);
     await save.click(save.saveButton());
     await save.settle(1, B);
@@ -390,6 +399,7 @@ describe("clause detail with the real editor", () => {
       expect(schema.result.current.data).toEqual({ revision: 2 }),
     );
     expect(recipeReads).toBe(1);
+    expect(linkReads).toBe(2);
     schema.unmount();
   });
   test.each(["en", "ar"])(

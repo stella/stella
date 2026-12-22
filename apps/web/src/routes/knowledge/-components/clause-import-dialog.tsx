@@ -72,18 +72,19 @@ export const ClauseImportDialog = ({
       });
   };
 
-  const importClauses = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "importClauses",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (selected: File) =>
-        unwrapApiResponse(
-          await invokeCapability("clauses.import", async (request) =>
-            api.clauses.import.post({ file: selected }, request),
-          ),
+  const storeImport = resourceMutation({
+    mutation: "importClauses",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (selected: File) =>
+      unwrapApiResponse(
+        await invokeCapability("clauses.import", async (request) =>
+          api.clauses.import.post({ file: selected }, request),
         ),
-    }),
+      ),
+  });
+  const importClauses = useMutation({
+    mutationFn: storeImport,
     onSuccess: (imported) => {
       setResult(imported);
       stellaToast.add({

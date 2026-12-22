@@ -1,7 +1,9 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { deferred } from "@stll/test-kit";
 
 import messages from "@/i18n/langs/en.json";
 
@@ -9,7 +11,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/knowledge/clauses" });
 const originalFetch = globalThis.fetch;
 const { QueryClient, QueryClientProvider, useQuery, useInfiniteQuery } =
   await import("@tanstack/react-query");
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
@@ -37,14 +39,24 @@ afterEach(() => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
+const CATEGORIES = [
+  { id: "55555555-5555-4555-8555-555555555555", name: "Lease" },
+  { id: "66666666-6666-4666-8666-666666666666", name: "Employment" },
+];
+
 type Refusal = (method: string, path: string) => boolean;
 
 /** The clause API over one stored clause, with every read and write logged. */
 const mountClause = async () => {
   let refuses: Refusal = () => false;
+  let loses: Refusal = () => false;
+  let arrival = async () => await Promise.resolve();
+  let deleted = false;
   const stored = {
     title: "Term",
     description: "Initial",
+    categoryId: null,
+    language: null,
     variants: [
       { id: FIRST, label: "Short", sortOrder: 0 },
       { id: SECOND, label: "Long", sortOrder: 1 },
@@ -61,9 +73,12 @@ const mountClause = async () => {
       requests.push(`${request.method} ${path}`);
       if (refuses(request.method, path)) {
         return Response.json(
-          { code: "conflict", message: "Refused by the server" },
+          { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Refused" },
           { status: 409 },
         );
+      }
+      if (request.method === "GET" && deleted && path.endsWith(CLAUSE)) {
+        return Response.json({ message: "Clause not found" }, { status: 404 });
       }
       if (path === "/v1/clauses") {
         return Response.json({
@@ -79,7 +94,14 @@ const mountClause = async () => {
       }
       const variant = stored.variants.find(({ id }) => path.endsWith(id));
       if (request.method === "POST") {
+        await arrival();
         Object.assign(variant ?? stored, await request.json());
+      }
+      if (request.method === "DELETE" && path.endsWith(CLAUSE)) {
+        deleted = true;
+      }
+      if (loses(request.method, path)) {
+        throw new TypeError("Failed to fetch");
       }
       if (request.method === "DELETE" && variant) {
         stored.variants = stored.variants.filter(({ id }) => id !== variant.id);
@@ -87,10 +109,10 @@ const mountClause = async () => {
       return Response.json({
         id: CLAUSE,
         title: stored.title,
-        categoryId: null,
+        categoryId: stored.categoryId,
         description: stored.description,
         usageNotes: null,
-        language: null,
+        language: stored.language,
         body: [{ text: "One year." }],
         currentVersion: 1,
         createdAt: STAMP,
@@ -127,7 +149,7 @@ const mountClause = async () => {
           <TooltipProvider>
             <Neighbours />
             <ClauseDetailView
-              categories={[]}
+              categories={CATEGORIES}
               clauseId={CLAUSE}
               onBack={() => undefined}
               onDeleted={onDeleted}
@@ -150,6 +172,22 @@ const mountClause = async () => {
     refuse: (next: Refusal) => {
       refuses = next;
     },
+    /** The server applies the write; its answer never arrives. */
+    loseAnswer: (next: Refusal) => {
+      loses = next;
+    },
+    /** Holds the first write on its way to the server. */
+    holdFirstWrite: () => {
+      const held = deferred<undefined>();
+      let writes = 0;
+      arrival = async () => {
+        writes += 1;
+        if (writes === 1) {
+          await held.promise;
+        }
+      };
+      return () => held.resolve(undefined);
+    },
     settled: async () =>
       await waitFor(() => {
         expect(client.isMutating()).toBe(0);
@@ -158,9 +196,9 @@ const mountClause = async () => {
   };
 };
 
-const rename = (title: string) => {
-  fireEvent.click(screen.getByRole("button", { name: "Term" }));
-  const input = screen.getByDisplayValue("Term");
+const rename = (title: string, shown = "Term") => {
+  fireEvent.click(screen.getByRole("button", { name: shown }));
+  const input = screen.getByDisplayValue(shown);
   fireEvent.change(input, { target: { value: title } });
   fireEvent.keyDown(input, { key: "Enter" });
 };
@@ -183,13 +221,95 @@ test("a renamed clause is read again wherever its title shows", async () => {
   ]);
 });
 
+test("a title changed back before the refresh arrives is stored", async () => {
+  const clause = await mountClause();
+  const release = clause.holdFirstWrite();
+  rename("Duration");
+  rename("Term", "Duration");
+  release();
+  await waitFor(() =>
+    expect(
+      clause.requests.filter((call) => call.startsWith("POST")),
+    ).toHaveLength(2),
+  );
+  await clause.settled();
+  expect(clause.stored.title).toBe("Term");
+  screen.getByRole("button", { name: "Term" });
+});
+
+const choose = async (name: string | RegExp) => {
+  const option = await screen.findByRole("option", { name });
+  await act(async () => {
+    fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
+    fireEvent.click(option, { button: 0, detail: 1 });
+  });
+};
+
+const pickCategory = async (name: string) => {
+  const trigger = screen
+    .getAllByRole("combobox")
+    .find((control) => control.id !== "clause-language");
+  if (!trigger) {
+    throw new Error("expected the category control");
+  }
+  await act(async () => {
+    fireEvent.mouseDown(trigger, { button: 0 });
+  });
+  await choose(name);
+};
+
+test("the last of two quick category picks is the one stored", async () => {
+  const clause = await mountClause();
+  const release = clause.holdFirstWrite();
+  await pickCategory("Lease");
+  await pickCategory("Employment");
+  release();
+  await waitFor(() =>
+    expect(
+      clause.requests.filter((call) => call.startsWith("POST")),
+    ).toHaveLength(2),
+  );
+  await clause.settled();
+  expect(clause.stored).toMatchObject({ categoryId: CATEGORIES[1]?.id });
+});
+
+const pickLanguage = async (name: string) => {
+  const input = screen.getByRole("combobox", {
+    name: messages.common.language,
+  });
+  await act(async () => {
+    input.focus();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+  });
+  await choose(new RegExp(`^${name}`, "u"));
+  expect(input).toHaveProperty("value", name);
+};
+
+test("the last of two quick language picks is the one stored", async () => {
+  const clause = await mountClause();
+  const release = clause.holdFirstWrite();
+  await pickLanguage("German");
+  await pickLanguage("French");
+  release();
+  await waitFor(() =>
+    expect(
+      clause.requests.filter((call) => call.startsWith("POST")),
+    ).toHaveLength(2),
+  );
+  await clause.settled();
+  expect(clause.stored).toMatchObject({ language: "fr" });
+});
+
 test("a refused rename keeps the stored title and says why", async () => {
   const clause = await mountClause();
   clause.refuse((method) => method === "POST");
   rename("Duration");
   await waitFor(() => expect(clause.toast).toHaveBeenCalledTimes(1));
   expect(clause.toast).toHaveBeenCalledWith(
-    expect.objectContaining({ description: "Refused by the server" }),
+    expect.objectContaining({
+      description: messages.errors.apiCodes.versionConflict,
+    }),
   );
   screen.getByRole("button", { name: "Term" });
   expect(clause.requests).toEqual([`POST /v1/clauses/${CLAUSE}`]);
@@ -215,7 +335,9 @@ test("a half-stored reorder shows the stored order and reports the refusal", asy
   );
   await waitFor(() => expect(variantLabels()).toEqual(["Long", "Short"]));
   expect(clause.toast).toHaveBeenCalledWith(
-    expect.objectContaining({ description: "Refused by the server" }),
+    expect.objectContaining({
+      description: messages.errors.apiCodes.versionConflict,
+    }),
   );
 });
 
@@ -233,6 +355,19 @@ test("a deleted clause leaves its lists refreshed and never reads itself again",
     "GET /v1/clauses",
     `GET /v1/templates/${TEMPLATE}/clauses`,
   ]);
+});
+
+test("a clause deleted without an answer is read again and no longer editable", async () => {
+  const clause = await mountClause();
+  clause.loseAnswer((method) => method === "DELETE");
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.deleteClause }),
+  );
+  const dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: messages.common.delete }));
+  await screen.findByText(messages.clauses.notFound);
+  expect(clause.onDeleted).not.toHaveBeenCalled();
+  expect(clause.requests).toContain(`GET /v1/clauses/${CLAUSE}`);
 });
 
 test("a description saved on blur shows a colleague's later change", async () => {

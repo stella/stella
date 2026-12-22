@@ -5,8 +5,13 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { toSafeId } from "@/api/lib/branded-types";
 import { captureRewriteModel } from "@/api/tests/helpers/clause-rewrite-model";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  createTestOrgAISettingsGetter,
+  NO_AUDIT,
+} from "@/api/tests/helpers/handler-context";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 testWriteWorkflow(
   rewrite,
@@ -19,6 +24,11 @@ testWriteWorkflow(
       { index: 0, text: "Dropped marker" },
       { index: 1, text },
     ]);
+    const db = createScopedDbMock({
+      select: () => ({
+        from: () => ({ where: () => ({ limit: async () => [] }) }),
+      }),
+    });
     const fault = { triggered: false };
     const unreadableSettings = createTestOrgAISettingsGetter({
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
@@ -29,6 +39,8 @@ testWriteWorkflow(
     };
     const request = (readable: boolean) =>
       createTestHandlerContext<Parameters<typeof rewrite.handler>[0]>({
+        ...db,
+        audit: NO_AUDIT,
         session: { activeOrganizationId: toSafeId<"organization">("org_test") },
         ...(!readable && { getOrgAISettings: readUnreadable }),
         body: v.parse(rewrite.config.body, {

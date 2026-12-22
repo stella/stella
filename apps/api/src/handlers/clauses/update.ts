@@ -231,6 +231,7 @@ export const updateClauseHandler = async function* ({
             updatedAt,
           },
           publishedVersion: false,
+          renamed: false,
           searchSource: null,
         };
       }
@@ -273,6 +274,7 @@ export const updateClauseHandler = async function* ({
         ok: true as const,
         row,
         publishedVersion: newVersion !== null,
+        renamed: changes.has("title"),
         searchSource: {
           title: locked.title,
           description: locked.description,
@@ -350,8 +352,14 @@ export const updateClauseHandler = async function* ({
     panic("Failed to update clause");
   }
 
-  // The config announces every update; templates read published versions
-  // only, so an autosave leaves them alone.
+  // The config announces every update; a template shows the clause's title
+  // and published versions only, so an autosave leaves its links alone.
+  if (updated.renamed) {
+    broadcastOrganizationResourceSetUpdated(
+      organizationId,
+      RESOURCE_TYPE.TEMPLATE_CLAUSE,
+    );
+  }
   if (updated.publishedVersion) {
     broadcastOrganizationResourceSetUpdated(
       organizationId,

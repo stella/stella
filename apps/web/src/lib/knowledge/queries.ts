@@ -618,9 +618,11 @@ export const templateClausesOptions = (
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
+      // A link shows the clause's title and versions, never its working text:
+      // a rename changes the links, a deletion the versions.
       resources: [
         RESOURCE_TYPE.TEMPLATE_VERSION,
-        RESOURCE_TYPE.CLAUSE,
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
         RESOURCE_TYPE.CLAUSE_VARIANT,
         RESOURCE_TYPE.CLAUSE_VERSION,
       ],

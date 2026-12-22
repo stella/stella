@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
@@ -87,6 +86,7 @@ import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseFieldSave } from "@/routes/knowledge/-components/use-clause-field-save";
 import { useUpdateClause } from "@/routes/knowledge/-components/use-clause-mutations";
+import { useSubmittedValue } from "@/routes/knowledge/-components/use-submitted-value";
 import { useClauseNavStore } from "@/stores/knowledge/clause-nav-store";
 
 // ── Types ────────────────────────────────────────────
@@ -392,6 +392,7 @@ export const DetailContent = ({
     }),
   });
   const updateClause = useUpdateClause(clauseId);
+  const shownLanguage = useSubmittedValue(detail.language);
   const reportBodyError = (error: unknown) => {
     if (APIError.is(error) && error.code === CLAUSE_DIRECTIVES_INVALID_CODE) {
       setDirectiveRefusal(true);
@@ -462,7 +463,8 @@ export const DetailContent = ({
 
   // The clause language autosaves on pick; clearing it saves `null`.
   const saveLanguage = async (language: string | null) => {
-    const saved = await Result.tryPromise(
+    const saved = await shownLanguage.submit(
+      language,
       async () => await updateClause.mutateAsync({ language }),
     );
     if (saved.isErr()) {
@@ -535,7 +537,7 @@ export const DetailContent = ({
           onSave={(language) => {
             detached(saveLanguage(language), "clause-detail.save");
           }}
-          value={detail.language}
+          value={shownLanguage.value}
         />
       </div>
 
@@ -736,6 +738,8 @@ const ClauseHeader = ({
   const queryClient = useQueryClient();
   const updateClause = useUpdateClause(clauseId);
   const [editingTitle, setEditingTitle] = useState(false);
+  const title = useSubmittedValue(detail.title);
+  const category = useSubmittedValue(detail.categoryId ?? "");
   const [titleDraft, setTitleDraft] = useState(detail.title);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [leaveDialog, setLeaveDialog] = useState<ClauseLeaveState>("closed");
@@ -800,16 +804,15 @@ const ClauseHeader = ({
   const saveTitle = async () => {
     const trimmed = titleDraft.trim();
     setEditingTitle(false);
-    if (trimmed === "" || trimmed === detail.title) {
-      setTitleDraft(detail.title);
+    if (trimmed === "" || trimmed === title.value) {
       return;
     }
 
-    const saved = await Result.tryPromise(
+    const saved = await title.submit(
+      trimmed,
       async () => await updateClause.mutateAsync({ title: trimmed }),
     );
     if (saved.isErr()) {
-      setTitleDraft(detail.title);
       notifyUserError(saved.error.cause, t("clauses.saveFailed"), {
         description: userErrorFromThrown(
           saved.error,
@@ -824,7 +827,8 @@ const ClauseHeader = ({
   };
 
   const saveCategory = async (value: string) => {
-    const saved = await Result.tryPromise(
+    const saved = await category.submit(
+      value,
       async () =>
         await updateClause.mutateAsync({
           categoryId: value === "" ? null : toSafeId<"clauseCategory">(value),
@@ -883,10 +887,7 @@ const ClauseHeader = ({
         <InlineEdit
           className="min-w-0 flex-1 text-lg font-semibold"
           maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-          onCancel={() => {
-            setTitleDraft(detail.title);
-            setEditingTitle(false);
-          }}
+          onCancel={() => setEditingTitle(false)}
           onChange={setTitleDraft}
           onCommit={() => {
             detached(saveTitle(), "clause-detail.save-title");
@@ -897,10 +898,10 @@ const ClauseHeader = ({
         <ClauseTitleText
           canEdit={canEdit}
           onEdit={() => {
-            setTitleDraft(detail.title);
+            setTitleDraft(title.value);
             setEditingTitle(true);
           }}
-          title={detail.title}
+          title={title.value}
         />
       )}
 
@@ -910,7 +911,7 @@ const ClauseHeader = ({
           onValueChange={(val) => {
             detached(saveCategory(val ?? ""), "clause-detail.save-category");
           }}
-          value={detail.categoryId ?? ""}
+          value={category.value}
         >
           <SelectTrigger className="h-8 w-40 text-sm">
             <SelectValue placeholder={t("common.uncategorized")} />
@@ -1281,29 +1282,30 @@ const VariantRow = ({
   // so the rows visually exchange places. One of the two can be stored while
   // the other is refused, so both answers come back and the order is read
   // again either way.
+  const storeSwap = resourceMutation({
+    mutation: "changeClauseVariant",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (neighbor: VariantItem) => {
+      const [moved, displaced] = await Promise.all([
+        invokeCapability("clauses.variants.update", async (request) =>
+          api
+            .clauses({ clauseId })
+            .variants({ variantId: variant.id })
+            .post({ sortOrder: neighbor.sortOrder }, request),
+        ),
+        invokeCapability("clauses.variants.update", async (request) =>
+          api
+            .clauses({ clauseId })
+            .variants({ variantId: neighbor.id })
+            .post({ sortOrder: variant.sortOrder }, request),
+        ),
+      ]);
+      return { refusal: moved.error ?? displaced.error };
+    },
+  });
   const swapVariants = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "changeClauseVariant",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (neighbor: VariantItem) => {
-        const [moved, displaced] = await Promise.all([
-          invokeCapability("clauses.variants.update", async (request) =>
-            api
-              .clauses({ clauseId })
-              .variants({ variantId: variant.id })
-              .post({ sortOrder: neighbor.sortOrder }, request),
-          ),
-          invokeCapability("clauses.variants.update", async (request) =>
-            api
-              .clauses({ clauseId })
-              .variants({ variantId: neighbor.id })
-              .post({ sortOrder: variant.sortOrder }, request),
-          ),
-        ]);
-        return { refusal: moved.error ?? displaced.error };
-      },
-    }),
+    mutationFn: storeSwap,
     onSuccess: ({ refusal }) => {
       if (refusal) {
         notifyUserError(toAPIError(refusal), t("clauses.saveFailed"), {
@@ -1512,9 +1514,9 @@ const VariantFormDialogBody = ({
         label: string;
         body: { text: string }[];
       }) =>
-        unwrapApiResponse(
-          variant === undefined
-            ? await idempotentSubmit.run({
+        variant === undefined
+          ? unwrapApiResponse(
+              await idempotentSubmit.run({
                 operation: `clauses.${clauseId}.variants.create`,
                 body: payload,
                 send: async (creationPayload) =>
@@ -1525,8 +1527,10 @@ const VariantFormDialogBody = ({
                         .clauses({ clauseId })
                         .variants.put(creationPayload, request),
                   ),
-              })
-            : await invokeCapability(
+              }),
+            )
+          : unwrapApiResponse(
+              await invokeCapability(
                 "clauses.variants.update",
                 async (request) =>
                   api
@@ -1534,7 +1538,7 @@ const VariantFormDialogBody = ({
                     .variants({ variantId: variant.id })
                     .post(payload, request),
               ),
-        ),
+            ),
     }),
     onSuccess: () => {
       stellaToast.add({
