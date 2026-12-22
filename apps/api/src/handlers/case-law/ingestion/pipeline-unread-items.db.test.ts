@@ -63,6 +63,7 @@ import {
   caseLawCoverageSlices,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
+  caseLawIngestionEvents,
   caseLawIngestionFailureEvidence,
   caseLawReconciliationItems,
   caseLawSources,
@@ -70,6 +71,12 @@ import {
   relations,
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
+import {
+  ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
+  ADAPTER_PARK_MIN_CYCLES,
+  adapterParkOf,
+  readAdapterFailureRunsIn,
+} from "@/api/handlers/case-law/ingestion/adapter-park";
 import {
   assembleAtFindokDecision,
   atFindokAdapter,
@@ -88,6 +95,10 @@ import {
   czNsSbirkaAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { resetCzNssSessionForTests } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
+import {
+  czRegionalAdapter,
+  isCzRegionalApiItem,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-regional";
 import {
   type EcjSparqlBinding,
   euEcjAdapter,
@@ -114,6 +125,7 @@ import {
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import { RECONCILIATION_SLICE_STALE_MS } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -159,7 +171,7 @@ import {
 import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { logger } from "@/api/lib/observability/logger";
 import { MissingCorpusObjectError } from "@/api/lib/s3";
-import { isRecord } from "@/api/lib/type-guards";
+import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { readPgliteTestSnapshotPath } from "@/api/tests/env";
 import {
   AT_FINDOK_DECISION_XML,
@@ -187,7 +199,10 @@ import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // A listed item whose read stays unavailable holds its page for a bounded
@@ -1985,6 +2000,221 @@ describe("a page's excluded records", () => {
       }),
     ).toBe(await transactionsFor({ decisions: [fullDecision("listed-b")] }));
   });
+});
+
+describe("regional recovery from a parked crawl", () => {
+  const slice = "2025-06-11";
+  const cursor = `${slice}:0`;
+  const documentId = "e53d0e6b-949a-44b1-8224-5a3d63a27571";
+
+  const parkedSource = async (now: Date) => {
+    const sourceId = await crawlSource(ADAPTER_KEYS.CZ_REGIONAL, cursor);
+    // The old worker persisted failed cycles and its cursor, without a
+    // per-item hold. The next daily probe must work from that state alone.
+    await db.insert(caseLawIngestionEvents).values(
+      Array.from({ length: ADAPTER_PARK_MIN_CYCLES }, (_, index) => {
+        const at = new Date(
+          now.getTime() - (index + 1) * ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
+        );
+        return {
+          id: createSafeId<"caseLawIngestionEvent">(),
+          sourceId,
+          status: "failed" as const,
+          durationMs: 1,
+          errorMessage:
+            "1 adapter item build failure(s) lack replayable per-item outcomes; cursor held for retry",
+          startedAt: at,
+          finishedAt: at,
+        };
+      }),
+    );
+    const runs = await transactionScopedDb(db)(
+      async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+    );
+    const park = runs.get(sourceId)?.park ?? panic("Expected a parked source");
+    expect(adapterParkOf(park, now.getTime() - 1)?.untilMs).toBe(now.getTime());
+    expect(adapterParkOf(park, now.getTime())).toBeNull();
+    return sourceId;
+  };
+
+  test.each(["listed court", "court only in document"] as const)(
+    "a parked regional page advances and reconciliation recovers the %s",
+    withLogicalPublisherWaits(async (identity) => {
+      const now = new Date("2025-06-12T12:00:00Z");
+      setSystemTime(now);
+      const sourceId = await parkedSource(now);
+      const page: unknown = JSON.parse(
+        await fixtureText("cz-regional-listing.json.gz"),
+      );
+      const listed = isRecord(page) ? page["items"] : undefined;
+      const item = isUnknownArray(listed)
+        ? listed
+            .filter(isCzRegionalApiItem)
+            .find((row) => row.odkaz?.endsWith(documentId))
+        : undefined;
+      if (!item?.odkaz) {
+        return panic("Expected the appellate document on the regional listing");
+      }
+      const identified = identity === "listed court";
+      const row = identified
+        ? item
+        : { ...item, soud: "(nezadán)", ecli: null };
+      const document = await fixtureText(
+        "cz-regional-finaldoc-appellate.json.gz",
+      );
+      let available = false;
+      let reads = 0;
+      testFetchState.set(
+        asFetchMock(async (input: string) => {
+          if (input === item.odkaz) {
+            reads += 1;
+            return available
+              ? new Response(document)
+              : new Response("unavailable", { status: 503 });
+          }
+          return new Response(
+            JSON.stringify({
+              items: input.endsWith("/opendata/2025/6/11?page=0") ? [row] : [],
+              totalPages: 1,
+            }),
+          );
+        }),
+      );
+
+      const day = async () =>
+        (
+          await db
+            .select()
+            .from(caseLawCoverageSlices)
+            .where(
+              and(
+                eq(caseLawCoverageSlices.sourceId, sourceId),
+                eq(caseLawCoverageSlices.slice, slice),
+              ),
+            )
+        ).at(0);
+      for (let n = 1; n < UNAVAILABLE_CYCLES_BEFORE_MARKING; n += 1) {
+        // db-await-in-loop: each attempt reacquires the source from the stored cursor
+        expect(
+          (await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly }))
+            .haltReason,
+        ).toContain("cursor held for retry");
+        // db-await-in-loop: inspect the persisted checkpoint after each attempt
+        expect((await sourceState(sourceId)).cursor).toBe(cursor);
+      }
+      expect(
+        (await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly }))
+          .haltReason,
+      ).toBeNull();
+      expect((await sourceState(sourceId)).cursor).toBe("2025-06-12:0");
+      const held = await decisionRow(sourceId, documentId);
+      if (identified) {
+        expect(await day()).toBeUndefined();
+        expect(held?.metadata?.[READ_OUTCOME_METADATA_KEY]).toMatchObject({
+          type: "unavailable",
+          scope: "document",
+          cause: { kind: "status", status: 503 },
+          consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
+        });
+        expect(partialObservationFromMetadata(held?.metadata).detail).toBe(
+          OBSERVATION_DETAIL.LISTING_ONLY,
+        );
+      } else {
+        expect(held).toBeUndefined();
+        expect(await day()).toMatchObject({
+          walkError: SLICE_LISTING_UNFINISHED,
+          checkedAt: SLICE_NEVER_READ_AT,
+        });
+      }
+
+      const retry = async () =>
+        (
+          await db
+            .select()
+            .from(caseLawReconciliationItems)
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+        ).at(0);
+      // The publisher's fixture covers this day and the following empty day.
+      const reconcile = async (at: Date) => {
+        setSystemTime(at);
+        return await runReconciliationWorkUnit({
+          adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+          sourceId,
+          reconciliation: {
+            ...czRegionalAdapter.reconciliation,
+            firstSlice: slice,
+            tipWindowDays: 3,
+          },
+          reparseStoredRaw: czRegionalAdapter.reparseStoredRaw,
+          scopedDb,
+          now: () => at,
+          fetchDelayMs: 0,
+          sleep: async () => {},
+          sliceRetries: new Map(),
+        });
+      };
+      const retryDocument = async (at: Date) => {
+        const before = reads;
+        // A due retry shares the schedule with the three listing days.
+        for (let turn = 0; turn < 4; turn += 1) {
+          // db-await-in-loop: advance one scheduled unit at a time
+          await reconcile(at);
+          if (reads > before) {
+            break;
+          }
+        }
+        expect(reads).toBeGreaterThan(before);
+      };
+      await retryDocument(now);
+      const parked =
+        (await retry()) ?? panic("Expected a scheduled document retry");
+      expect(parked).toMatchObject({
+        identityKey: `document:${documentId}`,
+        status: RECONCILIATION_ITEM_STATUS.PARKED,
+        lastError: "detail-unavailable",
+      });
+      const due = parked.nextAttemptAt ?? panic("Expected a retry deadline");
+      await retryDocument(due);
+      const again =
+        (await retry()) ?? panic("Expected the retry to remain due");
+      expect(again.firstSeenAt).toEqual(parked.firstSeenAt);
+      expect(again.lastError).toBe(parked.lastError);
+      expect(again.attempts).toBeGreaterThan(parked.attempts);
+      available = true;
+      await retryDocument(
+        again.nextAttemptAt ?? panic("Expected the next retry"),
+      );
+      const repaired =
+        (await decisionRow(sourceId, documentId)) ??
+        panic("Missing repaired document");
+      if (identified) {
+        expect(held?.id).toBe(repaired.id);
+      }
+      expect(partialObservationFromMetadata(repaired.metadata).detail).toBe(
+        OBSERVATION_DETAIL.COMPLETE,
+      );
+      expect(repaired.fulltext).toBeTruthy();
+      expect(repaired.metadata?.[READ_OUTCOME_METADATA_KEY]).toBeUndefined();
+      expect(await retry()).toBeUndefined();
+      // The retry resolves the item. The next complete day walk counts it.
+      const nextWalk = new Date(
+        now.getTime() + RECONCILIATION_SLICE_STALE_MS + 1,
+      );
+      for (let turn = 0; turn < 4; turn += 1) {
+        // db-await-in-loop: advance one scheduled listing at a time
+        const work = await reconcile(nextWalk);
+        if (work.type === "worked" && work.summary.slice === slice) {
+          break;
+        }
+      }
+      expect(await day()).toMatchObject({
+        walkError: null,
+        reported: 1,
+        collected: 1,
+      });
+      expect((await sourceState(sourceId)).cursor).toBe("2025-06-12:0");
+    }),
+  );
 });
 
 describe("an unread item no row names", () => {

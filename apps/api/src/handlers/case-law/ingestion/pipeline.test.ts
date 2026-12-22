@@ -1494,7 +1494,7 @@ describe("runIngestionPipeline — failure records", () => {
       Result.ok({
         decisions: [],
         itemBuildFailures: [
-          { kind: "unkeyable", reference: "0 OSZT 188/2024" },
+          { kind: "unkeyable", reference: "Fixture 42/2024" },
           {
             kind: "read_failed",
             reference: "18 C 130/2024",
@@ -1527,7 +1527,7 @@ describe("runIngestionPipeline — failure records", () => {
       })),
     ).toEqual([
       {
-        caseNumber: "0 OSZT 188/2024",
+        caseNumber: "Fixture 42/2024",
         errorType: "item_build_failed:unkeyable",
         errorMessage:
           "unkeyable; its page held the cursor 3 consecutive cycles, then passed it",
