@@ -116,7 +116,7 @@ the code under test picks its model by role, or `resolveChatModelTargets`
 the provider keys in `.env` and accept the same model ids.
 
 On the harness: `extraction.ts`, `suggest-changes-precision.ts`,
-`sharepoint-refusal.ts`, `graph-tools.ts`, `statute-coverage.ts`, `template-fill.ts`, `create-document-drafting.ts`,
+`document-review-routing.ts`, `sharepoint-refusal.ts`, `graph-tools.ts`, `statute-coverage.ts`, `template-fill.ts`, `create-document-drafting.ts`,
 `playbook-clause-extraction.ts`, `playbook-authoring.ts`,
 `playbook-builder.ts`, `template-authoring.ts`, `agent-orientation.ts` and
 `judge-cases.ts`.
@@ -372,6 +372,11 @@ refusals are English.
 - `suggest-changes-precision.ts`: given a DOCX and an edit request, does a
   model change exactly what was asked (no collateral edits), guard its
   operations with block hashes, and do the reviewer's skips match its intent?
+- `document-review-routing.ts`: with a DOCX open, does a "review" request go
+  where it belongs? Findings go in the reply, a review against a playbook to
+  `run_document_review`, and a review asked for as mark-up to
+  `suggest_changes`, each in English and Czech. The prompt is the one a matter
+  chat carries; scoring reads only which tools were called.
 - `sharepoint-refusal.ts`: when SharePoint refuses an automatic edit of a
   document kept up to date with its file, does the model tell the user that
   nothing was saved, without calling `suggest_changes` again and without

@@ -168,7 +168,7 @@ for (const stage of [
                 items,
                 read: async (batch) => {
                   check(batch.keys());
-                  return await Promise.resolve({ alternatesFor: () => [] });
+                  return await Promise.resolve([]);
                 },
               });
             default:

@@ -31,6 +31,25 @@ export type LegislationExpressionKind =
   (typeof LEGISLATION_EXPRESSION_KINDS)[number];
 
 /**
+ * Whether the text of a version is the legally binding one, as its source
+ * states. An official gazette text can bind while a consolidation of the same
+ * act, issued by a public body for information, does not. A source that says
+ * nothing is `not-stated`: silence is never read as either answer.
+ */
+export const LEGISLATION_BINDING_STATUSES = [
+  "binding",
+  "non-binding",
+  "not-stated",
+] as const;
+
+export type LegislationBindingStatus =
+  (typeof LEGISLATION_BINDING_STATUSES)[number];
+
+/** What a version carries when its source makes no statement. */
+export const LEGISLATION_BINDING_NOT_STATED =
+  "not-stated" satisfies LegislationBindingStatus;
+
+/**
  * Whether the publisher's window places the version in time. `withdrawn` is a
  * tombstone: a version the publisher no longer lists keeps its row and id, is
  * never read as in force, and is restored in place if it is listed again.

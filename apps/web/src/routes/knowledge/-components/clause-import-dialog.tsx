@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -19,10 +20,11 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { getClauseImportPreviewCount } from "./clause-import-dialog.logic";
 
@@ -35,18 +37,16 @@ type ImportResult = {
 type ClauseImportDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onImported: () => void;
 };
 
 export const ClauseImportDialog = ({
   open,
   onOpenChange,
-  onImported,
 }: ClauseImportDialogProps) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [previewCount, setPreviewCount] = useState<number | null>(null);
-  const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
 
   const handleFileChange = (selected: File) => {
@@ -72,42 +72,40 @@ export const ClauseImportDialog = ({
       });
   };
 
-  const handleImport = async () => {
-    if (!file) {
-      return;
-    }
-
-    setImporting(true);
-    const response = await api.clauses.import.post({
-      file,
-    });
-    setImporting(false);
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.importFailed"), {
-        description: userErrorMessage(
-          response.error,
-          t("common.unexpectedError"),
+  const storeImport = resourceMutation({
+    mutation: "importClauses",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (selected: File) =>
+      unwrapApiResponse(
+        await invokeCapability("clauses.import", async (request) =>
+          api.clauses.import.post({ file: selected }, request),
         ),
+      ),
+  });
+  const importClauses = useMutation({
+    mutationFn: storeImport,
+    onSuccess: (imported) => {
+      setResult(imported);
+      stellaToast.add({
+        type: "success",
+        title: t("clauses.importSuccess", {
+          count: imported.created,
+        }),
       });
-      return;
+    },
+    onError: (error) => {
+      notifyUserError(error, t("clauses.importFailed"), {
+        description: userErrorFromThrown(error, t("common.unexpectedError")),
+      });
+    },
+  });
+  const importing = importClauses.isPending;
+
+  const handleImport = () => {
+    if (file) {
+      importClauses.mutate(file);
     }
-
-    const data = response.data;
-    if (data instanceof Response) {
-      notifyUserProblem("clause-import", t("clauses.importFailed"));
-      return;
-    }
-
-    setResult(data);
-    stellaToast.add({
-      type: "success",
-      title: t("clauses.importSuccess", {
-        count: data.created,
-      }),
-    });
-
-    onImported();
   };
 
   const handleClose = (isOpen: boolean) => {
@@ -177,9 +175,7 @@ export const ClauseImportDialog = ({
               disabledReason={
                 importing ? t("clauses.importing") : t("common.selectFile")
               }
-              onClick={() => {
-                detached(handleImport(), "clause-import-dialog.import");
-              }}
+              onClick={handleImport}
             >
               {importing ? t("clauses.importing") : t("common.import")}
             </Button>

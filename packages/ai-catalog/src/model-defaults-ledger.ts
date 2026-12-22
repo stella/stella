@@ -258,7 +258,7 @@ const CHAT_DEFAULTS = {
   anthropic: {
     kind: "candidate",
     candidate: {
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       mode: PROVIDER_DEFAULT_OMIT_MODE,
     },
     quality: UNMEASURED_SEED_QUALITY,
@@ -334,7 +334,7 @@ const REASONING_DEFAULTS = {
   anthropic: {
     kind: "candidate",
     candidate: {
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       mode: {
         type: "anthropic-thinking",
         thinking: { type: "adaptive" },
@@ -408,7 +408,7 @@ const PDF_DEFAULTS = {
   anthropic: {
     kind: "candidate",
     candidate: {
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       mode: PROVIDER_DEFAULT_OMIT_MODE,
     },
     quality: UNMEASURED_SEED_QUALITY,

@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
+const { stellaToast } = await import("@stll/ui/toast");
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -34,6 +36,7 @@ const files = [
 
 afterEach(() => {
   cleanup();
+  mock.restore();
   globalThis.fetch = originalFetch;
   for (const client of clients.splice(0)) {
     client.clear();
@@ -291,4 +294,69 @@ test("says in one line which files were judged by their name only", async () => 
   await waitFor(() => {
     expect(document.body.textContent).toContain("1 file judged by name only");
   });
+});
+
+test("a folder that is no longer empty stays and is named, while the others go", async () => {
+  const filled = "00000000-0000-4000-8000-000000000021";
+  const empty = "00000000-0000-4000-8000-000000000022";
+  const deletions: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).pathname.endsWith("organize-suggestions")) {
+        return Response.json({
+          suggestions: [],
+          deleteFolders: [
+            { entityId: filled, folderPath: "Drafts/Old", reason: "Empty" },
+            { entityId: empty, folderPath: "Unused", reason: "Empty" },
+          ],
+          coverage: [],
+        });
+      }
+      if (request.method !== "DELETE") {
+        return Response.json({ entityId });
+      }
+      const body = await request.text();
+      deletions.push(JSON.parse(body));
+      return body.includes(filled)
+        ? Response.json(
+            { code: "folder_not_empty", message: "Folder is not empty" },
+            { status: 409 },
+          )
+        : Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const settled = spyOn(stellaToast, "update");
+  mountDialog();
+  const button = async (label: string) =>
+    await waitFor(
+      () =>
+        [...document.body.querySelectorAll("button")].find((candidate) =>
+          candidate.textContent.includes(label),
+        ) ?? panic(`Expected the ${label} button`),
+    );
+  fireEvent.click(await button(messages.workspaces.importOrganizer.generateAi));
+  await waitFor(() => {
+    expect(document.body.textContent).toContain("Drafts/Old");
+  });
+  fireEvent.click(await button(messages.workspaces.importOrganizer.apply));
+
+  await waitFor(() => expect(settled).toHaveBeenCalled());
+  expect(settled.mock.calls.at(0)?.[1]).toMatchObject({
+    type: "success",
+    description: messages.workspaces.importOrganizer.foldersKept.replace(
+      "{folders}",
+      "Drafts/Old",
+    ),
+  });
+  expect(deletions).toHaveLength(2);
+  expect(deletions).toEqual(
+    expect.arrayContaining(
+      [filled, empty].map((id) => ({
+        entityIds: [id],
+        mode: "only_if_empty",
+      })),
+    ),
+  );
 });

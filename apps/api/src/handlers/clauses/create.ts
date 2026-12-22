@@ -6,6 +6,7 @@ import { CLAUSE_LANGUAGE_MAX_LENGTH } from "@stll/api-contract/limits";
 
 import { resultTx, type SafeDb } from "@/api/db/safe-db";
 import { clauses, clauseVersions } from "@/api/db/schema";
+import { clauseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -190,6 +191,7 @@ const config = {
     "its clause limit or the category does not exist.",
   permissions: { clause: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseRealtimeUpdates,
   mcp: { type: "tool", name: "save_clause" },
   body: createClauseBodySchema,
 } satisfies HandlerConfig;

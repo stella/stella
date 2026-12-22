@@ -17,6 +17,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
  */
 
 import {
+  usePrefetchQuery,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -99,6 +100,7 @@ import {
 } from "@/components/require-ai-key";
 import { StellaMark } from "@/components/stella-mark";
 import Tooltip from "@/components/tooltip";
+import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -116,6 +118,7 @@ import {
 import {
   chatThreadOptions,
   chatThreadTitleOptions,
+  localRunnersOptions,
 } from "@/features/chat/queries";
 import {
   claimQueuedChatSend,
@@ -231,7 +234,7 @@ export const ChatTabPanel = ({
   const anonymized = useChatAnonymized(threadRef);
   const [composerFocused, setComposerFocused] = useState(false);
   const getSendMode = useLatestCallback(() => getChatSendMode(threadRef));
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const composerPlaceholder = useChatComposerPlaceholder(
     tab,
     activeOrganizationId,
@@ -278,6 +281,16 @@ export const ChatTabPanel = ({
     key: threadRef,
     context: chatThreadContext,
   });
+  // The composer and the session read these once the messages are in; asked
+  // for here, they load beside the messages instead of a round later.
+  usePrefetchQuery(localRunnersOptions(activeOrganizationId));
+  usePrefetchQuery(
+    chatToolGrantsOptions({
+      activeOrganizationId,
+      threadId: threadRef.threadId,
+      userId,
+    }),
+  );
   const { data } = useSuspenseQuery(threadQueryOptions);
   // The same model menu and Run on choice the chat page offers. The target
   // is read at send time; the cache key never depends on it, so the runtime
@@ -307,6 +320,7 @@ export const ChatTabPanel = ({
     isLoadingOlder,
     loadOlderError,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     continuePausedTurn,
     resendLatestMessage,
@@ -749,7 +763,9 @@ export const ChatTabPanel = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -768,7 +784,9 @@ export const ChatTabPanel = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,

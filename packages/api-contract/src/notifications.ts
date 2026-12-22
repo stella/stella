@@ -38,6 +38,44 @@ export const NOTIFICATION_KINDS = [
   NOTIFICATION_KIND.ANNOUNCEMENT,
 ] as const satisfies readonly NotificationKind[];
 
+// Where each kind sits, by who causes it: someone asking something of you
+// first, then your own work's results, then what the organization posts. A
+// kind added to the contract fails to compile here until it has a place.
+const NOTIFICATION_KIND_RANK = {
+  [NOTIFICATION_KIND.MENTION]: 1,
+  [NOTIFICATION_KIND.TASK_ASSIGNED]: 2,
+  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: 3,
+  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: 4,
+  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: 5,
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: 6,
+  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: 7,
+  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: 8,
+  [NOTIFICATION_KIND.ANNOUNCEMENT]: 9,
+} as const satisfies Record<NotificationKind, number>;
+
+/** The key each kind's title and description sit under in every client's
+ *  messages (`notifications.preferences.kinds.<key>`), so the web and the
+ *  phone name a kind with the same words. */
+export const NOTIFICATION_KIND_MESSAGE_KEY = {
+  [NOTIFICATION_KIND.MENTION]: "mention",
+  [NOTIFICATION_KIND.TASK_ASSIGNED]: "taskAssigned",
+  [NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED]: "reportExportSucceeded",
+  [NOTIFICATION_KIND.REPORT_EXPORT_FAILED]: "reportExportFailed",
+  [NOTIFICATION_KIND.FLOW_RUN_COMPLETED]: "flowRunCompleted",
+  [NOTIFICATION_KIND.FLOW_RUN_FAILED]: "flowRunFailed",
+  [NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL]: "flowRunAwaitingApproval",
+  [NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET]: "localRunLimitReset",
+  [NOTIFICATION_KIND.ANNOUNCEMENT]: "announcement",
+} as const satisfies Record<NotificationKind, string>;
+
+/** The order kinds are listed in where a person chooses how each reaches
+ *  them, on every client. */
+export const NOTIFICATION_KIND_ORDER: readonly NotificationKind[] =
+  NOTIFICATION_KINDS.toSorted(
+    (left, right) =>
+      NOTIFICATION_KIND_RANK[left] - NOTIFICATION_KIND_RANK[right],
+  );
+
 /**
  * The entity a notification points at. Closed so a pointer can only name a
  * shape the client knows how to resolve; `null` is the announcement case,
@@ -45,6 +83,7 @@ export const NOTIFICATION_KINDS = [
  */
 export const NOTIFICATION_ENTITY_TYPE = {
   CHAT_THREAD: "chat_thread",
+  DOCUMENT: "document",
   ENTITY: "entity",
   FLOW_RUN: "flow_run",
   REPORT_EXPORT: "report_export",
@@ -54,6 +93,7 @@ export type NotificationEntityType =
   (typeof NOTIFICATION_ENTITY_TYPE)[keyof typeof NOTIFICATION_ENTITY_TYPE];
 export const NOTIFICATION_ENTITY_TYPES = [
   NOTIFICATION_ENTITY_TYPE.CHAT_THREAD,
+  NOTIFICATION_ENTITY_TYPE.DOCUMENT,
   NOTIFICATION_ENTITY_TYPE.ENTITY,
   NOTIFICATION_ENTITY_TYPE.FLOW_RUN,
   NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT,

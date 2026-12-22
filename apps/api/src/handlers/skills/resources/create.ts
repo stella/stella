@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { isStorableSkillResourcePath } from "@stll/skills/format";
+
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -9,10 +11,7 @@ import {
   lockSkillForResourceWrite,
   refreshSkillContentHash,
 } from "@/api/lib/agent-skills/content-hash";
-import {
-  RESOURCE_PATH_MAX_CHARS,
-  RESOURCE_PATH_PATTERN,
-} from "@/api/lib/agent-skills/resource-path";
+import { RESOURCE_PATH_MAX_CHARS } from "@/api/lib/agent-skills/resource-path";
 import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -72,11 +71,7 @@ const createSkillResource = createSafeRootHandler(
     user,
   }) {
     const path = body.path.trim();
-    if (
-      !path ||
-      path.length > RESOURCE_PATH_MAX_CHARS ||
-      !RESOURCE_PATH_PATTERN.test(path)
-    ) {
+    if (!isStorableSkillResourcePath(path)) {
       return Result.err(
         new HandlerError({ status: 400, message: "Invalid resource path" }),
       );

@@ -1,10 +1,6 @@
 import { useState } from "react";
 
-import {
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -18,7 +14,6 @@ import { detached } from "@/lib/detached";
 import {
   clauseCategoriesOptions,
   clauseListOptions,
-  knowledgeKeys,
 } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -49,7 +44,6 @@ const clausesRouteApi = getRouteApi("/knowledge/clauses");
 
 function RouteComponent() {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   // A link may name the clause to open, or ask for a new one.
   const linkedClause = clausesRouteApi.useSearch({ select: (s) => s.clause });
@@ -73,13 +67,16 @@ function RouteComponent() {
   const categoriesData =
     categoriesDataView.type === "items" ? categoriesDataView.items : undefined;
   // Every page read so far, under one query: a refresh after any clause
-  // write reads them again in order, and a new filter is a new list.
-  const clausesQuery = useInfiniteQuery(
-    clauseListOptions(activeOrganizationId, {
+  // write reads them again in order, and a new filter is a new list. An open
+  // clause hides the list, which then only goes stale: the clause saves while
+  // the person types, and those saves read no list.
+  const clausesQuery = useInfiniteQuery({
+    ...clauseListOptions(activeOrganizationId, {
       categoryId: selectedCategory,
       search: searchQuery,
     }),
-  );
+    enabled: view.kind === "list",
+  });
   const clausesView = queryView(clausesQuery);
 
   const categories: CategoryItem[] =
@@ -92,23 +89,6 @@ function RouteComponent() {
       ? clausesView.items.pages.flatMap((page) => page.items)
       : [];
 
-  // ── Refresh ────────────────────────────────────────
-
-  const handleRefresh = () => {
-    detached(
-      queryClient.invalidateQueries({
-        queryKey: knowledgeKeys.clauses.all(activeOrganizationId),
-      }),
-      "knowledge-clauses.invalidate-clauses",
-    );
-    detached(
-      queryClient.invalidateQueries({
-        queryKey: knowledgeKeys.clauseCategories.all(activeOrganizationId),
-      }),
-      "knowledge-clauses.invalidate-categories",
-    );
-  };
-
   // ── Back to list ───────────────────────────────────
 
   const handleBackToList = () => {
@@ -119,7 +99,6 @@ function RouteComponent() {
     if (searchQuery) {
       setSearchQuery("");
     }
-    handleRefresh();
   };
 
   // ── Render ─────────────────────────────────────────
@@ -172,15 +151,6 @@ function RouteComponent() {
         clauses={clauses}
         hasMore={clausesQuery.hasNextPage}
         loading={clausesQuery.isFetchingNextPage}
-        onCategoriesChanged={() => {
-          detached(
-            queryClient.invalidateQueries({
-              queryKey:
-                knowledgeKeys.clauseCategories.all(activeOrganizationId),
-            }),
-            "knowledge-clauses.categories-changed",
-          );
-        }}
         onCategorySelect={setSelectedCategory}
         onClauseSelect={(clause) => {
           detached(
@@ -197,7 +167,6 @@ function RouteComponent() {
             "knowledge-clauses.new-clause",
           );
         }}
-        onRefresh={handleRefresh}
         onSearch={setSearchQuery}
         selectedCategoryId={selectedCategory}
       />
@@ -212,7 +181,6 @@ function RouteComponent() {
             );
           }
         }}
-        onSaved={handleRefresh}
         open={createOpen}
       />
     </>

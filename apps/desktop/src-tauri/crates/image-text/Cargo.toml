@@ -1,0 +1,50 @@
+[package]
+name = "stella-desktop-image-text"
+version = "0.0.1"
+edition = "2024"
+description = "Reads the text in a picture with the operating system's own recognition"
+license = "Apache-2.0"
+publish = false
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"
+undocumented_unsafe_blocks = "deny"
+
+[lints.rustdoc]
+bare_urls = "deny"
+broken_intra_doc_links = "deny"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSArray",
+  "NSData",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSError",
+  "NSString",
+  "std",
+] }
+objc2-vision = { version = "0.3", default-features = false, features = [
+  "VNObservation",
+  "VNRecognizeTextRequest",
+  "VNRequest",
+  "VNRequestHandler",
+  "VNTypes",
+  "std",
+] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.101", default-features = false, features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage_Streams",
+  "std",
+] }
+windows-future = "0.101"

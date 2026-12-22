@@ -354,5 +354,8 @@ test("the organizer creates folders before move rename and delete without a repl
     entityId,
     name: "reviewed.docx",
   });
-  expect(await writes.at(3)?.json()).toEqual({ entityIds: [oldFolderId] });
+  expect(await writes.at(3)?.json()).toEqual({
+    entityIds: [oldFolderId],
+    mode: "only_if_empty",
+  });
 });

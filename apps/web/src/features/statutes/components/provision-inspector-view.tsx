@@ -42,6 +42,7 @@ import type { ProvisionHistoryAnchor } from "@/features/statutes/components/prov
 import { ProvisionVersionContext } from "@/features/statutes/components/provision-version-context";
 import { ProvisionVersionMenu } from "@/features/statutes/components/provision-version-menu";
 import { ProvisionWording } from "@/features/statutes/components/provision-wording";
+import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import type { ProvisionViewPayload } from "@/features/statutes/provision-inspector.logic";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
@@ -280,6 +281,12 @@ export const ProvisionInspectorView = ({
                   validFrom={selectedVersion.versionValidFrom}
                   validTo={selectedVersion.versionValidTo}
                 />
+              )}
+
+              {/* Read off the wording's own record, so the notice stands with
+                  the text whether or not the version list has arrived. */}
+              {statute?.expressionKind === "promulgated" && (
+                <StatuteIneligibleVersionNotice version={statute} />
               )}
 
               <ProvisionWording

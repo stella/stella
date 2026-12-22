@@ -366,7 +366,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "resource",
     resourceType: RESOURCE_TYPE.TEMPLATE_CATEGORY,
   },
-  templateClause: { type: "non_resource", reason: "association" },
+  templateClause: {
+    type: "resource",
+    resourceType: RESOURCE_TYPE.TEMPLATE_CLAUSE,
+  },
   templateRecipe: { type: "non_resource", reason: "subresource" },
   templateFill: { type: "non_resource", reason: "workflow" },
   templatePersistenceRequest: { type: "non_resource", reason: "workflow" },

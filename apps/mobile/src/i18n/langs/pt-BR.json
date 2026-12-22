@@ -998,6 +998,59 @@
   "network": {
     "offline": "Sem conexão · alterações serão sincronizadas ao reconectar"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "No app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quando sua organização publica um comunicado.",
+          "title": "Comunicados"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
+          "title": "Aprovações"
+        },
+        "flowRunCompleted": {
+          "description": "Quando um fluxo de trabalho que você iniciou termina.",
+          "title": "Fluxos de trabalho concluídos"
+        },
+        "flowRunFailed": {
+          "description": "Quando um fluxo de trabalho que você iniciou falha.",
+          "title": "Fluxos de trabalho com falha"
+        },
+        "localRunLimitReset": {
+          "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
+          "title": "O agente pode continuar"
+        },
+        "mention": {
+          "description": "Quando alguém menciona você em um comentário.",
+          "title": "Menções"
+        },
+        "reportExportFailed": {
+          "description": "Quando uma exportação de relatório que você iniciou falha.",
+          "title": "Exportações de relatório com falha"
+        },
+        "reportExportSucceeded": {
+          "description": "Quando uma exportação de relatório que você iniciou fica pronta.",
+          "title": "Exportações de relatório prontas"
+        },
+        "taskAssigned": {
+          "description": "Quando alguém atribui uma tarefa a você.",
+          "title": "Tarefas atribuídas"
+        }
+      },
+      "loadFailed": "Não foi possível carregar suas configurações de notificações.",
+      "pushNotAllowed": "O push não está ativado para o stella neste celular. Permita as notificações em Ajustes e depois volte aqui.",
+      "pushUnsupported": "Esta versão do app não pode receber notificações push.",
+      "saveFailed": "Não foi possível salvar esta configuração. Tente novamente.",
+      "saveUnconfirmed": "Seu servidor não respondeu, então esta configuração pode não ter sido salva. Recarregue para ver o que foi salvo."
+    },
+    "title": "Notificações"
+  },
   "palette": {
     "noResults": "Nada corresponde a “{query}”",
     "placeholder": "Pesquise casos e conversas ou execute um comando"

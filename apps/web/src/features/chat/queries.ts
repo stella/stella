@@ -1307,7 +1307,8 @@ export const localRunnersOptions = (activeOrganizationId: string) =>
       queryFn: async ({ signal }) => await fetchChatLocalRunners(signal),
     }),
     {
-      resources: [RESOURCE_TYPE.USER],
+      // The answer also carries the organization's approval ceiling.
+      resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
       scope: { type: "organization", organizationId: activeOrganizationId },
     },
   );

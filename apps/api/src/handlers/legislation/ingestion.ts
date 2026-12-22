@@ -1150,6 +1150,7 @@ const commitLegislationVersion = async ({
     }
     const revisionValues = revision.values(
       input.sourceRaw === undefined && row !== undefined ? row : sourceRaw,
+      decided,
     );
     const metadata = withStoredCountryDisagreement(
       { ...revisionValues.metadata },

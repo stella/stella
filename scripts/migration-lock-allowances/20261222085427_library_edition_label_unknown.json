@@ -1,0 +1,3 @@
+{
+  "alter-column": "DROP NOT NULL on edition_label of library_editions: catalog-only, no row is scanned or rewritten, under 1s lock_timeout and 10s statement_timeout."
+}

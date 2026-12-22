@@ -128,6 +128,7 @@ const runTimedSearch = async (
             score: 1 - index / 10,
           })),
           {
+            carryGroups: false,
             excludedGroups: new Set(),
             shownHitId: undefined,
             appliedProjections: () => new Map(),
@@ -158,6 +159,7 @@ const runTimedSearch = async (
             score: 1 - index / 10,
           })),
           {
+            carryGroups: false,
             excludedGroups: new Set(),
             shownHitId: undefined,
             appliedProjections: () => new Map(),
@@ -307,6 +309,7 @@ test("a full-match scan that spent its budget is not followed by partial matches
         readPage: async (options) => {
           reads.push(options.query);
           const ranked = await options.rankCandidates([], {
+            carryGroups: false,
             excludedGroups: new Set(),
             shownHitId: undefined,
             appliedProjections: () => new Map(),

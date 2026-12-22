@@ -210,7 +210,8 @@
       "noOptionsSelected": "Ühtegi valikut ei ole märgitud.",
       "placeholder": "Teie vastus",
       "rerun": "Käivita siit uuesti",
-      "submit": "Esita vastused"
+      "submit": "Esita vastused",
+      "waitsForOthers": "Ootab teie ülejäänud vastuseid"
     },
     "attachFile": "Lisa fail",
     "attachedImage": "Manustatud pilt",

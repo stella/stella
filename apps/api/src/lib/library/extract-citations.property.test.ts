@@ -1,0 +1,656 @@
+/**
+ * Which act a bare provision reference in a commentary is linked to, over
+ * generated sentences. The acts and subjects are invented.
+ */
+import { Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import type { LibraryCitationEvidence } from "@stll/api-contract/library";
+import { ADMITTED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import { assertProperty } from "@stll/property-testing";
+import { Temporal } from "@stll/time";
+
+import { createSafeId } from "@/api/lib/branded-types";
+
+import {
+  type ActProvisions,
+  extractLibraryRevisionCitations,
+} from "./extract-citations";
+
+const CZECH = {
+  eli: "eli/cz/sb/2012/89",
+  jurisdiction: "CZE",
+  subsection: "odst.",
+  connectors: [" a ", ", ", " až ", " nebo ", " resp. ", "–"],
+  ownNames: [
+    "o. z.",
+    "OZ",
+    "NOZ",
+    "občanského zákoníku",
+    "zákona č. 89/2012 Sb.",
+  ],
+  heads: ["zákona", "zák.", "vyhlášky", "nařízení"],
+  known: [
+    "o. s. ř.",
+    "OSŘ",
+    "zákoníku práce",
+    "tr. zákoníku",
+    "Listiny",
+    "ZOK",
+  ],
+  numbered: ["zák. č. 391/1996 Sb.", "zákona č. 5/1999 Sb."],
+  same: ["téhož zákona", "uvedené vyhlášky", "tehdejšího zákona"],
+  adjectives: ["mlžného", "lučního", "dávného", "horního"],
+  codes: ["řádu", "zákoníku", "zákona"],
+  statements: ["upravuje DPH", "vylučuje, že", "platí i pro DPH"],
+} as const;
+
+const SLOVAK = {
+  eli: "eli/sk/zz/1964/40",
+  jurisdiction: "SVK",
+  subsection: "ods.",
+  connectors: [" a ", ", ", " až ", " alebo ", " resp. ", "–"],
+  ownNames: ["OZ", "obč. zák.", "zákona č. 40/1964 Zb."],
+  heads: ["zákona", "zák.", "vyhlášky", "nariadenia"],
+  known: ["CSP", "C. s. p.", "Zák. práce", "ObZ"],
+  numbered: ["zák. č. 391/1996 Z. z.", "zákona č. 5/1999 Z. z."],
+  same: ["toho istého zákona", "uvedenej vyhlášky"],
+  adjectives: ["hmlistého", "lúčneho", "dávneho", "horného"],
+  codes: ["poriadku", "zákonníka", "zákona"],
+  statements: ["upravuje DPH", "vylučuje, že", "platí aj pre DPH"],
+} as const;
+
+type Locale = typeof CZECH | typeof SLOVAK;
+
+const SUBJECTS = ["o mlžných loukách", "o vzorech", "o hlídání mraků"];
+/** Abbreviations no profile knows, in the shapes books print. */
+const UNKNOWN_ABBREVIATIONS = ["ZoVz", "ZHM", "QXGB", "z. o v. m.", "ml. ř."];
+
+/** `mlžného a lučního řádu`, `mlžného QXGB`: a rule book by its noun phrase. */
+const ruleBook = ({ adjectives, codes }: Locale) =>
+  fc
+    .tuple(
+      fc.constantFrom(...adjectives),
+      fc.constantFrom("", ...adjectives.map((word) => ` a ${word}`)),
+      fc.constantFrom(...codes),
+    )
+    .map(([first, second, code]) => `${first}${second} ${code}`);
+
+const qualifiedAbbreviation = ({ adjectives }: Locale) =>
+  fc
+    .tuple(
+      fc.constantFrom(...adjectives),
+      fc.constantFrom("QXGB", "MLP", "ZoVz"),
+    )
+    .map((words) => words.join(" "));
+
+const otherAct = (locale: Locale) =>
+  fc.oneof(
+    ruleBook(locale),
+    qualifiedAbbreviation(locale),
+    fc
+      .tuple(fc.constantFrom(...locale.heads), fc.constantFrom(...SUBJECTS))
+      .map(([head, subject]) => `${head} ${subject}`),
+    fc.constantFrom(...locale.known),
+    fc.constantFrom(...locale.numbered),
+    fc.constantFrom(...locale.same),
+    fc.constantFrom(...UNKNOWN_ABBREVIATIONS),
+  );
+
+const reference = (locale: Locale) =>
+  fc
+    .record({
+      section: fc.integer({ min: 1, max: 400 }),
+      suffix: fc.constantFrom("", "a"),
+      subsection: fc.option(fc.integer({ min: 1, max: 9 }), { nil: null }),
+      letter: fc.option(fc.constantFrom("a", "b", "g"), { nil: null }),
+    })
+    .map(
+      ({ section, suffix, subsection, letter }) =>
+        `§ ${String(section)}${suffix}${
+          subsection === null
+            ? ""
+            : ` ${locale.subsection} ${String(subsection)}${
+                letter === null ? "" : ` písm. ${letter})`
+              }`
+        }`,
+    );
+
+/** One reference, or several joined, some printed as bare numbers. */
+const chain = (locale: Locale) =>
+  fc
+    .tuple(
+      reference(locale),
+      fc.array(
+        fc.tuple(
+          fc.constantFrom(...locale.connectors),
+          fc.oneof(
+            reference(locale),
+            fc.integer({ min: 1, max: 400 }).map(String),
+          ),
+        ),
+        { maxLength: 3 },
+      ),
+    )
+    .map(([first, rest]) =>
+      [
+        first,
+        ...rest.map(([connector, item], index) =>
+          // A range ascends; past the first, each bare end is the higher one.
+          ["–", " až "].includes(connector) && /^\d/u.test(item)
+            ? `${connector}${String((index + 1) * 1000 + Number(item))}`
+            : connector + item,
+        ),
+      ].join(""),
+    );
+
+class EveryProvision extends Set<string> {
+  override has(): boolean {
+    return true;
+  }
+}
+
+/** An act that has whatever a sentence cites. */
+const EVERY_PROVISION = {
+  type: "provisions",
+  anchors: new EveryProvision(),
+} as const satisfies ActProvisions;
+
+const NOT_HELD = { type: "not_held" } as const satisfies ActProvisions;
+
+/**
+ * A list or a range as printed, with where each of its references starts. An
+ * item that repeats no sign is printed after what the profile joins items by.
+ */
+const printedList = (chosen: Locale) => {
+  const profile = ADMITTED_PROVISION_PROFILES[chosen.jurisdiction];
+  const joints = [
+    ", ",
+    "–",
+    ...[...profile.enumerationConnectors, ...profile.rangeConnectors].map(
+      (word) => ` ${word} `,
+    ),
+  ];
+  return fc
+    .tuple(
+      reference(chosen),
+      fc.array(
+        fc.tuple(
+          fc.constantFrom(...joints),
+          fc.oneof(
+            reference(chosen),
+            fc.integer({ min: 1, max: 400 }).map(String),
+            fc
+              .integer({ min: 1, max: 9 })
+              .map((number) => `${chosen.subsection} ${String(number)}`),
+            fc.constantFrom("a)", "b)"),
+          ),
+        ),
+        { maxLength: 4 },
+      ),
+    )
+    .map(([first, rest]) => {
+      let text: string = first;
+      const starts = [0];
+      for (const [joint, item] of rest) {
+        text += joint;
+        starts.push(text.length);
+        text += item;
+      }
+      return { text, starts };
+    });
+};
+
+const heldProvisions = fc.oneof(
+  fc.constant<ActProvisions>(NOT_HELD),
+  fc
+    .uniqueArray(
+      fc
+        .tuple(
+          fc.integer({ min: 1, max: 400 }),
+          fc.option(fc.integer({ min: 1, max: 9 }), { nil: null }),
+        )
+        .map(([section, subsection]) =>
+          subsection === null
+            ? `par_${String(section)}`
+            : `par_${String(section)}-odst_${String(subsection)}`,
+        ),
+      { maxLength: 300 },
+    )
+    .map((anchors): ActProvisions => ({
+      type: "provisions",
+      anchors: new Set(anchors),
+    })),
+);
+
+const locale = fc.constantFrom<Locale>(CZECH, SLOVAK);
+const opening = fc.constantFrom("Podle ", "Srov. ", "(viz ", "");
+const closing = fc.constantFrom(
+  ".",
+  ", což platí.",
+  ") platí.",
+  " platí obdobně.",
+);
+
+type ExtractArgs = {
+  locale: { eli: string | null; jurisdiction: string | null };
+  text: string;
+  evidence?: Extract<LibraryCitationEvidence, "heading" | "prose">;
+  provisions?: ActProvisions;
+  /** What acts other than the book's are read as. */
+  others?: ActProvisions;
+  language?: string | null;
+};
+
+const extract = async ({
+  locale: { eli, jurisdiction },
+  text,
+  evidence = "prose",
+  provisions = EVERY_PROVISION,
+  others = EVERY_PROVISION,
+  language = null,
+}: ExtractArgs) => {
+  const base = {
+    id: "b",
+    anchorId: "b",
+    plainText: text,
+    inlines: [{ type: "text" as const, text }],
+  };
+  return (
+    await extractLibraryRevisionCitations({
+      sections: [
+        {
+          id: createSafeId<"librarySection">(),
+          sectionIndex: 0,
+          slug: "s",
+          title: "s",
+          scopeActEli: null,
+          notes: [],
+          blocks: [
+            evidence === "heading"
+              ? { ...base, type: "heading", level: 1 }
+              : { ...base, type: "paragraph" },
+          ],
+        },
+      ],
+      workKind: "commentary",
+      workPrimaryActEli: eli,
+      editionPrimaryActEliOverride: null,
+      jurisdiction,
+      language,
+      editorialCutoffDate: "2025-01-01",
+      extractedAt: Temporal.Now.instant(),
+      readActProvisions: async (act) =>
+        await Promise.resolve(
+          Result.ok(
+            eli !== null && act.eli.endsWith(eli) ? provisions : others,
+          ),
+        ),
+    })
+  ).unwrap();
+};
+
+const sectionStarts = (text: string) =>
+  [...text.matchAll(/§/gu)].map(({ index }) => index);
+
+describe("the act a bare provision reference is linked to", () => {
+  test("library reference beside another act is not the book's", async () => {
+    await assertProperty(
+      "library reference beside another act is not the book's",
+      fc.asyncProperty(
+        locale.chain((chosen) =>
+          fc.record({
+            chosen: fc.constant(chosen),
+            open: opening,
+            references: chain(chosen),
+            act: otherAct(chosen),
+            shape: fc.constantFrom("after", "parenthesis", "before"),
+            close: closing,
+          }),
+        ),
+        async ({ chosen, open, references, act, shape, close }) => {
+          const named = {
+            after: `${references} ${act}`,
+            parenthesis: `${references} (${act})`,
+            before: `${act} ${references}`,
+          }[shape];
+          const text = `${open}${named}${close}`;
+          const found = await extract({ locale: chosen, text });
+
+          expect(
+            found.filter(({ targetEli }) => targetEli === chosen.eli),
+          ).toEqual([]);
+          // Every printed reference is kept, linked or not.
+          for (const start of sectionStarts(text)) {
+            expect(
+              found.some(
+                ({ startOffset, endOffset }) =>
+                  startOffset <= start && start < endOffset,
+              ),
+            ).toBe(true);
+          }
+        },
+      ),
+    );
+  });
+
+  test("library reference naming no other act is the book's", async () => {
+    await assertProperty(
+      "library reference naming no other act is the book's",
+      fc.asyncProperty(
+        locale.chain((chosen) =>
+          fc.record({
+            chosen: fc.constant(chosen),
+            open: opening,
+            references: chain(chosen),
+            own: fc.option(
+              fc.constantFrom(...chosen.ownNames, ...chosen.statements),
+              { nil: null },
+            ),
+            close: closing,
+          }),
+        ),
+        async ({ chosen, open, references, own, close }) => {
+          const text = `${open}${references}${own === null ? "" : ` ${own}`}${close}`;
+          const found = await extract({ locale: chosen, text });
+
+          expect(found.length).toBeGreaterThan(0);
+          for (const { targetEli } of found) {
+            // A gazette number links to the publisher's own spelling.
+            expect(targetEli).toContain(chosen.eli);
+          }
+        },
+      ),
+    );
+  });
+
+  test("library reference recognised is kept", async () => {
+    await assertProperty(
+      "library reference recognised is kept",
+      fc.asyncProperty(
+        locale.chain((chosen) =>
+          fc.record({
+            chosen: fc.constant(chosen),
+            open: opening,
+            list: printedList(chosen),
+            act: fc.option(
+              fc.oneof(otherAct(chosen), fc.constantFrom(...chosen.ownNames)),
+              { nil: null },
+            ),
+            close: closing,
+            evidence: fc.constantFrom("heading" as const, "prose" as const),
+            // A book on the act, on no act, or on one of another legal order.
+            eli: fc.constantFrom(chosen.eli, null, "eli/reg/2016/679/oj"),
+            provisions: fc.constantFrom(EVERY_PROVISION, NOT_HELD),
+          }),
+        ),
+        async ({
+          chosen,
+          open,
+          list,
+          act,
+          close,
+          evidence,
+          eli,
+          provisions,
+        }) => {
+          const text = `${open}${list.text}${act === null ? "" : ` ${act}`}${close}`;
+          const found = await extract({
+            locale: { eli, jurisdiction: chosen.jurisdiction },
+            text,
+            evidence,
+            provisions,
+          });
+          for (const at of list.starts) {
+            const start = open.length + at;
+            expect(
+              found.filter(
+                ({ startOffset, endOffset }) =>
+                  startOffset <= start && start < endOffset,
+              ),
+            ).toHaveLength(1);
+          }
+        },
+      ),
+    );
+  });
+
+  test("library resolved provision exists in the act read", async () => {
+    await assertProperty(
+      "library resolved provision exists in the act read",
+      fc.asyncProperty(
+        locale.chain((chosen) =>
+          fc.record({
+            chosen: fc.constant(chosen),
+            list: printedList(chosen),
+            act: fc.constantFrom("", ...chosen.ownNames, ...chosen.numbered),
+            provisions: heldProvisions,
+            others: heldProvisions,
+          }),
+        ),
+        async ({ chosen, list, act, provisions, others }) => {
+          const found = await extract({
+            locale: chosen,
+            text: `Podle ${list.text} ${act}.`,
+            provisions,
+            others,
+          });
+          for (const {
+            resolutionStatus,
+            targetEli,
+            targetProvisionAnchor: anchor,
+          } of found) {
+            const read = targetEli === chosen.eli ? provisions : others;
+            const exists =
+              anchor !== null &&
+              read.type === "provisions" &&
+              read.anchors.has(anchor);
+            expect(resolutionStatus).toBe(exists ? "resolved" : "unresolved");
+          }
+        },
+      ),
+    );
+  });
+
+  test("a provision of an act that is not held keeps the target it means", async () => {
+    const found = await extract({
+      locale: CZECH,
+      text: "Srov. § 2 odst. 1 a 3 a § 7 zák. č. 5/1999 Sb.",
+      provisions: NOT_HELD,
+      others: NOT_HELD,
+    });
+    expect(
+      found.map(({ resolutionStatus, targetEli }) => [
+        resolutionStatus,
+        targetEli,
+      ]),
+    ).toContainEqual(["unresolved", "eli/cz/sb/1999/5"]);
+
+    const own = await extract({
+      locale: CZECH,
+      text: "Srov. § 2 odst. 1 a 3.",
+      provisions: NOT_HELD,
+    });
+    expect(own).toMatchObject([
+      {
+        rawText: "§ 2 odst. 1",
+        resolutionStatus: "unresolved",
+        targetEli: CZECH.eli,
+        targetProvisionAnchor: "par_2-odst_1",
+      },
+      {
+        rawText: "3",
+        targetReferenceLabel: "§ 2 odst. 3",
+        resolutionStatus: "unresolved",
+        targetEli: CZECH.eli,
+        targetProvisionAnchor: "par_2-odst_3",
+      },
+    ]);
+  });
+
+  test("a deadline after a reference is not the end of a range", async () => {
+    const found = await extract({
+      locale: CZECH,
+      text: "Podle § 312 do 15 dnů a podle § 12 až 14.",
+    });
+    expect(found.map(({ rawText, targetEli }) => [rawText, targetEli])).toEqual(
+      [
+        ["§ 312", CZECH.eli],
+        ["15", null],
+        ["§ 12", CZECH.eli],
+        ["14", CZECH.eli],
+      ],
+    );
+  });
+
+  test("a failed read fails the run instead of answering for the act", async () => {
+    const failed = await extractLibraryRevisionCitations({
+      sections: [
+        {
+          id: createSafeId<"librarySection">(),
+          sectionIndex: 0,
+          slug: "s",
+          title: "s",
+          scopeActEli: null,
+          notes: [],
+          blocks: [
+            {
+              id: "b",
+              anchorId: "b",
+              type: "paragraph",
+              plainText: "Srov. § 2.",
+              inlines: [{ type: "text", text: "Srov. § 2." }],
+            },
+          ],
+        },
+      ],
+      workKind: "commentary",
+      workPrimaryActEli: CZECH.eli,
+      editionPrimaryActEliOverride: null,
+      jurisdiction: "CZE",
+      language: null,
+      editorialCutoffDate: null,
+      extractedAt: Temporal.Now.instant(),
+      readActProvisions: async () =>
+        await Promise.resolve(Result.err("connection lost")),
+    });
+    expect(failed.isErr()).toBe(true);
+  });
+
+  test("a subdivision the section does not have is not confirmed by it", async () => {
+    const [found] = await extract({
+      locale: CZECH,
+      text: "Srov. § 2 odst. 9.",
+      provisions: { type: "provisions", anchors: new Set(["par_2"]) },
+    });
+    expect(found).toMatchObject({
+      resolutionStatus: "unresolved",
+      targetProvisionAnchor: "par_2-odst_9",
+    });
+  });
+
+  test("is no act's where the book's act has no such provision", async () => {
+    const provisions = {
+      type: "provisions",
+      anchors: new Set(["par_1", "par_2", "par_2-odst_1"]),
+    } as const satisfies ActProvisions;
+    const found = await extract({
+      locale: CZECH,
+      text: "Srov. § 2 odst. 1 a § 3.",
+      provisions,
+    });
+
+    expect(
+      found.map(({ resolutionStatus, targetEli, targetProvisionAnchor }) => ({
+        resolutionStatus,
+        targetEli,
+        targetProvisionAnchor,
+      })),
+    ).toEqual([
+      {
+        resolutionStatus: "resolved",
+        targetEli: CZECH.eli,
+        targetProvisionAnchor: "par_2-odst_1",
+      },
+      {
+        resolutionStatus: "unresolved",
+        targetEli: null,
+        targetProvisionAnchor: null,
+      },
+    ]);
+  });
+
+  test.each([
+    ["a caption", "§ 12 Účinky zákona"],
+    ["a caption in capitals", "§ 12 ÚČINKY ZÁKONA"],
+    ["a short caption in capitals", "§ 12 LOUKY A MRAKY"],
+    ["a caption in capitals before it", "MLŽNÁ LOUKA § 12–15"],
+  ])("a heading's own provision is commented on beside %s", async (_, text) => {
+    const [heading] = await extract({
+      locale: CZECH,
+      text,
+      evidence: "heading",
+    });
+    expect(heading).toMatchObject({
+      relation: "comments_on",
+      resolutionStatus: "resolved",
+      targetProvisionAnchor: "par_12",
+    });
+  });
+
+  test.each([
+    ["the act that amended it", "§ 12 ve znění zákona č. 397/1998 Sb."],
+    ["a later sentence", "Viz § 12. Zákon č. 397/1998 Sb. platí."],
+    ["a docket", "Viz § 12, 25 Cdo 1234/2020."],
+    ["an open range", "Viz § 12 a násl."],
+    ["ordinary abbreviations", "Viz srov. např. § 12."],
+    ["a topic after a dash", "Viz § 12 - vzory a účel zákona."],
+    ["the number of a note", "Viz § 12 občanského zákoníku12 a dále."],
+  ])("stays the book's beside %s", async (_, text) => {
+    const found = await extract({ locale: CZECH, text });
+    expect(found.find(({ rawText }) => rawText === "§ 12")).toMatchObject({
+      targetEli: CZECH.eli,
+      targetProvisionAnchor: "par_12",
+    });
+  });
+
+  test("an article is no provision of an act of sections", async () => {
+    const [article] = await extract({
+      locale: CZECH,
+      text: "Podle čl. 6 platí.",
+    });
+    expect(article).toMatchObject({
+      rawText: "čl. 6",
+      resolutionStatus: "unresolved",
+      targetEli: null,
+    });
+  });
+
+  test.each([
+    ["a year in its abbreviation", "Viz § 12 MlžZ 1994 a dále."],
+    ["two capitals in parentheses", "Viz (§ 12 odst. 1 QX)."],
+    ["a last period left out", "Viz (§ 12 ml. ř)."],
+    ["its abbreviation in a list", "Viz § 12, 13 a § 14 ZoVz."],
+    ["its name opening a sentence", "§ 12 Mlžného řádu platí."],
+    ["only the word for an act", "Viz § 12 zákona."],
+  ])("is not the book's beside another act with %s", async (_, text) => {
+    const found = await extract({ locale: CZECH, text });
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every(({ targetEli }) => targetEli === null)).toBe(true);
+  });
+
+  test("a second act's provision joined to the first is not the book's", async () => {
+    const found = await extract({
+      locale: CZECH,
+      text: "Srov. § 3 zák. o vzorech a § 5, dále § 7.",
+    });
+    expect(found.map(({ rawText, targetEli }) => [rawText, targetEli])).toEqual(
+      [
+        ["§ 3", null],
+        ["§ 5", null],
+        ["§ 7", CZECH.eli],
+      ],
+    );
+  });
+});

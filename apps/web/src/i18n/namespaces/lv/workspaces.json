@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, zero {# tukšu mapju, ko dzēst} one {# tukša mape, ko dzēst} other {# tukšas mapes, ko dzēst}}",
       "expandFolder": "Izvērst mapi",
       "failed": "Sakārtošana neizdevās",
+      "foldersKept": "Mapes, kas vairs nav tukšas, tika paturētas: {folders}",
       "generateAi": "Ģenerēt AI ieteikumus",
       "generating": "Ģenerē AI ieteikumus…",
       "instructionsEmpty": "Nav pielāgotu norādījumu",

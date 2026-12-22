@@ -1,6 +1,9 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
+
+import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
+import { SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
 
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { agentSkillResources } from "@/api/db/schema";
@@ -24,17 +27,32 @@ const deleteSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
 });
 
-const deleteSkillResourceBodySchema = v.object({
-  expectedUpdatedAt: expectedUpdatedAtSchema,
-  path: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
-});
+const pathSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(SKILL_PACKAGE_LIMITS.resourcePathMaxChars),
+);
+const deleteSkillResourceBodySchema = v.union([
+  v.strictObject({
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+    path: pathSchema,
+  }),
+  v.strictObject({
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+    paths: v.pipe(
+      v.array(pathSchema),
+      v.minLength(1),
+      v.maxLength(SKILL_PACKAGE_LIMITS.resourcesPerSkillMax),
+    ),
+  }),
+]);
 
 const config = {
   effect: "write",
   contract: "patch",
   description:
     "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
-    "Delete one resource file from an agent skill, addressed by its path; the " +
+    "Delete one resource by path or a batch by paths in one save. The " +
     "skill and its other resources are untouched. Bundled skills are read-only " +
     "and are refused.",
   permissions: { agentSkill: ["update"] },
@@ -60,6 +78,16 @@ const deleteSkillResource = createSafeRootHandler(
     session,
     user,
   }) {
+    const paths = "paths" in body ? body.paths : [body.path];
+    if (new Set(paths).size !== paths.length) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: SKILL_RESOURCE_REFUSAL_CODE.pathInvalid,
+          message: "Duplicate resource paths",
+        }),
+      );
+    }
     const skill = yield* Result.await(
       loadManagedSkill({
         safeDb,
@@ -90,7 +118,7 @@ const deleteSkillResource = createSafeRootHandler(
               abortTransaction(conflict);
             }
 
-            const [deleted] = await innerTx
+            const deleted = await innerTx
               .delete(agentSkillResources)
               .where(
                 and(
@@ -99,14 +127,14 @@ const deleteSkillResource = createSafeRootHandler(
                     session.activeOrganizationId,
                   ),
                   eq(agentSkillResources.skillId, lockedSkill.skillId),
-                  eq(agentSkillResources.path, body.path),
+                  inArray(agentSkillResources.path, paths),
                 ),
               )
               .returning({
                 path: agentSkillResources.path,
                 sizeBytes: agentSkillResources.sizeBytes,
               });
-            if (!deleted) {
+            if (deleted.length !== paths.length) {
               abortTransaction(
                 new HandlerError({
                   status: 404,
@@ -120,18 +148,16 @@ const deleteSkillResource = createSafeRootHandler(
               user.id,
             );
 
-            await recordAuditEvent(innerTx, {
-              action: AUDIT_ACTION.DELETE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              changes: {
-                resource: {
-                  old: deleted,
-                  new: null,
-                },
-              },
-              metadata: { slug: skill.slug, path: deleted.path },
-            });
+            await recordAuditEvent(
+              innerTx,
+              deleted.map((file) => ({
+                action: AUDIT_ACTION.DELETE,
+                resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+                resourceId: params.skillId,
+                changes: { resource: { old: file, new: null } },
+                metadata: { slug: skill.slug, path: file.path },
+              })),
+            );
             return nextBase;
           }),
       ),

@@ -12,6 +12,7 @@ import { load } from "@stll/html";
 import {
   openDocumentArchive,
   readArchiveEntry,
+  readArchiveEntryStart,
 } from "@/api/lib/files/document-archive";
 import {
   createImageEmbedder,
@@ -192,10 +193,12 @@ const epubPackageContents = (
  * A chapter's text: UTF-16 by its byte order mark, else UTF-8, which EPUB
  * requires of its content documents. A chapter declaring another encoding,
  * or whose bytes are not valid in its encoding, fails rather than being read
- * as corrupted text.
+ * as corrupted text. The start of a chapter may end inside a character, which
+ * is then left out.
  */
 export const decodeEpubChapter = (
   bytes: Uint8Array,
+  part: "whole" | "start" = "whole",
 ): Result<string, EbookError> => {
   const declared = /^<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]{1,40})["']/u
     .exec(
@@ -217,7 +220,9 @@ export const decodeEpubChapter = (
     );
   }
   const decoded = Result.try(() =>
-    new TextDecoder(encoding, { fatal: true }).decode(bytes),
+    new TextDecoder(encoding, { fatal: true }).decode(bytes, {
+      stream: part === "start",
+    }),
   );
   return Result.isOk(decoded)
     ? Result.ok(decoded.value)
@@ -267,6 +272,18 @@ export const openEpubPackage = async (
     }
     return read;
   };
+  /** The beginning of a part, from at most the given number of stored bytes. */
+  const readStart = (
+    path: string,
+    maxStoredBytes: number,
+  ): Result<Uint8Array, EbookError> => {
+    const entry = entries.get(path);
+    return entry === undefined
+      ? Result.err(ebookError("An e-book part is missing"))
+      : readArchiveEntryStart(entry, maxStoredBytes).mapError((cause) =>
+          ebookError("An e-book part could not be read", cause),
+        );
+  };
   const readXml = (path: string) => {
     const part = readBytes(path, MAX_PACKAGE_XML_BYTES);
     if (part.isErr()) {
@@ -295,7 +312,7 @@ export const openEpubPackage = async (
   if (contents.isErr()) {
     return contents;
   }
-  return Result.ok({ ...contents.value, readBytes });
+  return Result.ok({ ...contents.value, readBytes, readStart });
 };
 
 /** An e-book's chapters as one self-contained, sanitized HTML document. */

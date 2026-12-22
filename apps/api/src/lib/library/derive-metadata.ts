@@ -3,12 +3,13 @@ import { inflateRawSync } from "node:zlib";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { compareCodeUnit } from "@stll/collation";
+import { maxOf } from "@stll/collections";
 import { locateEuInstrumentReferences } from "@stll/legal-atlas/eu-provision-citations";
 import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
 import { slugify } from "@stll/text-normalize";
 
 import type { LibraryDerivedMetadataSnapshot } from "@/api/db/schema";
-import { normalizeLibraryEli } from "@/api/lib/library/extract-citations";
+import { normalizeLibraryEli } from "@/api/lib/library/act-address";
 import type { LibrarySourceFormat } from "@/api/lib/library/source-upload";
 
 type MetadataSource =
@@ -54,7 +55,7 @@ export type ExistingWorkCandidate = {
   primaryActEli: string | null;
   editions: {
     editionId: string;
-    editionLabel: string;
+    editionLabel: string | null;
     isbn: string | null;
     sourceSha256Hex: string;
   }[];
@@ -93,7 +94,7 @@ type LibraryImportSuggestedTarget =
       workId: string;
       workTitle: string;
       editionId: string;
-      editionLabel: string;
+      editionLabel: string | null;
       reason: string;
       confidence: MetadataConfidence;
     };
@@ -103,7 +104,8 @@ type LibraryImportGroupProposal = {
   suggestedTitle: string;
   titleSource: MetadataSource;
   authors: string[];
-  editionLabel: string;
+  /** Null when no file states one. */
+  editionLabel: string | null;
   publicationYear: number | null;
   publisher: string | null;
   isbn: string | null;
@@ -149,6 +151,21 @@ const EDITION_PATTERN =
 
 const YEAR_PATTERN = /\b(19\d{2}|20[0-3]\d)\b/u;
 
+/** `12/2034`, `12-2034`: the year an act, a docket or an issue is numbered in. */
+const NUMBERED_YEAR_PATTERN =
+  /(?<!\d)\d+[ \t]{0,2}[/-][ \t]{0,2}(?:19|20)\d{2}\b/gu;
+
+/**
+ * The same in a file name, which holds no slash: any mark may stand for it,
+ * so a year straight after a number may be an act's.
+ */
+const FILENAME_NUMBERED_YEAR_PATTERN =
+  /(?<!\d)\d+[\s_/-]{1,3}(?:19|20)\d{2}(?!\d)/gu;
+
+/** An EPUB date said to be the file's own (`creation`, `modification`). */
+const OPF_OTHER_DATE_PATTERN =
+  /<(?:dc:)?date\s[^<>]*event=["'](?!publication)[^"']*["'][^<>]*>[^<]*<\/(?:dc:)?date>/giu;
+
 const VOLUME_PATTERN =
   /\b(Svazek|Sv\.|Díl|Vol\.?|Volume|Band|Bd\.?|Tome|Part)[ \t]{1,4}([IVX]{1,4}|\d{1,3})\b/iu;
 
@@ -166,13 +183,19 @@ const normalizeWhitespace = (value: string): string =>
 const stripExtension = (filename: string): string =>
   filename.replace(/\.(?:docx|pdf|epub)$/iu, "");
 
-const decodeXmlEntities = (value: string): string =>
-  value
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'");
+const XML_ENTITIES: ReadonlyMap<string, string> = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
+
+export const decodeXmlEntities = (value: string): string =>
+  value.replaceAll(
+    /&(amp|lt|gt|quot|apos);/gu,
+    (entity, name: string) => XML_ENTITIES.get(name) ?? entity,
+  );
 
 const readXmlTagValues = (xml: string, localName: string): string[] => {
   const lower = xml.toLowerCase();
@@ -266,9 +289,33 @@ const extractPublisher = (text: string): string | null => {
   return value.length > 0 ? value.slice(0, 160) : null;
 };
 
-const extractEditionLabel = (text: string): string | null => {
-  const match = EDITION_PATTERN.exec(text);
-  return match ? normalizeWhitespace(match[0]) : null;
+type NamedEdition = { number: number; label: string };
+
+const editionsNamedIn = (text: string): NamedEdition[] =>
+  [...text.matchAll(new RegExp(EDITION_PATTERN, "giu"))].flatMap((match) =>
+    parseIntegerToken(match[1] ?? match[2], { sign: "unsigned" })
+      .map((number) => [{ number, label: normalizeWhitespace(match[0]) }])
+      .unwrapOr([]),
+  );
+
+/**
+ * The edition a book is. Opening pages may list its earlier editions too:
+ * then only a file name that names one of them tells which this is.
+ */
+const detectEdition = (
+  openingText: string,
+  filename: string,
+): { edition: NamedEdition; source: "filename" | "title_page" } | null => {
+  const printed = editionsNamedIn(openingText);
+  const [named] = editionsNamedIn(filename);
+  const [first] = printed;
+  if (first === undefined) {
+    return named === undefined ? null : { edition: named, source: "filename" };
+  }
+  const edition = printed.every(({ number }) => number === first.number)
+    ? first
+    : printed.find(({ number }) => number === named?.number);
+  return edition === undefined ? null : { edition, source: "title_page" };
 };
 
 const extractYear = (text: string): number | null => {
@@ -281,6 +328,65 @@ const extractYear = (text: string): number | null => {
     min: 1900,
     max: 2099,
   }).unwrapOr(null);
+};
+
+type StatedYear =
+  | { type: "year"; year: number }
+  | { type: "not_stated" }
+  /** Years stand beside several editions and none is known to be this one's. */
+  | { type: "unclear" };
+
+/**
+ * The year the opening pages state for the edition: beside the edition label
+ * or the copyright sign, or alone on its line. Any other year there may be an
+ * act's, an event's or an earlier edition's.
+ */
+const extractStatedYear = (
+  text: string,
+  edition: NamedEdition | null,
+): StatedYear => {
+  const lines = text.split("\n").map(normalizeWhitespace);
+  const yearsOf = (line: string): number[] =>
+    [
+      ...line
+        .replaceAll(NUMBERED_YEAR_PATTERN, " ")
+        .matchAll(new RegExp(YEAR_PATTERN, "gu")),
+    ].flatMap(([year]) =>
+      parseIntegerToken(year, { sign: "unsigned" })
+        .map((value) => [value])
+        .unwrapOr([]),
+    );
+  const beside = (states: (line: string) => boolean): number[] =>
+    lines.filter(states).flatMap(yearsOf);
+
+  const numbers = new Set(editionsNamedIn(text).map(({ number }) => number));
+  // A line that lists several editions says of none of them which year is its.
+  const [editionYear, otherEditionYear] = new Set(
+    beside((line) => {
+      const named = editionsNamedIn(line);
+      return (
+        named.length > 0 &&
+        named.every(({ number }) => number === edition?.number)
+      );
+    }),
+  );
+  if (editionYear !== undefined && otherEditionYear === undefined) {
+    return { type: "year", year: editionYear };
+  }
+  if (numbers.size > 1 || otherEditionYear !== undefined) {
+    return { type: "unclear" };
+  }
+  // A notice lists the years of earlier editions; the last is this one's.
+  const copyright = beside((line) => line.includes("\u00A9"));
+  if (copyright.length > 0) {
+    return { type: "year", year: maxOf(copyright) };
+  }
+  const [alone, another] = new Set(
+    beside((line) => /^(?:19|20)\d{2}$/u.test(line)),
+  );
+  return alone === undefined || another !== undefined
+    ? { type: "not_stated" }
+    : { type: "year", year: alone };
 };
 
 const extractDominantActEli = (
@@ -382,8 +488,11 @@ const extractFilenameSignals = (filename: string) => {
     volumeLabel,
     partLabel,
     sequenceNumber,
-    year: extractYear(readable),
-    editionLabel: extractEditionLabel(readable),
+    // Read from the name as written: `readable` has lost what joins a number
+    // to its year.
+    year: extractYear(
+      stem.replaceAll(FILENAME_NUMBERED_YEAR_PATTERN, " ").replaceAll("_", " "),
+    ),
   };
 };
 
@@ -515,15 +624,6 @@ const extractDocxCoreMetadata = (bytes: Uint8Array): FormatSpecificMetadata => {
       confidence: "high",
     };
   }
-  const rawCreated = readXmlTagValues(xml, "created").at(0);
-  const year = rawCreated ? extractYear(rawCreated) : null;
-  if (year !== null) {
-    result.publicationYear = {
-      value: year,
-      source: "docx_properties",
-      confidence: "low",
-    };
-  }
   return result;
 };
 
@@ -577,7 +677,10 @@ const extractEpubOpfMetadata = (bytes: Uint8Array): FormatSpecificMetadata => {
       confidence: "high",
     };
   }
-  const rawDate = readXmlTagValues(opfXml, "date").at(0);
+  const rawDate = readXmlTagValues(
+    opfXml.replaceAll(OPF_OTHER_DATE_PATTERN, ""),
+    "date",
+  ).at(0);
   const year = rawDate ? extractYear(rawDate) : null;
   if (year !== null) {
     result.publicationYear = {
@@ -633,13 +736,17 @@ const extractPdfInfoMetadata = (pdfInfo?: {
   return result;
 };
 
+/** How much of a file's opening text its metadata is read from. */
+export const OPENING_TEXT_MAX_CHARS = 6000;
+
 export type DeriveLibraryFileMetadataOptions = {
   filename: string;
   format: LibrarySourceFormat;
   sha256Hex: string;
   byteSize: number;
   bytes: Uint8Array;
-  openingText?: string;
+  /** What the file prints on its opening pages, or "" where it prints nothing. */
+  openingText: string;
   pdfInfo?: {
     title?: string;
     author?: string;
@@ -652,11 +759,12 @@ export const deriveLibraryFileMetadata = ({
   sha256Hex,
   byteSize,
   bytes,
-  openingText = "",
+  openingText: printedOpening,
   pdfInfo,
 }: DeriveLibraryFileMetadataOptions): DerivedLibraryFileMetadata => {
   const fnSignals = extractFilenameSignals(filename);
-  const sampleText = `${fnSignals.readable}\n${openingText.slice(0, 6000)}`;
+  const openingText = printedOpening.slice(0, OPENING_TEXT_MAX_CHARS);
+  const sampleText = `${fnSignals.readable}\n${openingText}`;
 
   let formatMeta: FormatSpecificMetadata;
   if (format === "docx") {
@@ -689,31 +797,29 @@ export const deriveLibraryFileMetadata = ({
         }
       : null);
 
-  const textEdition = extractEditionLabel(openingText);
-  let editionLabel: DerivedField<string> | null = null;
-  if (textEdition !== null) {
-    editionLabel = {
-      value: textEdition,
-      source: "title_page",
-      confidence: "medium",
-    };
-  } else if (fnSignals.editionLabel !== null) {
-    editionLabel = {
-      value: fnSignals.editionLabel,
-      source: "filename",
-      confidence: "low",
-    };
-  }
+  const detected = detectEdition(openingText, fnSignals.readable);
+  const editionLabel: DerivedField<string> | null =
+    detected === null
+      ? null
+      : {
+          value: detected.edition.label,
+          source: detected.source,
+          confidence: detected.source === "filename" ? "low" : "medium",
+        };
 
-  const textYear = extractYear(openingText);
+  const stated = extractStatedYear(openingText, detected?.edition ?? null);
   let publicationYear = formatMeta.publicationYear;
-  if (publicationYear === null && textYear !== null) {
+  if (publicationYear === null && stated.type === "year") {
     publicationYear = {
-      value: textYear,
+      value: stated.year,
       source: "title_page",
       confidence: "medium",
     };
-  } else if (publicationYear === null && fnSignals.year !== null) {
+  } else if (
+    publicationYear === null &&
+    stated.type === "not_stated" &&
+    fnSignals.year !== null
+  ) {
     publicationYear = {
       value: fnSignals.year,
       source: "filename",
@@ -972,15 +1078,10 @@ const extractGroupBibliography = (sorted: readonly IndexedDerivedFile[]) => {
     sorted,
     (m) => m.jurisdiction?.value ?? null,
   );
-  const rawEditionLabel = firstPresent(
+  const editionLabel = firstPresent(
     sorted,
     (m) => m.editionLabel?.value ?? null,
   );
-  const editionLabel =
-    rawEditionLabel ??
-    (publicationYear !== null
-      ? `${String(publicationYear)} edition`
-      : "1st edition");
 
   return {
     suggestedTitle,

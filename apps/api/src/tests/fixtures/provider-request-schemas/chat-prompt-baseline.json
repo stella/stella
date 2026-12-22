@@ -1563,15 +1563,69 @@
   },
   "toolTokenBudget": 1000,
   "toolsOverBudget": {
-    "configure_template_fields": "One call configures every field of a template: who fills it, its input control, options and validation, one union member per field kind.",
-    "counterparty_check": "Register and sanctions checks share four subject variants and birth dates at three precisions; identity inputs and per-list result guidance must remain explicit.",
-    "create-document": "The document source grammar the compiler reads (headings, clauses, tables, numbering) is the contract, and the description states what the tool must not be used for.",
-    "create_reader_annotation": "A mark anchors to a decision or statute passage, so the call carries the target, quoted passages with their anchors, and the visibility rules.",
-    "discover_tools": "Its description lists every sandbox API the model can discover; that list is what keeps those APIs out of the eager tool set.",
-    "save_clause": "A clause body is structured paragraphs (styles, levels, runs, list kinds), so the library keeps the formatting a draft reuses.",
-    "save_contact": "People and organizations share one upsert with their name parts, identifiers and nationality codes.",
-    "save_playbook": "Creates a playbook or edits its positions in one call; each position carries the rule, fallback and source the model has to write.",
-    "save_time_entry": "A time entry carries the billing fields an invoice needs: both narratives, billable and no-charge flags, task and activity codes.",
-    "set_field_value": "The content object is a union over every property value type, each spelled out so the model matches the property's type."
+    "business_registry_lookup": {
+      "maxTokens": 1140,
+      "reason": "One lookup covers every business registry, and each states its identifier format."
+    },
+    "configure_template_fields": {
+      "maxTokens": 2480,
+      "reason": "One call configures every field of a template: who fills it, its input control, options and validation, one union member per field kind."
+    },
+    "counterparty_check": {
+      "maxTokens": 1840,
+      "reason": "Register and sanctions checks share four subject variants and birth dates at three precisions; identity inputs and per-list result guidance must remain explicit."
+    },
+    "create-document": {
+      "maxTokens": 1740,
+      "reason": "The document source grammar the compiler reads (headings, clauses, tables, numbering) is the contract, and the description states what the tool must not be used for."
+    },
+    "create_reader_annotation": {
+      "maxTokens": 1040,
+      "reason": "A mark anchors to a decision or statute passage, so the call carries the target, quoted passages with their anchors, and the visibility rules."
+    },
+    "discover_tools": {
+      "maxTokens": 1420,
+      "reason": "Its description lists every sandbox API the model can discover; that list is what keeps those APIs out of the eager tool set."
+    },
+    "normattiva_get_act": {
+      "maxTokens": 1090,
+      "reason": "An act is addressed as a code or by its type, date and number, and the description shows both forms."
+    },
+    "save_clause": {
+      "maxTokens": 1560,
+      "reason": "A clause body is structured paragraphs (styles, levels, runs, list kinds), so the library keeps the formatting a draft reuses."
+    },
+    "save_contact": {
+      "maxTokens": 3560,
+      "reason": "People and organizations share one upsert with their name parts, identifiers and nationality codes."
+    },
+    "save_playbook": {
+      "maxTokens": 2490,
+      "reason": "Creates a playbook or edits its positions in one call; each position carries the rule, fallback and source the model has to write."
+    },
+    "save_site_notes": {
+      "maxTokens": 1200,
+      "reason": "Site notes state what may be stored about a website and what must not."
+    },
+    "save_time_entry": {
+      "maxTokens": 1160,
+      "reason": "A time entry carries the billing fields an invoice needs: both narratives, billable and no-charge flags, task and activity codes."
+    },
+    "set_field_value": {
+      "maxTokens": 1530,
+      "reason": "The content object is a union over every property value type, each spelled out so the model matches the property's type."
+    },
+    "skill_build": {
+      "maxTokens": 1070,
+      "reason": "The build record holds language, sources, folders and citation checks, and one call changes any of them."
+    },
+    "suggest_changes": {
+      "maxTokens": 7950,
+      "reason": "One call carries every document edit operation, and each field states which operation types take it."
+    },
+    "use-browser": {
+      "maxTokens": 4440,
+      "reason": "One tool carries every browser action, each with its own arguments."
+    }
   }
 }

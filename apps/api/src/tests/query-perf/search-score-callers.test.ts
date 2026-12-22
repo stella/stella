@@ -244,11 +244,11 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
             max: 1,
             connection: QUERY_PERF_CONNECTION_SETTINGS,
           });
-          await deadline.run(
+          const groups = await deadline.run(
             "seed",
             async () => await seedRequestWorkCorpus(db),
           );
-          const engine = installSearchScoreEngine();
+          const engine = installSearchScoreEngine({ groups });
           try {
             const measured = new Map<
               CallerShape,
@@ -377,14 +377,14 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
             max: 1,
             connection: QUERY_PERF_CONNECTION_SETTINGS,
           });
-          await deadline.run(
+          const groups = await deadline.run(
             "seed",
             async () =>
               await seedRequestWorkCorpus(db, { languageAlternates: true }),
           );
           const caseLawDb = measuredCaseLawDb(reader);
           resetPublicCaseLawConfigForTesting(caseLawDb);
-          const engine = installSearchScoreEngine();
+          const engine = installSearchScoreEngine({ groups });
           // One topic's words: every country's answers hold them all.
           const query = searchScoreTopicOf(0).join(" ");
           const searchEveryCountry = async (
@@ -491,14 +491,14 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
             max: 1,
             connection: QUERY_PERF_CONNECTION_SETTINGS,
           });
-          await deadline.run(
+          const groups = await deadline.run(
             "seed",
             async () =>
               await seedRequestWorkCorpus(db, { languageAlternates: true }),
           );
           const caseLawDb = measuredCaseLawDb(reader);
           resetPublicCaseLawConfigForTesting(caseLawDb);
-          const engine = installSearchScoreEngine();
+          const engine = installSearchScoreEngine({ groups });
           /** Up to `pages` pages of one search, following its cursor. */
           const walk = async ({
             query,

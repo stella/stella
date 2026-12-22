@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Edition label",
     "editionLabelPlaceholder": "2nd edition, 2025",
+    "editionNotStated": "Edition not stated",
     "editionsCount": "{count, plural, one {# edition} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "No reference works in your library yet.",
@@ -1726,6 +1727,7 @@
     "expression": {
       "invalidWindow": "Publisher dates inconsistent",
       "promulgated": "Text as promulgated",
+      "promulgatedNotice": "Original wording as published. This text does not show later amendments or repeal, and it may differ from the law in force.",
       "withdrawn": "No longer listed by the publisher"
     },
     "inForceSince": "In force since {date}",

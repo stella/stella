@@ -18,20 +18,17 @@ import {
 import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 
 import { LOCAL_RUN_PERMISSION_KEYS } from "@/components/chat/chat-run-target-menu.logic";
-import { chatKeys } from "@/features/chat/chat-query-contract";
 import { localRunnersOptions } from "@/features/chat/queries";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import {
-  organizationSettingsKeys,
-  organizationSettingsOptions,
-} from "@/queries/organization-settings";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 const isApprovalCeiling = (
@@ -54,14 +51,13 @@ export const LocalRunApprovalCeilingCard = () => {
   const runnersView = queryView(
     useQuery(localRunnersOptions(user.activeOrganizationId)),
   );
-  const settingsView = queryView(
-    useQuery(
-      organizationSettingsOptions({
-        organizationId: user.activeOrganizationId,
-        userId: user.id,
-      }),
-    ),
+  const settingsQuery = useQuery(
+    organizationSettingsOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }),
   );
+  const settingsView = queryView(settingsQuery);
   const saveCeiling = resourceMutation({
     mutation: "updateLocalRunApprovalCeiling",
     queryClient,
@@ -84,18 +80,16 @@ export const LocalRunApprovalCeilingCard = () => {
     },
     // An agent must not raise its own limit, so this write has no capability.
     mutationFn: saveCeiling,
-    invalidate: organizationSettingsKeys.all,
-    // A save another administrator beat is refused; the stored ceiling is
-    // read again so the selector shows it before the next choice.
-    invalidateOn: "settled",
-    onSuccess: () => {
-      // The Run on menu reads the ceiling with the member's computers.
-      detached(
-        queryClient.invalidateQueries({
-          queryKey: chatKeys.localRunners(user.activeOrganizationId),
-        }),
-        "local-run-approval-ceiling.invalidate-runners",
-      );
+    saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
+    onError: (error) => {
+      // A save another administrator beat is refused; the stored ceiling is
+      // read again so the selector shows it before the next choice.
+      if (!isUnconfirmedWriteError(error)) {
+        detached(
+          settingsQuery.refetch(),
+          "local-run-approval-ceiling.reread-after-refusal",
+        );
+      }
     },
     successToast: { title: t("settings.organization.localRuns.updated") },
     errorToast: {

@@ -80,6 +80,7 @@ import type {
 } from "@/components/chat-pasted-text-extension";
 import { containsCredentialCandidate } from "@/components/chat-secret-candidate.logic";
 import { ChatAnonDecorations } from "@/components/chat/chat-anon-decorations-extension";
+import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
 import {
   mountedEditorFor,
   mountEditor,
@@ -1588,16 +1589,16 @@ export const useChatEditor = ({
       }
 
       markDraftStarted();
-      const textNode = { type: "text", text };
+      const content = chatDraftTextContent(text);
       const { doc } = editor.state;
       // An empty composer is one empty paragraph: write inside it.
       if (editor.isEmpty && doc.firstChild?.type.name === "paragraph") {
-        editor.commands.insertContentAt(1, textNode);
+        editor.commands.insertContentAt(1, content);
         return;
       }
       editor.commands.insertContentAt(doc.content.size, {
         type: "paragraph",
-        content: [textNode],
+        content,
       });
     },
     [editor, markDraftStarted],

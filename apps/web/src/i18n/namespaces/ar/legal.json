@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "تسمية الطبعة",
     "editionLabelPlaceholder": "الطبعة الثانية، 2025",
+    "editionNotStated": "الطبعة غير محددة",
     "editionsCount": "{count, plural, one {# edition} zero {# editions} two {# editions} few {# editions} many {# editions} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "لا توجد مؤلفات مرجعية في مكتبتك بعد.",
@@ -764,8 +765,8 @@
     "isbnLabel": "ISBN",
     "isbnPlaceholder": "Auto-validated",
     "jurisdictionLabel": "Jurisdiction",
-    "legalStateAsOf": "Legal state as of {date}",
-    "legalStateLabel": "Legal state",
+    "legalStateAsOf": "الوضع القانوني حتى {date}",
+    "legalStateLabel": "الوضع القانوني",
     "linkedToCaseLaw": "Linked to case law",
     "matchProgress": "Match {current} of {total} in chapter",
     "newCollection": "مجموعة جديدة",
@@ -819,7 +820,7 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "شرح القانون المدني",
-    "yearLabel": "Year"
+    "yearLabel": "السنة"
   },
   "knowledge": {
     "agentSkills": {
@@ -1726,6 +1727,7 @@
     "expression": {
       "invalidWindow": "تواريخ الناشر متعارضة",
       "promulgated": "النص كما صدر",
+      "promulgatedNotice": "النص الأصلي كما نُشر. لا يُظهر هذا النص التعديلات اللاحقة أو الإلغاء، وقد يختلف عن القانون النافذ.",
       "withdrawn": "لم يعد الناشر يدرجه"
     },
     "inForceSince": "نافذ منذ {date}",

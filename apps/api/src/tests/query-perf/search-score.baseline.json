@@ -75,7 +75,7 @@
     },
     "identifier/court/2-3/first": {
       "work": {
-        "pgSharedBlocks": 141,
+        "pgSharedBlocks": 143,
         "pgStatements": 22,
         "candidatesHydrated": 3,
         "candidatesRanked": 0,
@@ -127,7 +127,7 @@
     },
     "identifier/court/4-5/first": {
       "work": {
-        "pgSharedBlocks": 181,
+        "pgSharedBlocks": 185,
         "pgStatements": 22,
         "candidatesHydrated": 5,
         "candidatesRanked": 0,
@@ -228,7 +228,7 @@
     },
     "identifier/courts/2-3/first": {
       "work": {
-        "pgSharedBlocks": 142,
+        "pgSharedBlocks": 144,
         "pgStatements": 22,
         "candidatesHydrated": 3,
         "candidatesRanked": 0,
@@ -280,7 +280,7 @@
     },
     "identifier/courts/4-5/first": {
       "work": {
-        "pgSharedBlocks": 182,
+        "pgSharedBlocks": 186,
         "pgStatements": 22,
         "candidatesHydrated": 5,
         "candidatesRanked": 0,
@@ -381,7 +381,7 @@
     },
     "identifier/none/2-3/first": {
       "work": {
-        "pgSharedBlocks": 107,
+        "pgSharedBlocks": 109,
         "pgStatements": 16,
         "candidatesHydrated": 3,
         "candidatesRanked": 0,
@@ -433,7 +433,7 @@
     },
     "identifier/none/4-5/first": {
       "work": {
-        "pgSharedBlocks": 167,
+        "pgSharedBlocks": 173,
         "pgStatements": 16,
         "candidatesHydrated": 5,
         "candidatesRanked": 0,
@@ -535,7 +535,7 @@
     },
     "identifier/other/2-3/first": {
       "work": {
-        "pgSharedBlocks": 107,
+        "pgSharedBlocks": 109,
         "pgStatements": 16,
         "candidatesHydrated": 3,
         "candidatesRanked": 0,
@@ -587,7 +587,7 @@
     },
     "identifier/other/4-5/first": {
       "work": {
-        "pgSharedBlocks": 169,
+        "pgSharedBlocks": 175,
         "pgStatements": 16,
         "candidatesHydrated": 5,
         "candidatesRanked": 0,
@@ -785,7 +785,7 @@
     },
     "phrase/court/1/first": {
       "work": {
-        "pgSharedBlocks": 108,
+        "pgSharedBlocks": 110,
         "pgStatements": 18,
         "candidatesHydrated": 4,
         "candidatesRanked": 4,
@@ -813,7 +813,7 @@
     },
     "phrase/court/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 125,
+        "pgSharedBlocks": 128,
         "pgStatements": 18,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -841,7 +841,7 @@
     },
     "phrase/court/2-3/first": {
       "work": {
-        "pgSharedBlocks": 162,
+        "pgSharedBlocks": 172,
         "pgStatements": 18,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -873,7 +873,7 @@
     },
     "phrase/court/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 168,
+        "pgSharedBlocks": 174,
         "pgStatements": 18,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -903,7 +903,7 @@
     },
     "phrase/court/4-5/first": {
       "work": {
-        "pgSharedBlocks": 209,
+        "pgSharedBlocks": 227,
         "pgStatements": 18,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -963,7 +963,7 @@
     },
     "phrase/courts/1/first": {
       "work": {
-        "pgSharedBlocks": 109,
+        "pgSharedBlocks": 111,
         "pgStatements": 18,
         "candidatesHydrated": 4,
         "candidatesRanked": 4,
@@ -991,7 +991,7 @@
     },
     "phrase/courts/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 141,
+        "pgSharedBlocks": 144,
         "pgStatements": 18,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -1019,7 +1019,7 @@
     },
     "phrase/courts/2-3/first": {
       "work": {
-        "pgSharedBlocks": 187,
+        "pgSharedBlocks": 199,
         "pgStatements": 18,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -1052,7 +1052,7 @@
     },
     "phrase/courts/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 188,
+        "pgSharedBlocks": 194,
         "pgStatements": 18,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -1082,7 +1082,7 @@
     },
     "phrase/courts/4-5/first": {
       "work": {
-        "pgSharedBlocks": 251,
+        "pgSharedBlocks": 271,
         "pgStatements": 18,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -1143,7 +1143,7 @@
     },
     "phrase/none/1/first": {
       "work": {
-        "pgSharedBlocks": 81,
+        "pgSharedBlocks": 85,
         "pgStatements": 12,
         "candidatesHydrated": 4,
         "candidatesRanked": 4,
@@ -1172,7 +1172,7 @@
     },
     "phrase/none/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 115,
+        "pgSharedBlocks": 118,
         "pgStatements": 12,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -1200,7 +1200,7 @@
     },
     "phrase/none/2-3/first": {
       "work": {
-        "pgSharedBlocks": 187,
+        "pgSharedBlocks": 207,
         "pgStatements": 12,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -1237,7 +1237,7 @@
     },
     "phrase/none/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 182,
+        "pgSharedBlocks": 188,
         "pgStatements": 12,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -1267,7 +1267,7 @@
     },
     "phrase/none/4-5/first": {
       "work": {
-        "pgSharedBlocks": 299,
+        "pgSharedBlocks": 335,
         "pgStatements": 12,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -1336,7 +1336,7 @@
     },
     "phrase/other/1/first": {
       "work": {
-        "pgSharedBlocks": 65,
+        "pgSharedBlocks": 67,
         "pgStatements": 12,
         "candidatesHydrated": 4,
         "candidatesRanked": 4,
@@ -1364,7 +1364,7 @@
     },
     "phrase/other/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 120,
+        "pgSharedBlocks": 122,
         "pgStatements": 12,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -1392,7 +1392,7 @@
     },
     "phrase/other/2-3/first": {
       "work": {
-        "pgSharedBlocks": 193,
+        "pgSharedBlocks": 211,
         "pgStatements": 12,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -1428,7 +1428,7 @@
     },
     "phrase/other/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 194,
+        "pgSharedBlocks": 200,
         "pgStatements": 12,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -1458,7 +1458,7 @@
     },
     "phrase/other/4-5/first": {
       "work": {
-        "pgSharedBlocks": 321,
+        "pgSharedBlocks": 355,
         "pgStatements": 12,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -1862,7 +1862,7 @@
     },
     "term/court/1/first": {
       "work": {
-        "pgSharedBlocks": 108,
+        "pgSharedBlocks": 110,
         "pgStatements": 18,
         "candidatesHydrated": 4,
         "candidatesRanked": 4,
@@ -1890,7 +1890,7 @@
     },
     "term/court/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 125,
+        "pgSharedBlocks": 128,
         "pgStatements": 18,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -1918,7 +1918,7 @@
     },
     "term/court/2-3/first": {
       "work": {
-        "pgSharedBlocks": 162,
+        "pgSharedBlocks": 172,
         "pgStatements": 18,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -1950,7 +1950,7 @@
     },
     "term/court/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 168,
+        "pgSharedBlocks": 174,
         "pgStatements": 18,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -1980,7 +1980,7 @@
     },
     "term/court/4-5/first": {
       "work": {
-        "pgSharedBlocks": 209,
+        "pgSharedBlocks": 227,
         "pgStatements": 18,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -2040,7 +2040,7 @@
     },
     "term/courts/1/first": {
       "work": {
-        "pgSharedBlocks": 109,
+        "pgSharedBlocks": 111,
         "pgStatements": 18,
         "candidatesHydrated": 4,
         "candidatesRanked": 4,
@@ -2068,7 +2068,7 @@
     },
     "term/courts/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 141,
+        "pgSharedBlocks": 144,
         "pgStatements": 18,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -2096,7 +2096,7 @@
     },
     "term/courts/2-3/first": {
       "work": {
-        "pgSharedBlocks": 187,
+        "pgSharedBlocks": 199,
         "pgStatements": 18,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -2129,7 +2129,7 @@
     },
     "term/courts/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 188,
+        "pgSharedBlocks": 194,
         "pgStatements": 18,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -2159,7 +2159,7 @@
     },
     "term/courts/4-5/first": {
       "work": {
-        "pgSharedBlocks": 251,
+        "pgSharedBlocks": 271,
         "pgStatements": 18,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -2220,7 +2220,7 @@
     },
     "term/none/1/first": {
       "work": {
-        "pgSharedBlocks": 81,
+        "pgSharedBlocks": 85,
         "pgStatements": 12,
         "candidatesHydrated": 4,
         "candidatesRanked": 4,
@@ -2249,19 +2249,19 @@
     },
     "term/none/1/first+broad": {
       "work": {
-        "pgSharedBlocks": 428,
-        "pgStatements": 12,
-        "candidatesHydrated": 42,
+        "pgSharedBlocks": 1543,
+        "pgStatements": 16,
+        "candidatesHydrated": 210,
         "candidatesRanked": 300,
-        "candidatesProbed": 42,
+        "candidatesProbed": 210,
         "pageRowsRead": 20,
-        "engineRequests": 4,
-        "engineSearchRounds": 3,
+        "engineRequests": 3,
+        "engineSearchRounds": 2,
         "engineAggregations": 2,
-        "engineRequestedHits": 381,
+        "engineRequestedHits": 380,
         "engineMaxStartOffset": 0,
-        "engineOrLeaves": 72,
-        "engineDepth": 4
+        "engineOrLeaves": 68,
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -2270,32 +2270,32 @@
       },
       "answers": 0,
       "page": [
-        "01990000-0e06-7000-8000-000000000002",
-        "01990000-0e06-7000-8000-000000000012",
-        "01990000-0e06-7000-8000-000000000000",
-        "01990000-0e06-7000-8000-000000000022",
-        "01990000-0e06-7000-8000-000000000010",
-        "01990000-0e06-7000-8000-000000000007",
         "01990000-0e06-7000-8000-000000000004",
-        "01990000-0e06-7000-8000-000000000032",
+        "01990000-0e06-7000-8000-000000000003",
+        "01990000-0e06-7000-8000-000000000000",
+        "01990000-0e06-7000-8000-000000000024",
+        "01990000-0e06-7000-8000-000000000007",
         "01990000-0e06-7000-8000-00000000000b",
         "01990000-0e06-7000-8000-000000000008",
+        "01990000-0e06-7000-8000-000000000023",
+        "01990000-0e06-7000-8000-00000000000c",
+        "01990000-0e06-7000-8000-00000000000f",
         "01990000-0e06-7000-8000-000000000020",
+        "01990000-0e06-7000-8000-000000000013",
+        "01990000-0e06-7000-8000-000000000010",
         "01990000-0e06-7000-8000-000000000017",
         "01990000-0e06-7000-8000-000000000014",
-        "01990000-0e06-7000-8000-000000000042",
+        "01990000-0e06-7000-8000-000000000044",
+        "01990000-0e06-7000-8000-000000000026",
         "01990000-0e06-7000-8000-000000000018",
-        "01990000-0e06-7000-8000-00000000001b",
-        "01990000-0e06-7000-8000-00000000000c",
-        "01990000-0e06-7000-8000-000000000030",
-        "01990000-0e06-7000-8000-00000000000f",
-        "01990000-0e06-7000-8000-000000000052"
+        "01990000-0e06-7000-8000-00000000002b",
+        "01990000-0e06-7000-8000-00000000001b"
       ],
-      "reason": "Czech district courts gain their district weight, so a district court decision passes a closely scored supreme court decision."
+      "reason": "The seed now holds each pair as one judgment with a shared court and docket. The first probe returns 20 judgments, so the page needs a second admission step."
     },
     "term/none/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 115,
+        "pgSharedBlocks": 118,
         "pgStatements": 12,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -2323,7 +2323,7 @@
     },
     "term/none/2-3/first": {
       "work": {
-        "pgSharedBlocks": 187,
+        "pgSharedBlocks": 207,
         "pgStatements": 12,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -2360,7 +2360,7 @@
     },
     "term/none/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 182,
+        "pgSharedBlocks": 188,
         "pgStatements": 12,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -2390,7 +2390,7 @@
     },
     "term/none/4-5/first": {
       "work": {
-        "pgSharedBlocks": 299,
+        "pgSharedBlocks": 335,
         "pgStatements": 12,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -2459,7 +2459,7 @@
     },
     "term/other/1/first": {
       "work": {
-        "pgSharedBlocks": 65,
+        "pgSharedBlocks": 67,
         "pgStatements": 12,
         "candidatesHydrated": 4,
         "candidatesRanked": 4,
@@ -2487,7 +2487,7 @@
     },
     "term/other/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 120,
+        "pgSharedBlocks": 122,
         "pgStatements": 12,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -2515,7 +2515,7 @@
     },
     "term/other/2-3/first": {
       "work": {
-        "pgSharedBlocks": 193,
+        "pgSharedBlocks": 211,
         "pgStatements": 12,
         "candidatesHydrated": 12,
         "candidatesRanked": 12,
@@ -2551,7 +2551,7 @@
     },
     "term/other/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 194,
+        "pgSharedBlocks": 200,
         "pgStatements": 12,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,
@@ -2581,7 +2581,7 @@
     },
     "term/other/4-5/first": {
       "work": {
-        "pgSharedBlocks": 321,
+        "pgSharedBlocks": 355,
         "pgStatements": 12,
         "candidatesHydrated": 20,
         "candidatesRanked": 20,

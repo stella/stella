@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Označenie vydania",
     "editionLabelPlaceholder": "2. vydanie, 2025",
+    "editionNotStated": "Vydanie neuvedené",
     "editionsCount": "{count, plural, one {# edition} few {# editions} many {# editions} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "V knižnici zatiaľ nemáte žiadne publikácie.",
@@ -764,8 +765,8 @@
     "isbnLabel": "ISBN",
     "isbnPlaceholder": "Auto-validated",
     "jurisdictionLabel": "Jurisdiction",
-    "legalStateAsOf": "Legal state as of {date}",
-    "legalStateLabel": "Legal state",
+    "legalStateAsOf": "Právny stav k {date}",
+    "legalStateLabel": "Právny stav",
     "linkedToCaseLaw": "Linked to case law",
     "matchProgress": "Match {current} of {total} in chapter",
     "newCollection": "Nová kolekcia",
@@ -819,7 +820,7 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Komentár k Občianskemu zákonníku",
-    "yearLabel": "Year"
+    "yearLabel": "Rok"
   },
   "knowledge": {
     "agentSkills": {
@@ -1726,6 +1727,7 @@
     "expression": {
       "invalidWindow": "Vydavateľ uvádza rozporné dátumy",
       "promulgated": "Vyhlásené znenie",
+      "promulgatedNotice": "Pôvodné znenie, ako bolo vyhlásené. Tento text nezachytáva neskoršie novely ani zrušenie predpisu a môže sa líšiť od účinného znenia.",
       "withdrawn": "Vydavateľ už neuvádza"
     },
     "inForceSince": "Účinné od {date}",

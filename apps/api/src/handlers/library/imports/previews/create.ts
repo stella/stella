@@ -12,11 +12,10 @@ import { fileSchema } from "@/api/lib/custom-schema";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
-  type DerivedLibraryFileMetadata,
-  deriveLibraryFileMetadata,
   type ExistingWorkCandidate,
   planLibraryImport,
 } from "@/api/lib/library/derive-metadata";
+import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import {
   type LibrarySourceFormat,
   scanLibrarySourceFile,
@@ -96,16 +95,7 @@ export const executeInspectLibraryImport = async ({
   >[0]["session"]["activeOrganizationId"];
   inputs: readonly ScannedLibraryImportInput[];
 }) => {
-  const derivedFiles: DerivedLibraryFileMetadata[] = inputs.map(
-    ({ format, scanned }) =>
-      deriveLibraryFileMetadata({
-        filename: scanned.fileName,
-        format,
-        sha256Hex: scanned.sha256Hex,
-        byteSize: scanned.byteSize,
-        bytes: new Uint8Array(scanned.file.bytes),
-      }),
-  );
+  const derivedFiles = await readScannedMetadata(inputs);
 
   const existingWorks = await safeDb(async (tx) => {
     const { rows: works } = await readCapped(

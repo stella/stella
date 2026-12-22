@@ -657,6 +657,12 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const editedRef = useRef(false);
   const [state, setState] = useState<EditorState>({ type: "loading" });
   const [markup, setMarkup] = useState<MarkupHistory>(EMPTY_MARKUP);
+  // A save can come before a mark is drawn, so it reads the marks from here.
+  const latestMarkupRef = useRef(markup);
+  const changeMarkup = (next: MarkupHistory) => {
+    latestMarkupRef.current = next;
+    setMarkup(next);
+  };
   const imageRef = useRef<ImageBitmap | null>(null);
   // Each session mounts its own editor, all in one window.
   const sessionOpenRef = useRef(true);
@@ -832,12 +838,13 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
         : { type: "preserve" };
     const { groupId } = state;
     const image = imageRef.current;
+    const latestMarkup = latestMarkupRef.current;
     const saved =
-      markup.steps.length > 0 && image !== null
+      latestMarkup.steps.length > 0 && image !== null
         ? saveMarkedUpImage({
             details: { groupId, id: item.id, name },
             image,
-            markup,
+            markup: latestMarkup,
           })
         : invoke("clipboard_save_editor_item", {
             groupId,
@@ -1158,7 +1165,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             history={markup}
             item={item}
             key={item.id}
-            onChange={setMarkup}
+            onChange={changeMarkup}
             onReady={(image) => {
               imageRef.current = image;
             }}

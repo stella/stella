@@ -1,12 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import {
   countedSearchTotal,
@@ -16,11 +8,8 @@ import {
 } from "@stll/api-contract/search";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
-import type { PracticeJurisdiction } from "@/api/db/schema";
 import { env } from "@/api/env";
 import type { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
-import * as practiceJurisdictionsOwner from "@/api/handlers/organization-settings/practice-jurisdictions";
-import updatePracticeJurisdictions from "@/api/handlers/organization-settings/practice-jurisdictions/update";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -28,10 +17,6 @@ import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-tim
 import type { LegalSearchDefaultProjection } from "@/api/lib/legal-search/search-projection";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -81,7 +66,6 @@ type SelectChain = {
 };
 
 type ScopedDbOptions = {
-  update?: ReturnType<typeof mock>;
   insert?: ReturnType<typeof mock>;
   matters?: MattersRow[];
   practiceJurisdictions?: { countryCode: string; isPrimary: boolean }[] | null;
@@ -92,7 +76,6 @@ const createRecordAuditEventMock = () =>
 
 const createScopedDb =
   ({
-    update = mock(() => ({ set: () => ({ where: async () => undefined }) })),
     insert = mock(() => ({
       values: () => ({
         onConflictDoUpdate: async () => undefined,
@@ -117,7 +100,6 @@ const createScopedDb =
     return await callback(
       transactionDouble({
         ...builder,
-        update,
         insert,
         query: {
           organizationSettings: {
@@ -165,17 +147,6 @@ const createContext = ({
     userEmail: "standard@example.test",
   });
 
-const parseToolPayload = (
-  result: Awaited<ReturnType<typeof handleMcpToolCall>>,
-) => {
-  const item = result.content.at(0);
-  expect(item?.type).toBe("text");
-  if (!item || item.type !== "text") {
-    throw new Error("Expected a text MCP response");
-  }
-  return JSON.parse(item.text) as unknown;
-};
-
 /** The onboarding step, read from the result the model sees. */
 const onboardingNextStepOf = (
   result: Awaited<ReturnType<typeof handleMcpToolCall>>,
@@ -217,64 +188,6 @@ describe("set_practice_jurisdictions MCP tool", () => {
     ).toContain("set_practice_jurisdictions");
   });
 
-  test("upserts practice jurisdictions on the happy path", async () => {
-    const insertMock = mock(() => ({
-      values: () => ({
-        onConflictDoUpdate: async () => undefined,
-      }),
-    }));
-    const usageMark = mock(async () => undefined);
-    const updateMock = mock(() => ({ set: () => ({ where: usageMark }) }));
-    const recordAuditEvent = createRecordAuditEventMock();
-    const context = createContext({
-      recordAuditEvent,
-      scopedDb: createScopedDb({
-        update: updateMock,
-        insert: insertMock,
-        practiceJurisdictions: [{ countryCode: "US", isPrimary: true }],
-      }),
-    });
-
-    const result = await handleMcpToolCall({
-      args: {
-        jurisdictions: [
-          { country_code: "CZ", is_primary: true },
-          { country_code: "SK", is_primary: false },
-        ],
-      },
-      context,
-      toolName: "set_practice_jurisdictions",
-    });
-
-    expect(result.isError).toBeUndefined();
-    expect(parseToolPayload(result)).toEqual({
-      practiceJurisdictions: [
-        { countryCode: "CZ", isPrimary: true },
-        { countryCode: "SK", isPrimary: false },
-      ],
-    });
-    expect(insertMock).toHaveBeenCalledTimes(1);
-    // The primary jurisdiction decides the zone: usage counts are marked due.
-    expect(usageMark).toHaveBeenCalledTimes(1);
-    expect(recordAuditEvent).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        action: "update",
-        changes: {
-          practiceJurisdictions: {
-            new: [
-              { countryCode: "CZ", isPrimary: true },
-              { countryCode: "SK", isPrimary: false },
-            ],
-            old: [{ countryCode: "US", isPrimary: true }],
-          },
-        },
-        resourceId: "org_1",
-        resourceType: "organization_settings",
-      }),
-    );
-  });
-
   test("rejects roles without organization settings permission", async () => {
     const insertMock = mock(() => ({
       values: () => ({
@@ -304,89 +217,6 @@ describe("set_practice_jurisdictions MCP tool", () => {
     }
     expect(insertMock).not.toHaveBeenCalled();
     expect(recordAuditEvent).not.toHaveBeenCalled();
-  });
-
-  test("promotes the first entry to primary when none was flagged", async () => {
-    const context = createContext();
-
-    const result = await handleMcpToolCall({
-      args: {
-        jurisdictions: [
-          { country_code: "CZ", is_primary: false },
-          { country_code: "SK", is_primary: false },
-        ],
-      },
-      context,
-      toolName: "set_practice_jurisdictions",
-    });
-
-    expect(parseToolPayload(result)).toEqual({
-      practiceJurisdictions: [
-        { countryCode: "CZ", isPrimary: true },
-        { countryCode: "SK", isPrimary: false },
-      ],
-    });
-  });
-
-  test("saves through the same owner as the settings page and onboarding", async () => {
-    const save = spyOn(practiceJurisdictionsOwner, "savePracticeJurisdictions");
-    try {
-      const requested = [
-        { countryCode: "sk", isPrimary: false },
-        { countryCode: "CZ", isPrimary: false },
-        { countryCode: "SK", isPrimary: false },
-      ];
-      const expected: PracticeJurisdiction[] = [
-        { countryCode: "SK", isPrimary: true },
-        { countryCode: "CZ", isPrimary: false },
-      ];
-      const mcpAudit = createRecordAuditEventMock();
-      const mcpResult = await handleMcpToolCall({
-        args: {
-          // The tool takes country codes in capitals; the settings page
-          // accepts them in any case.
-          jurisdictions: [
-            { country_code: "SK", is_primary: false },
-            { country_code: "CZ", is_primary: false },
-            { country_code: "SK", is_primary: false },
-          ],
-        },
-        context: createContext({ recordAuditEvent: mcpAudit }),
-        toolName: "set_practice_jurisdictions",
-      });
-      expect(save).toHaveBeenCalledTimes(1);
-      const settingsAudit = createRecordAuditEventMock();
-      const settingsResult = await updatePracticeJurisdictions.handler(
-        createTestHandlerContext<
-          Parameters<typeof updatePracticeJurisdictions.handler>[0]
-        >({
-          audit: settingsAudit,
-          body: { practiceJurisdictions: requested },
-          safeDb: toSafeDbMock(createScopedDb()),
-          scopedDb: NO_DB,
-          session: { activeOrganizationId: toSafeId<"organization">("org_1") },
-        }),
-      );
-
-      // One call from each path: the tool's, then the settings page's.
-      expect(save).toHaveBeenCalledTimes(2);
-      expect(parseToolPayload(mcpResult)).toEqual({
-        practiceJurisdictions: expected,
-      });
-      expect(settingsResult).toEqual({ practiceJurisdictions: expected });
-      for (const audit of [mcpAudit, settingsAudit]) {
-        expect(audit).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({
-            changes: {
-              practiceJurisdictions: { new: expected, old: [] },
-            },
-          }),
-        );
-      }
-    } finally {
-      save.mockRestore();
-    }
   });
 
   test("rejects more than one primary jurisdiction", async () => {

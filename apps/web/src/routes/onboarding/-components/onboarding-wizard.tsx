@@ -48,7 +48,10 @@ import {
 } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
-import { suggestedCountryCodes as getSuggestedCountryCodes } from "@/lib/jurisdictions";
+import {
+  jurisdictionChange,
+  suggestedCountryCodes as getSuggestedCountryCodes,
+} from "@/lib/jurisdictions";
 import { invalidateAIConfigurationCaches } from "@/lib/organization/ai-config-cache";
 import {
   aiAvailabilityOptions,
@@ -348,7 +351,7 @@ export const OnboardingWizard = () => {
               unwrapApiResponse(
                 await api["organization-settings"][
                   "practice-jurisdictions"
-                ].post({ practiceJurisdictions: chosen }),
+                ].post(jurisdictionChange({ from: [], to: chosen })),
               ),
           });
           const savedJurisdictions = await Result.tryPromise({

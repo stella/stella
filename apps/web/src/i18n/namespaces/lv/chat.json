@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nav atlasītu opciju, kuru atlasi varētu atcelt.",
       "placeholder": "Jūsu atbilde",
       "rerun": "Palaist no šejienes vēlreiz",
-      "submit": "Iesniegt atbildes"
+      "submit": "Iesniegt atbildes",
+      "waitsForOthers": "Gaida pārējās jūsu atbildes"
     },
     "attachFile": "Pievienot failu",
     "attachedImage": "Pievienots attēls",
