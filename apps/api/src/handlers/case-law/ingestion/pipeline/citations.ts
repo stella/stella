@@ -169,6 +169,7 @@ export const planDecisionCitations = async ({
   sections,
 }: PlanDecisionCitationsOptions) => {
   const { references } = deriveDecisionReferences({
+    language,
     citingDecisionId,
     citingJurisdiction,
     citations,

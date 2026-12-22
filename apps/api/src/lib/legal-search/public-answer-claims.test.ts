@@ -230,18 +230,7 @@ const legalSchemas = (): Record<string, unknown> =>
  * Claims still served without a basis, each with the fix that removes it. The
  * list only shrinks: an entry the schemas no longer produce fails the test.
  */
-const KNOWN_UNBASED_CLAIMS: Readonly<Record<string, string>> = {
-  "READ_CASE_LAW_CITATIONS_PROJECTION citations[].citedPart / citations[].citedPart: never says not-checked":
-    "cited part not checked",
-  "READ_CASE_LAW_CITATIONS_PROJECTION citations[].textIncompleteReason / citations[].textIncompleteReason: not_published has no basis":
-    "a missing stored row named as unpublished",
-  "citationsResponseSchema items[].citedPart / items[].citedPart: never says not-checked":
-    "cited part not checked",
-  "citationsResponseSchema items[].textIncompleteReason / items[].textIncompleteReason: not_published has no basis":
-    "a missing stored row named as unpublished",
-  "readDecisionSuccessResponseSchema readDecisionSuccessResponseSchema.textIncompleteReason / readDecisionSuccessResponseSchema.textIncompleteReason: not_published has no basis":
-    "a missing stored row named as unpublished",
-};
+const KNOWN_UNBASED_CLAIMS: Readonly<Record<string, string>> = {};
 
 test("every public claim of absence or completeness names its basis", () => {
   const { problems, used } = unbasedClaims(legalSchemas());

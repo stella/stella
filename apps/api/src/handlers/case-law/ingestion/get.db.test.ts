@@ -1160,6 +1160,7 @@ const notCompletedTail = (events: readonly SeededEvent[]) => {
 };
 
 const FRESH_COUNTS = {
+  reconciliation: { type: "whole", missing: 0 },
   publisherTotal: {
     type: "count",
     basis: "publisher-stated",

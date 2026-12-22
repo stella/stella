@@ -187,7 +187,7 @@ export const DecisionCitationList = ({
 const CITATION_TEXT_EMPTY_MESSAGE = {
   absent_ast: "caseLaw.viewer.textPending",
   gate_failed: "caseLaw.viewer.textReadFailed",
-  not_published: "inspector.review.passageUnavailable",
+  not_served: "inspector.review.passageUnavailable",
   redistribution_withheld: "inspector.review.passageUnavailable",
   source_licence: "inspector.review.passageUnavailable",
   text_changed: "caseLaw.viewer.textReadFailed",

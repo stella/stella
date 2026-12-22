@@ -119,6 +119,34 @@ const citationId = (value: number): SafeId<"caseLawCitation"> =>
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let caseLawDb: CaseLawPublicReadDb;
+/**
+ * The same reads as the owner. The citation evidence columns are granted to
+ * the public reader outside migrations, so a read that needs them runs here.
+ */
+let ownerCaseLawDb: CaseLawPublicReadDb;
+
+type TestTransaction = Parameters<
+  Parameters<ReturnType<typeof drizzle>["transaction"]>[0]
+>[0];
+
+/** A public read handle whose transactions `open` starts. */
+const publicReadDbOver = (
+  open: <T>(fn: (tx: TestTransaction) => Promise<T>) => Promise<T>,
+): CaseLawPublicReadDb => {
+  const readDb = async <T>(
+    fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+  ) =>
+    await open(
+      async (tx) =>
+        // SAFETY: the test transaction has the same Drizzle read surface as
+        // the public-law handle; writes remain on the owner database.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite test transaction stands in for the public read handle
+        await fn(tx as unknown as CaseLawPublicReadTransaction),
+    );
+  // SAFETY: brand-only wrapper; the reads never inspect the marker.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
+  return readDb as unknown as CaseLawPublicReadDb;
+};
 
 /**
  * Every stored polarity spelling, with the unclassified ones first so the
@@ -137,20 +165,10 @@ beforeAll(
   async () => {
     client = await createTestPglite();
     db = drizzle({ client });
-    const readDb = async <T>(
-      fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-    ) =>
-      await withPublicLawReaderRole(
-        db,
-        async (tx) =>
-          // SAFETY: the role transaction has the same Drizzle read surface as
-          // the public-law handle; writes remain on the owner database above.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite test transaction stands in for the public read handle
-          await fn(tx as unknown as CaseLawPublicReadTransaction),
-      );
-    // SAFETY: brand-only wrapper; the reads never inspect the marker.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
-    caseLawDb = readDb as unknown as CaseLawPublicReadDb;
+    caseLawDb = publicReadDbOver(
+      async (fn) => await withPublicLawReaderRole(db, fn),
+    );
+    ownerCaseLawDb = publicReadDbOver(async (fn) => await db.transaction(fn));
 
     await db.insert(caseLawSources).values([
       caseLawSourceRow({ adapterKey: "open", id: openSourceId, name: "open" }),
@@ -1719,6 +1737,65 @@ test("citation reads carry withheld text dispositions", async () => {
       ],
     },
   });
+});
+
+test("a citation's cited part is read in the citing decision's language, shown text or not", async () => {
+  const citedId = createSafeId<"caseLawDecision">();
+  const withdrawnId = createSafeId<"caseLawDecision">();
+  const unreadLanguageId = createSafeId<"caseLawDecision">();
+  const decisionOf = (
+    id: SafeId<"caseLawDecision">,
+    language: string,
+    textWithdrawnAt: Date | null,
+  ) => ({
+    id,
+    caseNumber: `cited-part-${id}`,
+    country: "CZE",
+    court: "Court",
+    language,
+    sourceId: openSourceId,
+    textWithdrawnAt,
+  });
+  await db
+    .insert(caseLawDecisions)
+    .values([
+      decisionOf(citedId, "cs", null),
+      decisionOf(withdrawnId, "cs", new Date("2026-10-01T00:00:00.000Z")),
+      decisionOf(unreadLanguageId, "de", null),
+    ]);
+  await db.insert(caseLawCitations).values(
+    [withdrawnId, unreadLanguageId].map((citingDecisionId) => ({
+      id: createSafeId<"caseLawCitation">(),
+      citingDecisionId,
+      citedDecisionId: citedId,
+      citationText: "21 Cdo 501/2019",
+      citedPart: "not-stated" as const,
+    })),
+  );
+  const citedPartsOf = async (decisionId: SafeId<"caseLawDecision">) => {
+    const read = await readGatedDecisionCitations({
+      caseLawDb: ownerCaseLawDb,
+      cursor: undefined,
+      decisionId,
+      direction: "cites",
+      limit: 10,
+      surface: "search",
+    });
+    if (read?.type !== "page") {
+      throw new Error("Expected a citation page");
+    }
+    return read.page.items.map(({ citedPart, evidenceIncompleteReason }) => ({
+      citedPart,
+      evidenceIncompleteReason,
+    }));
+  };
+  // Czech opinions are read whether or not the citing text is still shown.
+  expect(await citedPartsOf(withdrawnId)).toEqual([
+    { citedPart: "not-stated", evidenceIncompleteReason: null },
+  ]);
+  expect(await citedPartsOf(unreadLanguageId)).toEqual([
+    { citedPart: "not-checked", evidenceIncompleteReason: null },
+  ]);
 });
 
 test("citation passages retry when sections replace the AST version they accompany", async () => {

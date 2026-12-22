@@ -1175,8 +1175,13 @@ test(
     // A total recorded by hand is shown, never stated complete.
     expect(aut?.sources.at(0)?.completeness).toMatchObject({
       state: "unverified",
-      // Stalled, so its counts say nothing about today either.
-      reasons: [{ type: "operator-stated" }, { type: "updates-not-current" }],
+      // Stalled, so its counts say nothing about today either; and no slice
+      // of its listing was compared.
+      reasons: [
+        { type: "operator-stated" },
+        { type: "updates-not-current" },
+        { type: "not-reconciled" },
+      ],
       reportedBy: "operator",
       publisherStatement: null,
       reported: 4,
