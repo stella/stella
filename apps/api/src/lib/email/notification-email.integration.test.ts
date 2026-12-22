@@ -1,17 +1,27 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
 import type { NotificationChannel } from "@stll/api-contract/notification-preferences";
-import { NOTIFICATION_KINDS } from "@stll/api-contract/notifications";
+import {
+  NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_KIND,
+  NOTIFICATION_KINDS,
+} from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { Temporal } from "@stll/time";
+import { NOTIFICATION_DETAIL_FIELD } from "@stll/transactional/push/notification-details";
 
 import { user } from "@/api/db/auth-schema";
 import {
   entities,
+  entityVersions,
+  fields,
   notifications,
   organizationSettings,
+  properties,
+  workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createUnsubscribeFromEmail } from "@/api/handlers/email-unsubscribe/unsubscribe";
@@ -36,7 +46,10 @@ import {
   EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS,
 } from "@/api/lib/email/unsubscribe-token";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
-import { NOTIFICATION_DETAIL_MAX_LENGTH } from "@/api/lib/notifications/notification-details";
+import {
+  NOTIFICATION_DETAIL_MAX_LENGTH,
+  readNotificationDetails,
+} from "@/api/lib/notifications/notification-details";
 import {
   resolveNotificationPreferences,
   withNotificationChannel,
@@ -78,6 +91,8 @@ let testDb: TestDatabase;
 let ids: TestIds;
 let server: TestServer;
 const tasks: SafeId<"entity">[] = [];
+const documents: SafeId<"entity">[] = [];
+const fileProperties: SafeId<"property">[] = [];
 const filed: SafeId<"notification">[] = [];
 const sent: NotificationEmail[] = [];
 
@@ -149,6 +164,14 @@ afterAll(async () => {
   if (tasks.length > 0) {
     await testDb.delete(entities).where(inArray(entities.id, tasks));
   }
+  for (const entityId of documents) {
+    await deleteDocument(entityId);
+  }
+  if (fileProperties.length > 0) {
+    await testDb
+      .delete(properties)
+      .where(inArray(properties.id, fileProperties));
+  }
   await resetPreferences();
   await setDetailsHidden(false);
   await setEmailVerified(false);
@@ -186,6 +209,128 @@ const newTask = async (name = TASK_NAME) => {
   });
   tasks.push(id);
   return id;
+};
+
+const fileContent = (fileName: string) => ({
+  version: 1 as const,
+  type: "file" as const,
+  id: Bun.randomUUIDv7(),
+  fileName,
+  mimeType: DOCX_MIME_TYPE,
+  sizeBytes: 1024,
+  encrypted: false,
+  sha256Hex: "a".repeat(64),
+  pdfFileId: null,
+});
+
+/**
+ * A document in the second matter with a replaced first version and, on its
+ * current one, a primary file and a later attachment.
+ */
+const newDocument = async () => {
+  const entityId = createSafeId<"entity">();
+  const replacedVersionId = createSafeId<"entityVersion">();
+  const currentVersionId = createSafeId<"entityVersion">();
+  const filePropertyId = createSafeId<"property">();
+  const attachmentPropertyId = createSafeId<"property">();
+  const replacedFieldId = createSafeId<"field">();
+  const primaryFieldId = createSafeId<"field">();
+  const attachmentFieldId = createSafeId<"field">();
+  await testDb.insert(entities).values({
+    id: entityId,
+    workspaceId: ids.wsA2,
+    kind: "document",
+    name: "Share purchase agreement",
+  });
+  documents.push(entityId);
+  await testDb.insert(entityVersions).values([
+    {
+      id: replacedVersionId,
+      workspaceId: ids.wsA2,
+      entityId,
+      versionNumber: 1,
+    },
+    { id: currentVersionId, workspaceId: ids.wsA2, entityId, versionNumber: 2 },
+  ]);
+  await testDb
+    .update(entities)
+    .set({ currentVersionId })
+    .where(eq(entities.id, entityId));
+  await testDb.insert(properties).values(
+    [
+      { id: filePropertyId, name: "Agreement" },
+      { id: attachmentPropertyId, name: "Disclosure letter" },
+    ].map((property) => ({
+      ...property,
+      workspaceId: ids.wsA2,
+      content: { version: 1 as const, type: "file" as const },
+      tool: { version: 1 as const, type: "manual-input" as const },
+      status: "fresh" as const,
+    })),
+  );
+  fileProperties.push(filePropertyId, attachmentPropertyId);
+  // The attachment is stored first, so storage order cannot pass for the
+  // creation order the primary file is chosen by.
+  await testDb.insert(fields).values([
+    {
+      id: attachmentFieldId,
+      workspaceId: ids.wsA2,
+      propertyId: attachmentPropertyId,
+      entityVersionId: currentVersionId,
+      content: fileContent("disclosure-letter.docx"),
+    },
+    {
+      id: primaryFieldId,
+      workspaceId: ids.wsA2,
+      propertyId: filePropertyId,
+      entityVersionId: currentVersionId,
+      content: fileContent("share-purchase-agreement.docx"),
+    },
+    {
+      id: replacedFieldId,
+      workspaceId: ids.wsA2,
+      propertyId: filePropertyId,
+      entityVersionId: replacedVersionId,
+      content: fileContent("share-purchase-agreement.docx"),
+    },
+  ]);
+  return { currentVersionId, entityId, primaryFieldId };
+};
+
+const deleteDocument = async (entityId: SafeId<"entity">) => {
+  await testDb
+    .update(entities)
+    .set({ currentVersionId: null })
+    .where(eq(entities.id, entityId));
+  await testDb.delete(entities).where(eq(entities.id, entityId));
+};
+
+/** userA1 mentions userA2 on a document; the notifications owed an email. */
+const mentionOnDocument = async (entityId: SafeId<"entity">) => {
+  const pings = await testDb.transaction(
+    async (raw) =>
+      await createNotificationsInTransaction(
+        [
+          {
+            kind: NOTIFICATION_KIND.MENTION,
+            metadata: { actorName: "Radek Hovorka" },
+            userId: ids.userA2,
+            organizationId: ids.orgA,
+            idempotencyKey: `document-mention:${entityId}`,
+            entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+            entityId,
+            workspaceId: ids.wsA2,
+          },
+        ],
+        testTransaction(raw),
+      ),
+  );
+  const email = pings.flatMap(
+    ({ emailNotificationIds }) => emailNotificationIds,
+  );
+  filed.push(...email);
+  expect(email).toHaveLength(1);
+  return email;
 };
 
 /** What one filing routed where, once its transaction committed. */
@@ -398,6 +543,93 @@ describe("notification channels", () => {
     expect(task).not.toMatch(/[\r\n]/u);
     expect(Array.from(task ?? "")).toHaveLength(NOTIFICATION_DETAIL_MAX_LENGTH);
     expect(task?.endsWith("…")).toBe(true);
+  });
+
+  test.each([
+    NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+    NOTIFICATION_ENTITY_TYPE.ENTITY,
+  ])("a mention names its %s target", async (entityType) => {
+    await setDetailsHidden(false);
+    const [pointed] = await testDb
+      .select({ name: entities.name, matter: workspaces.name })
+      .from(entities)
+      .innerJoin(workspaces, eq(workspaces.id, entities.workspaceId))
+      .where(eq(entities.id, ids.entityA1));
+    const actorName = "Radek Hovorka";
+    const details = await testDb.transaction(
+      async (raw) =>
+        await readNotificationDetails(testTransaction(raw), {
+          organizationId: ids.orgA,
+          kind: NOTIFICATION_KIND.MENTION,
+          metadata: { actorName },
+          workspaceId: ids.wsA1,
+          entityType,
+          entityId: ids.entityA1,
+        }),
+    );
+    expect({ entityType, details }).toEqual({
+      entityType,
+      details: [
+        { field: NOTIFICATION_DETAIL_FIELD.ITEM, value: pointed?.name ?? "" },
+        { field: NOTIFICATION_DETAIL_FIELD.MENTIONED_BY, value: actorName },
+        {
+          field: NOTIFICATION_DETAIL_FIELD.MATTER,
+          value: pointed?.matter ?? "",
+        },
+      ],
+    });
+  });
+
+  test("a document mention opens the current version's primary file", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const { entityId, primaryFieldId } = await newDocument();
+    const results = await deliver(await mentionOnDocument(entityId));
+    expect(results.map(({ status }) => status)).toEqual(["sent"]);
+    expect(sent.map(({ appUrl }) => appUrl)).toEqual([
+      `${FRONTEND}/workspaces/${ids.wsA2}/all/document?entity=${entityId}&field=${primaryFieldId}`,
+    ]);
+  });
+
+  test("a mention on a document deleted or left without a file sends nothing", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const deleted = await newDocument();
+    const deletedEmail = await mentionOnDocument(deleted.entityId);
+    await deleteDocument(deleted.entityId);
+    const emptied = await newDocument();
+    const emptiedEmail = await mentionOnDocument(emptied.entityId);
+    await testDb
+      .delete(fields)
+      .where(eq(fields.entityVersionId, emptied.currentVersionId));
+
+    expect(await deliver([...deletedEmail, ...emptiedEmail])).toEqual([
+      { status: "skipped", reason: "not_unread" },
+      { status: "skipped", reason: "not_unread" },
+    ]);
+    expect(sent).toEqual([]);
+  });
+
+  test("a mention on a document its recipient can no longer reach sends nothing", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const { entityId } = await newDocument();
+    const email = await mentionOnDocument(entityId);
+    await testDb
+      .delete(workspaceMembers)
+      .where(eq(workspaceMembers.id, ids.memberA2wsA2));
+    try {
+      expect(await deliver(email)).toEqual([
+        { status: "skipped", reason: "not_unread" },
+      ]);
+      expect(sent).toEqual([]);
+    } finally {
+      await testDb.insert(workspaceMembers).values({
+        id: ids.memberA2wsA2,
+        workspaceId: ids.wsA2,
+        userId: ids.userA2,
+      });
+    }
   });
 
   test("an address its owner never verified receives nothing", async () => {

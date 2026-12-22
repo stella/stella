@@ -67,7 +67,10 @@ export const readLinkedDecision = async (
           decisionType,
           decision.country,
         ),
-        languageAlternates: alternates.alternatesFor(languageGroupKey),
+        languageAlternates: alternates.alternatesFor({
+          id: decision.id,
+          languageGroupKey,
+        }),
       };
     },
   );
