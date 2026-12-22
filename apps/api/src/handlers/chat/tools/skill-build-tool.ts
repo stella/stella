@@ -18,6 +18,7 @@ import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-sc
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ReadWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copy-read";
 import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -263,6 +264,7 @@ const toToolBuild = (build: SkillBuildRow) => {
 };
 
 type CreateSkillBuildToolProps = {
+  readWithdrawnCopies?: ReadWithdrawnCopies | undefined;
   interfaceLanguage: UiLocale | null;
   memberRole: AuthorizedMemberRole;
   owner: SkillBuildOwner;
@@ -296,6 +298,7 @@ const writesNothing = (input: SkillBuildToolInput) =>
  * the skill's files is what asks.
  */
 export const createSkillBuildTool = ({
+  readWithdrawnCopies,
   interfaceLanguage,
   memberRole,
   owner,
@@ -321,7 +324,12 @@ export const createSkillBuildTool = ({
               ? await loadSkillBuildDefaults(tx, { interfaceLanguage, owner })
               : null,
         });
-      const stored = await findThreadSkillBuild(tx, { owner, threadId });
+      const stored = await findThreadSkillBuild(tx, {
+        readWithdrawnCopies,
+        interfaceLanguage,
+        owner,
+        threadId,
+      });
       if (writesNothing(input)) {
         return await answer("read", stored);
       }
@@ -342,12 +350,15 @@ export const createSkillBuildTool = ({
                 threadId,
                 changes: changes.value,
               },
+              readWithdrawnCopies,
               interfaceLanguage,
               memberRole,
               owner,
               recordAuditEvent,
             })
           : await updateSkillBuild(tx, {
+              readWithdrawnCopies,
+              interfaceLanguage,
               changes: changes.value,
               expectedUpdatedAt: input.basedOn,
               id: stored.id,
@@ -364,7 +375,12 @@ export const createSkillBuildTool = ({
       return written.error.code === VERSION_CONFLICT_ERROR_CODE
         ? await answer(
             "stale",
-            await findThreadSkillBuild(tx, { owner, threadId }),
+            await findThreadSkillBuild(tx, {
+              readWithdrawnCopies,
+              interfaceLanguage,
+              owner,
+              threadId,
+            }),
           )
         : Result.err(written.error);
     });
@@ -380,10 +396,18 @@ export const createSkillBuildTool = ({
     if (Result.isError(settled)) {
       return raiseChatToolError(
         HandlerError.is(settled.error)
-          ? new ChatToolError({
-              kind: "unavailable",
-              message: "This chat holds no skill build of the user's own.",
-            })
+          ? new ChatToolError(
+              settled.error.status === 422
+                ? {
+                    kind: "invalid-input",
+                    message: `Nothing was written. ${settled.error.message}`,
+                  }
+                : {
+                    kind: "unavailable",
+                    message:
+                      "This chat holds no skill build of the user's own.",
+                  },
+            )
           : settled.error,
       );
     }

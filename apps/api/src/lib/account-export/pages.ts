@@ -39,7 +39,10 @@ import { readAccountExportAnnotationPage } from "@/api/lib/account-export/owner-
 import type { AccountExportProjections } from "@/api/lib/account-export/projections";
 import type { ExportedAccountTableName } from "@/api/lib/account-export/registry";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
+import {
+  type ReadWithdrawnCopies,
+  readWithdrawnCopyProjection,
+} from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   listAccountMembershipPage,
   readAccountProfileForExport,
@@ -419,13 +422,16 @@ const readSavedSearchesPage = async ({
     }));
   });
 
-const readSkillBuildsPage = async ({
+export const readSkillBuildsPage = async ({
   projections,
   narrowScopedDb,
   organizationId,
   userId,
   cursor,
-}: OrganizationPageQueryOptions) =>
+  readWithdrawnCopies = readWithdrawnCopyProjection,
+}: OrganizationPageQueryOptions & {
+  readWithdrawnCopies?: ReadWithdrawnCopies | undefined;
+}) =>
   await narrowScopedDb(async (tx) => {
     const rows = await tx
       .select()
@@ -440,7 +446,13 @@ const readSkillBuildsPage = async ({
       )
       .orderBy(asc(skillBuilds.id))
       .limit(ACCOUNT_EXPORT_PAGE_SIZE);
-    return projectRows(rows, projections.skill_builds);
+    const withdrawal = await readWithdrawnCopies({
+      values: rows.map(({ sources }) => sources),
+    });
+    return projectRows(
+      rows.map((row) => withdrawal.skillBuild(row)),
+      projections.skill_builds,
+    );
   });
 
 const readSearchHistoryPage = async ({

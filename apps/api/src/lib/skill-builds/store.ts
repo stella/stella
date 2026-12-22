@@ -12,6 +12,8 @@ import {
   type SkillBuildRelocation,
   type SkillBuildRelocationProblem,
   skillBuildRelocationProblem,
+  type SkillBuildSource,
+  skillBuildSourceKey,
 } from "@stll/api-contract/skill-build";
 import type { UiLocale } from "@stll/locales";
 import type { BuiltInSkillId } from "@stll/skills";
@@ -34,6 +36,11 @@ import {
   type AuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isWithdrawnMarker } from "@/api/lib/case-law/withdrawn-copies";
+import {
+  type ReadWithdrawnCopies,
+  readWithdrawnCopyProjection,
+} from "@/api/lib/case-law/withdrawn-copy-read";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -58,7 +65,7 @@ const ownedBy = ({ organizationId, userId }: SkillBuildOwner) =>
     eq(skillBuilds.userId, userId),
   );
 
-export const findThreadSkillBuild = async (
+const findStoredThreadBuild = async (
   tx: Transaction,
   {
     owner,
@@ -72,6 +79,95 @@ export const findThreadSkillBuild = async (
       .where(and(eq(skillBuilds.threadId, threadId), ownedBy(owner)))
       .limit(1)
   ).at(0) ?? null;
+
+type SkillBuildReader = {
+  interfaceLanguage: UiLocale | null;
+  readWithdrawnCopies?: ReadWithdrawnCopies | undefined;
+};
+
+/** Looked up only for sources that name a decision, and never from a cache. */
+const readWithdrawal = async (
+  {
+    interfaceLanguage,
+    readWithdrawnCopies = readWithdrawnCopyProjection,
+  }: SkillBuildReader,
+  sources: readonly SkillBuildSource[],
+) =>
+  await readWithdrawnCopies({
+    values: sources,
+    snapshot: "fresh",
+    ...(interfaceLanguage === null ? {} : { locale: interfaceLanguage }),
+  });
+
+/**
+ * The build as its author may read it. Everything this module hands out goes
+ * through here; when the lookup fails, so does the read.
+ */
+const toReadable = async (
+  reader: SkillBuildReader,
+  build: SkillBuildRow,
+): Promise<SkillBuildRow> =>
+  (await readWithdrawal(reader, build.sources)).skillBuild(build);
+
+export const findThreadSkillBuild = async (
+  tx: Transaction,
+  {
+    owner,
+    threadId,
+    ...reader
+  }: SkillBuildReader & {
+    owner: SkillBuildOwner;
+    threadId: SafeId<"chatThread">;
+  },
+): Promise<SkillBuildRow | null> => {
+  const build = await findStoredThreadBuild(tx, { owner, threadId });
+  return build === null ? null : await toReadable(reader, build);
+};
+
+/**
+ * The sources to store for a written list. The writer read a withdrawn
+ * decision's source without its words, so the stored row stays as it is until
+ * the writer leaves it out, and what stood in for those words is never stored.
+ */
+const sourcesToStore = async (
+  reader: SkillBuildReader,
+  {
+    stored,
+    written,
+  }: {
+    stored: readonly SkillBuildSource[];
+    written: readonly SkillBuildSource[];
+  },
+): Promise<Result<SkillBuildSource[], HandlerError<422>>> => {
+  const withdrawal = await readWithdrawal(reader, [...stored, ...written]);
+  const storedByKey = new Map(
+    stored.map((source) => [skillBuildSourceKey(source), source]),
+  );
+  const sources: SkillBuildSource[] = [];
+  for (const source of written) {
+    const kept = storedByKey.get(skillBuildSourceKey(source));
+    // The marker alone means the decision came back since the writer read it.
+    const hasLostWords =
+      withdrawal.marker(source) !== null ||
+      isWithdrawnMarker(source.title) ||
+      isWithdrawnMarker(source.note);
+    if (!hasLostWords && (!kept || withdrawal.marker(kept) === null)) {
+      sources.push(source);
+    } else if (kept) {
+      sources.push(kept);
+    } else {
+      return Result.err(
+        new HandlerError({
+          status: 422,
+          code: API_VALIDATION_ERROR_CODE,
+          message:
+            "A source names a court decision that was withdrawn. Leave it out and save again.",
+        }),
+      );
+    }
+  }
+  return Result.ok(sources);
+};
 
 /** What the chat is to its author; read when it has no build. */
 export const findSkillBuildChat = async (
@@ -183,9 +279,8 @@ export type NewSkillBuild = { changes: SkillBuildChanges } & (
     }
 );
 
-type CreateSkillBuildOptions = {
+type CreateSkillBuildOptions = SkillBuildReader & {
   build: NewSkillBuild;
-  interfaceLanguage: UiLocale | null;
   memberRole: AuthorizedMemberRole;
   owner: SkillBuildOwner;
   recordAuditEvent: AuditRecorder;
@@ -267,14 +362,20 @@ const requireEditableSkill = async (
  */
 export const createSkillBuild = async (
   tx: Transaction,
-  {
-    build,
-    interfaceLanguage,
-    memberRole,
-    owner,
-    recordAuditEvent,
-  }: CreateSkillBuildOptions,
+  options: CreateSkillBuildOptions,
 ): Promise<Result<SkillBuildRow, HandlerError>> => {
+  const stored = await storeNewBuild(tx, options);
+  return Result.isError(stored)
+    ? stored
+    : Result.ok(await toReadable(options, stored.value));
+};
+
+const storeNewBuild = async (
+  tx: Transaction,
+  options: CreateSkillBuildOptions,
+): Promise<Result<SkillBuildRow, HandlerError>> => {
+  const { build, interfaceLanguage, memberRole, owner, recordAuditEvent } =
+    options;
   const skillId = build.mode === "own_files" ? build.skillId : null;
   if (skillId !== null) {
     const editable = await requireEditableSkill(tx, {
@@ -287,12 +388,7 @@ export const createSkillBuild = async (
     }
     const recorded = await findOwnFilesBuild(tx, { owner, skillId });
     if (recorded !== null) {
-      return await repeatOwnFilesBuild(tx, {
-        build,
-        owner,
-        recordAuditEvent,
-        recorded,
-      });
+      return await repeatOwnFilesBuild(tx, { ...options, recorded });
     }
   }
   if (
@@ -304,6 +400,16 @@ export const createSkillBuild = async (
     }))
   ) {
     return Result.err(chatNotFound());
+  }
+  const sources =
+    build.changes.sources === undefined
+      ? null
+      : await sourcesToStore(options, {
+          stored: [],
+          written: build.changes.sources,
+        });
+  if (sources !== null && Result.isError(sources)) {
+    return Result.err(sources.error);
   }
   // Either unique index may refuse: the chat's or the brought files'.
   const [created] = await tx
@@ -326,12 +432,7 @@ export const createSkillBuild = async (
     skillId === null ? null : await findOwnFilesBuild(tx, { owner, skillId });
   return overtakenBy === null
     ? Result.err(chatHasBuild())
-    : await repeatOwnFilesBuild(tx, {
-        build,
-        owner,
-        recordAuditEvent,
-        recorded: overtakenBy,
-      });
+    : await repeatOwnFilesBuild(tx, { ...options, recorded: overtakenBy });
 };
 
 /** The fields a caller named; one left out must not overwrite a default. */
@@ -380,9 +481,8 @@ const repeatOwnFilesBuild = async (
     owner,
     recordAuditEvent,
     recorded,
-  }: Pick<CreateSkillBuildOptions, "build" | "owner" | "recordAuditEvent"> & {
-    recorded: SkillBuildRow;
-  },
+    ...reader
+  }: CreateSkillBuildOptions & { recorded: SkillBuildRow },
 ): Promise<Result<SkillBuildRow, HandlerError>> => {
   const threadId = recorded.threadId ?? build.threadId;
   const { country, language } = {
@@ -401,11 +501,12 @@ const repeatOwnFilesBuild = async (
     if (!(await ensureOwnThread(tx, { owner, recordAuditEvent, threadId }))) {
       return Result.err(chatNotFound());
     }
-    if ((await findThreadSkillBuild(tx, { owner, threadId })) !== null) {
+    if ((await findStoredThreadBuild(tx, { owner, threadId })) !== null) {
       return Result.err(chatHasBuild());
     }
   }
-  return await updateSkillBuild(tx, {
+  return await storeBuildChanges(tx, {
+    ...reader,
     changes: { country, language },
     expectedUpdatedAt: recorded.updatedAt.toISOString(),
     id: recorded.id,
@@ -430,8 +531,30 @@ const RELOCATION_PROBLEM_MESSAGE = {
   taken: "The skill already has a file or folder there. Choose another name.",
 } as const satisfies Record<SkillBuildRelocationProblem, string>;
 
+type UpdateSkillBuildOptions = SkillBuildReader & {
+  changes: SkillBuildChanges;
+  expectedUpdatedAt: string;
+  id: SafeId<"skillBuild">;
+  owner: SkillBuildOwner;
+  recordAuditEvent: AuditRecorder;
+  /** Applied to the stored proposal and its checks together. */
+  relocation?: SkillBuildRelocation | undefined;
+  /** The chat to join; left out, the build stays with the one it has. */
+  threadId?: SafeId<"chatThread"> | null | undefined;
+};
+
 /** Change a build from the state the caller read; the row stays locked between. */
 export const updateSkillBuild = async (
+  tx: Transaction,
+  options: UpdateSkillBuildOptions,
+): Promise<Result<SkillBuildRow, HandlerError<404 | 409 | 422>>> => {
+  const stored = await storeBuildChanges(tx, options);
+  return Result.isError(stored)
+    ? stored
+    : Result.ok(await toReadable(options, stored.value));
+};
+
+const storeBuildChanges = async (
   tx: Transaction,
   {
     changes,
@@ -441,17 +564,8 @@ export const updateSkillBuild = async (
     recordAuditEvent,
     relocation,
     threadId,
-  }: {
-    changes: SkillBuildChanges;
-    expectedUpdatedAt: string;
-    id: SafeId<"skillBuild">;
-    owner: SkillBuildOwner;
-    recordAuditEvent: AuditRecorder;
-    /** Applied to the stored proposal and its checks together. */
-    relocation?: SkillBuildRelocation | undefined;
-    /** The chat to join; left out, the build stays with the one it has. */
-    threadId?: SafeId<"chatThread"> | null | undefined;
-  },
+    ...reader
+  }: UpdateSkillBuildOptions,
 ): Promise<Result<SkillBuildRow, HandlerError<404 | 409 | 422>>> => {
   const acquisition = await withAggregateRowQuery({
     aggregate: "skillBuild",
@@ -495,11 +609,22 @@ export const updateSkillBuild = async (
   }
   const relocated =
     relocation === undefined ? {} : relocateSkillBuildFiles(locked, relocation);
+  const sources =
+    changes.sources === undefined
+      ? null
+      : await sourcesToStore(reader, {
+          stored: locked.sources,
+          written: changes.sources,
+        });
+  if (sources !== null && Result.isError(sources)) {
+    return Result.err(sources.error);
+  }
   const [updated] = await tx
     .update(skillBuilds)
     .set({
       ...changes,
       ...relocated,
+      ...(sources === null ? {} : { sources: sources.value }),
       ...(threadId === undefined ? {} : { threadId }),
       updatedAt: nextUpdatedAt,
     })

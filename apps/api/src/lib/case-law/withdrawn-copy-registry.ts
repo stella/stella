@@ -114,6 +114,7 @@ type CopyField = {
     | "answerMessage"
     | "chat"
     | "marker"
+    | "skillBuild"
     | "compaction"
     | "thread"
   >;
@@ -432,7 +433,6 @@ export const WITHDRAWN_COPY_REGISTRY = {
     decision: "targetDecisionId",
     fields: {},
   },
-  // A source names a decision as a citation does; it copies none of its text.
   skillBuilds: {
     metadata: [
       "id",
@@ -444,14 +444,13 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "country",
       "language",
       "bookUse",
-      "sources",
       "folders",
       "checks",
       "createdAt",
       "updatedAt",
     ],
     decision: "sources",
-    fields: {},
+    fields: { sources: { kind: "generated", projection: "skillBuild" } },
   },
 } as const satisfies DecisionCopyRegistry;
 
