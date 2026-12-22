@@ -5,6 +5,7 @@ import type { ReviewFlag } from "@stll/api-contract";
 
 import { documentReviewRunPollInterval } from "@/components/ai-suggestions/document-review-run.logic";
 import { refetchDocxSuggestionsList } from "@/components/ai-suggestions/docx-suggestion-cache";
+import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -92,7 +93,7 @@ const fetchDocumentReviewParties = async (
   }: DocumentReviewRunTarget & {
     mode: DocumentReviewPartiesMode;
   },
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) => {
   const workspaceApi = api.workspaces({
     workspaceId: toSafeId<"workspace">(workspaceId),
@@ -106,7 +107,7 @@ const fetchDocumentReviewParties = async (
           fileFieldId: toSafeId<"field">(fileFieldId),
         },
       },
-      { fetch: { signal } },
+      { fetch: { signal: signal ?? null } },
     ),
   );
 };
@@ -117,8 +118,13 @@ export const documentReviewPartiesOptions = (
 ) =>
   queryOptions({
     queryKey: documentReviewPartiesKeys.target(target, mode),
-    queryFn: async ({ signal }) =>
-      await fetchDocumentReviewParties({ ...target, mode }, signal),
+    queryFn:
+      mode === "detect"
+        ? finishPaidRead(
+            async () => await fetchDocumentReviewParties({ ...target, mode }),
+          )
+        : async ({ signal }) =>
+            await fetchDocumentReviewParties({ ...target, mode }, signal),
     // Detection can spend usage on a miss. Failures surface through the
     // launcher's existing retry affordance instead of retrying automatically.
     retry: false,

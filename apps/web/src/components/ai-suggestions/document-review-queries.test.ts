@@ -3,7 +3,7 @@ import { afterEach, describe, expect, mock } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
-import { waitFor } from "@stll/test-kit";
+import { deferred, waitFor } from "@stll/test-kit";
 
 import { APIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -149,6 +149,42 @@ test("the launcher reuses a positive cached read and still detects after not-det
     mode: "detect",
     target: { entityId: "fresh-doc", fileFieldId: "file" },
   });
+  queryClient.clear();
+});
+
+test("returning to a detection left running shows its answer", async () => {
+  const requested = deferred<undefined>();
+  const answered = deferred<Response>();
+  const fetchMock = mock(async () => {
+    requested.resolve(undefined);
+    return await answered.promise;
+  });
+  globalThis.fetch = Object.assign(fetchMock, {
+    preconnect: originalFetch.preconnect,
+  });
+  const { documentReviewPartiesOptions } =
+    await import("./document-review-queries");
+  const queryClient = new QueryClient();
+  const detection = documentReviewPartiesOptions(
+    { workspaceId: "matter", entityId: "left-doc", fileFieldId: "file" },
+    "detect",
+  );
+
+  const leave = new QueryObserver(queryClient, detection).subscribe(
+    () => undefined,
+  );
+  await requested.promise;
+  leave();
+  const returned = queryClient.query(detection);
+  answered.resolve(
+    Response.json({
+      type: "cached",
+      entityVersionId: "version-A",
+      parties: [{ role: "Seller", name: "Seller Ltd." }],
+    }),
+  );
+  expect((await returned).type).toBe("cached");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
   queryClient.clear();
 });
 
