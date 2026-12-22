@@ -22,10 +22,6 @@ import { session } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { chatMessages, chatThreads, chatToolGrants } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
-import {
-  browserResponseContract,
-  type PilotRoutes,
-} from "@/api/handlers/browser-operations.test-support";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import {
   claimChatTurnForExecution,
@@ -48,6 +44,10 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { sweepBoundStreams } from "@/api/lib/sse";
+import {
+  browserResponseContract,
+  type PilotRoutes,
+} from "@/api/tests/helpers/browser-operations";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {

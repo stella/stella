@@ -15,7 +15,7 @@ import { browserOperations } from "@stll/api-contract/operations";
 import {
   browserResponseContract,
   type PilotRoutes,
-} from "@/api/handlers/browser-operations.test-support";
+} from "@/api/tests/helpers/browser-operations";
 
 const clientFor = (response: Response) =>
   createApiClient<PilotRoutes>("https://api.example", {

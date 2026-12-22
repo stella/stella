@@ -15,16 +15,16 @@ import { contactExport } from "@stll/api-contract/contact-export";
 import { readContact } from "@stll/api-contract/read-contact";
 
 import { contactSearchDocuments } from "@/api/db/schema";
-import {
-  browserResponseContract,
-  type PilotRoutes,
-} from "@/api/handlers/browser-operations.test-support";
 import { contactsRoute } from "@/api/handlers/contacts/routes";
 import { createHttpApp } from "@/api/http/app";
 import { mount } from "@/api/http/route";
 import { toSafeId } from "@/api/lib/branded-types";
 import { escapeCSV } from "@/api/lib/csv";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import {
+  browserResponseContract,
+  type PilotRoutes,
+} from "@/api/tests/helpers/browser-operations";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
