@@ -57,6 +57,7 @@
     "public/handoff-init.js",
     "vite.config.ts",
     "vite.config.test.ts",
+    "route-code-splitting.test.ts",
     "../../types"
   ],
   "exclude": ["node_modules"]

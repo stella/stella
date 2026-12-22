@@ -269,9 +269,13 @@ export const MyWeek = ({
   const canDecide = usePermissions({ timeEntry: ["create"] });
   const canEdit = usePermissions({ timeEntry: ["update"] });
   const canApprove = usePermissions({ timeEntry: ["approve"] });
-  const actions = useMyWeekActions({ organizationId, timezoneId });
   const submitGuard = useSingleFlight();
   const [dialog, setDialog] = useState<WeekDialog>({ type: "closed" });
+  const actions = useMyWeekActions({
+    organizationId,
+    timezoneId,
+    editedEntryId: dialog.type === "edit" ? dialog.entry.id : null,
+  });
   const [refusals, setRefusals] = useState<
     ReadonlyMap<string, TimeSubmitRefusal>
   >(() => new Map());

@@ -42,6 +42,10 @@ const PROVIDER_SETUP_GUIDANCE = {
     guidance: "anthropicOrganizationRestricted",
     linkLabel: "providerSetupConsole",
   },
+  [PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired]: {
+    guidance: "anthropicRetentionRequired",
+    linkLabel: "providerSetupConsole",
+  },
   [PROVIDER_SETUP_ERROR_CODE.openaiProjectOrganizationMismatch]: {
     guidance: "openaiProjectOrganizationMismatch",
     linkLabel: "providerSetupConsole",

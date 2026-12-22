@@ -425,7 +425,11 @@ test("a generation that records its countries is seeded on each of them and take
     generation: "legislation_v4",
   } as const;
   const routes = [
+    "legislation_v4_aut",
     "legislation_v4_cze",
+    "legislation_v4_hun",
+    "legislation_v4_ita",
+    "legislation_v4_pol",
     "legislation_v4_svk",
     "legislation_v4_usa",
   ];
@@ -433,7 +437,7 @@ test("a generation that records its countries is seeded on each of them and take
     async (tx) =>
       await insertDocuments(tx, [
         { n: 1, country: "CZE" },
-        { n: 2, country: "POL" },
+        { n: 2, country: "GBR" },
         { n: 3, country: "SVK" },
       ]),
   );

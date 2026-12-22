@@ -4,8 +4,14 @@ import type { Logger } from "drizzle-orm";
 import { eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { chatThreads, fileChatThreads, legalHolds } from "@/api/db/schema";
+import {
+  chatMessages,
+  chatThreads,
+  fileChatThreads,
+  legalHolds,
+} from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
@@ -22,7 +28,10 @@ import {
   lockFileChatThreadMapping,
   readFileChatThreadMapping,
 } from "./file-thread-mapping";
-import { createFileChatThread } from "./file-thread-shared";
+import {
+  createFileChatThread,
+  loadResolvedThreadMessagePage,
+} from "./file-thread-shared";
 import resolveFileThread from "./resolve-file-thread";
 
 let testDb: TestDatabase;
@@ -200,6 +209,54 @@ const materialize = async (
 // send materializes it. The materialization used to plain-insert that same
 // id: unique violation, recovery finds no file mapping, and every send
 // returned 404 forever.
+test("a file thread's page reports an anonymized turn stored after the thread was read", async () => {
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: "agreement-a.docx",
+    workspaceId: ids.wsA1,
+    dataWorkspaceIds: [ids.wsA1],
+    usedAnonymization: true,
+  });
+  try {
+    await testDb.insert(chatMessages).values({
+      id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+      threadId,
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+      role: "assistant",
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text" as const, content: "It binds the lessee." }],
+      }),
+    });
+    const scopedDb = createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
+
+    const page = await scopedDb(async (tx) =>
+      loadResolvedThreadMessagePage({
+        tx: testTransaction(tx),
+        threadId,
+        userId: ids.userA1,
+        organizationId: ids.orgA,
+        orgAIConfig: null,
+        webSearchAvailable: false,
+        chatModel: null,
+        chatReasoningEffort: null,
+        contextMatterIds: [],
+        // As the thread was read, before the turn was stored.
+        usedAnonymization: false,
+        webSearchEnabled: false,
+      }),
+    );
+
+    expect(page.messages).toHaveLength(1);
+    expect(page.usedAnonymization).toBe(true);
+  } finally {
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+  }
+});
+
 describe("file-thread materialization with an occupied draft id", () => {
   test("adopts a same-owner placeholder and maps it", async () => {
     const draftId = toSafeId<"chatThread">(Bun.randomUUIDv7());

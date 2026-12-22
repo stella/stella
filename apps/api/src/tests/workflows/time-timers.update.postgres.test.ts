@@ -55,6 +55,7 @@ testPostgresWriteWorkflow(
             refusal: {
               code: 404,
               response: {
+                code: "time_timer_not_found",
                 message: "Timer not found",
                 hint: "List your timers before choosing a timer ID.",
               },
@@ -89,7 +90,10 @@ testPostgresWriteWorkflow(
             createTestHandlerContext<
               Parameters<typeof confirmTimer.handler>[0]
             >({
-              ...context("POST", "owner", { confirmTimerId: timerId }),
+              ...context("POST", "owner", {
+                timerId,
+                action: "confirm",
+              }),
               params: { id: timerId },
               body: { timezoneId: "UTC" },
             }),

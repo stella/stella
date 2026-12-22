@@ -3,41 +3,41 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 /**
- * A timer that changes without its owner's Lock Screen hearing of it shows a
- * clock that is wrong until the app next opens. Every module that writes the
- * timers, or calls what does, is named here with how its change reaches the
- * phone; a new writer fails until it is named too.
+ * A timer that changes without its owner's devices hearing of it leaves a
+ * clock that is wrong on their Lock Screen and in their other tabs. Every
+ * module that writes the timers, or calls what does, is named here with how
+ * its change reaches them; a new writer fails until it is named too.
  */
 const SOURCE_ROOT = path.join(import.meta.dir, "..", "..");
 
-const SCHEDULES = "schedules";
+const ANNOUNCES = "announces";
 
-const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
+const TIMER_WRITERS: Record<string, typeof ANNOUNCES | { reason: string }> = {
   "handlers/time-timers/quick.ts": {
-    reason: "quickOwnedTimer schedules after commit.",
+    reason: "quickOwnedTimer announces after commit.",
   },
   "handlers/time-timers/start.ts": {
-    reason: "Its handler is startOwnedTimer, which schedules.",
+    reason: "Its handler is startOwnedTimer, which announces.",
   },
-  "handlers/time-timers/update.ts": SCHEDULES,
-  "handlers/time-timers/discard.ts": SCHEDULES,
-  "handlers/time-timers/confirm.ts": SCHEDULES,
-  "handlers/time-timers/admin/stop.ts": SCHEDULES,
-  // Pause and resume run `timerStateTransition`, which schedules.
-  "lib/billing/time-timers.ts": SCHEDULES,
+  "handlers/time-timers/update.ts": ANNOUNCES,
+  "handlers/time-timers/discard.ts": ANNOUNCES,
+  "handlers/time-timers/confirm.ts": ANNOUNCES,
+  "handlers/time-timers/admin/stop.ts": ANNOUNCES,
+  // Pause and resume run `timerStateTransition`, which announces.
+  "lib/billing/time-timers.ts": ANNOUNCES,
   "handlers/me/timer-activity-devices/act.ts": {
     reason:
-      "The keyboard and Lock Screen use quickOwnedTimer and timerStateTransition, which schedule.",
+      "The keyboard and Lock Screen use quickOwnedTimer and timerStateTransition, which announce.",
   },
   "handlers/time-timers/pause.ts": {
-    reason: "Its handler is `timerStateTransition`, which schedules.",
+    reason: "Its handler is `timerStateTransition`, which announces.",
   },
   "handlers/time-timers/resume.ts": {
-    reason: "Its handler is `timerStateTransition`, which schedules.",
+    reason: "Its handler is `timerStateTransition`, which announces.",
   },
   "handlers/time-timers/finalize.ts": {
     reason:
-      "Runs inside confirm and admin stop, which schedule once their transaction commits.",
+      "Runs inside confirm and admin stop, which announce once their transaction commits.",
   },
   "tests/helpers/timer-workflow.ts": {
     reason:
@@ -73,16 +73,16 @@ const writers = sourceFiles(SOURCE_ROOT)
   )
   .toSorted();
 
-describe("timer writes reach the Lock Screen", () => {
-  test("every module that changes timers is named with how it reaches the phone", () => {
+describe("timer writes reach the owner's devices", () => {
+  test("every module that changes timers is named with how it reaches them", () => {
     expect(writers).toEqual(Object.keys(TIMER_WRITERS).toSorted());
   });
 
   test.each(
-    Object.entries(TIMER_WRITERS).filter(([, how]) => how === SCHEDULES),
-  )("%s schedules the update after its write", (file) => {
+    Object.entries(TIMER_WRITERS).filter(([, how]) => how === ANNOUNCES),
+  )("%s announces the change after its write", (file) => {
     expect(readFileSync(path.join(SOURCE_ROOT, file), "utf-8")).toContain(
-      "scheduleTimerActivityUpdates(",
+      "announceTimerChange(",
     );
   });
 });

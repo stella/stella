@@ -99,6 +99,28 @@ const fileUsageDb = {
   transaction: async <T>(callback: (tx: Transaction) => Promise<T>) =>
     await callback(createFileDeletionTx()),
 };
+/** Answers a transaction that claims, then settles, one cleanup intent. */
+const cleanupIntentDouble = (id: SafeId<"pendingUpload">) => {
+  const settled: ("claimed" | "retired")[] = [];
+  const answering = (step: "claimed" | "retired") => () => ({
+    returning: async () => {
+      settled.push(step);
+      return await Promise.resolve([{ id }]);
+    },
+  });
+  return {
+    settled,
+    members: {
+      delete: () => ({ where: answering("retired") }),
+      select: () => ({
+        from: () => ({
+          where: () => ({ for: async () => [{ id, status: "writing" }] }),
+        }),
+      }),
+      update: () => ({ set: () => ({ where: answering("claimed") }) }),
+    },
+  };
+};
 /** Reserves every object of an upload under `intentIds`, as one call. */
 const reservingAs =
   (intentIds: SafeId<"pendingUpload">[]) =>
@@ -526,20 +548,13 @@ describe("chat attachment hydration", () => {
     const cleanupIntentId = toSafeId<"pendingUpload">(
       "11111111-1111-4111-8111-111111111114",
     );
-    const settleIntents = mock(async () => Result.ok(undefined));
-    const cleanupIntentRow = { id: cleanupIntentId, status: "writing" };
+    const intent = cleanupIntentDouble(cleanupIntentId);
     const testTx = transactionDouble({
+      ...intent.members,
       insert: () => ({
         values: async () => {
           throw databaseError;
         },
-      }),
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [cleanupIntentRow],
-          }),
-        }),
       }),
     });
     const safeDb: SafeDb = async (callback) =>
@@ -553,7 +568,6 @@ describe("chat attachment hydration", () => {
       dependencies: {
         ...uploadDependencies,
         reserveChatObjectCleanupIntents: reservingAs([cleanupIntentId]),
-        settleObjectCleanupIntentsAfterWriter: settleIntents,
       },
       file: {
         bytes: new TextEncoder().encode("confidential text"),
@@ -577,11 +591,7 @@ describe("chat attachment hydration", () => {
     expect(requestKeys("DELETE")).toEqual(requestKeys("PUT"));
     expect([...fake.objects.keys()]).toEqual([`${bucket}/${ATTACHMENT_KEY}`]);
     expect(recordAuditEvent).not.toHaveBeenCalled();
-    expect(settleIntents).toHaveBeenCalledWith({
-      intentIds: [cleanupIntentId],
-      objectState: "object-deleted",
-      safeDb,
-    });
+    expect(intent.settled).toEqual(["claimed", "retired"]);
   });
 
   test("keeps write-uncertain thumbnail recovery after a later save failure", async () => {
@@ -620,22 +630,13 @@ describe("chat attachment hydration", () => {
         throw thumbnailWriteError;
       }
     });
-    const sourceIntentRow = {
-      id: sourceCleanupIntentId,
-      status: "writing",
-    };
+    const sourceIntent = cleanupIntentDouble(sourceCleanupIntentId);
     const testTx = transactionDouble({
+      ...sourceIntent.members,
       insert: () => ({
         values: async () => {
           throw databaseError;
         },
-      }),
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [sourceIntentRow],
-          }),
-        }),
       }),
     });
     const safeDb: SafeDb = async (callback) =>
@@ -684,11 +685,8 @@ describe("chat attachment hydration", () => {
       objectState: "write-uncertain",
       safeDb,
     });
-    expect(settleIntents).not.toHaveBeenCalledWith({
-      intentIds: [thumbnailCleanupIntentId],
-      objectState: "object-deleted",
-      safeDb,
-    });
+    expect(settleIntents).toHaveBeenCalledTimes(1);
+    expect(sourceIntent.settled).toEqual(["claimed", "retired"]);
   });
 
   test.each(["", "ordinary", "Žluťoučký kůň Łódź", "e\u0301", "\u0000\u00ff"])(

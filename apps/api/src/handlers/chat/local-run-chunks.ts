@@ -141,6 +141,7 @@ import type {
   SequencedRunMessage,
 } from "@/api/lib/desktop-runner/store";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { toolNameOnMcpServer } from "@/api/lib/mcp-upstream/namespace";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -1692,8 +1693,7 @@ const isPlainArgs = (value: unknown): value is Record<string, unknown> =>
  * stella server.
  */
 const presentedTool = (name: string, serverName: string): string | null => {
-  const prefix = `mcp__${serverName}__`;
-  const tool = name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  const tool = toolNameOnMcpServer(name, { serverName });
   return chatMcpAppForTool(tool) === undefined ? null : tool;
 };
 

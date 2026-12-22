@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -19,8 +19,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import {
   TEMPLATE_INTENT_TITLE_KEYS,
@@ -67,8 +66,7 @@ export const MemberCatalogueTemplateActions = ({
     organizationsView.type === "items" ? organizationsView.items : undefined;
   const organizationName =
     organizations?.find(({ id }) => id === activeOrganizationId)?.name ?? "";
-  const templateActions =
-    memberKnowledgeActions.useTemplateActions(activeOrganizationId);
+  const templateActions = memberKnowledgeActions.useTemplateActions();
   const [confirming, setConfirming] = useState<TemplateIntent | null>(
     intent ?? null,
   );
@@ -83,17 +81,17 @@ export const MemberCatalogueTemplateActions = ({
   };
 
   const install = async (): Promise<string | null> => {
-    const response = await templateActions.installFromCatalogue(
-      packId,
-      templateSlug,
+    const answer = await Result.tryPromise(
+      async () =>
+        await templateActions.installFromCatalogue({ packId, templateSlug }),
     );
-    if (response.error) {
+    if (answer.isErr()) {
       notifyUserError(
-        toAPIError(response.error),
+        answer.error.cause,
         t("knowledge.catalogue.installFailed"),
         {
-          description: userErrorMessage(
-            response.error,
+          description: userErrorFromThrown(
+            answer.error,
             t("common.unexpectedError"),
           ),
         },
@@ -102,8 +100,8 @@ export const MemberCatalogueTemplateActions = ({
     }
     // A deployment without bundled packs answers its gate's marker instead.
     const installed =
-      "items" in response.data
-        ? response.data.items.find(({ slug }) => slug === templateSlug)
+      "items" in answer.value
+        ? answer.value.items.find(({ slug }) => slug === templateSlug)
         : undefined;
     if (installed === undefined) {
       notifyUserProblem(
@@ -112,7 +110,6 @@ export const MemberCatalogueTemplateActions = ({
       );
       return null;
     }
-    templateActions.invalidateTemplates();
     return installed.templateId;
   };
 

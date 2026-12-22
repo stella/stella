@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { LOOKUP_REGISTRIES } from "@stll/docx-engine/types";
 
 import { templateLookupFormats } from "@/api/db/schema";
+import { templateLookupFormatRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   FORMAT_LIMITS,
   toResponse,
@@ -23,6 +24,7 @@ const config = {
     "Save a reusable company specification format for colleagues in the active organization.",
   permissions: { template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateLookupFormatRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

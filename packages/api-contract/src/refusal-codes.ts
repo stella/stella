@@ -50,6 +50,7 @@ import type {
 import type { CHAT_THREAD_SCOPE_MISMATCH_CODE } from "./chat-thread-scope";
 import type { ChatThreadShareRefusalCode } from "./chat-thread-shares";
 import type { ChatTurnFailureCode } from "./chat-turn-errors";
+import type { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "./citation-check-codes";
 import type { CONFLICT_CHECK_REFUSAL_CODE } from "./conflict-checks-codes";
 import type { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "./correspondence-codes";
 import type { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "./data-box-codes";
@@ -235,6 +236,7 @@ export type DomainApiRefusalCode =
   | typeof CHAT_LOCAL_RUN_STEP_CONTENT_INVALID_CODE
   | typeof CHAT_MESSAGE_EMPTY_ERROR_CODE
   | typeof CHAT_THREAD_NOT_FOUND_ERROR_CODE
+  | typeof CITATION_CHECK_CHAT_ANONYMIZED_CODE
   | typeof CHAT_THREAD_SCOPE_MISMATCH_CODE
   | typeof CHAT_TURN_NOT_OWNED_ERROR_CODE
   | typeof CLAUSE_LIMIT_ERROR_CODE
@@ -348,6 +350,8 @@ export type StructuralApiRefusalCode =
   | "chronology_too_large"
   | "claim_changed_during_recheck"
   | "claim_not_found"
+  | "clause_not_found"
+  | "clause_variant_not_found"
   | "client_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
@@ -396,6 +400,7 @@ export type StructuralApiRefusalCode =
   | "entity_transfer_source_limit"
   | "entity_transfer_source_referenced"
   | "entry_adjustment_forbidden"
+  | "fact_detail_required"
   | "fact_extraction_enqueue_failed"
   | "file_comparison_input_released"
   | "file_corrupted"
@@ -605,8 +610,14 @@ export type StructuralApiRefusalCode =
   | "sso_saml_metadata_invalid_url"
   | "stream_incomplete"
   | "style_set_cleanup_pending"
+  | "style_set_not_found"
   | "target_file_not_found"
+  | "template_clause_link_not_found"
+  | "template_lookup_format_not_found"
+  | "template_not_found"
   | "time_entry_invoiced"
+  | "time_entry_not_found"
+  | "time_timer_not_found"
   | "time_entry_limit"
   | "time_entry_narrative_input_required"
   | "time_entry_rate_required"

@@ -17,8 +17,8 @@ import {
   chatTurns,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { sharedWithReaderPredicate } from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
+import { sharedWithReaderPredicate } from "@/api/lib/chat/thread-access";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import type { ChatTurnStatus } from "@/api/lib/chat/turn-status";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
