@@ -292,10 +292,10 @@ const MatterRateManagementDialog = ({
     resource: { mutation: "deleteRateTable" },
     scope: tableEditScope,
     mutationFn: async ({ id }: InMatter<{ id: string }>) =>
-      await invokeCapability(
-        "rates.delete",
-        async (request) =>
-          await deletedOrGone("rate_table_not_found", async () =>
+      await deletedOrGone(
+        "rate_table_not_found",
+        async () =>
+          await invokeCapability("rates.delete", async (request) =>
             unwrapApiResponse(
               await matterRates.delete(
                 { id: toSafeId<"rateTable">(id) },
@@ -363,10 +363,10 @@ const MatterRateManagementDialog = ({
       rateTableId,
       id,
     }: InMatter<{ rateTableId: string; id: string }>) =>
-      await invokeCapability(
-        "rates.entries.delete",
-        async (request) =>
-          await deletedOrGone("rate_entry_not_found", async () =>
+      await deletedOrGone(
+        "rate_entry_not_found",
+        async () =>
+          await invokeCapability("rates.entries.delete", async (request) =>
             unwrapApiResponse(
               await matterRates({
                 rateTableId: toSafeId<"rateTable">(rateTableId),
@@ -451,10 +451,10 @@ const RateCardManagementDialog = ({
     resource: { mutation: "deleteRateCard", scope: { type: "organization" } },
     scope: cardEditScope,
     mutationFn: async (id: string) =>
-      await invokeCapability(
-        "rates.cards.delete",
-        async (request) =>
-          await deletedOrGone("rate_table_not_found", async () =>
+      await deletedOrGone(
+        "rate_table_not_found",
+        async () =>
+          await invokeCapability("rates.cards.delete", async (request) =>
             unwrapApiResponse(
               await api["rate-cards"].delete(
                 { id: toSafeId<"rateTable">(id) },
@@ -520,15 +520,17 @@ const RateCardManagementDialog = ({
       rateTableId: string;
       id: string;
     }) =>
-      await invokeCapability(
-        "rates.cards.entries.delete",
-        async (request) =>
-          await deletedOrGone("rate_entry_not_found", async () =>
-            unwrapApiResponse(
-              await api["rate-cards"]({
-                rateTableId: toSafeId<"rateTable">(rateTableId),
-              }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
-            ),
+      await deletedOrGone(
+        "rate_entry_not_found",
+        async () =>
+          await invokeCapability(
+            "rates.cards.entries.delete",
+            async (request) =>
+              unwrapApiResponse(
+                await api["rate-cards"]({
+                  rateTableId: toSafeId<"rateTable">(rateTableId),
+                }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
+              ),
           ),
       ),
     onError: capture,

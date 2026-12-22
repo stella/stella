@@ -431,10 +431,10 @@ const MatterBillingCodeRow = ({
     mutation: "deleteBillingCode",
     queryClient,
     mutationFn: async (_matter: { workspaceId: string }) =>
-      await invokeCapability(
-        "billing-codes.delete",
-        async (request) =>
-          await deletedOrGone("billing_code_not_found", async () =>
+      await deletedOrGone(
+        "billing_code_not_found",
+        async () =>
+          await invokeCapability("billing-codes.delete", async (request) =>
             unwrapApiResponse(await endpoint.delete({ id }, request)),
           ),
       ),
@@ -473,10 +473,10 @@ const TeamBillingCodeRow = ({
     queryClient,
     scope: { type: "organization" },
     mutationFn: async () =>
-      await invokeCapability(
-        "billing-codes.firm.delete",
-        async (request) =>
-          await deletedOrGone("billing_code_not_found", async () =>
+      await deletedOrGone(
+        "billing_code_not_found",
+        async () =>
+          await invokeCapability("billing-codes.firm.delete", async (request) =>
             unwrapApiResponse(await endpoint.delete({ id }, request)),
           ),
       ),

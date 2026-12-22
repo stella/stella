@@ -5,7 +5,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import type * as v from "valibot";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
 import {
   BPS_PER_PERCENTAGE_POINT,
   EMPTY_ARRANGEMENT_REVISION,
@@ -33,8 +33,8 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import type { CapabilityRequest } from "@/lib/capabilities/capability-request";
-import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { useScreenAction } from "@/lib/capabilities/screen-actions";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -42,7 +42,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { ratesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
-import { resourceMutation } from "@/lib/workspace-realtime";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { hourlyArrangementSchema } from "./billing-arrangement-editor.logic";
@@ -159,38 +159,37 @@ const HourlyArrangementForm = ({
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const saveArrangement = resourceMutation({
-    mutation: "updateRateArrangement",
-    queryClient,
-    mutationFn: async (
-      {
-        workspaceId: _workspaceId,
-        ...body
-      }: v.InferOutput<ReturnType<typeof hourlyArrangementSchema>> & {
-        workspaceId: string;
-      },
-      request: CapabilityRequest,
-    ) =>
-      unwrapApiResponse(
-        await api
-          .rates({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .arrangement.put(
-            {
-              mode: "hourly",
-              ...body,
-              revision: arrangement?.revision ?? EMPTY_ARRANGEMENT_REVISION,
-            },
-            request,
-          ),
-      ),
-  });
-  const save = useCapabilityMutation({
+  useScreenAction({
     capability: "rates.arrangement.update",
-    target: resourceRef({
-      type: RESOURCE_TYPE.WORKSPACE,
-      id: toSafeId<"workspace">(workspaceId),
-    }),
-    mutationFn: saveArrangement,
+    resource: toResourceName(
+      resourceRef({
+        type: RESOURCE_TYPE.WORKSPACE,
+        id: toSafeId<"workspace">(workspaceId),
+      }),
+    ),
+  });
+  const save = useResourceMutation({
+    resource: { mutation: "updateRateArrangement" },
+    mutationFn: async ({
+      workspaceId: _workspaceId,
+      ...body
+    }: v.InferOutput<ReturnType<typeof hourlyArrangementSchema>> & {
+      workspaceId: string;
+    }) =>
+      await invokeCapability("rates.arrangement.update", async (request) =>
+        unwrapApiResponse(
+          await api
+            .rates({ workspaceId: toSafeId<"workspace">(workspaceId) })
+            .arrangement.put(
+              {
+                mode: "hourly",
+                ...body,
+                revision: arrangement?.revision ?? EMPTY_ARRANGEMENT_REVISION,
+              },
+              request,
+            ),
+        ),
+      ),
     onSuccess: (saved) => {
       queryClient.setQueryData(
         arrangementOptions(workspaceId).queryKey,
