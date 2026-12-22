@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import type { Timer } from "@/connection/deadline";
 import type { Fetch } from "@/connection/http";
 import {
   createAccessTokenSource,
@@ -59,6 +60,21 @@ const phone = async () => {
         answer: resolve,
       });
     });
+  const timers = new Set<{ readonly at: number; readonly fire: () => void }>();
+  let now = 0;
+  const timer: Timer = (ms, fire) => {
+    const entry = { at: now + ms, fire };
+    timers.add(entry);
+    return () => {
+      timers.delete(entry);
+    };
+  };
+  const fireDue = () => {
+    for (const entry of [...timers].filter(({ at }) => at <= now)) {
+      timers.delete(entry);
+      entry.fire();
+    }
+  };
   const store = createSessionStore({
     read: async () => await Promise.resolve(SESSION),
     write: async () => {
@@ -91,6 +107,7 @@ const phone = async () => {
       generation: store.generation(),
       store,
     }),
+    timer,
   });
   let foreground: (() => void) | undefined;
   const start = (locale: string) =>
@@ -134,6 +151,15 @@ const phone = async () => {
     sent: () => requests.map(({ line }) => line),
     start,
     stop,
+    timers: () => timers.size,
+    /** Lets `ms` pass, in steps, as nested deadlines start late. */
+    wait: async (ms: number) => {
+      for (const end = now + ms; now < end;) {
+        now += 500;
+        fireDue();
+        await settle();
+      }
+    },
   };
 };
 
@@ -248,6 +274,49 @@ describe("registering this phone for alerts", () => {
     await app.returnToApp();
 
     expect(app.sent()).toEqual([DELETE]);
+  });
+
+  test("a sign-out does not wait for a token lookup that never answers", async () => {
+    const app = await phone();
+    let done = false;
+    const ended = app.registration.end().then(() => {
+      done = true;
+      return done;
+    });
+    await app.wait(5000);
+
+    expect(done).toBeTrue();
+    expect(await ended).toBeTrue();
+    expect(app.sent()).toEqual([]);
+    expect(app.timers()).toBe(0);
+  });
+
+  test("a registration that never answers is cancelled for the removal", async () => {
+    const app = await phone();
+    await app.lookUp("allowed");
+    const ended = app.registration.end();
+    await app.wait(2500);
+    expect(app.sent()).toEqual([PUT_EN, DELETE]);
+    await app.reply(200);
+    await ended;
+
+    expect(app.timers()).toBe(0);
+  });
+
+  test("a removal that never answers ends with the deadline", async () => {
+    const app = await phone();
+    await app.lookUp("allowed");
+    let done = false;
+    const ended = app.registration.end().then(() => {
+      done = true;
+      return done;
+    });
+    await app.wait(4500);
+    expect(done).toBeFalse();
+    await app.wait(500);
+
+    expect(done).toBeTrue();
+    expect(await ended).toBeTrue();
   });
 
   test("a sign-out that did not go through registers the phone again", async () => {

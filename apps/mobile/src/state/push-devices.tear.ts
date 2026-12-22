@@ -8,12 +8,15 @@ import {
 } from "@anomaly/tear/mbt";
 import { panic } from "better-result";
 
+import type { Timer } from "@/connection/deadline";
 import type { Fetch } from "@/connection/http";
 import {
   createAccessTokenSource,
   createSessionStore,
 } from "@/connection/session";
-import type { StoredSession } from "@/connection/session";
+import type { AccessTokenSource, StoredSession } from "@/connection/session";
+import { signOutSession } from "@/connection/session-actions";
+import { createSessionEndings } from "@/connection/session-end";
 
 import { createPushRegistration } from "./push-devices";
 import type { PushAddress, PushRegistration } from "./push-devices";
@@ -39,8 +42,15 @@ const ADDRESS: PushAddress = {
 
 type Locale = "en" | "cs";
 
+/** The longest a sign-out may wait on this phone's registration. */
+const SIGN_OUT_LIMIT_MS = 5000;
+
+const CLOCK_STEP_MS = 500;
+
 type PendingLookup = {
   readonly id: number;
+  /** Whether the sign-out asked, rather than a registration. */
+  readonly forSignOut: boolean;
   readonly answer: (device: PushAddress | null) => void;
 };
 
@@ -55,9 +65,21 @@ type PendingRequest = {
 /** Where the sign-in is: signed in, signing out, or signed out. */
 type SignIn = "active" | "ending" | "ended";
 
+type Keychain = "clears" | "keeps";
+
 type Harness = {
   nextId: number;
+  now: number;
+  readonly timers: Set<{ readonly at: number; readonly fire: () => void }>;
   readonly registration: PushRegistration;
+  /** Signs out as the app does, joining a sign-out under way. */
+  readonly signOut: () => Promise<unknown>;
+  /** Whether the keychain gives the session up when a sign-out clears it. */
+  keychain: Keychain;
+  /** When the first sign-out still under way began. */
+  endingSince: number | null;
+  /** Whether the last removal ran out of time, so the row may remain. */
+  removalGivenUp: boolean;
   readonly lookups: PendingLookup[];
   readonly requests: PendingRequest[];
   /** The language of the server's row for this phone; null without one. */
@@ -82,7 +104,8 @@ type Act =
   | { op: "changeLanguage"; locale: Locale }
   | { op: "returnToApp" }
   | { op: "signOut" }
-  | { op: "signOutFailed" }
+  | { op: "setKeychain"; keychain: Keychain }
+  | { op: "wait"; ms: number }
   | { op: "answerLookup"; id: number; allowed: boolean }
   | {
       op: "answerRequest";
@@ -94,6 +117,9 @@ type Act =
 type Reply = { op: Act["op"] };
 
 type Snap = {
+  keychain: Keychain;
+  signOutMs: number;
+  removalGivenUp: boolean;
   lookupIds: number[];
   requests: { id: number; locale: string | null }[];
   row: string | null;
@@ -139,31 +165,59 @@ const openHarness = async (): Promise<Harness> => {
   const lookups: PendingLookup[] = [];
   const requests: PendingRequest[] = [];
   const asked: boolean[] = [];
+  let stored: StoredSession | null | undefined = SESSION;
   const store = createSessionStore({
-    read: async () => await Promise.resolve(SESSION),
-    write: async () => {
+    read: async () => await Promise.resolve(stored),
+    write: async (session) => {
       await Promise.resolve();
+      stored = session;
     },
     prepareClear: async () => {
       await Promise.resolve();
+      if (h.keychain === "keeps") {
+        await Promise.reject(new TypeError("keychain locked"));
+      }
+      stored = null;
     },
     clear: async () => {
       await Promise.resolve();
+      stored = undefined;
     },
   });
   const fetch: Fetch = async (_input, init) =>
     await new Promise<Response>((resolve, reject) => {
+      const id = h.nextId++;
+      const locale = init?.method === "PUT" ? localeOf(init.body) : null;
       requests.push({
-        id: h.nextId++,
-        locale: init?.method === "PUT" ? localeOf(init.body) : null,
+        id,
+        locale,
         answer: resolve,
         drop: () => {
           reject(new TypeError("offline"));
         },
       });
       h.maxRequests = Math.max(h.maxRequests, requests.length);
+      // The model's server never sees a cancelled request.
+      init?.signal?.addEventListener("abort", () => {
+        if (take(requests, id) === undefined) {
+          return;
+        }
+        h.lastFailed = true;
+        h.returned = false;
+        h.removalGivenUp ||= locale === null;
+        reject(new DOMException("aborted", "AbortError"));
+      });
     });
-  const source = createAccessTokenSource({
+  const timers: Harness["timers"] = new Set();
+  const timer: Timer = (ms, fire) => {
+    const entry = { at: h.now + ms, fire };
+    timers.add(entry);
+    return () => {
+      timers.delete(entry);
+    };
+  };
+  const endings = createSessionEndings();
+  const source: AccessTokenSource = createAccessTokenSource({
     fetch,
     initialAccess: { token: "access-0", expiresAt: Number.MAX_SAFE_INTEGER },
     now: () => 0,
@@ -171,17 +225,53 @@ const openHarness = async (): Promise<Harness> => {
     generation: store.generation(),
     store,
   });
+  const registration = createPushRegistration({
+    currentDevice: async ({ ask }) =>
+      await new Promise<PushAddress | null>((resolve) => {
+        asked.push(ask);
+        lookups.push({
+          id: h.nextId++,
+          forSignOut: h.signIn === "ending",
+          answer: resolve,
+        });
+      }),
+    fetch,
+    source,
+    timer,
+  });
   const h: Harness = {
     nextId: 0,
-    registration: createPushRegistration({
-      currentDevice: async ({ ask }) =>
-        await new Promise<PushAddress | null>((resolve) => {
-          asked.push(ask);
-          lookups.push({ id: h.nextId++, answer: resolve });
-        }),
-      fetch,
-      source,
-    }),
+    now: 0,
+    timers,
+    registration,
+    signOut: async () =>
+      await endings.run(
+        source,
+        async () =>
+          await signOutSession({
+            store,
+            session: source.session(),
+            beforeEnd: async () => {
+              await registration.end();
+            },
+            revoke: async () => {
+              await Promise.resolve();
+            },
+            publish: () => {
+              h.signIn = "ended";
+              h.stop();
+            },
+            kept: () => {
+              h.signIn = "active";
+              h.returned = false;
+              endings.kept(source);
+              registration.resume();
+            },
+          }),
+      ),
+    keychain: "clears",
+    endingSince: null,
+    removalGivenUp: false,
     lookups,
     requests,
     row: null,
@@ -240,25 +330,35 @@ const pushHost = host<Harness, Act, Reply, Snap>({
         h.returnToApp();
         break;
       case "signOut":
-        if (h.signIn === "active") {
+        if (h.signIn !== "ended") {
           h.signIn = "ending";
-          void h.registration.end().then(() => {
-            h.signIn = "ended";
+          h.endingSince ??= h.now;
+          void h.signOut().then(() => {
+            h.endingSince = null;
             return undefined;
           });
         }
         break;
-      case "signOutFailed":
-        if (h.signIn === "ended") {
-          h.signIn = "active";
-          h.registration.resume();
+      case "setKeychain":
+        h.keychain = a.keychain;
+        break;
+      case "wait":
+        for (const end = h.now + a.ms; h.now < end;) {
+          h.now += CLOCK_STEP_MS;
+          for (const entry of [...h.timers].filter(({ at }) => at <= h.now)) {
+            h.timers.delete(entry);
+            entry.fire();
+          }
+          await flushMicrotasks();
         }
         break;
       case "answerLookup": {
         const lookup = take(h.lookups, a.id);
         if (lookup !== undefined) {
           lookup.answer(a.allowed ? ADDRESS : null);
-          await settled(h, !a.allowed);
+          if (!lookup.forSignOut) {
+            await settled(h, !a.allowed);
+          }
         }
         break;
       }
@@ -267,6 +367,7 @@ const pushHost = host<Harness, Act, Reply, Snap>({
         if (request !== undefined) {
           if (a.outcome !== "refused") {
             h.row = request.locale;
+            h.removalGivenUp = false;
           }
           if (a.outcome === "lost") {
             request.drop();
@@ -293,6 +394,9 @@ const pushHost = host<Harness, Act, Reply, Snap>({
     requests: h.requests.map(({ id, locale }) => ({ id, locale })),
     row: h.row,
     signIn: h.signIn,
+    keychain: h.keychain,
+    signOutMs: h.endingSince === null ? 0 : h.now - h.endingSince,
+    removalGivenUp: h.removalGivenUp,
     locale: h.locale,
     lastFailed: h.lastFailed,
     maxRequests: h.maxRequests,
@@ -314,7 +418,7 @@ const pushHost = host<Harness, Act, Reply, Snap>({
 
 export default test<Act, Record<string, never>, { push: typeof pushHost }>({
   id: "mobile-push-registration",
-  maxSteps: 18,
+  maxSteps: 24,
   hosts: { push: pushHost },
   state: () => ({}),
   choices(w): Choice<Act>[] {
@@ -323,12 +427,19 @@ export default test<Act, Record<string, never>, { push: typeof pushHost }>({
       choice<Act>({ op: "changeLanguage", locale: "en" }, 1),
       choice<Act>({ op: "changeLanguage", locale: "cs" }, 1),
       choice<Act>({ op: "returnToApp" }, 3),
+      choice<Act>({ op: "wait", ms: 1000 }, 1),
+      choice<Act>({ op: "wait", ms: SIGN_OUT_LIMIT_MS }, 1),
+      choice<Act>(
+        {
+          op: "setKeychain",
+          keychain: snap.keychain === "keeps" ? "clears" : "keeps",
+        },
+        2,
+      ),
     ];
-    if (snap.signIn === "active") {
+    // Offered while one is under way too: two buttons can both sign out.
+    if (snap.signIn !== "ended") {
       out.push(choice<Act>({ op: "signOut" }, 2));
-    }
-    if (snap.signIn === "ended") {
-      out.push(choice<Act>({ op: "signOutFailed" }, 1));
     }
     for (const id of snap.lookupIds) {
       out.push(choice<Act>({ op: "answerLookup", id, allowed: true }, 5));
@@ -353,8 +464,15 @@ export default test<Act, Record<string, never>, { push: typeof pushHost }>({
     const snap = w.snapshots.push;
     if (snap.signIn === "ended") {
       expect(snap.requests, "nothing-sent-after-sign-out").toEqual([]);
-      expect(snap.row, "signed-out-phone-is-removed").toEqual(null);
+      if (!snap.removalGivenUp) {
+        expect(snap.row, "signed-out-phone-is-removed").toEqual(null);
+      }
     }
+    assert(
+      snap.signOutMs < SIGN_OUT_LIMIT_MS,
+      "a-sign-out-ends-in-time",
+      "a sign-out still waits past its deadline",
+    );
     expect(snap.maxRequests <= 1, "one-request-at-a-time").toEqual(true);
     expect(snap.droppedReturns, "a-return-is-retried").toEqual(0);
     const idle = snap.lookupIds.length === 0 && snap.requests.length === 0;

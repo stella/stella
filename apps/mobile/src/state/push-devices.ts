@@ -1,10 +1,18 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { withDeadline } from "@/connection/deadline";
+import type { Timer } from "@/connection/deadline";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
+
+/** How long ending a sign-in may spend on this phone, all told. */
+const END_TIMEOUT_MS = 5000;
+
+/** The part of it for finding the token or for a registration on its way. */
+const END_SETTLE_TIMEOUT_MS = 2500;
 
 /** The person's own devices that the server sends notifications to. */
 const PUSH_DEVICES_PATH = "/v1/me/push-devices";
@@ -32,10 +40,12 @@ export type PushAddress = Omit<PushDevice, "locale">;
 const registerPushDevice = async ({
   device,
   fetch,
+  signal,
   source,
 }: {
   readonly device: PushDevice;
   readonly fetch: Fetch;
+  readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
 }): Promise<Result<void, ApiError>> =>
   await Result.gen(async function* () {
@@ -46,6 +56,7 @@ const registerPushDevice = async ({
         method: "PUT",
         path: PUSH_DEVICES_PATH,
         schema: v.unknown(),
+        signal,
         source,
       }),
     );
@@ -55,10 +66,12 @@ const registerPushDevice = async ({
 /** Stops the server sending to this phone, as the person signs out. */
 const unregisterPushDevice = async ({
   fetch,
+  signal,
   source,
   token,
 }: {
   readonly fetch: Fetch;
+  readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly token: string;
 }): Promise<Result<void, ApiError>> =>
@@ -69,6 +82,7 @@ const unregisterPushDevice = async ({
         method: "DELETE",
         path: `${PUSH_DEVICES_PATH}/${encodeURIComponent(token)}`,
         schema: v.unknown(),
+        signal,
         source,
       }),
     );
@@ -83,13 +97,14 @@ const unregisterPushDevice = async ({
  * leave, and tries again each time the app comes back to the front until
  * that worked. A return during an attempt that then fails counts, and so
  * does a language changed meanwhile. Ended, it starts no registration, waits
- * for one already sent, and only then removes the phone, so a signed-out
- * phone is not registered again.
+ * for one already sent or cancels it, and only then removes the phone. That
+ * is best effort within `END_TIMEOUT_MS`: a sign-out never hangs on it.
  */
 export const createPushRegistration = ({
   currentDevice,
   fetch,
   source,
+  timer,
 }: {
   /** This phone, or null without the person's leave or a device token. */
   readonly currentDevice: (options: {
@@ -97,6 +112,7 @@ export const createPushRegistration = ({
   }) => Promise<PushAddress | null>;
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
+  readonly timer: Timer;
 }) => {
   let phase: "active" | "ended" = "active";
   /** The app's language, or null while nothing asks for a registration. */
@@ -106,6 +122,7 @@ export const createPushRegistration = ({
   /** The token last sent, which removing the phone must name. */
   let sentToken: string | undefined;
   let writing: Promise<Result<void, ApiError>> | undefined;
+  let cancelWriting = new AbortController();
   let attempts: "idle" | "running" | "again" = "idle";
 
   /** The language to register in, or null when there is nothing to do. */
@@ -127,9 +144,11 @@ export const createPushRegistration = ({
     sentToken = device.token;
     // Unknown until answered: a lost answer can hide a stored registration.
     registeredLocale = null;
+    cancelWriting = new AbortController();
     writing = registerPushDevice({
       device: { ...device, locale: target },
       fetch,
+      signal: cancelWriting.signal,
       source,
     });
     const written = await writing;
@@ -178,13 +197,26 @@ export const createPushRegistration = ({
     /** The sign-in is ending: removes the phone, best effort. */
     end: async (): Promise<void> => {
       phase = "ended";
-      await writing;
-      const token = sentToken ?? (await findDevice(false))?.token;
-      if (token !== undefined) {
-        (await unregisterPushDevice({ fetch, source, token })).unwrapOr(
-          undefined,
-        );
-      }
+      await withDeadline({
+        timeoutMs: END_TIMEOUT_MS,
+        timer,
+        work: async (signal) => {
+          const found = await withDeadline({
+            timeoutMs: END_SETTLE_TIMEOUT_MS,
+            timer,
+            work: async () => {
+              await writing;
+              return sentToken ?? (await findDevice(false))?.token;
+            },
+          });
+          // Still unanswered, a registration must not follow the removal.
+          cancelWriting.abort();
+          const token = sentToken ?? found.unwrapOr(undefined);
+          if (token !== undefined) {
+            await unregisterPushDevice({ fetch, signal, source, token });
+          }
+        },
+      });
       registeredLocale = null;
     },
     /** The sign-out did not go through, so the phone registers again. */

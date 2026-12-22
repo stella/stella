@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 
+import { platformTimer, withDeadline } from "@/connection/deadline";
 import type { AccessTokenSource } from "@/connection/session";
 import { APP_VARIANT, PUSH_NOTIFICATIONS } from "@/env";
 import { createPhonePushStore } from "@/state/phone-push";
@@ -21,6 +22,9 @@ if (PUSH_NOTIFICATIONS) {
   });
 }
 
+/** Apple can leave a token request unanswered while the phone is offline. */
+const TOKEN_TIMEOUT_MS = 10_000;
+
 /**
  * This phone as the server should know it, asking the person's leave the
  * first time when `ask` says so; null without their leave or a token.
@@ -38,8 +42,13 @@ const currentPushDevice = async ({
   if (!settings.granted) {
     return null;
   }
-  const token = await Notifications.getDevicePushTokenAsync();
-  return typeof token.data === "string"
+  const found = await withDeadline({
+    timeoutMs: TOKEN_TIMEOUT_MS,
+    timer: platformTimer,
+    work: async () => await Notifications.getDevicePushTokenAsync(),
+  });
+  const token = found.unwrapOr(null);
+  return typeof token?.data === "string"
     ? {
         environment: APP_VARIANT === "development" ? "sandbox" : "production",
         appVersion: Constants.expoConfig?.version ?? "0",
@@ -67,6 +76,7 @@ export const pushRegistrationFor = (
     currentDevice: currentPushDevice,
     fetch,
     source,
+    timer: platformTimer,
   });
   registrations.set(source, created);
   return created;

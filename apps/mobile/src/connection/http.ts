@@ -45,7 +45,8 @@ export const readBeforeAbort = async <T>(
 
 /**
  * `fetch` that aborts after `timeoutMs`, `REQUEST_TIMEOUT_MS` unless a slow
- * transfer names a longer one. Built on a controller and a timer rather than
+ * transfer names a longer one, or when the caller's own signal does; one
+ * already aborted sends nothing. Built on a controller and a timer rather than
  * `AbortSignal.timeout`, which not every React Native runtime provides.
  *
  * The deadline covers the body as well as the headers: the abort reaches a
@@ -62,12 +63,19 @@ export const fetchWithTimeout = async (
   init: RequestInit = {},
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<Response> => {
+  const caller = init.signal ?? undefined;
+  if (caller !== undefined) {
+    await readBeforeAbort(Promise.resolve(), caller);
+  }
   const controller = new AbortController();
-  const timer = setTimeout(() => {
+  const abort = () => {
     controller.abort();
-  }, timeoutMs);
+  };
+  const timer = setTimeout(abort, timeoutMs);
+  caller?.addEventListener("abort", abort, { once: true });
   const clear = () => {
     clearTimeout(timer);
+    caller?.removeEventListener("abort", abort);
   };
   let receivedHeaders = false;
   const response = await readBeforeAbort(
