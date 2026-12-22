@@ -7,7 +7,7 @@ import {
 import { ARABIC_DIGIT_FOLDS, normalizeUnicode } from "@stll/text-normalize";
 import { parsePlainDate, Temporal } from "@stll/time";
 
-import { changedValue } from "@/lib/changed-value";
+import { changedValue } from "@/lib/organization/changed-value";
 import type {
   VatRate,
   VatRateInput,

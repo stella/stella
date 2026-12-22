@@ -12,7 +12,7 @@ import {
 import type { SellerLogoUploadMimeType } from "@stll/api-contract/seller-logo";
 import { normalizeIban } from "@stll/invoicing";
 
-import { changedValue } from "@/lib/changed-value";
+import { changedValue } from "@/lib/organization/changed-value";
 import type {
   SellerProfile,
   SellerProfileInput,
