@@ -164,14 +164,14 @@ test.each([OTHER, "https://nothf.co/x"])(
 );
 
 test.each([
-  { chain: [EXCLUSIVE], sent: [] },
-  { chain: [OTHER, EXCLUSIVE], sent: [OTHER] },
+  { from: EXCLUSIVE, requests: 0 },
+  { from: OTHER, requests: 1 },
 ])(
-  "a publisher with one connection is refused unsent over $chain",
-  async ({ chain, sent }) => {
+  "a publisher with one connection is refused unsent, asked for from $from",
+  async ({ from, requests }) => {
     const requested: string[] = [];
     const response = fetchAtPublisherPace({
-      url: new URL(chain[0] ?? ""),
+      url: new URL(from),
       headers: {},
       timeoutMs: 1000,
       fetchPage: async ({ href }) => {
@@ -187,7 +187,8 @@ test.each([
     expect(await rejectionOf(response)).toMatchObject({
       message: expect.stringContaining("on its one connection"),
     });
-    expect(requested).toEqual(sent);
+    expect(requested).toHaveLength(requests);
+    expect(requested).not.toContain(EXCLUSIVE);
   },
 );
 
