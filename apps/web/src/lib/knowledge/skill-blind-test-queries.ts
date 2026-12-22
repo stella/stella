@@ -16,7 +16,7 @@ const RUNNING_POLL_INTERVAL_MS = 5000;
 const ACTIVE_STATUSES: ReadonlySet<SkillBlindTestStatus> = new Set(
   SKILL_BLIND_TEST_ACTIVE_STATUSES,
 );
-export const isBlindTestActive = (status: SkillBlindTestStatus): boolean =>
+const isBlindTestActive = (status: SkillBlindTestStatus): boolean =>
   ACTIVE_STATUSES.has(status);
 
 /** The reader's own blind tests of one skill, newest first. */

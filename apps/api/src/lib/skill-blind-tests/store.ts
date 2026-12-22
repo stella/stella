@@ -50,7 +50,7 @@ export type BlindTestKey = BlindTestOwner & {
   id: SafeId<"skillBlindTest">;
 };
 
-export const ownBlindTest = ({ id, organizationId, userId }: BlindTestKey) =>
+const ownBlindTest = ({ id, organizationId, userId }: BlindTestKey) =>
   and(
     eq(skillBlindTests.id, id),
     eq(skillBlindTests.organizationId, organizationId),

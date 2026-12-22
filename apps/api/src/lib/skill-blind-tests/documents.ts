@@ -54,7 +54,7 @@ export const docxHasTrackedChanges = async (
   return false;
 };
 
-export type BlindDocumentProblem = {
+type BlindDocumentProblem = {
   entityId: SafeId<"entity">;
   problem: SkillBlindTestDocumentProblem;
 };

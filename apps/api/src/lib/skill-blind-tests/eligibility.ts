@@ -31,7 +31,7 @@ import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
  * the outcome is read, so a change in between ends the test.
  */
 
-export const BLIND_TEST_PERMISSIONS = {
+const BLIND_TEST_PERMISSIONS = {
   workspace: ["read"],
   agentSkill: ["create"],
 } as const satisfies PermissionInput;
@@ -46,7 +46,7 @@ export type BlindTestMatter = {
  * Named on the matter, not only allowed in by a role: an administrator who can
  * open every matter does not work on every matter.
  */
-export const isNamedMatterMember = ({
+const isNamedMatterMember = ({
   userId,
   workspaceId,
 }: Pick<BlindTestMatter, "userId" | "workspaceId">) =>
