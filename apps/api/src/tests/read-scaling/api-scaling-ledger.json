@@ -4089,6 +4089,13 @@
       }
     },
     {
+      "id": "POST /v1/organizations/leave",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New route over the existing membership removal, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "POST /v1/pdf-signing-handoffs/redeem",
       "reason": {
         "type": "awaits-write-harness"

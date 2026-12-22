@@ -1125,6 +1125,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organizations/leave": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organizations/slug": {
     type: "non-replay",
     reason: "current-state",
