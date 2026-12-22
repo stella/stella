@@ -5,6 +5,11 @@ import { DAY_IN_MS } from "@stll/time";
 
 import { organization, user } from "@/api/db/auth-schema";
 import { agentSkills, skillBlindTests, workspaces } from "@/api/db/schema";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  recordAuditGroups,
+} from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { reconcileSkillBlindTests } from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
@@ -27,6 +32,15 @@ const NOW = new Date("2026-12-18T00:00:00Z");
 const ORGANIZATIONS = 25;
 const EXPIRED_TESTS = 25;
 const INSERT_CHUNK = 1000;
+/**
+ * Entries in the audit log before the first run. Each run adds its own, so in
+ * an empty log the indexes would grow a level between the two history sizes.
+ */
+const AUDIT_ENTRIES_PER_MATTER = 200;
+const AUDIT_SEED_EXECUTION = {
+  performer: { type: "service", id: "query-perf-seed", name: null },
+  trigger: { type: "system", source: "query-perf-seed" },
+} as const;
 const SEALED = Buffer.alloc(64);
 
 type MeasuredMatter = {
@@ -66,6 +80,30 @@ const seedMatters = async (db: GatedTestDb): Promise<MeasuredMatter[]> => {
       reference: workspaceId,
     })),
   );
+  for (const { organizationId, workspaceId } of matters) {
+    // db-await-in-loop: seeds the audit log matter by matter before the measured runs.
+    await db.transaction(async (tx) => {
+      await recordAuditGroups({
+        tx: asTestRaw(tx),
+        groups: [
+          {
+            bindings: {
+              organizationId,
+              workspaceId,
+              userId: USER_ID,
+              execution: AUDIT_SEED_EXECUTION,
+            },
+            events: Array.from({ length: AUDIT_ENTRIES_PER_MATTER }, () => ({
+              action: AUDIT_ACTION.UPDATE,
+              resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
+              resourceId: createSafeId<"skillBlindTest">(),
+              metadata: {},
+            })),
+          },
+        ],
+      });
+    });
+  }
   // A test without its skill is removed, so the ones that stay have one.
   await db.insert(agentSkills).values(
     matters.map(({ organizationId, skillId }) => ({
