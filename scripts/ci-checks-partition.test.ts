@@ -1589,9 +1589,9 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
     },
     "Test write contract inventories": {
       before:
-        "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
-      after:
         "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
+      after:
+        "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts scripts/check-web-write-coverage.test.ts",
     },
     "Knip production dependency checks": {
       before: [

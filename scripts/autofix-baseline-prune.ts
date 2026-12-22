@@ -70,6 +70,10 @@ export const PRUNABLE_BASELINE_WRITERS = [
       },
     ],
   },
+  {
+    write: ["bun", "scripts/check-web-write-coverage.ts", "--write"],
+    baselines: [{ path: BASELINE_PATHS.webWriteCoverage, collection: [] }],
+  },
 ] as const satisfies readonly BaselineWriter[];
 
 type RegisteredBaseline =
