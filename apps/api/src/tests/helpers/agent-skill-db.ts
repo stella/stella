@@ -3,7 +3,7 @@ import { desc, eq } from "drizzle-orm";
 
 import type { roles } from "@stll/permissions";
 
-import type { SafeDb } from "@/api/db/safe-db";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   agentSkillProposals,
   agentSkillRevisions,
@@ -40,7 +40,7 @@ type SkillHandlerContextOptions = {
   params?: unknown;
   query?: unknown;
   /** Left out, a handler that opens it fails. */
-  scopedDb?: unknown;
+  scopedDb?: ScopedDb;
 };
 
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the type parameter IS the API: callers pin the handler's own context type per call

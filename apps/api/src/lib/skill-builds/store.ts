@@ -364,16 +364,6 @@ export const createSkillBuild = async (
   tx: Transaction,
   options: CreateSkillBuildOptions,
 ): Promise<Result<SkillBuildRow, HandlerError>> => {
-  const stored = await storeNewBuild(tx, options);
-  return Result.isError(stored)
-    ? stored
-    : Result.ok(await toReadable(options, stored.value));
-};
-
-const storeNewBuild = async (
-  tx: Transaction,
-  options: CreateSkillBuildOptions,
-): Promise<Result<SkillBuildRow, HandlerError>> => {
   const { build, interfaceLanguage, memberRole, owner, recordAuditEvent } =
     options;
   const skillId = build.mode === "own_files" ? build.skillId : null;
@@ -426,7 +416,7 @@ const storeNewBuild = async (
     .returning();
   if (created) {
     await recordAuditEvent(tx, createdBuildEvent(created));
-    return Result.ok(created);
+    return Result.ok(await toReadable(options, created));
   }
   const overtakenBy =
     skillId === null ? null : await findOwnFilesBuild(tx, { owner, skillId });
@@ -495,7 +485,7 @@ const repeatOwnFilesBuild = async (
     country === recorded.country &&
     language === recorded.language
   ) {
-    return Result.ok(recorded);
+    return Result.ok(await toReadable(reader, recorded));
   }
   if (threadId !== null && threadId !== recorded.threadId) {
     if (!(await ensureOwnThread(tx, { owner, recordAuditEvent, threadId }))) {
@@ -505,7 +495,7 @@ const repeatOwnFilesBuild = async (
       return Result.err(chatHasBuild());
     }
   }
-  return await storeBuildChanges(tx, {
+  return await updateSkillBuild(tx, {
     ...reader,
     changes: { country, language },
     expectedUpdatedAt: recorded.updatedAt.toISOString(),
@@ -531,11 +521,8 @@ const RELOCATION_PROBLEM_MESSAGE = {
   taken: "The skill already has a file or folder there. Choose another name.",
 } as const satisfies Record<SkillBuildRelocationProblem, string>;
 
-type UpdateSkillBuildOptions = SkillBuildReader & {
+type SkillBuildWrite = SkillBuildReader & {
   changes: SkillBuildChanges;
-  expectedUpdatedAt: string;
-  id: SafeId<"skillBuild">;
-  owner: SkillBuildOwner;
   recordAuditEvent: AuditRecorder;
   /** Applied to the stored proposal and its checks together. */
   relocation?: SkillBuildRelocation | undefined;
@@ -546,26 +533,16 @@ type UpdateSkillBuildOptions = SkillBuildReader & {
 /** Change a build from the state the caller read; the row stays locked between. */
 export const updateSkillBuild = async (
   tx: Transaction,
-  options: UpdateSkillBuildOptions,
-): Promise<Result<SkillBuildRow, HandlerError<404 | 409 | 422>>> => {
-  const stored = await storeBuildChanges(tx, options);
-  return Result.isError(stored)
-    ? stored
-    : Result.ok(await toReadable(options, stored.value));
-};
-
-const storeBuildChanges = async (
-  tx: Transaction,
   {
-    changes,
     expectedUpdatedAt,
     id,
     owner,
-    recordAuditEvent,
-    relocation,
-    threadId,
-    ...reader
-  }: UpdateSkillBuildOptions,
+    ...write
+  }: SkillBuildWrite & {
+    expectedUpdatedAt: string;
+    id: SafeId<"skillBuild">;
+    owner: SkillBuildOwner;
+  },
 ): Promise<Result<SkillBuildRow, HandlerError<404 | 409 | 422>>> => {
   const acquisition = await withAggregateRowQuery({
     aggregate: "skillBuild",
@@ -594,6 +571,22 @@ const storeBuildChanges = async (
   if (conflict) {
     return Result.err(conflict);
   }
+  return await writeLockedSkillBuild(tx, { ...write, locked, owner });
+};
+
+/** Store changes to a row the caller locked and compared with what it read. */
+export const writeLockedSkillBuild = async (
+  tx: Transaction,
+  {
+    changes,
+    locked,
+    owner,
+    recordAuditEvent,
+    relocation,
+    threadId,
+    ...reader
+  }: SkillBuildWrite & { locked: SkillBuildRow; owner: SkillBuildOwner },
+): Promise<Result<SkillBuildRow, HandlerError<422>>> => {
   const problem =
     relocation === undefined
       ? null
@@ -628,7 +621,7 @@ const storeBuildChanges = async (
       ...(threadId === undefined ? {} : { threadId }),
       updatedAt: nextUpdatedAt,
     })
-    .where(and(eq(skillBuilds.id, id), ownedBy(owner)))
+    .where(and(eq(skillBuilds.id, locked.id), ownedBy(owner)))
     .returning();
   if (!updated) {
     return panic("Locked skill build disappeared before update");
@@ -640,7 +633,7 @@ const storeBuildChanges = async (
       skillBuild: { fields: Object.keys({ ...changes, ...relocated }) },
     },
   });
-  return Result.ok(updated);
+  return Result.ok(await toReadable(reader, updated));
 };
 
 /**
