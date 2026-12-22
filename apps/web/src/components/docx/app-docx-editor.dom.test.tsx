@@ -110,7 +110,7 @@ const reviewDocument = async ({
     select(1, 5);
   });
   await act(async () => {
-    expect(editor().captureCommentSelection()?.create(comment).status).toBe(
+    expect(editor().captureCommentSelection()?.create(comment)?.status).toBe(
       "applied",
     );
   });
