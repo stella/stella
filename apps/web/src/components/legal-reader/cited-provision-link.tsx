@@ -21,7 +21,10 @@ import {
 } from "@/components/legal-reader/reader-position";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
-import { provisionInText } from "@/lib/statutes/provision-link";
+import {
+  previewWordingDay,
+  provisionInText,
+} from "@/lib/statutes/provision-link";
 import {
   provisionInVersionOptions,
   provisionPreviewOptions,
@@ -204,9 +207,13 @@ export const provisionPageLink = ({
 }: CitedProvisionTarget) => (
   <Link
     {...provisionInText({
-      anchorId: payload.highlightAnchorId ?? payload.anchorId,
-      day: payload.wording.day,
-      read: preview,
+      anchorId:
+        preview !== null &&
+        preview.citedAnchorId === null &&
+        previewWordingDay(preview, payload.wording.day) !== undefined
+          ? payload.anchorId
+          : (payload.highlightAnchorId ?? payload.anchorId),
+      wordingDay: previewWordingDay(preview, payload.wording.day),
     })}
     {...createStatuteLinkTarget({
       country: document.country,

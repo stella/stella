@@ -7,7 +7,10 @@ import {
   parseDocumentAst,
   resolveDocumentHeadingAnchor,
 } from "@stll/legal-ast/document-ast";
-import { provisionNumberAnchor } from "@stll/legal-ast/provision-wording";
+import {
+  anchorsRead,
+  provisionNumberAnchor,
+} from "@stll/legal-ast/provision-wording";
 import { Button } from "@stll/ui/button";
 import { Columns2Icon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -266,7 +269,11 @@ export const useProvisionHistoryAnchor = ({
       version: statute,
       wording: wordingToday(statute.country),
     });
-    const heading = resolveDocumentHeadingAnchor(text, applied(anchorId));
+    const [printed] = anchorsRead(applied(anchorId));
+    const heading =
+      printed === undefined
+        ? null
+        : resolveDocumentHeadingAnchor(text, printed);
     // Every wording of a provision has the one history its number is filed by.
     resolved =
       heading === null ? null : provisionNumberAnchor(text, heading.anchorId);

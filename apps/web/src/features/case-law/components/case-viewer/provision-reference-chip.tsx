@@ -17,7 +17,6 @@ import type { ProvisionGroup } from "@/features/case-law/components/case-viewer/
 import type { ResolvedCitedStatute } from "@/features/case-law/queries/provisions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { provisionInText } from "@/lib/statutes/provision-link";
 import { provisionPreviewOptions } from "@/lib/statutes/provision-preview";
 import { formatValidityRange } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
@@ -183,11 +182,7 @@ export const ProvisionReferenceChip = ({
           openInStella:
             document === null ? null : (
               <Link
-                {...provisionInText({
-                  anchorId: provision.anchor,
-                  day: document.day,
-                  read: null,
-                })}
+                hash={provision.anchor}
                 {...createStatuteLinkTarget({
                   country: document.country,
                   documentId: document.id,

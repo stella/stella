@@ -1,22 +1,44 @@
+import { panic } from "better-result";
+
+import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording-on-day";
+import { STATUTE_WORDING_DAY_PARAM } from "@stll/api-contract/statute-route";
+
 type ProvisionInTextOptions = {
   /** The provision or subdivision, by its number. */
   anchorId: string;
-  /** ISO day the provision is read for. */
-  day: string;
-  /** Its wording on that day, once read: the anchors it is printed under. */
-  read: { anchorId: string; citedAnchorId: string | null } | null | undefined;
+  /** The day it is read for, where its printed wordings are known as dated. */
+  wordingDay: string | undefined;
 };
 
 /**
- * Where in a consolidation's text a link opens a provision: at the anchor of
- * the wording already read, else at its number with the day, which the page
- * resolves by the same rule.
+ * Where in a consolidation's text a link opens a provision: its number, and
+ * the day only where the text prints it in dated wordings. A link made before
+ * anything of the text was read leaves the day out, and the page decides.
  */
 export const provisionInText = ({
   anchorId,
-  day,
-  read,
-}: ProvisionInTextOptions) =>
-  read === null || read === undefined
-    ? { hash: anchorId, search: { wordingDay: day } }
-    : { hash: read.citedAnchorId ?? read.anchorId, search: {} };
+  wordingDay,
+}: ProvisionInTextOptions) => ({
+  hash: anchorId,
+  search:
+    wordingDay === undefined ? {} : { [STATUTE_WORDING_DAY_PARAM]: wordingDay },
+});
+
+/** The day a link carries for a provision whose preview may have been read. */
+export const previewWordingDay = (
+  preview: { wordingOnDay?: ProvisionWordingOnDay | undefined } | null,
+  day: string,
+): string | undefined => {
+  const status = preview?.wordingOnDay?.status;
+  switch (status) {
+    case "dated":
+    case "undetermined":
+      return day;
+    case "undated":
+    case undefined:
+      return undefined;
+    default:
+      status satisfies never;
+      return panic("Unhandled wording status");
+  }
+};

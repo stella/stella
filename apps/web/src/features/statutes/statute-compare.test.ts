@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { printedAnchor } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { appliedAnchorsOn } from "@stll/legal-ast/provision-wording";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   compareStatuteBlocks,
@@ -36,6 +36,12 @@ const segmentTypes = (
   side: StatuteCompareSide | null | undefined,
 ): StatuteWordDiffSegment["type"][] =>
   side?.segments.map((segment) => segment.type) ?? [];
+
+/** A provision of a text that prints it once, without a date. */
+const undated = appliedAnchorsOn(
+  { blocks: [], scheme: E_SBIRKA_ANCHORS },
+  "2026-01-01",
+);
 
 const heading = (value: string): Block => ({
   type: "heading",
@@ -357,7 +363,7 @@ describe("a consolidation without a usable AST", () => {
     expect(
       provisionCompareSide({
         blocks: null,
-        provision: printedAnchor("par_1"),
+        provision: undated("par_1"),
         scheme: E_SBIRKA_ANCHORS,
       }),
     ).toEqual(unstructured);
@@ -427,7 +433,7 @@ describe("one provision compared", () => {
     const rows = rowsBetween(
       provisionCompareSide({
         blocks: onScreen,
-        provision: printedAnchor("par_5"),
+        provision: undated("par_5"),
         scheme: E_SBIRKA_ANCHORS,
       }),
       readSide("Delivery and acceptance"),
@@ -444,7 +450,7 @@ describe("one provision compared", () => {
       rowsBetween(
         provisionCompareSide({
           blocks: onScreen,
-          provision: printedAnchor("par_5"),
+          provision: undated("par_5"),
           scheme: E_SBIRKA_ANCHORS,
         }),
         readSide("Delivery"),

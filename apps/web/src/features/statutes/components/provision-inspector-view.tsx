@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { pickVersionAt } from "@stll/api-contract/statute-version";
 import type { AISuggestionPreset } from "@stll/folio-react";
+import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Maximize2Icon } from "@stll/ui/icons";
@@ -45,7 +46,11 @@ import { ProvisionWording } from "@/features/statutes/components/provision-wordi
 import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import type { ProvisionViewPayload } from "@/features/statutes/provision-inspector.logic";
-import { wordingToday } from "@/features/statutes/provision-reading";
+import {
+  wordingDayInText,
+  wordingToday,
+} from "@/features/statutes/provision-reading";
+import type { StatuteTextVersion } from "@/features/statutes/provision-reading";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import {
   statuteOptions,
@@ -235,7 +240,7 @@ export const ProvisionInspectorView = ({
                     aria-label={t("statutes.showInText")}
                     render={
                       <Link
-                        {...provisionLocation(payload)}
+                        {...provisionLocation(payload, statute)}
                         {...statuteTarget}
                       />
                     }
@@ -365,18 +370,29 @@ export const ProvisionInspectorView = ({
 };
 
 /** Where the act's page opens the wording on screen. */
-const provisionLocation = ({
-  anchorId,
-  highlightAnchorId,
-  wording,
-}: ProvisionViewPayload) =>
-  wording.type === "printed"
-    ? { hash: wording.anchorId, search: {} }
-    : provisionInText({
-        anchorId: highlightAnchorId ?? anchorId,
-        day: wording.day,
-        read: null,
-      });
+const provisionLocation = (
+  { anchorId, highlightAnchorId, wording }: ProvisionViewPayload,
+  statute: (StatuteTextVersion & { documentAst: unknown }) | undefined,
+) => {
+  const asked =
+    wording.type === "printed"
+      ? wording.anchorId
+      : (highlightAnchorId ?? anchorId);
+  const ast =
+    statute === undefined ? null : parseDocumentAst(statute.documentAst);
+  return provisionInText({
+    anchorId: asked,
+    wordingDay:
+      statute === undefined || ast === null
+        ? undefined
+        : wordingDayInText({
+            anchorId: asked,
+            blocks: ast.blocks,
+            version: statute,
+            wording,
+          }),
+  });
+};
 
 /**
  * Opens one wording against the one before it: the act's page at a version

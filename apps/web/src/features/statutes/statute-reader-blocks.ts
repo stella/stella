@@ -5,11 +5,9 @@ import {
 import { withInferredCzechSignatureRoles } from "@stll/legal-ast/czech-document-roles";
 import {
   hasInlineChildren,
-  printedAnchor,
   resolveDocumentAnchor,
 } from "@stll/legal-ast/document-ast";
 import type {
-  AppliedAnchor,
   Block,
   HeadingBlock,
   HeadingLevel,
@@ -17,6 +15,8 @@ import type {
   ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
 import type { ProvisionNumbering } from "@stll/legal-ast/provision-numbering";
+import { anchorsRead } from "@stll/legal-ast/provision-wording";
+import type { AnchorReader } from "@stll/legal-ast/provision-wording";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 import type { PreviewBlock } from "@stll/legal-ast/statute-list";
 
@@ -34,9 +34,6 @@ export type PreparedStatuteReader = {
   masthead: StatuteMasthead | null;
 };
 
-/** Settles which printed wording a provision's number names. */
-type AnchorReader = (anchorId: string) => AppliedAnchor;
-
 type ProvisionCitationCount = {
   anchor: string;
   decisionCount: number;
@@ -46,7 +43,8 @@ type ProvisionCitationCount = {
  * Citation extraction stores the local provision id, while publisher ASTs
  * may namespace that id below an attachment. Resolve through the same legal
  * AST rule as deep links, then key the UI by the block it actually renders:
- * the wording `applied` reads, where a provision is printed several times.
+ * the wording `applied` reads, where a provision is printed several times, or
+ * each of them where the day determines none.
  */
 export const provisionCitationCountByBlockAnchor = (
   statute: StatuteBlocks<Block>,
@@ -62,14 +60,15 @@ export const provisionCitationCountByBlockAnchor = (
     exactAnchors.add(block.anchorId);
   }
   for (const count of counts) {
-    const anchor = applied(count.anchor);
-    if (exactAnchors.has(anchor)) {
-      byAnchor.set(anchor, count.decisionCount);
-      continue;
-    }
-    const resolved = resolveDocumentAnchor(statute, anchor);
-    if (resolved !== null) {
-      byAnchor.set(resolved.anchorId, count.decisionCount);
+    for (const anchor of anchorsRead(applied(count.anchor))) {
+      if (exactAnchors.has(anchor)) {
+        byAnchor.set(anchor, count.decisionCount);
+        continue;
+      }
+      const resolved = resolveDocumentAnchor(statute, anchor);
+      if (resolved !== null) {
+        byAnchor.set(resolved.anchorId, count.decisionCount);
+      }
     }
   }
   return byAnchor;
@@ -93,11 +92,13 @@ export const statuteLandingAnchorIds = (
     anchorId?: string | undefined;
     citedAnchorIds?: readonly string[] | undefined;
   },
+  applied: AnchorReader,
 ): string[] => {
-  const resolve = (requested: string): string[] => {
-    const block = resolveDocumentAnchor(statute, printedAnchor(requested));
-    return block === null ? [] : [block.anchorId];
-  };
+  const resolve = (requested: string): string[] =>
+    anchorsRead(applied(requested)).flatMap((anchor) => {
+      const block = resolveDocumentAnchor(statute, anchor);
+      return block === null ? [] : [block.anchorId];
+    });
   const cited = [...new Set(citedAnchorIds.flatMap(resolve))];
   if (cited.length > 0) {
     return cited;

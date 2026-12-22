@@ -14,6 +14,7 @@ import {
   resolveDocumentHeadingAnchor,
 } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { anchorsRead } from "@stll/legal-ast/provision-wording";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   compareStatuteBlocks,
@@ -418,25 +419,35 @@ const ProvisionComparison = ({
   );
   const scheme = statuteAnchorSchemeFor(onScreen.country);
   // Each side reads today, or the nearest day its own window holds.
-  const applied = versionAnchors({
-    blocks: onScreenBlocks ?? [],
-    version: onScreen,
-    wording: wordingToday(onScreen.country),
-  })(provision);
-  const heading =
+  const applied =
     onScreenBlocks === null
       ? null
-      : resolveDocumentHeadingAnchor(
-          { blocks: onScreenBlocks, scheme },
-          applied,
-        );
+      : versionAnchors({
+          blocks: onScreenBlocks,
+          version: onScreen,
+          wording: wordingToday(onScreen.country),
+        })(provision);
+  const heading =
+    onScreenBlocks === null || applied === null
+      ? undefined
+      : anchorsRead(applied)
+          .map((anchor) =>
+            resolveDocumentHeadingAnchor(
+              { blocks: onScreenBlocks, scheme },
+              anchor,
+            ),
+          )
+          .find((printed) => printed !== null);
   const sides = orderSides({
     frame,
-    onScreen: provisionCompareSide({
-      blocks: onScreenBlocks,
-      provision: applied,
-      scheme,
-    }),
+    onScreen:
+      applied === null
+        ? { type: "unstructured" }
+        : provisionCompareSide({
+            blocks: onScreenBlocks,
+            provision: applied,
+            scheme,
+          }),
     onScreenId: onScreen.id,
     other: otherProvisionSide(data),
   });
@@ -450,7 +461,7 @@ const ProvisionComparison = ({
       }
       frame={frame}
       title={
-        heading === null
+        heading === undefined
           ? t("statutes.compareTitle")
           : t("statutes.compareProvisionTitle", {
               provision: heading.plainText,

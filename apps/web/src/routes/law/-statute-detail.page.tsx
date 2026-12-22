@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteEliParts } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
@@ -799,7 +800,7 @@ type StatuteRouteLandingOptions = {
   readerRef: RefObject<HTMLElement | null>;
   requestedJump: string | undefined;
   routeHash: string;
-  /** The day the provision in the hash is read for. */
+  /** The day the provision in the hash is read for; today when absent. */
   wordingDay: string | undefined;
 };
 
@@ -837,7 +838,7 @@ function useStatuteRouteLanding({
         : routeHash,
       requestedJump,
       version,
-      wordingDay,
+      wordingDay: wordingDay ?? legalToday(version.country),
     });
     if (landing.type === "wait") {
       return;

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { printedAnchor } from "@stll/legal-ast/document-ast";
 import type {
   Block,
   HeadingBlock,
   ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
+import { appliedAnchorsOn } from "@stll/legal-ast/provision-wording";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
 import {
@@ -19,6 +19,10 @@ const czech = (blocks: readonly Block[]) => ({
   blocks,
   scheme: E_SBIRKA_ANCHORS,
 });
+
+/** A reader of a text that prints every provision once, whatever the day. */
+const asPrinted = (blocks: readonly Block[]) =>
+  appliedAnchorsOn(czech(blocks), "2026-01-01");
 
 const inlineText = (text: string) => [{ type: "text" as const, text }];
 
@@ -242,7 +246,7 @@ describe("statute reader blocks", () => {
       provisionCitationCountByBlockAnchor(
         czech(blocks),
         [{ anchor: "cl_7", decisionCount: 12 }],
-        printedAnchor,
+        asPrinted(blocks),
       ).get("prilohy-cl_7"),
     ).toBe(12);
   });
@@ -256,7 +260,7 @@ describe("statute reader blocks", () => {
     ];
 
     const landing = (anchorId: string | undefined) =>
-      statuteLandingAnchorIds(czech(blocks), { anchorId });
+      statuteLandingAnchorIds(czech(blocks), { anchorId }, asPrinted(blocks));
 
     expect(landing("cl_7")).toEqual(["cl_7"]);
     // The local provision id a citation states finds the namespaced block
@@ -276,10 +280,11 @@ describe("statute reader blocks", () => {
       paragraph("par_240-odst_3", "(3) Lhůta je zachována také tehdy"),
     ];
     const landing = (citedAnchorIds: readonly string[]) =>
-      statuteLandingAnchorIds(czech(blocks), {
-        anchorId: "par_240",
-        citedAnchorIds,
-      });
+      statuteLandingAnchorIds(
+        czech(blocks),
+        { anchorId: "par_240", citedAnchorIds },
+        asPrinted(blocks),
+      );
 
     expect(landing(["par_240-odst_3"])).toEqual(["par_240-odst_3"]);
     expect(landing(["par_240-odst_1", "par_240-odst_2"])).toEqual([
