@@ -890,4 +890,110 @@ describe("a question the run asks beside its turn", () => {
       }
     },
   );
+
+  test.each([
+    [{ type: "already_resolved" }, "closed"],
+    [{ type: "expired", expiry: "withdrawn" }, "closed"],
+    [{ type: "cancelled" }, "closed"],
+    [{ type: "refused", reason: "run_full" }, "not_sent"],
+  ] as const)("an answer told %o is %s", async (told, delivery) => {
+    const { close, runtime, server } = await openAsking(
+      questionRequest,
+      "request_user_input",
+    );
+    try {
+      const answering = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Czech"],
+      });
+      await server.answerPosted();
+      server.replyToAnswer(outcome(told));
+      expect(await answering).toBe(delivery);
+    } finally {
+      await close();
+    }
+  });
+
+  test.each([{ closes: "before" }, { closes: "after" }] as const)(
+    "its answer is kept no longer than the question is shown (it closes $closes the reply)",
+    async ({ closes }) => {
+      const { close, runtime, server } = await openAsking(
+        questionRequest,
+        "request_user_input",
+      );
+      const closeQuestion = async () => {
+        server.send(restated({ ...questionRequest, status: "resolved" }));
+        await awaitSnapshot(
+          runtime,
+          (snapshot) => snapshot.localRunQuestion === null,
+        );
+      };
+      try {
+        const answering = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+          law: ["Czech"],
+        });
+        await server.answerPosted();
+        if (closes === "before") {
+          await closeQuestion();
+        }
+        server.replyToAnswer(outcome({ type: "answered" }));
+        expect(await answering).toBe("sent");
+        if (closes === "after") {
+          expect(runtime.getSnapshot().questionAnswers.size).toBe(1);
+          await closeQuestion();
+        }
+        expect(runtime.getSnapshot().questionAnswers.size).toBe(0);
+      } finally {
+        await close();
+      }
+    },
+  );
+
+  test("a second answer to one on its way is not told that it was sent", async () => {
+    const { close, runtime, server } = await openAsking(
+      questionRequest,
+      "request_user_input",
+    );
+    try {
+      const first = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Czech"],
+      });
+      const second = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Slovak"],
+      });
+      await server.answerPosted();
+      server.replyToAnswer(outcome({ type: "answered" }));
+      expect(await Promise.all([first, second])).toEqual(["sent", "closed"]);
+      expect(server.answers).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a second answer to one on its way fails with it, and the question asks again", async () => {
+    const { close, runtime, server } = await openAsking(
+      questionRequest,
+      "request_user_input",
+    );
+    const statusOf = () =>
+      runtime.getSnapshot().questionAnswers.get(QUESTION_REQUEST_ID)?.status;
+    try {
+      const first = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Czech"],
+      });
+      const second = runtime.answerLocalRunQuestion(QUESTION_REQUEST_ID, {
+        law: ["Czech"],
+      });
+      expect(statusOf()).toBe("sending");
+      await server.answerPosted();
+      server.replyToAnswer(outcome({ type: "refused", reason: "run_full" }));
+      expect(await Promise.all([first, second])).toEqual([
+        "not_sent",
+        "not_sent",
+      ]);
+      expect(server.answers).toHaveLength(1);
+      expect(statusOf()).toBeUndefined();
+    } finally {
+      await close();
+    }
+  });
 });

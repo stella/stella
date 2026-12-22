@@ -13,10 +13,16 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isDocxFile } from "@/lib/consts";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { detached } from "@/lib/detached";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { uploadFileTooLargeMessage } from "@/lib/files/upload-file-validation";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 type ChangeLetterhead =
@@ -25,7 +31,7 @@ type ChangeLetterhead =
 
 export const OrganizationLetterheadCard = () => {
   const t = useTranslations();
-  const { canRead, failed, pending, fetching, retry, status, queryKey } =
+  const { canRead, failed, organizationId, pending, fetching, retry, status } =
     useLetterheadStatus();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const queryClient = useQueryClient();
@@ -70,9 +76,13 @@ export const OrganizationLetterheadCard = () => {
         }
       },
     }),
-    invalidate: queryKey,
-    invalidateOn: "settled",
+    saveOrder: SETTINGS_SAVE_ORDER.letterhead(organizationId),
     onError: (error, change: ChangeLetterhead) => {
+      // The next attempt needs the stored revision, which a refusal can mean
+      // is newer than the one shown.
+      if (!isUnconfirmedWriteError(error)) {
+        detached(retry(), "organization-letterhead.reread-after-refusal");
+      }
       if (
         change.type === "remove" &&
         APIError.is(error) &&

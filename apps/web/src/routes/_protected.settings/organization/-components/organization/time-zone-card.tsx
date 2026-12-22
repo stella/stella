@@ -16,10 +16,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { TimeZonePicker } from "@/lib/time-zone-picker";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import {
-  organizationSettingsKeys,
-  organizationSettingsOptions,
-} from "@/queries/organization-settings";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
   FOLLOW_JURISDICTION,
   timeZonePickerValue,
@@ -29,6 +26,7 @@ import {
   OrganizationTimeZoneCardFrame,
   OrganizationTimeZoneCardPending,
 } from "@/routes/_protected.settings/organization/-components/organization/time-zone-card.pending";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 export const OrganizationTimeZoneCard = () => {
@@ -60,7 +58,7 @@ export const OrganizationTimeZoneCard = () => {
           await api["organization-settings"].post({ timeZone }),
         ),
     }),
-    invalidate: organizationSettingsKeys.all,
+    saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
     successToast: { title: t("settings.organization.timeZone.updated") },
     errorToast: { title: t("errors.actionFailed") },
   });

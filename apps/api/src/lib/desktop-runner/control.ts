@@ -45,8 +45,10 @@ import {
   requestFolderRestore,
 } from "@/api/lib/desktop-runner/folder-restores";
 import {
+  openRunAnswer,
   type RunAnswerMessage,
   sealRunAnswer,
+  storedRunAnswerSchema,
 } from "@/api/lib/desktop-runner/sealed-answers";
 import type {
   FolderDiffAnswer,
@@ -86,7 +88,7 @@ import {
   readRun,
   readRunInputText,
   readRunOutputFile,
-  readRunRequestAnswered,
+  readRunRequestAnswer,
   readRunRequestClosure,
   readSteerableChatRun,
   readStoredRunEvents,
@@ -1086,6 +1088,31 @@ const readSteeredText = async (
     catch: toDatabaseError,
   });
 
+/** The answer a run's request was given, as its command was queued. */
+export type QueuedRequestAnswer =
+  | { type: "approval"; decision: RunApproval["decision"] }
+  | { type: "question"; answers: RunAnswerMessage["answers"] }
+  /** Queued, but what it says can no longer be read. */
+  | { type: "unreadable" };
+
+const queuedAnswerOf = async (
+  organizationId: RunOwner["organizationId"],
+  payload: unknown,
+): Promise<QueuedRequestAnswer> => {
+  const sealed = v.safeParse(storedRunAnswerSchema, payload);
+  if (sealed.success) {
+    const opened = await openRunAnswer(organizationId, sealed.output);
+    return opened.type === "opened"
+      ? { type: "question", answers: opened.message.answers }
+      : opened;
+  }
+  const message = v.safeParse(desktopRunnerServerMessageSchema, payload);
+  return message.success &&
+    message.output.type === DESKTOP_RUNNER_SERVER_MESSAGE.runApproval
+    ? { type: "approval", decision: message.output.decision }
+    : { type: "unreadable" };
+};
+
 /** What an answer reads of a run's requests (`request-answers.ts`). */
 const requestReads = (db: DesktopRunnerDb) => ({
   /** The thread's run that asked request `requestId`. */
@@ -1096,12 +1123,17 @@ const requestReads = (db: DesktopRunnerDb) => ({
       try: async () => await readChatRunForRequest(db, options),
       catch: toDatabaseError,
     }),
-  /** Whether an answer to request `requestId` of the run is queued. */
-  readRunRequestAnswered: async (
-    options: Parameters<typeof readRunRequestAnswered>[1],
-  ): Promise<Result<boolean, DatabaseError>> =>
+  /** The queued answer to request `requestId` of the run, if there is one. */
+  readRunRequestAnswer: async (
+    options: Parameters<typeof readRunRequestAnswer>[1],
+  ): Promise<Result<QueuedRequestAnswer | null, DatabaseError>> =>
     await Result.tryPromise({
-      try: async () => await readRunRequestAnswered(db, options),
+      try: async () => {
+        const stored = await readRunRequestAnswer(db, options);
+        return stored === null
+          ? null
+          : await queuedAnswerOf(options.owner.organizationId, stored.payload);
+      },
       catch: toDatabaseError,
     }),
   /** How the run reported request `requestId` closed, if it did. */

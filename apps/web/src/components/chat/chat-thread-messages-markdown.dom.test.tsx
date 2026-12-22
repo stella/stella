@@ -324,7 +324,7 @@ test("streaming chunks into the live turn does not re-render settled turns", asy
                     activitySession={activitySession}
                     isGenerating
                     messages={threadMessages}
-                    onAskUserSubmit={noop}
+                    onAskUserSubmit={() => undefined}
                     onCreateDocumentResolve={noop}
                     onOpenCreatedDocument={noop}
                     streamdownComponents={streamdownComponents}

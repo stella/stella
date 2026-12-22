@@ -13,11 +13,9 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import {
-  organizationSettingsKeys,
-  organizationSettingsOptions,
-} from "@/queries/organization-settings";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import { OrganizationNotificationDetailsCardPending } from "@/routes/_protected.settings/organization/-components/organization/notification-details-card.pending";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 const rowState = ({
@@ -79,7 +77,7 @@ export const OrganizationNotificationDetailsCard = () => {
         "OrganizationNotificationDetailsCard.mutation.useSettingsMutation",
     },
     mutationFn: saveSetting,
-    invalidate: organizationSettingsKeys.all,
+    saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
     errorToast: { title: t("errors.actionFailed") },
   });
 

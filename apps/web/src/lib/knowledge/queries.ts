@@ -804,15 +804,21 @@ export const recentPlaybooksOptions = (
 // in the editor. Root-scoped API (keyed off the active org); keyed by org so a
 // switch doesn't serve a stale taxonomy.
 export const documentTypesOptions = (organizationId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.documentTypes.all(organizationId),
-    queryFn: async ({ signal }) => {
-      const response = await api["document-types"].get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.documentTypes.all(organizationId),
+      queryFn: async ({ signal }) => {
+        const response = await api["document-types"].get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.DOCUMENT_TYPE],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 // Ready-made starter playbooks (NDA, DPA, MSA) a user can instantiate into
 // their org in one click. Minimal metadata only — the gallery does not need

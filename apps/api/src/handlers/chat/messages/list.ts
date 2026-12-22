@@ -290,6 +290,7 @@ const getMessages = createSafeRootHandler(
         toolAvailability: {
           docxEditMode: null,
           templateAuthoring: false,
+          documentReview: false,
           webResearch,
           folioAgentDocTools: false,
           library: false,
