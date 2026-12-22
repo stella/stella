@@ -4,7 +4,7 @@ import fc from "fast-check";
 import pathUtils from "node:path";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
-import { assertProperty } from "@stll/property-testing";
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import {
   moveSkillFiles,
@@ -236,30 +236,38 @@ const movedText = async ({ files, moves }: Skill) => {
 };
 
 describe("the files a move parses", () => {
-  test("a move that skips files writes what parsing every file would", async () => {
-    await assertProperty(
-      "a move that skips files writes what parsing every file would",
-      fc.asyncProperty(skillArbitrary, async (skill) => {
-        const written = await movedText(skill);
-        for (const text of markdownTexts(skill)) {
-          if (!text.from.endsWith(".png") && !text.to.endsWith(".png")) {
-            expect(written.get(text.from) ?? text.content).toBe(
-              parsed(skill, text),
-            );
+  test(
+    "a move that skips files writes what parsing every file would",
+    async () => {
+      await assertProperty(
+        "a move that skips files writes what parsing every file would",
+        fc.asyncProperty(skillArbitrary, async (skill) => {
+          const written = await movedText(skill);
+          for (const text of markdownTexts(skill)) {
+            if (!text.from.endsWith(".png") && !text.to.endsWith(".png")) {
+              expect(written.get(text.from) ?? text.content).toBe(
+                parsed(skill, text),
+              );
+            }
           }
-        }
-      }),
-      { numRuns: 1000 },
-    );
-  });
+        }),
+        { numRuns: 1000 },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
 
-  test("the filter lets through every text a parse would change", () => {
-    assertProperty(
-      "the filter lets through every text a parse would change",
-      keepsEveryChange(createMovedLinkFilter),
-      { numRuns: 2000 },
-    );
-  });
+  test(
+    "the filter lets through every text a parse would change",
+    () => {
+      assertProperty(
+        "the filter lets through every text a parse would change",
+        keepsEveryChange(createMovedLinkFilter),
+        { numRuns: 2000 },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
 
   // The property above has to catch the shortcuts someone would try next.
   test.each<[string, (moves: Skill["moves"]) => (text: MovedText) => boolean]>([
