@@ -1,0 +1,9 @@
+{
+  "name": "lookup_court_proceeding",
+  "nameChars": 23,
+  "descriptionChars": 352,
+  "inputSchemaChars": 1286,
+  "totalChars": 1661,
+  "estimatedTokens": 661,
+  "modelVisibleTokens": 661
+}

@@ -9,6 +9,7 @@ import {
   entitiesRootKey,
   entityDetailKey,
   entityVersionsRootKey,
+  isOwnEntityRead,
 } from "@/lib/workspaces/queries/entity-keys.logic";
 
 /**
@@ -106,13 +107,17 @@ export const normalizeVisibleFieldIds = (
  * Per-entity keys carry the entity id third, after the entity root. Every other
  * key under the root (views, trees, counts, folders, activity, facets) spans
  * many entities and is a collection, so a new aggregate key is refreshed by an
- * entity change without being listed here.
+ * entity change without being listed here. So does a read filed under one
+ * entity that shows others too, such as its similar documents.
  */
 export const isEntityCollectionQueryKey = (
   queryKey: readonly unknown[],
 ): boolean => {
   const segment = queryKey.at(2);
-  return !(typeof segment === "string" && isUuid(segment));
+  if (typeof segment !== "string" || !isUuid(segment)) {
+    return true;
+  }
+  return queryKey.length > 3 && !isOwnEntityRead(queryKey.at(3));
 };
 
 export const entitiesKeys = {

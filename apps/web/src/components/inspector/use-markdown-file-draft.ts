@@ -18,7 +18,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { filesKeys, textFileOptions } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type UseMarkdownFileDraftOptions = {
   filePropertyId: string | undefined;
@@ -92,8 +92,10 @@ export const useMarkdownFileDraft = ({
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(variables.workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId: variables.workspaceId,
+          entityIds: [variables.entityId],
         }),
       ]);
     },

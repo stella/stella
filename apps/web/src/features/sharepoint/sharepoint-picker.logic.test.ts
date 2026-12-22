@@ -19,6 +19,7 @@ import {
   sharepointFolderDestination,
   sharepointFolderId,
   sharepointFolderName,
+  sharepointImportChanges,
   sharepointItemAction,
   type SharepointPickerLocation,
   type SharepointSelectedFile,
@@ -216,12 +217,14 @@ describe("SharePoint import summary", () => {
         driveId: drive.id,
         itemId: "01FILE1",
         status: "created",
+        entityId: "entity-1",
         name: "Statement of claim 1.docx",
       },
       {
         driveId: drive.id,
         itemId: "01FILE2",
         status: "unchanged",
+        entityId: "entity-2",
         name: "Statement of claim 2.docx",
       },
     ]);
@@ -252,6 +255,7 @@ describe("SharePoint import summary", () => {
           driveId: drive.id,
           itemId: "01FILE1",
           status: "versioned",
+          entityId: "entity-1",
           name: "Statement of claim 1.docx",
         },
       ],
@@ -279,7 +283,28 @@ describe("SharePoint import rounds", () => {
     driveId: drive.id,
     itemId: `01FILE${index}`,
     status: "created" as const,
+    entityId: `entity-${index}`,
     name: `Statement of claim ${index}.docx`,
+  });
+
+  test("a run that settled every file names the documents it changed", () => {
+    expect(
+      sharepointImportChanges([created(1), deferred(2), created(2)]),
+    ).toEqual({ type: "named", entityIds: ["entity-1", "entity-2"] });
+  });
+
+  test("a file without a document leaves what changed unknown", () => {
+    const failed = {
+      driveId: drive.id,
+      itemId: "01FILE2",
+      status: "failed" as const,
+      code: SHAREPOINT_REFUSAL_CODE.fileTooLarge,
+    };
+    for (const unsettled of [deferred(2), failed]) {
+      expect(sharepointImportChanges([created(1), unsettled])).toEqual({
+        type: "unknown",
+      });
+    }
   });
 
   test("re-sends only the files the last round deferred", () => {

@@ -42,7 +42,6 @@ import {
   documentTranslationPreparationOptions,
   type DocumentTranslationRun,
   documentTranslationRunOptions,
-  invalidateDocumentTranslationOutputQueries,
   isDocumentTranslationRunActive,
 } from "@/components/document-translation-queries";
 import {
@@ -77,6 +76,7 @@ import {
 import { ensureRouteQueryData } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type TranslateDocumentDialogCommonProps = {
   workspaceId: string;
@@ -436,11 +436,9 @@ const TranslationSession = (
           : {}),
       });
       detached(
-        invalidateDocumentTranslationOutputQueries(
-          queryClient,
-          workspaceId,
-          entityId,
-        ),
+        // The translation is a new document. The open source document did not
+        // change and must not refetch in place, which would reload Folio.
+        invalidateChangedEntities({ queryClient, workspaceId, entityIds: [] }),
         "translate-document-dialog.invalidate-entities",
       );
       return;

@@ -2366,12 +2366,12 @@ jobs:
             packages/cli/src/generated/document-version-upload-transport.ts \
             packages/cli/src/generated/mcp-contract.ts \
             packages/cli/src/generated/registry-snapshot.json \
-            apps/api/mcp-connect-tool-weights.json \
             packages/cli/src/generated/resource-tree.ts \
             packages/cli/src/generated/resources-snapshot.json \
             packages/cli/skills \
             packages/api-contract/src/mcp-chat-tool-policy.gen.ts \
             packages/api-contract/src/mcp-tool-names.gen.ts
+          bun scripts/check-connect-weight-files.ts
           bun scripts/check-cli-runtime-generation.ts
 
       - name: MCP app derived outputs guard

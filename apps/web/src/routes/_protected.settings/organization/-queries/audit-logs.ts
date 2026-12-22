@@ -63,7 +63,10 @@ type AuditLogsRequestQuery = {
   [Key in keyof AuditLogsPageKey]?: Exclude<AuditLogsPageKey[Key], undefined>;
 };
 
-export const fetchAuditLogs = async (query: AuditLogsPageKey) => {
+export const fetchAuditLogs = async (
+  query: AuditLogsPageKey,
+  signal: AbortSignal,
+) => {
   // Construct a query object with only defined keys to satisfy exactOptionalPropertyTypes
   const cleanedQuery: AuditLogsRequestQuery = {};
 
@@ -103,6 +106,7 @@ export const fetchAuditLogs = async (query: AuditLogsPageKey) => {
 
   const response = await api["audit-logs"].get({
     query: cleanedQuery,
+    fetch: { signal },
   });
   return unwrapApiResponse(response);
 };
@@ -110,7 +114,7 @@ export const fetchAuditLogs = async (query: AuditLogsPageKey) => {
 export const auditLogOptions = ({ viewer, key }: AuditLogOptionsInput) =>
   queryOptions({
     queryKey: auditLogKeys.filtered(viewer, key),
-    queryFn: async () => await fetchAuditLogs(key),
+    queryFn: async ({ signal }) => await fetchAuditLogs(key, signal),
     placeholderData: (previous, query) => {
       if (query === undefined) {
         return undefined;

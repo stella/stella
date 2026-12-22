@@ -1,0 +1,9 @@
+{
+  "name": "verify_quote",
+  "nameChars": 12,
+  "descriptionChars": 675,
+  "inputSchemaChars": 423,
+  "totalChars": 1110,
+  "estimatedTokens": 406,
+  "modelVisibleTokens": 406
+}
