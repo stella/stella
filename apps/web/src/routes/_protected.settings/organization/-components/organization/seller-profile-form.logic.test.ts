@@ -16,6 +16,7 @@ import {
 
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import type { SellerProfile } from "@/lib/organization/seller-profiles";
 
 import {
   SELLER_LOGO_ACCEPT,
@@ -287,8 +288,10 @@ describe("seller profile edits", () => {
     defaultCurrency: "EUR",
     footerNotes: null,
     invoiceLayout: DEFAULT_INVOICE_LAYOUT,
-  };
-  const edit = (change: Partial<typeof empty>) =>
+  } satisfies Partial<SellerProfile>;
+  const edit = (
+    change: Partial<v.InferInput<typeof schema>>,
+  ): Record<string, unknown> =>
     sellerProfilePatch({
       original,
       next: v.parse(schema, {

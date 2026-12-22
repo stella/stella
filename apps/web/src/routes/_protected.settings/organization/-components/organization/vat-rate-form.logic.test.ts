@@ -199,7 +199,9 @@ describe("VAT rate edits", () => {
     validFrom: "2024-02-29",
     validTo: "2025-01-01",
   } satisfies Partial<VatRate>;
-  const edit = (change: Partial<typeof raw>) =>
+  const edit = (
+    change: Partial<v.InferInput<typeof schema>>,
+  ): Record<string, unknown> =>
     vatRatePatch({
       original,
       next: v.parse(schema, { ...raw, validTo: "2025-01-01", ...change }),
