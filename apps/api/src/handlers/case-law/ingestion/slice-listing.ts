@@ -1,3 +1,4 @@
+// parser-output-unchanged: callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: Enforce a reconciliation page declaration in the shared proof reader without changing record parsing.
 /**
  * List one slice with main's persisted reconciliation keys. Court evidence is

@@ -1,3 +1,4 @@
+// parser-output-unchanged: callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: only the post-store measurement sees the header evidence.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: retain fetched PDF bodies and settle their raw pointers; parsing is unchanged.

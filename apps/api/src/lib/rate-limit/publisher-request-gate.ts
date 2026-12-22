@@ -1,3 +1,4 @@
+// parser-output-unchanged: process-local pacing is kept per publisher slot; answers are read as before.
 // parser-output-unchanged: The HUDOC timeout label only identifies gate reservation failures.
 // parser-output-unchanged: Polish VAT and KRS reserve new source-specific request slots. Existing case-law adapters keep their request budgets and parse the same payloads.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.

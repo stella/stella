@@ -1,3 +1,4 @@
+// parser-output-unchanged: [eu-ecj] callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: [eu-ecj] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: [eu-ecj] notice fields already kept in the stored notice are declared in the source field inventory; parsed output is unchanged.
