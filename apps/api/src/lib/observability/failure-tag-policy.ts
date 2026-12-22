@@ -327,6 +327,7 @@ export const TAGGED_FAILURE_REASON = {
   FreshLoginDeadlineError: "tagged_failure",
   GeneratedFileWriteError: "tagged_failure",
   GenerationLockTimeoutError: "tagged_failure",
+  GitIdentityError: "tagged_failure",
   GithubDeliveryError: "tagged_failure",
   GithubWriteError: "tagged_failure",
   GoldenQueryFileError: "tagged_failure",

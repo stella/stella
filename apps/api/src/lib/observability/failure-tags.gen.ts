@@ -312,6 +312,7 @@ export const FAILURE_TAGS = [
   "FreshLoginDeadlineError",
   "GeneratedFileWriteError",
   "GenerationLockTimeoutError",
+  "GitIdentityError",
   "GithubDeliveryError",
   "GithubWriteError",
   "GoldenQueryFileError",

@@ -144,6 +144,12 @@ const quoted = (value: string) =>
 /** A git config holding only the identity, alone in its private folder. */
 export type GitConfigFolder = { folder: string; file: string };
 
+const notWritten = (cause: unknown) =>
+  new GitIdentityError({
+    message: "The run's git config could not be written.",
+    cause,
+  });
+
 /**
  * Written to the computer's temp folder, not the chat's cache: a command the
  * member approved keeps every read limit but not the folders reopened inside
@@ -152,33 +158,37 @@ export type GitConfigFolder = { folder: string; file: string };
 export const writeGitIdentity = async (
   identity: GitIdentity,
 ): Promise<Result<GitConfigFolder, GitIdentityError>> => {
-  const written = await Result.tryPromise(async () => {
+  const made = await Result.tryPromise({
     // `mkdtemp` makes the folder for this user alone (0700).
-    const folder = await mkdtemp(
-      path.join(await realpath(tmpdir()), "stella-git-"),
-    );
-    const file = path.join(folder, "config");
-    const lines = IDENTITY_KEYS.flatMap((key) => {
-      const value = identity[key];
-      return value === undefined
-        ? []
-        : [`\t${key.slice("user.".length)} = ${quoted(value)}\n`];
-    });
-    const saved = await Result.tryPromise(async () => {
-      await writeFile(file, `[user]\n${lines.join("")}`, { mode: 0o600 });
-    });
-    if (Result.isError(saved)) {
-      await rm(folder, { recursive: true, force: true });
-      throw saved.error;
-    }
-    return { folder, file };
+    try: async () =>
+      await mkdtemp(path.join(await realpath(tmpdir()), "stella-git-")),
+    catch: notWritten,
   });
-  return Result.isError(written)
-    ? Result.err(
-        new GitIdentityError({
-          message: "The run's git config could not be written.",
-          cause: written.error,
-        }),
-      )
-    : Result.ok(written.value);
+  if (Result.isError(made)) {
+    return Result.err(made.error);
+  }
+  const folder = made.value;
+  const file = path.join(folder, "config");
+  const lines = IDENTITY_KEYS.flatMap((key) => {
+    const value = identity[key];
+    return value === undefined
+      ? []
+      : [`\t${key.slice("user.".length)} = ${quoted(value)}\n`];
+  });
+  const saved = await Result.tryPromise({
+    try: async () => {
+      await writeFile(file, `[user]\n${lines.join("")}`, { mode: 0o600 });
+    },
+    catch: notWritten,
+  });
+  if (Result.isOk(saved)) {
+    return Result.ok({ folder, file });
+  }
+  const removed = await Result.tryPromise({
+    try: async () => {
+      await rm(folder, { recursive: true, force: true });
+    },
+    catch: notWritten,
+  });
+  return Result.err(Result.isError(removed) ? removed.error : saved.error);
 };
