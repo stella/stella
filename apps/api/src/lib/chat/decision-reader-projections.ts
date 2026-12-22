@@ -12,7 +12,10 @@ import {
   READER_PROVISION_ANCHOR_MIN_CHARS,
 } from "@stll/api-contract/limits";
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
-import { provisionWordingOnDaySchema } from "@stll/api-contract/provision-wording-on-day";
+import {
+  boundedDaySchema,
+  provisionWordingOnDaySchema,
+} from "@stll/api-contract/provision-wording-on-day";
 import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { blockSchema } from "@stll/legal-ast/document-ast";
@@ -85,31 +88,38 @@ const citationAnchorSchema = v.strictObject({
   decisionId: v.string(),
   url: v.nullable(v.string()),
 });
-export const provisionAnchorSchema = v.strictObject({
-  url: v.nullable(v.string()),
-  pieceId: v.string(),
-  start: v.number(),
-  end: v.number(),
-  provision: v.strictObject({
-    document_id: v.pipe(v.string(), v.uuid()),
-    anchor: v.pipe(
-      v.string(),
-      v.minLength(READER_PROVISION_ANCHOR_MIN_CHARS),
-      v.maxLength(READER_PROVISION_ANCHOR_MAX_CHARS),
-    ),
-    cited_anchor: v.optional(
-      v.pipe(
+type DaySchema = v.GenericSchema<string>;
+
+/**
+ * From one day schema, so the served contract and the browser readers share
+ * one shape and differ only in how strictly they check the day.
+ */
+const provisionAnchorSchemaOf = <const TDay extends DaySchema>(day: TDay) =>
+  v.strictObject({
+    url: v.nullable(v.string()),
+    pieceId: v.string(),
+    start: v.number(),
+    end: v.number(),
+    provision: v.strictObject({
+      document_id: v.pipe(v.string(), v.uuid()),
+      anchor: v.pipe(
         v.string(),
         v.minLength(READER_PROVISION_ANCHOR_MIN_CHARS),
         v.maxLength(READER_PROVISION_ANCHOR_MAX_CHARS),
       ),
-    ),
-    // Absent from a page of a server that does not send it, which a card can
-    // meet while a deployment replaces its servers; it is read for today.
-    // The calendar check stays with the input, for the same reason as above.
-    as_of: v.optional(v.pipe(v.string(), v.isoDate(), v.maxLength(10))),
-  }),
-});
+      cited_anchor: v.optional(
+        v.pipe(
+          v.string(),
+          v.minLength(READER_PROVISION_ANCHOR_MIN_CHARS),
+          v.maxLength(READER_PROVISION_ANCHOR_MAX_CHARS),
+        ),
+      ),
+      // Absent from a page of a server that does not send it, which a card can
+      // meet while a deployment replaces its servers; it is read for today.
+      as_of: v.optional(day),
+    }),
+  });
+export const provisionAnchorSchema = provisionAnchorSchemaOf(boundedDaySchema);
 const blockFragmentSchema = v.strictObject({
   blockId: v.string(),
   offset: v.number(),
@@ -118,30 +128,35 @@ const blockFragmentSchema = v.strictObject({
 });
 // Metadata is shared by every outcome, so it is published once beside the
 // outcome union rather than inside each branch.
-export const blocksDecisionOutput = v.strictObject({
-  metadata: readerMetadataSchema,
-  content: v.variant("status", [
-    v.strictObject({
-      status: v.literal("available"),
-      phase: v.picklist(["blocks", "citations", "provisions"]),
-      otherEdition: v.optional(v.pipe(v.string(), v.nonEmpty())),
-      items: v.array(blockSchema),
-      blockFragments: v.array(blockFragmentSchema),
-      citationAnchors: v.array(citationAnchorSchema),
-      provisionAnchors: v.array(provisionAnchorSchema),
-      provisionStatus: v.nullable(
-        v.strictObject({ type: v.picklist(PROVISION_LINK_STATUS_TYPES) }),
-      ),
-      nextCursor: v.nullable(v.string()),
-      limit: v.literal(READER_PAGE_MAX_CHARS),
-    }),
-    v.strictObject({
-      status: v.literal("withheld"),
-      withheldReason: withheldReasonSchema,
-    }),
-    v.strictObject({ status: v.literal("unavailable") }),
-  ]),
-});
+export const blocksDecisionOutputOf = <const TDay extends DaySchema>(
+  day: TDay,
+) =>
+  v.strictObject({
+    metadata: readerMetadataSchema,
+    content: v.variant("status", [
+      v.strictObject({
+        status: v.literal("available"),
+        phase: v.picklist(["blocks", "citations", "provisions"]),
+        otherEdition: v.optional(v.pipe(v.string(), v.nonEmpty())),
+        items: v.array(blockSchema),
+        blockFragments: v.array(blockFragmentSchema),
+        citationAnchors: v.array(citationAnchorSchema),
+        provisionAnchors: v.array(provisionAnchorSchemaOf(day)),
+        provisionStatus: v.nullable(
+          v.strictObject({ type: v.picklist(PROVISION_LINK_STATUS_TYPES) }),
+        ),
+        nextCursor: v.nullable(v.string()),
+        limit: v.literal(READER_PAGE_MAX_CHARS),
+      }),
+      v.strictObject({
+        status: v.literal("withheld"),
+        withheldReason: withheldReasonSchema,
+      }),
+      v.strictObject({ status: v.literal("unavailable") }),
+    ]),
+  });
+export const browserBlocksDecisionOutput =
+  blocksDecisionOutputOf(boundedDaySchema);
 const previewHeading = v.strictObject({
   anchorId: v.string(),
   level: v.number(),

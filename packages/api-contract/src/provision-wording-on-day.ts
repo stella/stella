@@ -3,7 +3,11 @@ import * as v from "valibot";
 import { WORDING_UNDETERMINED_REASONS } from "@stll/legal-ast/provision-wording";
 
 const anchorSchema = v.pipe(v.string(), v.maxLength(1024));
-const daySchema = v.pipe(v.string(), v.maxLength(10));
+/**
+ * A calendar day as a bounded string, for browser-bundled readers. The API
+ * contract checks that the day exists.
+ */
+export const boundedDaySchema = v.pipe(v.string(), v.maxLength(10));
 const wordingTypeSchema = v.picklist(["until", "from"]);
 
 /** The most wordings of one provision a preview shows. */
@@ -17,7 +21,7 @@ export const provisionWordingOnDaySchema = v.variant("status", [
   v.strictObject({
     status: v.literal("dated"),
     type: wordingTypeSchema,
-    date: v.nullable(daySchema),
+    date: v.nullable(boundedDaySchema),
   }),
   /** No wording is determined for the day: the blocks hold every one. */
   v.strictObject({
@@ -28,7 +32,7 @@ export const provisionWordingOnDaySchema = v.variant("status", [
         v.strictObject({
           anchorId: anchorSchema,
           type: v.nullable(wordingTypeSchema),
-          date: v.nullable(daySchema),
+          date: v.nullable(boundedDaySchema),
           /** Where in the blocks this wording begins; null when it has no text. */
           blockId: v.nullable(anchorSchema),
         }),
