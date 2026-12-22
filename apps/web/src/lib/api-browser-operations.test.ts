@@ -70,11 +70,14 @@ test("the web reporting policy preserves payloads and still rejects protocol dri
         browserSchemaReporting,
       ).get();
       expect(result.status).toBe(status);
-      if (status === 200) {
-        expect(result.data).toEqual({});
-      } else {
-        expect(result.error).toEqual({ status, value: {} });
-      }
+      // Deliberately malformed fixtures cannot inhabit the declared response type.
+      const expected =
+        status === 200
+          ? { data: {}, error: null }
+          : { data: null, error: { status, value: {} } };
+      expect(
+        Bun.deepEquals({ data: result.data, error: result.error }, expected),
+      ).toBe(true);
       expect(capture).toHaveBeenLastCalledWith(
         expect.objectContaining({
           reason: "schema",
