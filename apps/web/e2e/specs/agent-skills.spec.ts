@@ -45,13 +45,8 @@ type CreateFromBlueprintOptions = {
   scope: "team" | "private";
 };
 
-// Opens the blueprint gallery from the new-skill page and lands in the new
-// draft's editor. Team scope is picked in the gallery; private is its default.
-const createSkillFromBlueprint = async ({
-  blueprint,
-  page,
-  scope,
-}: CreateFromBlueprintOptions): Promise<string> => {
+// Opens the new-skill page from the Tools catalogue and its blueprint gallery.
+const openBlueprintGallery = async (page: Page): Promise<Locator> => {
   await page.goto("/knowledge/tools?kind=skill", { waitUntil: "commit" });
   const addCustom = page.getByRole("button", { name: "Add custom" });
   await expect(addCustom).toBeVisible({
@@ -60,11 +55,21 @@ const createSkillFromBlueprint = async ({
   await addCustom.click();
   await page.getByRole("menuitem", { name: "Add skill" }).click();
   await page.getByRole("button", { name: "Start from a template" }).click();
-
   const gallery = page.getByRole("dialog", {
     name: "How should your skill work?",
   });
   await expect(gallery).toBeVisible();
+  return gallery;
+};
+
+// Creates a skill in the blueprint gallery and lands in the new draft's
+// editor. Team scope is picked in the gallery; private is its default.
+const createSkillFromBlueprint = async ({
+  blueprint,
+  page,
+  scope,
+}: CreateFromBlueprintOptions): Promise<string> => {
+  const gallery = await openBlueprintGallery(page);
   const visibility = gallery.getByRole("combobox", { name: "Visibility" });
   if (scope === "team") {
     await visibility.click();
@@ -309,20 +314,7 @@ test(
 
         // 4. The member starts a private skill from a blueprint; the gallery
         //    defaults to private visibility, and the draft is listed for them.
-        await memberPage.goto("/knowledge/tools?kind=skill", {
-          waitUntil: "commit",
-        });
-        const memberAddCustom = memberPage.getByRole("button", {
-          name: "Add custom",
-        });
-        await expect(memberAddCustom).toBeVisible({
-          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-        });
-        await memberAddCustom.click();
-        await memberPage.getByRole("menuitem", { name: "Add skill" }).click();
-        const memberGallery = memberPage.getByRole("dialog", {
-          name: "How should your skill work?",
-        });
+        const memberGallery = await openBlueprintGallery(memberPage);
         const answerFromSources = memberGallery.getByRole("button", {
           name: /Answer from sources/u,
         });

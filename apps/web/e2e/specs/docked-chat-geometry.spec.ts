@@ -216,10 +216,11 @@ const showRestoredDocument = async (
       level: 1,
     }),
   ).toBeAttached({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
-  const documentName = new RegExp(path.parse(fileTab.label).name, "u");
-  const railTab = page
-    .locator('[data-slot="inspector-rail-tab"]')
-    .and(page.getByRole("button", { name: documentName }));
+  // The rail names each tab after its document.
+  const railTab = page.getByRole("button", {
+    name: fileTab.label,
+    exact: true,
+  });
   const switcher = page.locator('[data-slot="inspector-tab-switcher"]:visible');
   await expect(railTab.or(switcher).first()).toBeVisible();
   if (await railTab.isVisible()) {
@@ -227,7 +228,11 @@ const showRestoredDocument = async (
     return;
   }
   await switcher.click();
-  await page.getByRole("menuitemradio", { name: documentName }).click();
+  await page
+    .getByRole("menuitemradio", {
+      name: new RegExp(path.parse(fileTab.label).name, "u"),
+    })
+    .click();
 };
 
 // Interleave route families between shard-sized blocks; keep viewports paired
