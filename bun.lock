@@ -2072,7 +2072,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.125.0",
+      "version": "0.125.1",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",

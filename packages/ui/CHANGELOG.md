@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.125.1
+
+### Patch Changes
+
+- [#12028](https://github.com/stella/stella/pull/12028) [`f6527a1`](https://github.com/stella/stella/commit/f6527a13f9c13a114f9f297cadb886a83bbfeeed) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `lucide-react` to `1.93.0`.
+
 ## 0.125.0
 
 ### Minor Changes
