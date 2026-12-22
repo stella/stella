@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "il provider AI usato dal tuo studio, oppure quello di stella AI",
       "control": "Non viene registrato nulla finché non premi Avvia registrazione. Metti in pausa, escludi app o elimina qualsiasi giorno quando vuoi.",
-      "detailsStay": "I titoli delle finestre, i nomi dei documenti e i domini dei siti restano su questo computer, a meno che tu non chieda una bozza di stella AI",
+      "detailsStay": "I titoli delle finestre, i nomi dei documenti e i domini dei siti restano su questo computer, a meno che non compaiano in una registrazione del tempo che crei o che tu non chieda una bozza di stella AI",
       "never": {
         "audio": "Audio del microfono",
         "keystrokes": "Tasti premuti o testo digitato",
@@ -175,7 +175,7 @@
       "recordedTitle": "Cosa viene registrato",
       "sent": {
         "aiDrafts": "Bozze di stella AI che richiedi, una volta consentite. Per ciascuna, stella AI usa: {inputs}. Tutto viene inviato a {provider} solo per scrivere la bozza; stella non salva la bozza né ciò che è stato inviato per crearla.",
-        "timeEntries": "Registrazioni del tempo che crei: pratica, data, durata, descrizione, stato di fatturabilità ed eventuali codici di fatturazione"
+        "timeEntries": "Registrazioni del tempo che crei: pratica, data, durata, descrizione (che può citare finestre e documenti), stato di fatturabilità ed eventuali codici di fatturazione"
       },
       "sentTitle": "Cosa lascia questo computer",
       "storedMac": "Cifrato su questo Mac, solo per il tuo account",

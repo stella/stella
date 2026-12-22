@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "dostawcy AI, z którego korzysta kancelaria, albo dostawcy stella AI",
       "control": "Nic nie jest zapisywane, dopóki nie klikniesz Rozpocznij zapis. W każdej chwili możesz wstrzymać zapis, wykluczyć aplikacje lub usunąć dowolny dzień.",
-      "detailsStay": "Tytuły okien, nazwy dokumentów i domeny witryn pozostają na tym komputerze, chyba że poprosisz stella AI o wersję roboczą",
+      "detailsStay": "Tytuły okien, nazwy dokumentów i domeny witryn pozostają na tym komputerze, chyba że znajdą się w utworzonym przez Ciebie wpisie czasu lub poprosisz stella AI o wersję roboczą",
       "never": {
         "audio": "Dźwięk z mikrofonu",
         "keystrokes": "Naciśnięcia klawiszy ani wpisywany tekst",
@@ -175,7 +175,7 @@
       "recordedTitle": "Co jest zapisywane",
       "sent": {
         "aiDrafts": "Propozycje stella AI, o które prosisz po wyrażeniu zgody. Do każdej stella AI używa: {inputs}. Wszystko trafia do {provider} wyłącznie w celu napisania propozycji; stella nie zapisuje propozycji ani tego, co wysłano w jej celu.",
-        "timeEntries": "Wpisy czasu, które tworzysz: sprawa, data, czas trwania, opis, rozliczalność i ewentualne kody rozliczeniowe"
+        "timeEntries": "Wpisy czasu, które tworzysz: sprawa, data, czas trwania, opis (może zawierać nazwy okien i dokumentów), rozliczalność i ewentualne kody rozliczeniowe"
       },
       "sentTitle": "Co opuszcza ten komputer",
       "storedMac": "Zaszyfrowane na tym Macu, tylko dla Twojego konta",

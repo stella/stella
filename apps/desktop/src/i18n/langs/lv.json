@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "jūsu biroja izmantotajam AI pakalpojumu sniedzējam vai stella AI pakalpojumu sniedzējam",
       "control": "Nekas netiek ierakstīts, kamēr nenospiežat Sākt ierakstīšanu. Jebkurā laikā varat pauzēt, izslēgt lietotnes vai dzēst jebkuru dienu.",
-      "detailsStay": "Logu nosaukumi, dokumentu nosaukumi un vietņu domēni paliek šajā datorā, ja vien nelūdzat stella AI sagatavot melnrakstu",
+      "detailsStay": "Logu nosaukumi, dokumentu nosaukumi un vietņu domēni paliek šajā datorā, ja vien tie nav jūsu izveidotā laika ierakstā un jūs nelūdzat stella AI sagatavot melnrakstu",
       "never": {
         "audio": "Skaņa no mikrofona",
         "keystrokes": "Taustiņu nospiešana vai ievadītais teksts",
@@ -175,7 +175,7 @@
       "recordedTitle": "Kas tiek ierakstīts",
       "sent": {
         "aiDrafts": "stella AI melnraksti, ko pieprasāt pēc atļaujas. Katram stella AI izmanto: {inputs}. Tas viss tiek nosūtīts {provider} tikai melnraksta uzrakstīšanai; stella nesaglabā ne melnrakstu, ne tam nosūtīto.",
-        "timeEntries": "Jūsu izveidotie laika ieraksti: lieta, datums, ilgums, apraksts, vai tas ir apmaksājams, un iespējamie norēķinu kodi"
+        "timeEntries": "Jūsu izveidotie laika ieraksti: lieta, datums, ilgums, apraksts (tajā var būt logu un dokumentu nosaukumi), vai tas ir apmaksājams, un iespējamie norēķinu kodi"
       },
       "sentTitle": "Kas atstāj šo datoru",
       "storedMac": "Šifrēts šajā Mac datorā, tikai jūsu kontam",

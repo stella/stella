@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "poskytovateli AI, kterého používá vaše kancelář, nebo poskytovateli stella AI",
       "control": "Nic se nezaznamenává, dokud nestisknete Začít zaznamenávat. Kdykoli můžete pozastavit, vyloučit aplikace nebo smazat kterýkoli den.",
-      "detailsStay": "Názvy oken, názvy dokumentů a domény webů zůstávají v tomto počítači, pokud si nevyžádáte návrh od služby stella AI",
+      "detailsStay": "Názvy oken, názvy dokumentů a domény webů zůstávají v tomto počítači, pokud nejsou v časovém záznamu, který vytvoříte, a nevyžádáte si návrh od služby stella AI",
       "never": {
         "audio": "Zvuk z mikrofonu",
         "keystrokes": "Stisky kláves ani psaný text",
@@ -175,7 +175,7 @@
       "recordedTitle": "Co se zaznamenává",
       "sent": {
         "aiDrafts": "Návrhy od služby stella AI, o které po udělení souhlasu požádáte. Ke každému stella AI použije: {inputs}. Vše jde k {provider}, jen kvůli napsání návrhu; stella návrh ani to, co se kvůli němu odeslalo, neukládá.",
-        "timeEntries": "Časové záznamy, které vytvoříte: spis, datum, délka, popis, fakturovatelnost a případné fakturační kódy"
+        "timeEntries": "Časové záznamy, které vytvoříte: spis, datum, délka, popis (může obsahovat názvy oken a dokumentů), fakturovatelnost a případné fakturační kódy"
       },
       "sentTitle": "Co opouští tento počítač",
       "storedMac": "Šifrováno v tomto Macu, jen pro váš účet",

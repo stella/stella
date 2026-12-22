@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "den KI-Anbieter Ihrer Kanzlei oder den von stella KI",
       "control": "Nichts wird aufgezeichnet, bevor Sie auf Aufzeichnung starten klicken. Pausieren, Apps ausschließen oder Tage löschen können Sie jederzeit.",
-      "detailsStay": "Fenstertitel, Dokumentnamen und Website-Domains bleiben auf diesem Computer, sofern Sie keinen Entwurf von stella KI anfordern",
+      "detailsStay": "Fenstertitel, Dokumentnamen und Website-Domains bleiben auf diesem Computer, es sei denn, sie stehen in einem von Ihnen angelegten Zeiteintrag oder Sie fordern einen Entwurf von stella KI an",
       "never": {
         "audio": "Ton vom Mikrofon",
         "keystrokes": "Tastenanschläge oder getippter Text",
@@ -175,7 +175,7 @@
       "recordedTitle": "Was aufgezeichnet wird",
       "sent": {
         "aiDrafts": "Entwürfe von stella KI, die Sie nach erteilter Einwilligung anfordern. Für jeden nutzt stella KI: {inputs}. All das geht an {provider}, nur um den Entwurf zu schreiben; stella speichert weder den Entwurf noch das dafür Gesendete.",
-        "timeEntries": "Zeiteinträge, die Sie anlegen: Akte, Datum, Dauer, Beschreibung, Abrechenbarkeit und etwaige Abrechnungscodes"
+        "timeEntries": "Zeiteinträge, die Sie anlegen: Akte, Datum, Dauer, Beschreibung (die Fenster und Dokumente nennen kann), Abrechenbarkeit und etwaige Abrechnungscodes"
       },
       "sentTitle": "Was diesen Computer verlässt",
       "storedMac": "Verschlüsselt auf diesem Mac, nur für Ihr Konto",

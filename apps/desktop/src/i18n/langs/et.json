@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "teie büroo kasutatavale AI-teenuse pakkujale või stella AI pakkujale",
       "control": "Midagi ei salvestata enne, kui vajutate nuppu Alusta salvestamist. Peatage, välistage rakendusi või kustutage mis tahes päev, millal soovite.",
-      "detailsStay": "Akende pealkirjad, dokumentide nimed ja saitide domeenid jäävad sellesse arvutisse, kui te ei küsi stella AI-lt mustandit",
+      "detailsStay": "Akende pealkirjad, dokumentide nimed ja saitide domeenid jäävad sellesse arvutisse, kui need ei ole teie loodud ajakandes ja te ei küsi stella AI-lt mustandit",
       "never": {
         "audio": "Mikrofoni heli",
         "keystrokes": "Klahvivajutused või sisestatud tekst",
@@ -175,7 +175,7 @@
       "recordedTitle": "Mida salvestatakse",
       "sent": {
         "aiDrafts": "stella AI mustandid, mida pärast lubamist küsite. Iga mustandi jaoks kasutab stella AI: {inputs}. Kõik see läheb {provider} ainult mustandi kirjutamiseks; stella ei salvesta mustandit ega selle jaoks saadetut.",
-        "timeEntries": "Teie loodud ajakanded: toimik, kuupäev, kestus, kirjeldus, arveldatavus ja võimalikud arvelduskoodid"
+        "timeEntries": "Teie loodud ajakanded: toimik, kuupäev, kestus, kirjeldus (milles võib olla akende ja dokumentide nimesid), arveldatavus ja võimalikud arvelduskoodid"
       },
       "sentTitle": "Mis sellest arvutist lahkub",
       "storedMac": "Krüptitud selles Macis, ainult teie kontole",

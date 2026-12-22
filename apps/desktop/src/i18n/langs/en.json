@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "the AI provider your firm uses, or stella AI's",
       "control": "Nothing is recorded until you press Start recording. Pause, exclude apps or delete any day whenever you like.",
-      "detailsStay": "Window titles, document names and site domains stay on this computer unless you ask for a stella AI draft",
+      "detailsStay": "Window titles, document names and site domains stay on this computer unless they are in a time entry you create or you ask for a stella AI draft",
       "never": {
         "audio": "Sound from the microphone",
         "keystrokes": "Keystrokes or typed text",
@@ -175,7 +175,7 @@
       "recordedTitle": "What is recorded",
       "sent": {
         "aiDrafts": "stella AI drafts you ask for, once allowed. For each, stella AI uses: {inputs}. All of it goes to {provider} only to write the draft; stella does not save the draft or what was sent for it.",
-        "timeEntries": "Time entries you create: matter, date, duration, description, billable status and any billing codes"
+        "timeEntries": "Time entries you create: matter, date, duration, description (which may name windows and documents), billable status and any billing codes"
       },
       "sentTitle": "What leaves this computer",
       "storedMac": "Encrypted on this Mac, for your account only",

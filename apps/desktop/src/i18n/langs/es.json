@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "al proveedor de IA que usa tu despacho, o al de stella IA",
       "control": "No se registra nada hasta que pulses Empezar a registrar. Puedes pausar, excluir aplicaciones o eliminar cualquier día cuando quieras.",
-      "detailsStay": "Los títulos de las ventanas, los nombres de los documentos y los dominios se quedan en este equipo, salvo que solicites un borrador de stella IA",
+      "detailsStay": "Los títulos de las ventanas, los nombres de los documentos y los dominios se quedan en este equipo, salvo que figuren en un registro de tiempo que crees o que solicites un borrador de stella IA",
       "never": {
         "audio": "Sonido del micrófono",
         "keystrokes": "Pulsaciones de teclas o texto escrito",
@@ -175,7 +175,7 @@
       "recordedTitle": "Qué se registra",
       "sent": {
         "aiDrafts": "Borradores de stella IA que pidas, una vez permitidos. Para cada uno, stella IA usa: {inputs}. Todo va {provider} solo para redactar el borrador; stella no guarda el borrador ni lo que se envió para él.",
-        "timeEntries": "Registros de tiempo que crees: asunto, fecha, duración, descripción, si es facturable y los códigos de facturación que tenga"
+        "timeEntries": "Registros de tiempo que crees: asunto, fecha, duración, descripción (que puede nombrar ventanas y documentos), si es facturable y los códigos de facturación que tenga"
       },
       "sentTitle": "Qué sale de este ordenador",
       "storedMac": "Cifrado en este Mac, solo para su cuenta",

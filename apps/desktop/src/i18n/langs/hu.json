@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "az irodája által használt AI-szolgáltatóhoz vagy a stella AI szolgáltatójához",
       "control": "Semmi sem kerül rögzítésre, amíg nem kattint a Rögzítés indítása gombra. Bármikor szüneteltethet, kizárhat alkalmazásokat vagy törölhet bármely napot.",
-      "detailsStay": "Az ablakcímek, a dokumentumnevek és a domainnevek ezen a számítógépen maradnak, hacsak nem kér tervezetet a stella AI-tól",
+      "detailsStay": "Az ablakcímek, a dokumentumnevek és a domainnevek ezen a számítógépen maradnak, hacsak nem szerepelnek egy Ön által létrehozott időbejegyzésben, vagy nem kér tervezetet a stella AI-tól",
       "never": {
         "audio": "A mikrofon hangját",
         "keystrokes": "Billentyűleütéseket vagy begépelt szöveget",
@@ -175,7 +175,7 @@
       "recordedTitle": "Mit rögzít",
       "sent": {
         "aiDrafts": "Az Ön által kért stella AI-javaslatok, engedélyezés után. Mindegyikhez a stella AI ezeket használja: {inputs}. Mindez csak a javaslat megírásához kerül {provider}; a stella sem a javaslatot, sem a hozzá elküldött adatokat nem menti.",
-        "timeEntries": "Az Ön által létrehozott időbejegyzések: ügy, dátum, időtartam, leírás, számlázhatóság és az esetleges számlázási kódok"
+        "timeEntries": "Az Ön által létrehozott időbejegyzések: ügy, dátum, időtartam, leírás (amely ablakokat és dokumentumokat is megnevezhet), számlázhatóság és az esetleges számlázási kódok"
       },
       "sentTitle": "Mi hagyja el ezt a számítógépet",
       "storedMac": "Titkosítva ezen a Macen, csak az Ön fiókjához",

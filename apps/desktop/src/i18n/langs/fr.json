@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "le fournisseur d’IA de votre cabinet, ou celui de stella AI",
       "control": "Rien n'est enregistré tant que vous n'avez pas cliqué sur Commencer l'enregistrement. Mettez en pause, excluez des apps ou supprimez une journée quand vous le souhaitez.",
-      "detailsStay": "Les titres des fenêtres, les noms des documents et les domaines restent sur cet ordinateur, sauf si vous demandez un brouillon à stella AI",
+      "detailsStay": "Les titres des fenêtres, les noms des documents et les domaines restent sur cet ordinateur, sauf s’ils figurent dans une saisie de temps que vous créez ou si vous demandez un brouillon à stella AI",
       "never": {
         "audio": "Le son du micro",
         "keystrokes": "Frappes au clavier ou texte saisi",
@@ -175,7 +175,7 @@
       "recordedTitle": "Ce qui est enregistré",
       "sent": {
         "aiDrafts": "Brouillons de stella AI que vous demandez, une fois autorisés. Pour chacun, stella AI utilise : {inputs}. Le tout part chez {provider}, uniquement pour rédiger le brouillon ; stella ne conserve ni le brouillon ni ce qui a été envoyé pour lui.",
-        "timeEntries": "Saisies de temps que vous créez : dossier, date, durée, description, caractère facturable et éventuels codes de facturation"
+        "timeEntries": "Saisies de temps que vous créez : dossier, date, durée, description (qui peut citer des fenêtres et des documents), caractère facturable et éventuels codes de facturation"
       },
       "sentTitle": "Ce qui quitte cet ordinateur",
       "storedMac": "Chiffré sur ce Mac, pour votre compte uniquement",

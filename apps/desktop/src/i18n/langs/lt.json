@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "jūsų kontoros naudojamam DI teikėjui arba stella DI teikėjui",
       "control": "Niekas neįrašoma, kol nepaspausite Pradėti įrašyti. Bet kada galite pristabdyti, išskirti programas ar ištrinti bet kurią dieną.",
-      "detailsStay": "Langų pavadinimai, dokumentų vardai ir svetainių domenai lieka šiame kompiuteryje, nebent paprašysite stella DI juodraščio",
+      "detailsStay": "Langų pavadinimai, dokumentų vardai ir svetainių domenai lieka šiame kompiuteryje, nebent jie yra jūsų sukurtame laiko įraše arba paprašysite stella DI juodraščio",
       "never": {
         "audio": "Mikrofono garsas",
         "keystrokes": "Klavišų paspaudimai ar įvestas tekstas",
@@ -175,7 +175,7 @@
       "recordedTitle": "Kas įrašoma",
       "sent": {
         "aiDrafts": "stella DI juodraščiai, kurių paprašote leidę. Kiekvienam stella DI naudoja: {inputs}. Visa tai siunčiama {provider} tik juodraščiui parašyti; stella nesaugo nei juodraščio, nei to, kas jam buvo išsiųsta.",
-        "timeEntries": "Jūsų sukurti laiko įrašai: byla, data, trukmė, aprašas, ar apmokamas ir galimi atsiskaitymo kodai"
+        "timeEntries": "Jūsų sukurti laiko įrašai: byla, data, trukmė, aprašas (jame gali būti langų ir dokumentų pavadinimų), ar apmokamas ir galimi atsiskaitymo kodai"
       },
       "sentTitle": "Kas palieka šį kompiuterį",
       "storedMac": "Užšifruota šiame „Mac“, tik jūsų paskyrai",

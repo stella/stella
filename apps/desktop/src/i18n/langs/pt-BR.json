@@ -157,7 +157,7 @@
       },
       "aiDraftProvider": "o provedor de IA que o escritório usa, ou o da stella IA",
       "control": "Nada é registrado até você clicar em Começar a registrar. Pause, exclua apps ou apague qualquer dia quando quiser.",
-      "detailsStay": "Os títulos das janelas, os nomes dos documentos e os domínios ficam neste computador, a menos que você peça um rascunho à stella IA",
+      "detailsStay": "Os títulos das janelas, os nomes dos documentos e os domínios ficam neste computador, a menos que estejam em um lançamento de horas que você cria ou que você peça um rascunho à stella IA",
       "never": {
         "audio": "Som do microfone",
         "keystrokes": "Teclas digitadas ou texto",
@@ -175,7 +175,7 @@
       "recordedTitle": "O que é registrado",
       "sent": {
         "aiDrafts": "Rascunhos da stella IA que você pede, depois de permitir. Para cada um, a stella IA usa: {inputs}. Tudo vai para {provider} só para redigir o rascunho; a stella não salva o rascunho nem o que foi enviado para ele.",
-        "timeEntries": "Lançamentos de horas que você cria: caso, data, duração, descrição, se é faturável e eventuais códigos de faturamento"
+        "timeEntries": "Lançamentos de horas que você cria: caso, data, duração, descrição (que pode citar janelas e documentos), se é faturável e eventuais códigos de faturamento"
       },
       "sentTitle": "O que sai deste computador",
       "storedMac": "Criptografado neste Mac, só para a sua conta",
