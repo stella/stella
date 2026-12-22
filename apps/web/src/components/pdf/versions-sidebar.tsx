@@ -523,6 +523,9 @@ const VersionItem = ({
       ? { added: version.diffWordsAdded, removed: version.diffWordsRemoved }
       : null;
 
+  const saveLabel = async (label: string) =>
+    await onSetLabel(version.id, label);
+
   return (
     <div key={version.id}>
       {showPhaseDivider && <div className="border-border my-1 border-t" />}
@@ -616,7 +619,7 @@ const VersionItem = ({
           <div className="px-2 py-1.5">
             <VersionLabelForm
               onSaved={() => setContextAnchor(null)}
-              onSubmit={async (label) => await onSetLabel(version.id, label)}
+              onSubmit={saveLabel}
             />
           </div>
 
