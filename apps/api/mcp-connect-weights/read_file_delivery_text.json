@@ -1,0 +1,9 @@
+{
+  "name": "read_file_delivery_text",
+  "nameChars": 23,
+  "descriptionChars": 269,
+  "inputSchemaChars": 422,
+  "totalChars": 714,
+  "estimatedTokens": 274,
+  "modelVisibleTokens": 274
+}

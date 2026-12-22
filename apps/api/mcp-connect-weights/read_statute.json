@@ -1,0 +1,9 @@
+{
+  "name": "read_statute",
+  "nameChars": 12,
+  "descriptionChars": 540,
+  "inputSchemaChars": 1053,
+  "totalChars": 1605,
+  "estimatedTokens": 623,
+  "modelVisibleTokens": 623
+}

@@ -74,6 +74,7 @@
     "scripts/check-cli-release-coupling.test.ts",
     "scripts/check-cli-release-coupling.ts",
     "scripts/check-cli-runtime-generation.ts",
+    "scripts/check-connect-weight-files.ts",
     "scripts/check-dead-columns.test.ts",
     "scripts/check-dead-columns.ts",
     "scripts/check-desktop-rust-inputs.test.ts",

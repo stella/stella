@@ -1,0 +1,9 @@
+{
+  "name": "read_capability",
+  "nameChars": 15,
+  "descriptionChars": 364,
+  "inputSchemaChars": 913,
+  "totalChars": 1292,
+  "estimatedTokens": 507,
+  "modelVisibleTokens": null
+}
