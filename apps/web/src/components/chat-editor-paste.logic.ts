@@ -1,5 +1,7 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 
+import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
+
 import { readDecisionPassage } from "./chat-decision-passage";
 import type { DecisionPassage } from "./chat-decision-passage";
 import { shouldChipPaste } from "./chat-pasted-text";
@@ -54,14 +56,5 @@ export const readChatPaste = (clipboard: PasteClipboard | null): ChatPaste => {
   if (shouldChipPaste(text)) {
     return { type: "chip", text };
   }
-  const content: JSONContent[] = [];
-  for (const [index, line] of text.split(/\r\n?|\n/u).entries()) {
-    if (index > 0) {
-      content.push({ type: "hardBreak" });
-    }
-    if (line !== "") {
-      content.push({ type: "text", text: line });
-    }
-  }
-  return { type: "text", content };
+  return { type: "text", content: chatDraftTextContent(text) };
 };

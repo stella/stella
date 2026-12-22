@@ -22,7 +22,7 @@ The runner warns when a shared batch's measured peak passes 80% of its cap: its 
 
 ## Hung-process diagnostics
 
-The API runner prints each child's timestamp, lane, PID and file list as soon as it starts, even when completed batch output is grouped. CI streams Turbo output and uploads an `api-test-diagnostics-<shard>` artifact on success, failure or cancellation. It includes the dry execution plan, task output, per-child JUnit XML, rolling raw logs, `active.json`, and `failure.json` when a watchdog or signal stops the run. Artifacts expire after seven days.
+The API runner prints each child's timestamp, lane, PID and file list as soon as it starts, even when completed batch output is grouped. CI streams Turbo output and uploads an `api-test-diagnostics-<shard>` artifact on failure, timeout or cancellation. It includes the dry execution plan, task output, per-child JUnit XML, rolling raw logs, `active.json`, and `failure.json` when a watchdog or signal stops the run. Artifacts expire after seven days.
 
 `API_TEST_ARTIFACT_DIR` selects the diagnostics directory (CI uses the runner temporary directory); local runs use a fresh temporary directory. Each child's two raw log segments total at most 4 MiB, preserving recent stdout/stderr. Timeout diagnostics print the last 16 KiB for every active child. `failure.json` preserves the active identities at the first stop; `active.json` reflects current processes. JUnit is written at child completion, so raw logs and the failure registry are the evidence for a child terminated before XML is produced.
 

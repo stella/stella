@@ -22,7 +22,7 @@ const { act, cleanup, fireEvent, render, waitFor, within } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
-const { roleOptions } = await import("@/lib/auth-queries");
+const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { workspacesNavigationOptions } =
@@ -83,6 +83,15 @@ const serve = ({
       const method =
         init?.method ?? (input instanceof Request ? input.method : "GET");
       paths.push(url.pathname);
+      if (url.pathname.endsWith("/get-session")) {
+        return Response.json({
+          session: {
+            userId: CALLER.userId,
+            activeOrganizationId: CALLER.organizationId,
+          },
+          user: { id: CALLER.userId, email: "member@example.test" },
+        });
+      }
       if (
         failRead &&
         (url.pathname === WORKSPACES_NAVIGATION_PATH ||
@@ -334,7 +343,10 @@ describe("time billing access follows the caller's server decision", () => {
 
   test("opting in and out reconciles navigation with the server", async () => {
     const paths = serve();
-    const view = renderShell(newQueryClient());
+    const queryClient = newQueryClient();
+    // The signed-in frame has read the session; a save refreshes for its owner.
+    await queryClient.query(sessionOptions);
+    const view = renderShell(queryClient);
     await waitFor(() =>
       expect(
         view.getAllByText(messages.common.timeBilling).length,

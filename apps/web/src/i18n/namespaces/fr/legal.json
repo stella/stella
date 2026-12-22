@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Libellé de l'édition",
     "editionLabelPlaceholder": "2e édition, 2025",
+    "editionNotStated": "Édition non précisée",
     "editionsCount": "{count, plural, one {# edition} many {# editions} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "Aucun ouvrage de référence dans votre bibliothèque pour le moment.",
@@ -764,8 +765,8 @@
     "isbnLabel": "ISBN",
     "isbnPlaceholder": "Auto-validated",
     "jurisdictionLabel": "Jurisdiction",
-    "legalStateAsOf": "Legal state as of {date}",
-    "legalStateLabel": "Legal state",
+    "legalStateAsOf": "État du droit au {date}",
+    "legalStateLabel": "État du droit",
     "linkedToCaseLaw": "Linked to case law",
     "matchProgress": "Match {current} of {total} in chapter",
     "newCollection": "Nouvelle collection",
@@ -819,7 +820,7 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Commentaire du Code civil",
-    "yearLabel": "Year"
+    "yearLabel": "Année"
   },
   "knowledge": {
     "agentSkills": {

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -15,6 +16,8 @@ type LibraryBookSection = {
   plainText: string;
   /** One numbered page of its own when absent. */
   pages?: readonly { printedPage?: string; pdfPageIndex?: number }[];
+  /** Position of the section this one is under; a top section when absent. */
+  parent?: number;
 };
 
 type SeedLibraryBookOptions = {
@@ -99,7 +102,12 @@ export const seedLibraryBook = async ({
           sectionIndex,
           slug: `section-${String(sectionIndex)}`,
           title: section.title,
-          headingLevel: 1,
+          headingLevel: section.parent === undefined ? 1 : 2,
+          parentSectionId:
+            section.parent === undefined
+              ? null
+              : (revision.sections.at(section.parent)?.id ??
+                panic("The parent section exists")),
           blocks: [],
           plainText: section.plainText,
           searchVector: sql`to_tsvector('simple', ${section.plainText})`,

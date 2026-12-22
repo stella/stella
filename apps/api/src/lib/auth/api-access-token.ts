@@ -593,6 +593,22 @@ export const API_OAUTH_ROUTES = {
     handler: "apps/api/src/handlers/me/push-devices/unregister.ts",
     uncataloged: "native_device",
   },
+  // How each kind of notification reaches the person, set in the phone app's
+  // settings. Only the person's own preferences; an agent never sets how a
+  // person is reached, so the handlers stay internal and the routes open for
+  // the phone app's token alone.
+  "GET /v1/me/notification-preferences": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/me/notification-preferences/get.ts",
+    uncataloged: "auth_plumbing",
+    client: "mobile",
+  },
+  "PATCH /v1/me/notification-preferences": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/me/notification-preferences/update.ts",
+    uncataloged: "auth_plumbing",
+    client: "mobile",
+  },
   // The phone that shows the person's timer on its Lock Screen: the same
   // reasoning, for the person's own phone rows.
   "PUT /v1/me/timer-activity-devices/:deviceId": {

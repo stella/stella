@@ -998,6 +998,59 @@
   "network": {
     "offline": "Võrguühenduseta · muudatused sünkroonitakse ühenduse taastumisel"
   },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-post",
+        "inApp": "Rakenduses",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kui teie organisatsioon avaldab teadaande.",
+          "title": "Teadaanded"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kui töövoog ootab teie kinnitust.",
+          "title": "Kinnitused"
+        },
+        "flowRunCompleted": {
+          "description": "Kui teie käivitatud töövoog lõpeb.",
+          "title": "Lõpetatud töövood"
+        },
+        "flowRunFailed": {
+          "description": "Kui teie käivitatud töövoog ebaõnnestub.",
+          "title": "Ebaõnnestunud töövood"
+        },
+        "localRunLimitReset": {
+          "description": "Kui teie arvutis olev programmeerimisagent saab jätkata vestlust, mille kohta küsisite.",
+          "title": "Agent saab jätkata"
+        },
+        "mention": {
+          "description": "Kui keegi mainib teid kommentaaris.",
+          "title": "Mainimised"
+        },
+        "reportExportFailed": {
+          "description": "Kui teie käivitatud aruande eksport ebaõnnestub.",
+          "title": "Ebaõnnestunud aruandeekspordid"
+        },
+        "reportExportSucceeded": {
+          "description": "Kui teie käivitatud aruande eksport on valmis.",
+          "title": "Valmis aruandeekspordid"
+        },
+        "taskAssigned": {
+          "description": "Kui keegi määrab teile ülesande.",
+          "title": "Määratud ülesanded"
+        }
+      },
+      "loadFailed": "Teie teavituste seadeid ei õnnestunud laadida.",
+      "pushNotAllowed": "Push-teavitused pole selles telefonis stella jaoks sisse lülitatud. Lubage teavitused seadetes ja tulge siis siia tagasi.",
+      "pushUnsupported": "See rakenduse versioon ei saa push-teavitusi vastu võtta.",
+      "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
+      "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
+    },
+    "title": "Teavitused"
+  },
   "palette": {
     "noResults": "Päringule „{query}” ei vasta midagi",
     "placeholder": "Otsi toimikuid ja vestlusi või käivita käsk"

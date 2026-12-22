@@ -12,10 +12,12 @@ import type {
   ApprovalToolName,
   ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools-types";
+import type { ChatQuestionAnswers } from "@/features/chat/chat-question-answers";
 import type {
   ChatBrowserGate,
   ChatSendMessageOptions,
 } from "@/features/chat/chat-runtime";
+import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 
 export type NormalConnectionAction = "preserve" | "replace-with-receipt-only";
 
@@ -47,6 +49,12 @@ export type RequestSecretDecision =
  */
 type ChatApprovalContextValue = {
   activeOrganizationId: string;
+  /** The surface's thread, whose composer keeps words typed into a card that
+   *  closed unsent. */
+  threadRef: ChatThreadRef;
+  /** Where the member's answers to the thread's questions are, as the
+   *  runtime holds them (`ChatRuntimeSnapshot.questionAnswers`). */
+  questionAnswers: ChatQuestionAnswers;
   /**
    * The approvals the thread already waited on when the page opened it
    * (`ChatRuntime.approvalIdsAwaitedAtOpen`). A card among them never

@@ -17,7 +17,8 @@ import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
  * password the harness asked for), and every queued command is kept until its
  * run is deleted, so a stored `run.answer` holds its answers encrypted for
  * the run's organization. They are opened only to compose the frame sent to
- * the computer, and never logged.
+ * the computer and to tell the same answer again from a different one, and
+ * never logged.
  */
 
 export type RunAnswerMessage = Extract<

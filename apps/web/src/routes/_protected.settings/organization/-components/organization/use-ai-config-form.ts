@@ -23,14 +23,13 @@ import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { invalidateAIConfigurationCaches } from "@/lib/organization/ai-config-cache";
 import {
   aiAvailabilityOptions,
-  aiConfigKeys,
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useAISettingsKeys } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-keys";
 import { useAISettingsToggles } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-toggles";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
@@ -66,7 +65,7 @@ const AI_CONFIG_MUTATION_OPTIONS = {
     type: "handler",
     handlerId: "useAIConfigForm.aiMutation.useSettingsMutation",
   },
-  invalidate: aiConfigKeys.all,
+  saveOrder: SETTINGS_SAVE_ORDER.aiConfig,
 } as const;
 
 type AIConfigChangeOptions = {
@@ -218,7 +217,8 @@ export const useAIConfigForm = ({
     (!isAIDirty || canSaveAI) &&
     dirtyAuxiliarySections.every((section) => section.canSave);
 
-  const refresh = async (configured: boolean) => {
+  // Chat can use the change at once; the declared write reads the rest again.
+  const showAvailability = (configured: boolean) => {
     if (config !== null) {
       queryClient.setQueryData(
         aiAvailabilityOptions({ organizationId }).queryKey,
@@ -230,7 +230,6 @@ export const useAIConfigForm = ({
           }),
       );
     }
-    await invalidateAIConfigurationCaches(queryClient, organizationId);
   };
 
   const showSavedConfig = (sent: SentAIConfigChange) => {
@@ -298,7 +297,7 @@ export const useAIConfigForm = ({
       return "failed";
     }
     showSavedConfig(sent.value);
-    await refresh(sent.value.type === "saved");
+    showAvailability(sent.value.type === "saved");
     setFeedback({ status: "idle" });
     return "saved";
   };

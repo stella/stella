@@ -320,6 +320,7 @@ export const ChatTabPanel = ({
     isLoadingOlder,
     loadOlderError,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     continuePausedTurn,
     resendLatestMessage,
@@ -762,7 +763,9 @@ export const ChatTabPanel = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -781,7 +784,9 @@ export const ChatTabPanel = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,

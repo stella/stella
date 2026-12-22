@@ -64,6 +64,7 @@ unsafe_code = "forbid"
 # crate: `stella-pkcs11-helper` loads it in a process of its own.
 [workspace]
 members = [
+  "crates/image-text",
   "crates/macos-park",
   "crates/macos-signing",
   "crates/pkcs11",
@@ -166,6 +167,7 @@ serde_json = "1"
 sys-locale = "0.3"
 sha2 = "0.11"
 tar = { version = "0.4", default-features = false }
+stella-desktop-image-text = { path = "crates/image-text", version = "0.0.1" }
 stella-desktop-pkcs11 = { path = "crates/pkcs11", version = "0.0.1" }
 stella-desktop-recording = { path = "crates/recording", version = "0.0.1" }
 stella-desktop-signing-core = { path = "crates/signing-core", version = "0.0.1" }

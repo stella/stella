@@ -202,6 +202,26 @@
     "matters.personal": [
       "es"
     ],
+    "notifications.preferences.channel.email": [
+      "it"
+    ],
+    "notifications.preferences.channel.push": [
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "it",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "notifications.preferences.kinds.mention.title": [
+      "fr"
+    ],
     "scan.defaultName": [
       "de"
     ],

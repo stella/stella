@@ -116,7 +116,7 @@ type InspectGroupProposal = {
   readonly suggestedTitle: string;
   readonly titleSource: string;
   readonly authors: readonly string[];
-  readonly editionLabel: string;
+  readonly editionLabel: string | null;
   readonly publicationYear: number | null;
   readonly publisher: string | null;
   readonly isbn: string | null;
@@ -220,7 +220,7 @@ const inspectGroupProposalSchema = v.object({
   suggestedTitle: v.string(),
   titleSource: v.string(),
   authors: v.array(v.string()),
-  editionLabel: v.string(),
+  editionLabel: v.nullable(v.string()),
   publicationYear: v.nullable(v.number()),
   publisher: v.nullable(v.string()),
   isbn: v.nullable(v.string()),
@@ -556,7 +556,9 @@ export const importLibraryFiles = async ({
 
   const inspected = await dependencies.invoke(
     LIBRARY_IMPORT_CAPABILITIES.inspect,
-    { body: { uploads } },
+    {
+      body: { uploads },
+    },
   );
   if (inspected.status !== "ok") {
     return Result.err(invocationFailure(inspected));
@@ -601,7 +603,9 @@ export const importLibraryFiles = async ({
   });
   const committed = await dependencies.invoke(
     LIBRARY_IMPORT_CAPABILITIES.commit,
-    { body: { manifest, uploads } },
+    {
+      body: { manifest, uploads },
+    },
   );
   if (committed.status !== "ok") {
     return Result.err(invocationFailure(committed));

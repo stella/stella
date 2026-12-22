@@ -1,7 +1,8 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { StoredSession } from "./session";
-import { createSessionEndBoundary } from "./session-end";
+import type { AccessTokenSource, StoredSession } from "./session";
+import { createSessionEndBoundary, createSessionEndings } from "./session-end";
 
 const SESSION: StoredSession = {
   signInId: "sign-in-1",
@@ -71,5 +72,50 @@ describe("session end boundary", () => {
     await boundary.run("ended", SESSION);
 
     expect(finished).toBe(true);
+  });
+});
+
+describe("ending a session once", () => {
+  const source: AccessTokenSource = {
+    session: () => undefined,
+    accessToken: async () => await Promise.resolve(Result.ok("access")),
+    invalidate: () => undefined,
+  };
+
+  test("a second caller joins the ending under way", async () => {
+    const endings = createSessionEndings();
+    const first = Promise.withResolvers<Result<void, never>>();
+    let runs = 0;
+    const end = async () => {
+      runs += 1;
+      return await first.promise;
+    };
+    const both = Promise.all([
+      endings.run(source, end),
+      endings.run(source, end),
+    ]);
+    expect(endings.has(source)).toBeTrue();
+    first.resolve(Result.ok(undefined));
+
+    expect((await both).every((outcome) => outcome.isOk())).toBeTrue();
+    expect(runs).toBe(1);
+  });
+
+  test("a session that was kept, or whose ending broke off, can end again", async () => {
+    const endings = createSessionEndings();
+    const done = async () => await Promise.resolve(Result.ok(undefined));
+    await endings.run(source, done);
+    expect(endings.has(source)).toBeTrue();
+    endings.kept(source);
+    expect(endings.has(source)).toBeFalse();
+
+    const broken = endings.run(
+      source,
+      async () => await Promise.reject(new TypeError("broke off")),
+    );
+    expect(await broken.catch((error: unknown) => error)).toBeInstanceOf(
+      TypeError,
+    );
+    expect(endings.has(source)).toBeFalse();
   });
 });

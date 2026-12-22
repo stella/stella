@@ -61,6 +61,22 @@ test("the plan and aggregator restore API duration weights by prefix", () => {
   expect(ciText.match(/restore-keys: api-test-durations-/gu)).toHaveLength(2);
 });
 
+// A failed artifact request fails its job, so a shard whose tests passed
+// uploads only what a later job of the same run reads.
+test("passing shards upload timings only for the main aggregator", () => {
+  const upload = (job: string, name: string) =>
+    workflowStepByName(workflowJobSteps(workflow, job), name)["if"];
+  expect(upload("ci-tests", "Upload API test timings")).toBe(
+    "github.ref == 'refs/heads/main' && startsWith(matrix.shard, 'api-')",
+  );
+  expect(
+    upload("postgres-service-suites", "Upload Postgres test timings"),
+  ).toBe("github.ref == 'refs/heads/main'");
+  expect(upload("ci-tests", "Upload test diagnostics")).toBe(
+    `\${{ !success() }}`,
+  );
+});
+
 test("duration cache saves only after green main API shards", () => {
   const jobs = Reflect.get(workflow ?? {}, "jobs");
   const job = Reflect.get(jobs ?? {}, "api-test-durations");

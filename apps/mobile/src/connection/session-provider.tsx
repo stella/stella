@@ -25,13 +25,13 @@ import type {
   SessionGeneration,
 } from "@/connection/session";
 import { keepSignIn, signOutSession } from "@/connection/session-actions";
+import { createSessionEndings } from "@/connection/session-end";
 import type { BeforeSessionEnd } from "@/connection/session-end";
 import { signIn as signInToServer } from "@/connection/sign-in";
 import type { SignInError } from "@/connection/sign-in";
-import { APP_VARIANT, PUSH_NOTIFICATIONS } from "@/env";
-import { currentPushDevice } from "@/native/push-device";
+import { APP_VARIANT } from "@/env";
+import { pushRegistrationFor } from "@/native/push-device";
 import { stopTimerActivityUpdates } from "@/native/timer-activity-device";
-import { unregisterPushDevice } from "@/state/push-devices";
 
 export type SessionState =
   | {
@@ -62,25 +62,6 @@ type SessionContextValue = {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
-/**
- * Tells the server to stop sending to this phone, without asking the person
- * anything. Best effort: should it fail, the server stops once Apple reports
- * the token gone.
- */
-const stopPushNotifications = async (source: AccessTokenSource) => {
-  if (!PUSH_NOTIFICATIONS) {
-    return;
-  }
-  const device = await currentPushDevice({ ask: false, locale: "" }).catch(
-    () => null,
-  );
-  if (device !== null) {
-    (
-      await unregisterPushDevice({ fetch, source, token: device.token })
-    ).unwrapOr(undefined);
-  }
-};
-
 export const SessionProvider = ({ children }: React.PropsWithChildren) => {
   const restored = use(restoredSource);
   const [state, setState] = useState<SessionState>(() =>
@@ -89,9 +70,9 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
       : { status: "signed-out", ended: false },
   );
   const [boundary] = useState(createDeviceSessionEnd);
-  // Several requests can find the same session refused at once; its
-  // handlers run for the first only.
-  const [ending] = useState(() => new WeakSet<AccessTokenSource>());
+  // Several requests can find the same session refused at once, and the
+  // person can sign out meanwhile; the session ends once for all of them.
+  const [endings] = useState(createSessionEndings);
   const [endFailure, setEndFailure] = useState<{
     generation: SessionGeneration;
     error: unknown;
@@ -143,40 +124,45 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
         },
       });
     },
-    signOut: async () =>
-      await signOutSession({
-        store: deviceSessionStore,
-        session:
-          state.status === "signed-in" ? state.source.session() : undefined,
-        beforeEnd: async (session) => {
-          if (state.status === "signed-in") {
-            ending.add(state.source);
-            await stopTimerActivityUpdates(state.source);
-            await boundary.run("signed-out", session);
-            await stopPushNotifications(state.source);
-          }
-        },
-        revoke: revokeSession,
-        publish: (generation) =>
-          setState(
-            (current) =>
-              deviceSessionStore.commit(
-                generation,
-                () => ({ status: "signed-out", ended: false }) as const,
-              ) ?? current,
-          ),
-        // The session outlived the sign-out, so a server refusal ends it.
-        kept: () => {
-          if (state.status === "signed-in") {
-            ending.delete(state.source);
-          }
-        },
-      }),
+    signOut: async () => {
+      const source = state.status === "signed-in" ? state.source : undefined;
+      const signOut = async () =>
+        await signOutSession({
+          store: deviceSessionStore,
+          session: source?.session(),
+          beforeEnd: async (session) => {
+            if (source !== undefined) {
+              await stopTimerActivityUpdates(source);
+              await boundary.run("signed-out", session);
+              await pushRegistrationFor(source)?.end();
+            }
+          },
+          revoke: revokeSession,
+          publish: (generation) =>
+            setState(
+              (current) =>
+                deviceSessionStore.commit(
+                  generation,
+                  () => ({ status: "signed-out", ended: false }) as const,
+                ) ?? current,
+            ),
+          // The session outlived the sign-out, so a server refusal ends it.
+          kept: () => {
+            if (source !== undefined) {
+              endings.kept(source);
+              pushRegistrationFor(source)?.resume();
+            }
+          },
+        });
+      return await (source === undefined
+        ? signOut()
+        : endings.run(source, signOut));
+    },
     end: (source) => {
       if (
         state.status !== "signed-in" ||
         !isCurrentSessionSource(state.source, source) ||
-        ending.has(source)
+        endings.has(source)
       ) {
         return;
       }
@@ -185,11 +171,10 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
         return;
       }
       const generation = deviceSessionStore.generation();
-      ending.add(source);
       const signOutAfterHandlers = async () => {
         await stopTimerActivityUpdates(source);
         await boundary.run("ended", session);
-        await stopPushNotifications(source);
+        await pushRegistrationFor(source)?.end();
         setState(
           (current) =>
             deviceSessionStore.commit(generation, () =>
@@ -199,12 +184,17 @@ export const SessionProvider = ({ children }: React.PropsWithChildren) => {
                 : current,
             ) ?? current,
         );
+        return Result.ok(undefined);
       };
-      signOutAfterHandlers().catch((error: unknown) => {
+      const fail = (error: unknown) => {
         deviceSessionStore.commit(generation, () =>
           setEndFailure({ generation, error }),
         );
-      });
+      };
+      endings
+        .run(source, signOutAfterHandlers)
+        .then((outcome) => outcome.match({ err: fail, ok: () => undefined }))
+        .catch(fail);
     },
     registerBeforeSessionEnd: boundary.register,
   };

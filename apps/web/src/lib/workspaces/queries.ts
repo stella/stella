@@ -216,7 +216,8 @@ export const workspacesNavigationOptions = (
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
     }),
     {
-      resources: [RESOURCE_TYPE.WORKSPACE],
+      // The page also names the features the member turned on.
+      resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
       scope: { type: "organization", organizationId: caller.organizationId },
     },
   );
