@@ -773,6 +773,130 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/skill-builds/:skillBuildId",
     },
   ],
+  createClause: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/clauses",
+    },
+  ],
+  importClauses: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/import",
+    },
+  ],
+  updateClause: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  renameClause: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  saveClauseBody: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  publishClauseVersion: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  restoreClauseVersion: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId/versions/:versionId/restore",
+    },
+  ],
+  deleteClause: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  saveClauseVariant: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/clauses/:clauseId/variants",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId/variants/:variantId",
+    },
+  ],
+  moveClauseVariant: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId/variants/:variantId",
+    },
+  ],
+  deleteClauseVariant: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/clauses/:clauseId/variants/:variantId",
+    },
+  ],
+  createClauseCategory: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/clause-categories",
+    },
+  ],
+  renameClauseCategory: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clause-categories/:categoryId",
+    },
+  ],
+  deleteClauseCategory: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/clause-categories/:categoryId",
+    },
+  ],
+  createTemplateCategory: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/template-categories",
+    },
+  ],
+  renameTemplateCategory: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/template-categories/:categoryId",
+    },
+  ],
+  deleteTemplateCategory: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/template-categories/:categoryId",
+    },
+  ],
   updateNativeTool: [
     {
       type: "handler-route",

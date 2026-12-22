@@ -522,6 +522,71 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   editSkillBuild: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
+  createClause: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  importClauses: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  // A clause's title, category, language, description or usage notes.
+  updateClause: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  // A linked slot shows the title of the clause it is filled from.
+  renameClause: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  // The working text, saved while the person types. The open clause takes the
+  // saved text from the answer in place; templates insert published versions
+  // only, so they stay as they are.
+  saveClauseBody: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  // A new version of the text, which templates then insert.
+  publishClauseVersion: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_VERSION],
+  },
+  // An earlier version's text, published again as the newest one.
+  restoreClauseVersion: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_VERSION],
+  },
+  deleteClause: {
+    resources: [
+      RESOURCE_TYPE.CLAUSE,
+      RESOURCE_TYPE.CLAUSE_VARIANT,
+      RESOURCE_TYPE.CLAUSE_VERSION,
+    ],
+  },
+  saveClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  // Every variant after the new place is numbered again.
+  moveClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  deleteClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  createClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  renameClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  // The category's clauses stay, uncategorized.
+  deleteClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  createTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
+  renameTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
+  // The category's templates stay, uncategorized.
+  deleteTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE, RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
   updateNativeTool: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
@@ -792,11 +857,14 @@ const invalidateAfterResourceMutation = async ({
   queryClient,
   scope,
   owner,
+  outcome,
 }: {
   mutation: ResourceMutationName;
   queryClient: QueryClient;
   scope: ResourceMutationScope;
   owner: ResourceQueryOwner;
+  /** Whether the server answered, or its answer was lost on the way. */
+  outcome: "confirmed" | "unconfirmed";
 }) => {
   const resources = RESOURCE_MUTATION_CONTRACTS[mutation].resources;
   const invalidations: ResourceQueryInvalidation[] =
@@ -804,7 +872,9 @@ const invalidateAfterResourceMutation = async ({
       queryClient,
       resources,
       scope,
-      mutation,
+      // A reader the write keeps current has only the answer to go by; with
+      // none, it is read again like the others.
+      ...(outcome === "confirmed" && { mutation }),
       owner,
     })
       .filter(
@@ -974,6 +1044,7 @@ const wrapResourceMutation =
             ? scope
             : workspaceMutationScope(mutation, variables, outcome),
         owner,
+        outcome: Result.isOk(outcome) ? "confirmed" : "unconfirmed",
       });
     }
     return readQueryResult(outcome);
@@ -1289,6 +1360,7 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.STYLE_SET]: [],
   [RESOURCE_TYPE.TEMPLATE]: [],
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: [],
+  [RESOURCE_TYPE.TEMPLATE_CLAUSE]: [],
   [RESOURCE_TYPE.TEMPLATE_VERSION]: [],
   [RESOURCE_TYPE.TIME_ENTRY]: [RESOURCE_QUERY_SCOPE.TIME_ENTRIES],
   [RESOURCE_TYPE.USER]: [],
@@ -1532,8 +1604,8 @@ type RegisteredResourceQueryActionsOptions = {
   queryClient: QueryClient;
   resources: readonly ResourceType[];
   scope: ResourceChangeScopeIdentity;
-  /** This client's committed write, when the change is one; a realtime
-   *  event names none. */
+  /** This client's write the server confirmed, when the change is one; a
+   *  realtime event or an unconfirmed write names none. */
   mutation?: ResourceMutationName;
   owner?: ResourceQueryOwner;
 };

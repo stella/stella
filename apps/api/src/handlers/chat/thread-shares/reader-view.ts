@@ -296,7 +296,10 @@ const copyMetadata = <K extends keyof ChatMessageMetadata>(
   }
 };
 
-const readerMetadata = (source: ChatMessageMetadata): ChatMessageMetadata => {
+/** What of a message's metadata everyone but its author reads. */
+export const readerMetadata = (
+  source: ChatMessageMetadata,
+): ChatMessageMetadata => {
   const picked: ChatMessageMetadata = {};
   for (const key of READER_SHOWN_METADATA) {
     copyMetadata(picked, source, key);

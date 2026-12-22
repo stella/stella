@@ -32,7 +32,11 @@ import type {
 } from "./import-export-schema";
 import { getClauseHandler } from "./read";
 import { insertClauseVariants } from "./variant-insert";
-import { createVariantHandler, listVariantsHandler } from "./variants";
+import {
+  createVariantHandler,
+  listVariantsHandler,
+  updateVariantHandler,
+} from "./variants";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -384,6 +388,64 @@ if (!databaseUrl || !runPostgresTests) {
         const reads = await readVariants(fixture, clauseId);
         expect(reads.list.map((row) => row.id)).toEqual(expectedIds);
         expect(reads.detail.map((row) => row.id)).toEqual(expectedIds);
+      });
+    });
+
+    test("each new variant joins its clause last", async () => {
+      await withFixture(async (fixture) => {
+        const clauseId = await seedClause(fixture);
+        const created: { id: SafeId<"clauseVariant">; sortOrder: number }[] =
+          [];
+        for (let index = 0; index < 3; index += 1) {
+          const result = await create(fixture, clauseId);
+          if (result.isErr()) {
+            throw result.error;
+          }
+          created.push(result.value);
+        }
+        expect(created.map((row) => row.sortOrder)).toEqual([0, 1, 2]);
+        const reads = await readVariants(fixture, clauseId);
+        expect(reads.list.map((row) => row.id)).toEqual(
+          created.map((row) => row.id),
+        );
+      });
+    });
+
+    test("a variant moves among variants that share a position", async () => {
+      await withFixture(async (fixture) => {
+        const clauseId = await seedClause(fixture);
+        const [first, second, last] = await seedVariants({
+          fixture,
+          clauseId,
+          count: 3,
+        });
+        if (!first || !second || !last) {
+          panic("Expected three variants");
+        }
+        const result = await Result.gen(() =>
+          updateVariantHandler({
+            safeDb: fixture.safeDb,
+            organizationId: fixture.organizationId,
+            clauseId,
+            variantId: last.id,
+            body: { sortOrder: 1 },
+            recordAuditEvent: fixture.recordAuditEvent,
+          }),
+        );
+        expect(result).toMatchObject({ value: { id: last.id, sortOrder: 1 } });
+        const reads = await readVariants(fixture, clauseId);
+        expect(
+          reads.list.map(({ id, label, sortOrder }) => ({
+            id,
+            label,
+            sortOrder,
+          })),
+        ).toEqual([
+          { id: first.id, label: first.label, sortOrder: 0 },
+          { id: last.id, label: last.label, sortOrder: 1 },
+          { id: second.id, label: second.label, sortOrder: 2 },
+        ]);
+        expect(await variantAuditCount(fixture)).toBe(2);
       });
     });
 

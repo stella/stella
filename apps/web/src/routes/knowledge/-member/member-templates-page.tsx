@@ -55,7 +55,7 @@ export function MemberTemplatesPage({
   );
   const templateActions =
     memberKnowledgeActions.useTemplateActions(activeOrganizationId);
-  const { invalidateTemplates, invalidateCategories } = templateActions;
+  const { invalidateTemplates } = templateActions;
 
   const handleCategorySelect = (id: string | null) => {
     setSelectedCategoryId(id);
@@ -186,7 +186,6 @@ export function MemberTemplatesPage({
         catalogueTab={
           isPublicKnowledgeEnabled() ? <CatalogueTabLink /> : undefined
         }
-        onCategoriesChanged={invalidateCategories}
         onCategorySelect={handleCategorySelect}
         onCreateBlank={() => setStylePickerOpen(true)}
         onDeleted={invalidateTemplates}
