@@ -810,6 +810,12 @@ END
   )
 ));--> statement-breakpoint
 
+-- The trigger functions below run as the table's owner, which forced row
+-- security holds to the policies like any other role.
+CREATE POLICY "agent_skill_draft_files_owner_access" ON "agent_skill_draft_files" AS PERMISSIVE FOR ALL TO public
+  USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_draft_files'::regclass))
+  WITH CHECK (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_draft_files'::regclass));--> statement-breakpoint
+
 -- A draft's version is always newer than the skill's at the time of the
 -- write, so the newer of the two identifies what an editor last read.
 CREATE FUNCTION "advance_agent_skill_draft_write_timestamp"() RETURNS trigger

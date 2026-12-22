@@ -2454,7 +2454,17 @@ export const agentSkillDraftPolicies = () => [
   }),
 ];
 
+const agentSkillDraftFileOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_draft_files'::regclass)`;
+
 export const agentSkillDraftFilePolicies = () => [
+  // The triggers that keep a deleted file's draft and its original run as the
+  // table's owner; forced row security would hide every row from them.
+  p.pgPolicy("agent_skill_draft_files_owner_access", {
+    for: "all",
+    to: "public",
+    using: agentSkillDraftFileOwnerCheck,
+    withCheck: agentSkillDraftFileOwnerCheck,
+  }),
   p.pgPolicy("agent_skill_draft_file_select", {
     for: "select",
     to: stella,
