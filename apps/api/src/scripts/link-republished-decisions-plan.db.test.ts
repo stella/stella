@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -42,7 +42,6 @@ import {
 } from "@/api/scripts/link-republished-decisions-plan";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
-import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -76,62 +75,71 @@ beforeAll(
   async () => {
     client = await createTestPglite();
     db = drizzle({ client });
-    await db.insert(caseLawSources).values([
-      { id: courtSource, adapterKey: ADAPTER_KEYS.PL_TK, name: "Court" },
-      {
-        id: republisherSource,
-        adapterKey: ADAPTER_KEYS.PL_COURTS,
-        name: "Republisher",
-      },
-    ]);
-    const common = {
-      country: "POL",
-      court: "Trybunał Konstytucyjny",
-      language: "pl",
-      caseNumber: "SK 14/11",
-      docketFamilyKey: "sk:14:11",
-      decisionDate: "2012-07-18",
-      decisionType: "wyrok",
-    };
-    await db.insert(caseLawDecisions).values([
-      {
-        ...common,
-        id: canonicalId,
-        sourceId: courtSource,
-        sourceDocumentId: "court-1",
-        createdAt: new Date("2020-01-01"),
-      },
-      {
-        ...common,
-        id: retiredId,
-        sourceId: republisherSource,
-        sourceDocumentId: "publisher-1",
-        createdAt: new Date("2019-01-01"),
-      },
-    ]);
-    await db.insert(caseLawDecisionSourceIdentities).values([
-      {
-        sourceId: courtSource,
-        sourceDocumentId: "court-1",
-        decisionId: canonicalId,
-        sourceRawS3Key: "raw/court",
-      },
-      {
-        sourceId: republisherSource,
-        sourceDocumentId: "publisher-1",
-        decisionId: retiredId,
-        sourceRawS3Key: "raw/republisher",
-      },
-      {
-        sourceId: republisherSource,
-        sourceDocumentId: "publisher-already-canonical",
-        decisionId: canonicalId,
-        sourceRawS3Key: "raw/already-canonical",
-      },
-    ]);
   },
   { timeout: 120_000 },
 );
+
+// A projection generation changes which decision writes can commit. Restore
+// the database before seeding so every test starts with the same guards.
+beforeEach(async () => {
+  await client.exec(`
+    TRUNCATE TABLE case_law_sources, case_law_decisions, case_law_citation_arrivals,
+      case_law_citation_key_reopens, corpus_index_generations, corpus_index_projection_states CASCADE
+  `);
+  await db.insert(caseLawSources).values([
+    { id: courtSource, adapterKey: ADAPTER_KEYS.PL_TK, name: "Court" },
+    {
+      id: republisherSource,
+      adapterKey: ADAPTER_KEYS.PL_COURTS,
+      name: "Republisher",
+    },
+  ]);
+  const common = {
+    country: "POL",
+    court: "Trybunał Konstytucyjny",
+    language: "pl",
+    caseNumber: "SK 14/11",
+    docketFamilyKey: "sk:14:11",
+    decisionDate: "2012-07-18",
+    decisionType: "wyrok",
+  };
+  await db.insert(caseLawDecisions).values([
+    {
+      ...common,
+      id: canonicalId,
+      sourceId: courtSource,
+      sourceDocumentId: "court-1",
+      createdAt: new Date("2020-01-01"),
+    },
+    {
+      ...common,
+      id: retiredId,
+      sourceId: republisherSource,
+      sourceDocumentId: "publisher-1",
+      createdAt: new Date("2019-01-01"),
+    },
+  ]);
+  await db.insert(caseLawDecisionSourceIdentities).values([
+    {
+      sourceId: courtSource,
+      sourceDocumentId: "court-1",
+      decisionId: canonicalId,
+      sourceRawS3Key: "raw/court",
+    },
+    {
+      sourceId: republisherSource,
+      sourceDocumentId: "publisher-1",
+      decisionId: retiredId,
+      sourceRawS3Key: "raw/republisher",
+    },
+    {
+      sourceId: republisherSource,
+      sourceDocumentId: "publisher-already-canonical",
+      decisionId: canonicalId,
+      sourceRawS3Key: "raw/already-canonical",
+    },
+  ]);
+});
 
 afterAll(async () => await client.close());
 
@@ -1169,70 +1177,69 @@ test("report counts missing dates and ambiguous matches from the corpus", async 
 });
 
 test("court-name fallback links whichever UUID side has the court id", async () => {
-  await db.execute(
-    sql`ALTER TABLE case_law_decisions DROP CONSTRAINT case_law_decisions_court_id_by_country`,
-  );
-  const orientations = ["lower", "higher"] as const;
-  const expected = new Set<SafeId<"caseLawDecision">>();
-  for (const [index, courtIdSide] of orientations.entries()) {
-    const ids = [
-      createSafeId<"caseLawDecision">(),
-      createSafeId<"caseLawDecision">(),
-    ].toSorted(compareCodeUnit);
-    const lowerId =
-      ids.at(0) ?? panic("Court orientation fixture requires two decision ids");
-    const higherId =
-      ids.at(1) ?? panic("Court orientation fixture requires two decision ids");
-    expected.add(lowerId);
-    expected.add(higherId);
-    await db.insert(caseLawDecisions).values([
-      {
-        id: lowerId,
-        sourceId: courtSource,
-        sourceDocumentId: `court-orientation-${String(index)}`,
-        country: "POL",
-        court: "Sąd orientacyjny",
-        courtId: courtIdSide === "lower" ? `pl:orientation:${index}` : null,
-        language: "pl",
-        caseNumber: `O ${String(index + 1)}/26`,
-        docketFamilyKey: `o:${String(index + 1)}:26`,
-        decisionDate: "2026-02-03",
-        decisionType: "wyrok",
-      },
-      {
-        id: higherId,
-        sourceId: republisherSource,
-        sourceDocumentId: `republisher-orientation-${String(index)}`,
-        country: "POL",
-        court: "Sąd orientacyjny",
-        courtId: courtIdSide === "higher" ? `pl:orientation:${index}` : null,
-        language: "pl",
-        caseNumber: `O ${String(index + 1)}/26`,
-        docketFamilyKey: `o:${String(index + 1)}:26`,
-        decisionDate: "2026-02-03",
-        decisionType: "wyrok",
-      },
-    ]);
-  }
+  await db.transaction(async (tx) => {
+    // Restore the exact court rule along with the rows that predate it.
+    await tx.execute(sql`SAVEPOINT court_name_fixture`);
+    await tx.execute(
+      sql`ALTER TABLE case_law_decisions DROP CONSTRAINT case_law_decisions_court_id_by_country`,
+    );
+    const orientations = ["lower", "higher"] as const;
+    const expected = new Set<SafeId<"caseLawDecision">>();
+    for (const [index, courtIdSide] of orientations.entries()) {
+      const ids = [
+        createSafeId<"caseLawDecision">(),
+        createSafeId<"caseLawDecision">(),
+      ].toSorted(compareCodeUnit);
+      const lowerId =
+        ids.at(0) ??
+        panic("Court orientation fixture requires two decision ids");
+      const higherId =
+        ids.at(1) ??
+        panic("Court orientation fixture requires two decision ids");
+      expected.add(lowerId);
+      expected.add(higherId);
+      await tx.insert(caseLawDecisions).values([
+        {
+          id: lowerId,
+          sourceId: courtSource,
+          sourceDocumentId: `court-orientation-${String(index)}`,
+          country: "POL",
+          court: "Sąd orientacyjny",
+          courtId: courtIdSide === "lower" ? `pl:orientation:${index}` : null,
+          language: "pl",
+          caseNumber: `O ${String(index + 1)}/26`,
+          docketFamilyKey: `o:${String(index + 1)}:26`,
+          decisionDate: "2026-02-03",
+          decisionType: "wyrok",
+        },
+        {
+          id: higherId,
+          sourceId: republisherSource,
+          sourceDocumentId: `republisher-orientation-${String(index)}`,
+          country: "POL",
+          court: "Sąd orientacyjny",
+          courtId: courtIdSide === "higher" ? `pl:orientation:${index}` : null,
+          language: "pl",
+          caseNumber: `O ${String(index + 1)}/26`,
+          docketFamilyKey: `o:${String(index + 1)}:26`,
+          decisionDate: "2026-02-03",
+          decisionType: "wyrok",
+        },
+      ]);
+    }
 
-  const candidates = await selectRepublishedDecisionCandidates(db, 100);
-  const linkedIds = new Set(
-    candidates.flatMap(({ canonical, duplicate }) => [
-      canonical.id,
-      duplicate.id,
-    ]),
-  );
-  for (const id of expected) {
-    expect(linkedIds.has(id)).toBe(true);
-  }
-  await db
-    .delete(caseLawDecisions)
-    .where(inArray(caseLawDecisions.id, [...expected]));
-  await db.execute(sql`
-    ALTER TABLE case_law_decisions
-      ADD CONSTRAINT case_law_decisions_court_id_by_country
-      CHECK ((country IN ('USA')) = (court_id IS NOT NULL)) NOT VALID
-  `);
+    const candidates = await selectRepublishedDecisionCandidates(tx, 100);
+    const linkedIds = new Set(
+      candidates.flatMap(({ canonical, duplicate }) => [
+        canonical.id,
+        duplicate.id,
+      ]),
+    );
+    for (const id of expected) {
+      expect(linkedIds.has(id)).toBe(true);
+    }
+    await tx.execute(sql`ROLLBACK TO SAVEPOINT court_name_fixture`);
+  });
 });
 
 test("reverse restores the projection desired state for every repaired pair", async () => {
@@ -1418,41 +1425,34 @@ test("reverse prioritizes a reversible pair and refuses erased or unrestorable p
       retiredId: reversibleRetiredId,
     },
   ];
-  // Pairs that predate the generation an earlier test registered: data no
-  // writer touched since, so the seeding guard stands aside for the fixture.
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT set_config(${CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING}, 'off', true)`,
-    );
-    await tx.insert(caseLawDecisions).values(
-      pairs.flatMap((pair, index) => {
-        const { docket } = pair;
-        const common = {
-          country: "POL",
-          court: `Reverse fixture court ${String(index)}`,
-          language: "pl",
-          caseNumber: `RV ${String(index)}/26`,
-          docketFamilyKey: docket,
-          decisionDate: "2026-05-06",
-          decisionType: "wyrok",
-        };
-        return [
-          {
-            ...common,
-            id: pair.canonicalId,
-            sourceId: courtSource,
-            sourceDocumentId: `${docket}-court`,
-          },
-          {
-            ...common,
-            id: pair.retiredId,
-            sourceId: republisherSource,
-            sourceDocumentId: `${docket}-republisher`,
-          },
-        ];
-      }),
-    );
-  });
+  await db.insert(caseLawDecisions).values(
+    pairs.flatMap((pair, index) => {
+      const { docket } = pair;
+      const common = {
+        country: "POL",
+        court: `Reverse fixture court ${String(index)}`,
+        language: "pl",
+        caseNumber: `RV ${String(index)}/26`,
+        docketFamilyKey: docket,
+        decisionDate: "2026-05-06",
+        decisionType: "wyrok",
+      };
+      return [
+        {
+          ...common,
+          id: pair.canonicalId,
+          sourceId: courtSource,
+          sourceDocumentId: `${docket}-court`,
+        },
+        {
+          ...common,
+          id: pair.retiredId,
+          sourceId: republisherSource,
+          sourceDocumentId: `${docket}-republisher`,
+        },
+      ];
+    }),
+  );
   await db.insert(caseLawDecisionSourceIdentities).values(
     pairs.flatMap((pair) => [
       {
@@ -1602,32 +1602,25 @@ const collectionPartFixture = async () => {
     sourceId: collectionSource,
     createdAt: new Date("2021-01-01"),
   };
-  // Rows written after an earlier test registered a generation: the seeding
-  // guard stands aside for the fixture, as for the reverse pairs above.
-  await db.transaction(async (tx) => {
-    await tx.execute(
-      sql`SELECT set_config(${CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING}, 'off', true)`,
-    );
-    await tx.insert(caseLawDecisions).values([
-      { ...host, id: hostId, sourceDocumentId: "host-1" },
-      {
-        ...host,
-        id: otherHostId,
-        caseNumber: "Ts 43/2003",
-        docketFamilyKey: "ts:43:2003",
-        sourceDocumentId: "host-2",
-      },
-      { ...part, id: firstPartId, sourceDocumentId: "post-1" },
-      { ...part, id: secondPartId, sourceDocumentId: "post-2" },
-      { ...part, id: thirdPartId, sourceDocumentId: "post-3" },
-      {
-        ...part,
-        id: sameSourcePartId,
-        sourceId: hostSource,
-        sourceDocumentId: "host-post",
-      },
-    ]);
-  });
+  await db.insert(caseLawDecisions).values([
+    { ...host, id: hostId, sourceDocumentId: "host-1" },
+    {
+      ...host,
+      id: otherHostId,
+      caseNumber: "Ts 43/2003",
+      docketFamilyKey: "ts:43:2003",
+      sourceDocumentId: "host-2",
+    },
+    { ...part, id: firstPartId, sourceDocumentId: "post-1" },
+    { ...part, id: secondPartId, sourceDocumentId: "post-2" },
+    { ...part, id: thirdPartId, sourceDocumentId: "post-3" },
+    {
+      ...part,
+      id: sameSourcePartId,
+      sourceId: hostSource,
+      sourceDocumentId: "host-post",
+    },
+  ]);
   await db.insert(caseLawDecisionSourceIdentities).values([
     {
       sourceId: collectionSource,

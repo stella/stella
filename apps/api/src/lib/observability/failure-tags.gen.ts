@@ -15,6 +15,7 @@ export const FAILURE_TAGS = [
   "AdapterFetchError",
   "AggregateLockBusy",
   "AggregateLockUpgradeRefused",
+  "AliasPageTooLarge",
   "AnalysisInputVersionChangedError",
   "AnonymizedFieldBoundaryError",
   "ApiAccessTokenError",
