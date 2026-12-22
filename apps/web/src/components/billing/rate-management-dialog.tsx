@@ -57,7 +57,7 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
 import { fieldIssueOrToast, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -190,6 +190,8 @@ type RateWrites = {
   /** Settles once the table exists; rejects with the server's refusal. */
   createTable: (values: RateTableBody) => Promise<unknown>;
   setDefaultTable: (id: string) => void;
+  /** The default just chosen, until the list shows it. */
+  chosenDefaultId: string | null;
   deleteTable: (id: string) => void;
   createEntry: (values: RateEntryVars) => Promise<unknown>;
   deleteEntry: (values: { rateTableId: string; id: string }) => void;
@@ -211,6 +213,22 @@ type EditorDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+/**
+ * Keeps a chosen default pending until the owner's tables are read back; the
+ * write already started that read.
+ */
+const useReadTablesBack = (owner: RateOwner) => {
+  const queryClient = useQueryClient();
+  return async (_saved: unknown, error: Error | null) => {
+    if (error === null || isUnconfirmedWriteError(error)) {
+      await queryClient.invalidateQueries(
+        { queryKey: rateTablesOptions(owner).queryKey },
+        { cancelRefetch: false },
+      );
+    }
+  };
+};
+
 const MatterRateManagementDialog = ({
   workspaceId,
   ...dialog
@@ -224,11 +242,19 @@ const MatterRateManagementDialog = ({
       scope: { type: "handler", handlerId },
     });
   };
+  const readTablesBack = useReadTablesBack({
+    scope: RATE_OWNER_SCOPE.MATTER,
+    workspaceId,
+  });
   const matterRates = api.rates({
     workspaceId: toSafeId<"workspace">(workspaceId),
   });
 
+  // A new table can be the default too, so everything that can change which
+  // table applies is sent in the order it was chosen.
+  const tableEditScope = { id: `rate-tables:${workspaceId}` };
   const createTable = useIdempotentMutation({
+    scope: tableEditScope,
     mutationFn: resourceMutation({
       mutation: "createRateTable",
       queryClient,
@@ -250,8 +276,6 @@ const MatterRateManagementDialog = ({
     }),
     onError: capture("RateTablesView:failure"),
   });
-  // One table is the default, so the last one chosen has to arrive last.
-  const tableEditScope = { id: `rate-tables:${workspaceId}` };
   const deleteTable = useResourceMutation({
     resource: { mutation: "deleteRateTable" },
     scope: tableEditScope,
@@ -275,6 +299,7 @@ const MatterRateManagementDialog = ({
           ),
         ),
       ),
+    onSettled: readTablesBack,
     onError: capture("RateTablesView:failure-3"),
   });
   const createEntry = useIdempotentMutation({
@@ -333,6 +358,9 @@ const MatterRateManagementDialog = ({
           await createTable.mutateAsync({ ...values, workspaceId }),
         setDefaultTable: (id) =>
           updateTable.mutate({ id, workspaceId }, { onError }),
+        chosenDefaultId: updateTable.isPending
+          ? updateTable.variables.id
+          : null,
         deleteTable: (id) =>
           deleteTable.mutate({ id, workspaceId }, { onError }),
         createEntry: async (values) =>
@@ -357,12 +385,18 @@ const RateCardManagementDialog = ({
       scope: { type: "handler", handlerId: "RateCardManagementDialog:failure" },
     });
   };
+  const readTablesBack = useReadTablesBack(owner);
   const cardOwner =
     owner.scope === RATE_OWNER_SCOPE.CLIENT
       ? { scope: owner.scope, clientId: owner.clientId }
       : { scope: owner.scope };
 
+  // The same order as a matter's tables: a new card can be the default too.
+  const cardEditScope = {
+    id: `rate-cards:${JSON.stringify([owner.organizationId, cardOwner])}`,
+  };
   const createTable = useIdempotentMutation({
+    scope: cardEditScope,
     mutationFn: resourceMutation({
       mutation: "createRateCard",
       queryClient,
@@ -387,6 +421,7 @@ const RateCardManagementDialog = ({
   });
   const deleteTable = useResourceMutation({
     resource: { mutation: "deleteRateCard", scope: { type: "organization" } },
+    scope: cardEditScope,
     mutationFn: async (id: string) =>
       await invokeCapability("rates.cards.delete", async (request) =>
         unwrapApiResponse(
@@ -400,6 +435,7 @@ const RateCardManagementDialog = ({
   });
   const updateTable = useResourceMutation({
     resource: { mutation: "updateRateCard", scope: { type: "organization" } },
+    scope: cardEditScope,
     mutationFn: async (id: string) =>
       await invokeCapability("rates.cards.update", async (request) =>
         unwrapApiResponse(
@@ -409,6 +445,7 @@ const RateCardManagementDialog = ({
           ),
         ),
       ),
+    onSettled: readTablesBack,
     onError: capture,
   });
   const createEntry = useIdempotentMutation({
@@ -468,6 +505,7 @@ const RateCardManagementDialog = ({
       writes={{
         createTable: async (values) => await createTable.mutateAsync(values),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
+        chosenDefaultId: updateTable.isPending ? updateTable.variables : null,
         deleteTable: (id) => deleteTable.mutate(id, { onError }),
         createEntry: async (values) => await createEntry.mutateAsync(values),
         deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
@@ -534,7 +572,15 @@ const RateTablesView = ({
   const [showForm, setShowForm] = useState(false);
   const isFormOpen = useLatestCallback(() => showForm);
 
-  const { data: tables } = useSuspenseQuery(rateTablesOptions(owner));
+  const { data: savedTables } = useSuspenseQuery(rateTablesOptions(owner));
+  const { chosenDefaultId } = writes;
+  const tables =
+    chosenDefaultId === null
+      ? savedTables
+      : savedTables.map((table) => ({
+          ...table,
+          isDefault: table.id === chosenDefaultId,
+        }));
 
   // The form awaits the outcome: undefined closes it, a message marks the name
   // field. A named handler rather than an inline async callback, so the form

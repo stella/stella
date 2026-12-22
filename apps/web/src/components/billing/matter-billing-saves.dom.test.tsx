@@ -264,7 +264,104 @@ test.each(outcomes)(
   },
 );
 
-test("quick changes to a billing code reach the server in order", async () => {
+/** Holds every write until the test answers it; reads answer `body`. */
+const serveHeld = (body: () => unknown) => {
+  const writes: { call: string; body: unknown; answer: () => void }[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "GET") {
+        return Response.json(body());
+      }
+      const held = Promise.withResolvers<undefined>();
+      writes.push({
+        call: `${request.method} ${new URL(request.url).pathname}`,
+        body: await request.json(),
+        answer: () => held.resolve(undefined),
+      });
+      await held.promise;
+      return Response.json({});
+    },
+    { preconnect: () => undefined },
+  );
+  return writes;
+};
+
+const codeOwners = [
+  { owner: OWNER, path: `/v1/billing-codes/${WORKSPACE}` },
+  {
+    owner: { scope: "organization", organizationId: ORGANIZATION } as const,
+    path: "/v1/firm-billing-codes",
+  },
+];
+
+/** The input the styled checkbox drives, which the browser toggles. */
+const checkboxInputs = () => [
+  ...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+];
+
+test.each(codeOwners)(
+  "a code shows what was last chosen and holds back no other code ($path)",
+  async ({ owner, path }) => {
+    const codes = [
+      { id: "00000000-0000-7000-8000-00000000c001", label: "Analysis" },
+      { id: "00000000-0000-7000-8000-00000000c002", label: "Drafting" },
+    ].map((code, index) => ({
+      ...code,
+      scope: owner.scope,
+      type: "task",
+      code: `L12${index}`,
+      active: true,
+      sortOrder: index,
+    }));
+    const writes = serveHeld(() => ({ items: codes }));
+    const client = mount(
+      <BillingCodesDialog onOpenChange={() => undefined} open owner={owner} />,
+    );
+    await screen.findByText("Analysis");
+    const press = async (index: number) =>
+      await act(async () => {
+        const input = checkboxInputs()[index];
+        if (input === undefined) {
+          throw new TypeError(`No checkbox ${index}`);
+        }
+        fireEvent.click(input);
+      });
+    const shown = () =>
+      screen
+        .getAllByRole("checkbox", { name: messages.common.active })
+        .map((box) => box.getAttribute("aria-checked"));
+    const [first, second] = codes;
+
+    await press(0);
+    await waitFor(() => expect(shown()).toEqual(["false", "true"]));
+    await press(0);
+    await waitFor(() => expect(shown()).toEqual(["true", "true"]));
+    await press(1);
+    await waitFor(() => expect(shown()).toEqual(["true", "false"]));
+
+    // The first code's second change waits for its first; the other does not.
+    await waitFor(() =>
+      expect(writes.map((write) => write.body)).toEqual([
+        { id: first?.id, active: false },
+        { id: second?.id, active: false },
+      ]),
+    );
+    writes[0]?.answer();
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes[2]).toMatchObject({
+      call: `PATCH ${path}`,
+      body: { id: first?.id, active: true },
+    });
+    expect(shown()).toEqual(["true", "false"]);
+    for (const write of writes) {
+      write.answer();
+    }
+    await settled(client);
+  },
+);
+
+test("a refused change to a code shows the saved value again", async () => {
   const code = {
     id: "00000000-0000-7000-8000-00000000c001",
     scope: "matter",
@@ -274,39 +371,125 @@ test("quick changes to a billing code reach the server in order", async () => {
     active: true,
     sortOrder: 0,
   };
-  const first = Promise.withResolvers<undefined>();
-  const writes: string[] = [];
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (request.method === "GET") {
-        return Response.json({ items: [code] });
-      }
-      writes.push(request.method);
-      await first.promise;
-      return Response.json({});
-    },
-    { preconnect: () => undefined },
-  );
+  const server = serve({
+    path: `/v1/billing-codes/${WORKSPACE}`,
+    items: { before: [code], after: [{ ...code, active: false }] },
+    outcome: "refused",
+  });
   const client = mount(
     <BillingCodesDialog onOpenChange={() => undefined} open owner={OWNER} />,
   );
   await screen.findByText("Analysis");
   await act(async () => {
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: messages.common.active }),
-    );
+    const [input] = checkboxInputs();
+    if (input === undefined) {
+      throw new TypeError("No checkbox");
+    }
+    fireEvent.click(input);
   });
-  await waitFor(() => expect(writes).toEqual(["PATCH"]));
-  await act(async () => {
-    fireEvent.click(
-      screen.getByRole("button", { name: messages.common.delete }),
-    );
-  });
-  expect(client.isMutating()).toBeGreaterThan(1);
-  expect(writes).toEqual(["PATCH"]);
-  first.resolve(undefined);
+  await waitFor(() => expect(server.writes()).toHaveLength(1));
   await settled(client);
-  expect(writes.at(-1)).toBe("DELETE");
-  expect(writes.filter((method) => method === "DELETE")).toHaveLength(1);
+  expect(
+    screen
+      .getByRole("checkbox", { name: messages.common.active })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
 });
+
+const rateOwners = [
+  { owner: OWNER, path: `/v1/rates/${WORKSPACE}` },
+  {
+    owner: { scope: "organization", organizationId: ORGANIZATION } as const,
+    path: "/v1/rate-cards",
+  },
+  {
+    owner: {
+      scope: "client",
+      organizationId: ORGANIZATION,
+      clientId: OTHER_WORKSPACE,
+    } as const,
+    path: "/v1/rate-cards",
+  },
+];
+
+test.each(rateOwners)(
+  "a new default table waits for the default chosen before it ($owner.scope)",
+  async ({ owner, path }) => {
+    const table = {
+      id: "00000000-0000-7000-8000-00000000f006",
+      name: "Standard",
+      currency: "EUR",
+      isDefault: false,
+      entryCount: 1,
+    };
+    const writes = serveHeld(() => ({
+      items: [
+        table,
+        {
+          ...table,
+          id: "00000000-0000-7000-8000-00000000f007",
+          name: "Previous",
+          isDefault: true,
+        },
+      ],
+      nextCursor: null,
+      arrangement: null,
+    }));
+    const client = mount(
+      <RateManagementDialog
+        onOpenChange={() => undefined}
+        open
+        owner={owner}
+      />,
+    );
+    const setDefault = { name: messages.billing.rates.setAsDefault };
+    const { rates } = messages.billing;
+    const star = await screen.findByRole("button", setDefault);
+    const starred = () =>
+      screen
+        .getByRole("button", setDefault)
+        .closest(".group")
+        ?.textContent?.includes("Previous");
+    expect(starred()).toBe(false);
+    await act(async () => {
+      fireEvent.click(star);
+    });
+    await waitFor(() => expect(writes).toHaveLength(1));
+    // The choice shows at once: the earlier default offers the star again.
+    expect(starred()).toBe(true);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name:
+          owner.scope === "matter"
+            ? rates.createRateTable
+            : rates.createRateCard,
+      }),
+    );
+    const name = screen.getByPlaceholderText(rates.tableNamePlaceholder);
+    fireEvent.change(name, { target: { value: "New" } });
+    const form = name.closest("form");
+    const isDefault = form?.querySelector('input[type="checkbox"]');
+    if (!form || !isDefault) {
+      throw new TypeError("Missing the table form");
+    }
+    await act(async () => {
+      fireEvent.click(isDefault);
+    });
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    expect(writes.map(({ call }) => call)).toEqual([`PATCH ${path}`]);
+
+    writes[0]?.answer();
+    await waitFor(() =>
+      expect(writes.map(({ call }) => call)).toEqual([
+        `PATCH ${path}`,
+        `PUT ${path}`,
+      ]),
+    );
+    expect(writes[1]?.body).toMatchObject({ name: "New", isDefault: true });
+    writes[1]?.answer();
+    await settled(client);
+  },
+);
