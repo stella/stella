@@ -15,17 +15,20 @@ const FieldPending = ({ label }: { label: PendingTextKey }) => (
   </div>
 );
 
+const TabPending = ({ id }: { id: PendingTextKey }) => (
+  <span className="text-muted-foreground flex flex-1 justify-center">
+    <PendingText barClassName="w-14" id={id} />
+  </span>
+);
+
 /** Under the title, before the chat's build is read: tabs, fields, one file. */
 export const SkillBuildPending = () => (
   <div aria-hidden="true">
     <div className="border-b px-6">
-      <div className="mx-auto flex h-9 w-full max-w-4xl items-center gap-5 px-2.5 text-sm font-medium">
-        <PendingText barClassName="w-14" id="common.files" />
-        <PendingText barClassName="w-14" id="chat.webSearch.sources" />
-        <PendingText
-          barClassName="w-14"
-          id="knowledge.agentSkills.create.checks"
-        />
+      <div className="mx-auto flex h-10 w-full max-w-4xl items-center text-sm font-medium">
+        <TabPending id="common.files" />
+        <TabPending id="chat.webSearch.sources" />
+        <TabPending id="knowledge.agentSkills.create.checks" />
       </div>
     </div>
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-6 py-5">
