@@ -9,8 +9,9 @@ apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
 
 # Native thinking in structuredOutput uses the existing model-gated JSON Schema path;
 # forced tools reject manual thinking or suppress adaptive thinking. Unknown models fail closed.
+
 diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
-index c2c4187..5abef9c 100644
+index 5aa4a71dc3f46313e2da620cd450f4a8ea53e333..438ca4dd98f70e666b66dad7de81580bc3eae965 100644
 --- a/dist/esm/adapters/text.js
 +++ b/dist/esm/adapters/text.js
 @@ -13,6 +13,9 @@ import { buildAnthropicUsage } from "../usage.js";
@@ -23,7 +24,7 @@ index c2c4187..5abef9c 100644
  /**
  * Narrow an opaque tool-call `metadata` to {@link AnthropicServerToolMetadata}
  * when it follows the provider-executed convention, else `null`.
-@@ -421,8 +424,17 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -431,8 +434,17 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  			tools: options.chatOptions.tools?.map((tool) => resolveComputerUseTool(tool, this.model))
  		};
  		const { logger } = chatOptions;
@@ -42,7 +43,7 @@ index c2c4187..5abef9c 100644
  		const structuredOutputTool = {
  			name: "structured_output",
  			description: "Use this tool to provide your response in the required structured format.",
-@@ -442,10 +454,12 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -452,10 +464,12 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  			const response = await this.clientFor(chatOptions.wrapFetch).beta.messages.create({
  				...requestParams,
  				stream: false,
@@ -59,7 +60,7 @@ index c2c4187..5abef9c 100644
  				},
  				...betas && { betas }
  			}, {
-@@ -574,6 +588,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -584,6 +598,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  	}
  	mapCommonOptionsToAnthropic(options, { stream = true } = {}) {
  		const modelOptions = options.modelOptions;
@@ -67,7 +68,7 @@ index c2c4187..5abef9c 100644
  		const replay = { messages: this.replayMessages(options.messages, options.model) };
  		const mid = this.midConversationRequest({
  			...options,
-@@ -590,6 +605,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -600,6 +615,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  			];
  			const modelAllowsSampling = !ANTHROPIC_MODELS_REJECTING_SAMPLING.has(this.model);
  			const validKeys = [
@@ -76,7 +77,7 @@ index c2c4187..5abef9c 100644
  				"cache_control",
  				"container",
  				"context_management",
-@@ -627,7 +644,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -637,7 +654,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  		const maxTokens = thinkingBudget && thinkingBudget >= defaultMaxTokens ? thinkingBudget + 1 : defaultMaxTokens;
  		const systemBlocks = this.toSystemBlocks(mid?.systemPrompts ?? normalizeSystemPrompts(options.systemPrompts));
  		const combinedSchema = options.outputSchema;
@@ -86,7 +87,7 @@ index c2c4187..5abef9c 100644
  			...reasoningOutputConfig,
  			...combinedSchema ? { format: {
  				type: "json_schema",
-@@ -1010,6 +1028,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1024,6 +1042,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  		let hasEmittedRunFinished = false;
  		let currentBlockType = null;
  		let messageStartUsage;
@@ -94,7 +95,7 @@ index c2c4187..5abef9c 100644
  		try {
  			for await (const event of stream) {
  				if (event.type === "message_start") {
-@@ -1017,6 +1036,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1031,6 +1050,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  					model = event.message.model;
  				}
  				logger.provider(`provider=anthropic type=${event.type}`, { chunk: event });
@@ -103,7 +104,7 @@ index c2c4187..5abef9c 100644
  				if (!hasEmittedRunStarted) {
  					hasEmittedRunStarted = true;
  					yield {
-@@ -1340,20 +1361,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1354,20 +1375,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  							timestamp: Date.now()
  						};
  					}
@@ -125,7 +126,7 @@ index c2c4187..5abef9c 100644
  				} else if (event.type === "message_delta") {
  					if (event.delta.stop_reason) {
  						hasEmittedRunFinished = true;
-@@ -1383,7 +1391,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1397,7 +1405,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  									model,
  									timestamp: Date.now(),
  									finishReason: "tool_calls",
@@ -135,7 +136,7 @@ index c2c4187..5abef9c 100644
  								};
  								break;
  							case "max_tokens":
-@@ -1405,7 +1414,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1419,7 +1428,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  										message: "The response was cut off because the maximum token limit was reached.",
  										code: "max_tokens"
  									},
@@ -145,7 +146,7 @@ index c2c4187..5abef9c 100644
  								};
  								break;
  							case "model_context_window_exceeded": {
-@@ -1420,7 +1430,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1434,7 +1444,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  										message,
  										code: CONTEXT_OVERFLOW_CODE
  									},
@@ -155,7 +156,7 @@ index c2c4187..5abef9c 100644
  								};
  								break;
  							}
-@@ -1434,7 +1445,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1448,7 +1459,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  									timestamp: Date.now(),
  									finishReason: "content_filter",
  									...event.delta.stop_details && { rawEvent: event.delta.stop_details },
@@ -165,7 +166,7 @@ index c2c4187..5abef9c 100644
  								};
  								break;
  							default: yield {
-@@ -1445,7 +1457,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1459,7 +1471,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  								model,
  								timestamp: Date.now(),
  								finishReason: "stop",
@@ -175,7 +176,7 @@ index c2c4187..5abef9c 100644
  							};
  						}
  					}
-@@ -1457,7 +1470,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+@@ -1471,7 +1484,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  			const code = runErrorCode(err);
  			const rawEvent = toRunErrorRawEvent(error);
  			const retryAfterMs = toRetryAfterMs(error);

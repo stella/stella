@@ -3,10 +3,10 @@ responses retain reported usage. Missing-terminal handling is upstream.
 Regression: apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
 
 diff --git a/dist/esm/adapters/responses-text.js b/dist/esm/adapters/responses-text.js
-index a9442ad..199515b 100644
+index 37592f755aea098f99dfbe3f7f4bc33cc9271b58..44ac10b228f3fb2c76985cc8f4ff4d222e063361 100644
 --- a/dist/esm/adapters/responses-text.js
 +++ b/dist/esm/adapters/responses-text.js
-@@ -1337,7 +1337,7 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+@@ -1363,7 +1363,7 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
  					const usage = this.responsesTokenUsage(chunk.response.usage, chunk.response);
  					yield {
  						type: EventType.RUN_ERROR,
@@ -15,7 +15,7 @@ index a9442ad..199515b 100644
  						model: chunk.response.model,
  						timestamp: Date.now(),
  						message: errorMessage,
-@@ -1711,8 +1711,10 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+@@ -1737,8 +1737,10 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
  					}
  					if (unendedUserCalls.size > 0) {
  						const message = `Response completed with user tool calls still in progress: ${[...unendedUserCalls].join(", ")}`;
@@ -26,7 +26,7 @@ index a9442ad..199515b 100644
  							metadata: this.sourceMetadata(options.model),
  							model: model || options.model,
  							timestamp: Date.now(),
-@@ -1748,7 +1750,7 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
+@@ -1774,7 +1776,7 @@ var OpenAIBaseResponsesTextAdapter = class extends BaseTextAdapter {
  					yield {
  						type: EventType.RUN_FINISHED,
  						...responseId ? { responseId } : {},

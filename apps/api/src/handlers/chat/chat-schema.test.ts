@@ -1,3 +1,5 @@
+import { ChatClient, fetchServerSentEvents } from "@tanstack/ai-client";
+import { PROTOCOL_VERSION } from "@tanstack/ai/client";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
@@ -695,6 +697,36 @@ describe("native AG-UI request envelope", () => {
     ]) {
       expect(accepts(protocolVersion)).toBe(false);
     }
+  });
+
+  test("accepts the envelope the installed SDK client posts", async () => {
+    const posted: unknown[] = [];
+    const client = new ChatClient({
+      threadId: forwardedProps.threadId,
+      connection: fetchServerSentEvents("https://chat.example/send", {
+        fetchClient: Object.assign(
+          async (_url: string | URL | Request, init?: RequestInit) => {
+            posted.push(JSON.parse(v.parse(v.string(), init?.body)));
+            return new Response(null, { status: 503 });
+          },
+          { preconnect: () => undefined },
+        ),
+      }),
+    });
+    client.attach();
+    try {
+      await client.sendMessage("Continue");
+    } finally {
+      client.detach();
+    }
+    const envelope = v.parse(v.looseObject({ runId: v.string() }), posted[0]);
+    expect(envelope).toHaveProperty("protocolVersion", PROTOCOL_VERSION);
+    // The page supplies the application input; every other field is the SDK's.
+    const sent = {
+      ...envelope,
+      forwardedProps: { ...forwardedProps, runId: envelope.runId },
+    };
+    expect(v.is(agUiSendMessageBodySchema, sent)).toBe(true);
   });
 
   test("accepts the canonical envelope with a complete native resume batch", () => {

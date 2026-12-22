@@ -88,19 +88,19 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     file: BUSINESS_REGISTRY_DISPATCH,
     symbol: "requireDenueApiToken",
   },
-  // @tanstack/openai-base@1.2.1 dist/esm/client/client.js:createOpenAIClient,
+  // @tanstack/openai-base@1.4.0 dist/esm/client/client.js:createOpenAIClient,
   // which reads it whenever a client is built without an apiKey
   OPENAI_API_KEY: openAIClient,
-  // @tanstack/openai-base@1.2.1 dist/esm/client/client.js:createOpenAIClient,
+  // @tanstack/openai-base@1.4.0 dist/esm/client/client.js:createOpenAIClient,
   // which reads it whenever a client is built without a baseURL
   OPENAI_BASE_URL: openAIClient,
-  // @tanstack/openai-base@1.2.1 dist/esm/client/client.js:createOpenAIClient,
+  // @tanstack/openai-base@1.4.0 dist/esm/client/client.js:createOpenAIClient,
   // which reads these whenever a client is built without the matching option
   OPENAI_CUSTOM_HEADERS: openAIClient,
   OPENAI_LOG: openAIClient,
   OPENAI_ORG_ID: openAIClient,
   OPENAI_PROJECT_ID: openAIClient,
-  // @tanstack/ai-openrouter@1.2.0 dist/esm/client/http.js:createCaller, whose
+  // @tanstack/ai-openrouter@1.4.0 dist/esm/client/http.js:createCaller, whose
   // caller picks its debug logger on every request
   OPENROUTER_DEBUG: {
     type: "dependency",
