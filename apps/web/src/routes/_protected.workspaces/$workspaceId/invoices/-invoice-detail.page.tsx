@@ -1070,24 +1070,27 @@ const EditInvoiceForm = ({
 }) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
+  // Held for as long as the form is open: an edit is a difference from what the
+  // form opened with, not from a newer invoice that arrived meanwhile.
+  const [openingValues] = useState({
+    invoiceNumber: initialNumber,
+    invoiceDate: initialDate,
+    dueDate: initialDueDate,
+    reference: initialReference,
+    currency: initialCurrency,
+    notes: initialNotes,
+  });
 
   const form = useForm(
     schemaFormOptions({
       schema: editInvoiceSchema,
-      defaultValues: {
-        invoiceNumber: initialNumber,
-        invoiceDate: initialDate,
-        dueDate: initialDueDate,
-        reference: initialReference,
-        currency: initialCurrency,
-        notes: initialNotes,
-      },
+      defaultValues: openingValues,
       submitValues: "schema-output",
       onSubmit: async ({ formApi, value }) => {
         // Only what was edited here: the invoice may have changed since the
         // form opened, and a field left alone must keep its newer value.
         const isEdited = (name: keyof typeof value) =>
-          formApi.getFieldMeta(name)?.isDirty === true;
+          formApi.getFieldMeta(name)?.isDefaultValue === false;
         const changes = {
           ...(isEdited("invoiceNumber")
             ? { invoiceNumber: value.invoiceNumber || null }

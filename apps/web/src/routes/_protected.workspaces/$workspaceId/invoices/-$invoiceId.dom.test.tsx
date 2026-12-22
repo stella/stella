@@ -340,6 +340,31 @@ test("editing an invoice saves only the edited fields and keeps a colleague's ne
   client.clear();
 });
 
+test("a field put back to its opening value keeps a colleague's newer one", async () => {
+  const { client, view } = await openEditForm();
+  const notes = view.getByLabelText(messages.common.notes);
+  fireEvent.change(notes, { target: { value: "Typed by mistake" } });
+  await act(async () => {
+    client.setQueryData(invoiceByIdOptions(WORKSPACE_ID, INVOICE_ID).queryKey, {
+      ...draftInvoice,
+      notes: "Newer notes",
+    });
+  });
+  fireEvent.change(notes, { target: { value: draftInvoice.notes } });
+  fireEvent.change(view.getByLabelText(messages.common.reference), {
+    target: { value: "PO-42" },
+  });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+
+  await waitFor(() => {
+    expect(invoiceUpdates).toEqual([{ reference: "PO-42" }]);
+  });
+  view.unmount();
+  client.clear();
+});
+
 test("clearing an invoice field sends null for that field alone", async () => {
   const { client, view } = await openEditForm();
   fireEvent.change(view.getByLabelText(messages.common.notes), {
