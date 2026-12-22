@@ -169,7 +169,7 @@ const WORK_IN_ELI = /\/eli\/[a-z]+\/[a-z]+\/(\d{4})\/(\d+)(?:\/|$)/u;
 export const projectExport = (
   jurisdiction: SubjectTitleJurisdiction,
   exported: CorpusExport,
-): string => {
+) => {
   if (exported.country !== jurisdiction) {
     return panic(`export is for ${exported.country}, not ${jurisdiction}`);
   }
@@ -195,13 +195,14 @@ export const projectExport = (
       Number(left.title > right.title) - Number(left.title < right.title)
     );
   };
-  return [
+  const text = [
     COLUMNS.join("\t"),
     ...[...rows.values()]
       .toSorted(byWork)
       .map(({ work, title }) => `${work}\t${title}`),
     "",
   ].join("\n");
+  return { text, count: rows.size };
 };
 
 const refreshInputs = async (
@@ -212,14 +213,14 @@ const refreshInputs = async (
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(exportedOn)) {
     panic("--refresh-inputs takes the export date as YYYY-MM-DD");
   }
-  const projections: Record<SubjectTitleJurisdiction, string> = {
+  const projections = {
     CZE: projectExport("CZE", await readExport(czePath)),
     SVK: projectExport("SVK", await readExport(svkPath)),
   };
   for (const jurisdiction of SUBJECT_TITLE_JURISDICTIONS) {
     await writeFile(
       inputPath(jurisdiction),
-      projections[jurisdiction],
+      projections[jurisdiction].text,
       "utf-8",
     );
   }
@@ -231,7 +232,7 @@ const refreshInputs = async (
     rows: Object.fromEntries(
       SUBJECT_TITLE_JURISDICTIONS.map((jurisdiction) => [
         jurisdiction,
-        projections[jurisdiction].split("\n").length - 2,
+        projections[jurisdiction].count,
       ]),
     ),
   };

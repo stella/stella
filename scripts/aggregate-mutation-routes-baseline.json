@@ -455,22 +455,7 @@
     "reason": "Existing PATCH route awaits ownership declaration at its route definition."
   },
   {
-    "key": "PATCH /v1/skills/:skillId",
-    "count": 1,
-    "reason": "Existing PATCH route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "PATCH /v1/skills/:skillId/comments/:commentId",
-    "count": 1,
-    "reason": "Existing PATCH route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "PATCH /v1/skills/:skillId/proposals/:proposalId",
-    "count": 1,
-    "reason": "Existing PATCH route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "PATCH /v1/skills/:skillId/resources",
     "count": 1,
     "reason": "Existing PATCH route awaits ownership declaration at its route definition."
   },
@@ -996,11 +981,6 @@
   },
   {
     "key": "POST /v1/fields/:workspaceId",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "POST /v1/flows",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
@@ -1801,11 +1781,6 @@
   },
   {
     "key": "POST /v1/workspaces/:workspaceId/document-translations/prepare",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
-    "key": "POST /v1/workspaces/:workspaceId/document-translations/runs",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },

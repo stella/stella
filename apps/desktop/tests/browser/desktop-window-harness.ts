@@ -46,7 +46,7 @@ import {
  */
 
 /** The platform decides copy, title-bar insets and modifier order. */
-const DESKTOP_USER_AGENTS = {
+export const DESKTOP_USER_AGENTS = {
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
   windows:
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0",
@@ -251,6 +251,7 @@ const openWindow = async (
       dictation_test_microphone_stop: () => null,
       dictation_notice_get_state: () => data.dictationNotice,
       dictation_notice_respond: () => null,
+      dictation_open_keyboard_settings: () => null,
       dictation_get_cloud_models: () => data.cloudModels,
       dictation_get_cleanup_models: () => data.cleanupModels,
       // Nothing learned yet; Settings lists no fixes.
@@ -273,6 +274,7 @@ const openWindow = async (
               "cleanupInstructions",
             ],
             ["dictation_set_cleanup_model", "model", "cleanupModel"],
+            ["dictation_set_cleanup_place", "place", "cleanupPlace"],
             ["dictation_set_sounds", "enabled", "sounds"],
             ["dictation_set_retype_shortcut", "enabled", "retypeShortcut"],
             ["dictation_set_while_dictating", "choice", "whileDictating"],

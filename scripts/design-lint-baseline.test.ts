@@ -184,7 +184,7 @@ test("the serialized baseline is byte-identical in any report order", () => {
   );
 
   assertProperty(
-    "design lint baseline bytes ignore report order",
+    "the serialized baseline is byte-identical in any report order",
     fc.property(
       fc.shuffledSubarray(DIAGNOSTICS, { minLength: DIAGNOSTICS.length }),
       (shuffled) => {

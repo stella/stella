@@ -94,6 +94,7 @@ const webSearchProvider: WebSearchProvider = {
 const urlFetcher: UrlFetcher = {
   name: "jina",
   fetch: async () => ({
+    status: "ok",
     url: "",
     content: "",
     truncated: false,
@@ -107,6 +108,7 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   description: "Review closing files.",
   displayName: "Closing Review",
   editable: true,
+  updatedAt: "2026-03-01T10:00:00.000Z",
   documentedChatReads: [],
   excludedChatTools: [],
   id: toSafeId<"agentSkill">("66666666-6666-4666-8666-666666666666"),

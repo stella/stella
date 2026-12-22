@@ -8,6 +8,7 @@ import type { LegislationPublisherEvidence } from "@stll/api-contract/legislatio
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import type {
+  PublisherRequest,
   SliceCoverage,
   SourceSliceWalk,
   SourceTotalCount,
@@ -335,6 +336,11 @@ export type LegislationSyncPage = {
    * that is a recorded blind spot rather than a silent one.
    */
   coverage?: SliceCoverage | undefined;
+  /**
+   * Whether the publisher was heard while building this page, as a case-law
+   * page states it: only `answered` moves the source's `last_sync_at`.
+   */
+  publisherRequest: PublisherRequest;
 };
 
 /**

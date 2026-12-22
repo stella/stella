@@ -18,7 +18,7 @@
 // its own syntax `v.regex` — is named in `allowedFiles` in oxlint.config.ts,
 // with the reason next to it.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, isAstNode, unwrapExpression } from "./utils.ts";
 
@@ -91,7 +91,7 @@ const isInlineStringCursor = (value: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-pagination-cursor-schema" },
   rules: {
     "require-pagination-cursor-schema": {
@@ -146,4 +146,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

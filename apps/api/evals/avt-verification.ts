@@ -1,3 +1,10 @@
+import type { TokenUsage } from "@tanstack/ai";
+import { panic, Result, UnhandledException } from "better-result";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import * as v from "valibot";
+
+import { MODEL_RATE_UNITS_PER_USD } from "@stll/ai-catalog";
 /**
  * Verification eval: how often does the verification engine reach the verdict
  * a careful reviewer would, on labelled sets of documents, anchor facts and
@@ -37,13 +44,7 @@
  * `summary.md`. Keep both out of the repository. `score` scores a saved
  * run again against the sets' current labels, without a model call.
  */
-import type { TokenUsage } from "@tanstack/ai";
-import { panic, Result, UnhandledException } from "better-result";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-import * as v from "valibot";
-
-import { MODEL_RATE_UNITS_PER_USD } from "@stll/ai-catalog";
+import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { sha256Hex as sha256 } from "@stll/sha256/bun";
 
@@ -144,8 +145,9 @@ const check = async (files: readonly string[]): Promise<boolean> => {
     for (const item of set.cases) {
       const document = await readCaseDocument(item, directory);
       claims += item.claims.length;
-      problems.push(
-        ...document.unlocated.map(
+      pushEach(
+        problems,
+        document.unlocated.map(
           (claim) =>
             `${item.id}/${claim.id}: quote not in the text the run reads: ${JSON.stringify(claim.quote.slice(0, 80))}`,
         ),
@@ -958,12 +960,12 @@ const renderSummary = (
   }
   sections.push("", `total ${totalUsd.toFixed(3)} USD`, "");
   if (failures.length > 0) {
-    sections.push(
+    pushEach(sections, [
       "## Failures",
       "",
       ...failures.map((failure) => `- ${failure}`),
       "",
-    );
+    ]);
   }
   return sections.join("\n");
 };

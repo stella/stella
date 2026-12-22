@@ -5,10 +5,31 @@
  *   --extract-prefix operator-output/<extract prefix>/
  *   --output-prefix operator-output/us-case-law/transform/
  *   --part <part> --source-id <uuid> [--dry-run|--apply]
+ *   [--writes insert|replace | --restore-run <run>]
  *   [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]
  *
+ * `--writes insert` (the default) loads the part's new decisions and leaves
+ * every stored one alone. `--writes replace` writes over the stored decisions
+ * whose content differs from the part's or which an older parser read, under
+ * their own ids and slugs, and inserts nothing; it needs a transform run no
+ * load has opened. Before each chunk writes, what it writes over is saved
+ * under `<CASE_LAW_PRIOR_ROWS_PREFIX><run>/<part>/` of the same bucket; with
+ * that setting unset, or a bucket other than the legal corpus's, neither a
+ * replacement nor a restore starts.
+ *
+ * `--restore-run <run>` undoes the replacement that run's load made of the
+ * part: it writes those saved states back over every decision that still
+ * holds what the load wrote. One that was written other content since, was
+ * taken down, or whose saved state the store or the tables no longer take is
+ * left alone, logged (`case_law.bulk_restore.decision_left`) and counted by
+ * its reason. It reads only the saves, not the transform's shards, and
+ * running it again goes on where it stopped. Its dry run counts what it would
+ * restore: it asks whether the files are there, and reads none.
+ *
  * A dry run (the default) checks the part is complete and admitted, and
- * surveys what a load would write; it writes nothing. `--apply` loads the
+ * surveys what a load would write; it writes nothing. For a replacement it
+ * counts the decisions by what would change: `textChanged`, `structureOnly`,
+ * `parserVersionOnly`, `unchanged` and `held`. `--apply` loads the
  * part chunk by chunk under the shared load governor, holding the case-law
  * maintenance lane for one chunk at a time; a stopped load names why, and
  * running it again resumes from the ledger. Every committed chunk logs
@@ -22,10 +43,15 @@ import { Temporal } from "@stll/time";
 
 import { resolveMaintenanceDatabase } from "@/api/db-url";
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
-import { corpusStorageMode } from "@/api/env-base";
+import { CASE_LAW_BULK_LOAD_WRITES } from "@/api/db/schema";
+import { corpusStorageMode, envBase } from "@/api/env-base";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
-import { runBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
+import { restoreBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/restore-part";
+import {
+  type BulkLoadRunOptions,
+  runBulkLoadPart,
+} from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -40,17 +66,16 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { assertCaseLawBulkLoadRunHeld } from "@/api/lib/db/case-law-bulk-load-run";
 import { createRdsFreeStorageReader } from "@/api/lib/db/ebs-balance-reader";
-import {
-  CORPUS_UPLOAD_INTENT_LEASE_MS,
-  CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
-} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { CORPUS_UPLOAD_TRANSFER_MARGIN_MS } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/corpus-upload-lease";
 import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedCaseLawSourceId } from "@/api/lib/safe-id-boundaries";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import {
   flagInteger,
   flagUuid,
+  optionalFlagValue,
   readApplyFlag,
   rejectUnknownFlags,
   requiredFlagValue,
@@ -59,7 +84,7 @@ import {
 import { openBoundedDatabaseObserver } from "../db/online-index-observer";
 
 const USAGE =
-  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
+  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--writes insert|replace | --restore-run <run>] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
 rejectUnknownFlags({
   known: [
     "bucket",
@@ -67,6 +92,8 @@ rejectUnknownFlags({
     "output-prefix",
     "part",
     "source-id",
+    "writes",
+    "restore-run",
     "chunk",
     "chunk-floor",
     "attempts",
@@ -87,6 +114,41 @@ const sourceId = brandPersistedCaseLawSourceId(
   flagUuid({ name: "source-id", usage: USAGE }) ??
     panic(`--source-id is required. ${USAGE}`),
 );
+const statedWrites = optionalFlagValue({
+  fallback: "insert",
+  name: "writes",
+  usage: USAGE,
+});
+const writes =
+  CASE_LAW_BULK_LOAD_WRITES.find((known) => known === statedWrites) ??
+  panic(`--writes is insert or replace, not ${statedWrites}. ${USAGE}`);
+const statedRestoreRun = optionalFlagValue({
+  fallback: "",
+  name: "restore-run",
+  usage: USAGE,
+});
+const restoreRun = statedRestoreRun === "" ? null : statedRestoreRun;
+if (
+  restoreRun !== null &&
+  optionalFlagValue({ fallback: "", name: "writes", usage: USAGE }) !== ""
+) {
+  panic(`--restore-run and --writes contradict each other; pass one. ${USAGE}`);
+}
+const readPriorRowsPrefix = (): string =>
+  envBase.CASE_LAW_PRIOR_ROWS_PREFIX ??
+  panic(
+    "CASE_LAW_PRIOR_ROWS_PREFIX is unset: set the prefix replaced decisions are saved under, then run this again.",
+  );
+/** The replaced rows' saves, for the runs that write or read them. */
+const priorRowsPrefix =
+  restoreRun !== null || writes === "replace" ? readPriorRowsPrefix() : null;
+// Saves are written to the legal-corpus bucket and read back from `--bucket`.
+if (
+  priorRowsPrefix !== null &&
+  bucket !== (envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET)
+) {
+  panic(`--bucket is not the legal-corpus bucket the saves go to. ${USAGE}`);
+}
 const initial = flagInteger({ name: "chunk", fallback: 500, usage: USAGE });
 const floor = flagInteger({ name: "chunk-floor", fallback: 25, usage: USAGE });
 const attempts = flagInteger({ name: "attempts", fallback: 5, usage: USAGE });
@@ -157,18 +219,13 @@ await runScriptWithErrorOutput(async () => {
     lockTimeout: CHUNK_LOCK_TIMEOUT_MS,
     clock,
   });
-  const loading = runBulkLoadPart({
+  const shared = {
     objects: s3.objects,
-    tagLoaded: s3.tagLoaded,
-    readExtractManifest: s3.readExtractManifest,
-    outputBucket: bucket,
-    outputPrefix,
     extract,
     part,
     sourceId,
     adapterKey: courtListenerImport.key,
     jurisdiction: courtListenerImport.country,
-    mode: corpusStorageMode(),
     read: reads.ingestionDb,
     write: async (work) => {
       const mark = runMark ?? panic("A dry run writes nothing");
@@ -201,15 +258,6 @@ await runScriptWithErrorOutput(async () => {
           }
         : { type: "busy" };
     },
-    putPacks: async (options) =>
-      await putCorpusPacks({
-        ...options,
-        s3Policy: {
-          mode: "maintenance-strict",
-          signal: options.signal ?? stop.signal,
-        },
-      }),
-    prepare: prepareBulkChunk,
     readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
     governor: {
       readVerdict: async () => await readVerdict(),
@@ -231,7 +279,36 @@ await runScriptWithErrorOutput(async () => {
       logger.info(event, { extract, part, ...fields });
     },
     signal: stop.signal,
-  });
+  } satisfies Partial<BulkLoadRunOptions>;
+  const loading =
+    restoreRun === null
+      ? runBulkLoadPart({
+          ...shared,
+          tagLoaded: s3.tagLoaded,
+          readExtractManifest: s3.readExtractManifest,
+          outputBucket: bucket,
+          outputPrefix,
+          mode: corpusStorageMode(),
+          writes,
+          putPacks: async (options) =>
+            await putCorpusPacks({
+              ...options,
+              s3Policy: {
+                mode: "maintenance-strict",
+                signal: options.signal ?? stop.signal,
+              },
+            }),
+          priorRows:
+            priorRowsPrefix === null
+              ? null
+              : { prefix: priorRowsPrefix, put: s3.putPrior },
+          prepare: prepareBulkChunk,
+        })
+      : restoreBulkLoadPart({
+          ...shared,
+          priorRowsPrefix: readPriorRowsPrefix(),
+          runId: restoreRun,
+        });
   // The lane's backend is released whatever the load ended with.
   let outcome: Awaited<typeof loading>;
   try {
@@ -239,6 +316,12 @@ await runScriptWithErrorOutput(async () => {
   } finally {
     await lane.close();
   }
-  console.info(JSON.stringify({ mode: apply ? "apply" : "dry-run", outcome }));
+  console.info(
+    JSON.stringify({
+      mode: apply ? "apply" : "dry-run",
+      ...(restoreRun === null ? { writes } : { restoreRun }),
+      outcome,
+    }),
+  );
   process.exit(outcome.type === "stopped" ? 2 : 0);
 });

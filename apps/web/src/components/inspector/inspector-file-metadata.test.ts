@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import { createStore } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import { assertProperty } from "@stll/property-testing";
 
@@ -12,8 +11,8 @@ test("file metadata updates are atomic and preserve field identity", () => {
   assertProperty(
     "file metadata updates are atomic and preserve field identity",
     fc.property(fc.string(), fc.string(), (label, fileName) => {
-      const store = createStore<InspectorTabsStore>()(
-        immer((set, get) => createInspectorTabsSlice(set, get)),
+      const store = createStore<InspectorTabsStore>()((set, get) =>
+        createInspectorTabsSlice(set, get),
       );
       store.getState().openFile({
         id: "field",
@@ -57,8 +56,8 @@ test("renamed file metadata keeps only supported attachment facets", () => {
       fc.constantFrom("eml", "msg", "md", "pdf"),
       fc.constantFrom(undefined, "application/octet-stream", "message/rfc822"),
       (extension, mimeType) => {
-        const store = createStore<InspectorTabsStore>()(
-          immer((set, get) => createInspectorTabsSlice(set, get)),
+        const store = createStore<InspectorTabsStore>()((set, get) =>
+          createInspectorTabsSlice(set, get),
         );
         store.getState().openFile({
           id: "field",

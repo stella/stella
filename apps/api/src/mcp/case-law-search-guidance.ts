@@ -53,7 +53,7 @@ const DESCRIPTION_TAIL =
   " Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values.";
 
 const QUERIES_TAIL =
-  "Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.";
+  "One phrasing is valid. Results merge and deduplicate within each page. Omit queries and pass provision to list decisions with a recorded link to the provision, by authority or date, paged without a total.";
 
 const LIMIT_OFF =
   "Merged-page size, split evenly across the queries (at least one hit each)";
@@ -69,18 +69,15 @@ const apexCourtExamples = (): string =>
       : [`${country} ${JSON.stringify(abbreviations).replaceAll(",", ", ")}`];
   }).join("; ");
 
-const CONTINUATION_TAIL =
-  ' Under load it may answer status "running": not a failure. After retryAfterMs, repeat the call with continuation_token; "partial" is never the full answer.';
-
 const SEARCH_CASE_LAW_TEXTS = {
   off: {
-    description: `${DESCRIPTION_HEAD}${DESCRIPTION_TAIL}${CONTINUATION_TAIL}`,
+    description: `${DESCRIPTION_HEAD}${DESCRIPTION_TAIL}`,
     queries: `Several phrasings of ONE question, at most ${String(LIMITS.caseLawSearchQueriesMax)}. ${QUERIES_TAIL}`,
     limit: LIMIT_OFF,
     courts: `Match any listed court. For Czech apex courts use ["NS", "NSS", "ÚS"]. ${COURTS_TAIL}`,
   },
   v1: {
-    description: `${DESCRIPTION_HEAD} Put the most central phrasing first; three are usually enough.${DESCRIPTION_TAIL}${CONTINUATION_TAIL}`,
+    description: `${DESCRIPTION_HEAD} Put the most central phrasing first; three are usually enough.${DESCRIPTION_TAIL}`,
     queries:
       `Several phrasings of ONE question, at most ${String(LIMITS.caseLawSearchQueriesMax)}. ` +
       "A full match needs every word of a phrasing except function words, " +

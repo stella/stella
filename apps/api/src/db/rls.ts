@@ -2137,11 +2137,11 @@ export const organizationManagerCheck = sql`EXISTS (
     AND m.role IN (${organizationManagementRoleValues})
 )`;
 
-export const billingGuidelinePolicies = () => [
+const managementWritePolicies = (readCheck: SQL) => [
   p.pgPolicy("organization_select", {
     for: "select",
     to: stella,
-    using: organizationCheck,
+    using: readCheck,
   }),
   p.pgPolicy("admin_insert", {
     for: "insert",
@@ -2160,6 +2160,16 @@ export const billingGuidelinePolicies = () => [
     using: sql`${organizationCheck} AND ${organizationManagerCheck}`,
   }),
 ];
+
+export const billingGuidelinePolicies = () =>
+  managementWritePolicies(organizationCheck);
+
+export const organizationGroupPolicies = () =>
+  managementWritePolicies(sql`${organizationCheck} AND EXISTS (
+    SELECT 1 FROM member m
+    WHERE m.organization_id = (SELECT current_setting('${sql.raw(SETTING_ORGANIZATION_ID)}', true))
+      AND m.user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
+  )`);
 
 // Internal work is visible to its owner and approvers, never every org member.
 const internalTimeEntryAccessCheck = sql`(
@@ -2264,19 +2274,40 @@ const agentSkillChildVisibleCheck = (tableName: string) => sql`(
   )
 )`;
 
-const agentSkillResourceVisibleCheck = agentSkillChildVisibleCheck(
-  "agent_skill_resources",
-);
-
-const agentSkillResourceWriteCheck = sql`(
+const agentSkillChildWriteCheck = (table: string) => sql`(
   ${organizationCheck} AND EXISTS (
-    SELECT 1
-    FROM agent_skills s
+    SELECT 1 FROM agent_skills s
     WHERE s.id = skill_id
-      AND s.organization_id = agent_skill_resources.organization_id
+      AND s.organization_id = ${sql.raw(table)}.organization_id
       AND ${agentSkillWriteRule("s")}
   )
 )`;
+
+const agentSkillCitationOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_citations'::regclass)`;
+
+export const agentSkillCitationPolicies = () => [
+  p.pgPolicy("agent_skill_citation_owner", {
+    for: "all",
+    to: "public",
+    using: agentSkillCitationOwner,
+    withCheck: agentSkillCitationOwner,
+  }),
+  p.pgPolicy("agent_skill_citation_select", {
+    for: "select",
+    to: stella,
+    using: agentSkillChildVisibleCheck("agent_skill_citations"),
+  }),
+  p.pgPolicy("agent_skill_citation_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: agentSkillChildWriteCheck("agent_skill_citations"),
+  }),
+  p.pgPolicy("agent_skill_citation_delete", {
+    for: "delete",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_citations"),
+  }),
+];
 
 export const agentSkillPolicies = () => [
   p.pgPolicy("agent_skill_select", {
@@ -2306,23 +2337,23 @@ export const agentSkillResourcePolicies = () => [
   p.pgPolicy("agent_skill_resource_select", {
     for: "select",
     to: stella,
-    using: agentSkillResourceVisibleCheck,
+    using: agentSkillChildVisibleCheck("agent_skill_resources"),
   }),
   p.pgPolicy("agent_skill_resource_insert", {
     for: "insert",
     to: stella,
-    withCheck: agentSkillResourceWriteCheck,
+    withCheck: agentSkillChildWriteCheck("agent_skill_resources"),
   }),
   p.pgPolicy("agent_skill_resource_update", {
     for: "update",
     to: stella,
-    using: agentSkillResourceWriteCheck,
-    withCheck: agentSkillResourceWriteCheck,
+    using: agentSkillChildWriteCheck("agent_skill_resources"),
+    withCheck: agentSkillChildWriteCheck("agent_skill_resources"),
   }),
   p.pgPolicy("agent_skill_resource_delete", {
     for: "delete",
     to: stella,
-    using: agentSkillResourceWriteCheck,
+    using: agentSkillChildWriteCheck("agent_skill_resources"),
   }),
 ];
 
@@ -2684,6 +2715,49 @@ export const chatSecretPolicies = () => [
     for: "delete",
     to: stella,
     using: chatSecretScopeCheck,
+  }),
+];
+
+// A subagent run is its starter's own, in a thread they may write and still
+// read under the thread's matter and data scope: another member of a shared
+// thread, or the starter after losing the matter, neither sees nor continues it.
+const chatSubagentRunScopeCheck = sql`(
+  ${userCheck} AND ${organizationCheck} AND
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  ${chatDerivedThreadWriteCheck(sql`chat_subagent_runs.thread_id`)}
+)`;
+
+const chatSubagentRunOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_subagent_runs'::regclass)`;
+
+export const chatSubagentRunPolicies = () => [
+  // Row security is forced on this table, so its owner role (the retention
+  // sweep, cascades) needs its own policy.
+  p.pgPolicy("chat_subagent_runs_owner_access", {
+    for: "all",
+    to: "public",
+    using: chatSubagentRunOwnerCheck,
+    withCheck: chatSubagentRunOwnerCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_select", {
+    for: "select",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_update", {
+    for: "update",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
+    withCheck: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_delete", {
+    for: "delete",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
   }),
 ];
 

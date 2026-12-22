@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import {
   glyphBoxesByPage,
   locateAnonymizationTerm,
@@ -31,7 +33,7 @@ export const buildAnonymizedExportMasks = ({
       for (const [pageIndex, boxes] of glyphBoxesByPage(match.glyphs)) {
         const pageMasks = masks.get(pageIndex);
         if (pageMasks) {
-          pageMasks.push(...boxes);
+          pushEach(pageMasks, boxes);
         } else {
           masks.set(pageIndex, [...boxes]);
         }

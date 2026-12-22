@@ -96,8 +96,8 @@ echo "Current tag $current_tag is on channel '$current_channel'" >&2
 #   - packages/ui/                           the settings UI's workspace
 #                                            dep (verified: no transitive
 #                                            runtime workspace deps)
-#   - packages/agent-engine/, packages/browser-page/, packages/errors/,
-#     packages/fetch/ and the api-contract
+#   - packages/agent-engine/, packages/browser-page/, packages/collections/,
+#     packages/errors/, packages/fetch/ and the api-contract
 #     modules listed below                   the bundled harness sidecar;
 #                                            build-sidecar.test.ts checks
 #                                            every workspace file the
@@ -128,6 +128,7 @@ rebuild_paths=(
   "packages/ui/"
   "packages/agent-engine/"
   "packages/browser-page/"
+  "packages/collections/"
   "packages/errors/"
   "packages/fetch/"
   "packages/portable-path/"
@@ -139,6 +140,7 @@ rebuild_paths=(
   "packages/api-contract/src/api-date.ts"
   "packages/api-contract/src/api-version.ts"
   "packages/api-contract/src/browser-control.ts"
+  "packages/api-contract/src/browser-control-codes.ts"
   "packages/api-contract/src/browser-downloads.ts"
   "packages/api-contract/src/browser-site-grants.ts"
   "packages/api-contract/src/browser-step-gate.ts"
@@ -149,11 +151,16 @@ rebuild_paths=(
   "packages/api-contract/src/chat-local-run-step-output.ts"
   "packages/api-contract/src/chat-local-run-tool.ts"
   "packages/api-contract/src/chat-run-target.ts"
+  "packages/api-contract/src/chat-run-target-codes.ts"
   "packages/api-contract/src/chat-tool-policy.ts"
+  "packages/api-contract/src/desktop-dictation-cleanup.json"
+  "packages/api-contract/src/desktop-dictation-cleanup.ts"
+  "packages/api-contract/src/desktop-dictation-transcription.json"
   "packages/api-contract/src/desktop-presence.ts"
   "packages/api-contract/src/desktop-runner-answers.ts"
   "packages/api-contract/src/desktop-runner-stored.ts"
   "packages/api-contract/src/desktop-runner.ts"
+  "packages/api-contract/src/dictation-cleanup-model.ts"
   "packages/api-contract/src/display-name.ts"
   "packages/api-contract/src/document-version-upload.ts"
   "packages/api-contract/src/file-scan-warnings.ts"
@@ -161,6 +168,7 @@ rebuild_paths=(
   "packages/api-contract/src/local-run-network.ts"
   "packages/api-contract/src/mcp-chat-tool-policy.gen.ts"
   "packages/api-contract/src/mcp-tool-names.gen.ts"
+  "packages/api-contract/src/transcription.ts"
   "packages/api-contract/src/user-file-url.ts"
   "scripts/rename-desktop-artifacts.sh"
   "scripts/build-updater-manifest.sh"
@@ -174,8 +182,10 @@ rebuild_paths=(
 # candidates to ancestors of the current tag: a retried run that
 # executes after a NEWER tag already exists must not pick that tag and
 # diff forward against it. bash 3.2 on macOS runners has no `mapfile`,
-# so stream `git tag` through a while-read loop.
+# so read the listing through a while-read loop; it is taken first, so a
+# failed listing stops here instead of reading as "no prior release".
 previous_tag=""
+tags="$(git tag --sort=-creatordate --merged "$current_tag" --list 'v*')"
 while IFS= read -r tag; do
   [[ -z "$tag" || "$tag" == "$current_tag" ]] && continue
 
@@ -192,7 +202,7 @@ while IFS= read -r tag; do
     previous_tag="$tag"
     break
   fi
-done < <(git tag --sort=-creatordate --merged "$current_tag" --list 'v*')
+done <<<"$tags"
 
 if [[ -z "$previous_tag" ]]; then
   echo "No prior '$current_channel' release with a desktop manifest; building." >&2

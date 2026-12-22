@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import type { ExpenseCategory, TimeEntryStatus } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 import type { Temporal } from "@stll/time";
 
 import { startOfWeek } from "@/i18n/week";
@@ -92,7 +93,7 @@ export const expensesOptions = (
         getPage: async (cursor) =>
           await fetchExpensesPage({ workspaceId, filters, cursor, signal }),
         visit: (page) => {
-          items.push(...page.items);
+          pushEach(items, page.items);
         },
       });
       return items;

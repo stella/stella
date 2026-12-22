@@ -334,6 +334,10 @@ When a screen needs a look the components lack, add it once here and in
 | A small control renders small type itself; do not add `text-xs` to |
 | a `sm` button, select, or input.                                   |
 
+`DialogPopup` includes the portal, backdrop and viewport. Use
+`DialogPopupSurface` only when the host already supplies those layers and
+needs the popup itself inside its existing dialog.
+
 `HighlightedTextarea` owns an editable text layer and its highlighted backdrop.
 Both share text metrics, inherited direction and scrolling; callers supply the
 controlled value and matching inline highlights. Its `className` places the
@@ -441,6 +445,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
 - `Prose`, `TableCell`, `TableCellFace`, `TableRow` `tone`: `default`, `muted`
+- `ReviewCommentNote` `presence`: `dimmed`, `highlighted`, `normal`
 - `ReviewDecisionActions` `emphasis`: `primary`, `quiet`
 - `ReviewDecisionActions` `state`: `accepted`, `applying`, `dismissed`, `pending`, `rejected`
 - `ReviewOutOfDateNotice` `tone`: `muted`, `warning`
@@ -500,7 +505,9 @@ than maintaining parallel geometry maps.
 
 `TableSkeletonRows` from `@stll/ui/table-shell` follows the table's column
 specification, including responsive cell classes. Each loading cell draws
-the column's bar or a custom placeholder for its content.
+the column's bar or a custom placeholder for its content. Shorter loading
+lists use a prefix of `SKELETON_ROW_KEYS` from `@stll/ui/skeleton` to keep
+row identities stable as the placeholder count changes.
 
 ### Disclosure Panels
 

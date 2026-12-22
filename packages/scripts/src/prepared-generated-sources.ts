@@ -31,7 +31,7 @@ export const generatedFileHash = (bytes: Uint8Array | string) =>
   hashSha256Hex(bytes);
 
 // Generators use both compiler APIs and the shared syntax parser.
-const GENERATOR_COMPILERS = ["typescript6", "tsrs", "oxc-parser"] as const;
+const GENERATOR_COMPILERS = ["tsrs", "oxc-parser"] as const;
 
 const installedVersion = (root: string, name: string) =>
   v.parse(

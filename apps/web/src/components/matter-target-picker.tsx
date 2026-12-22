@@ -1,6 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
 
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -214,7 +213,7 @@ const FolderDragDropRow = ({
       return undefined;
     }
 
-    const registrations = [];
+    const registrations: (() => void)[] = [];
     if (
       targetEnabled &&
       targetParentId !== undefined &&
@@ -284,7 +283,11 @@ const FolderDragDropRow = ({
     if (registrations.length === 0) {
       return undefined;
     }
-    return combine(...registrations);
+    return () => {
+      for (const cleanup of registrations) {
+        cleanup();
+      }
+    };
   }, [
     folders,
     handleMove,

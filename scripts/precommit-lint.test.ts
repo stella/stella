@@ -87,7 +87,7 @@ describe("pre-commit lint", () => {
     writeFileSync(path.join(directory, "fixture.ts"), source);
     writeFileSync(
       path.join(directory, "bun"),
-      '#!/bin/sh\ncase "$LINT_EXIT" in\n  signal) kill -TERM $$ ;;\n  *) exit "$LINT_EXIT" ;;\nesac\n',
+      '#!/bin/sh\nif [ "$1" = "lint" ]; then exec "$REAL_BUN" "$@"; fi\ncase "$LINT_EXIT" in\n  signal) kill -TERM $$ ;;\n  *) exit "$LINT_EXIT" ;;\nesac\n',
       { mode: 0o755 },
     );
     try {
@@ -107,6 +107,7 @@ describe("pre-commit lint", () => {
             env: {
               ...process.env,
               PATH: `${directory}:${process.env["PATH"] ?? ""}`,
+              REAL_BUN: process.execPath,
               LINT_EXIT: lintExit,
             },
             stdout: "pipe",
@@ -132,44 +133,56 @@ describe("pre-commit lint", () => {
     );
     const before = files.map(read);
     const result = runPrecommitLint(files, { cwd: ROOT });
+    expect(result.exitCode).toBe(0);
     expect(result.changed).toEqual([]);
     expect(files.map(read)).toEqual(before);
   });
 
-  test("the repository config, without the hook's -A flags, rewrites every fixture", () => {
-    // Proves the config reaches the fixture directory; otherwise the
-    // untouched-code test above would pass without exercising the -A flags.
-    const fixtures = Object.entries(RECEIVER_FIXTURES).map(([rule, body]) => ({
-      rule,
-      body,
-      file: writeFixture(`config-${rule}`, body),
-    }));
-    const command = lintCommand(fixtures.map(({ file }) => file));
-    const configOnly = command.filter(
-      (part, index) => part !== "-A" && command[index - 1] !== "-A",
+  // Report-only findings can also block a commit. Exercise each receiver
+  // without fixes so the control is independent of the linter's fix safety tier.
+  test("the repository config without hook exclusions flags every receiver", () => {
+    const fixtures = Object.entries(RECEIVER_FIXTURES).map(([rule, body]) =>
+      writeFixture(`config-${rule}`, body),
     );
-    Bun.spawnSync(configOnly, {
+    const command = lintCommand(fixtures);
+    const configOnly = command.filter(
+      (part, index) =>
+        part !== "--fix" && part !== "-A" && command[index - 1] !== "-A",
+    );
+    const control = Bun.spawnSync([...configOnly, "--format", "json"], {
       cwd: ROOT,
-      stdout: "ignore",
-      stderr: "ignore",
     });
-    for (const { rule, body, file } of fixtures) {
-      expect(read(file), rule).not.toBe(`${body}\n`);
+    expect(control.exitCode, control.stderr.toString()).toBe(1);
+    const report = control.stdout.toString();
+    for (const file of fixtures) {
+      expect(report).toContain(path.basename(file));
     }
   });
 
   // Measured p95: 12.6 s; this must spawn oxlint separately for every listed rule.
-  test("each listed rule, run alone, rewrites its fixture", () => {
-    // Guards the list itself: a renamed rule or one that no longer autofixes
-    // would make its entry dead weight, and a fixture another rule rewrites
-    // would prove nothing about this one.
+  test("each excluded rule diagnoses its own fixture in isolation", () => {
     for (const [rule, body] of Object.entries(RECEIVER_FIXTURES)) {
       const file = writeFixture(`control-${rule}`, body);
-      Bun.spawnSync(
-        ["bun", "--bun", "oxlint", "--fix", "-A", "all", "-D", rule, file],
-        { cwd: ROOT, stdout: "ignore", stderr: "ignore" },
+      const control = Bun.spawnSync(
+        [
+          "bun",
+          "lint",
+          "--no-script",
+          "--flavor=oxlint",
+          "-c",
+          "oxlint.config.ts",
+          "--format",
+          "json",
+          "-A",
+          "all",
+          "-D",
+          rule,
+          file,
+        ],
+        { cwd: ROOT },
       );
-      expect(read(file), rule).not.toBe(`${body}\n`);
+      expect(control.exitCode, `${rule}: ${control.stderr.toString()}`).toBe(1);
+      expect(control.stdout.toString()).toContain(`${rule.replace("/", "(")})`);
     }
   }, 30_000);
 
@@ -270,8 +283,8 @@ describe("pre-commit lint", () => {
       );
     }
     for (const command of Object.values(others)) {
-      expect(isRecord(command) ? String(command["run"]) : "").not.toContain(
-        "oxlint",
+      expect(isRecord(command) ? String(command["run"]) : "").not.toMatch(
+        /\b(?:oxlint|bun lint)\b/u,
       );
     }
   });

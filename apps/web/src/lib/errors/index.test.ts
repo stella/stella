@@ -355,7 +355,7 @@ describe("toAPIError", () => {
     ],
     [
       "ai_config_provider_validation_failed",
-      "The AI provider rejected the configuration. Check the API key and model.",
+      "AI setup wasn’t saved. Check that the key belongs to the selected provider and has access to the chosen model. Paste the full API key and try again.",
     ],
     [
       "ai_config_decision_invalid",
@@ -372,6 +372,19 @@ describe("toAPIError", () => {
     });
 
     expect(error.message).toBe(expected);
+  });
+
+  test("keeps a temporary provider failure distinct from an invalid credential", () => {
+    const error = toAPIError({
+      status: 502,
+      value: {
+        code: "ai_config_provider_unavailable",
+        message: "Raw provider error",
+      },
+    });
+    expect(userErrorFromThrown(error, "Failed")).toBe(
+      "AI setup wasn’t saved. We couldn’t reach the provider or it’s busy. Wait a moment and try again.",
+    );
   });
 
   test("localizes malformed empty payloads by status", () => {

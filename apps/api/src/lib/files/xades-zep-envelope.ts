@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
 import type { ContainerMember } from "@/api/lib/files/asic-preview-worker";
 import {
@@ -73,7 +75,7 @@ const descendants = (
     if (matches(next)) {
       found.push(next);
     }
-    pending.push(...next.children.toReversed());
+    pushEach(pending, next.children.toReversed());
   }
   return found;
 };
@@ -199,8 +201,9 @@ const signedObjectIds = (
     signed.add(id);
     const manifest = manifests.get(id);
     if (manifest !== undefined) {
-      pending.push(
-        ...fragmentTargets(
+      pushEach(
+        pending,
+        fragmentTargets(
           childElements(manifest, XMLDSIG_NAMESPACE, "Reference"),
         ),
       );

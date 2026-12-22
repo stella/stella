@@ -49,7 +49,7 @@ export const mcpJsonRpcErrorResponse = ({
 
   return new Response(
     JSON.stringify({ error: { code, message }, id, jsonrpc: "2.0" }),
-    { headers, status },
+    { headers: [...headers], status },
   );
 };
 

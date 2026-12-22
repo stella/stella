@@ -3,6 +3,7 @@ import type { SQL } from "drizzle-orm";
 
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -11,10 +12,10 @@ import {
 } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   eligibleExpression,
-  inForceToday,
   legislationVersionRef,
   notWithdrawn,
   versionSortKey,
+  windowAppliesToday,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import type { LegislationReadTransaction } from "@/api/lib/legislation-public-read-db";
 
@@ -99,9 +100,11 @@ export const selectDefaultVersionId = async (
   const [version] = await tx
     .select({ id: legislationDocuments.id })
     .from(legislationDocuments)
-    .where(and(...workKeyConditions(work, surface), notWithdrawn(documentRef)))
+    .where(
+      allOf([...workKeyConditions(work, surface), notWithdrawn(documentRef)]),
+    )
     .orderBy(
-      desc(inForceToday(documentRef)),
+      desc(windowAppliesToday(documentRef)),
       desc(eligibleExpression(documentRef)),
       desc(versionSortKey(legislationDocuments.versionValidFrom)),
       desc(legislationDocuments.id),

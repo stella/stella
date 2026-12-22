@@ -118,12 +118,23 @@ const envelopeText = (result: McpToolResponse): string => {
 
 // Assert an expected business failure surfaced with the mapped code and the
 // handler's own message preserved (no generic flattening, no hint, no receipt).
+// A validation error names at least one issue: a refusal that names no field
+// refuses the request at the root, in the handler's words.
 const expectBusinessEnvelope = (
   result: McpToolResponse,
-  expected: { code: McpErrorCode; message: string },
+  { code, message }: { code: McpErrorCode; message: string },
 ) => {
   expect(asCallToolResult(result).isError).toBe(true);
-  expect(JSON.parse(envelopeText(result))).toEqual({ error: expected });
+  expect(JSON.parse(envelopeText(result))).toEqual({
+    error:
+      code === "validation_error"
+        ? {
+            code,
+            message,
+            issues: [{ path: "", message, reason: "not_admitted" }],
+          }
+        : { code, message },
+  });
 };
 
 // Assert the shared `internal_error` contract: the stable code, the generic
@@ -280,6 +291,7 @@ describe("MCP tool DB failures return a structured internal_error envelope", () 
               path: "",
               code: "version_conflict",
               message: "The requested change conflicts with current state",
+              reason: "not_admitted",
             },
           ],
         },
@@ -372,6 +384,7 @@ describe("internalFailureResult preserves expected handler errors", () => {
                 path: "",
                 code: "version_conflict",
                 message: "The caller must correct the request",
+                reason: "not_admitted",
               },
             ],
           },

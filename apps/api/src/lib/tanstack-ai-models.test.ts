@@ -16,6 +16,8 @@ import {
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_TASKS,
   PROVIDER_SAMPLING_FIELDS,
+  REASONING_EFFORTS,
+  resolveReasoningEffort,
   shouldEmitTemperature,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
@@ -112,7 +114,6 @@ describe("resolveTanStackAIProviderSupport", () => {
     }
     expect([...AI_PROVIDERS_WITHOUT_RUNTIME].toSorted()).toEqual([
       "huggingface",
-      "openai_compatible",
     ]);
   });
 
@@ -884,17 +885,36 @@ describe("TanStack text model resolution", () => {
       }).isOk(),
     ).toBe(true);
 
-    const unavailable = requireTanStackAIAvailableForTask({
+    const unlisted = requireTanStackAIAvailableForTask({
       configStatus: ORG_AI_CONFIG_STATUS.ok,
       dataClass: "customer",
-      orgConfig: orgConfigForProvider("openai_compatible"),
+      orgConfig: {
+        providers: [
+          {
+            provider: "openai_compatible",
+            baseURL: "https://models.example.com/v1",
+            models: [
+              {
+                id: "listed-model",
+                toolCalling: "supported",
+                replyStart: "answer",
+                contextWindowTokens: 32_768,
+              },
+            ],
+          },
+        ],
+        overrideModels: {
+          chat: { provider: "openai_compatible", modelId: "unlisted-model" },
+        },
+        decision: null,
+      },
       task: "chat",
     });
 
-    expect(unavailable.isErr()).toBe(true);
-    if (unavailable.isErr()) {
-      expect(unavailable.error.status).toBe(400);
-      expect(unavailable.error.message).toContain("OpenAI-compatible");
+    expect(unlisted.isErr()).toBe(true);
+    if (unlisted.isErr()) {
+      expect(unlisted.error.status).toBe(403);
+      expect(unlisted.error.message).toContain("OpenAI-compatible");
     }
 
     const unsupportedRole = requireTanStackAIAvailableForTask({
@@ -1171,6 +1191,25 @@ describe("tanStackModelOptionsForTask", () => {
     });
   });
 
+  test("Gemini sends the resolved effort for every offered model and request", () => {
+    for (const modelId of BYOK_MODEL_OPTIONS.google) {
+      for (const requested of REASONING_EFFORTS) {
+        const resolved = resolveReasoningEffort({ modelId, requested });
+        const options = tanStackModelOptionsForTask({
+          task: "chat",
+          provider: "google",
+          modelId,
+          organizationId: null,
+          reasoningEffort: requested,
+        });
+        expect(
+          options.thinkingConfig?.thinkingLevel.toLowerCase() ?? null,
+          `${modelId} / ${requested}`,
+        ).toBe(resolved);
+      }
+    }
+  });
+
   test("manual chat effort reaches each supported provider adapter", () => {
     expect(
       looseOptions(
@@ -1215,6 +1254,84 @@ describe("tanStackModelOptionsForTask", () => {
         }),
       ),
     ).toMatchObject({ reasoning: { effort: "low" } });
+  });
+
+  test("a default effort applies only where the task leaves it to the provider", () => {
+    const optionsFor = (
+      provider: "anthropic" | "google" | "openai" | "openrouter",
+      reasoningEffortDefault?: "low",
+    ) => {
+      const config = orgConfigForProvider(provider);
+      const { modelId } =
+        MODEL_DEFAULTS_LEDGER["short-text"][provider].candidate;
+      return getTanStackTextModelForTask(
+        "short-text",
+        {
+          ...config,
+          overrideModels: {
+            ...config.overrideModels,
+            fast: { provider, modelId },
+          },
+        },
+        {
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          organizationId: orgId,
+          modelTier: MANAGED_MODEL_TIER.standard,
+          reasoningEffortDefault,
+        },
+      ).modelOptions;
+    };
+
+    expect(optionsFor("anthropic")).not.toHaveProperty("thinking");
+    expect(optionsFor("anthropic", "low")).toMatchObject({
+      thinking: { type: "adaptive" },
+      output_config: { effort: "low" },
+    });
+    expect(optionsFor("openai")).not.toHaveProperty("reasoning");
+    expect(optionsFor("openai", "low")).toMatchObject({
+      reasoning: { effort: "low" },
+    });
+    // These tasks set their own effort, which stands.
+    for (const provider of ["google", "openrouter"] as const) {
+      expect(optionsFor(provider, "low")).toEqual(optionsFor(provider));
+    }
+  });
+
+  test("a chosen Google model gets the default effort, not the task's", () => {
+    const optionsFor = (reasoningEffortDefault?: "low") =>
+      getTanStackTextModelById(
+        "google::gemini-4-neon",
+        orgConfigForProvider("google"),
+        {
+          task: "short-text",
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          organizationId: orgId,
+          modelTier: MANAGED_MODEL_TIER.standard,
+          reasoningEffortDefault,
+        },
+      ).modelOptions;
+    expect(optionsFor()).not.toHaveProperty("thinkingConfig");
+    expect(optionsFor("low")).toHaveProperty("thinkingConfig.thinkingLevel");
+  });
+
+  test("an effort the caller asks for wins over the default", () => {
+    expect(
+      getTanStackTextModelById(
+        "anthropic::claude-haiku-5-5",
+        orgConfigForProvider("anthropic"),
+        {
+          task: "short-text",
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          organizationId: orgId,
+          modelTier: MANAGED_MODEL_TIER.standard,
+          reasoningEffort: "high",
+          reasoningEffortDefault: "low",
+        },
+      ).modelOptions,
+    ).toMatchObject({ output_config: { effort: "high" } });
   });
 
   test("turns Anthropic thinking off when the selected model offers none", () => {
@@ -1565,13 +1682,7 @@ describe("who answers while the local mock is on", () => {
 
 const orgConfigForProvider = (
   provider:
-    | "anthropic"
-    | "bedrock"
-    | "google"
-    | "mistral"
-    | "openai"
-    | "openai_compatible"
-    | "openrouter",
+    "anthropic" | "bedrock" | "google" | "mistral" | "openai" | "openrouter",
   region?: "eu" | "global" | "ch",
 ) =>
   ({

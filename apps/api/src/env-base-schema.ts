@@ -135,8 +135,6 @@ export const envBaseServerSchema = {
   STELLA_VERSION: v.optional(v.string()),
   STELLA_COMMIT_SHA: v.optional(v.string()),
   STELLA_WORKER_DIR: v.optional(v.string()),
-  STELLA_OCR_PDF_FONT_PATH: v.optional(v.string()),
-  STELLA_YARA_RULES_DIR: v.optional(v.string()),
   STELLA_ALLOW_PRIVILEGED_DB_LOGIN_FOR_LOCAL_DEV: v.optional(v.string()),
   SKIP_MIGRATION_CHECK: v.optional(v.pipe(v.string(), v.parseBoolean())),
   INGESTION_USER_AGENT: v.optional(v.string()),
@@ -249,6 +247,17 @@ export const envBaseServerSchema = {
   // Falls back to S3_BUCKET when unset (dev). Required when corpus
   // storage is on (enforced post-validation).
   LEGAL_CORPUS_S3_BUCKET: v.optional(v.string()),
+  // Read by the bulk case-law loader only, which refuses to replace or
+  // restore decisions without it.
+  CASE_LAW_PRIOR_ROWS_PREFIX: v.optional(
+    v.pipe(
+      v.string(),
+      v.regex(
+        /^(?:[^/\s]+\/)+$/u,
+        "CASE_LAW_PRIOR_ROWS_PREFIX must look like path/to/prefix/ (no leading slash, trailing slash).",
+      ),
+    ),
+  ),
   // Where the canonical corpus payload lives. Unset derives the mode from
   // the legacy CORPUS_STORAGE_ENABLED boolean below.
   CORPUS_STORAGE_MODE: v.optional(v.picklist(CORPUS_STORAGE_MODES)),
@@ -278,8 +287,8 @@ export const envBaseServerSchema = {
   /**
    * Optional here because an entrypoint that boots with the base environment
    * alone (a migration, a one-off script) may never open a connection. The
-   * API server and the document-processing worker always do, and
-   * `documentProcessingEnvInvariantViolation` requires it of them.
+   * API server and direct document-processing workers require Redis.
+   * Assigned readers run without a queue connection.
    */
   REDIS_URL: v.optional(v.pipe(v.string(), v.url())),
   ...redisSettingsSchema.entries,

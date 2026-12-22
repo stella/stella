@@ -45,6 +45,8 @@ export const SKILL_PACKAGE_REFUSAL_CODE = {
  */
 export const SKILL_PACKAGE_FILE_EXTENSIONS = [".zip", ".skill"] as const;
 
+export const SKILL_PROPOSAL_SUMMARY_MAX_CHARS = 2000;
+
 /** Why a skill cannot be drafted from a chat. */
 export const SKILL_FROM_CHAT_REFUSAL_CODE = {
   /** No chat of the caller's has this id in this scope. */
@@ -74,13 +76,24 @@ export const SKILL_EXPORT_TOO_LARGE_CODE = "skill_export_too_large";
  * Why a proposal review was refused because the proposal or the skill moved
  * on since the reviewer loaded it: its author took it back as a draft,
  * someone else already decided it, or the skill changed after the proposal's
- * base revision, which only accepting it with `allowStale` overrides.
+ * base revision, so the proposal must be updated to the current version
+ * (its diff then shows the newer edits) before anyone accepts it.
  */
 export const SKILL_PROPOSAL_REVIEW_REFUSAL_CODE = {
   notSubmitted: "skill_proposal_not_submitted",
   alreadyDecided: "skill_proposal_already_decided",
   baseChanged: "skill_proposal_base_changed",
 } as const;
+
+/**
+ * The author of a proposal asked to accept it. Someone else who manages the
+ * skill decides; an author who is its only manager edits the skill directly
+ * or deletes the proposal.
+ */
+export const SKILL_PROPOSAL_SELF_REVIEW_CODE = "skill_proposal_self_review";
+
+/** No proposal with that id hangs off the skill in the caller's organization. */
+export const SKILL_PROPOSAL_NOT_FOUND_CODE = "skill_proposal_not_found";
 
 export type SkillProposalReviewRefusal =
   (typeof SKILL_PROPOSAL_REVIEW_REFUSAL_CODE)[keyof typeof SKILL_PROPOSAL_REVIEW_REFUSAL_CODE];

@@ -16,7 +16,7 @@ import type {
 } from "@tanstack/ai";
 import { tanstackMetadata } from "@tanstack/ai/adapter-internals";
 import { panic, Result } from "better-result";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -77,6 +77,7 @@ import type { ChatTurnBudget } from "@stll/chat-limits";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { userFiles } from "@/api/db/schema";
 import type { UsageEventLane } from "@/api/db/schema";
@@ -238,7 +239,10 @@ import {
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
 import { retainToolResultsForModel } from "@/api/handlers/chat/tool-result-retention";
-import type { StellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
+import {
+  partitionConnectorTools,
+  type StellaMcpToolSource,
+} from "@/api/handlers/chat/tools/external-mcp-tools";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type { ChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type {
@@ -503,6 +507,11 @@ type StreamChatProps = {
    * every reload carry the same result. Without one, the renderer checks.
    */
   answerQuoteChecker?: AnswerQuoteChecker | undefined;
+  usedSkillIds?: ReadonlySet<SafeId<"agentSkill">> | undefined;
+  /** Resolve changes once all of the answer's skill loads have run. */
+  readSkillLawNotices?:
+    | (() => Promise<NonNullable<ChatMessageMetadata["skillLawNotices"]>>)
+    | undefined;
   resolveAssistantTextRefs?: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs?: AssistantToolInputRefResolver | undefined;
   resolveAssistantToolOutputRefs?: AssistantToolOutputRefResolver | undefined;
@@ -954,6 +963,8 @@ export const streamChat = async ({
   usageLane,
   passageStamper = knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
   answerQuoteChecker = NO_ANSWER_QUOTE_CHECKER,
+  usedSkillIds,
+  readSkillLawNotices,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
   resolveAssistantToolOutputRefs,
@@ -1090,19 +1101,7 @@ export const streamChat = async ({
     run,
   });
 
-  // Tool schemas are mostly server-built but may include org-configured
-  // external MCP tool descriptions, so a hit here is telemetry, not a
-  // turn-killing panic (the guard only panics for the system prompt).
-  const modelTools = guardModelToolSchemas({
-    tools: chatToolMapToArray(
-      prepareToolsForThirdParty({
-        boundary: thirdPartyBoundary,
-        tools: turnTools,
-      }),
-    ),
-    workspaceIds: tenantWorkspaceIds,
-  });
-
+  const turnToolCount = chatToolMapToArray(turnTools).length;
   // Provider adapters accept different document formats: the Mistral adapter
   // takes a PDF `document` part (via `document_url`) but throws on a textual
   // one, and no adapter accepts a raw docx. A document attachment reaches the
@@ -1125,7 +1124,7 @@ export const streamChat = async ({
   const modelRejectsStreamingTools = (
     model: ResolvedTanStackTextModel,
   ): boolean =>
-    chatTurnRejectsStreamingTools({ model, toolCount: modelTools.length });
+    chatTurnRejectsStreamingTools({ model, toolCount: turnToolCount });
 
   // The cloud model's input limits do not bind a harness on the computer.
   const inputRefusal =
@@ -1159,12 +1158,29 @@ export const streamChat = async ({
   }
   const consultPlan = consultPlanOutcome.plan;
 
+  const partition = await partitionConnectorTools(
+    turnTools,
+    externalMcpToolSource,
+  );
+  // Tool schemas are mostly server-built but may include org-configured
+  // external MCP tool descriptions, so a hit here is telemetry, not a
+  // turn-killing panic (the guard only panics for the system prompt).
+  const modelTools = guardModelToolSchemas({
+    tools: chatToolMapToArray(
+      prepareToolsForThirdParty({
+        boundary: thirdPartyBoundary,
+        tools: partition.direct,
+      }),
+    ),
+    workspaceIds: tenantWorkspaceIds,
+  });
+
   const connectorToolSource = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
     consultPlan,
     localRun,
     sandboxRun,
-    source: externalMcpToolSource,
+    source: partition.source,
   });
   if (Result.isError(connectorToolSource)) {
     return {
@@ -1344,6 +1360,8 @@ export const streamChat = async ({
 
   const production = produceChatTurn({
     answerQuoteChecker,
+    usedSkillIds,
+    readSkillLawNotices,
     answerSoFar: "none",
     contextNotice,
     passageStamper,
@@ -1420,6 +1438,7 @@ type TurnProductionSettlement = {
  */
 async function* deliverTurnOutput({
   answerQuoteChecker,
+  readSkillLawNotices,
   contextNotice,
   runId,
   settlement,
@@ -1428,6 +1447,7 @@ async function* deliverTurnOutput({
   visibleOutput,
 }: {
   answerQuoteChecker: AnswerQuoteChecker;
+  readSkillLawNotices?: StreamChatProps["readSkillLawNotices"];
   contextNotice: ContextNoticeStamp;
   runId: string;
   settlement: TurnProductionSettlement;
@@ -1462,14 +1482,28 @@ async function* deliverTurnOutput({
   if (settlement.event !== undefined) {
     const { outcome, responseMessage } = settlement.event;
     const quoteCheck = await answerQuoteChecker(responseMessage);
-    if (quoteCheck.type === "checked") {
-      const answerQuotes = quoteCheck.checks;
+    const lawRead =
+      outcome.type === "completed" && readSkillLawNotices
+        ? await Result.tryPromise(readSkillLawNotices)
+        : undefined;
+    if (lawRead?.isErr()) {
+      logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
+    }
+    const notices = lawRead?.isOk() ? lawRead.value : undefined;
+    const hasNotices = (notices?.length ?? 0) > 0;
+    if (quoteCheck.type === "checked" || hasNotices) {
+      const metadata = {
+        ...(quoteCheck.type === "checked"
+          ? { answerQuotes: quoteCheck.checks }
+          : {}),
+        ...(hasNotices ? { skillLawNotices: notices } : {}),
+      };
       settlement.event = {
         outcome,
         responseMessage: attachTerminalTurnOutcome({
           message: toPersistableChatMessage({
             ...responseMessage,
-            metadata: { ...responseMessage.metadata, answerQuotes },
+            metadata: { ...responseMessage.metadata, ...metadata },
           }),
           turnOutcome: outcome,
         }),
@@ -1477,7 +1511,7 @@ async function* deliverTurnOutput({
       yield {
         type: EventType.TEXT_MESSAGE_END,
         messageId: responseMessage.id,
-        metadata: { answerQuotes },
+        metadata,
       } as const satisfies PublicStreamChunk;
     }
   }
@@ -1557,12 +1591,55 @@ type ProduceChatTurnOptions = {
   visualOrigin: Pick<VisualResourceOrigin, "accepts"> | undefined;
   passageStamper: ChatPassageStamper;
   answerQuoteChecker: AnswerQuoteChecker;
+  usedSkillIds?: StreamChatProps["usedSkillIds"];
+  readSkillLawNotices?: StreamChatProps["readSkillLawNotices"];
   resolveAssistantTextRefs: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs: AssistantToolInputRefResolver | undefined;
   resolveAssistantToolOutputRefs: AssistantToolOutputRefResolver | undefined;
   resolveAssistantValueRefs: AssistantValueRefResolver | undefined;
   onFinish: StreamChatProps["onFinish"];
 };
+
+// A handoff keeps the skill IDs for the next task. The completed message
+// carries only the notices that task resolves.
+const turnSettlementHandlers = ({
+  contextNotice,
+  settlement,
+  stampAnswer,
+  usedSkillIds,
+}: Pick<
+  ProduceChatTurnOptions,
+  "contextNotice" | "stampAnswer" | "usedSkillIds"
+> & {
+  settlement: TurnProductionSettlement;
+}): Pick<ProcessServerChatStreamProps, "onFinish" | "onRelease"> => ({
+  onFinish: (event) => {
+    const { pendingLawSkillIds: _pendingLawSkillIds, ...metadata } = {
+      ...event.responseMessage.metadata,
+      ...contextNotice.metadata(),
+    };
+    const finished = stampAnswer({ ...event.responseMessage, metadata });
+    settlement.event = {
+      outcome: event.outcome,
+      responseMessage: attachTerminalTurnOutcome({
+        message: toPersistableChatMessage(finished),
+        turnOutcome: event.outcome,
+      }),
+    };
+  },
+  onRelease: (answer) => {
+    settlement.release = toPersistableChatMessage({
+      ...answer,
+      metadata: {
+        ...answer.metadata,
+        ...contextNotice.metadata(),
+        ...(usedSkillIds && usedSkillIds.size > 0
+          ? { pendingLawSkillIds: [...usedSkillIds] }
+          : {}),
+      },
+    });
+  },
+});
 
 /**
  * Turn a run's source into what the run produces: the chunks its viewers
@@ -1573,7 +1650,9 @@ type ProduceChatTurnOptions = {
  * `ChatTurnRun.pump`).
  */
 export const produceChatTurn = ({
+  usedSkillIds,
   answerQuoteChecker,
+  readSkillLawNotices,
   answerSoFar,
   contextNotice,
   passageStamper,
@@ -1656,26 +1735,12 @@ export const produceChatTurn = ({
     answerSoFar,
     flushPendingSource: persistenceVisibleStream.flushPending,
     initialMessages: preparedMessageList,
-    onFinish: (event) => {
-      const metadata = {
-        ...event.responseMessage.metadata,
-        ...contextNotice.metadata(),
-      };
-      const finished = stampAnswer({ ...event.responseMessage, metadata });
-      settlement.event = {
-        outcome: event.outcome,
-        responseMessage: attachTerminalTurnOutcome({
-          message: toPersistableChatMessage(finished),
-          turnOutcome: event.outcome,
-        }),
-      };
-    },
-    onRelease: (answer) => {
-      settlement.release = toPersistableChatMessage({
-        ...answer,
-        metadata: { ...answer.metadata, ...contextNotice.metadata() },
-      });
-    },
+    ...turnSettlementHandlers({
+      contextNotice,
+      settlement,
+      stampAnswer,
+      usedSkillIds,
+    }),
     owningAssistantMessageId,
     restorationPairs,
     source: persistenceVisibleStream,
@@ -1693,6 +1758,7 @@ export const produceChatTurn = ({
 
   const output = deliverTurnOutput({
     answerQuoteChecker,
+    readSkillLawNotices,
     contextNotice,
     runId,
     settlement,
@@ -5991,24 +6057,22 @@ const restoreSnapshotToolArguments = ({
   restoreString: (text: string) => string;
   toolName: string;
 }): string => {
-  const visibleArguments = restoreString(argumentsText);
-  if (options.resolveAssistantToolInputRefs === undefined) {
-    return visibleArguments;
-  }
-
-  const parsed = Result.try((): unknown => JSON.parse(visibleArguments));
+  // Restore decoded strings so quotes and backslashes in a name stay data.
+  const parsed = Result.try((): unknown => JSON.parse(argumentsText));
   if (Result.isError(parsed)) {
-    return visibleArguments;
+    return restoreString(argumentsText);
   }
-  const declared = options.resolveAssistantToolInputRefs({
+  const resolved = transformToolCallInput({
+    boundary: options.boundary,
     input: parsed.value,
+    resolveAssistantToolInputRefs: options.resolveAssistantToolInputRefs,
+    resolveAssistantValueRefs: options.resolveAssistantValueRefs,
     toolName,
   });
-  const resolved = options.resolveAssistantValueRefs?.(declared) ?? declared;
   const serialized = Result.try(() => JSON.stringify(resolved));
   return Result.isOk(serialized) && typeof serialized.value === "string"
     ? serialized.value
-    : visibleArguments;
+    : restoreString(argumentsText);
 };
 
 /**
@@ -6039,19 +6103,12 @@ const restoreSnapshotMessages = <T extends object>(
     }
     const role = message["role"];
     const content = message["content"];
-    const toolCalls = message["toolCalls"];
-    if (Array.isArray(toolCalls)) {
-      for (const toolCall of toolCalls) {
-        if (!isRecord(toolCall) || !isRecord(toolCall["function"])) {
-          continue;
-        }
-        const toolCallId = toolCall["id"];
-        const toolName = toolCall["function"]["name"];
-        if (typeof toolCallId === "string" && typeof toolName === "string") {
-          options.toolNamesByCallId.set(toolCallId, toolName);
-        }
-      }
-    }
+    restoreSnapshotToolCalls({
+      toolCalls: message["toolCalls"],
+      options,
+      restoreString,
+      restoreValue,
+    });
     if (role === "activity") {
       message["content"] = restoreValue(content);
     } else if (role === "user" && Array.isArray(content)) {
@@ -6090,28 +6147,160 @@ const restoreSnapshotMessages = <T extends object>(
       restoreRecordProperty(message, "error", restoreValue);
     }
 
-    if (Array.isArray(toolCalls)) {
-      for (const toolCall of toolCalls) {
-        if (!isRecord(toolCall) || !isRecord(toolCall["function"])) {
-          continue;
-        }
-        const toolFunction = toolCall["function"];
-        const argumentsText = toolFunction["arguments"];
-        const toolName = toolFunction["name"];
-        if (typeof argumentsText === "string" && typeof toolName === "string") {
-          toolFunction["arguments"] = restoreSnapshotToolArguments({
-            argumentsText,
-            options,
-            restoreString,
-            toolName,
-          });
-        } else {
-          restoreRecordProperty(toolFunction, "arguments", restoreValue);
-        }
+    // The response's UI parts (`processPersistenceSnapshot`), which the client
+    // takes in place of `content` and `toolCalls`.
+    const parts = message["parts"];
+    if (role === "assistant" && Array.isArray(parts)) {
+      for (const part of parts) {
+        restoreSnapshotPart({ options, part, restoreString, restoreValue });
       }
     }
   }
   return restored;
+};
+
+type SnapshotPartType = UIMessage["parts"][number]["type"];
+
+type RestoreSnapshotPartContext = {
+  options: RestoreSnapshotMessagesOptions;
+  part: Record<string, unknown>;
+  restoreString: (text: string) => string;
+  restoreValue: (value: unknown) => unknown;
+};
+
+const restoreSnapshotToolCalls = ({
+  toolCalls,
+  options,
+  restoreString,
+  restoreValue,
+}: Omit<RestoreSnapshotPartContext, "part"> & { toolCalls: unknown }): void => {
+  if (!Array.isArray(toolCalls)) {
+    return;
+  }
+  for (const call of toolCalls) {
+    if (!isRecord(call) || !isRecord(call["function"])) {
+      continue;
+    }
+    const fn = call["function"];
+    const toolName = fn["name"];
+    if (typeof call["id"] === "string" && typeof toolName === "string") {
+      options.toolNamesByCallId.set(call["id"], toolName);
+    }
+    const argumentsText = fn["arguments"];
+    if (typeof argumentsText === "string" && typeof toolName === "string") {
+      fn["arguments"] = restoreSnapshotToolArguments({
+        argumentsText,
+        options,
+        restoreString,
+        toolName,
+      });
+    } else {
+      restoreRecordProperty(fn, "arguments", restoreValue);
+    }
+  }
+};
+
+const keepSnapshotPart = (): void => undefined;
+
+/**
+ * What each kind of UI part needs restored in a snapshot.
+ * `processPersistenceSnapshot` hands the client the response message with the
+ * persistence processor's parts, which hold the model's refs, and the client
+ * takes those parts as they are. Each part is restored as the event that
+ * built it is (`transformChunk`). Total, so a new part kind needs a decision.
+ */
+const SNAPSHOT_PART_RESTORERS = {
+  activity: ({ part, restoreValue }) => {
+    restoreRecordProperty(part, "content", restoreValue);
+  },
+  audio: keepSnapshotPart,
+  document: keepSnapshotPart,
+  image: keepSnapshotPart,
+  "structured-output": keepSnapshotPart,
+  subagent: keepSnapshotPart,
+  text: ({ part, restoreValue }) => {
+    restoreRecordProperty(part, "content", restoreValue);
+  },
+  thinking: ({ part, restoreValue }) => {
+    restoreRecordProperty(part, "content", restoreValue);
+  },
+  "tool-call": ({ options, part, restoreString }) => {
+    const toolName = part["name"];
+    if (typeof toolName !== "string") {
+      return;
+    }
+    if (typeof part["id"] === "string") {
+      options.toolNamesByCallId.set(part["id"], toolName);
+    }
+    if (part["input"] !== undefined) {
+      part["input"] = transformToolCallInput({
+        boundary: options.boundary,
+        input: part["input"],
+        resolveAssistantToolInputRefs: options.resolveAssistantToolInputRefs,
+        resolveAssistantValueRefs: options.resolveAssistantValueRefs,
+        toolName,
+      });
+    }
+    const argumentsText = part["arguments"];
+    if (typeof argumentsText === "string") {
+      part["arguments"] = restoreSnapshotToolArguments({
+        argumentsText,
+        options,
+        restoreString,
+        toolName,
+      });
+    }
+    if (part["output"] !== undefined) {
+      part["output"] = transformToolCallOutput({
+        boundary: options.boundary,
+        output: part["output"],
+        resolveAssistantToolOutputRefs: options.resolveAssistantToolOutputRefs,
+        resolveAssistantValueRefs: options.resolveAssistantValueRefs,
+        toolName,
+      });
+    }
+  },
+  "tool-result": ({ options, part, restoreValue }) => {
+    const content = part["content"];
+    const toolCallId = part["toolCallId"];
+    if (typeof content === "string" && typeof toolCallId === "string") {
+      part["content"] = transformToolResultContent({
+        boundary: options.boundary,
+        content,
+        metadata: part["metadata"],
+        lenientCollector: options.lenientCollector,
+        resolveAssistantToolOutputRefs: options.resolveAssistantToolOutputRefs,
+        resolveAssistantValueRefs: options.resolveAssistantValueRefs,
+        toolName: options.toolNamesByCallId.get(toolCallId),
+      }).content;
+    } else {
+      restoreRecordProperty(part, "content", restoreValue);
+    }
+    restoreRecordProperty(part, "error", restoreValue);
+  },
+  "ui-resource": keepSnapshotPart,
+  video: keepSnapshotPart,
+} as const satisfies Record<
+  SnapshotPartType,
+  (context: RestoreSnapshotPartContext) => void
+>;
+
+const isSnapshotPartType = (type: unknown): type is SnapshotPartType =>
+  typeof type === "string" && Object.hasOwn(SNAPSHOT_PART_RESTORERS, type);
+
+const restoreSnapshotPart = ({
+  part,
+  ...context
+}: Omit<RestoreSnapshotPartContext, "part"> & { part: unknown }): void => {
+  if (!isRecord(part)) {
+    return;
+  }
+  const type = part["type"];
+  if (isSnapshotPartType(type)) {
+    SNAPSHOT_PART_RESTORERS[type]({ ...context, part });
+    return;
+  }
+  panic(`A snapshot carries an unknown part kind: ${String(type)}`);
 };
 
 /** Restore interrupt display/application payloads without touching correlation
@@ -6593,8 +6782,8 @@ const persistAttachmentTextCacheWrites = async ({
     cacheWrites.map(({ file, text }) => sql`WHEN ${file.id} THEN ${text}`),
     sql` `,
   );
-  const fileOwnership = or(
-    ...cacheWrites.map(({ file }) =>
+  const fileOwnership = anyOf(
+    cacheWrites.map(({ file }) =>
       and(eq(userFiles.id, file.id), eq(userFiles.threadId, file.threadId)),
     ),
   );

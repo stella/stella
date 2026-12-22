@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Isso substituirá a chave salva quando você salvar as alterações.",
       "noModelResults": "Nenhum modelo oferecido correspondente",
       "noProviders": "Nenhuma chave de provedor adicionada.",
+      "openAICompatible": {
+        "addModel": "Adicionar modelo",
+        "checkFailed": "O servidor não passou na verificação. Revise a URL base, a chave e os modelos.",
+        "contextWindowFor": "Janela de contexto de {model}, em tokens",
+        "contextWindowInvalid": "Informe a janela de contexto de {model}, de {min} a {max} tokens.",
+        "endpointHint": "A raiz da API do servidor, terminando em /v1. Um servidor em uma rede privada só pode ser acessado em uma instância auto-hospedada cujo operador permita o endereço dele.",
+        "keyOptional": "A chave de API é opcional. Deixe-a vazia para um servidor que não exige chave.",
+        "keyRemovedOnSave": "Salvar com o campo da chave vazio remove a chave salva.",
+        "modelDuplicate": "{model} já está na lista.",
+        "modelIdPlaceholder": "ID do modelo",
+        "modelInvalid": "Um ID de modelo começa com uma letra ou um dígito e usa apenas letras, dígitos e os caracteres . _ : / @ + -, com até 256 caracteres.",
+        "modelLimit": "A lista está cheia. Remova um modelo para adicionar outro.",
+        "models": "Modelos neste servidor",
+        "modelsHint": "Informe o ID de cada modelo exatamente como o servidor o lista.",
+        "needsValidation": "O endereço deste servidor não é mais permitido. Informe uma URL base permitida e salve para validá-la. Até lá, as solicitações de IA a este servidor falham.",
+        "noModels": "Nenhum modelo listado ainda.",
+        "provider": "Servidor compatível com OpenAI",
+        "replyStart": {
+          "answer": "Começa pela resposta",
+          "reasoning": "Começa pelo raciocínio"
+        },
+        "replyStartFor": "Onde {model} começa a resposta",
+        "replyStartHint": "Alguns modelos de raciocínio abrem o bloco de raciocínio já no próprio prompt, então as respostas deles começam pelo raciocínio.",
+        "toolCalling": {
+          "supported": "Chama ferramentas",
+          "unsupported": "Sem chamadas de ferramentas"
+        },
+        "toolCallingFor": "Chamadas de ferramentas de {model}"
+      },
       "openaiInsufficientQuota": "Confira o orçamento do seu projeto da OpenAI e o faturamento da API. Adicione créditos ou aumente o limite correspondente e tente novamente.",
       "openaiProjectOrganizationMismatch": "Use uma chave de API do projeto e da organização da OpenAI desejados. Confira as configurações de acesso e tente novamente.",
       "openrouterNoCredits": "Adicione créditos na seção de faturamento do OpenRouter e tente novamente.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Somente credencial privada",
       "searchPlaceholder": "Buscar conexões",
       "title": "Conexões",
-      "turnedOff": "Desativada"
+      "turnedOff": "Desativada",
+      "writePolicyAllowWrites": "Permitir gravação",
+      "writePolicyAskBeforeWriting": "Perguntar antes de gravar",
+      "writePolicyLabel": "Acesso de gravação para {name}",
+      "writePolicyReadOnly": "Somente leitura",
+      "writePolicyUpdateError": "Não foi possível atualizar o acesso de gravação"
     },
     "organization": {
       "activeMembers": "Membros ativos",
@@ -822,6 +856,9 @@
         "ledes": "Faturamento eletrônico (LEDES)",
         "title": "Rascunhos de faturamento com IA"
       },
+      "connections": {
+        "noneOffered": "SharePoint e OneDrive não estão configurados nesta instalação. Peça a quem a administra para configurá-los."
+      },
       "dataBoxes": {
         "description": "As mensagens enviadas destas caixas são arquivadas como enviadas; as enviadas para elas, como recebidas. As alterações também valem para mensagens já arquivadas.",
         "invalid": "Um ID de caixa de dados tem sete letras ou dígitos.",
@@ -887,6 +924,9 @@
         "title": "Tipos de documentos"
       },
       "enterSlug": "Insira o identificador da organização na URL.",
+      "knowhowGroupNameTaken": "Já existe um grupo com esse nome.",
+      "knowhowGroups": "Grupos de compartilhamento de conhecimento",
+      "knowhowGroupsEmpty": "Ainda não há grupos.",
       "localRuns": {
         "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
         "title": "Permissões do chat",
@@ -995,6 +1035,7 @@
           "idpCertLabel": "Certificado de assinatura X.509 (PEM)",
           "idpEntityIdLabel": "Entity ID do provedor de identidade",
           "idpSignInUrlLabel": "URL de login do provedor de identidade",
+          "importPhotos": "Importar fotos de perfil no primeiro acesso (User.Read)",
           "issuerLabel": "URL do emissor",
           "keepPrevious": "Manter os dados anteriores",
           "load": "Carregar",

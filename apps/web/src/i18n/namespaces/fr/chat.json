@@ -934,6 +934,7 @@
     "signInToChat": "Connectez-vous pour discuter de ce document",
     "signInToChatAbout": "Connectez-vous pour discuter de",
     "skills": {
+      "provisionChanged": "Une disposition citée par la compétence a changé (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Vos compétences",
         "team": "Compétences de l’équipe"
@@ -967,7 +968,6 @@
       "notRecorded": "Cette étape a eu lieu avant que stella n’enregistre ce que chaque étape consulte.",
       "nothingFound": "Aucun résultat.",
       "passagesMatched": "{count, plural, one {# passage correspondant} many {# passages correspondants} other {# passages correspondants}}",
-      "stillRunning": "Toujours en cours. Une recherche ultérieure en récupère les résultats.",
       "technicalDetails": "Détails techniques",
       "usedInAnswer": "Utilisée dans la réponse",
       "versionFrom": "Version en vigueur depuis le {date}"
@@ -979,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Navigation sur le web",
       "generic": "Traitement d'une sous-tâche"
+    },
+    "subagentTask": {
+      "continued": "Reprise",
+      "effort": {
+        "deep": "Approfondi",
+        "quick": "Rapide",
+        "standard": "Normal"
+      },
+      "question": "Question pour l’assistant",
+      "status": {
+        "budgetExhausted": "Inachevé",
+        "needsInput": "A une question"
+      }
     },
     "suggestTitle": "Suggérer un titre",
     "suggestTitleUnavailableAnonymized": "Les suggestions de titre ne sont pas disponibles pour les conversations anonymisées.",
@@ -1111,6 +1124,7 @@
       "show_app": "Affichage de la vue interactive",
       "show_in_document": "Affichage dans le document",
       "spawn_subagents": "Délégation à des sous-agents",
+      "run_document_review": "Lancer la révision du document",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
       "suggestChangesAuthorNameDialogDescription": "Les modifications automatiques du document vous sont attribuées en tant qu’auteur des modifications suivies. Définissez un nom préféré pour continuer.",
@@ -1259,38 +1273,47 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Accepter et écraser les modifications récentes",
     "backToCurrent": "Revenir à la version actuelle",
     "basedOnCurrent": "Basée sur la révision actuelle",
     "clearComparison": "Annuler la comparaison",
     "commentFromEarlierRevision": "Rédigé sur une révision antérieure",
     "comments": "Commentaires",
     "commentsEmpty": "Sélectionnez du texte pour le commenter.",
+    "namesFound": "Noms trouvés : {names}",
+    "noNames": "Vérification terminée, aucun nom trouvé",
     "noRevisions": "Aucune révision pour l'instant",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Sans résumé",
     "proposals": "Propositions",
     "proposalsEmpty": "Aucune proposition pour l'instant",
     "proposeChange": "Proposer une modification",
+    "proposeFor": "Proposer une modification de « {name} »",
+    "publishNow": "Publier maintenant",
+    "publishOn": "Publier le {date}",
     "reject": "Refuser",
     "resolveComment": "Résoudre",
     "restoreRevision": "Restaurer cette révision",
     "reviewAlreadyDecided": "Quelqu’un d’autre a déjà statué sur cette proposition",
     "reviewAlreadyDecidedDescription": "Son statut actuel est maintenant affiché.",
     "reviewBaseChanged": "La compétence a été modifiée pendant que vous examiniez cette proposition",
-    "reviewBaseChangedDescription": "Vérifiez les modifications récentes, puis acceptez-la à nouveau pour les écraser.",
+    "reviewBaseChangedDescription": "Mettez la proposition à jour vers la version actuelle et vérifiez les modifications récentes avant de l'accepter.",
     "reviewNotSubmitted": "L’auteur a repris cette proposition pour la modifier",
     "reviewNotSubmittedDescription": "Vous pourrez l’examiner une fois qu’elle aura été soumise à nouveau.",
     "revisionLabel": "Révision {number} · {author} · {date}",
+    "rulePlacement": "La règle est ajoutée à la fin des instructions. Les personnes chargées de la révision peuvent la déplacer.",
+    "ruleToAppend": "Formulation proposée",
+    "sendForReview": "Envoyer pour révision",
     "statusAccepted": "Acceptée",
     "statusDraft": "Brouillon",
     "statusProposed": "En cours d'examen",
     "statusRejected": "Refusée",
+    "statusScheduled": "Publication planifiée",
     "submitForReview": "Soumettre pour examen",
     "suggestImprovements": "Suggérer des améliorations",
     "suggestingImprovements": "Suggestion en cours…",
     "summaryLabel": "Résumé",
-    "summaryPlaceholder": "Qu'est-ce qui change ?"
+    "summaryPlaceholder": "Qu'est-ce qui change ?",
+    "updateToCurrent": "Mettre à jour vers la version actuelle"
   },
   "webSearch": {
     "settings": {

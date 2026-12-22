@@ -18,6 +18,7 @@ import { useTranslations } from "use-intl";
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
 import { STATUTE_COLUMN_IDS } from "@stll/api-contract/public-law-table";
 import type { StatuteColumnId } from "@stll/api-contract/public-law-table";
+import { shownStatuteCitationCount } from "@stll/api-contract/statute-citation-tracking";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import { STATUTE_LIST_SORT_KEY_KINDS } from "@stll/api-contract/statute-list-sort";
 import type { StatuteListSortKey } from "@stll/api-contract/statute-list-sort";
@@ -82,6 +83,8 @@ type StatuteTableProps = {
   findHighlight?: TableFindHighlight | null | undefined;
   /** The ordinal of the first row: a page's first position in the whole list. */
   firstRowNumber: number;
+  /** See `PublicLawTable`. */
+  hasLaterRows: boolean;
   isLoading: boolean;
   /** See `PublicLawTable`. */
   isRefreshing?: boolean | undefined;
@@ -99,6 +102,7 @@ export const StatuteTable = ({
   expectedRowCount,
   findHighlight = null,
   firstRowNumber,
+  hasLaterRows,
   isLoading,
   isRefreshing = false,
   layout,
@@ -123,6 +127,7 @@ export const StatuteTable = ({
         findHighlight={findHighlight}
         firstRowNumber={firstRowNumber}
         getRowId={statuteRowId}
+        hasLaterRows={hasLaterRows}
         isLoading={isLoading}
         isRefreshing={isRefreshing}
         layout={layout}
@@ -205,7 +210,7 @@ const STATUTE_ACCESSORS = {
   firstVersion: "firstVersionValidFrom",
   amendments: "amendmentCount",
   lastAmended: "lastAmendedOn",
-  citedBy: "citationCaseCount",
+  citedBy: "citedBy",
 } as const satisfies Record<StatuteColumnId, keyof StatuteListItem>;
 
 const useStatuteTableColumns = (): TableColumnDef<StatuteRowData>[] => {
@@ -311,14 +316,14 @@ const StatuteCell = ({
       );
     case "lastAmended":
       return formatValidityDate(statute.lastAmendedOn, format) ?? EM_DASH;
-    case "citedBy":
+    case "citedBy": {
+      const shown = shownStatuteCitationCount(statute.citedBy);
       return (
         <span className="tabular-nums">
-          {statute.citationCaseCount === null || statute.citationCaseCount === 0
-            ? EM_DASH
-            : format.number(statute.citationCaseCount)}
+          {shown === null ? EM_DASH : format.number(shown)}
         </span>
       );
+    }
     default: {
       column satisfies never;
       return panic(`Unhandled statute column: ${String(column)}`);

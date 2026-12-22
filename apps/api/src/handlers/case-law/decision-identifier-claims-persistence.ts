@@ -1,5 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 
+import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawDecisionIdentifiers } from "@/api/db/schema";
@@ -14,6 +15,12 @@ import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  savedDecisionId,
+  type SavedDecisionState,
+  savedSatelliteInsert,
+  savedSatelliteRows,
+} from "@/api/lib/case-law/saved-decision-state";
 
 /** Identifier rows change only inside the decision's resolution write. */
 type IdentifierWriteTransaction = DecisionResolutionWriteTransaction<
@@ -33,6 +40,9 @@ const knownIndependentClaims = sql`CASE
     AND ${caseLawDecisionIdentifiers.independentClaims} = ARRAY[${DECISION_IDENTIFIER_CLAIM.UNVERIFIED}]::varchar[]
   THEN ARRAY[${DECISION_IDENTIFIER_CLAIM.HOST}]::varchar[]
   ELSE ${caseLawDecisionIdentifiers.independentClaims} END`;
+
+/** Rows per insert: one statement binds at most 65,535 parameters. */
+const IDENTIFIER_INSERT_BATCH = 2000;
 
 type RefreshHostIdentifierOptions = {
   decisionId: SafeId<"caseLawDecision">;
@@ -81,54 +91,149 @@ export const reconcileHostIdentifierClaimsTx = async (
     );
 };
 
-/** Replace only the host's independent claim, preserving aliases and publisher posts. */
+/** Replace one decision's host claims ({@link refreshIdentifiersOfHostsTx}). */
 export const refreshHostDecisionIdentifiersTx = async (
   tx: IdentifierWriteTransaction,
-  { decisionId, identifiers }: RefreshHostIdentifierOptions,
+  host: RefreshHostIdentifierOptions,
 ): Promise<void> => {
+  await refreshIdentifiersOfHostsTx(tx, [host]);
+};
+
+/**
+ * Replace only each host's independent claim, preserving aliases and publisher
+ * posts: the same three statements for one decision or a chunk of them.
+ */
+export const refreshIdentifiersOfHostsTx = async (
+  tx: IdentifierWriteTransaction,
+  hosts: readonly RefreshHostIdentifierOptions[],
+): Promise<void> => {
+  if (hosts.length === 0) {
+    return;
+  }
   const hostClaim = DECISION_IDENTIFIER_CLAIM.HOST;
+  const decisionIds = hosts.map(({ decisionId }) => decisionId);
+  const claimed = hosts.flatMap(({ decisionId, identifiers }) =>
+    identifiers.map((identifier) => ({ decisionId, ...identifier })),
+  );
   await reconcileHostIdentifierClaimsTx(tx, {
-    decisionIds: [decisionId],
-    identifiers: identifiers.map((identifier) => ({
-      decisionId,
-      ...identifier,
-    })),
+    decisionIds,
+    identifiers: claimed,
   });
   // audit: skip — remove only identifiers that have no independent or attached owner
   await tx
     .delete(caseLawDecisionIdentifiers)
     .where(
       and(
-        eq(caseLawDecisionIdentifiers.decisionId, decisionId),
+        inArray(caseLawDecisionIdentifiers.decisionId, decisionIds),
         sql`cardinality(${caseLawDecisionIdentifiers.independentClaims}) = 0`,
         sql`NOT ${hasAttachmentClaim}`,
       ),
     );
-  if (identifiers.length === 0) {
-    return;
-  }
   const spelling = replayWrite(caseLawDecisionIdentifiers, {
     value: sql`excluded.value`,
   });
+  for (const batch of chunkItems(claimed, IDENTIFIER_INSERT_BATCH)) {
+    // audit: skip — canonical public decision identifier ownership
+    await tx
+      .insert(caseLawDecisionIdentifiers)
+      .values(
+        batch.map((identifier) => ({
+          ...identifier,
+          independentClaims: [hostClaim],
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          caseLawDecisionIdentifiers.decisionId,
+          caseLawDecisionIdentifiers.type,
+          caseLawDecisionIdentifiers.normalizedValue,
+        ],
+        set: spelling.set,
+        setWhere: spelling.setWhere,
+      });
+  }
+};
+
+/**
+ * Write each decision's saved identifiers back, undoing what a refresh of its
+ * host's claims did since: the spelling, the host's claim and the claims a
+ * refresh settles (`knownIndependentClaims`). What anyone else claimed or
+ * withdrew since stands: an identifier only they hold stays, and one they
+ * gave up does not return.
+ */
+export const restoreIdentifiersOfHostsTx = async (
+  tx: IdentifierWriteTransaction,
+  states: readonly SavedDecisionState[],
+): Promise<void> => {
+  if (states.length === 0) {
+    return;
+  }
+  const decisionIds = states.map(({ decisionId }) => decisionId);
+  const { relation, column } = savedSatelliteRows(states, "identifiers");
+  const ofSaved = sql`${savedDecisionId} = ${caseLawDecisionIdentifiers.decisionId}
+    AND ${column("type")} = ${caseLawDecisionIdentifiers.type}
+    AND ${sameStoredCaseNumberKeySql(column("normalizedValue"), caseLawDecisionIdentifiers.normalizedValue)}`;
+  const refreshed = sql`ARRAY[${DECISION_IDENTIFIER_CLAIM.HOST}, ${DECISION_IDENTIFIER_CLAIM.UNVERIFIED}]::varchar[]`;
+  const unsaved = replayWrite(caseLawDecisionIdentifiers, {
+    independentClaims: sql`array_remove(${caseLawDecisionIdentifiers.independentClaims}, ${DECISION_IDENTIFIER_CLAIM.HOST})`,
+  });
   // audit: skip — canonical public decision identifier ownership
   await tx
-    .insert(caseLawDecisionIdentifiers)
-    .values(
-      identifiers.map((identifier) => ({
-        decisionId,
-        ...identifier,
-        independentClaims: [hostClaim],
-      })),
-    )
-    .onConflictDoUpdate({
-      target: [
-        caseLawDecisionIdentifiers.decisionId,
-        caseLawDecisionIdentifiers.type,
-        caseLawDecisionIdentifiers.normalizedValue,
-      ],
-      set: spelling.set,
-      setWhere: spelling.setWhere,
-    });
+    .update(caseLawDecisionIdentifiers)
+    .set(unsaved.set)
+    .where(
+      and(
+        inArray(caseLawDecisionIdentifiers.decisionId, decisionIds),
+        sql`NOT EXISTS (SELECT 1 FROM ${relation} WHERE ${ofSaved})`,
+        unsaved.setWhere,
+      ),
+    );
+  const saved = replayWrite(caseLawDecisionIdentifiers, {
+    value: column("value"),
+    createdAt: column("createdAt"),
+    independentClaims: sql`ARRAY(
+        SELECT claim FROM unnest(${column("independentClaims")}) WITH ORDINALITY AS held(claim, ordinal)
+        WHERE claim = ANY(${refreshed})
+           OR claim = ANY(${caseLawDecisionIdentifiers.independentClaims})
+        ORDER BY ordinal
+      ) || ARRAY(
+        SELECT claim FROM unnest(${caseLawDecisionIdentifiers.independentClaims}) WITH ORDINALITY AS since(claim, ordinal)
+        WHERE claim <> ${DECISION_IDENTIFIER_CLAIM.HOST}
+          AND claim <> ALL(${column("independentClaims")})
+        ORDER BY ordinal
+      )`,
+  });
+  // audit: skip — canonical public decision identifier ownership
+  await tx
+    .update(caseLawDecisionIdentifiers)
+    .set(saved.set)
+    .from(relation)
+    .where(and(ofSaved, saved.setWhere));
+  // audit: skip — remove only identifiers that have no independent or attached owner
+  await tx
+    .delete(caseLawDecisionIdentifiers)
+    .where(
+      and(
+        inArray(caseLawDecisionIdentifiers.decisionId, decisionIds),
+        sql`cardinality(${caseLawDecisionIdentifiers.independentClaims}) = 0`,
+        sql`NOT ${hasAttachmentClaim}`,
+      ),
+    );
+  // A refresh deletes only rows nobody else claims, so one that is gone
+  // returns under the claims a refresh takes away, and no others.
+  const returned = sql`ARRAY(
+    SELECT claim FROM unnest(${column("independentClaims")}) WITH ORDINALITY AS held(claim, ordinal)
+    WHERE claim = ANY(${refreshed}) ORDER BY ordinal)`;
+  const { columns, values } = savedSatelliteInsert("identifiers", {
+    independentClaims: returned,
+  });
+  // audit: skip — canonical public decision identifier ownership
+  await tx.execute(sql`
+    INSERT INTO ${caseLawDecisionIdentifiers} (${columns})
+    SELECT ${values} FROM ${relation}
+    WHERE cardinality(${returned}) > 0
+    ON CONFLICT DO NOTHING
+  `);
 };
 
 type DeclareDecisionIdentifierOptions = RefreshHostIdentifierOptions & {

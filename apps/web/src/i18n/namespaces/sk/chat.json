@@ -934,6 +934,7 @@
     "signInToChat": "Prihláste sa a chatujte o tomto dokumente",
     "signInToChatAbout": "Prihláste sa a chatujte o",
     "skills": {
+      "provisionChanged": "Ustanovenie, na ktoré sa zručnosť odvoláva, sa zmenilo (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Vaše zručnosti",
         "team": "Tímové zručnosti"
@@ -967,7 +968,6 @@
       "notRecorded": "Tento krok prebehol skôr, ako stella začala zaznamenávať, čo ktorý krok hľadá.",
       "nothingFound": "Nič nezodpovedá.",
       "passagesMatched": "{count, plural, one {# zodpovedajúca pasáž} few {# zodpovedajúce pasáže} many {# zodpovedajúcej pasáže} other {# zodpovedajúcich pasáží}}",
-      "stillRunning": "Ešte beží. Výsledky načíta ďalší dotaz.",
       "technicalDetails": "Technické detaily",
       "usedInAnswer": "Použité v odpovedi",
       "versionFrom": "Znenie od {date}"
@@ -979,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Prehliadanie webu",
       "generic": "Práca na čiastkovej úlohe"
+    },
+    "subagentTask": {
+      "continued": "Pokračovanie",
+      "effort": {
+        "deep": "Dôkladne",
+        "quick": "Rýchlo",
+        "standard": "Štandardne"
+      },
+      "question": "Otázka pre asistenta",
+      "status": {
+        "budgetExhausted": "Nedokončené",
+        "needsInput": "Má otázku"
+      }
     },
     "suggestTitle": "Navrhnúť názov",
     "suggestTitleUnavailableAnonymized": "Návrhy názvu nie sú dostupné pre anonymizované konverzácie.",
@@ -1111,6 +1124,7 @@
       "show_app": "Zobrazenie interaktívneho prehľadu",
       "show_in_document": "Zobrazenie v dokumente",
       "spawn_subagents": "Delegovanie na čiastkových agentov",
+      "run_document_review": "Spustiť kontrolu dokumentu",
       "suggestChangesApplied": "{applied, plural, one {Použitá # úprava} few {Použité # úpravy} many {Použitých # úprav} other {Použitých # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použitá # úprava} few {Použité # úpravy} many {Použitých # úprav} other {Použitých # úpravy}} ({skipped, plural, one {preskočená # úprava} few {preskočené # úpravy} many {preskočených # úprav} other {preskočených # úpravy}})",
       "suggestChangesAuthorNameDialogDescription": "Automatické úpravy dokumentu sa pripisujú vám ako autorovi sledovaných zmien. Ak chcete pokračovať, nastavte si preferované meno.",
@@ -1259,38 +1273,47 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Prijať a prepísať novšie úpravy",
     "backToCurrent": "Späť na aktuálne znenie",
     "basedOnCurrent": "Vychádza z aktuálnej revízie",
     "clearComparison": "Zrušiť porovnanie",
     "commentFromEarlierRevision": "Napísané k staršej revízii",
     "comments": "Komentáre",
     "commentsEmpty": "Komentár pridáte označením textu.",
+    "namesFound": "Nájdené mená a názvy: {names}",
+    "noNames": "Kontrola mien a názvov nič nenašla",
     "noRevisions": "Zatiaľ žiadne revízie",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Bez zhrnutia",
     "proposals": "Návrhy zmien",
     "proposalsEmpty": "Zatiaľ žiadne návrhy",
     "proposeChange": "Navrhnúť zmenu",
+    "proposeFor": "Navrhnúť zmenu zručnosti „{name}“",
+    "publishNow": "Zverejniť teraz",
+    "publishOn": "Zverejniť {date}",
     "reject": "Zamietnuť",
     "resolveComment": "Vyriešiť",
     "restoreRevision": "Obnoviť túto revíziu",
     "reviewAlreadyDecided": "O tomto návrhu zmeny už rozhodol niekto iný",
     "reviewAlreadyDecidedDescription": "Teraz sa zobrazuje jeho aktuálny stav.",
     "reviewBaseChanged": "Zručnosť sa zmenila, kým ste tento návrh zmeny posudzovali",
-    "reviewBaseChangedDescription": "Skontrolujte novšie úpravy a potom návrh prijmite znova, aby ste ich prepísali.",
+    "reviewBaseChangedDescription": "Aktualizujte základ návrhu na aktuálnu revíziu a pred prijatím skontrolujte novšie úpravy.",
     "reviewNotSubmitted": "Autor si tento návrh zmeny vzal späť na úpravy",
     "reviewNotSubmittedDescription": "Posúdiť ho budete môcť, keď ho znova odošle.",
     "revisionLabel": "Revízia {number} · {author} · {date}",
+    "rulePlacement": "Pravidlo sa pridá na koniec pokynov. Pri kontrole ho možno presunúť.",
+    "ruleToAppend": "Navrhované znenie",
+    "sendForReview": "Odoslať na kontrolu",
     "statusAccepted": "Prijaté",
     "statusDraft": "Koncept",
     "statusProposed": "Na posúdenie",
     "statusRejected": "Zamietnuté",
+    "statusScheduled": "Naplánované",
     "submitForReview": "Odoslať na posúdenie",
     "suggestImprovements": "Navrhnúť vylepšenia",
     "suggestingImprovements": "Navrhujem…",
     "summaryLabel": "Zhrnutie",
-    "summaryPlaceholder": "Čo sa mení?"
+    "summaryPlaceholder": "Čo sa mení?",
+    "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu"
   },
   "webSearch": {
     "settings": {

@@ -28,6 +28,7 @@ import {
 import { withSharedPostgresLock } from "./dev-postgres-lock";
 import { withGenerationLock } from "./generation-lock";
 import { LOCAL_DATABASE_GATE_ENV } from "./local-database-gate";
+import { orderedPostgresLogs, waitForTestPostgres } from "./postgres-readiness";
 
 class SharedTestPostgresError extends TaggedError("SharedTestPostgresError")<{
   message: string;
@@ -182,6 +183,7 @@ type DockerArguments =
   | readonly ["ps", ...string[]]
   | readonly ["build", ...string[]]
   | readonly ["inspect", ...string[]]
+  | readonly ["logs", ...string[]]
   | readonly ["start", ...string[]]
   | readonly ["exec", ...string[]];
 
@@ -201,7 +203,7 @@ type EnsureContainerOptions = {
   action: "prepare" | "drop" | "gc";
 };
 
-const ensureContainerUnlocked = async ({
+const startContainerUnlocked = async ({
   docker,
   startContainer,
   state,
@@ -301,29 +303,45 @@ const ensureContainerUnlocked = async ({
   if (started.isErr()) {
     return started;
   }
-  for (let attempt = 0; ; attempt++) {
-    const ready = docker([
-      "exec",
-      CONTAINER,
-      "pg_isready",
-      "-h",
-      "127.0.0.1",
-      "-U",
-      OWNER,
-      "-d",
-      "postgres",
-    ]);
-    if (ready.isOk()) {
-      break;
-    }
-    if (attempt === 59) {
-      return Result.err(
-        new SharedTestPostgresError({
-          message: "Shared Postgres did not become ready.",
-        }),
-      );
-    }
-    await Bun.sleep(1000);
+  return Result.ok("started" as const);
+};
+
+// Only creation and start need serialization. Concurrent callers can probe
+// the same server without spending their lock budget on its initialization.
+const waitForSharedPostgres = async (docker: DockerCommand) => {
+  const failure = await waitForTestPostgres({
+    step: "Shared test Postgres",
+    now: () => performance.now(),
+    sleep: async (ms) => Bun.sleep(ms),
+    intervalMs: 1000,
+    ready: () =>
+      docker([
+        "exec",
+        CONTAINER,
+        "pg_isready",
+        "-h",
+        "127.0.0.1",
+        "-U",
+        OWNER,
+        "-d",
+        "postgres",
+      ]).isOk(),
+    status: () => {
+      const result = docker([
+        "inspect",
+        "--format",
+        "{{.State.Status}}",
+        CONTAINER,
+      ]);
+      return result.isOk() ? result.value : { error: result.error.message };
+    },
+    logTail: () => {
+      const log = docker(["logs", "--timestamps", "--tail", "20", CONTAINER]);
+      return log.isOk() ? log.value : "";
+    },
+  });
+  if (failure) {
+    return Result.err(new SharedTestPostgresError({ message: failure }));
   }
   const configured = docker(
     [
@@ -346,16 +364,14 @@ const ensureContainerUnlocked = async ({
   return Result.ok("ready" as const);
 };
 
-type EnsureContainerResult = Awaited<
-  ReturnType<typeof ensureContainerUnlocked>
->;
+type EnsureContainerResult = Awaited<ReturnType<typeof startContainerUnlocked>>;
 
 export const ensureContainer = async (options: EnsureContainerOptions) => {
   // SQLite owns release on process death; never unlink its stable lock inode.
   const locked = await withGenerationLock<EnsureContainerResult>({
     lockPath: path.join(options.state, "container.lock"),
     waitTimeoutMs: CONTAINER_CREATION_LOCK_TIMEOUT_MS,
-    run: async () => ensureContainerUnlocked(options),
+    run: async () => startContainerUnlocked(options),
   });
   if (locked.isErr()) {
     return Result.err(
@@ -365,8 +381,18 @@ export const ensureContainer = async (options: EnsureContainerOptions) => {
       }),
     );
   }
-  return locked.value;
+  const started = locked.value;
+  if (started.isErr()) {
+    return started;
+  }
+  if (started.value === "absent") {
+    return Result.ok("absent" as const);
+  }
+  return waitForSharedPostgres(options.docker);
 };
+
+const describeExit = (exitCode: Bun.ReadableSyncSubprocess["exitCode"]) =>
+  exitCode === null ? "terminated by signal" : `exit ${exitCode}`;
 
 type ReadDockerResultOptions = {
   result: Pick<
@@ -382,7 +408,7 @@ export const readDockerResult = ({
   action,
   secretValues,
 }: ReadDockerResultOptions) => {
-  if (result.success) {
+  if (result.success && action !== "logs") {
     return Result.ok(result.stdout.toString().trim());
   }
   const stderr = result.stderr.toString();
@@ -391,17 +417,22 @@ export const readDockerResult = ({
     stderr.includes(`The container name "/${CONTAINER}" is already in use`)
       ? DOCKER_FAILURE_KIND.nameConflict
       : DOCKER_FAILURE_KIND.commandFailed;
-  let diagnostic = stderr;
+  let diagnostic = result.success
+    ? orderedPostgresLogs(result.stdout.toString(), stderr)
+    : stderr;
   // Mask the whole env payload before its contained password, including JSON output.
   for (const secret of secretValues.toSorted(
     (left, right) => right.length - left.length,
   )) {
     diagnostic = diagnostic.replaceAll(secret, "[redacted]");
   }
+  if (result.success) {
+    return Result.ok(diagnostic.trim());
+  }
   return Result.err(
     new SharedPostgresDockerError({
       kind,
-      message: `Shared Postgres Docker ${action} failed (exit ${result.exitCode}): ${diagnostic.trim()}`,
+      message: `Shared Postgres Docker ${action} failed (${describeExit(result.exitCode)}): ${diagnostic.trim()}`,
     }),
   );
 };
@@ -580,7 +611,7 @@ const ensureWorkerTemplate = async ({
   if (!migrated.success) {
     return Result.err(
       new SharedTestPostgresError({
-        message: `Worker template migration failed (exit ${migrated.exitCode}); credential-bearing output withheld.`,
+        message: `Worker template migration failed (${describeExit(migrated.exitCode)}); credential-bearing output withheld.`,
       }),
     );
   }
@@ -612,7 +643,7 @@ export const migrateWorkerOnline = (tree: string, url: string) => {
   if (!migrated.success) {
     return Result.err(
       new SharedTestPostgresError({
-        message: `Worker revision online migration failed (exit ${migrated.exitCode}); credential-bearing output withheld.`,
+        message: `Worker revision online migration failed (${describeExit(migrated.exitCode)}); credential-bearing output withheld.`,
       }),
     );
   }

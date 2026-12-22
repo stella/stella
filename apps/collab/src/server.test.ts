@@ -10,7 +10,11 @@ import {
 } from "@stll/api-contract/folio-collab";
 import type { FolioCollabSnapshotLoadResponse } from "@stll/api-contract/folio-collab";
 import { FetchBoundaryError } from "@stll/errors";
-import { CANONICAL_YJS_AUTHORITY } from "@stll/folio-core/controller/canonicalYjsRoom";
+import { parseCanonicalPresence } from "@stll/folio-core/controller/canonicalPresence";
+import {
+  CANONICAL_YJS_AUTHORITY,
+  CANONICAL_YJS_AWARENESS_FIELD,
+} from "@stll/folio-core/controller/canonicalYjsRoom";
 import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -54,6 +58,7 @@ type FakeStellaApi = {
   loadRequestBodies: () => Record<string, unknown>[];
   refreshRequests: () => number;
   releaseFirstStore: () => void;
+  revokeWriter: () => void;
   setCanEdit: (canEdit: boolean) => void;
   setGeneration: (generation: number) => void;
   setAuthorizedGeneration: (generation: number) => void;
@@ -176,6 +181,7 @@ const createFakeStellaApi = ({
   let storeRequests = 0;
   let storeFailureStatus: number | null = null;
   let currentToken = token;
+  let writerRevoked = false;
   let currentCanEdit = canEdit;
   let tokenGeneration = generation;
   const firstStoreGate = Promise.withResolvers<undefined>();
@@ -185,6 +191,10 @@ const createFakeStellaApi = ({
     fetch: async (request) => {
       const url = new URL(request.url);
       const body = await requestBody(request);
+
+      if (writerRevoked && body["token"] === currentToken) {
+        return Response.json({ message: "Access revoked" }, { status: 403 });
+      }
 
       if (url.pathname === "/v1/folio-collab-rooms/authorize") {
         authorizeRequests += 1;
@@ -376,6 +386,9 @@ const createFakeStellaApi = ({
     loadRequestBodies: () => loadRequestBodies,
     refreshRequests: () => refreshRequests,
     releaseFirstStore: () => firstStoreGate.resolve(undefined),
+    revokeWriter: () => {
+      writerRevoked = true;
+    },
     setCanEdit: (nextCanEdit) => {
       currentCanEdit = nextCanEdit;
     },
@@ -775,17 +788,33 @@ describe("collaboration server", () => {
         name: "First user",
       });
 
+      firstProvider.awareness?.setLocalStateField(
+        CANONICAL_YJS_AWARENESS_FIELD,
+        {
+          actor: "user_test:editor",
+          instance: "first",
+          clock: 1,
+          rev: 0,
+          selection: null,
+          user: { name: "First user", color: "#000000" },
+        },
+      );
+      const firstPresence = () =>
+        secondProvider.awareness?.getStates().get(firstDoc.clientID);
+      const canonical = () =>
+        parseCanonicalPresence(
+          firstPresence()?.[CANONICAL_YJS_AWARENESS_FIELD],
+        );
       await waitFor(
-        () =>
-          Array.from(secondProvider.awareness?.getStates().values() ?? []).some(
-            (state) => hasAwarenessUserName(state, "Authorized user"),
-          ),
+        () => canonical() !== undefined,
         "Awareness state did not reach the second provider.",
       );
-      const authorizedPresence = Array.from(
-        secondProvider.awareness?.getStates().values() ?? [],
-      ).find((state) => hasAwarenessUserName(state, "Authorized user"));
-      expect(authorizedPresence?.user).toMatchObject({
+      const color = canonical()?.user.color;
+      expect(color).toMatch(/^#[a-f0-9]{6}$/u);
+      expect(color).not.toBe("#000000");
+      expect(canonical()?.user.name).toBe("Authorized user");
+      expect(firstPresence()?.["user"]).toMatchObject({
+        color,
         id: "user_test",
         image: null,
         name: "Authorized user",
@@ -877,77 +906,89 @@ describe("collaboration server", () => {
     }
   });
 
-  test("a writer's downgrade reconnects only the writer, not a reader in the same room", async () => {
-    const fakeApi = createFakeStellaApi({ readerToken: "collab_token_reader" });
-    const collabServer = await createCollabServer({
-      apiUrl: fakeApi.url,
-      debounceMs: 20,
-      maxDebounceMs: 100,
-      port: 0,
-      roomActivityHeartbeatIntervalMs: 20,
-      serviceToken: TEST_SERVICE_TOKEN,
-    });
-    const writerCloses: number[] = [];
-    const readerCloses: number[] = [];
-    const writerDocument = new Doc();
-    const readerDocument = new Doc();
-    const writer = createProvider({
-      name: TEST_ROOM_NAME,
-      onClose: (code) => {
-        writerCloses.push(code);
-      },
-      token: "collab_token_test",
-      url: collabServer.websocketUrl,
-      ydoc: writerDocument,
-    });
-    const reader = createProvider({
-      name: TEST_ROOM_NAME,
-      onClose: (code) => {
-        readerCloses.push(code);
-      },
-      token: "collab_token_reader",
-      url: collabServer.websocketUrl,
-      ydoc: readerDocument,
-    });
-
-    try {
-      await waitFor(
-        () => writer.isAuthenticated && reader.isAuthenticated,
-        "Writer and reader did not both authenticate.",
-      );
-      const heartbeatsWithBoth = fakeApi.heartbeatRequestBodies().length;
-      await waitFor(
-        () => fakeApi.heartbeatRequestBodies().length > heartbeatsWithBoth + 4,
-        "Room heartbeats did not run for both participants.",
-      );
-      expect({ writerCloses, readerCloses }).toEqual({
-        writerCloses: [],
-        readerCloses: [],
+  test.each(["downgrade", "revocation"])(
+    "a heartbeat %s reconnects only the writer in a shared room",
+    async (change) => {
+      const fakeApi = createFakeStellaApi({
+        readerToken: "collab_token_reader",
+      });
+      const collabServer = await createCollabServer({
+        apiUrl: fakeApi.url,
+        debounceMs: 20,
+        maxDebounceMs: 100,
+        port: 0,
+        roomActivityHeartbeatIntervalMs: 20,
+        serviceToken: TEST_SERVICE_TOKEN,
+      });
+      const writerCloses: number[] = [];
+      const readerCloses: number[] = [];
+      const writerDocument = new Doc();
+      const readerDocument = new Doc();
+      const writer = createProvider({
+        name: TEST_ROOM_NAME,
+        onClose: (code) => {
+          writerCloses.push(code);
+        },
+        token: "collab_token_test",
+        url: collabServer.websocketUrl,
+        ydoc: writerDocument,
+      });
+      const reader = createProvider({
+        name: TEST_ROOM_NAME,
+        onClose: (code) => {
+          readerCloses.push(code);
+        },
+        token: "collab_token_reader",
+        url: collabServer.websocketUrl,
+        ydoc: readerDocument,
       });
 
-      fakeApi.setCanEdit(false);
+      try {
+        await waitFor(
+          () => writer.isAuthenticated && reader.isAuthenticated,
+          "Writer and reader did not both authenticate.",
+        );
+        const heartbeatsWithBoth = fakeApi.heartbeatRequestBodies().length;
+        await waitFor(
+          () =>
+            fakeApi.heartbeatRequestBodies().length > heartbeatsWithBoth + 4,
+          "Room heartbeats did not run for both participants.",
+        );
+        expect({ writerCloses, readerCloses }).toEqual({
+          writerCloses: [],
+          readerCloses: [],
+        });
 
-      await waitFor(
-        () => writerCloses.length > 0,
-        "The writer's downgrade did not reconnect the writer.",
-      );
-      const heartbeatsAfterDowngrade = fakeApi.heartbeatRequestBodies().length;
-      await waitFor(
-        () =>
-          fakeApi.heartbeatRequestBodies().length >
-          heartbeatsAfterDowngrade + 4,
-        "Room heartbeats stopped after the writer's downgrade.",
-      );
-      expect(readerCloses).toEqual([]);
-    } finally {
-      writer.destroy();
-      reader.destroy();
-      writerDocument.destroy();
-      readerDocument.destroy();
-      await collabServer.destroy();
-      await fakeApi.destroy();
-    }
-  });
+        if (change === "revocation") {
+          fakeApi.revokeWriter();
+        } else {
+          fakeApi.setCanEdit(false);
+        }
+
+        await waitFor(
+          () => writerCloses.length > 0,
+          "The permission change did not reconnect the writer.",
+        );
+        expect(writerCloses.at(0)).toBe(
+          FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE,
+        );
+        const heartbeatsAfterChange = fakeApi.heartbeatRequestBodies().length;
+        await waitFor(
+          () =>
+            fakeApi.heartbeatRequestBodies().length > heartbeatsAfterChange + 4,
+          "Room heartbeats stopped after the permission change.",
+        );
+        expect(readerCloses).toEqual([]);
+      } finally {
+        writer.destroy();
+        reader.destroy();
+        writerDocument.destroy();
+        readerDocument.destroy();
+        await collabServer.destroy();
+        await fakeApi.destroy();
+      }
+    },
+  );
 
   test("authenticates and keeps a room open against an API of the previous release", async () => {
     const fakeApi = createFakeStellaApi({

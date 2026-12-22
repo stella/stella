@@ -4,7 +4,9 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
+  caseLawDecisionAliasMovedIdentities,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawSources,
@@ -180,6 +182,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     "4100012", // such a row holds its docket in another language
     "4100013", // another source's row stored before publisher ids holds its docket
     "4100014", // a row of the source with a publisher id holds its docket
+    "4100015", // an older id of a retired twin, moved by its link
   ].map(recordFor);
   const byDocument = (id: string) =>
     records.find(({ record }) => record.sourceDocumentId === id) ??
@@ -197,6 +200,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: decisionId(4),
     canonicalDecisionId: decisionId(40),
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await db
     .delete(caseLawDecisions)
@@ -245,6 +249,21 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     sourceDocumentId: "4100140",
     caseNumber: byDocument("4100014").record.row.caseNumber,
   });
+  // Decision 151 is a twin of 150, stored under its current id; the link
+  // moved its earlier id 4100015 to decision 150 too.
+  await storeDecision(150, { sourceDocumentId: "4100150" });
+  await storeDecision(151, { sourceDocumentId: "4100151" });
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: decisionId(151),
+    canonicalDecisionId: decisionId(150),
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+  });
+  await reserve("4100015", 150);
+  await db.insert(caseLawDecisionAliasMovedIdentities).values({
+    retiredDecisionId: decisionId(151),
+    sourceId: SOURCE_ID,
+    sourceDocumentId: "4100015",
+  });
 
   const checked = (await precheck(records)).unwrap("the chunk is valid");
 
@@ -257,6 +276,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     { line: 5, sourceDocumentId: "4100006", kind: "slugs-exhausted" },
     { line: 9, sourceDocumentId: "4100010", kind: "redacted" },
     { line: 10, sourceDocumentId: "4100011", kind: "identity-legacy" },
+    { line: 14, sourceDocumentId: "4100015", kind: "identity-retired" },
   ]);
   expect(checked.loadable.map(({ record }) => record.sourceDocumentId)).toEqual(
     ["4100007", "4100008", "4100009", "4100012", "4100013", "4100014"],
@@ -329,12 +349,14 @@ test("a survey reads every shard and counts what a load would start from, writin
       sourceId: SOURCE_ID,
       jurisdiction: JURISDICTION,
       chunkSize: 2,
+      writes: "insert",
     })
   ).unwrap("the survey reads the part");
 
   expect(survey).toEqual({
     shards: 2,
     decisions: admitted.length,
+    writes: "insert",
     loadable: admitted.length - 1,
     exceptions: { stored: 1 },
     quarantined: expect.objectContaining({
@@ -369,6 +391,7 @@ test("a survey refuses a part that names one publisher document in two shards", 
     sourceId: SOURCE_ID,
     jurisdiction: JURISDICTION,
     chunkSize: 50,
+    writes: "insert",
   });
   expect(survey.isErr() ? survey.error.message : "surveyed").toContain("twice");
 });

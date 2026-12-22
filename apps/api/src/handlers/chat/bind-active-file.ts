@@ -10,12 +10,19 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { IncomingActiveFile } from "@/api/handlers/chat/chat-schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readCurrentFileField } from "@/api/lib/entity-versions/current-file-field";
+import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
 
 /** The active file as the turn's prompt and tools both read it. */
 type BoundActiveFile = IncomingActiveFile & {
   /** Set only on a file bound to take an automatic edit. */
   currentVersionId?: SafeId<"entityVersion">;
+  automaticEditBlock?: typeof AUTOMATIC_EDIT_BINDING.sessionOpen;
 };
+
+export const docxEditPromptMode = (
+  file: BoundActiveFile | undefined,
+  registeredMode: ChatEditApplyMode | null,
+) => file?.automaticEditBlock ?? registeredMode;
 
 /** What an automatic edit of the open file binds to on this turn. */
 export const AUTOMATIC_EDIT_BINDING = {
@@ -25,10 +32,12 @@ export const AUTOMATIC_EDIT_BINDING = {
   bound: "bound",
   /** The client read no current Word file: no automatic edit this turn. */
   withheld: "withheld",
+  sessionOpen: "edit-session-open",
 } as const;
 
 type AutomaticEditBinding =
   | { type: typeof AUTOMATIC_EDIT_BINDING.notAsked }
+  | { type: typeof AUTOMATIC_EDIT_BINDING.sessionOpen }
   | {
       type: typeof AUTOMATIC_EDIT_BINDING.bound;
       currentVersionId: SafeId<"entityVersion">;
@@ -81,25 +90,35 @@ export const bindAutomaticEdit = async ({
   ) {
     return Result.ok({ type: AUTOMATIC_EDIT_BINDING.notAsked });
   }
-  const current = await safeDb(
-    async (tx) =>
-      await readCurrentFileField(tx, {
+  return await safeDb(async (tx): Promise<AutomaticEditBinding> => {
+    const field = await readCurrentFileField(tx, {
+      workspaceId,
+      entityId,
+      fieldId: fileFieldId,
+    });
+    if (field?.fieldId !== fileFieldId || field.mimeType !== DOCX_MIME_TYPE) {
+      return {
+        type: AUTOMATIC_EDIT_BINDING.withheld,
+        fileFieldId: field?.fieldId ?? fileFieldId,
+      };
+    }
+    // A session can start after this turn offers the edit. The write still
+    // checks the same predicate under the edit-target lock after approval.
+    if (
+      await hasOpenDocxEditSession({
+        tx,
         workspaceId,
         entityId,
-        fieldId: fileFieldId,
-      }),
-  );
-  return current.map((field) =>
-    field?.fieldId === fileFieldId && field.mimeType === DOCX_MIME_TYPE
-      ? {
-          type: AUTOMATIC_EDIT_BINDING.bound,
-          currentVersionId: field.currentVersionId,
-        }
-      : {
-          type: AUTOMATIC_EDIT_BINDING.withheld,
-          fileFieldId: field?.fieldId ?? fileFieldId,
-        },
-  );
+        filePropertyId: field.propertyId,
+      })
+    ) {
+      return { type: AUTOMATIC_EDIT_BINDING.sessionOpen };
+    }
+    return {
+      type: AUTOMATIC_EDIT_BINDING.bound,
+      currentVersionId: field.currentVersionId,
+    };
+  });
 };
 
 type BindActiveFileOptions = Omit<BindAutomaticEditOptions, "file"> & {
@@ -124,6 +143,13 @@ export const bindActiveFile = async ({
       }
       case AUTOMATIC_EDIT_BINDING.bound: {
         return { ...activeFile, currentVersionId: bound.currentVersionId };
+      }
+      case AUTOMATIC_EDIT_BINDING.sessionOpen: {
+        return {
+          ...activeFile,
+          supportsDocxEdits: false,
+          automaticEditBlock: bound.type,
+        };
       }
       case AUTOMATIC_EDIT_BINDING.withheld: {
         // The snapshot describes the version the client read, not this one.

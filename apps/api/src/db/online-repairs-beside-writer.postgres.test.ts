@@ -13,6 +13,7 @@ import { systemClock } from "@stll/test-kit";
 import {
   bilingualTranslationRows,
   caseLawBulkLoadExceptions,
+  caseLawBulkLoadShards,
   caseLawCitationResolutionCensus,
   caseLawCorpusPackRefs,
   caseLawDecisionIdentifiers,
@@ -112,6 +113,7 @@ const EXPENSE_INSERT = `INSERT INTO expenses (id, organization_id, workspace_id,
 const INVOICE_LINE_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual')`;
 /** A manual line and a line crediting it in full, on the same fixture invoice. */
 const CREDITED_INVOICE_LINES_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source, credited_line_id) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual', NULL), ('${ID_3}', 'org', '${WORKSPACE_ID}', '${ID}', 1, 'Line', 1, 100, 0, 'exempt', -100, 0, -100, 'credited_line', '${ID_2}')`;
+const AMOUNT_CREDIT_INVOICE_LINES_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source, amount_credited_line_id) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual', NULL), ('${ID_3}', 'org', '${WORKSPACE_ID}', '${ID}', 1, 'Line', 1, 40, 0, 'exempt', -40, 0, -40, 'manual', '${ID_2}')`;
 /** Columns every delivered email row shares. */
 const EMAIL_COLUMNS = `id, organization_id, workspace_id, direction, channel, intake, authenticated_sender_address, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, spf, dkim, dmarc, entity_feature_gate`;
 const EMAIL_VALUES = `'${ID}', 'org', '${WORKSPACE_ID}', 'in', 'email', 'direct', 'sender@example.invalid', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'pass', 'pass', 'pass', 'open'`;
@@ -368,6 +370,33 @@ const typedNoRowSeed = <TTable extends PgTable>(
     options,
   );
 };
+
+/** A shard a replace load has opened and counted. */
+const bulkLoadShardSeed = (constraint: string) =>
+  typedNoRowSeed(
+    caseLawBulkLoadShards,
+    constraint,
+    {
+      sourceId: toSafeId(ID),
+      runId: "fixture-run",
+      shardId: "fixture-shard",
+      extract: "fixture-extract",
+      part: "fixture-part",
+      manifestSha256: "a".repeat(64),
+      decisions: 3,
+      quarantined: 0,
+      nextRecord: 2,
+      writes: "replace",
+      replaced: 1,
+      unchanged: 1,
+    },
+    {
+      ingestion: true,
+      parents: async (client) => {
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
+      },
+    },
+  );
 
 const contactNoRowSeed = (constraint: string, insert?: string) =>
   noRowSeed(
@@ -703,6 +732,14 @@ const withFixtureUser = async (client: SQL) => {
   await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
 };
 
+const withFixtureMcpConnector = async (client: SQL) => {
+  await exec(client, [
+    FIXTURE_ORGANIZATION,
+    FIXTURE_USER,
+    `INSERT INTO mcp_connectors (id, slug, organization_id, display_name, description, url, auth_type) VALUES ('${ID_2}', 'fixture-connector', 'org', 'Fixture', 'Fixture connector', 'https://mcp.example.invalid/mcp', 'bearer')`,
+  ]);
+};
+
 const withFixtureSession = async (client: SQL) => {
   await exec(client, [FIXTURE_USER, FIXTURE_SESSION]);
 };
@@ -1007,12 +1044,6 @@ const EARLIER_NOT_VALID_ROWS = {
       `INSERT INTO scheduler_jobs (id, task, schedule, next_run_at, paused_by, paused_since, paused_until, pause_reason, consecutive_statement_timeouts, parked_reason, parked_release) VALUES ('fixture.hourly', 'fixture', '{"type":"interval","everyMs":3600000}', now(), 'operator', now(), now() + interval '1 day', 'Paused for maintenance', 3, 'statement-timeout', 'v1.0.0')`,
     ),
   session: (constraint) => noRowSeed("session", constraint, FIXTURE_SESSION),
-  signals: (constraint) =>
-    noRowSeed(
-      "signals",
-      constraint,
-      `INSERT INTO signals (id, organization_id, kind, origin, scout_key, severity, title, summary, subject, evidence, suggestions, dedupe_key) VALUES ('${ID}', 'org', 'request.submitted', 'manual', 'fixture', 'info', 'Signal', 'Summary', '{}', '{}', '[]', 'fixture')`,
-    ),
   sso_provider: (constraint) =>
     noRowSeed(
       "sso_provider",
@@ -1068,7 +1099,44 @@ const EARLIER_NOT_VALID_SEEDS = Object.fromEntries(
   }),
 );
 
+const signalSeed = (constraint: string) =>
+  noRowSeed(
+    "signals",
+    constraint,
+    `INSERT INTO signals (id, organization_id, kind, origin, scout_key, severity, title, summary, subject, evidence, suggestions, dedupe_key) VALUES ('${ID}', 'org', 'request.submitted', 'manual', 'fixture', 'info', 'Signal', 'Summary', '{}', '{}', '[]', 'fixture')`,
+  );
+const proposalSeed = (constraint: string) =>
+  noRowSeed(
+    "agent_skill_proposals",
+    constraint,
+    `INSERT INTO agent_skill_proposals (id, organization_id, skill_id, base_revision_id, body, author_id)
+ VALUES ('${ID_2}', 'org', '${ID}', (SELECT id FROM agent_skill_revisions WHERE skill_id = '${ID}' ORDER BY revision_number DESC LIMIT 1), 'Fixture', 'user')`,
+    {
+      scoped: true,
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await withFixtureAuthor(client, async (scoped) => {
+          await scoped.unsafe(LIBRARY_ITEM_INSERTS.agent_skills);
+        });
+      },
+    },
+  );
 const SEEDS = {
+  agent_skill_proposals_status_check: proposalSeed(
+    "agent_skill_proposals_status_check",
+  ),
+  agent_skill_proposals_decision_timing_check: proposalSeed(
+    "agent_skill_proposals_decision_timing_check",
+  ),
+  agent_skill_proposals_law_check: proposalSeed(
+    "agent_skill_proposals_law_check",
+  ),
+  agent_skill_proposals_law_signal_fk: proposalSeed(
+    "agent_skill_proposals_law_signal_fk",
+  ),
+
+  signals_kind_check: signalSeed("signals_kind_check"),
+  signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
   ...LIBRARY_LAST_EDITOR_SEEDS,
   ...FILING_YEAR_REINDEX_SEEDS,
   ...EARLIER_NOT_VALID_SEEDS,
@@ -1764,6 +1832,16 @@ const SEEDS = {
   invoice_lines_workspace_organization_fk: invoiceLineSeed(
     "invoice_lines_workspace_organization_fk",
   ),
+  invoice_lines_amount_credit_source_check: invoiceLineSeed(
+    "invoice_lines_amount_credit_source_check",
+    AMOUNT_CREDIT_INVOICE_LINES_INSERT,
+    2,
+  ),
+  invoice_lines_amount_credited_line_fk: invoiceLineSeed(
+    "invoice_lines_amount_credited_line_fk",
+    AMOUNT_CREDIT_INVOICE_LINES_INSERT,
+    2,
+  ),
   invoice_lines_credited_line_fk: invoiceLineSeed(
     "invoice_lines_credited_line_fk",
     CREDITED_INVOICE_LINES_INSERT,
@@ -1844,6 +1922,12 @@ const SEEDS = {
       kind: "field-overlong",
     },
     { ingestion: true },
+  ),
+  case_law_bulk_load_shards_counts: bulkLoadShardSeed(
+    "case_law_bulk_load_shards_counts",
+  ),
+  case_law_bulk_load_shards_writes: bulkLoadShardSeed(
+    "case_law_bulk_load_shards_writes",
   ),
   case_law_decision_identifiers_type_values:
     EARLIER_NOT_VALID_ROWS.case_law_decision_identifiers(
@@ -2293,7 +2377,7 @@ const SEEDS = {
         async () => {
           await exec(client, [
             `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID}', '${ID_3}', '1', 'Court', 'CZE', 'cs'), ('${ID_2}', '${ID_3}', '2', 'Court', 'CZE', 'cs'), ('${ENTITY_ID}', '${ID_3}', '3', 'Court', 'CZE', 'cs')`,
-            `INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id) VALUES ('${ID}', '${ENTITY_ID}'), ('${ID_2}', '${ENTITY_ID}')`,
+            `INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id, pair_kind) VALUES ('${ID}', '${ENTITY_ID}', 'republished'), ('${ID_2}', '${ENTITY_ID}', 'republished')`,
           ]);
         },
       );
@@ -2444,6 +2528,12 @@ const SEEDS = {
     SHAREPOINT_FILE_LINK_INSERT,
     { parents: withFixtureEntity },
   ),
+  mcp_user_connections_write_policy_check: noRowSeed(
+    "mcp_user_connections",
+    "mcp_user_connections_write_policy_check",
+    `INSERT INTO mcp_user_connections (id, organization_id, connector_id, user_id, status) VALUES ('${ID}', 'org', '${ID_2}', 'user', 'connected')`,
+    { parents: withFixtureMcpConnector },
+  ),
   sharepoint_push_attempts_entity_workspace_fk: noRowSeed(
     "sharepoint_push_attempts",
     "sharepoint_push_attempts_entity_workspace_fk",
@@ -2548,6 +2638,12 @@ const SEEDS = {
     "chat_limit_reminders",
     "chat_limit_reminders_on_reset_check",
     `INSERT INTO chat_limit_reminders (thread_id, turn_id, organization_id, user_id, remind_at, on_reset) VALUES ('${ID}', '${ID_2}', 'org', 'user', now(), 'continue')`,
+  ),
+  // Written by the owner: the request role may add only its own rewrites.
+  chat_message_rewrites_kept_for_check: noRowSeed(
+    "chat_message_rewrites",
+    "chat_message_rewrites_kept_for_check",
+    `INSERT INTO chat_message_rewrites (id, rewrite_id, thread_id, message_id, fate, kind, kept_for, role, content, message_created_at) VALUES ('${ID}', '${ID_2}', '${ID_3}', '${ENTITY_ID}', 'replaced', 'edit', 'legal_hold', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb, now())`,
   ),
   chat_turns_status_values_check: noRowSeed(
     "chat_turns",

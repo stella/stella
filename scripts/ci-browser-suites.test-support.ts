@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { compareCodeUnit } from "./e2e-spec-shards-core";
 import { lexShell } from "./install-free-ci";
 
@@ -341,7 +343,7 @@ const walkSteps = (steps: readonly Step[], walk: Walk) => {
       if (event.words[0] === "cd" && event.words[1] !== undefined) {
         cwd = resolveDirectory(cwd, event.words[1]);
       }
-      found.push(...commandRuns(walk.io, event.words, cwd));
+      pushEach(found, commandRuns(walk.io, event.words, cwd));
     }
     for (const run of found) {
       const args = run.args.filter((arg) => arg !== "--");

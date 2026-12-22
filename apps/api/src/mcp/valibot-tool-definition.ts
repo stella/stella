@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import type * as v from "valibot";
 
 import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_ABSENCE_KEY,
   AGENT_INPUT_NORMALIZATION_KIND,
+  type AgentInputAbsence,
   type AgentInputNormalizationAnnotation,
   agentInputNormalizationMetadata,
 } from "@stll/agent-input";
@@ -10,7 +13,7 @@ import {
 import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { isUnknownArray } from "@/api/lib/type-guards";
 import type { NullAsAbsentInputSchema } from "@/api/mcp/input-schemas";
-import { advertisedWithoutOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
+import { advertisedWithoutInputMarkers } from "@/api/mcp/opaque-cursor-markers";
 import type {
   McpToolAnnotationReasons,
   McpToolDefinition,
@@ -50,6 +53,13 @@ type ValibotMcpToolInput = ToolWithoutInputSchema<McpToolDefinition> & {
   inputNormalization?: Readonly<
     Record<string, AgentInputNormalizationAnnotation>
   >;
+  /**
+   * What leaving an optional property out means, keyed by dotted field path.
+   * A placeholder ("all", "-") reads as left out only where this says
+   * `no_filter`; a property it does not name asks instead. The listing leaves
+   * it out, since it is for the input boundary and not for a model.
+   */
+  inputAbsence?: Readonly<Record<string, AgentInputAbsence>>;
   jsonSchemaProjectionWaiver?: JsonSchemaProjectionWaiver;
 };
 
@@ -57,6 +67,7 @@ type ValibotMcpToolDefinition<TDefinition extends ValibotMcpToolInput> = Omit<
   TDefinition,
   | "inputSchema"
   | "inputNormalization"
+  | "inputAbsence"
   | "jsonSchemaProjectionWaiver"
   | "annotationReasons"
 > & {
@@ -84,15 +95,15 @@ const appendGuidance = (
 const annotateSchemaPath = ({
   schema,
   path,
-  annotation,
+  annotate,
 }: {
   schema: Record<string, unknown>;
   path: readonly string[];
-  annotation: AgentInputNormalizationAnnotation;
+  annotate: (schema: Record<string, unknown>) => Record<string, unknown>;
 }): Record<string, unknown> | undefined => {
   const segment = path.at(0);
   if (segment === undefined) {
-    return appendGuidance(schema, annotation);
+    return annotate(schema);
   }
   let annotated: Record<string, unknown> | undefined;
   for (const keyword of ["anyOf", "oneOf", "allOf"] as const) {
@@ -102,7 +113,7 @@ const annotateSchemaPath = ({
     }
     const updated = branches.map((branch) =>
       isSchemaRecord(branch)
-        ? annotateSchemaPath({ schema: branch, path, annotation })
+        ? annotateSchemaPath({ schema: branch, path, annotate })
         : undefined,
     );
     if (updated.some((branch) => branch !== undefined)) {
@@ -115,7 +126,7 @@ const annotateSchemaPath = ({
   if (segment === "[]") {
     const items = schema["items"];
     const updated = isSchemaRecord(items)
-      ? annotateSchemaPath({ schema: items, path: path.slice(1), annotation })
+      ? annotateSchemaPath({ schema: items, path: path.slice(1), annotate })
       : undefined;
     return updated === undefined
       ? annotated
@@ -135,7 +146,7 @@ const annotateSchemaPath = ({
   const updated = annotateSchemaPath({
     schema: property,
     path: arraySegment ? ["[]", ...path.slice(1)] : path.slice(1),
-    annotation,
+    annotate,
   });
   return updated === undefined
     ? annotated
@@ -203,6 +214,37 @@ const withConventionalNormalization = (
       };
 };
 
+/** Ends of a range: leaving one out leaves that side of the range open. */
+const CONVENTIONAL_NO_FILTER_PROPERTIES = ["date_from", "date_to"] as const;
+
+const applyInputAbsencePlan = (
+  schema: McpToolInputSchema,
+  plan: Readonly<Record<string, AgentInputAbsence>> | undefined,
+): McpToolInputSchema => {
+  const conventional = CONVENTIONAL_NO_FILTER_PROPERTIES.filter((name) =>
+    isSchemaRecord(schema.properties?.[name]),
+  ).map((name) => [name, AGENT_INPUT_ABSENCE.noFilter] as const);
+  let marked = schema;
+  for (const [path, absence] of Object.entries({
+    ...Object.fromEntries(conventional),
+    ...plan,
+  })) {
+    const updated = annotateSchemaPath({
+      schema: marked,
+      path: path.split("."),
+      annotate: (property) => ({
+        ...property,
+        [AGENT_INPUT_ABSENCE_KEY]: absence,
+      }),
+    });
+    if (updated === undefined) {
+      return panic(`Agent input absence path does not exist: ${path}`);
+    }
+    marked = { ...updated, type: schema.type };
+  }
+  return marked;
+};
+
 const applyInputNormalizationPlan = (
   schema: McpToolInputSchema,
   explicitPlan:
@@ -217,7 +259,7 @@ const applyInputNormalizationPlan = (
     const annotated = annotateSchemaPath({
       schema: annotatedSchema,
       path: path.split("."),
-      annotation,
+      annotate: (property) => appendGuidance(property, annotation),
     });
     if (annotated === undefined) {
       return panic(`Agent input normalization path does not exist: ${path}`);
@@ -968,7 +1010,10 @@ const nullableAsTypeArray = (
 
 type ValibotMcpToolInputContract = Pick<
   ValibotMcpToolInput,
-  "inputSchema" | "inputNormalization" | "jsonSchemaProjectionWaiver"
+  | "inputSchema"
+  | "inputNormalization"
+  | "inputAbsence"
+  | "jsonSchemaProjectionWaiver"
 >;
 
 /**
@@ -978,15 +1023,19 @@ type ValibotMcpToolInputContract = Pick<
 export const deriveValibotMcpInputSchema = ({
   inputSchema,
   inputNormalization,
+  inputAbsence,
   jsonSchemaProjectionWaiver,
 }: ValibotMcpToolInputContract): McpToolInputSchema =>
-  advertisedWithoutOpaqueCursorMarkers(
-    applyInputNormalizationPlan(
-      deriveMcpInputSchema(
-        inputSchema.advertisedSchema,
-        jsonSchemaProjectionWaiver,
+  advertisedWithoutInputMarkers(
+    applyInputAbsencePlan(
+      applyInputNormalizationPlan(
+        deriveMcpInputSchema(
+          inputSchema.advertisedSchema,
+          jsonSchemaProjectionWaiver,
+        ),
+        inputNormalization,
       ),
-      inputNormalization,
+      inputAbsence,
     ),
     inputSchema,
   );
@@ -1011,6 +1060,7 @@ export const defineValibotMcpTool = <
 ): ValibotMcpToolDefinition<TDefinition> => {
   const {
     inputNormalization,
+    inputAbsence,
     inputSchema,
     jsonSchemaProjectionWaiver,
     annotationReasons,
@@ -1042,6 +1092,7 @@ export const defineValibotMcpTool = <
     inputSchema: deriveValibotMcpInputSchema({
       inputSchema,
       ...(inputNormalization === undefined ? {} : { inputNormalization }),
+      ...(inputAbsence === undefined ? {} : { inputAbsence }),
       ...(jsonSchemaProjectionWaiver === undefined
         ? {}
         : { jsonSchemaProjectionWaiver }),
@@ -1061,9 +1112,12 @@ export const defineMcpToolInput = <
 >(
   inputSchemaSource: TSchema,
 ): { inputSchema: McpToolInputSchema; inputSchemaSource: TSchema } => ({
-  inputSchema: advertisedWithoutOpaqueCursorMarkers(
-    applyInputNormalizationPlan(
-      deriveMcpInputSchema(inputSchemaSource.advertisedSchema, undefined),
+  inputSchema: advertisedWithoutInputMarkers(
+    applyInputAbsencePlan(
+      applyInputNormalizationPlan(
+        deriveMcpInputSchema(inputSchemaSource.advertisedSchema, undefined),
+        undefined,
+      ),
       undefined,
     ),
     inputSchemaSource,

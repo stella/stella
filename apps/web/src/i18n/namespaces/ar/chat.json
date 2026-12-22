@@ -934,6 +934,7 @@
     "signInToChat": "سجّل الدخول للدردشة حول هذا المستند",
     "signInToChatAbout": "سجّل الدخول للدردشة حول",
     "skills": {
+      "provisionChanged": "تغيّر حكم قانوني تستند إليه المهارة (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "مهاراتك",
         "team": "مهارات الفريق"
@@ -967,7 +968,6 @@
       "notRecorded": "نُفذت هذه الخطوة قبل أن تبدأ stella بتسجيل ما تبحث عنه كل خطوة.",
       "nothingFound": "لا توجد نتائج مطابقة.",
       "passagesMatched": "{count, plural, zero {لا توجد مقاطع مطابقة} one {مقطع واحد مطابق} two {مقطعان مطابقان} few {# مقاطع مطابقة} many {# مقطعًا مطابقًا} other {# مقطع مطابق}}",
-      "stillRunning": "لا يزال البحث جاريًا. سيجلب استعلام لاحق النتائج.",
       "technicalDetails": "التفاصيل التقنية",
       "usedInAnswer": "مستخدم في الإجابة",
       "versionFrom": "الصيغة السارية منذ {date}"
@@ -979,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "تصفح الويب",
       "generic": "العمل على مهمة فرعية"
+    },
+    "subagentTask": {
+      "continued": "متابعة",
+      "effort": {
+        "deep": "معمّق",
+        "quick": "سريع",
+        "standard": "عادي"
+      },
+      "question": "سؤال للمساعد",
+      "status": {
+        "budgetExhausted": "لم يكتمل",
+        "needsInput": "لديه سؤال"
+      }
     },
     "suggestTitle": "اقتراح عنوان",
     "suggestTitleUnavailableAnonymized": "اقتراح العناوين غير متاح للمحادثات التي تم إخفاء هويتها.",
@@ -1111,6 +1124,7 @@
       "show_app": "عرض طريقة عرض تفاعلية",
       "show_in_document": "العرض في المستند",
       "spawn_subagents": "تفويض المهام إلى وكلاء فرعيين",
+      "run_document_review": "بدء مراجعة المستند",
       "suggestChangesApplied": "{applied, plural, zero {لم يتم تطبيق أي تعديلات} one {تم تطبيق تعديل واحد} two {تم تطبيق تعديلين} few {تم تطبيق # تعديلات} many {تم تطبيق # تعديلًا} other {تم تطبيق # تعديل}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, zero {لم يتم تطبيق أي تعديلات} one {تم تطبيق تعديل واحد} two {تم تطبيق تعديلين} few {تم تطبيق # تعديلات} many {تم تطبيق # تعديلًا} other {تم تطبيق # تعديل}} ({skipped, plural, zero {لم يتم تخطي أي تعديل} one {تم تخطي تعديل واحد} two {تم تخطي تعديلين} few {تم تخطي # تعديلات} many {تم تخطي # تعديلًا} other {تم تخطي # تعديل}})",
       "suggestChangesAuthorNameDialogDescription": "تُنسب تعديلات المستند التلقائية إليك بصفتك مؤلف التغييرات المتعقبة. عيّن اسمًا مفضّلًا للمتابعة.",
@@ -1259,38 +1273,47 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "قبول واستبدال التعديلات الأحدث",
     "backToCurrent": "العودة إلى النسخة الحالية",
     "basedOnCurrent": "مبني على المراجعة الحالية",
     "clearComparison": "إلغاء المقارنة",
     "commentFromEarlierRevision": "كُتب على مراجعة أقدم",
     "comments": "التعليقات",
     "commentsEmpty": "حدّد نصًا للتعليق عليه.",
+    "namesFound": "الأسماء التي عُثر عليها: {names}",
+    "noNames": "اكتمل التحقق ولم يُعثر على أسماء",
     "noRevisions": "لا توجد مراجعات بعد",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "بلا ملخص",
     "proposals": "الاقتراحات",
     "proposalsEmpty": "لا توجد اقتراحات بعد",
     "proposeChange": "اقتراح تغيير",
+    "proposeFor": "اقتراح تعديل على «{name}»",
+    "publishNow": "النشر الآن",
+    "publishOn": "النشر في {date}",
     "reject": "رفض",
     "resolveComment": "حل",
     "restoreRevision": "استعادة هذه المراجعة",
     "reviewAlreadyDecided": "اتخذ شخص آخر قرارًا بشأن هذا الاقتراح بالفعل",
     "reviewAlreadyDecidedDescription": "تُعرض الآن حالته الحالية.",
     "reviewBaseChanged": "تغيّرت المهارة أثناء مراجعتك لهذا الاقتراح",
-    "reviewBaseChangedDescription": "راجع التعديلات الأحدث، ثم اقبل مرة أخرى لاستبدالها.",
+    "reviewBaseChangedDescription": "حدّث الاقتراح إلى النسخة الحالية وراجع التعديلات الأحدث قبل قبوله.",
     "reviewNotSubmitted": "استعاد المؤلف هذا الاقتراح لتعديله",
     "reviewNotSubmittedDescription": "يمكنك مراجعته بعد إرساله مرة أخرى.",
     "revisionLabel": "المراجعة {number} · {author} · {date}",
+    "rulePlacement": "تُضاف القاعدة في نهاية التعليمات ويمكن للمراجعين نقلها.",
+    "ruleToAppend": "الصياغة المقترحة",
+    "sendForReview": "إرسال للمراجعة",
     "statusAccepted": "مقبول",
     "statusDraft": "مسودة",
     "statusProposed": "قيد المراجعة",
     "statusRejected": "مرفوض",
+    "statusScheduled": "مجدول للنشر",
     "submitForReview": "إرسال للمراجعة",
     "suggestImprovements": "اقتراح تحسينات",
     "suggestingImprovements": "جارٍ الاقتراح…",
     "summaryLabel": "الملخص",
-    "summaryPlaceholder": "ما الذي يتغيّر؟"
+    "summaryPlaceholder": "ما الذي يتغيّر؟",
+    "updateToCurrent": "التحديث إلى النسخة الحالية"
   },
   "webSearch": {
     "settings": {

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { createStore } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import {
   INSPECTOR_FOCUS_INTENT,
@@ -103,8 +102,8 @@ describe("closing deleted inspector entities", () => {
 });
 
 const createMinimizedStore = () => {
-  const store = createStore<InspectorTabsStore>()(
-    immer((set, get) => createInspectorTabsSlice(set, get)),
+  const store = createStore<InspectorTabsStore>()((set, get) =>
+    createInspectorTabsSlice(set, get),
   );
   store.setState({ minimized: true });
   return store;
@@ -170,8 +169,8 @@ describe("opening a tab without taking the pane", () => {
 });
 
 const createStoreWithActiveTab = () => {
-  const store = createStore<InspectorTabsStore>()(
-    immer((set, get) => createInspectorTabsSlice(set, get)),
+  const store = createStore<InspectorTabsStore>()((set, get) =>
+    createInspectorTabsSlice(set, get),
   );
   store.getState().openChat({
     id: chatTabId,

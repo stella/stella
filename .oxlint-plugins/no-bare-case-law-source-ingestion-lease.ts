@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -13,7 +13,7 @@ const OWNER =
 
 const ACQUIRE = "acquireCaseLawSourceIngestionLease";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-bare-case-law-source-ingestion-lease" },
   rules: {
     "no-bare-case-law-source-ingestion-lease": {
@@ -95,4 +95,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

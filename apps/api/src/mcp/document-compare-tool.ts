@@ -8,6 +8,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -129,17 +130,17 @@ const COMPARE_DOWNLOAD_INPUT_SCHEMA = nullAsAbsent(
       v.pipe(
         v.picklist(["strict", "best-effort"]),
         v.description(
-          "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks.",
+          "strict refuses a redline it cannot verify; best-effort returns it with the failed checks.",
         ),
       ),
+      "strict",
     ),
     granularity: v.optional(
       v.pipe(
         v.picklist(["word", "character"]),
-        v.description(
-          "Token size a change is marked at: word (default) or character.",
-        ),
+        v.description("Token size a change is marked at: word or character."),
       ),
+      "word",
     ),
     include_text: fileDeliveryTextInput.include_text,
   }),
@@ -462,11 +463,19 @@ const resolveFilePropertyId = async ({
     versionIds,
     workspaceId,
   });
-  const only = candidates.length === 1 ? candidates.at(0) : undefined;
-  if (only !== undefined) {
-    return { status: "ok", filePropertyId: only.propertyId };
+  const [first, ...others] = candidates;
+  const asCandidateIssue = ({
+    name,
+    propertyId,
+  }: (typeof candidates)[number]) => ({
+    path: "source.file_property_id",
+    message: `${propertyId} is the "${name}" file property`,
+    reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
+  });
+  if (first !== undefined && others.length === 0) {
+    return { status: "ok", filePropertyId: first.propertyId };
   }
-  if (candidates.length === 0) {
+  if (first === undefined) {
     return {
       status: "error",
       response: notFoundResult(
@@ -483,10 +492,7 @@ const resolveFilePropertyId = async ({
       hint: `Call ${toolName} again with source.file_property_id set to one of: ${candidates
         .map(({ name, propertyId }) => `${propertyId} (${name})`)
         .join(", ")}.`,
-      issues: candidates.map(({ name, propertyId }) => ({
-        path: "source.file_property_id",
-        message: `${propertyId} is the "${name}" file property`,
-      })),
+      issues: [asCandidateIssue(first), ...others.map(asCandidateIssue)],
     }),
   };
 };
@@ -729,6 +735,7 @@ const runComparison = async (
           {
             path: "output_mode",
             message: "This source accepts preview or download.",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
           },
         ],
       });
@@ -739,8 +746,8 @@ const runComparison = async (
         input.source.base_upload_id,
       ),
       context,
-      granularity: input.granularity ?? "word",
-      mode: input.mode ?? "strict",
+      granularity: input.granularity,
+      mode: input.mode,
       includeText: input.include_text,
       outputMode: input.output_mode,
       signal: context.request?.signal ?? AbortSignal.any([]),
@@ -813,8 +820,8 @@ const runComparison = async (
         selection,
         baseTrackedChanges: input.base_tracked_changes,
         targetTrackedChanges: input.target_tracked_changes,
-        mode: input.mode ?? "strict",
-        granularity: input.granularity ?? "word",
+        mode: input.mode,
+        granularity: input.granularity,
         output: { type: input.output_mode ?? "download" },
         includeText: input.include_text,
       },

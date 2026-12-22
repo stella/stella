@@ -4,7 +4,7 @@
 // server's unknown name reads as a known one. Over-approximate: any `in` whose
 // key is not a literal is reported, and the own-key helpers replace it.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, unwrapExpression } from "./utils.ts";
 
@@ -21,7 +21,7 @@ const isLiteralKey = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-dynamic-key-in-operator" },
   rules: {
     "no-dynamic-key-in-operator": {
@@ -44,4 +44,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

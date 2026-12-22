@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Entwirft Beschreibungen Ihrer Zeiteinträge, sobald Sie es erlauben.",
     "billingDraftsTitle": "Entwürfe mit stella KI",
     "billingDraftsUnavailable": "Die Einstellungen für Entwürfe mit stella KI können gerade nicht geladen werden.",
-    "billingDraftsWithdraw": "Einwilligung widerrufen",
     "billingDraftsWithdrawPending": "stella KI ist auf diesem Computer aus. Ihr Widerruf wird an stella gesendet, sobald es erreichbar ist.",
     "briefTouches": "Kurz geöffnete Akten",
     "briefTouchesHint": "Akten, die kürzer als {duration} aufgezeichnet wurden, werden nicht vorgeschlagen. Fügen Sie eine nur hinzu, wenn Sie in dieser Zeit daran gearbeitet haben.",
@@ -595,6 +594,24 @@
     "originalFormatting": "Originalformatierung",
     "pasteTextAs": "Text einfügen als",
     "pause": "Erfassung pausieren",
+    "pinSync": {
+      "accountFailed": "Ihr verknüpftes stella-Konto konnte nicht überprüft werden. Öffnen Sie diesen Dialog erneut.",
+      "accountRequired": "Verbinden Sie zuerst Ihr Konto in den Einstellungen von stella.",
+      "checking": "Verknüpftes Konto wird überprüft…",
+      "choose": "Wählen Sie mindestens eine Gruppe aus.",
+      "failed": "Die Gruppen konnten nicht gesendet werden. Prüfen Sie, ob sie reinen Text enthalten, und öffnen Sie diesen Dialog erneut.",
+      "nativeConfirm": "Reinen Text aus den ausgewählten Gruppen an dieses stella-Konto senden?",
+      "publish": "Pin-Gruppen teilen",
+      "receive": "Synchronisierte Pins",
+      "remove": "Synchronisierte Pins entfernen",
+      "removeDescription": "Ihre synchronisierten Pins für diese Organisation löschen? Lokale Clips bleiben auf diesem Computer.",
+      "removeFailed": "Die synchronisierten Pins konnten nicht entfernt werden. Versuchen Sie es erneut.",
+      "removed": "Synchronisierte Pins entfernt.",
+      "scope": "Nur reiner Text aus den ausgewählten Gruppen wird mit Geräten geteilt, auf denen Sie mit diesem stella-Konto in dieser Organisation angemeldet sind. Dateien, Bilder und formatierter Text bleiben hier.",
+      "snapshot": "Dies ersetzt alle zuvor synchronisierten Gruppen. Spätere Änderungen werden nicht automatisch synchronisiert.",
+      "unavailable": "Es wurden noch keine Gruppen synchronisiert.",
+      "unlockFailed": "Ihre synchronisierten Pins konnten nicht geladen werden. Versuchen Sie, die Gruppen erneut über die Desktop-App zu teilen."
+    },
     "plainText": "Nur Text",
     "plainTextPreview": "Vorschau ohne Formatierung",
     "registryActiveTradeLicences": "Aktive Gewerbeberechtigungen",
@@ -814,11 +831,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Auf Tschechisch oder Slowakisch diktierte Zitate werden wie in Rechtsvorschriften geschrieben: Aus „paragraf dva odstavec jedna písmeno a“ wird „§ 2 odst. 1 písm. a)“.",
+      "description": "Diktierte Zitate werden wie in Rechtstexten geschrieben: Aus „Paragraf zwei Absatz eins Buchstabe a“ wird „§ 2 Absatz 1 Buchstabe a“.",
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {
-      "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail. Nur der Text, nicht der Ton, wird über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert ihn nicht.",
+      "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "title": "Mit KI überarbeiten"
     },
@@ -831,9 +848,29 @@
     "cleanupModel": {
       "automatic": "Automatisch",
       "automaticDescription": "Verwendet das schnelle Modell Ihrer Organisation.",
-      "chosenDescription": "Braucht dieses Modell länger als ein paar Sekunden, wird der Text ohne Überarbeitung eingegeben.",
+      "automaticDescriptionPlaced": "Verwendet in der Cloud das schnelle Modell Ihrer Organisation. Wenn Sie hier ein Modell wählen, läuft „Automatisch“ immer in der Cloud.",
+      "chosenDescription": "Braucht dieses Modell zu lange, wird der Text ohne Überarbeitung eingegeben.",
       "title": "KI-Modell",
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
+    },
+    "cleanupPlace": {
+      "cloud": "Cloud",
+      "cloudDescription": "Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "computer": "Ihr Computer",
+      "computerDescription": "Der Text, nicht der Ton, geht zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über Claude Code auf diesem Computer an Ihr eigenes Claude-Konto. Kann Claude Code nicht verwendet werden oder dauert es zu lange, wird alles über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "lastInCloud": "Die letzte Überarbeitung lief in der Cloud.",
+      "nowInCloud": "Die Überarbeitung läuft vorerst in der Cloud.",
+      "reason": {
+        "answerRefused": "Die Antwort von Claude Code war nicht verwendbar.",
+        "failed": "Claude Code hat nicht geantwortet.",
+        "notConnected": "Claude Code ist auf diesem Computer nicht installiert oder nicht angemeldet.",
+        "notOffered": "Claude Code ist für Ihr Konto nicht verfügbar.",
+        "notPermitted": "Ihre Rolle in der Organisation umfasst keine KI, daher werden Diktate so eingefügt, wie sie erkannt wurden.",
+        "notReady": "Claude Code war nicht rechtzeitig bereit.",
+        "slower": "Die Cloud hat zuerst geantwortet.",
+        "usageLimit": "Ihr Claude-Tarif hat sein Nutzungslimit erreicht."
+      },
+      "title": "Läuft auf"
     },
     "cleanupStyle": {
       "casual": {
@@ -981,7 +1018,9 @@
     },
     "holdKey": {
       "description": "Halten Sie sie allein gedrückt, um zu diktieren. Kurzes Antippen oder ein Kurzbefehl mit dieser Taste bewirkt nichts.",
+      "openKeyboardSettings": "Tastatur-Einstellungen öffnen",
       "right": "{key} rechts",
+      "systemResponds": "macOS reagiert ebenfalls auf {shortcut} und öffnet zum Beispiel die Emoji-Auswahl. Wählen Sie in den Tastatur-Einstellungen für diese Taste „Keine Aktion“.",
       "title": "Taste zum Halten",
       "unavailable": "stella kann {shortcut} auf diesem Computer nicht erkennen. Wählen Sie eine andere Taste.",
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
@@ -1098,6 +1137,7 @@
     },
     "preview": {
       "cancelAgain": "Drücken Sie erneut Esc, um dieses Diktat zu verwerfen.",
+      "cleaningUpHint": "Drücken Sie Esc, um den Text so einzufügen, wie er erkannt wurde.",
       "finishing": "Wird abgeschlossen…",
       "label": "Bisher Diktiertes",
       "listening": "Hört zu…",
@@ -1623,6 +1663,8 @@
       "offerStart": "Bereinigen",
       "offerTitle": "Transkript mit KI bereinigen",
       "partFailed": "Dieser Teil konnte nicht bereinigt werden und wird daher wie transkribiert angezeigt.",
+      "rememberFailed": "Die Korrektur konnte nicht gespeichert werden.",
+      "rememberFix": "„{from}“ → „{to}“ für künftige Diktate merken?",
       "running": "Wird bereinigt…",
       "saveMarkdown": "Formatierter Text (.md)",
       "saveText": "Nur Text (.txt)",

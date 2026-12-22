@@ -29,8 +29,7 @@
 // where `import.meta.url` is an http URL and `pathname` is a URL path, are out
 // of scope in `oxlint.config.ts`.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context, Ranged, Variable } from "@oxlint/plugins";
+import type { Context, Plugin, Ranged, Variable } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -204,7 +203,7 @@ const isAssignmentTarget = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -283,4 +282,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

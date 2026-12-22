@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useSearch } from "@tanstack/react-router";
@@ -6,7 +6,9 @@ import { useNow, useTranslations } from "use-intl";
 
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { compareByLocale } from "@stll/collation";
+import { assignableRoles } from "@stll/permissions";
 import { Button } from "@stll/ui/button";
+import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import { CircleHelpIcon } from "@stll/ui/icons";
@@ -20,18 +22,24 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
+import { detached } from "@/lib/detached";
 import { organizationAiClientAccessOptions } from "@/lib/organization/ai-client-access";
+import { useManageOrganizationGroups } from "@/lib/organization/groups";
 import {
   useCancelInvitation,
   useInviteMember,
   useRemoveMember,
 } from "@/lib/organization/mutations";
-import { organizationOptions } from "@/lib/organization/queries";
+import {
+  organizationGroupsOptions,
+  organizationOptions,
+} from "@/lib/organization/queries";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp, MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 import { MembersInvitations } from "@/routes/_protected.settings/organization/-components/members-invitations";
 import { AiClientPolicySection } from "@/routes/_protected.settings/organization/-components/organization/ai-client-policy-section";
+import { KnowhowGroups } from "@/routes/_protected.settings/organization/-components/organization/knowhow-groups";
 import { OrganizationListToolbar } from "@/routes/_protected.settings/organization/-components/organization/list-toolbar";
 import { MemberAiClientAccessCell } from "@/routes/_protected.settings/organization/-components/organization/member-ai-client-access-cell";
 import { MemberBillingAccessCell } from "@/routes/_protected.settings/organization/-components/organization/member-billing-access-cell";
@@ -65,6 +73,17 @@ export const MembersPage = () => {
   const userId = routeApi.useRouteContext({
     select: (ctx) => ctx.user.id,
   });
+  const groupQuery = useQuery(
+    organizationGroupsOptions({
+      organizationId: activeOrganizationId,
+      userId,
+    }),
+  );
+  const groupView = queryView(groupQuery);
+  const canManageGroups = usePermissions({ organizationGroup: ["update"] });
+  const manageGroups = useManageOrganizationGroups();
+  const searchField = useRef<HTMLInputElement>(null);
+  const navigate = routeApi.useNavigate();
   const q = useSearch({
     from: "/_protected/settings/organization",
     select: (s) => s.q,
@@ -106,12 +125,11 @@ export const MembersPage = () => {
     return sorted;
   })();
 
+  const manageableRoles = assignableRoles(currentUserRole);
   const removeMember = useRemoveMember();
-  const [twoFactorReset, setTwoFactorReset] = useState<{
-    memberId: string;
-    memberName: string;
-  } | null>(null);
-  const canResetTwoFactor = usePermissions({ member: ["update"] });
+  const managementAccess = usePermissions({ member: ["update"] })
+    ? "manage-and-reset"
+    : "manage";
   const cancelInvitation = useCancelInvitation();
   const timeBilling = useTimeBillingPreviewEnabled();
   const inviteMember = useInviteMember();
@@ -163,8 +181,37 @@ export const MembersPage = () => {
           <CircleHelpIcon aria-hidden="true" className="size-3.5" />
         </Tooltip>
       }
+      groups={
+        <>
+          <QueryViewFeedback view={groupView} />
+          {groupView.type === "items" && (
+            <KnowhowGroups
+              key={activeOrganizationId}
+              groups={groupView.items.groups}
+              rosterReady={
+                groupQuery.fetchStatus === "idle" &&
+                groupView.refetchError === undefined
+              }
+              members={data.members}
+              searchField={searchField}
+              query={q ?? ""}
+              onClearSearch={() =>
+                detached(
+                  navigate({
+                    to: "/settings/organization/members",
+                    search: (prev) => ({ ...prev, q: undefined }),
+                  }),
+                  "knowhow-groups.clear-search",
+                )
+              }
+              management={canManageGroups ? manageGroups : null}
+            />
+          )}
+        </>
+      }
       invitations={
         <MembersInvitations
+          manageableRoles={manageableRoles}
           invitations={filteredInvitations}
           now={now}
           resendPending={inviteMember.isPending}
@@ -195,38 +242,20 @@ export const MembersPage = () => {
           {label}
         </SortableHead>
       )}
-      toolbar={<OrganizationListToolbar />}
+      toolbar={<OrganizationListToolbar searchField={searchField} />}
     >
       {filteredMembers.map((member) => {
         const isSelf = member.userId === userId;
-        const rowActions: readonly EntityAction[] = isSelf
-          ? []
-          : [
-              ...(canResetTwoFactor
-                ? [
-                    {
-                      label: t("settings.organization.twoFactor.resetAction"),
-                      onClick: () =>
-                        setTwoFactorReset({
-                          memberId: member.id,
-                          memberName: member.user.name,
-                        }),
-                    },
-                  ]
-                : []),
-              {
-                label: t("common.removeMember"),
-                variant: "destructive",
-                disabled: removeMember.isPending,
-                onClick: () => removeMember.mutate(member.id),
-              },
-            ];
+        const access =
+          isSelf || !manageableRoles.includes(member.role)
+            ? "view"
+            : managementAccess;
         return (
-          <EntityActions
-            actions={rowActions}
-            key={member.id}
-            label={t("common.actions")}
-            render={<TableRow className="group" />}
+          <MemberActions
+            key={`${member.id}:${access}`}
+            access={access}
+            member={member}
+            mutation={removeMember}
           >
             <MemberRowCells
               cells={{
@@ -240,6 +269,7 @@ export const MembersPage = () => {
                 ),
                 role: (
                   <RoleCell
+                    key={member.role}
                     currentUserRole={currentUserRole}
                     isSelf={isSelf}
                     memberEmail={member.user.email}
@@ -277,7 +307,7 @@ export const MembersPage = () => {
                 actions: <EntityActionsButton />,
               }}
             />
-          </EntityActions>
+          </MemberActions>
         );
       })}
       {filteredMembers.length === 0 && (
@@ -287,18 +317,82 @@ export const MembersPage = () => {
           </TableCell>
         </TableRow>
       )}
-      {twoFactorReset !== null && (
+    </MembersShell>
+  );
+};
+
+type MemberActionsProps = {
+  member: { id: string; user: { name: string; email: string } };
+  mutation: ReturnType<typeof useRemoveMember>;
+  access: "view" | "manage" | "manage-and-reset";
+  children: React.ReactNode;
+};
+
+const MemberActions = ({
+  member: {
+    id,
+    user: { email, name },
+  },
+  mutation,
+  access,
+  children,
+}: MemberActionsProps) => {
+  const t = useTranslations();
+  const [dialog, setDialog] = useState<"remove" | "reset" | null>(null);
+  const handleConfirm = async () => {
+    await mutation.mutateAsync(id);
+  };
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      setDialog(null);
+    }
+  };
+  const actions: EntityAction[] = [];
+  if (access === "manage-and-reset") {
+    actions.push({
+      label: t("settings.organization.twoFactor.resetAction"),
+      onClick: () => setDialog("reset"),
+    });
+  }
+  if (access !== "view") {
+    actions.push({
+      label: t("common.removeMember"),
+      variant: "destructive",
+      disabled: mutation.isPending,
+      onClick: () => setDialog("remove"),
+    });
+  }
+  return (
+    <>
+      <EntityActions
+        actions={actions}
+        label={t("common.actions")}
+        render={<TableRow className="group" />}
+      >
+        {children}
+      </EntityActions>
+      {dialog === "reset" && (
         <ResetMemberTwoFactorDialog
-          memberId={twoFactorReset.memberId}
-          memberName={twoFactorReset.memberName}
-          onOpenChange={(open) => {
-            if (!open) {
-              setTwoFactorReset(null);
-            }
-          }}
+          memberId={id}
+          memberName={name}
+          onOpenChange={handleOpenChange}
           open
         />
       )}
-    </MembersShell>
+      {dialog === "remove" && (
+        <DestructiveConfirmDialog
+          cancelLabel={t("common.cancel")}
+          confirmation={email}
+          confirmLabel={t("common.removeMember")}
+          description={name}
+          inputLabel={t("organization.members.typeEmailToConfirm", { email })}
+          loading={mutation.isPending}
+          onConfirm={handleConfirm}
+          onOpenChange={handleOpenChange}
+          open
+          title={t("common.removeMember")}
+        />
+      )}
+    </>
   );
 };

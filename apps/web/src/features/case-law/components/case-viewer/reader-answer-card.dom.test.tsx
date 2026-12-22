@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
 import type {
@@ -737,7 +738,8 @@ test("IME confirmation does not send a margin comment until composition ends", a
   const { MarginNotes } =
     await import("@/components/legal-reader/margin-notes");
   const onSubmit = mock(
-    (_body: string, _visibility: "private" | "shared") => undefined,
+    async (_body: string, _visibility: "private" | "shared") =>
+      Result.ok(undefined),
   );
   const view = render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -750,7 +752,7 @@ test("IME confirmation does not send a margin comment until composition ends", a
             startAnchorId: "p-2",
             targetType: "decision",
             onSubmit,
-            onCancel: () => undefined,
+            onClose: () => undefined,
           },
         ]}
       />
@@ -762,7 +764,9 @@ test("IME confirmation does not send a margin comment until composition ends", a
   fireEvent.keyDown(composer, { key: "Enter", isComposing: true });
   expect(onSubmit).toHaveBeenCalledTimes(0);
   fireEvent.compositionEnd(composer);
-  fireEvent.keyDown(composer, { key: "Enter", isComposing: false });
+  await act(async () => {
+    fireEvent.keyDown(composer, { key: "Enter", isComposing: false });
+  });
   expect(onSubmit).toHaveBeenCalledTimes(1);
   expect(onSubmit).toHaveBeenCalledWith("Příliš žluťoučký", "private");
 });

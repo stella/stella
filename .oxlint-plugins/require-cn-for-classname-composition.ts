@@ -4,11 +4,7 @@
 // so Tailwind conflicts are resolved consistently.
 // Adapted from https://github.com/typeonce-dev/ai-automation
 
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -242,7 +238,7 @@ const logicalOutcomes = (
   ];
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-cn-for-classname-composition" },
   rules: {
     "require-cn-for-classname-composition": {
@@ -788,63 +784,63 @@ export default eslintCompatPlugin({
               ) {
                 continue;
               }
-              const invalidatedAt = Math.min(
-                candidate.validUntil,
-                ...candidate.variable.references
-                  .filter((candidateReference) => {
-                    const position = candidateReference.identifier.range[0];
+              let invalidatedAt = candidate.validUntil;
+              for (const write of candidate.variable.references.filter(
+                (candidateReference) => {
+                  const position = candidateReference.identifier.range[0];
+                  if (
+                    alias.consumedPath.length === 0 ||
+                    position <= reference.identifier.range[0]
+                  ) {
+                    return false;
+                  }
+                  let owner: unknown = candidateReference.identifier;
+                  const writtenPath: string[] = [];
+                  while (isAstNode(owner)) {
+                    const parent = owner.parent;
                     if (
-                      alias.consumedPath.length === 0 ||
-                      position <= reference.identifier.range[0]
+                      !isMemberExpression(parent) ||
+                      !Object.is(parent.object, owner)
                     ) {
+                      break;
+                    }
+                    const propertyName = staticPropertyName(
+                      parent.property,
+                      parent.computed,
+                    );
+                    if (propertyName === null) {
                       return false;
                     }
-                    let owner: unknown = candidateReference.identifier;
-                    const writtenPath: string[] = [];
-                    while (isAstNode(owner)) {
-                      const parent = owner.parent;
-                      if (
-                        !isMemberExpression(parent) ||
-                        !Object.is(parent.object, owner)
-                      ) {
-                        break;
-                      }
-                      const propertyName = staticPropertyName(
-                        parent.property,
-                        parent.computed,
-                      );
-                      if (propertyName === null) {
-                        return false;
-                      }
-                      writtenPath.push(propertyName);
-                      owner = parent;
-                    }
-                    if (
-                      writtenPath.length === 0 ||
-                      writtenPath.length > alias.consumedPath.length ||
-                      writtenPath.some(
-                        (segment, index) =>
-                          segment !== alias.consumedPath.at(index),
-                      ) ||
-                      !isAstNode(owner) ||
-                      !isAstNode(owner.parent) ||
-                      owner.parent.type !== "AssignmentExpression" ||
-                      owner.parent.left !== owner ||
-                      owner.parent.operator !== "=" ||
-                      controlFlowContext(
-                        candidateReference.identifier,
-                        candidate.variable.scope.block,
-                      ) !== "unconditional"
-                    ) {
-                      return false;
-                    }
-                    return true;
-                  })
-                  .map(
-                    (candidateReference) =>
-                      candidateReference.identifier.range[0],
-                  ),
-              );
+                    writtenPath.push(propertyName);
+                    owner = parent;
+                  }
+                  if (
+                    writtenPath.length === 0 ||
+                    writtenPath.length > alias.consumedPath.length ||
+                    writtenPath.some(
+                      (segment, index) =>
+                        segment !== alias.consumedPath.at(index),
+                    ) ||
+                    !isAstNode(owner) ||
+                    !isAstNode(owner.parent) ||
+                    owner.parent.type !== "AssignmentExpression" ||
+                    owner.parent.left !== owner ||
+                    owner.parent.operator !== "=" ||
+                    controlFlowContext(
+                      candidateReference.identifier,
+                      candidate.variable.scope.block,
+                    ) !== "unconditional"
+                  ) {
+                    return false;
+                  }
+                  return true;
+                },
+              )) {
+                invalidatedAt = Math.min(
+                  invalidatedAt,
+                  write.identifier.range[0],
+                );
+              }
               queue.push({
                 propertyPath: candidate.propertyPath.slice(
                   alias.consumedPath.length,
@@ -1131,7 +1127,9 @@ export default eslintCompatPlugin({
             if (spreadValues === null) {
               return null;
             }
-            values.push(...spreadValues);
+            for (const item of spreadValues) {
+              values.push(item);
+            }
           }
           return values;
         };
@@ -1263,6 +1261,65 @@ export default eslintCompatPlugin({
           return finiteStaticPropertyNames(stableValue, nextVisited);
         };
 
+        const spreadArraySelectionValues = (
+          flattenedValues: unknown[],
+          writes: readonly LocalPropertyWrite[],
+          selectedPropertyNames?: ReadonlySet<string>,
+        ) => {
+          const propertyNames: Set<string> =
+            selectedPropertyNames === undefined
+              ? new Set(flattenedValues.map((_, index) => String(index)))
+              : new Set(selectedPropertyNames);
+          for (const write of writes) {
+            if (
+              selectedPropertyNames === undefined &&
+              write.propertyName !== null &&
+              /^(?:0|[1-9]\d*)$/.test(write.propertyName)
+            ) {
+              propertyNames.add(write.propertyName);
+            }
+          }
+          const values: unknown[] = [];
+          for (const propertyName of propertyNames) {
+            const propertyWrites = writes.filter(
+              (write) => write.propertyName === propertyName,
+            );
+            const lastUnconditionalWrite = propertyWrites.findLast(
+              (write) => write.context === "unconditional" && !write.opaque,
+            );
+            const basePosition =
+              lastUnconditionalWrite?.position ?? Number.NEGATIVE_INFINITY;
+            const index = Number(propertyName);
+            const baseValue =
+              lastUnconditionalWrite?.value ??
+              flattenedValues.at(index) ??
+              LOCAL_ABSENT_VALUE;
+            const candidateValues: unknown[] = [baseValue];
+            for (const item of propertyWrites
+              .filter(
+                (write) =>
+                  write.position > basePosition &&
+                  write.context === "conditional" &&
+                  !write.opaque,
+              )
+              .map((write) => write.value)) {
+              candidateValues.push(item);
+            }
+            if (
+              propertyWrites.some(
+                (write) => write.position > basePosition && write.opaque,
+              ) ||
+              writes.some((write) => write.propertyName === null)
+            ) {
+              candidateValues.push(LOCAL_OPAQUE_VALUE);
+            }
+            for (const item of candidateValues) {
+              values.push(item);
+            }
+          }
+          return values;
+        };
+
         const finiteLocalSelectionValues = (
           source: unknown,
           readPosition: number,
@@ -1305,7 +1362,9 @@ export default eslintCompatPlugin({
               if (outcomeValues === null) {
                 return null;
               }
-              values.push(...outcomeValues);
+              for (const item of outcomeValues) {
+                values.push(item);
+              }
             }
             return values;
           }
@@ -1335,57 +1394,11 @@ export default eslintCompatPlugin({
               if (flattenedValues === null) {
                 return null;
               }
-              const writes = localPropertyWrites(variable, readPosition);
-              const propertyNames: Set<string> =
-                selectedPropertyNames === undefined
-                  ? new Set(flattenedValues.map((_, index) => String(index)))
-                  : new Set(selectedPropertyNames);
-              for (const write of writes) {
-                if (
-                  selectedPropertyNames === undefined &&
-                  write.propertyName !== null &&
-                  /^(?:0|[1-9]\d*)$/.test(write.propertyName)
-                ) {
-                  propertyNames.add(write.propertyName);
-                }
-              }
-              const values: unknown[] = [];
-              for (const propertyName of propertyNames) {
-                const propertyWrites = writes.filter(
-                  (write) => write.propertyName === propertyName,
-                );
-                const lastUnconditionalWrite = propertyWrites.findLast(
-                  (write) => write.context === "unconditional" && !write.opaque,
-                );
-                const basePosition =
-                  lastUnconditionalWrite?.position ?? Number.NEGATIVE_INFINITY;
-                const index = Number(propertyName);
-                const baseValue =
-                  lastUnconditionalWrite?.value ??
-                  flattenedValues.at(index) ??
-                  LOCAL_ABSENT_VALUE;
-                const candidateValues: unknown[] = [baseValue];
-                candidateValues.push(
-                  ...propertyWrites
-                    .filter(
-                      (write) =>
-                        write.position > basePosition &&
-                        write.context === "conditional" &&
-                        !write.opaque,
-                    )
-                    .map((write) => write.value),
-                );
-                if (
-                  propertyWrites.some(
-                    (write) => write.position > basePosition && write.opaque,
-                  ) ||
-                  writes.some((write) => write.propertyName === null)
-                ) {
-                  candidateValues.push(LOCAL_OPAQUE_VALUE);
-                }
-                values.push(...candidateValues);
-              }
-              return values;
+              return spreadArraySelectionValues(
+                flattenedValues,
+                localPropertyWrites(variable, readPosition),
+                selectedPropertyNames,
+              );
             }
           }
           if (expression.type === "ArrayExpression") {
@@ -1447,12 +1460,16 @@ export default eslintCompatPlugin({
                     );
               const stableValues = resolutionValues(stableResolution);
               if (stableValues !== null) {
-                values.push(...stableValues);
+                for (const item of stableValues) {
+                  values.push(item);
+                }
               }
               values.push(LOCAL_OPAQUE_VALUE);
               continue;
             }
-            values.push(...resolvedValues);
+            for (const item of resolvedValues) {
+              values.push(item);
+            }
           }
           if (properties.opaque) {
             values.push(LOCAL_OPAQUE_VALUE);
@@ -1781,7 +1798,9 @@ export default eslintCompatPlugin({
                       if (resolvedValues === null) {
                         nextValues.push(LOCAL_OPAQUE_VALUE);
                       } else {
-                        nextValues.push(...resolvedValues);
+                        for (const item of resolvedValues) {
+                          nextValues.push(item);
+                        }
                       }
                     }
                     values = nextValues;
@@ -1801,12 +1820,12 @@ export default eslintCompatPlugin({
               }
             }
             nestedWrites.sort((left, right) => left.position - right.position);
-            const ancestorCutoff = Math.max(
-              Number.NEGATIVE_INFINITY,
-              ...ancestorWrites
-                .filter((write) => write.context === "unconditional")
-                .map((write) => write.position),
-            );
+            let ancestorCutoff = Number.NEGATIVE_INFINITY;
+            for (const write of ancestorWrites) {
+              if (write.context === "unconditional") {
+                ancestorCutoff = Math.max(ancestorCutoff, write.position);
+              }
+            }
             const effectiveNestedWrites = nestedWrites.filter(
               (write) => write.position > ancestorCutoff,
             );
@@ -2061,7 +2080,9 @@ export default eslintCompatPlugin({
                 if (resolvedValues === null) {
                   return { type: "opaque" };
                 }
-                values.push(...resolvedValues);
+                for (const item of resolvedValues) {
+                  values.push(item);
+                }
               }
               return resolutionFromValues(values);
             }
@@ -2940,4 +2961,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

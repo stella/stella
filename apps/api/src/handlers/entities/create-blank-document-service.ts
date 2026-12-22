@@ -1,10 +1,21 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
+import {
+  type DocumentStarter,
+  documentStarterSchema,
+  type Stationery,
+  stationerySchema,
+} from "@stll/api-contract/document-design";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { renderDocumentDesign } from "@/api/lib/docx-authoring/document-design";
+import { requireInternalMember } from "@/api/lib/docx-authoring/letterhead-access";
+import { prepareAuthoredDocument } from "@/api/lib/docx-authoring/organization-letterhead";
 import {
   documentWriteRefusalHandlerError,
   DocumentWriteRefusedError,
@@ -18,19 +29,40 @@ import {
   OrganizationFileUsageError,
   organizationFileUsageHandlerError,
 } from "@/api/lib/files/organization-file-usage";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
 } from "@/api/lib/templates/library-usage/record";
 import type { LibraryStyleItem } from "@/api/lib/templates/library-usage/record";
 
+export const blankDocumentFields = {
+  applyLetterhead: v.exactOptional(v.boolean()),
+  stationery: v.exactOptional(stationerySchema),
+  starter: v.exactOptional(documentStarterSchema),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
+  parentId: v.optional(v.nullable(resourceIdSchema("entity"))),
+};
+
+export const oneStationeryChoice = ({
+  stationery,
+  applyLetterhead,
+}: {
+  stationery?: Stationery;
+  applyLetterhead?: boolean;
+}) => stationery === undefined || applyLetterhead === undefined;
+
 type CreateBlankDocumentOptions = {
+  memberRole: AuthorizedMemberRole;
+  safeDb: SafeDb;
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
   userId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
-  buffer: Uint8Array | ArrayBuffer;
+  applyLetterhead?: boolean | undefined;
+  stationery?: Stationery | undefined;
+  starter?: DocumentStarter | undefined;
   name: string;
   parentId: SafeId<"entity"> | null;
   /** The style the document starts from, counted as used with it. */
@@ -43,11 +75,21 @@ export const createBlankDocument = async ({
   workspaceId,
   userId,
   recordAuditEvent,
-  buffer,
+  safeDb,
+  memberRole,
+  stationery,
+  starter,
+  applyLetterhead,
   name,
   parentId,
   style,
 }: CreateBlankDocumentOptions) => {
+  if (stationery && stationery.type !== "none") {
+    const access = requireInternalMember(memberRole);
+    if (Result.isError(access)) {
+      return Result.err(access.error);
+    }
+  }
   if (parentId) {
     const parentError = await scopedDb(
       async (tx) => await validateParentId({ tx, parentId, workspaceId }),
@@ -59,6 +101,27 @@ export const createBlankDocument = async ({
     }
   }
 
+  const design = await renderDocumentDesign({
+    safeDb,
+    organizationId,
+    styleSetId: style.kind === "style_set" ? style.id : null,
+    starter,
+  });
+  if (Result.isError(design)) {
+    return Result.err(design.error);
+  }
+
+  const authored = await prepareAuthoredDocument({
+    scopedDb,
+    organizationId,
+    document: design.value,
+    stationery,
+    kind: "generated",
+    applyLetterhead,
+  });
+  if (Result.isError(authored)) {
+    return Result.err(authored.error);
+  }
   return await createEntityFromBuffer({
     authority: CALLER_AUTHORIZED,
     scopedDb,
@@ -66,7 +129,7 @@ export const createBlankDocument = async ({
     workspaceId,
     userId,
     recordAuditEvent,
-    buffer,
+    buffer: authored.value,
     fileName: `${name}.docx`,
     mimeType: DOCX_MIME_TYPE,
     encryption: serverBuiltFileEncryption(),

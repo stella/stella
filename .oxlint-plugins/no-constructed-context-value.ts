@@ -32,8 +32,7 @@
 //   const value = useMemo(() => ({ theme }), [theme]); <ThemeContext value={value}>
 //   <ThemeContext value={MODULE_CONSTANT}>         built once, at module scope
 //   <ThemeContext value={theme}>                     a value from props or state
-import type { Context, ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -284,7 +283,7 @@ const coveredFunctions = (options: unknown): ReadonlySet<string> | null => {
 
 type Finding = { node: ESTree.JSXAttribute; kind: string; start: number };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-constructed-context-value" },
   rules: {
     "no-constructed-context-value": {
@@ -380,4 +379,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

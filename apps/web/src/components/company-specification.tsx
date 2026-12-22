@@ -1,6 +1,5 @@
 import { useId, useRef, useState } from "react";
 
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -13,6 +12,7 @@ import {
   stripRegistryFormatMarkdown,
 } from "@stll/business-registries/default-formats";
 import { Button } from "@stll/ui/button";
+import { useDebouncedValue } from "@stll/ui/effects";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
 import { Settings2Icon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -107,7 +107,7 @@ const CompanySpecificationEditor = ({
     onSelect: setFormat,
   });
   const { format } = library;
-  const [debouncedFormat] = useDebounce(format, FORMAT_DEBOUNCE_MS);
+  const debouncedFormat = useDebouncedValue(format, FORMAT_DEBOUNCE_MS);
   const explicit = isBusinessRegistryExplicitOnly(registry);
   const readyToPreview = library.saved.isSuccess && format === debouncedFormat;
   const { data, error, isFetching, isPending, refetch } = useResourceQuery({

@@ -192,6 +192,9 @@ export const LEGISLATION_SITEMAP_SHARDS = STATUTE_SITEMAP_BUCKET_COUNT;
 
 /** Rows per seed statement, inside the fixture connection's statement timeout. */
 const SEED_CHUNK_ROWS = 20_000;
+// Decision inserts maintain secondary indexes and run the population
+// projection trigger in the same statement. Bound that work per insert.
+const DECISION_SEED_CHUNK_ROWS = 5000;
 const PROVISION_SEED_CHUNK_ROWS = 5000;
 
 const LEGISLATION_SOURCE_ID = "01990000-00a0-7000-8000-000000000001";
@@ -695,7 +698,7 @@ const COURT_CATALOG_SOURCE_IDS = [
  * folded population counts hold them: the court catalog reads one page of
  * them, so the rows past the page are what it must not read.
  */
-const seedCourtCatalogPopulation = async (database: GatedTestDb) => {
+export const seedCourtCatalogPopulation = async (database: GatedTestDb) => {
   for (const [index, sourceId] of COURT_CATALOG_SOURCE_IDS.entries()) {
     // db-await-in-loop: three fixed sources, each with its own court rows.
     await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
@@ -711,22 +714,6 @@ const seedCourtCatalogPopulation = async (database: GatedTestDb) => {
       ON CONFLICT DO NOTHING`);
   }
   await database.execute(sql`VACUUM (ANALYZE) case_law_population_counts`);
-};
-
-/**
- * The coverage refresh reads every source's counts, so a fixture for another
- * read's budget leaves this measurement's clone before it starts.
- */
-const removeCourtCatalogPopulation = async (database: GatedTestDb) => {
-  await database.execute(
-    sql`DELETE FROM case_law_population_counts WHERE country = ${COURT_CATALOG_COUNTRY}`,
-  );
-  for (const sourceId of COURT_CATALOG_SOURCE_IDS) {
-    // db-await-in-loop: three fixed sources, after the counts that reference them.
-    await database.execute(
-      sql`DELETE FROM case_law_sources WHERE id = ${sourceId}::uuid`,
-    );
-  }
 };
 
 /**
@@ -777,7 +764,7 @@ const seedDecisionLane = async (database: GatedTestDb) => {
   const lap = seedStepClock("corpus decisions");
   await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
     VALUES (${COMPLETION_SOURCE_ID}, ${ADAPTER_KEYS.EU_ECJ}, 'Completion query fixture', false)`);
-  for (const chunk of chunks(COMPLETION_ROWS)) {
+  for (const chunk of chunks(COMPLETION_ROWS, DECISION_SEED_CHUNK_ROWS)) {
     // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, case_number, country, court, language, parser_version, source_hash)
@@ -788,7 +775,7 @@ const seedDecisionLane = async (database: GatedTestDb) => {
   lap("completion decisions");
   await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
     VALUES (${REPLAY_SOURCE_ID}, ${REPLAY_FIXTURE_ADAPTER_KEY}, 'Replay probe fixture', false)`);
-  for (const chunk of chunks(REPLAY_ROWS)) {
+  for (const chunk of chunks(REPLAY_ROWS, DECISION_SEED_CHUNK_ROWS)) {
     // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, source_document_id, case_number, country, court, language, parser_version,
@@ -915,8 +902,6 @@ export const seedCorpusReadBudgets = async (
     lap("projection and decision lanes");
     await seedBrowseFacetCounts(database);
     lap("browse facet counts");
-    await seedCourtCatalogPopulation(database);
-    lap("court catalog population");
     const works = Array.from(
       { length: LEGISLATION_CANDIDATE_COUNT },
       // Spread over the works, as hits for a common term are.
@@ -1072,8 +1057,9 @@ export const seedSitemapReadBudget = async ({
   await database.execute(
     sql`DELETE FROM case_law_decisions WHERE source_id = ${sourceId}::uuid`,
   );
-  for (let first = 1; first <= scenario.rows; first += SEED_CHUNK_ROWS) {
-    const last = Math.min(first + SEED_CHUNK_ROWS - 1, scenario.rows);
+  const chunkRows = DECISION_SEED_CHUNK_ROWS;
+  for (let first = 1; first <= scenario.rows; first += chunkRows) {
+    const last = Math.min(first + chunkRows - 1, scenario.rows);
     // Synthetic seed rows form no case files.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, country, court, language, case_number, docket_family_key, decision_date)
@@ -1258,7 +1244,7 @@ const seedCoverageDecisions = async ({
   await database.execute(sql`DELETE FROM case_law_decisions
     WHERE source_id IN (${sources})
       AND id > (${COVERAGE_DECISION_ID_PREFIX} || lpad(to_hex(${rows}::integer), 12, '0'))::uuid`);
-  for (const { first, last } of chunks(rows)) {
+  for (const { first, last } of chunks(rows, DECISION_SEED_CHUNK_ROWS)) {
     // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, country, court, language, case_number, docket_family_key,
@@ -1307,7 +1293,6 @@ export const prepareCoverageRefreshMeasurement = async (
   options: SeedSitemapReadBudgetOptions,
 ) => {
   const { database } = options;
-  await removeCourtCatalogPopulation(database);
   await seedCoverageDecisions(options);
   const found = await readCoverageRefreshState(database);
   await replaceCoverageRefreshState(

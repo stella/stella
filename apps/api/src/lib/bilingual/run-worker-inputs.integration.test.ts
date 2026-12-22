@@ -306,8 +306,13 @@ describe("bilingual run", () => {
       testModelAdmission(actor.organizationId),
       SHAREPOINT_LINKED_WRITE_GATE,
     );
+    expect(translateSpy).toHaveBeenCalledTimes(1);
+    expect(writeSpy).toHaveBeenCalledTimes(1);
     const run = await readRun();
-    expect(run?.status).not.toBe("completed");
-    expect(run?.outputEntityVersionId).toBeNull();
+    expect(run).toMatchObject({
+      status: "failed",
+      outputEntityVersionId: null,
+    });
+    expect(run?.finishedAt).not.toBeNull();
   });
 });

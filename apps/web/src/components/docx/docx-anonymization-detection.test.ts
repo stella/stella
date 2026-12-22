@@ -370,6 +370,55 @@ test("the download gate refuses while detection for the current text runs", asyn
   harness.detection.stop();
 });
 
+test.each(["pending", "failed"])(
+  "undo restores the delivered scan after a %s edit without rescanning",
+  async (phase) => {
+    const harness = createHarness({ paragraphCount: 1, holdRequests: true });
+    try {
+      await harness.advance(1000);
+      harness.pending.at(0)?.resolve();
+      await harness.flush();
+      expect(harness.status()).toBe("ready");
+      const original = harness.delivered;
+
+      harness.editParagraph(0, 1);
+      await harness.advance(1000);
+      expect(harness.status()).toBe("running");
+      const edit = harness.pending.at(1);
+      if (phase === "failed") {
+        edit?.reject(new Error("Edit scan unavailable"));
+        await harness.flush();
+        expect(harness.status()).toBe("error");
+      }
+
+      harness.editParagraph(0, 0);
+      await harness.advance(1000);
+      if (phase === "pending") {
+        expect(confirmAnonymizationDetectionCurrent(harness.fieldId)).toBe(
+          false,
+        );
+        edit?.resolve();
+        await harness.flush();
+      }
+      expect(harness.status()).toBe("ready");
+      expect(confirmAnonymizationDetectionCurrent(harness.fieldId)).toBe(true);
+      expect(harness.delivered).toBe(original);
+      expect(harness.work.requests).toBe(2);
+
+      if (phase === "failed") {
+        harness.editParagraph(0, 1);
+        await harness.advance(1000);
+        expect(harness.status()).toBe("error");
+        expect(confirmAnonymizationDetectionCurrent(harness.fieldId)).toBe(
+          false,
+        );
+      }
+    } finally {
+      harness.detection.stop();
+    }
+  },
+);
+
 test("the download gate refuses when detection failed for the current text", async () => {
   const harness = createHarness({
     paragraphCount: PARAGRAPHS,

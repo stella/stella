@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Sostituirà la chiave salvata quando salvi le modifiche.",
       "noModelResults": "Nessun modello offerto corrispondente",
       "noProviders": "Nessuna chiave di provider aggiunta.",
+      "openAICompatible": {
+        "addModel": "Aggiungi modello",
+        "checkFailed": "Il server non ha superato il controllo. Verifica URL di base, chiave e modelli.",
+        "contextWindowFor": "Finestra di contesto di {model}, in token",
+        "contextWindowInvalid": "Inserisci la finestra di contesto di {model}, da {min} a {max} token.",
+        "endpointHint": "La radice dell’API del server, che termina con /v1. Un server su una rete privata è raggiungibile solo su un’istanza self-hosted il cui operatore ne consente l’indirizzo.",
+        "keyOptional": "La chiave API è facoltativa. Lasciala vuota per un server che non la richiede.",
+        "keyRemovedOnSave": "Salvando con il campo della chiave vuoto, la chiave salvata viene rimossa.",
+        "modelDuplicate": "{model} è già nell’elenco.",
+        "modelIdPlaceholder": "ID del modello",
+        "modelInvalid": "Un ID di modello inizia con una lettera o una cifra e contiene solo lettere, cifre e i caratteri . _ : / @ + -, fino a 256 caratteri.",
+        "modelLimit": "L’elenco è pieno. Rimuovi un modello per aggiungerne un altro.",
+        "models": "Modelli su questo server",
+        "modelsHint": "Inserisci l’ID di ogni modello esattamente come lo elenca il server.",
+        "needsValidation": "L’indirizzo di questo server non è più consentito. Inserisci un URL di base consentito e salva per convalidarlo. Fino ad allora, le richieste AI a questo server non vanno a buon fine.",
+        "noModels": "Nessun modello ancora nell’elenco.",
+        "provider": "Server compatibile con OpenAI",
+        "replyStart": {
+          "answer": "Inizia con la risposta",
+          "reasoning": "Inizia con il ragionamento"
+        },
+        "replyStartFor": "Dove {model} inizia la risposta",
+        "replyStartHint": "Alcuni modelli di ragionamento aprono il blocco di ragionamento già nel prompt stesso, quindi le loro risposte iniziano con il ragionamento.",
+        "toolCalling": {
+          "supported": "Chiama strumenti",
+          "unsupported": "Nessuna chiamata di strumenti"
+        },
+        "toolCallingFor": "Chiamate di strumenti di {model}"
+      },
       "openaiInsufficientQuota": "Controlla il budget del tuo progetto OpenAI e la fatturazione delle API. Aggiungi crediti o aumenta il limite applicabile, poi riprova.",
       "openaiProjectOrganizationMismatch": "Usa una chiave API del progetto e dell’organizzazione OpenAI corretti. Controlla le relative impostazioni di accesso, poi riprova.",
       "openrouterNoCredits": "Aggiungi crediti nella fatturazione di OpenRouter, poi riprova.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Solo credenziale privata",
       "searchPlaceholder": "Cerca connessioni",
       "title": "Connessioni",
-      "turnedOff": "Disattivato"
+      "turnedOff": "Disattivato",
+      "writePolicyAllowWrites": "Consenti scrittura",
+      "writePolicyAskBeforeWriting": "Chiedi prima di scrivere",
+      "writePolicyLabel": "Accesso in scrittura per {name}",
+      "writePolicyReadOnly": "Sola lettura",
+      "writePolicyUpdateError": "Impossibile aggiornare l'accesso in scrittura"
     },
     "organization": {
       "activeMembers": "Membri attivi",
@@ -822,6 +856,9 @@
         "ledes": "Fatturazione elettronica (LEDES)",
         "title": "Bozze di fatturazione AI"
       },
+      "connections": {
+        "noneOffered": "SharePoint e OneDrive non sono configurati per questa installazione. Chiedi a chi la gestisce di configurarli."
+      },
       "dataBoxes": {
         "description": "I messaggi inviati da queste caselle vengono archiviati come in uscita, quelli inviati a queste caselle come in entrata. Le modifiche si applicano anche ai messaggi già archiviati.",
         "invalid": "Un ID data box è composto da sette lettere o cifre.",
@@ -887,6 +924,9 @@
         "title": "Tipi di documento"
       },
       "enterSlug": "Inserisci lo slug dell’URL dell’organizzazione.",
+      "knowhowGroupNameTaken": "Esiste già un gruppo con questo nome.",
+      "knowhowGroups": "Gruppi di condivisione delle conoscenze",
+      "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
       "localRuns": {
         "description": "Il massimo che la chat può fare senza chiedere: un agente di programmazione che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",
         "title": "Permessi della chat",
@@ -995,6 +1035,7 @@
           "idpCertLabel": "Certificato di firma X.509 (PEM)",
           "idpEntityIdLabel": "ID entità del provider di identità",
           "idpSignInUrlLabel": "URL di accesso del provider di identità",
+          "importPhotos": "Importa le foto del profilo al primo accesso (User.Read)",
           "issuerLabel": "URL dell’emittente",
           "keepPrevious": "Mantieni i dati precedenti",
           "load": "Carica",

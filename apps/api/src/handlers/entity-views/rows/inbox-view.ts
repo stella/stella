@@ -9,6 +9,7 @@ import type { SignalView } from "@stll/api-contract/signals";
 import { entities, signals } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { EntityQueryScope } from "@/api/lib/entities/query-scope";
+import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { signalListConditions } from "@/api/lib/signals/read";
 import { workTask } from "@/api/lib/tasks/work-task";
 
@@ -46,7 +47,7 @@ export const inboxEntityCondition = (view: SignalView): SQL => {
 
 type InboxSignalConditionOptions = {
   organizationId: SafeId<"organization">;
-  canTriage: boolean;
+  memberRole: AuthorizedMemberRole;
   view: SignalView;
   now: Date;
   scope: EntityQueryScope;

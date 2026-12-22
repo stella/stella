@@ -1,6 +1,7 @@
-import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { Result } from "better-result";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 
+import { SETTING_USER_ID } from "@/api/db/rls";
 import { agentSkills } from "@/api/db/schema";
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -41,13 +42,12 @@ type VisibleSkill = {
  * skills of that organization plus the caller's own private ones, so a skill
  * the caller may not see is indistinguishable from one that does not exist.
  *
- * Aborts the surrounding transaction with a 404, so call it inside
- * `abortableTx`, where the thrown `HandlerError` becomes the handler failure.
+ * Answers a 404 when the skill is not visible.
  */
 export const loadVisibleSkill = async (
   tx: Transaction,
   { skillId, organizationId, lock }: LoadVisibleSkillOptions,
-): Promise<VisibleSkill> => {
+): Promise<Result<VisibleSkill, HandlerError>> => {
   const query = tx
     .select({
       boundClientId: agentSkills.boundClientId,
@@ -75,10 +75,12 @@ export const loadVisibleSkill = async (
 
   const skill = rows.at(0);
   if (!skill) {
-    throw new HandlerError({ status: 404, message: "Skill not found" });
+    return Result.err(
+      new HandlerError({ status: 404, message: "Skill not found" }),
+    );
   }
 
-  return skill;
+  return Result.ok(skill);
 };
 
 type CanManageSkillOptions = {
@@ -102,33 +104,56 @@ type CanManageSkillOptions = {
  * Everyone else who can see the skill proposes and comments instead. Row
  * security adds the binding's reach; this mirrors `agentSkillWriteRule`.
  */
-export const canManageSkill = ({
-  skill,
-  memberRole,
-  userId,
-  spends,
-}: CanManageSkillOptions): boolean => {
-  const permission = { agentSkill: [spends] };
-  const isAuthor =
-    skill.userId === userId && hasMemberPermission(memberRole, permission);
-  switch (skill.scope) {
-    case "team":
-      return (
-        hasManagementPermission(memberRole, permission) ||
-        (skill.boundWorkspaceId !== null && isAuthor)
-      );
-    case "private":
-      return (
-        isAuthor &&
-        (skill.boundClientId === null ||
-          hasManagementPermission(memberRole, permission))
-      );
-    default: {
-      skill.scope satisfies never;
-      return panic(`Unhandled scope: ${String(skill.scope)}`);
-    }
-  }
+function managementRule<T>(
+  [manager, author, boundMatter, noClient]: [T, T, T, T],
+  both: (a: T, b: T) => T,
+  either: (a: T, b: T) => T,
+) {
+  return {
+    team: either(manager, both(boundMatter, author)),
+    private: both(author, either(noClient, manager)),
+  } satisfies Record<AgentSkillScope, T>;
+}
+
+type ManageSkillQuery = Pick<CanManageSkillOptions, "memberRole" | "spends"> & {
+  type: "query";
 };
+export function canManageSkill(options: ManageSkillQuery): SQL;
+export function canManageSkill(options: CanManageSkillOptions): boolean;
+export function canManageSkill(
+  options: CanManageSkillOptions | ManageSkillQuery,
+): boolean | SQL {
+  const { memberRole, spends } = options;
+  const permission = { agentSkill: [spends] };
+  const manager = hasManagementPermission(memberRole, permission);
+  const member = hasMemberPermission(memberRole, permission);
+  if ("skill" in options) {
+    const { skill, userId } = options;
+    return managementRule<boolean>(
+      [
+        manager,
+        member && skill.userId === userId,
+        skill.boundWorkspaceId !== null,
+        skill.boundClientId === null,
+      ],
+      (a, b) => a && b,
+      (a, b) => a || b,
+    )[skill.scope];
+  }
+  // SQL form for paginated queries. The caller's scoped transaction supplies
+  // both the actor and the binding reach through agent_skills RLS.
+  const rules = managementRule<SQL>(
+    [
+      sql`${manager}`,
+      sql`(${member} AND ${agentSkills.userId} = (SELECT current_setting(${SETTING_USER_ID},true)))`,
+      sql`${agentSkills.boundWorkspaceId} IS NOT NULL`,
+      sql`${agentSkills.boundClientId} IS NULL`,
+    ],
+    (a, b) => sql`(${a} AND ${b})`,
+    (a, b) => sql`(${a} OR ${b})`,
+  );
+  return sql`CASE ${agentSkills.scope} WHEN 'team' THEN ${rules.team} WHEN 'private' THEN ${rules.private} ELSE false END`;
+}
 
 type ActiveSkillAccessOptions = SkillBinding & {
   memberRole: AuthorizedMemberRole;

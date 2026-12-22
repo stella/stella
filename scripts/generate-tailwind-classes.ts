@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -10,6 +10,7 @@ import {
   rm,
   stat,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   cacheArtifactPaths,
@@ -272,21 +273,17 @@ const withinPassTime = async <T>(what: string, work: Promise<T>) => {
 
 /**
  * Lints every Tailwind entry point and returns why its rules did not run. The
- * pass runs only the Tailwind rules (oxlint.tailwind.config.ts), which ask the
- * design system for the same classes as the repository lint. Oxlint's own
- * entry runs in this Bun process's runtime directly, so a timeout kills the
- * whole pass; `bun --bun oxlint` would start it under a wrapper process.
+ * pass runs only the Tailwind rules (lint/tailwind/oxlint.config.ts), which ask the
+ * design system for the same classes as the repository lint. Bun runs the
+ * linter directly, so a timeout ends the whole pass.
  */
 const tailwindFailures = async (
   env: Record<string, string | undefined>,
   pass: string,
+  targets: readonly string[],
 ) => {
   const { exitCode, stdout } = await runLintPass(
-    lintCommand({ config: "tailwind", inProcess: { root: repositoryRoot } }, [
-      "--format",
-      "json",
-      ...lintTargets,
-    ]),
+    lintCommand({ config: "tailwind" }, ["--format", "json", ...targets]),
     // The plugin's debug lines are the pass's progress; runLintPass keeps
     // them out of the log unless the pass stalls.
     { env: { ...env, DEBUG: "oxlint-tailwindcss" }, pass },
@@ -339,6 +336,11 @@ export const parseCollectedClasses = (text: string) => {
  */
 const collectingPassLimit = 4;
 
+type GenerationScope = {
+  targets: readonly string[];
+  sheets: readonly string[];
+};
+
 /**
  * Fills `cacheDirectory` from nothing with exactly what the sources need.
  *
@@ -350,10 +352,13 @@ const collectingPassLimit = 4;
  * are answered and the pass runs again, until one finds every answer. That
  * last pass is the read-only check that lint can use the cache.
  */
-const generate = async (cacheDirectory: string) => {
+const generate = async (
+  cacheDirectory: string,
+  { targets, sheets }: GenerationScope,
+) => {
   await rm(cacheDirectory, { recursive: true, force: true });
   await mkdir(cacheDirectory, { recursive: true });
-  for (const stylesheet of stylesheets) {
+  for (const stylesheet of sheets) {
     const snapshot = await withinPassTime(
       `compiling the design system of ${stylesheet}`,
       writeDesignSystemSnapshot(
@@ -375,7 +380,7 @@ const generate = async (cacheDirectory: string) => {
   };
   for (let round = 1; ; round += 1) {
     await rm(collected, { force: true });
-    const failures = await tailwindFailures(env, `read-only ${round}`);
+    const failures = await tailwindFailures(env, `read-only ${round}`, targets);
     if (failures.length > 0) {
       panic(
         `Tailwind rules failed while generating the cache:\n${failures.join("\n")}`,
@@ -413,6 +418,63 @@ const generate = async (cacheDirectory: string) => {
         force: true,
       });
     }
+  }
+};
+
+/** A partial cache must never be published as a full generation or replace another writer's answers. */
+export const withFileLintCache = async <T>(
+  files: readonly string[],
+  env: NodeJS.ProcessEnv,
+  run: (environment: NodeJS.ProcessEnv) => T | Promise<T>,
+): Promise<T> => {
+  const sheets = new Set<string>();
+  const targets: string[] = [];
+  for (const file of files) {
+    const relative = repoRelativePath(
+      repositoryRoot,
+      path.resolve(repositoryRoot, file),
+    );
+    const entry = tailwindEntryPoints.find(({ root }) =>
+      relative.startsWith(`${root}/`),
+    );
+    if (entry === undefined || !/\.[cm]?[jt]sx?$/u.test(relative)) {
+      continue;
+    }
+    if (
+      !statSync(path.join(repositoryRoot, relative), {
+        throwIfNoEntry: false,
+      })?.isFile()
+    ) {
+      continue;
+    }
+    targets.push(relative);
+    sheets.add(entry.stylesheet);
+  }
+  const directory = env["OXLINT_TAILWINDCSS_CACHE_DIR"] ?? generatedCache;
+  if (
+    [...sheets].every((sheet) => {
+      const name = path.basename(
+        cacheArtifactPaths(path.resolve(repositoryRoot, sheet)).json,
+      );
+      return existsSync(path.join(directory, name));
+    })
+  ) {
+    return run(env);
+  }
+
+  const scratch = await mkdtemp(path.join(tmpdir(), "tailwind-lint-"));
+  try {
+    await generate(path.join(scratch, "cache"), {
+      targets,
+      sheets: [...sheets],
+    });
+    return await run({
+      ...env,
+      OXLINT_TAILWINDCSS_CACHE_DIR: path.join(scratch, "cache"),
+      OXLINT_TAILWINDCSS_CACHE_READ_ONLY: "1",
+    });
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
   }
 };
 
@@ -640,7 +702,10 @@ const generateAndPublish = async (cacheDirectory: string) => {
     path.join(path.dirname(cacheDirectory), ".tailwind-cache-build-"),
   );
   try {
-    await generate(temporaryRoot);
+    await generate(temporaryRoot, {
+      targets: lintTargets,
+      sheets: stylesheets,
+    });
     const generated = await readCache(temporaryRoot);
     const merged = mergeCache(await readCache(cacheDirectory), generated);
     const current = await readCache(cacheDirectory);

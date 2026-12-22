@@ -20,6 +20,17 @@ const source = readFileSync(
   new URL("case-law-corpus-upload-intents.ts", import.meta.url),
   "utf-8",
 );
+const lockOwnerSource = readFileSync(
+  new URL("../db/aggregate-lock.ts", import.meta.url),
+  "utf-8",
+);
+const cleanupClaimStart = lockOwnerSource.indexOf(
+  "export const claimCaseLawCorpusUploadIntentCleanups",
+);
+const cleanupClaimSource = lockOwnerSource.slice(
+  cleanupClaimStart,
+  lockOwnerSource.indexOf("\nexport ", cleanupClaimStart + 1),
+);
 const redactionMigration = readFileSync(
   new URL(
     "../../../drizzle/20260731220000_case_law_redaction_fence/migration.sql",
@@ -128,14 +139,31 @@ describe("case-law corpus upload intents", () => {
     expect(corpusUploadCleanupDelayMs(0)).toBe(60_000);
     expect(corpusUploadCleanupDelayMs(1)).toBe(120_000);
     expect(corpusUploadCleanupDelayMs(100)).toBe(24 * 60 * 60 * 1000);
-    expect(source).toMatch(
-      /\.orderBy\(\s*asc\(\s*sql`COALESCE\(\$\{caseLawCorpusUploadIntents\.nextCleanupAt\}, \$\{caseLawCorpusUploadIntents\.leaseExpiresAt\}\)`/u,
+    expect(source).toContain("await claimCaseLawCorpusUploadIntentCleanups({");
+    expect(cleanupClaimSource).toMatch(
+      /\.orderBy\(\s*asc\(\s*sql`COALESCE\(\$\{intents\.nextCleanupAt\}, \$\{intents\.leaseExpiresAt\}\)`/u,
     );
+    expect(cleanupClaimSource).toContain(".limit(limit)");
+    expect(cleanupClaimSource).toContain("skipLocked: true");
+  });
+
+  test("reads no clock of its own for a lease or a cleanup time", () => {
+    const workerClock = /new Date\(|Date\.now\(|Temporal\.Now/u;
+    expect(source).not.toMatch(workerClock);
+    expect(cleanupClaimSource).not.toMatch(workerClock);
   });
 
   test("locks and preflights before the repoint, and records the pack with it", () => {
-    const sharedLock = source.indexOf('.for("share")');
-    const exclusiveLock = source.indexOf('.for("update")');
+    const sharedLock = source.indexOf(
+      "await shareUnredactedCaseLawDecisionRows(",
+    );
+    const exclusiveLock = source.indexOf(
+      "await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] })",
+    );
+    const reservationLock = source.indexOf(
+      "await lockCaseLawCorpusUploadIntentRows({",
+      exclusiveLock,
+    );
     const preflight = source.indexOf("await preflight(tx)");
     const apply = source.indexOf("await apply({");
     // The repoint's own record, not a staged insert's settle elsewhere.
@@ -144,18 +172,17 @@ describe("case-law corpus upload intents", () => {
       ".delete(caseLawCorpusUploadIntents)",
       packRefs,
     );
-    const skipLocked = source.indexOf("skipLocked: true");
 
     expect(sharedLock).toBeGreaterThan(-1);
     expect(exclusiveLock).toBeGreaterThan(sharedLock);
-    expect(preflight).toBeGreaterThan(exclusiveLock);
+    expect(reservationLock).toBeGreaterThan(exclusiveLock);
+    expect(preflight).toBeGreaterThan(reservationLock);
     expect(apply).toBeGreaterThan(preflight);
     // The pack reference and the pointer it describes commit together, so a
     // pack can never be released while a row still reaches into it.
     expect(packRefs).toBeGreaterThan(apply);
     expect(intentRemoved).toBeGreaterThan(packRefs);
-    expect(skipLocked).toBeGreaterThan(-1);
-    expect(source).toContain("row.leaseExpiresAt.getTime() > now");
+    expect(source).toContain("if (!own && row.leaseRemainingMs > 0) {");
   });
 
   test("asks whether a pack is live in one statement, so one snapshot", () => {
@@ -166,7 +193,9 @@ describe("case-law corpus upload intents", () => {
       source.indexOf("const referencedPackKeysTx"),
       source.indexOf("export const isCorpusObjectInUseTx"),
     );
-    expect(liveness).toContain("await unionAll(first, second, ...others)");
+    expect(liveness).toContain("let merged = unionAll(first, second);");
+    expect(liveness).toContain("merged = unionAll(first, query);");
+    expect(liveness).toContain("const rows = await merged;");
     expect(liveness.match(/await /gu)).toHaveLength(1);
     // The cleanup and the holds ask it, and nobody asks the table alone.
     expect(source.match(/await referencedPackKeysTx\(/gu)).toHaveLength(2);
@@ -176,9 +205,6 @@ describe("case-law corpus upload intents", () => {
   test("keeps rollout tombstones synchronous and historical repair bounded", () => {
     expect(redactionMigration).toContain(
       "CREATE TRIGGER case_law_decisions_legacy_redaction_fence",
-    );
-    expect(redactionMigration).toContain(
-      "CREATE TRIGGER case_law_index_jobs_legacy_redaction_tombstone",
     );
     expect(redactionMigration).toContain(
       "cannot restore a historically redacted case-law payload",
@@ -194,7 +220,9 @@ describe("case-law corpus upload intents", () => {
     expect(redactionProjectionFenceMigration).toContain(
       "cannot write a search projection for a redacted case-law decision",
     );
-    expect(searchIndexSource).toContain('.for("share")');
+    expect(searchIndexSource).toMatch(
+      /await lockCaseLawDecisionRows\(\{\s*tx,\s*decisionIds: \[decision\.id\],\s*strength: "share",\s*\}\);\s*const writableDecision = await tx/u,
+    );
     expect(schedulerJobsSource).toContain(
       "id: REDACTION_TOMBSTONE_BACKFILL_JOB_ID",
     );

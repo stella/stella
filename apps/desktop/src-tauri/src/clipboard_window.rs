@@ -922,6 +922,9 @@ fn build_editor(app: &AppHandle) -> Result<(), String> {
   .always_on_top(true)
   .content_protected(content_protected(app))
   .resizable(true)
+  // A panel over another app's work: closing already hides it and keeps the
+  // WebView, so a minimise button only adds a second way to lose it.
+  .minimizable(false)
   .visible(false);
   let builder = window_placement::centered_on_target_screen(
     app,

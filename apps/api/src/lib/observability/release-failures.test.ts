@@ -13,6 +13,7 @@ import {
   countReleaseFailure,
   flushReleaseFailures,
 } from "@/api/lib/observability/release-failures";
+import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -54,6 +55,40 @@ describe("release failure counts", () => {
     analytics.events
       .filter(({ event }) => event === RELEASE_FAILURE_EVENT)
       .map(({ properties }) => properties);
+
+  test("worker reports count across queues without raw messages or worker fields", () => {
+    const reply = (message: string) =>
+      Object.assign(new Error(message), { code: "ERR_REDIS_SERVER_ERROR" });
+    for (const event of ["first.worker_error", "second.worker_error"]) {
+      const report = createQueueWorkerErrorLogger(event, {
+        context: "fixture",
+      });
+      report(reply("LOADING Valkey is loading the dataset in memory"));
+      report(reply("NOPERM No permissions to access a key"));
+    }
+    flushFailureObservations();
+
+    expect(releaseEvents()).toEqual([
+      {
+        kind: "fingerprint",
+        handler: "queue.worker_access",
+        error_class: "Error",
+        error_code: "ERR_REDIS_SERVER_ERROR",
+        failure_reason: "redis_access_denied",
+        occurrences: 2,
+      },
+    ]);
+  });
+
+  test("untallied worker errors reach the same window", () => {
+    const report = createQueueWorkerErrorLogger("other.worker_error");
+    report(new Error("worker fixture"));
+    flushFailureObservations();
+
+    expect(releaseEvents()).toMatchObject([
+      { handler: "queue.worker_error", occurrences: 1 },
+    ]);
+  });
 
   test("one event per fingerprint and reason carries the window's count", () => {
     for (let index = 0; index < 3; index++) {

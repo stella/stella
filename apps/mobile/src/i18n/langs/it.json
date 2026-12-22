@@ -87,6 +87,7 @@
       "passed": "Verificato sulle fonti",
       "revised": "Verificato sulle fonti. Segue una versione corretta."
     },
+    "draftStorageFailed": "Il recupero delle bozze non è disponibile su questo dispositivo.",
     "edit": {
       "action": "Modifica",
       "cancel": "Annulla",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Questo passaggio viene eseguito nel tuo browser sul tuo computer, tramite l’estensione stella. Apri lì questa conversazione in stella per completarlo.",
     "elsewhereConnector": "Questo passaggio connette un’app. Per sicurezza, le app si connettono in stella sul tuo computer, non nell’app.",
-    "elsewhereOther": "Non è possibile rispondere a questo passaggio in questa versione dell’app. Apri questa conversazione in stella sul tuo computer per completarlo.",
+    "elsewhereReview": "Controlla le modifiche proposte nell’editor dei documenti. Poi torna qui e aggiorna la chat.",
     "elsewhereSecret": "Questo passaggio richiede una chiave. Per sicurezza, le chiavi si aggiungono in stella sul tuo computer, non nell’app.",
+    "elsewhereUnreadable": "L’app non ha potuto caricare il passaggio successivo. Aggiorna la chat o aprila sul web per continuare.",
     "emptyDescription": "Le nuove conversazioni e i thread recenti compariranno qui.",
     "emptyTitle": "Ancora nessuna conversazione",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Nuova conversazione",
     "noMatchesDescription": "Nessun titolo di chat o pratica contiene «{search}».",
     "noMatchesTitle": "Nessuna chat corrispondente",
+    "openChatWeb": "Apri la chat sul web",
     "pickDescription": "Scegli un thread dall’elenco oppure iniziane uno nuovo con +.",
     "pickFailed": "Non è stato possibile aprire il selettore dei file. Riprova.",
     "pickTitle": "Scegli una conversazione",
@@ -302,6 +305,7 @@
       "sendNow": "Invia ora"
     },
     "reasoning": "Traccia del ragionamento",
+    "refreshChat": "Aggiorna chat",
     "removeAttachment": "Rimuovi {name}",
     "resend": "Invia di nuovo",
     "retry": "Riprova",
@@ -485,6 +489,7 @@
       "resolve_comment": "Risoluzione del commento",
       "review_folder_consistency": "Verifica della coerenza della cartella",
       "run-stella-query": "Lettura dei dati della pratica",
+      "run_document_review": "Avvia revisione del documento",
       "run_playbook": "Esegui playbook",
       "save_clause": "Salva clausola",
       "save_contact": "Salva contatto",
@@ -556,27 +561,43 @@
     },
     "details": "Dettagli",
     "edit": {
+      "cancel": "Mantieni la modalità attuale",
+      "closeUnconfirmed": "Nessuna modifica da salvare. Non è stato possibile confermare la chiusura della sessione di modifica.",
       "done": "Fatto",
-      "finishFailed": "Le modifiche sono salvate, ma non è stato ancora possibile creare una nuova versione. Tocca di nuovo Fatto, oppure esci: la prossima modifica riparte da qui.",
+      "finishFailed": "Le modifiche sono salvate. Non è stato possibile verificare se è stata creata una nuova versione. Tocca Fatto per riprovare o riapri il documento per controllare.",
+      "leaseLost": "La modifica è stata interrotta. Riapri il documento per continuare. Se esci, perderai le modifiche non salvate.",
       "leave": "Esci",
+      "mode": "Modalità di modifica",
       "newerVersion": "Nel frattempo è stata salvata una versione più recente di questo documento, quindi la modifica prosegue da quella. Quanto hai appena digitato non è stato conservato.",
       "notSaved": "Non ancora salvato",
       "notStored": "Non è stato possibile salvare le ultime modifiche. Resta per riprovare, oppure esci senza salvarle.",
       "openFailed": "Al momento questo documento non può essere modificato",
+      "read": "Sola lettura",
+      "releaseRequest": "Un’altra persona vuole modificare questo documento. Vuoi terminare le modifiche per consentirle di iniziare?",
       "resumed": "Hai una modifica di questo documento rimasta in sospeso, quindi si riprende da lì. Quanto hai appena digitato non è stato conservato.",
       "saved": "Salvato",
       "saving": "Salvataggio…",
+      "start": "Modifica diretta",
       "stay": "Resta",
-      "takenOver": "Un’altra persona sta ora modificando questo documento. Le modifiche successive all’ultimo salvataggio non sono state conservate."
+      "takenOver": "Un’altra persona sta ora modificando questo documento. Se esci, perderai le modifiche non salvate.",
+      "track": "Revisioni"
     },
     "failedTitle": "Non è stato possibile aprire questo documento",
     "failure": {
-      "android": "Nell’app Android non è ancora possibile aprire i documenti.",
+      "android": "L’anteprima di questo file non è disponibile su Android.",
       "dataBoxUnreadable": "Non è stato possibile leggere questo file come messaggio di casella dati o ricevuta di consegna.",
       "failed": "Si è verificato un problema durante l’apertura. Riprova tra un momento.",
       "noFile": "Questo documento non ha ancora un file.",
       "offline": "Sei offline. Connettiti a Internet e riprova.",
-      "unsupported": "Aggiorna l’app per aprire i documenti."
+      "unsupported": "Aggiorna stella per aprire i file su questo dispositivo."
+    },
+    "find": {
+      "close": "Chiudi ricerca",
+      "failed": "Ricerca non riuscita",
+      "next": "Risultato successivo",
+      "noMatches": "Nessun risultato",
+      "previous": "Risultato precedente",
+      "title": "Cerca nel documento"
     },
     "fit": "Adatta",
     "openOriginal": "Apri originale",
@@ -585,7 +606,7 @@
     "previewDescription": "Questo file si apre nell’anteprima di sistema.",
     "retry": "Riprova",
     "title": "Documento",
-    "unrendered": "Questo documento non può essere mostrato qui, ma l’anteprima di sistema potrebbe aprirlo.",
+    "unrendered": "Impossibile visualizzare il documento. Prova a riaprirlo.",
     "unscannedContent": {
       "encrypted": "Alcuni file contenuti sono protetti da password, quindi non sono stati controllati alla ricerca di minacce.",
       "unsupportedCompression": "Alcuni file contenuti sono compressi in un formato che stella non riesce a leggere, quindi non sono stati controllati alla ricerca di minacce."
@@ -705,13 +726,19 @@
     "languageAuto": "Automatica",
     "languageAutoShort": "Auto",
     "letters": "Lettere",
+    "model": "Modello di dettatura",
+    "modelDefault": "Predefinito server",
     "moreSymbols": "Altri simboli",
     "newLine": "Invio",
     "nextKeyboard": "Tastiera successiva",
-    "openToDictate": "Tocca per dettare. stella si apre per attivare il microfono.",
+    "noEmoji": "Nessuna emoji corrispondente",
+    "openToDictate": "Detta in stella",
     "paste": "Incolla dettatura",
+    "pins": "Elementi fissati sincronizzati",
+    "pinsExpired": "stella → Altro → Elementi fissati sincronizzati → Usa nella tastiera per 5 minuti",
     "ready": "Tocca per dettare, o tieni premuto per parlare",
     "recording": "In ascolto… tocca per fermare",
+    "searchEmoji": "Cerca emoji",
     "shift": "Maiuscole",
     "silent": "Non è stato rilevato nulla.",
     "space": "spazio",
@@ -719,17 +746,34 @@
     "starting": "Avvio…",
     "stop": "Ferma",
     "symbols": "Numeri e simboli",
-    "transcribing": "Trascrizione…"
+    "timerChoose": "Scegli un timer in stella",
+    "timerDenied": "Accesso ai timer negato",
+    "timerFailed": "Operazione sul timer non riuscita",
+    "timerOffline": "Controlla la connessione",
+    "timerPaused": "Timer in pausa",
+    "timerResumed": "Timer ripreso",
+    "timerSetup": "Apri stella per attivare i timer",
+    "timerStarted": "Timer avviato",
+    "timerUnknown": "Controlla i timer prima di riprovare",
+    "transcribing": "Trascrizione…",
+    "undo": "Annulla"
   },
   "keyboardDictation": {
     "androidSetupEnable": "Tocca Apri impostazioni tastiera e attiva stella.",
     "androidSetupMic": "Consenti l’accesso al microfono affinché la tastiera possa registrare direttamente.",
     "androidSetupSwitch": "Tocca Cambia tastiera o l’icona della tastiera in qualsiasi app e scegli stella.",
-    "fullAccessBody": "Una tastiera non può usare il microfono, quindi l’app stella registra e trascrive al suo posto, come in una chat. Accesso completo permette alla tastiera e all’app su questo iPhone di scambiarsi l’inizio e la fine di una dettatura e il suo testo. La tastiera non conserva nulla di ciò che scrivi e non effettua alcuna connessione di rete propria.",
+    "fullAccessBody": "Con Accesso completo, la tastiera può inviare comandi per i timer a stella, usare gli elementi fissati che abiliti e comunicare con l’app durante la dettatura. Quando il microfono resta attivo o detti nell’app, l’audio viene inviato al server per la trascrizione. Se il microfono è spento, scegli «Detta in stella» per iniziare nell’app. La tastiera non memorizza ciò che digiti.",
     "fullAccessNotSeen": "La tastiera non è ancora stata eseguita con Accesso completo.",
     "fullAccessOn": "La tastiera è in esecuzione con Accesso completo.",
     "fullAccessTitle": "Perché serve Accesso completo",
-    "layoutHint": "Le lettere digitate dalla tastiera stella. Tieni premuta una lettera per i suoi accenti: ě š č ř ž ý á í é ú ů ď ť ň, e per lo slovacco ä ô ľ ĺ ŕ. Senza Accesso completo le lettere si digitano comunque; serve solo per la dettatura, e la tastiera usa allora il layout della lingua del tuo iPhone.",
+    "handoffFailed": "Apri la tastiera e tocca di nuovo il microfono.",
+    "hapticsHint": "Vibrazioni dei tasti e della dettatura. Disattivato disabilita tutto il feedback aptico.",
+    "hapticsLight": "Leggero",
+    "hapticsMedium": "Medio",
+    "hapticsOff": "Disattivato",
+    "hapticsStrong": "Forte",
+    "hapticsTitle": "Feedback aptico",
+    "layoutHint": "Tieni premuta una lettera per scegliere un accento. Senza Accesso completo puoi digitare con il layout della lingua del tuo iPhone.",
     "layoutQwerty": "Inglese (QWERTY)",
     "layoutQwertz": "Ceco (QWERTZ)",
     "layoutTitle": "Layout della tastiera",
@@ -747,7 +791,7 @@
     "switchKeyboard": "Cambia tastiera",
     "title": "Tastiera stella",
     "warmActive": "Il microfono resta pronto fino alle {time}.",
-    "warmHint": "Quando è pronto, stella tiene il microfono aperto in background dopo una dettatura, così la successiva parte direttamente dalla tastiera. Nel frattempo iOS mostra l’indicatore del microfono. Nulla viene registrato o inviato finché non tocchi il microfono della tastiera. Se è disattivato, la tastiera apre stella a ogni dettatura.",
+    "warmHint": "Quando è pronto, stella tiene il microfono aperto in background dopo una dettatura, così la successiva parte direttamente dalla tastiera. Nel frattempo iOS mostra l’indicatore del microfono. Nulla viene registrato o inviato finché non tocchi il microfono della tastiera. Se il microfono è spento, scegli «Detta in stella» per iniziare nell’app.",
     "warmHours": "{hours, plural, one {# ora} many {# ore} other {# ore}}",
     "warmMinutes": "{minutes, plural, one {# minuto} many {# minuti} other {# minuti}}",
     "warmOff": "Disattivato",
@@ -804,6 +848,20 @@
     "documents": "Documenti",
     "emptyDescription": "Qui compariranno i documenti e le attività di questa pratica.",
     "emptyTitle": "Ancora nulla qui",
+    "fileActions": {
+      "current": "Posizione attuale",
+      "loadFailed": "Non è stato possibile caricare le cartelle.",
+      "move": "Sposta…",
+      "moveHere": "Sposta qui",
+      "name": "Nome del file",
+      "rename": "Rinomina",
+      "root": "Livello principale"
+    },
+    "filters": {
+      "all": "Tutto",
+      "empty": "Nessun elemento corrispondente",
+      "reset": "Mostra tutto"
+    },
     "kind": {
       "document": "Documento",
       "folder": "Cartella",
@@ -933,6 +991,9 @@
   "more": {
     "timers": "Timer"
   },
+  "network": {
+    "offline": "Offline · le modifiche si sincronizzeranno online"
+  },
   "palette": {
     "noResults": "Nessuna corrispondenza per «{query}»",
     "placeholder": "Cerca pratiche e chat, o esegui un comando"
@@ -941,18 +1002,37 @@
     "hideList": "Nascondi l’elenco",
     "showList": "Mostra l’elenco"
   },
+  "pinSync": {
+    "disable": "Rimuovi dalla tastiera",
+    "enable": "Usa nella tastiera per 5 minuti",
+    "enabled": "Questi elementi fissati sono disponibili nella tastiera di stella per un massimo di 5 minuti.",
+    "failed": "Impossibile caricare gli elementi fissati sincronizzati. Prova a condividere di nuovo i gruppi dall’app desktop.",
+    "keyboardFailed": "Impossibile modificare l’accesso della tastiera.",
+    "unavailable": "Nessun gruppo sincronizzato."
+  },
   "quickDictation": {
     "activityReady": "Dettatura pronta",
     "activityReadyDetail": "Tocca per rivedere il testo in stella",
     "activityRecording": "Dettatura in corso",
     "activityRecordingDetail": "Tocca Fatto per rivedere il testo",
+    "cleanupFailed": "Impossibile perfezionare il testo. La bozza è rimasta invariata.",
     "copied": "Copiato negli appunti",
     "copy": "Copia",
+    "copyFailed": "Impossibile copiare il testo.",
+    "discardFailed": "Impossibile eliminare la registrazione. Riprova.",
     "documentName": "Dettatura {when}",
+    "export": "Esporta",
+    "exportMarkdown": "File Markdown (.md)",
+    "exportText": "File di testo (.txt)",
     "none": "Nessuna dettatura in attesa. Avviane una con il tasto Azione, Siri o il Centro di Controllo.",
     "noneTitle": "Niente da rivedere",
+    "openFailed": "Impossibile aprire la registrazione. Riprova.",
+    "raw": "Originale",
+    "record": "Registra dettatura",
+    "saveDocx": "Documento Word (.docx)",
     "saveFailed": "Non è stato possibile preparare il testo per il salvataggio. Riprova.",
     "sendToChat": "Invia alla chat",
+    "shareFailed": "Impossibile condividere il testo.",
     "text": "Testo dettato"
   },
   "role": {
@@ -1020,7 +1100,7 @@
     "dictationBuiltInMicrophone": "Usa sempre il microfono dell’iPhone",
     "dictationBuiltInMicrophoneHint": "Registra con il microfono dell’iPhone anche quando sono collegati AirPods o un’auto, così continuano a riprodurre l’audio in piena qualità invece di passare all’audio delle chiamate.",
     "dictationCitations": "Formatta le citazioni giuridiche",
-    "dictationCitationsHint": "Le citazioni dettate in ceco o slovacco vengono scritte come nei testi normativi: «paragraf dva odstavec jedna písmeno a» diventa «§ 2 odst. 1 písm. a)».",
+    "dictationCitationsHint": "Le citazioni dettate vengono scritte come nei testi normativi: «articolo due comma uno lettera a» diventa «articolo 2, comma 1, lettera a)».",
     "dictationCleanup": "Pulisci con l’AI",
     "dictationCleanupHint": "Corregge gli errori di riconoscimento e i comandi di formattazione parlati, come «a capo». Solo il testo, non l’audio, passa da stella al provider AI della tua organizzazione; stella non lo conserva.",
     "dictationEnabled": "Dettatura su questo dispositivo",
@@ -1173,6 +1253,7 @@
     "loadMoreFailed": "Non è stato possibile caricare altre attività.",
     "loadOneFailed": "Non è stato possibile caricare questa attività.",
     "markDone": "Segna come completata",
+    "markedDone": "Attività completata",
     "matterTitle": "Pratica",
     "mattersFailed": "Non è stato possibile caricare le tue pratiche.",
     "membersFailed": "Non è stato possibile caricare i membri della pratica.",
@@ -1192,6 +1273,7 @@
     "priorityTitle": "Priorità",
     "readOnly": "Questa attività proviene da un calendario connesso e non può essere modificata qui.",
     "reopen": "Riapri",
+    "reopened": "Attività riaperta",
     "retry": "Riprova",
     "saveFailed": "Non è stato possibile salvare la modifica. Riprova.",
     "show": {
@@ -1228,6 +1310,10 @@
     "startTimer": "Avvia un timer",
     "title": "Timer",
     "unavailable": "Il rilevamento dei tempi non è attivo per la tua organizzazione."
+  },
+  "updates": {
+    "ready": "Un aggiornamento è pronto",
+    "restart": "Riavvia"
   },
   "writes": {
     "consentNeeded": "Per apportare modifiche dall’app, stella ha bisogno del tuo permesso. Accedi di nuovo per concederlo.",

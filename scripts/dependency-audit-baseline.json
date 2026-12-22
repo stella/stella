@@ -1,16 +1,5 @@
 {
   "note": "Accepted high/critical advisories from `bun audit` at the time the guard was introduced. The guard (scripts/dependency-audit.ts --check) fails CI on any NEW high/critical advisory not listed here, while these known ones are tracked for resolution via the weekly dependency sweep. All current entries are transitive (build tooling, the MCP SDK's HTTP stack, websocket/undici in deps) with no direct reachable exploit path in the API's own runtime. Remove an entry once the dependency is bumped past the fix; the guard warns when a listed advisory is no longer present so the baseline can be ratcheted down.",
   "auditLevel": "high",
-  "accepted": [
-    {
-      "id": "GHSA-mrhx-c7xc-m3w5",
-      "owner": "supply-chain",
-      "severity": "high",
-      "package": "zod",
-      "title": "Zod can exhaust memory while validating oversized constrained collections",
-      "reason": "Every zod 4 consumer resolves to a release outside the advisory range (>=4.6.6). The only remaining zod 3 copy is zod 3.25.76 under @mcp-ui/client 7.1.1 (pinned, its latest release, declares zod ^3.23.8); no patched 3.x release exists and 3.25.76 is the latest 3.x. @mcp-ui/client loads only in the browser through the MCP app renderer, behind the server-render guards in chat-rich-message-part.tsx, so validation runs on the viewer's own client and never in the API or web server. Re-checked 2026-11-29: no newer @mcp-ui/client release, no patched zod 3.x. The acceptance is temporary: it lapses on 2026-12-29 or once the advisory is no longer reported. untilPatched is not set because zod 4.6.6 already exists, which would lapse the acceptance for copies that cannot take it.",
-      "affectedPaths": ["@mcp-ui/client/zod"],
-      "expiresOn": "2026-12-29"
-    }
-  ]
+  "accepted": []
 }

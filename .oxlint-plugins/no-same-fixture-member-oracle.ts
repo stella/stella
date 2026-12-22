@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -472,7 +471,7 @@ const testScope = (node: AstNode): AstNode => {
   return current;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-same-fixture-member-oracle" },
   rules: {
     "no-same-fixture-member-oracle": {
@@ -635,4 +634,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

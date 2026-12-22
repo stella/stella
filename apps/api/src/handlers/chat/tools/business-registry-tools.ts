@@ -2,9 +2,11 @@ import { toolDefinition } from "@tanstack/ai";
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
   type BusinessRegistrySlug,
+  DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
 } from "@stll/api-contract";
 import { businessRegistryQuerySchema } from "@stll/api-contract/domain-schemas";
 import {
@@ -25,6 +27,7 @@ import {
   LOOKUP_DETAIL_DESCRIPTION,
   type RegistryHandler,
   type RegistryJurisdictionCode,
+  type RegistrySelectionFields,
   SLOVAK_REGISTRY_GUIDANCE,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
@@ -147,6 +150,7 @@ const lookupInputSchema = ({
         v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
         v.description(LOOKUP_DETAIL_DESCRIPTION),
       ),
+      DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
     ),
     limit: v.optional(
       v.pipe(
@@ -279,11 +283,15 @@ export const createBusinessRegistryTools = ({
               : `Registry '${registry}' does not cover jurisdiction ${jurisdiction}`,
         };
       }
-      const invalidSelection = validateRegistryLookupSelection(
-        handler.slug,
+      const invalidSelection = validateRegistryLookupSelection({
+        registry: handler.slug,
         detail,
         query,
-      );
+        fields: {
+          query: "query",
+          detail: "detail",
+        } satisfies RegistrySelectionFields<v.InferOutput<typeof inputSchema>>,
+      });
       if (invalidSelection) {
         return raiseChatToolError(
           toRegistryChatToolError({
@@ -291,6 +299,13 @@ export const createBusinessRegistryTools = ({
             code: "validation_error",
             message: invalidSelection.message,
             hint: SLOVAK_REGISTRY_GUIDANCE,
+            issues: [
+              {
+                path: "registry",
+                message: invalidSelection.message,
+                reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+              },
+            ],
           }),
         );
       }
@@ -555,6 +570,7 @@ const projected = ({
       resolvedMatterParams: {},
       resolvedEntityParams: {},
       dehydratedEntityRefs: new Map(),
+      inputTargets: [],
     },
     source: "native-chat-tool",
     toolName,

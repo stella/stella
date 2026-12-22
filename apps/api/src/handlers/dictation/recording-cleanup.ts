@@ -58,7 +58,11 @@ export const cleanUpRecordingPart = async ({
     system: RECORDING_CLEANUP_SYSTEM_PROMPT,
     prompt: buildRecordingCleanupPrompt(request),
     outputSchema: recordingCleanupModelOutputSchema,
-    accept: (output) => acceptRecordingCleanup(output, request.transcript),
+    accept: (output) =>
+      acceptRecordingCleanup(output, request.transcript, {
+        style: request.style,
+        translateTo: request.translateTo,
+      }),
   });
 
 /**

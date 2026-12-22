@@ -194,7 +194,9 @@ type DecisionWorkspaceDecision = Pick<
   | "textFields"
   | "updatedAt"
 > &
-  Partial<Pick<PublicCaseLawDecision, "languageAlternates">>;
+  Partial<
+    Pick<PublicCaseLawDecision, "languageAlternates" | "sourceAttribution">
+  >;
 
 type DecisionWorkspaceBaseProps = {
   decision: DecisionWorkspaceDecision;

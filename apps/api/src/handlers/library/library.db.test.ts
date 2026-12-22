@@ -1,9 +1,10 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { LIBRARY_UNSUPPORTED_FORMAT_CODE } from "@stll/api-contract/library";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { ReaderTextQuoteSelector } from "@stll/legal-ast/reader-text-quote";
 
 import {
   legalReaderAnnotations,
@@ -14,6 +15,7 @@ import {
   libraryRevisions,
   librarySections,
   libraryWorks,
+  organizationSettings,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -27,11 +29,20 @@ import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-ann
 import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
 import {
+  libraryProcessingMode,
+  processLibraryParseRevision,
+} from "@/api/lib/library/process-revision";
+import {
   findLibraryBacklinksForDecision,
   findLibraryBacklinksForProvision,
 } from "@/api/lib/library/reverse-lookup";
 import { validateLibrarySourceFormat } from "@/api/lib/library/source-upload";
-import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { isLocalDocumentOcrConfigured } from "@/api/lib/ocr-local/recognize-local";
+import { mixedPdfBook } from "@/api/tests/helpers/mixed-pdf-book";
+import {
+  executeRowsSafeDb,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -60,6 +71,23 @@ afterAll(async () => {
   }
   await releaseRlsFixture();
 });
+
+const sectionContent = (firstAnchor: number) => {
+  const paragraphs = ["Commentary on § 1729 and § 1729 odst. 1.", "§ 1729"];
+  return {
+    blocks: paragraphs.map((plainText, index) => {
+      const id = `b-${String(firstAnchor + index)}`;
+      return {
+        id,
+        anchorId: id,
+        type: "paragraph" as const,
+        plainText,
+        inlines: [{ type: "text" as const, text: plainText }],
+      };
+    }),
+    plainText: paragraphs.join("\n\n"),
+  };
+};
 
 const seedFullWorkGraph = async () => {
   const workId = createSafeId<"libraryWork">();
@@ -135,23 +163,7 @@ const seedFullWorkGraph = async () => {
       slug: "par-1729",
       title: "§ 1729 Pre-contractual liability",
       headingLevel: 1,
-      blocks: [
-        {
-          id: "b-1",
-          anchorId: "b-1",
-          type: "paragraph",
-          plainText: "Commentary on § 1729 and § 1729 odst. 1.",
-          inlines: [
-            {
-              type: "text",
-              text: "Commentary on § 1729 and § 1729 odst. 1.",
-            },
-          ],
-        },
-      ],
-      notes: [],
-      pageProvenance: [],
-      plainText: "Commentary on § 1729 and § 1729 odst. 1.",
+      ...sectionContent(1),
     });
 
     await tx.insert(libraryEditorialCoverages).values({
@@ -233,6 +245,108 @@ const seedFullWorkGraph = async () => {
 };
 
 describe("internal library schema, RLS, and hierarchical provision lookup", () => {
+  test("library OCR follows the uploading organization's processing mode", async () => {
+    await executeRowsScopedDb(scopedDbA())(async (tx) => {
+      expect(await libraryProcessingMode(tx, ids.orgA)).toBe("off");
+      await tx
+        .update(organizationSettings)
+        .set({ documentProcessingMode: "searchable-text" })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+      expect(await libraryProcessingMode(tx, ids.orgA)).toBe("searchable-text");
+      expect(await libraryProcessingMode(tx, ids.orgB)).toBe("off");
+      await tx
+        .update(organizationSettings)
+        .set({ documentProcessingMode: "off" })
+        .where(eq(organizationSettings.organizationId, ids.orgA));
+    });
+  });
+
+  // timeout: runs the PDF renderer and pinned OCR models before committing the revision.
+  test.skipIf(!isLocalDocumentOcrConfigured())(
+    "an OCR-enabled import publishes searchable page text within its organization",
+    async () => {
+      const { workId, editionId } = await seedFullWorkGraph();
+      const revisionId = createSafeId<"libraryRevision">();
+      const file = await mixedPdfBook();
+      await scopedDbA()(async (tx) => {
+        await tx.insert(libraryRevisions).values({
+          id: revisionId,
+          organizationId: ids.orgA,
+          editionId,
+          revisionNumber: 2,
+          processorVersion: 1,
+          extractorVersion: 1,
+          parseStatus: "queued",
+          citationStatus: "pending",
+          toc: [],
+        });
+        await tx
+          .update(organizationSettings)
+          .set({ documentProcessingMode: "searchable-text" })
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+      });
+      try {
+        const result = await processLibraryParseRevision({
+          safeDb: executeRowsSafeDb(
+            createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+          ),
+          organizationId: ids.orgA,
+          editionId,
+          revisionId,
+          file,
+          recordAuditEvent: async () => undefined,
+        });
+        expect(result.unwrap().parseStatus).toBe("ready");
+        const stored = await scopedDbA()(async (tx) => ({
+          editions: await tx
+            .select({ activeRevisionId: libraryEditions.activeRevisionId })
+            .from(libraryEditions)
+            .where(eq(libraryEditions.id, editionId)),
+          hits: await tx
+            .select({ id: librarySections.id })
+            .from(librarySections)
+            .where(
+              and(
+                eq(librarySections.revisionId, revisionId),
+                sql`${librarySections.searchVector} @@ plainto_tsquery('simple', 'printed notice')`,
+              ),
+            ),
+          sections: await tx
+            .select()
+            .from(librarySections)
+            .where(eq(librarySections.revisionId, revisionId))
+            .orderBy(librarySections.sectionIndex),
+        }));
+        expect(stored.editions.at(0)?.activeRevisionId).toBe(revisionId);
+        expect(stored.hits).toHaveLength(1);
+        expect(
+          stored.sections.map((section) => section.plainText).join("\n"),
+        ).toContain("Printed notice");
+        expect(
+          stored.sections.flatMap((section) =>
+            section.pageProvenance.map((page) => page.pdfPageIndex),
+          ),
+        ).toEqual([1, 2, 3]);
+        const other = await scopedDbB()(async (tx) =>
+          tx
+            .select()
+            .from(librarySections)
+            .where(eq(librarySections.revisionId, revisionId)),
+        );
+        expect(other).toHaveLength(0);
+      } finally {
+        await scopedDbA()(async (tx) => {
+          await tx
+            .update(organizationSettings)
+            .set({ documentProcessingMode: "off" })
+            .where(eq(organizationSettings.organizationId, ids.orgA));
+          await tx.delete(libraryWorks).where(eq(libraryWorks.id, workId));
+        });
+      }
+    },
+    60_000,
+  );
+
   test("enforces org-level RLS across all seven library tables and cascades deletion", async () => {
     const { workId, editionId, revisionId, sectionId } =
       await seedFullWorkGraph();
@@ -418,81 +532,165 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
       createSafeDb(testDb, [ids.wsB1], ids.orgB, ids.userB1),
     );
 
-    const createdPrivate = await Result.gen(async function* () {
-      return yield* createReaderAnnotationHandler({
-        body: {
-          kind: "highlight",
-          color: "yellow",
-          style: "highlight",
-          visibility: "private",
-          targetId: graph.editionId,
-          targetType: "library-edition",
-          spans: [
-            {
-              blockAnchorId: "b-1",
-              startOffset: 0,
-              endOffset: 5,
-              quote: "Komen",
-              quotePrefix: "",
-              quoteSuffix: "tář",
-            },
-          ],
-        },
-        organizationId: ids.orgA,
-        placement: {
-          type: "library-edition",
-          editionId: graph.editionId,
-          revisionId: graph.revisionId,
-          sectionId: graph.sectionId,
-        },
-        recordAuditEvent: noopAudit,
-        replayIdentity: "spans",
-        safeDb: safeDbA1,
-        userId: ids.userA1,
+    const createPrivate = async (...spans: ReaderTextQuoteSelector[]) =>
+      Result.gen(async function* () {
+        return yield* createReaderAnnotationHandler({
+          body: {
+            kind: "highlight",
+            color: "yellow",
+            style: "highlight",
+            visibility: "private",
+            targetId: graph.editionId,
+            targetType: "library-edition",
+            spans,
+          },
+          organizationId: ids.orgA,
+          placement: {
+            type: "library-edition",
+            editionId: graph.editionId,
+            revisionId: graph.revisionId,
+            sectionId: graph.sectionId,
+          },
+          recordAuditEvent: noopAudit,
+          replayIdentity: "spans",
+          safeDb: safeDbA1,
+          userId: ids.userA1,
+        });
       });
-    });
-    expect(Result.isOk(createdPrivate)).toBe(true);
-    const privateId = Result.isOk(createdPrivate)
-      ? createdPrivate.value.id
-      : createSafeId<"legalReaderAnnotation">();
-
-    // Author sees their private highlight; colleague in org A does not yet.
-    const listA1Before = await Result.gen(async function* () {
-      return yield* listReaderAnnotationsHandler({
-        librarySection: {
-          editionId: graph.editionId,
-          revisionId: graph.revisionId,
-          sectionId: graph.sectionId,
+    // A group with a context-free, ambiguous second span is skipped
+    // whole even when the page boundary falls between its two spans.
+    const ambiguous = (
+      await createPrivate(
+        {
+          blockAnchorId: "b-1",
+          startOffset: 32,
+          endOffset: 40,
+          quote: "odst. 1.",
+          quotePrefix: "",
+          quoteSuffix: "",
         },
-        organizationId: ids.orgA,
-        query: { targetId: graph.editionId, targetType: "library-edition" },
-        safeDb: safeDbA1,
-        userId: ids.userA1,
-      });
-    });
-    expect(Result.isOk(listA1Before)).toBe(true);
-    if (Result.isOk(listA1Before)) {
-      expect(listA1Before.value.items).toHaveLength(1);
-    }
-
-    const listA2Before = await Result.gen(async function* () {
-      return yield* listReaderAnnotationsHandler({
-        librarySection: {
-          editionId: graph.editionId,
-          revisionId: graph.revisionId,
-          sectionId: graph.sectionId,
+        {
+          blockAnchorId: "b-2",
+          startOffset: 0,
+          endOffset: 6,
+          quote: "§ 1729",
+          quotePrefix: "",
+          quoteSuffix: "",
         },
+      )
+    ).unwrap();
+    const privateId = (
+      await createPrivate({
+        blockAnchorId: "b-1",
+        startOffset: 0,
+        endOffset: 10,
+        quote: "Commentary",
+        quotePrefix: "",
+        quoteSuffix: " on § 1729 and § 1729 odst. 1.",
+      })
+    ).unwrap().id;
+
+    const revised = {
+      editionId: graph.editionId,
+      revisionId: createSafeId<"libraryRevision">(),
+      sectionId: createSafeId<"librarySection">(),
+    };
+    const viewers = {
+      owner: { organizationId: ids.orgA, userId: ids.userA1, safeDb: safeDbA1 },
+      colleague: {
         organizationId: ids.orgA,
-        query: { targetId: graph.editionId, targetType: "library-edition" },
-        safeDb: safeDbA2,
         userId: ids.userA2,
+        safeDb: safeDbA2,
+      },
+      outside: {
+        organizationId: ids.orgB,
+        userId: ids.userB1,
+        safeDb: safeDbB1,
+      },
+    };
+    const list = async (
+      viewer: keyof typeof viewers,
+      librarySection: typeof revised,
+      page?: { limit: number; cursor?: string },
+    ) =>
+      Result.gen(async function* () {
+        return yield* listReaderAnnotationsHandler({
+          ...viewers[viewer],
+          librarySection,
+          query: {
+            ...page,
+            targetId: graph.editionId,
+            targetType: "library-edition",
+          },
+        });
+      });
+    expect((await list("owner", graph)).unwrap().items).toHaveLength(3);
+    expect((await list("colleague", graph)).unwrap().items).toHaveLength(0);
+    await scopedDbA()(async (tx) => {
+      await tx.insert(libraryRevisions).values({
+        id: revised.revisionId,
+        organizationId: ids.orgA,
+        editionId: graph.editionId,
+        revisionNumber: 2,
+        parseStatus: "ready",
+      });
+      await tx.insert(librarySections).values({
+        id: revised.sectionId,
+        organizationId: ids.orgA,
+        editionId: graph.editionId,
+        revisionId: revised.revisionId,
+        sectionIndex: 1,
+        slug: "par-1729",
+        title: "§ 1729 Pre-contractual liability",
+        headingLevel: 1,
+        ...sectionContent(8),
       });
     });
-    expect(Result.isOk(listA2Before)).toBe(true);
-    if (Result.isOk(listA2Before)) {
-      expect(listA2Before.value.items).toHaveLength(0);
+    expect((await list("owner", revised)).unwrap().items).toHaveLength(0);
+    await scopedDbA()(async (tx) => {
+      await tx
+        .update(libraryEditions)
+        .set({ activeRevisionId: revised.revisionId })
+        .where(eq(libraryEditions.id, graph.editionId));
+    });
+    const original = {
+      slug: "par-1729",
+      logicalPartId: null,
+      plainText: sectionContent(1).plainText,
+    };
+    const setOriginal = async (
+      change: Partial<typeof librarySections.$inferInsert>,
+    ) =>
+      scopedDbA()(async (tx) => {
+        await tx
+          .update(librarySections)
+          .set({ ...original, ...change })
+          .where(eq(librarySections.id, graph.sectionId));
+      });
+    for (const change of [
+      { slug: "different-section" },
+      { logicalPartId: "another-part" },
+      { plainText: `${original.plainText} Different ending.` },
+    ]) {
+      await setOriginal(change);
+      expect((await list("owner", revised)).unwrap().items).toHaveLength(0);
     }
-
+    await setOriginal({});
+    expect((await list("owner", revised)).unwrap().items).toMatchObject([
+      { id: privateId, blockAnchorId: "b-8", quote: "Commentary", mine: true },
+    ]);
+    expect((await list("colleague", revised)).unwrap().items).toHaveLength(0);
+    const skipped = (await list("owner", revised, { limit: 1 })).unwrap();
+    expect(skipped.items).toHaveLength(0);
+    expect(skipped.nextCursor).toBeString();
+    const resumed = (
+      await list("owner", revised, {
+        limit: 1,
+        cursor: skipped.nextCursor ?? "",
+      })
+    ).unwrap();
+    expect(resumed.items.map((item) => item.id)).toEqual([privateId]);
+    expect(resumed.nextCursor).toBeNull();
     // Sharing makes it visible to colleagues in org A, never to org B.
     const sharedUpdate = await Result.gen(async function* () {
       return yield* updateReaderAnnotationHandler({
@@ -506,42 +704,17 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
       });
     });
     expect(Result.isOk(sharedUpdate)).toBe(true);
+    expect((await list("colleague", revised)).unwrap().items).toMatchObject([
+      {
+        id: privateId,
+        blockAnchorId: "b-8",
+        visibility: "shared",
+        mine: false,
+      },
+    ]);
 
-    const listA2After = await Result.gen(async function* () {
-      return yield* listReaderAnnotationsHandler({
-        librarySection: {
-          editionId: graph.editionId,
-          revisionId: graph.revisionId,
-          sectionId: graph.sectionId,
-        },
-        organizationId: ids.orgA,
-        query: { targetId: graph.editionId, targetType: "library-edition" },
-        safeDb: safeDbA2,
-        userId: ids.userA2,
-      });
-    });
-    expect(Result.isOk(listA2After)).toBe(true);
-    if (Result.isOk(listA2After)) {
-      expect(listA2After.value.items).toHaveLength(1);
-    }
-
-    const listOrgB = await Result.gen(async function* () {
-      return yield* listReaderAnnotationsHandler({
-        librarySection: {
-          editionId: graph.editionId,
-          revisionId: graph.revisionId,
-          sectionId: graph.sectionId,
-        },
-        organizationId: ids.orgB,
-        query: { targetId: graph.editionId, targetType: "library-edition" },
-        safeDb: safeDbB1,
-        userId: ids.userB1,
-      });
-    });
-    expect(Result.isOk(listOrgB)).toBe(true);
-    if (Result.isOk(listOrgB)) {
-      expect(listOrgB.value.items).toHaveLength(0);
-    }
+    expect((await list("colleague", graph)).unwrap().items).toHaveLength(1);
+    expect((await list("outside", revised)).unwrap().items).toHaveLength(0);
 
     // Colleague cannot delete author's shared highlight.
     const rogueDelete = await Result.gen(async function* () {
@@ -556,6 +729,29 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     });
     expect(Result.isError(rogueDelete)).toBe(true);
 
+    expect((await list("owner", revised)).unwrap().items.at(0)?.id).toBe(
+      privateId,
+    );
+    const ownerDelete = await Result.gen(async function* () {
+      return yield* deleteReaderAnnotationHandler({
+        annotationId: privateId,
+        organizationId: ids.orgA,
+        reach: { type: "library-edition", editionId: graph.editionId },
+        recordAuditEvent: noopAudit,
+        safeDb: safeDbA1,
+        userId: ids.userA1,
+      });
+    });
+    expect(Result.isOk(ownerDelete)).toBe(true);
+    expect((await list("owner", revised)).unwrap().items).toHaveLength(0);
+    const surviving = await testDb
+      .select({ id: legalReaderAnnotations.id })
+      .from(legalReaderAnnotations)
+      .where(eq(legalReaderAnnotations.targetId, graph.editionId));
+    expect(surviving.map(({ id }) => id).toSorted()).toEqual(
+      ambiguous.ids.toSorted(),
+    );
+
     // Deleting the parent library work cascades to legal_reader_annotations.
     await scopedDbA()(async (tx) => {
       await tx.delete(libraryWorks).where(eq(libraryWorks.id, graph.workId));
@@ -563,7 +759,7 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     const remaining = await testDb
       .select({ id: legalReaderAnnotations.id })
       .from(legalReaderAnnotations)
-      .where(eq(legalReaderAnnotations.id, privateId));
+      .where(inArray(legalReaderAnnotations.id, ambiguous.ids));
     expect(remaining).toHaveLength(0);
   });
 

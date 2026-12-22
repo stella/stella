@@ -1,9 +1,13 @@
 import { Result } from "better-result";
 
-import { cents, type CentsAmount } from "@stll/money";
+import type { CentsAmount } from "@stll/money";
 
 import { invalidInput, type InvoicingResult } from "./errors";
-import { centsFromBigInt, vatBucketKey } from "./invoice-document";
+import {
+  centsFromBigInt,
+  isDeductionAmount,
+  vatBucketKey,
+} from "./invoice-document";
 import type { AdvanceDeductionAmounts, VatBreakdownLine } from "./types";
 
 type AllocateAdvanceDeductionInput = {
@@ -54,38 +58,33 @@ export const allocateAdvanceDeduction = ({
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
     return invalidInput("An advance deduction must be a positive amount");
   }
-  const taken = new Map<string, AdvanceDeductionAmounts>();
-  for (const deduction of alreadyDeducted) {
-    const key = vatBucketKey(deduction);
-    const prior = taken.get(key);
-    taken.set(key, {
-      ...deduction,
-      netAmountMinor: cents(
-        (prior?.netAmountMinor ?? 0) + deduction.netAmountMinor,
-      ),
-      vatAmountMinor: cents(
-        (prior?.vatAmountMinor ?? 0) + deduction.vatAmountMinor,
-      ),
-      grossAmountMinor: cents(
-        (prior?.grossAmountMinor ?? 0) + deduction.grossAmountMinor,
-      ),
+  // Preserve issue order for ties. Each prior row draws from one issued
+  // bucket, even when several final invoices deducted from the same bucket.
+  const balances = new Map<string, Remaining>();
+  for (const bucket of advance) {
+    const key = vatBucketKey(bucket);
+    if (!isDeductionAmount(bucket) || balances.has(key)) {
+      return invalidInput(
+        "Expected one balanced advance bucket per VAT treatment and rate",
+      );
+    }
+    balances.set(key, {
+      bucket,
+      grossAmountMinor: BigInt(bucket.grossAmountMinor),
+      netAmountMinor: BigInt(bucket.netAmountMinor),
+      vatAmountMinor: BigInt(bucket.vatAmountMinor),
     });
   }
-  const remaining: Remaining[] = [];
-  for (const bucket of advance) {
-    const prior = taken.get(vatBucketKey(bucket));
-    const left = {
-      bucket,
-      grossAmountMinor: BigInt(
-        bucket.grossAmountMinor - (prior?.grossAmountMinor ?? 0),
-      ),
-      netAmountMinor: BigInt(
-        bucket.netAmountMinor - (prior?.netAmountMinor ?? 0),
-      ),
-      vatAmountMinor: BigInt(
-        bucket.vatAmountMinor - (prior?.vatAmountMinor ?? 0),
-      ),
-    };
+  for (const deduction of alreadyDeducted) {
+    const left = balances.get(vatBucketKey(deduction));
+    if (!left || !isDeductionAmount(deduction)) {
+      return invalidInput(
+        "Each earlier deduction must balance and match an advance VAT bucket",
+      );
+    }
+    left.grossAmountMinor -= BigInt(deduction.grossAmountMinor);
+    left.netAmountMinor -= BigInt(deduction.netAmountMinor);
+    left.vatAmountMinor -= BigInt(deduction.vatAmountMinor);
     if (
       left.grossAmountMinor < 0n ||
       left.netAmountMinor < 0n ||
@@ -95,10 +94,10 @@ export const allocateAdvanceDeduction = ({
         "Earlier deductions exceed the advance's own amounts",
       );
     }
-    if (left.grossAmountMinor > 0n) {
-      remaining.push(left);
-    }
   }
+  const remaining = [...balances.values()].filter(
+    (left) => left.grossAmountMinor > 0n,
+  );
   const total = remaining.reduce(
     (sum, left) => sum + left.grossAmountMinor,
     0n,

@@ -13,6 +13,7 @@
 import { expect, test } from "bun:test";
 
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { formatProvisionKey } from "@stll/api-contract/provision-key";
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
@@ -27,7 +28,8 @@ import {
 import { provisionRefOf } from "@stll/legal-atlas/provision-key";
 
 import { provisionAnchorLineage } from "./provision-anchor-lineage";
-import { provisionFilterKey, provisionKeysOfLinks } from "./provision-keys";
+import { caseLawProvisionFilterOf } from "./provision-filter";
+import { provisionKey, provisionKeysOfLinks } from "./provision-keys";
 
 const GOLDEN = new URL(
   "__goldens__/provision-anchors.golden.json",
@@ -69,7 +71,7 @@ const LOCATED: readonly (readonly [CaseLawJurisdiction, string])[] = [
   ["USA", "15 U.S.C. § 78j(b)"],
   ["USA", "29 U.S.C. § 1132(a)(1)(B)"],
   ["USA", "12 C.F.R. § 1026.18(c)(1)(i)"],
-  ["USA", "Treas. Reg. § 1.401(k)-1(a)(4)"],
+  ["USA", "Treas. Reg. § 1.61-2(a)(4)"],
 ];
 
 /** A printed reference and its work, minted through the minting boundary. */
@@ -185,6 +187,25 @@ const STORED: readonly (readonly [CaseLawJurisdiction, string])[] = [
 const headingAnchor = (jurisdiction: CaseLawJurisdiction, anchor: string) =>
   provisionHeadingAnchor(anchor, statuteAnchorNestingFor(jurisdiction));
 
+/**
+ * The key a Czech search filter seeks: the search's own resolver over the
+ * anchor the profile's check and renderer spell, as `search_case_law` builds it.
+ */
+const filterKeyCZE = (work: string, named: Path): string | null => {
+  const profile = ADMITTED_PROVISION_PROFILES.CZE;
+  const filter = caseLawProvisionFilterOf({
+    work,
+    path: named,
+    anchorOf: (seek) => {
+      const anchor = checkProvisionPath(profile, seek).andThen((checked) =>
+        renderProvisionAnchor(profile, checked),
+      );
+      return anchor.isOk() ? anchor.value : null;
+    },
+  });
+  return filter === null ? null : provisionKey(work, filter.anchor);
+};
+
 const mint = (): Golden => {
   const golden: Golden = {};
   for (const [jurisdiction, text] of LOCATED) {
@@ -208,6 +229,15 @@ const mint = (): Golden => {
       reference === null
         ? null
         : provisionRefOf({ jurisdiction, workIdentifier, reference });
+    if (minted?.status === "resolved") {
+      expect(formatProvisionKey(minted.provision)).toBe(
+        JSON.stringify([
+          jurisdiction,
+          minted.provision.workIdentifier,
+          minted.provision.anchor,
+        ]),
+      );
+    }
     golden[`minted ${jurisdiction} ${workIdentifier} ${printed}`] = {
       anchor,
       parsedBack:
@@ -277,35 +307,28 @@ const mint = (): Golden => {
     ),
   );
   golden["filter keys CZE"] = [
-    provisionFilterKey({ work: "262/2006 Sb.", unit: "section", section: 316 }),
-    provisionFilterKey({
-      work: "262/2006 Sb.",
-      unit: "section",
-      section: 316,
-      subsection: "2",
-      letter: "A",
-    }),
-    provisionFilterKey({
-      work: "262/2006 Sb.",
-      unit: "section",
-      section: 72,
-      sectionSuffix: "a",
-      subsection: "01",
-      letter: "a",
-      point: "1",
-    }),
-    provisionFilterKey({
-      work: "2/1993 Sb.",
-      unit: "article",
-      section: 10,
-      subsection: "1",
-    }),
-    provisionFilterKey({
-      work: "262/2006 Sb.",
-      unit: "section",
-      section: 52,
-      letter: "g",
-    }),
+    filterKeyCZE("262/2006 Sb.", path({ section: 316 })),
+    filterKeyCZE(
+      "262/2006 Sb.",
+      path({ section: 316, subsection: "2", letter: "A" }),
+    ),
+    filterKeyCZE(
+      "262/2006 Sb.",
+      path({
+        section: 72,
+        sectionSuffix: "a",
+        subsection: "01",
+        letter: "a",
+        point: "1",
+      }),
+    ),
+    filterKeyCZE(
+      "2/1993 Sb.",
+      path({ unit: "article", section: 10, subsection: "1" }),
+    ),
+    // A letter named without its subsection seeks the section; the links
+    // compare the letter.
+    filterKeyCZE("262/2006 Sb.", path({ section: 52, letter: "g" })),
   ];
   return golden;
 };

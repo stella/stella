@@ -1,15 +1,41 @@
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
-import type { documentProcessingRuns } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
-import { getContentEncryptionMasterKey } from "@/api/env-content-encryption";
-import { decryptContent } from "@/api/lib/content-encryption";
+import { documentProcessingRuns } from "@/api/db/schema";
+import type { RootDatabase, Transaction } from "@/api/db/types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { assignedCipher } from "@/api/lib/document-understanding/assignment-cipher";
 import { assignedSourceReader } from "@/api/lib/s3-presign";
+
+// Reader row policies expose only the current slot. Match the launch
+// generation as well so delayed work cannot adopt a replacement lease.
+export const readerOwnsAssignment = (generation: string) => sql`
+  EXISTS (SELECT 1 FROM extraction_dispatch.leases l
+          WHERE l.run_id = ${documentProcessingRuns.id} AND l.lease_id = ${generation}::uuid)
+`;
+
+export const assignedSourceRun = async (
+  database: Pick<RootDatabase, "select">,
+  generation: string,
+) => {
+  const rows = await database
+    .select({ runId: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(
+      and(
+        eq(documentProcessingRuns.status, "queued"),
+        readerOwnsAssignment(generation),
+      ),
+    )
+    .limit(2);
+  if (rows.length > 1) {
+    return panic("Expected one document assignment");
+  }
+  return rows.at(0);
+};
 
 const envelope = v.object({
   generation: v.string(),
@@ -37,15 +63,14 @@ export const loadAssignedSource = async (
       ),
     )
     .at(0);
-  if (!row || !getContentEncryptionMasterKey()) {
+  if (!row) {
     return panic("Assigned source unavailable");
   }
   const iv = Buffer.from(row.nonce, "base64");
   if (iv.length !== 12 || iv.every((byte) => byte === 0)) {
     return panic("Encrypted source required");
   }
-  const raw = await decryptContent(
-    run.organizationId,
+  const raw = await assignedCipher(run, generation, "source").decrypt(
     Buffer.from(row.body, "base64"),
     iv,
   );

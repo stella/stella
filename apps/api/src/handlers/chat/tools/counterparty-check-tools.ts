@@ -74,11 +74,11 @@ export const createCounterpartyCheckTools = ({
     [COUNTERPARTY_CHECK_TOOL_NAME]: toolDefinition({
       name: COUNTERPARTY_CHECK_TOOL_NAME,
       description: TOOL_DESCRIPTION,
-      inputSchema: toToolInputSchema(definition.inputSchema),
+      inputSchema: toToolInputSchema(definition.inputSchema, { inputRefs: [] }),
     }).server(async (args: unknown): Promise<CounterpartyCheckResult> => {
       const normalized = normalizeObjectInputAtBoundary({
         access: definition.access,
-        schema: definition.inputSchema,
+        tool: definition,
         value: isRecord(args) ? args : {},
       });
       if (!normalized.ok) {

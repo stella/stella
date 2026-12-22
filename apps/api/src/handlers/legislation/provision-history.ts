@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -8,6 +8,7 @@ import type { PublicCountrySurface } from "@stll/api-contract/public-country-cap
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { mapWithConcurrency } from "@stll/concurrency";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { readProvision } from "@/api/handlers/legislation/provision-text";
 import {
@@ -27,6 +28,7 @@ import {
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import { derivedAiLegislationSource } from "@/api/lib/legal-search/legislation-redistribution";
 import {
@@ -126,6 +128,8 @@ const versionColumns = () => ({
 
   versionValidFrom: legislationDocuments.versionValidFrom,
   versionValidTo: legislationDocuments.versionValidTo,
+  // An item's own `status` says whether the provision was read.
+  documentStatus: legislationDocumentStatusToday,
   ...legislationExpressionLabelColumns,
   // Displaying a consolidation's wording and feeding it to a model are
   // separate publisher permissions. The reader ignores this; the agent-facing
@@ -196,7 +200,7 @@ export const readProvisionHistoryHandler = async ({
         legislationSources,
         eq(legislationSources.id, legislationDocuments.sourceId),
       )
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(
         sql`${versionSortKey(legislationDocuments.versionValidFrom)} desc`,
         sql`${legislationDocuments.id} desc`,
@@ -247,6 +251,7 @@ export const readProvisionHistoryHandler = async ({
 
       versionValidFrom: version.versionValidFrom,
       versionValidTo: version.versionValidTo,
+      documentStatus: version.documentStatus,
       expressionKind: version.expressionKind,
       windowDisposition: version.windowDisposition,
       windowDispositionBasis: version.windowDispositionBasis,

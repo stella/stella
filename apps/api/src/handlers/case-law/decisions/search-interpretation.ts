@@ -42,10 +42,15 @@ import {
  * or the same query means two things depending on a deployment flag.
  */
 
-type SearchDecisionsBody = v.InferOutput<typeof searchDecisionsBodySchema>;
+type PublicSearchBody = v.InferOutput<typeof searchDecisionsBodySchema>;
+
+type SearchDecisionsBody = PublicSearchBody & {
+  /** The same filter as `provision`, where the index answers it by key. */
+  provisionKey?: string;
+};
 
 /** Every request key that is not the query itself or the index it selects. */
-type SearchOptionKey = Exclude<keyof SearchDecisionsBody, "country" | "query">;
+type SearchOptionKey = Exclude<keyof PublicSearchBody, "country" | "query">;
 
 /**
  * Whether an option cuts the result set or only shapes it.
@@ -105,7 +110,8 @@ const NARROWING_FILTERS = {
   hasLegalSentence: ({ hasLegalSentence }) => hasLegalSentence !== undefined,
   docketRegisters: ({ docketRegisters }) => docketRegisters !== undefined,
   senate: ({ senate }) => senate !== undefined,
-  provision: ({ provision }) => provision !== undefined,
+  provision: ({ provision, provisionKey }) =>
+    provision !== undefined || provisionKey !== undefined,
   dateFrom: ({ dateFrom }) => dateFrom !== undefined,
   dateTo: ({ dateTo }) => dateTo !== undefined,
   decisionType: ({ decisionType }) => decisionType !== undefined,

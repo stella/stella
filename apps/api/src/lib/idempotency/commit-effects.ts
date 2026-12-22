@@ -1,5 +1,8 @@
 import { panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
+
+import { pushEach } from "@stll/collections";
+
+import { contextStore } from "@/api/lib/async-context/context-stores";
 
 /**
  * A side effect owed only once a write is durable: a notification fan-out, a
@@ -24,7 +27,9 @@ type CommitEffectScope = {
   parent: CommitEffectScope | undefined;
 };
 
-const commitEffectScope = new AsyncLocalStorage<CommitEffectScope>();
+const commitEffectScope = contextStore<CommitEffectScope>(
+  "idempotency.commit-effects",
+);
 
 /**
  * The scope an effect requested here belongs to: a committed scope has handed
@@ -145,7 +150,7 @@ export const openTransactionCommitEffects = ({
         target = target.parent;
       }
       if (target?.state === "open") {
-        target.effects.push(...owed);
+        pushEach(target.effects, owed);
         return;
       }
       runEffects(

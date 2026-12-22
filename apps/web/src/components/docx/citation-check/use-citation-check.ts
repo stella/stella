@@ -13,6 +13,9 @@ import { useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
 
+import { servedCompleteness } from "@stll/api-contract/legal-resolve";
+import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
+
 import {
   citationCheckKey,
   decideAutomaticCitationCheck,
@@ -44,10 +47,13 @@ type NotFoundAnswer = Extract<CitationCheckAnswer, { status: "not_found" }>;
  */
 export type CitationCheckResult = { key: string; blockId: string | null } & (
   | { status: "failed"; citation: string }
-  | ({ status: "not_found"; citation: string; claim: string } & Pick<
-      NotFoundAnswer,
-      "heldDecisions"
-    >)
+  | ({
+      status: "not_found";
+      citation: string;
+      claim: string;
+      /** How far the lookup read before it found nothing. */
+      completeness: LegalAnswerBasis["completeness"];
+    } & Pick<NotFoundAnswer, "heldDecisions">)
   | ({ status: "ambiguous"; citation: string; claim: string } & Pick<
       AmbiguousAnswer,
       "candidates" | "candidateSet"
@@ -216,6 +222,7 @@ export const useCitationCheck = (): CitationCheckController => {
           status: "not_found",
           citation,
           claim,
+          completeness: servedCompleteness(answer.basis),
           ...(answer.heldDecisions === undefined
             ? {}
             : { heldDecisions: answer.heldDecisions }),

@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { confirmationOtpSchema } from "@stll/api-contract/domain-schemas";
+
 import {
   ACCOUNT_ACCESS,
   createSafeSessionHandler,
@@ -18,7 +20,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const deleteAccountVerifyBody = v.object({
-  code: v.pipe(v.string(), v.minLength(6), v.maxLength(6)),
+  code: confirmationOtpSchema,
   reassignments: v.optional(
     v.pipe(
       v.array(

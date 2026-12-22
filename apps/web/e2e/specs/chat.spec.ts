@@ -1,6 +1,10 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
+import { CORE_WORKFLOW } from "../core/workflows";
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
+import { expectSavedTextTurns } from "../helpers/chat-history";
+import { apiJson, respond } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -106,6 +110,55 @@ test("model picker keeps its help and workspace chrome aligned", async ({
   expect(popoverPaintsAboveMenu).toBe(true);
 });
 
+test("prompt improvement keeps a line break added while the suggestion was pending", async ({
+  page,
+}) => {
+  const release = Promise.withResolvers<undefined>();
+  const suggestion = "Identify the main risks and recommend mitigations.";
+  await page.route("**/v1/chat/improve-prompt*", async (route) => {
+    await release.promise;
+    await respond(
+      route,
+      apiJson("v1/chat/improve-prompt", "post", {
+        prompt: suggestion,
+        ranOn: { target: "cloud" },
+      }),
+    );
+  });
+
+  await page.goto("/chat", { waitUntil: "commit" });
+  const composer = page.getByRole("textbox", { name: /type your question/iu });
+  await expect(composer).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+  const prompt = "Review this agreement.";
+  await composer.fill(prompt);
+  const improve = page.getByRole("button", {
+    name: messages.chat.improvePrompt,
+    exact: true,
+  });
+  try {
+    await improve.click();
+    await expect(
+      page.getByRole("button", { name: messages.chat.improvingPrompt }),
+    ).toBeVisible();
+    await composer.press("End");
+    await composer.press("Shift+Enter");
+    await expect(composer.locator("br").first()).toBeAttached();
+  } finally {
+    release.resolve(undefined);
+  }
+  await expect(
+    page.getByText(messages.chat.improvePromptDraftChanged),
+  ).toBeVisible();
+  await expect(composer).toHaveText(prompt);
+  await expect(composer.locator("br").first()).toBeAttached();
+
+  // With the draft untouched, the same provider result must still apply.
+  await improve.click();
+  await expect(composer).toHaveText(suggestion);
+});
+
 test("prompt improvement menu uses task strategies", async ({ page }) => {
   await page.goto("/chat", { waitUntil: "commit" });
 
@@ -135,44 +188,49 @@ test("prompt improvement menu uses task strategies", async ({ page }) => {
   await expect(page.getByText("Use a more formal tone")).toHaveCount(0);
 });
 
-test("/new with trailing text sends that text on a fresh thread", async ({
-  page,
-}) => {
-  await page.goto("/chat", { waitUntil: "commit" });
+test(
+  "/new saves the trailing text once in a separate thread",
+  { tag: CORE_WORKFLOW.newThread },
+  async ({ page }) => {
+    const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+    const transcript = page.getByRole("log");
+    const finished = transcript.getByRole("button", { name: "Retry" });
+    const send = page.getByRole("button", { name: "Send message" });
+    const threadRoute = /\/chat\/[0-9a-f-]{36}$/u;
+    await page.goto("/chat", { waitUntil: "commit" });
+    const composer = page.getByRole("textbox", {
+      name: /type your question/iu,
+    });
+    const original = "Create the first conversation.";
+    await expect(composer).toBeVisible(ready);
+    await composer.fill(original);
+    await send.click();
+    await expect(page).toHaveURL(threadRoute, ready);
+    await expect(finished).toBeVisible(ready);
+    const firstThread = new URL(page.url()).pathname;
 
-  const composer = page.getByRole("textbox", { name: /type your question/iu });
-  await expect(composer).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-  await composer.fill("Create the first conversation.");
-  await page.getByRole("button", { name: "Send message" }).click();
-  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/u, {
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-  const firstThreadPath = new URL(page.url()).pathname;
-  await expect(
-    page.getByRole("log").getByRole("button", { name: "Copy" }),
-  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+    const question = "Draft a mutual NDA for Acme.";
+    await composer.fill(`/new ${question}`);
+    await send.click();
+    await expect(page).toHaveURL(
+      ({ pathname }) => pathname !== firstThread && threadRoute.test(pathname),
+      ready,
+    );
+    const secondThread = new URL(page.url()).pathname;
+    const sent = transcript.getByText(question, { exact: true });
+    await expect(sent).toBeVisible(ready);
+    await expect(transcript.getByText(`/new ${question}`)).toHaveCount(0);
+    await expect(finished).toBeVisible(ready);
 
-  const firstMessage = "Draft a mutual NDA for Acme.";
-  const routedComposer = page.getByRole("textbox", {
-    name: /type your question/iu,
-  });
-  await routedComposer.fill(`/new ${firstMessage}`);
-  await page.getByRole("button", { name: "Send message" }).click();
-
-  await expect
-    .poll(() => new URL(page.url()).pathname, {
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    })
-    .not.toBe(firstThreadPath);
-  await expect(page.getByRole("log").getByText(firstMessage)).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-  await expect(
-    page.getByRole("log").getByText(`/new ${firstMessage}`),
-  ).toHaveCount(0);
-});
+    // Optimistic rendering can show the right text even on a failed handoff.
+    await expectSavedTextTurns(page.request, secondThread, [question]);
+    await expectSavedTextTurns(page.request, firstThread, [original]);
+    await page.reload({ waitUntil: "commit" });
+    await expect(sent).toBeVisible(ready);
+    await expect(finished).toBeVisible(ready);
+    expect(new URL(page.url()).pathname).toBe(secondThread);
+  },
+);
 
 // The seeded e2e user (test@stella.dev) is an org owner whose org has NO
 // usage_entitlements row — the dark-launch default every production org
@@ -214,9 +272,9 @@ test("chat composer sends a message and renders the assistant reply", async ({
   });
 
   const messageText =
-    "Hello from the stella e2e chat spec. This deliberately long prompt wraps across several lines so the sticky user header has a different natural and compact height. ".repeat(
-      4,
-    );
+    "Hello from the stella e2e chat spec. This deliberately long prompt wraps across several lines so the sticky user header has a different natural and compact height. "
+      .repeat(4)
+      .trimEnd();
   await composer.fill(messageText);
 
   await page.getByRole("button", { name: "Send message" }).click();
@@ -392,6 +450,10 @@ test("chat composer sends a message and renders the assistant reply", async ({
   expect(new Set(geometrySamples.map(({ scrollTop }) => scrollTop)).size).toBe(
     1,
   );
+
+  await expectSavedTextTurns(page.request, new URL(page.url()).pathname, [
+    messageText,
+  ]);
 });
 
 // The mock model answers this marker with a `create-document` tool call (see

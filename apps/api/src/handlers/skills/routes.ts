@@ -16,6 +16,7 @@ import getSkill from "@/api/handlers/skills/get";
 import importSkillsFromUrls from "@/api/handlers/skills/import";
 import listSkills from "@/api/handlers/skills/list";
 import getSkillMonitor from "@/api/handlers/skills/monitor/get";
+import updateSkillProposalBase from "@/api/handlers/skills/proposals/base/update";
 import createSkillProposal from "@/api/handlers/skills/proposals/create";
 import deleteSkillProposal from "@/api/handlers/skills/proposals/delete";
 import createSkillProposalFromComments from "@/api/handlers/skills/proposals/from-comments/create";
@@ -24,8 +25,11 @@ import listSkillProposals from "@/api/handlers/skills/proposals/list";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
 import suggestSkillImprovements from "@/api/handlers/skills/proposals/suggest-improvements/create";
 import updateSkillProposal from "@/api/handlers/skills/proposals/update";
+import archiveSkillResources from "@/api/handlers/skills/resources/archive";
+import applySkillChanges from "@/api/handlers/skills/resources/changes/create";
 import createSkillResource from "@/api/handlers/skills/resources/create";
 import deleteSkillResource from "@/api/handlers/skills/resources/delete";
+import downloadSkillResource from "@/api/handlers/skills/resources/download";
 import renameSkillResource from "@/api/handlers/skills/resources/rename";
 import rewriteSkillResource from "@/api/handlers/skills/resources/rewrite";
 import updateSkillResource from "@/api/handlers/skills/resources/update";
@@ -64,8 +68,11 @@ export const skillsRoute = mount(
         POST: createSkillResource,
         DELETE: deleteSkillResource,
       },
+      "/:skillId/resources/archive": { POST: archiveSkillResources },
+      "/:skillId/resources/download": { GET: downloadSkillResource },
       "/:skillId/resources/rename": { POST: renameSkillResource },
       "/:skillId/resources/upload": { POST: uploadSkillResource },
+      "/:skillId/resources/changes": { POST: applySkillChanges },
       "/:skillId/resources/rewrite": { POST: rewriteSkillResource },
       "/:skillId/revisions": { GET: listSkillRevisions },
       "/:skillId/revisions/:revisionId": { GET: getSkillRevision },
@@ -85,6 +92,9 @@ export const skillsRoute = mount(
         POST: suggestSkillImprovements,
       },
       "/:skillId/proposals/:proposalId/review": { POST: reviewSkillProposal },
+      "/:skillId/proposals/:proposalId/base": {
+        PUT: updateSkillProposalBase,
+      },
       "/:skillId/comments": {
         GET: listSkillComments,
         POST: createSkillComment,

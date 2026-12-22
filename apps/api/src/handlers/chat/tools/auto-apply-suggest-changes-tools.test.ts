@@ -1437,10 +1437,11 @@ describe("createAutoApplySuggestChangesTools", () => {
       ),
     );
 
-    expect(rejection).toMatchObject({ kind: "invalid-input" });
-    expect(rejection instanceof Error ? rejection.message : "").toContain(
-      "the document changed after these edits were proposed",
-    );
+    expect(rejection).toMatchObject({
+      kind: "invalid-input",
+      cause: expect.objectContaining({ code: "current_version_changed" }),
+    });
+    expect(requestKeys("GET")).toEqual([]);
     expect(requestKeys("PUT")).toEqual([]);
   });
 });

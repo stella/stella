@@ -34,7 +34,10 @@ import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { selectCreateDocumentDrafts } from "@/components/chat/create-document-draft.logic";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type {
+  ActiveFileContext,
+  ChatThreadOptionsContext,
+} from "@/features/chat/chat-query-contract";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
   ACTIVE_DOCUMENT_SEND_FIELD,
@@ -65,7 +68,7 @@ import {
 } from "@/features/chat/queries";
 import { capturedExceptionIdentity } from "@/lib/analytics/exception-fingerprint";
 import { getAnalytics } from "@/lib/analytics/provider";
-import type { ChatThreadRef } from "@/lib/chat-thread-ref";
+import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { APIError, chatRefusal } from "@/lib/errors/api";
@@ -992,14 +995,25 @@ describe("buildSendRequestBody", () => {
 
   test("normalizes context values at the transport boundary", () => {
     const threadId = toChatThreadId("thread-A");
+    // Adding a block attribute requires proving that it survives the same
+    // transport projection as all the existing preconditions.
+    type Block = NonNullable<
+      ActiveFileContext["docxEditSnapshot"]
+    >["blocks"][number];
+    const completeBlock = {
+      blockContentHash: "abc0000000000000000000000001a2b3",
+      displayLabel: "1.",
+      id: "draft-block",
+      kind: "heading",
+      styleId: "Heading1",
+      text: "Draft title",
+    } as const satisfies Required<Block>;
     const body = buildSendRequestBody({
       context: {
         getActiveDecision: () => ({ decisionId: "decision-A" }),
         getActiveDraft: () => ({
           docxEditSnapshot: {
-            blocks: [
-              { id: "draft-block", kind: "heading", text: "Draft title" },
-            ],
+            blocks: [completeBlock],
           },
           fileName: "draft.docx",
           originChatMessageId: "message-origin",
@@ -1015,6 +1029,7 @@ describe("buildSendRequestBody", () => {
           docxEditSnapshot: {
             blocks: [
               {
+                blockContentHash: undefined,
                 displayLabel: undefined,
                 id: "block-A",
                 kind: "paragraph",
@@ -1050,7 +1065,7 @@ describe("buildSendRequestBody", () => {
       },
       activeDraft: {
         docxEditSnapshot: {
-          blocks: [{ id: "draft-block", kind: "heading", text: "Draft title" }],
+          blocks: [completeBlock],
         },
         fileName: "draft.docx",
         originChatMessageId: "message-origin",
@@ -1059,7 +1074,13 @@ describe("buildSendRequestBody", () => {
       },
       activeFile: {
         docxEditSnapshot: {
-          blocks: [{ id: "block-A", kind: "paragraph", text: "Text" }],
+          blocks: [
+            {
+              id: "block-A",
+              kind: "paragraph",
+              text: "Text",
+            },
+          ],
         },
         entityId: "entity-A",
         fileName: "document.docx",
@@ -1067,6 +1088,9 @@ describe("buildSendRequestBody", () => {
       activeSkill: { skillName: "Review" },
       message: { id: "message-A" },
     });
+    expect(body.activeFile?.docxEditSnapshot?.blocks.at(0)).not.toHaveProperty(
+      "blockContentHash",
+    );
     expect(body.activeFile).not.toHaveProperty("fileFieldId");
     expect(body.activeFile).not.toHaveProperty("supportsDocxEdits");
     expect(body.activeExternal).not.toHaveProperty("connectorSlug");
@@ -3580,24 +3604,26 @@ describe("chat runtime", () => {
       const expected = actionAdmissionOutcome(
         getChatAssistantTurnError(stored),
       );
-      for (const transport of ["http", "stream"] as const) {
+      const responses = {
+        http: () =>
+          new Response(JSON.stringify(refusal), {
+            headers: { "Content-Type": "application/json" },
+            status: metadata.status,
+          }),
+        stream: (threadId: ChatThreadId) =>
+          createSseResponse([
+            { type: "RUN_STARTED", threadId, runId: "run-refused" },
+            {
+              type: "RUN_ERROR",
+              code,
+              message: metadata.message,
+              rawEvent: refusal,
+            },
+          ]),
+      };
+      for (const [transport, response] of Object.entries(responses)) {
         const threadId = toChatThreadId(`thread-${code}-${transport}`);
-        globalThis.fetch = createFetchMock(async () =>
-          transport === "http"
-            ? new Response(JSON.stringify(refusal), {
-                headers: { "Content-Type": "application/json" },
-                status: metadata.status,
-              })
-            : createSseResponse([
-                { type: "RUN_STARTED", threadId, runId: "run-refused" },
-                {
-                  type: "RUN_ERROR",
-                  code,
-                  message: metadata.message,
-                  rawEvent: refusal,
-                },
-              ]),
-        );
+        globalThis.fetch = createFetchMock(async () => response(threadId));
         const reported: Error[] = [];
         const runtime = createChatRuntime({
           activeTurnId: null,

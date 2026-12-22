@@ -10,6 +10,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   flagInteger,
   hasFlag,
+  optionalFlagValue,
   readApplyFlag,
   rejectUnknownFlags,
 } from "@/api/scripts/repair-flags";
@@ -47,6 +48,42 @@ describe("flagInteger", () => {
     withArgs("--limit=7", "--batch=9");
     expect(limit()).toBe(7);
     expect(flagInteger({ fallback: 1, name: "batch", usage: "usage" })).toBe(9);
+  });
+});
+
+describe("optionalFlagValue", () => {
+  const writes = (): string =>
+    optionalFlagValue({ fallback: "insert", name: "writes", usage: "usage" });
+
+  test("reads both spellings", () => {
+    withArgs("--apply", "--writes", "replace");
+    expect(writes()).toBe("replace");
+    withArgs("--apply", "--writes=replace");
+    expect(writes()).toBe("replace");
+  });
+
+  test("an inline value the caller rejects reaches the caller", () => {
+    withArgs("--apply", "--writes=bogus");
+    expect(writes()).toBe("bogus");
+  });
+
+  test("falls back only when the flag is absent altogether", () => {
+    withArgs("--apply", "--writer=replace");
+    expect(writes()).toBe("insert");
+  });
+
+  test("a stated flag with no value stops the run", () => {
+    const exit = spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("exit");
+    });
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      withArgs("--apply", "--writes=");
+      expect(writes).toThrow("exit");
+    } finally {
+      exit.mockRestore();
+      error.mockRestore();
+    }
   });
 });
 

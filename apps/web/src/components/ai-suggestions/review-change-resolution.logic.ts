@@ -4,8 +4,16 @@
  */
 
 import type { revertDocxSuggestionRequest } from "@/components/ai-suggestions/docx-suggestion-persistence";
-import { undoAcceptedMembers } from "@/components/ai-suggestions/review-change-apply.logic";
-import type { ReviewChangeUndoEditor } from "@/components/ai-suggestions/review-change-apply.logic";
+import {
+  isOutdatedApply,
+  undoAcceptedMembers,
+} from "@/components/ai-suggestions/review-change-apply.logic";
+import type { MemberApplyOutcomes } from "@/components/ai-suggestions/review-change-apply.logic";
+import {
+  findLiveSuggestion,
+  REVIEW_SUGGESTION_ORIGIN,
+  useReviewStore,
+} from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 
 /** What a suggestion write reports; a revert can also meet the pending cap. */
@@ -103,8 +111,6 @@ const groupByApplyTransaction = (
 
 type ReplayResolvedSuggestionsOptions = {
   rows: readonly ReplayRow[];
-  /** Read at rollback time: the editor can remount while the writes run. */
-  readEditor: () => ReviewChangeUndoEditor | null;
   resolve: (row: ReplayRow) => Promise<DocxWriteResult>;
   revert: (row: ReviewSuggestion) => Promise<DocxWriteResult>;
   readLive: (id: string) => ReviewSuggestion | undefined;
@@ -125,7 +131,6 @@ type ReplayResolvedSuggestionsOptions = {
  */
 export const replayResolvedSuggestions = async ({
   rows,
-  readEditor,
   resolve,
   revert,
   readLive,
@@ -149,12 +154,16 @@ export const replayResolvedSuggestions = async ({
               return current === undefined ? [] : [current];
             });
             const accepted = live.filter((row) => row.status === "accepted");
-            undoAcceptedMembers(readEditor(), accepted);
+            undoAcceptedMembers(
+              accepted.at(0)?.readAppliedEditor?.() ?? null,
+              accepted,
+            );
             for (const row of accepted) {
               updateSuggestion(row.id, {
                 status: "pending",
                 revisionIds: null,
                 undoHandle: null,
+                readAppliedEditor: undefined,
                 applyMode: null,
               });
             }
@@ -168,4 +177,71 @@ export const replayResolvedSuggestions = async ({
     ),
   );
   return settled.flatMap(({ results, undone }) => results.concat(undone));
+};
+
+type SettleSkippedAppliesOptions = {
+  entityId: string;
+  skipped: readonly MemberApplyOutcomes[];
+  earlierWrites: Promise<void>;
+  rejectPending: (
+    suggestionIds: readonly string[],
+  ) => Promise<"synced" | "failed">;
+};
+
+export const settleSkippedApplies = async ({
+  entityId,
+  skipped,
+  earlierWrites,
+  rejectPending,
+}: SettleSkippedAppliesOptions): Promise<
+  "outdated" | "not-applied" | "failed"
+> => {
+  const outdated: string[] = [];
+  const retry: string[] = [];
+  for (const { member, outcome } of skipped.flat()) {
+    // Rejecting a review finding also records a review decision. Only a
+    // standalone chat proposal can expire without that explicit decision.
+    if (
+      member.origin === REVIEW_SUGGESTION_ORIGIN.chat &&
+      isOutdatedApply(outcome)
+    ) {
+      outdated.push(member.id);
+    } else {
+      retry.push(member.id);
+    }
+  }
+  useReviewStore.getState().setStatusBatch(entityId, retry, "pending");
+  if (outdated.length === 0) {
+    return "not-applied";
+  }
+
+  // Keep the claim while a create can still rename a local row. Dropping
+  // it sooner would leave a pending suggestion to reappear on reload.
+  await earlierWrites;
+  const store = useReviewStore.getState();
+  const liveIds: string[] = [];
+  const persistedIds: string[] = [];
+  for (const id of outdated) {
+    const row = findLiveSuggestion(store.sessions[entityId], id);
+    if (row?.status === "applying") {
+      liveIds.push(row.id);
+      if (row.persisted) {
+        persistedIds.push(row.id);
+      }
+    }
+  }
+  if (
+    persistedIds.length > 0 &&
+    (await rejectPending(persistedIds)) === "failed"
+  ) {
+    const latest = useReviewStore.getState();
+    const claimed = liveIds.flatMap((id) => {
+      const row = findLiveSuggestion(latest.sessions[entityId], id);
+      return row?.status === "applying" ? [row.id] : [];
+    });
+    latest.setStatusBatch(entityId, claimed, "pending");
+    return "failed";
+  }
+  store.discardOutdated(entityId, liveIds);
+  return "outdated";
 };

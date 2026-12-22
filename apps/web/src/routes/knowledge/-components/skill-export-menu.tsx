@@ -30,7 +30,7 @@ const EXPORT_FORMATS = [
  * downloads it as an attachment under the package's file name. Nothing a
  * view shows changes, so no cache is touched.
  */
-const exportSkillPackage = async ({
+export const exportSkillPackage = async ({
   failedMessage,
   format,
   skillId,

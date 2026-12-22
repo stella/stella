@@ -2,6 +2,8 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+
 import { modelMayStartUninvoked } from "@/api/lib/agent-skills/invocation";
 import {
   describeMissingSkillTools,
@@ -142,19 +144,21 @@ export type GatewayDispatchResult =
       uses?: readonly LibraryUse[];
     };
 
+type GatewayToolCallOptions = {
+  args: Record<string, unknown>;
+  context: McpRequestResources;
+  mode: McpMode;
+  toolName: string;
+  dependencies?: GatewayDispatchDependencies;
+};
+
 export const dispatchGatewayToolCall = async ({
   args,
   context,
   mode,
   toolName,
   dependencies = defaultDependencies,
-}: {
-  args: Record<string, unknown>;
-  context: McpRequestResources;
-  mode: McpMode;
-  toolName: string;
-  dependencies?: GatewayDispatchDependencies;
-}): Promise<GatewayDispatchResult | null> => {
+}: GatewayToolCallOptions): Promise<GatewayDispatchResult | null> => {
   if (isExternalMcpToolName(toolName)) {
     if (!modeAllowsGatewayTools(mode)) {
       return null;
@@ -162,6 +166,7 @@ export const dispatchGatewayToolCall = async ({
     return {
       type: "external_mcp",
       result: await dependencies.callGatewayExternalMcpTool({
+        mode,
         args,
         context,
         toolName,
@@ -226,6 +231,7 @@ export const dispatchGatewayToolCall = async ({
           {
             path: "cursor",
             message: "A cursor continues one resource file's text.",
+            reason: AGENT_INPUT_REFUSAL_REASON.conflict,
           },
         ],
         hint: `Pass the same \`resource\` the cursor came from, or call ${toolName} without \`cursor\`.`,
@@ -327,6 +333,7 @@ export const dispatchGatewayToolCall = async ({
                 message:
                   "This cursor does not continue this resource as it is " +
                   "now: it came from another file or the file has changed.",
+                reason: AGENT_INPUT_REFUSAL_REASON.foreignCursor,
               },
             ],
             hint: `Call ${toolName} with this \`resource\` and without \`cursor\` to read the file from the start.`,

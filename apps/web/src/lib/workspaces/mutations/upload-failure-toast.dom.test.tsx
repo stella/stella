@@ -112,7 +112,7 @@ test("a mixed upload batch explains an empty file without presigning or retrying
   ]);
   await finished;
 
-  expect(presignedNames).toEqual(["wrong.pdf", "accepted.pdf"]);
+  expect(presignedNames.toSorted()).toEqual(["accepted.pdf", "wrong.pdf"]);
   expect(queue.getProgress()).toEqual({ completed: 1, failed: 2, total: 3 });
   expect(
     queue.getFailedFiles().some(({ error }) => UploadFileSizeError.is(error)),
@@ -148,7 +148,7 @@ test("a mixed upload batch explains an empty file without presigning or retrying
   );
   expect(view.queryByRole("button", { name: /Retry/u })).toBeNull();
   queue.retryFailed();
-  expect(presignedNames).toEqual(["wrong.pdf", "accepted.pdf"]);
+  expect(presignedNames.toSorted()).toEqual(["accepted.pdf", "wrong.pdf"]);
 });
 
 test("a batch refused only by action admission keeps the refusal notice", async () => {

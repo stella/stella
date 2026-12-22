@@ -10,6 +10,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
+import { MCP_MODES } from "@/api/mcp/constants";
 import { McpGatewayLoadError } from "@/api/mcp/errors";
 import {
   callGatewayExternalMcpTool,
@@ -68,6 +69,7 @@ const row = ({
 
 const activeConnection = {
   responseDisposition: "normal",
+  writePolicy: "ask_before_writing",
   allowedTools: null,
   connectorId,
   description: "Registry connector",
@@ -106,7 +108,7 @@ const createContext = (
     accessibleWorkspaceIdSet: new Set(),
     accessibleWorkspaceStatusById: new Map(),
     accessibleWorkspaces: [],
-    grantedScopes: [],
+    grantedScopes: ["stella:external_mcps"],
     memberRole: "owner",
     organizationId: toSafeId<"organization">("org_1"),
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
@@ -140,13 +142,46 @@ describe("external MCP gateway tools", () => {
     consumeMcpGatewayRateLimitMock.mockResolvedValue(true);
   });
 
+  for (const mode of MCP_MODES) {
+    for (const grantedScopes of [[], ["stella:external_mcps"]]) {
+      if (mode === "advanced" && grantedScopes.length > 0) {
+        continue;
+      }
+      test(`skips connector I/O in ${mode} with ${grantedScopes.length} grants`, async () => {
+        const context = { ...createFailingContext(), grantedScopes };
+        expect(
+          await listGatewayExternalMcpTools({ context, mode, dependencies }),
+        ).toEqual([]);
+        const result = await callGatewayExternalMcpTool({
+          args: {},
+          context,
+          mode,
+          toolName: cachedTool.exposedName,
+          dependencies,
+        });
+        const item = result.content.at(0);
+        const parsed: ToolErrorEnvelope | undefined =
+          item?.type === "text" ? JSON.parse(item.text) : undefined;
+        expect(parsed?.error.code).toBe("unknown_tool");
+        expect(loadActiveMcpConnectionsForUserMock).not.toHaveBeenCalled();
+        expect(refreshCachedMcpToolsForConnectionMock).not.toHaveBeenCalled();
+        expect(consumeMcpGatewayRateLimitMock).not.toHaveBeenCalled();
+        expect(proxyMcpToolCallMock).not.toHaveBeenCalled();
+      });
+    }
+  }
+
   test("refreshes missing cached tools before exposing existing connections", async () => {
     const context = createContext([
       [row({ cachedTools: null })],
       [row({ cachedTools: [cachedTool] })],
     ]);
 
-    const tools = await listGatewayExternalMcpTools({ context, dependencies });
+    const tools = await listGatewayExternalMcpTools({
+      mode: "advanced",
+      context,
+      dependencies,
+    });
 
     expect(refreshCachedMcpToolsForConnectionMock).toHaveBeenCalledWith({
       connectionId,
@@ -166,7 +201,11 @@ describe("external MCP gateway tools", () => {
       thirdPartyOutboundPermit: undefined,
     };
     expect(
-      await listGatewayExternalMcpTools({ context, dependencies }),
+      await listGatewayExternalMcpTools({
+        mode: "advanced",
+        context,
+        dependencies,
+      }),
     ).toEqual([]);
     expect(refreshCachedMcpToolsForConnectionMock).not.toHaveBeenCalled();
   });
@@ -180,6 +219,7 @@ describe("external MCP gateway tools", () => {
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
     const rejection: unknown = await listGatewayExternalMcpTools({
+      mode: "advanced",
       context,
       dependencies,
     })
@@ -193,6 +233,7 @@ describe("external MCP gateway tools", () => {
     const context = createFailingContext();
 
     const result = await callGatewayExternalMcpTool({
+      mode: "advanced",
       args: {},
       context,
       toolName: "mcp__registry__lookup",
@@ -221,6 +262,7 @@ describe("external MCP gateway tools", () => {
     const context = createContext([[row({ cachedTools: [cachedTool] })]]);
 
     await callGatewayExternalMcpTool({
+      mode: "advanced",
       args: {},
       context,
       toolName: "mcp__registry__lookup",
@@ -240,6 +282,7 @@ describe("external MCP gateway tools", () => {
     const context = createContext([[row({ cachedTools: [cachedTool] })]]);
 
     const result = await callGatewayExternalMcpTool({
+      mode: "advanced",
       args: {},
       context,
       toolName: "mcp__registry__lookup",
@@ -252,6 +295,59 @@ describe("external MCP gateway tools", () => {
     expect(parsed?.error.code).toBe("rate_limited");
     expect(parsed?.error.retryable).toBe(true);
     expect(result.isError).toBe(true);
+    expect(proxyMcpToolCallMock).not.toHaveBeenCalled();
+  });
+
+  test("read_only writePolicy hides and blocks non-read-only tools in the gateway", async () => {
+    const readTool = {
+      exposedName: "mcp__registry__lookup",
+      inputSchema: { type: "object", properties: {} },
+      rawName: "lookup",
+      readOnlyHint: true,
+    } satisfies CachedMcpToolDefinition;
+    const writeTool = {
+      exposedName: "mcp__registry__delete",
+      inputSchema: { type: "object", properties: {} },
+      rawName: "delete",
+      readOnlyHint: false,
+    } satisfies CachedMcpToolDefinition;
+    const unannotatedTool = {
+      exposedName: "mcp__registry__unknown",
+      inputSchema: { type: "object", properties: {} },
+      rawName: "unknown",
+    } satisfies CachedMcpToolDefinition;
+
+    loadActiveMcpConnectionsForUserMock.mockResolvedValue({
+      status: "loaded",
+      connections: [{ ...activeConnection, writePolicy: "read_only" }],
+    });
+
+    const listContext = createContext([
+      [row({ cachedTools: [readTool, writeTool, unannotatedTool] })],
+    ]);
+    const listed = await listGatewayExternalMcpTools({
+      mode: "advanced",
+      context: listContext,
+      dependencies,
+    });
+    expect(listed.map((t) => t.cachedTool.exposedName)).toEqual([
+      "mcp__registry__lookup",
+    ]);
+
+    const callContext = createContext([
+      [row({ cachedTools: [readTool, writeTool, unannotatedTool] })],
+    ]);
+    const callResult = await callGatewayExternalMcpTool({
+      mode: "advanced",
+      args: {},
+      context: callContext,
+      toolName: "mcp__registry__delete",
+      dependencies,
+    });
+    const item = callResult.content.at(0);
+    const parsed: ToolErrorEnvelope | undefined =
+      item?.type === "text" ? JSON.parse(item.text) : undefined;
+    expect(parsed?.error.code).toBe("unknown_tool");
     expect(proxyMcpToolCallMock).not.toHaveBeenCalled();
   });
 });

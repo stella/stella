@@ -27,6 +27,7 @@ import type { AppServerClient } from "./app-server-client";
 import { readableCodexMessage } from "./errors";
 import {
   CODEX_APPROVALS_REVIEWER,
+  type CodexFolderTrust,
   type CodexThreadSettings,
   SkillsListResponseSchema,
   ThreadResponseSchema,
@@ -313,9 +314,52 @@ const filePermissions = (input: HarnessTurnInput, network: boolean) => {
   });
 };
 
+/** A folder and every folder above it, up to the root. */
+const withFoldersAbove = (folder: string): string[] => {
+  const above = path.dirname(folder);
+  return above === folder ? [folder] : [folder, ...withFoldersAbove(above)];
+};
+
+/** Codex looks a folder up by its path, on Windows with ASCII letters folded. */
+const folderKey = (folder: string) =>
+  process.platform === "win32"
+    ? folder.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase())
+    : folder;
+
+/**
+ * A run takes its settings from stella alone: none from the folder it works
+ * in, as with Claude Code. Codex reads `.codex` in that folder and in those
+ * above it, up to the project's root, unless each is named here; an unnamed
+ * folder follows what the home has recorded, which this overrides. Codex
+ * looks up the path it was given and the one it resolves to, so both are
+ * named, and a run whose folder cannot be resolved does not start.
+ */
+const runFolderTrust = async (
+  workspaceDir: string,
+): Promise<Result<CodexFolderTrust, HarnessStartError>> => {
+  const given = path.resolve(workspaceDir);
+  const real = await realPathOf(given);
+  if (real === null) {
+    return Result.err(
+      new HarnessStartError({
+        reason: "start_rejected",
+        message: "The run's folder could not be read.",
+      }),
+    );
+  }
+  return Result.ok(
+    Object.fromEntries(
+      [given, real]
+        .flatMap(withFoldersAbove)
+        .map((folder) => [folderKey(folder), { trust_level: "untrusted" }]),
+    ),
+  );
+};
+
 const threadParams = (
   input: HarnessTurnInput,
   disabledSkills: readonly string[],
+  projects: CodexFolderTrust,
 ): Result<CodexThreadSettings, HarnessStartError> => {
   if (
     !MCP_SERVER_NAME.test(input.mcp.serverName) ||
@@ -347,6 +391,7 @@ const threadParams = (
       : { sandbox: SANDBOX_MODE[input.policy.fs] }),
     developerInstructions: input.instructions,
     config: {
+      projects,
       // Codex's own web search follows the permission level: live rather
       // than from its cached index where the level runs it without asking,
       // and off where a search would need the member's approval.
@@ -439,6 +484,7 @@ const startThread = async (
  */
 const completionThreadParams = (
   input: HarnessCompletionInput,
+  projects: CodexFolderTrust,
 ): CodexThreadSettings => ({
   model: input.model,
   cwd: input.workspaceDir,
@@ -446,15 +492,24 @@ const completionThreadParams = (
   approvalsReviewer: CODEX_APPROVALS_REVIEWER,
   sandbox: "read-only",
   developerInstructions: input.instructions,
-  config: { web_search: WEB_SEARCH_MODE.off },
+  config: { projects, web_search: WEB_SEARCH_MODE.off },
 });
 
 /** Open a fresh thread for a completion. */
 export const openCompletionThread = async (
   client: AppServerClient,
   input: HarnessCompletionInput,
-): Promise<Result<OpenedThread, HarnessStartError>> =>
-  await startThread(client, completionThreadParams(input), { type: "fresh" });
+): Promise<Result<OpenedThread, HarnessStartError>> => {
+  const projects = await runFolderTrust(input.workspaceDir);
+  if (Result.isError(projects)) {
+    return Result.err(projects.error);
+  }
+  return await startThread(
+    client,
+    completionThreadParams(input, projects.value),
+    { type: "fresh" },
+  );
+};
 
 /** How a turn's thread carries on a session Codex already holds. */
 type Reopening = {
@@ -545,7 +600,11 @@ export const openThread = async (
   if (Result.isError(disabledSkills)) {
     return disabledSkills;
   }
-  const settings = threadParams(input, disabledSkills.value);
+  const projects = await runFolderTrust(input.workspaceDir);
+  if (Result.isError(projects)) {
+    return Result.err(projects.error);
+  }
+  const settings = threadParams(input, disabledSkills.value, projects.value);
   if (Result.isError(settings)) {
     return Result.err(settings.error);
   }

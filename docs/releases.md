@@ -105,9 +105,19 @@ proof starts. A deployed journey that reads such data names itself to
 `/smoke/scheduled-jobs/journey-prerequisites`, which brings the jobs declared
 for it in `apps/api/src/lib/smoke-session/journey-prerequisites.ts` ahead of
 every other due job and reports each one's latest run. The journey waits up to
-10 minutes for those runs and fails with the run's error, or the list's own
-failure code, when a run cannot refresh what the journey reads. The route has
-the same smoke-secret and staging-origin gates as `/smoke/scheduled-jobs`.
+31 minutes for those runs and fails with the run's error, or the list's own
+failure code when a run cannot refresh what the journey reads.
+
+If a successful refresh job records a transport or access failure for a
+previously verified, now stale EU list, the staging journey checks the
+Commission feed independently without credentials. A refusal, server error
+or redirect loop produces a warning. The API must report that exact stale
+edition as unavailable, return no EU matches, withhold overall clearance,
+and screen another list verified during the run. A reachable feed, an
+inconclusive probe, a failed job, a held update or a parsing error still
+blocks promotion. Production freshness limits remain unchanged.
+
+The route has the same smoke-secret and staging-origin gates as `/smoke/scheduled-jobs`.
 
 Hosted deployment configuration must set `DEPLOY_ENVIRONMENT=staging` on the
 staging API and `DEPLOY_ENVIRONMENT=production` on the production API. The marker
@@ -252,8 +262,11 @@ by the RC run.
    Package versions remain Changesets-owned. Desktop reruns
    resume the build or carry-forward path and its publication steps. GitHub
    Latest advances only after the desktop assets are ready.
-10. Squash-merge the release pull request through the ordinary queue once its
-    checks pass. Its release-branch commit is not an ancestor of `main`; the
+10. Leave the release pull request open through staging and finalization.
+    The tag workflow queues it automatically once the final tag points at
+    the exact PR head. The queue checks that identity before accepting a
+    stable version bump. Later CLI changesets on `main` wait for the next cut.
+    The release-branch commit is not an ancestor of `main`. The
     squash merge does not retag, rebuild or refresh the release branch. Autofix
     leaves `release/v*` heads untouched, and their branch rules prohibit force
     pushes and deletion. `main` does not require a branch to be up to date, so
@@ -320,6 +333,11 @@ the previous stable release. Only events stamped with
 excluded. An `unclassified`
 failure, or a new handler/error-class/code fingerprint occurring at least three
 times, makes the release unhealthy; an unavailable query makes it inconclusive.
+A healthy verdict also requires a fresh successful runtime check from the
+configured deployment repository. The check covers service readiness,
+deployment alarms and recent web errors. Missing evidence or a failed check
+makes an otherwise healthy result inconclusive (`runtime_unverified`).
+Inspect the private runtime run before retrying the health workflow.
 The workflow uploads `release-health.json` and alerts on a non-healthy verdict.
 It uses `POSTHOG_RELEASE_HEALTH_API_KEY` for query read and
 `POSTHOG_PROJECT_ID` to identify the project.

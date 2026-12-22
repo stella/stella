@@ -70,7 +70,10 @@ const readJson = async <TSchema extends v.GenericSchema>(
   return parsed.output;
 };
 
-type BlockingReport = Exclude<JourneyPrerequisiteReport, { state: "ready" }>;
+type BlockingReport = Extract<JourneyPrerequisiteReport, { detail: string }>;
+export type JourneyReadiness =
+  | { state: "ready" }
+  | Extract<JourneyPrerequisiteReport, { state: "eu-fetch-failed" }>;
 
 /** The reports in `state`; the state decides, the detail only explains. */
 const reportsIn = (
@@ -78,9 +81,7 @@ const reportsIn = (
   state: BlockingReport["state"],
 ): BlockingReport[] =>
   reports.flatMap((report) =>
-    report.state !== JOURNEY_PREREQUISITE_STATE.ready && report.state === state
-      ? [report]
-      : [],
+    "detail" in report && report.state === state ? [report] : [],
   );
 
 const describeReports = (reports: readonly BlockingReport[]) =>
@@ -90,7 +91,8 @@ const describeReports = (reports: readonly BlockingReport[]) =>
 
 /**
  * Brings a deployed journey's scheduled jobs forward and waits until each has
- * run and established what the journey reads. Throws with the job's own
+ * run. A reported transport failure requires a separate screening proof.
+ * Throws with the job's own
  * error or failure code when one cannot, and with what is still pending when
  * the wait runs out, so the journey never judges data a job has not refreshed.
  */
@@ -104,11 +106,11 @@ export const establishJourneyPrerequisites = async ({
   now = Date.now,
   sleep = async (ms) => await delay(ms),
   timeoutMs = JOURNEY_PREREQUISITE_TIMEOUT_MS,
-}: EstablishJourneyPrerequisitesOptions): Promise<void> => {
+}: EstablishJourneyPrerequisitesOptions): Promise<JourneyReadiness> => {
   const requestHeaders = { ...headers, "x-smoke-secret": secret };
   const forwardUrl = new URL(JOURNEY_PREREQUISITES_PATH, apiUrl);
   forwardUrl.searchParams.set("journey", journey);
-  const { dueAt } = await readJson(
+  const { dueAt, jobIds } = await readJson(
     await fetcher(forwardUrl, { method: "POST", headers: requestHeaders }),
     journeyPrerequisitesForwardSchema,
     `POST ${JOURNEY_PREREQUISITES_PATH}`,
@@ -117,7 +119,7 @@ export const establishJourneyPrerequisites = async ({
   reportUrl.searchParams.set("since", dueAt);
   const deadline = now() + timeoutMs;
 
-  const poll = async (): Promise<void> => {
+  const poll = async (): Promise<JourneyReadiness> => {
     const { prerequisites } = await readJson(
       await fetcher(reportUrl, { method: "GET", headers: requestHeaders }),
       journeyPrerequisitesReportSchema,
@@ -129,12 +131,27 @@ export const establishJourneyPrerequisites = async ({
         `The ${journey} journey's scheduled jobs failed: ${describeReports(failed)}`,
       );
     }
+    if (
+      prerequisites.length !== jobIds.length ||
+      jobIds.some(
+        (id) =>
+          prerequisites.filter((report) => report.jobId === id).length !== 1,
+      )
+    ) {
+      throw new Error(
+        "The prerequisite report does not cover the requested jobs",
+      );
+    }
     const pending = reportsIn(
       prerequisites,
       JOURNEY_PREREQUISITE_STATE.pending,
     );
     if (pending.length === 0) {
-      return;
+      return (
+        prerequisites.find(
+          (report) => report.state === JOURNEY_PREREQUISITE_STATE.euFetchFailed,
+        ) ?? { state: JOURNEY_PREREQUISITE_STATE.ready }
+      );
     }
     if (now() >= deadline) {
       throw new Error(
@@ -142,9 +159,9 @@ export const establishJourneyPrerequisites = async ({
       );
     }
     await sleep(intervalMs);
-    await poll();
+    return await poll();
   };
-  await poll();
+  return await poll();
 };
 
 /**
@@ -155,12 +172,12 @@ export const establishJourneyPrerequisites = async ({
  */
 export const establishDeployedJourneyPrerequisites = async (
   journey: JourneyPrerequisiteId,
-): Promise<void> => {
+): Promise<JourneyReadiness> => {
   const signIn = readJourneySignIn();
   if (signIn.type !== JOURNEY_SIGN_IN.smokeSession) {
-    return;
+    return { state: JOURNEY_PREREQUISITE_STATE.ready };
   }
-  await establishJourneyPrerequisites({
+  return await establishJourneyPrerequisites({
     apiUrl: E2E_API_ORIGIN,
     headers: readJourneyEdgeHeaders(),
     journey,

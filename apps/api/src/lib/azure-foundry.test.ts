@@ -243,14 +243,22 @@ describe("a deployment's underlying model", () => {
         family: "openai",
         servedModel: "gpt-5.4-mini-2026-03-17",
       }),
-    ).toEqual({ family: "openai", catalogModelId: "gpt-5.4-mini" });
+    ).toEqual({
+      provider: "azure_foundry",
+      family: "openai",
+      catalogModelId: "gpt-5.4-mini",
+    });
     expect(
       azureFoundryDeploymentModel({
         name: "reviewer",
         family: "anthropic",
         servedModel: "claude-opus-5-5",
       }),
-    ).toEqual({ family: "anthropic", catalogModelId: "claude-opus-5-5" });
+    ).toEqual({
+      provider: "azure_foundry",
+      family: "anthropic",
+      catalogModelId: "claude-opus-5-5",
+    });
   });
 
   test("a report that repeats the deployment name, or names no catalog model, is no model", () => {

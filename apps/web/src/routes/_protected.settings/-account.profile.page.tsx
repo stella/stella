@@ -9,6 +9,7 @@ import {
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { CONFIRMATION_OTP_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
 import {
   DestructiveActionConfirmation,
@@ -524,7 +525,7 @@ function ProfilePageBody() {
                     dir="ltr"
                     id="otp-input"
                     placeholder="123456"
-                    maxLength={6}
+                    maxLength={CONFIRMATION_OTP_LENGTH}
                     inputMode="numeric"
                     pattern="[0-9]*"
                     value={otpCode}
@@ -579,7 +580,8 @@ function ProfilePageBody() {
                   })
                 }
                 disabled={
-                  otpCode.length !== 6 || verifyDeleteMutation.isPending
+                  otpCode.length !== CONFIRMATION_OTP_LENGTH ||
+                  verifyDeleteMutation.isPending
                 }
                 disabledReason={
                   verifyDeleteMutation.isPending

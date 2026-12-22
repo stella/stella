@@ -1,13 +1,13 @@
-# Pin to digest for supply-chain integrity (oven/bun:1.4.5-slim).
+# Pin to digest for supply-chain integrity (oven/bun:1.5.0-slim).
 # Run the JavaScript toolchain on the native build host. Cross-platform
 # installs select the target's optional native packages explicitly; the final
 # image alone belongs to the deployment target.
 ARG PREVIOUS_WEB_IMAGE=runtime-base
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS build-base
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS build-base
 WORKDIR /app
 
-FROM --platform=$TARGETPLATFORM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS runtime-base
+FROM --platform=$TARGETPLATFORM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS runtime-base
 WORKDIR /app
 
 # Standalone image builds may carry assets from one immutable previous image.
@@ -188,6 +188,36 @@ RUN BUN_INSTALL_CACHE_DIR=/tmp/bun-install-cache BUN_INSTALL_GLOBAL_STORE=0 \
 # build context; every other build overlays nothing.
 FROM --platform=$TARGETPLATFORM scratch AS web-client-published
 
+# Assemble the final dist tree (built output + published client overlay +
+# previous-release gap fill) in a throwaway stage so the runtime image receives
+# apps/web/dist in a single layer instead of keeping earlier overwritten and
+# deleted copies in lower OCI layers.
+FROM runtime-base AS web-dist-assemble
+COPY --from=builder /app/apps/web/dist /assembled-dist
+# A published client must hold exactly this build's file names (content-hashed
+# chunks), or it came from another build and the server would reference files
+# it does not carry.
+COPY --from=web-client-published / /tmp/web-client-published/
+RUN published=/tmp/web-client-published client=/assembled-dist/client && \
+    if [ -n "$(find "$published" -type f -print -quit)" ]; then \
+      if [ -n "$(find "$published" -name '*.map' -print -quit)" ]; then \
+        echo "published web client still carries source maps" >&2; exit 1; \
+      fi && \
+      (cd "$published" && find . -type f | LC_ALL=C sort) > /tmp/web-client-published.files && \
+      (cd "$client" && find . -type f | LC_ALL=C sort) > /tmp/web-client-built.files && \
+      if ! cmp -s /tmp/web-client-published.files /tmp/web-client-built.files; then \
+        echo "published web client files differ from this build's" >&2; exit 1; \
+      fi && \
+      cp -a "$published/." "$client/"; \
+    fi
+COPY --chmod=0755 scripts/merge-web-assets.sh /usr/local/bin/merge-web-assets
+COPY --from=previous-web-image /previous-web-assets /tmp/previous-web-assets
+COPY --from=previous-web-image /previous-web-assets.manifest /tmp/previous-web-assets.manifest
+RUN /usr/local/bin/merge-web-assets \
+      /tmp/previous-web-assets \
+      /tmp/previous-web-assets.manifest \
+      /assembled-dist/client
+
 FROM runtime-base AS runner
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
@@ -201,32 +231,7 @@ COPY --from=deps-prod /app/ .
 # manifest tree so the runner never ships or resolves TypeScript source.
 COPY --chown=stella:stella --from=pruner /app/out/json/ .
 COPY --chown=stella:stella --from=builder /app/web-runtime-stage/ .
-COPY --chown=stella:stella --from=builder /app/apps/web/dist ./apps/web/dist
-# A published client must hold exactly this build's file names (content-hashed
-# chunks), or it came from another build and the server would reference files
-# it does not carry.
-COPY --chown=stella:stella --from=web-client-published / /tmp/web-client-published/
-RUN published=/tmp/web-client-published client=/app/apps/web/dist/client && \
-    if [ -n "$(find "$published" -type f -print -quit)" ]; then \
-      if [ -n "$(find "$published" -name '*.map' -print -quit)" ]; then \
-        echo "published web client still carries source maps" >&2; exit 1; \
-      fi && \
-      (cd "$published" && find . -type f | LC_ALL=C sort) > /tmp/web-client-published.files && \
-      (cd "$client" && find . -type f | LC_ALL=C sort) > /tmp/web-client-built.files && \
-      if ! cmp -s /tmp/web-client-published.files /tmp/web-client-built.files; then \
-        echo "published web client files differ from this build's" >&2; exit 1; \
-      fi && \
-      cp -a "$published/." "$client/"; \
-    fi && \
-    rm -rf /tmp/web-client-published /tmp/web-client-published.files /tmp/web-client-built.files
-COPY --chown=stella:stella --chmod=0755 scripts/merge-web-assets.sh /usr/local/bin/merge-web-assets
-COPY --chown=stella:stella --from=previous-web-image /previous-web-assets /tmp/previous-web-assets
-COPY --chown=stella:stella --from=previous-web-image /previous-web-assets.manifest /tmp/previous-web-assets.manifest
-RUN /usr/local/bin/merge-web-assets \
-      /tmp/previous-web-assets \
-      /tmp/previous-web-assets.manifest \
-      /app/apps/web/dist/client && \
-    rm -rf /tmp/previous-web-assets /tmp/previous-web-assets.manifest /usr/local/bin/merge-web-assets
+COPY --chown=stella:stella --from=web-dist-assemble /assembled-dist ./apps/web/dist
 WORKDIR /app/apps/web
 USER stella
 EXPOSE 3002

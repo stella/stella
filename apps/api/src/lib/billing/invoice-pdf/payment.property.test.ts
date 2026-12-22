@@ -3,13 +3,12 @@ import fc from "fast-check";
 
 import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { buildPayBySquarePayload } from "@stll/invoicing/pay-by-square";
-import { cents } from "@stll/money";
-import { assertProperty } from "@stll/property-testing";
-
 import {
   invoicePaymentState,
   paidAmountOf,
-} from "@/api/lib/billing/invoice-payment-amounts";
+} from "@stll/invoicing/payment-amounts";
+import { cents } from "@stll/money";
+import { assertProperty } from "@stll/property-testing";
 
 import { buildInvoicePaymentPayload } from "./render-helpers";
 import { buildInvoiceTemplateData } from "./typst/data";

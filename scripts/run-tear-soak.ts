@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+
 /**
  * Runs every tracked `*.tear.ts`, `*.tear.tsx`, and `*.system.ts` model across
  * all workspaces with a configurable run count and rotating daily seed for
@@ -39,33 +41,10 @@ const parsePositiveInt = (
   return Number.parseInt(trimmed, 10);
 };
 
-const discoverModels = (): string[] => {
-  const listed = Bun.spawnSync(
-    [
-      "git",
-      "-C",
-      REPO_ROOT,
-      "ls-files",
-      "-z",
-      "--",
-      "*.tear.ts",
-      "*.tear.tsx",
-      "*.system.ts",
-    ],
-    { stdout: "pipe", stderr: "pipe" },
-  );
-  if (listed.exitCode !== 0) {
-    process.stderr.write(
-      `Failed to list Tear models: ${listed.stderr.toString()}\n`,
-    );
-    process.exit(1);
-  }
-  return listed.stdout
-    .toString()
-    .split("\0")
-    .filter((line) => line.length > 0)
-    .toSorted();
-};
+const discoverModels = (): string[] =>
+  trackedPaths(REPO_ROOT, {
+    pathspecs: ["*.tear.ts", "*.tear.tsx", "*.system.ts"],
+  }).toSorted();
 
 const packageDirFor = (repoRelativeFile: string): string => {
   const parts = repoRelativeFile.split("/");

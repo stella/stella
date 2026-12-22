@@ -19,6 +19,7 @@
  * order. So `bun run lint --fix` in a workspace still hands `--fix` to the
  * linter on top of the full check, exactly as before.
  *
+ *   --files           prepare missing Tailwind snapshots for explicit file paths
  *   --config=<name>   main (default), design, result-boundary or tailwind
  *   --fix             the fix pass (the `lint:fix` shape)
  *   --no-type-check   keep the type-aware rules, skip the type check
@@ -28,16 +29,22 @@
  *                     script
  *
  * The linter runs in the caller's working directory with the caller's
- * environment (`GOMEMLIMIT` and the like reach it), its output goes straight
- * to the terminal, and this process exits with the linter's exit code.
+ * environment. During the native rollout only default-format main checks
+ * filter diagnostics. Explicit reporters always get unfiltered output.
  */
 
+import { Result } from "better-result";
+import * as v from "valibot";
+
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { GUARD_ROLLOUT_FILES } from "./guard-rollout-policy";
+import { guardEnforcesLine } from "./guard-rollouts";
 import {
   formatLintCommand,
   lintCommand,
   parseLintArguments,
 } from "./lint-command";
+import { bunLintDecisions } from "./oxlint-presets/bun-lint-decisions";
 
 const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const CRASH_SIGNALS = new Set<string>(["SIGSEGV", "SIGBUS", "SIGABRT"]);
@@ -80,12 +87,86 @@ export const runWithCrashRetry = async (
   return await execute();
 };
 
+const ROLLOUT = "bun-native-lint";
+const nativeCodes = new Set<string>();
+for (const [id, { scope }] of bunLintDecisions) {
+  // All other test rules were already enforced in bunfig.toml.
+  if (
+    scope === "off" ||
+    (scope === "test" && id !== "bun:test/no-interpolation-in-snapshots")
+  ) {
+    continue;
+  }
+  const split = id.lastIndexOf("/");
+  const plugin = split === -1 ? "eslint" : id.slice(0, split);
+  nativeCodes.add(`${plugin}(${id.slice(split + 1)})`);
+}
+
+const lintReport = v.object({
+  diagnostics: v.array(
+    v.object({
+      message: v.string(),
+      code: v.optional(v.string()),
+      filename: v.pipe(v.string(), v.nonEmpty()),
+      severity: v.string(),
+      labels: v.array(
+        v.object({
+          span: v.object({
+            line: v.pipe(v.number(), v.integer(), v.minValue(1)),
+            column: v.number(),
+          }),
+        }),
+      ),
+    }),
+  ),
+});
+
+export const scopedLintReport = (
+  report: unknown,
+  enforce = (file: string, line: number) =>
+    guardEnforcesLine({ guard: ROLLOUT, file, line }),
+) => {
+  const parsed = v.safeParse(lintReport, report);
+  if (!parsed.success || parsed.output.diagnostics.length === 0) {
+    return undefined;
+  }
+  const messages: string[] = [];
+  const deferred = new Map<string, number>();
+  for (const { message, code, filename, severity, labels } of parsed.output
+    .diagnostics) {
+    const span = labels.at(0)?.span;
+    if (
+      severity === "error" &&
+      code !== undefined &&
+      nativeCodes.has(code) &&
+      span !== undefined &&
+      !enforce(filename, span.line)
+    ) {
+      deferred.set(code, (deferred.get(code) ?? 0) + 1);
+      continue;
+    }
+    const location =
+      span === undefined ? filename : `${filename}:${span.line}:${span.column}`;
+    const rule = code === undefined ? "" : ` ${code}`;
+    messages.push(`${location} ${severity}${rule}: ${message}`);
+  }
+  return { messages, deferred };
+};
+
 const spawnLintOnce = async (
   command: readonly string[],
+  env: NodeJS.ProcessEnv,
+  rollout: boolean,
 ): Promise<LintRunOutcome> => {
-  const child = Bun.spawn([...command], {
-    stdio: ["inherit", "inherit", "inherit"],
-  });
+  const child = Bun.spawn(
+    rollout ? [...command, "--format=json"] : [...command],
+    {
+      env,
+      stdin: "inherit",
+      stdout: rollout ? "pipe" : "inherit",
+      stderr: "inherit",
+    },
+  );
   const handlers = FORWARDED_SIGNALS.map((signal) => {
     const handler = () => {
       child.kill(signal);
@@ -94,7 +175,35 @@ const spawnLintOnce = async (
     return [signal, handler] as const;
   });
   try {
+    const stdout =
+      child.stdout === undefined
+        ? undefined
+        : await new Response(child.stdout).text();
     await child.exited;
+    if (
+      stdout !== undefined &&
+      child.exitCode === 1 &&
+      child.signalCode === null
+    ) {
+      const report = scopedLintReport(
+        Result.try((): unknown => JSON.parse(stdout)).unwrapOr(undefined),
+      );
+      if (report !== undefined) {
+        for (const [code, count] of report.deferred) {
+          console.error(`lint rollout: ${code} ${count} on unchanged lines`);
+        }
+        for (const message of report.messages) {
+          console.error(message);
+        }
+        return {
+          exitCode: report.messages.length === 0 ? 0 : 1,
+          signalCode: null,
+        };
+      }
+    }
+    if (stdout && child.exitCode !== 0) {
+      process.stdout.write(stdout);
+    }
     return {
       exitCode: child.exitCode,
       signalCode: child.signalCode,
@@ -107,7 +216,8 @@ const spawnLintOnce = async (
 };
 
 if (import.meta.main) {
-  const parsed = parseLintArguments(process.argv.slice(2));
+  const scoped = process.argv[2] === "--files";
+  const parsed = parseLintArguments(process.argv.slice(scoped ? 3 : 2));
   if ("error" in parsed) {
     console.error(`lint: ${parsed.error}`);
     process.exit(2);
@@ -117,9 +227,19 @@ if (import.meta.main) {
     console.log(formatLintCommand(command));
     process.exit(0);
   }
-  const outcome = await runWithCrashRetry(
-    async () => await spawnLintOnce(command),
-  );
+  const rollout =
+    GUARD_ROLLOUT_FILES[ROLLOUT]?.type === "changed-lines" &&
+    (parsed.options.config ?? "main") === "main" &&
+    !parsed.args.some((arg) => arg === "-f" || arg.startsWith("--format"));
+  const run = async (env: NodeJS.ProcessEnv) =>
+    await runWithCrashRetry(
+      async () => await spawnLintOnce(command, env, rollout),
+    );
+  const outcome = scoped
+    ? await (
+        await import("./generate-tailwind-classes")
+      ).withFileLintCache(parsed.args, process.env, run)
+    : await run(process.env);
   if (outcome.signalCode !== null) {
     // Die the way the linter did, so a caller sees the same termination.
     process.kill(process.pid, outcome.signalCode);

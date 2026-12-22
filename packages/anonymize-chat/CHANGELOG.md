@@ -1,5 +1,31 @@
 # @stll/anonymize-chat
 
+## 0.6.0
+
+### Minor Changes
+
+- [#12079](https://github.com/stella/stella/pull/12079) [`463768b`](https://github.com/stella/stella/commit/463768b2d237ad75ebc660adac80b3c89f7c5fcf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose document text preparation and matching with original character offsets across whitespace and Unicode differences.
+
+## 0.5.1
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/text-normalize@0.9.2
+
+## 0.5.0
+
+### Minor Changes
+
+- [#11262](https://github.com/stella/stella/pull/11262) [`86717d6`](https://github.com/stella/stella/commit/86717d63502c8c10adb8b96212eccf7672c9a901) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Every refusal at the anonymized boundary has its own code, and `CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND` says which ones a client may offer to send without anonymization; this replaces `createThirdPartyBoundaryRefusalPayload`, `isThirdPartyBoundaryRefusalPayload` and `isThirdPartyBoundaryRefusalError`, removed from `@stll/anonymize-chat` in this release.
+
+- [#11308](https://github.com/stella/stella/pull/11308) [`0720898`](https://github.com/stella/stella/commit/07208989af241809b1af11c1af3be7cf8b53b1a0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `CHAT_TRANSPORT_ERROR_CODE` names an attachment an earlier message holds (`earlierAttachmentRefusal`) and a connector's tool whose name anonymizing would change (`connectorToolNameRefusal`); both may be sent without anonymization.
+
+### Patch Changes
+
+- [#11309](https://github.com/stella/stella/pull/11309) [`42b4143`](https://github.com/stella/stella/commit/42b41438df6e1b3f99adb7c342d005fac3918b2e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `@stll/anonymize-wasm` to `4.1.0`.
+
 ## 0.4.1
 
 ### Patch Changes

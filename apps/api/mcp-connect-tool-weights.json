@@ -16,34 +16,34 @@
     {
       "name": "case_law_coverage",
       "nameChars": 17,
-      "descriptionChars": 284,
-      "inputSchemaChars": 463,
-      "totalChars": 764,
+      "descriptionChars": 271,
+      "inputSchemaChars": 475,
+      "totalChars": 763,
       "estimatedTokens": 294
     },
     {
       "name": "check_counterparty",
       "nameChars": 18,
       "descriptionChars": 400,
-      "inputSchemaChars": 4246,
-      "totalChars": 4664,
-      "estimatedTokens": 1909
+      "inputSchemaChars": 4251,
+      "totalChars": 4669,
+      "estimatedTokens": 1911
     },
     {
       "name": "compare_documents",
       "nameChars": 17,
       "descriptionChars": 179,
-      "inputSchemaChars": 3489,
-      "totalChars": 3685,
-      "estimatedTokens": 1520
+      "inputSchemaChars": 3505,
+      "totalChars": 3701,
+      "estimatedTokens": 1526
     },
     {
       "name": "compare_documents_download",
       "nameChars": 26,
       "descriptionChars": 519,
-      "inputSchemaChars": 3205,
-      "totalChars": 3750,
-      "estimatedTokens": 1518
+      "inputSchemaChars": 3221,
+      "totalChars": 3766,
+      "estimatedTokens": 1524
     },
     {
       "name": "configure_template_fields",
@@ -177,129 +177,129 @@
       "name": "list_audit_log",
       "nameChars": 14,
       "descriptionChars": 122,
-      "inputSchemaChars": 1132,
-      "totalChars": 1268,
-      "estimatedTokens": 517
+      "inputSchemaChars": 1122,
+      "totalChars": 1258,
+      "estimatedTokens": 513
     },
     {
       "name": "list_capabilities",
       "nameChars": 17,
       "descriptionChars": 602,
-      "inputSchemaChars": 851,
-      "totalChars": 1470,
-      "estimatedTokens": 561
+      "inputSchemaChars": 841,
+      "totalChars": 1460,
+      "estimatedTokens": 557
     },
     {
       "name": "list_case_law_courts",
       "nameChars": 20,
       "descriptionChars": 82,
-      "inputSchemaChars": 742,
-      "totalChars": 844,
-      "estimatedTokens": 344
+      "inputSchemaChars": 730,
+      "totalChars": 832,
+      "estimatedTokens": 339
     },
     {
       "name": "list_clauses",
       "nameChars": 12,
       "descriptionChars": 303,
-      "inputSchemaChars": 1010,
-      "totalChars": 1325,
-      "estimatedTokens": 526
+      "inputSchemaChars": 1020,
+      "totalChars": 1335,
+      "estimatedTokens": 530
     },
     {
       "name": "list_contacts",
       "nameChars": 13,
       "descriptionChars": 233,
-      "inputSchemaChars": 576,
-      "totalChars": 822,
-      "estimatedTokens": 322
+      "inputSchemaChars": 566,
+      "totalChars": 812,
+      "estimatedTokens": 318
     },
     {
       "name": "list_documents",
       "nameChars": 14,
       "descriptionChars": 402,
-      "inputSchemaChars": 1073,
-      "totalChars": 1489,
-      "estimatedTokens": 586
+      "inputSchemaChars": 883,
+      "totalChars": 1299,
+      "estimatedTokens": 507
     },
     {
       "name": "list_invoices",
       "nameChars": 13,
       "descriptionChars": 356,
-      "inputSchemaChars": 778,
-      "totalChars": 1147,
-      "estimatedTokens": 448
+      "inputSchemaChars": 788,
+      "totalChars": 1157,
+      "estimatedTokens": 452
     },
     {
       "name": "list_matters",
       "nameChars": 12,
       "descriptionChars": 260,
-      "inputSchemaChars": 671,
-      "totalChars": 943,
-      "estimatedTokens": 371
+      "inputSchemaChars": 681,
+      "totalChars": 953,
+      "estimatedTokens": 375
     },
     {
       "name": "list_playbooks",
       "nameChars": 14,
-      "descriptionChars": 192,
-      "inputSchemaChars": 577,
-      "totalChars": 783,
-      "estimatedTokens": 310
+      "descriptionChars": 229,
+      "inputSchemaChars": 587,
+      "totalChars": 830,
+      "estimatedTokens": 326
     },
     {
       "name": "list_properties",
       "nameChars": 15,
       "descriptionChars": 339,
-      "inputSchemaChars": 504,
-      "totalChars": 858,
-      "estimatedTokens": 328
+      "inputSchemaChars": 494,
+      "totalChars": 848,
+      "estimatedTokens": 324
     },
     {
       "name": "list_reader_annotations",
       "nameChars": 23,
       "descriptionChars": 269,
-      "inputSchemaChars": 857,
-      "totalChars": 1149,
-      "estimatedTokens": 455
+      "inputSchemaChars": 847,
+      "totalChars": 1139,
+      "estimatedTokens": 451
     },
     {
       "name": "list_tasks",
       "nameChars": 10,
       "descriptionChars": 257,
-      "inputSchemaChars": 1477,
-      "totalChars": 1744,
-      "estimatedTokens": 705
+      "inputSchemaChars": 1488,
+      "totalChars": 1755,
+      "estimatedTokens": 709
     },
     {
       "name": "list_templates",
       "nameChars": 14,
       "descriptionChars": 466,
-      "inputSchemaChars": 566,
-      "totalChars": 1046,
-      "estimatedTokens": 396
+      "inputSchemaChars": 576,
+      "totalChars": 1056,
+      "estimatedTokens": 400
     },
     {
       "name": "list_time_entries",
       "nameChars": 17,
       "descriptionChars": 372,
-      "inputSchemaChars": 1583,
-      "totalChars": 1972,
-      "estimatedTokens": 790
+      "inputSchemaChars": 1593,
+      "totalChars": 1982,
+      "estimatedTokens": 794
     },
     {
       "name": "lookup_business_registry",
       "nameChars": 24,
       "descriptionChars": 117,
-      "inputSchemaChars": 2503,
-      "totalChars": 2644,
-      "estimatedTokens": 1090
+      "inputSchemaChars": 2504,
+      "totalChars": 2645,
+      "estimatedTokens": 1091
     },
     {
       "name": "lookup_court_proceeding",
       "nameChars": 23,
-      "descriptionChars": 304,
-      "inputSchemaChars": 1358,
-      "totalChars": 1685,
-      "estimatedTokens": 675
+      "descriptionChars": 352,
+      "inputSchemaChars": 1286,
+      "totalChars": 1661,
+      "estimatedTokens": 661
     },
     {
       "name": "mint_web_handoff",
@@ -312,10 +312,10 @@
     {
       "name": "open_case_law_decision",
       "nameChars": 22,
-      "descriptionChars": 201,
+      "descriptionChars": 186,
       "inputSchemaChars": 470,
-      "totalChars": 693,
-      "estimatedTokens": 271
+      "totalChars": 678,
+      "estimatedTokens": 266
     },
     {
       "name": "open_document_version_upload",
@@ -358,6 +358,14 @@
       "estimatedTokens": 567
     },
     {
+      "name": "preview_case_law_results",
+      "nameChars": 24,
+      "descriptionChars": 192,
+      "inputSchemaChars": 616,
+      "totalChars": 832,
+      "estimatedTokens": 329
+    },
+    {
       "name": "preview_cited_provision",
       "nameChars": 23,
       "descriptionChars": 86,
@@ -385,17 +393,17 @@
       "name": "read_case_law_citations",
       "nameChars": 23,
       "descriptionChars": 723,
-      "inputSchemaChars": 1478,
-      "totalChars": 2224,
-      "estimatedTokens": 865
+      "inputSchemaChars": 1462,
+      "totalChars": 2208,
+      "estimatedTokens": 858
     },
     {
       "name": "read_case_law_decision",
       "nameChars": 22,
       "descriptionChars": 524,
-      "inputSchemaChars": 3120,
-      "totalChars": 3666,
-      "estimatedTokens": 1482
+      "inputSchemaChars": 3098,
+      "totalChars": 3644,
+      "estimatedTokens": 1473
     },
     {
       "name": "read_case_law_decision_blocks",
@@ -430,6 +438,14 @@
       "estimatedTokens": 506
     },
     {
+      "name": "read_document_review",
+      "nameChars": 20,
+      "descriptionChars": 236,
+      "inputSchemaChars": 392,
+      "totalChars": 648,
+      "estimatedTokens": 249
+    },
+    {
       "name": "read_file_delivery_text",
       "nameChars": 23,
       "descriptionChars": 269,
@@ -449,9 +465,9 @@
       "name": "read_provision_history",
       "nameChars": 22,
       "descriptionChars": 668,
-      "inputSchemaChars": 1599,
-      "totalChars": 2289,
-      "estimatedTokens": 897
+      "inputSchemaChars": 1586,
+      "totalChars": 2276,
+      "estimatedTokens": 891
     },
     {
       "name": "read_site_notes",
@@ -480,18 +496,18 @@
     {
       "name": "reformat_into_template",
       "nameChars": 22,
-      "descriptionChars": 733,
-      "inputSchemaChars": 1856,
-      "totalChars": 2611,
-      "estimatedTokens": 1025
+      "descriptionChars": 313,
+      "inputSchemaChars": 1499,
+      "totalChars": 1834,
+      "estimatedTokens": 737
     },
     {
       "name": "reformat_into_template_download",
       "nameChars": 31,
-      "descriptionChars": 736,
-      "inputSchemaChars": 2039,
-      "totalChars": 2806,
-      "estimatedTokens": 1106
+      "descriptionChars": 375,
+      "inputSchemaChars": 1682,
+      "totalChars": 2088,
+      "estimatedTokens": 837
     },
     {
       "name": "remove_matter_member",
@@ -504,18 +520,18 @@
     {
       "name": "resolve_case_law_decision",
       "nameChars": 25,
-      "descriptionChars": 493,
+      "descriptionChars": 536,
       "inputSchemaChars": 609,
-      "totalChars": 1127,
-      "estimatedTokens": 427
+      "totalChars": 1170,
+      "estimatedTokens": 441
     },
     {
       "name": "resolve_law_citation",
       "nameChars": 20,
-      "descriptionChars": 719,
+      "descriptionChars": 673,
       "inputSchemaChars": 1797,
-      "totalChars": 2536,
-      "estimatedTokens": 996
+      "totalChars": 2490,
+      "estimatedTokens": 980
     },
     {
       "name": "resolve_rate",
@@ -526,12 +542,20 @@
       "estimatedTokens": 284
     },
     {
+      "name": "run_document_review",
+      "nameChars": 19,
+      "descriptionChars": 328,
+      "inputSchemaChars": 403,
+      "totalChars": 750,
+      "estimatedTokens": 284
+    },
+    {
       "name": "run_playbook",
       "nameChars": 12,
-      "descriptionChars": 272,
+      "descriptionChars": 250,
       "inputSchemaChars": 281,
-      "totalChars": 565,
-      "estimatedTokens": 212
+      "totalChars": 543,
+      "estimatedTokens": 205
     },
     {
       "name": "save_clause",
@@ -576,10 +600,10 @@
     {
       "name": "save_playbook",
       "nameChars": 13,
-      "descriptionChars": 396,
-      "inputSchemaChars": 6303,
-      "totalChars": 6712,
-      "estimatedTokens": 2763
+      "descriptionChars": 411,
+      "inputSchemaChars": 5767,
+      "totalChars": 6191,
+      "estimatedTokens": 2545
     },
     {
       "name": "save_site_notes",
@@ -608,50 +632,50 @@
     {
       "name": "search",
       "nameChars": 6,
-      "descriptionChars": 521,
+      "descriptionChars": 520,
       "inputSchemaChars": 276,
-      "totalChars": 803,
+      "totalChars": 802,
       "estimatedTokens": 291
     },
     {
       "name": "search_across_matters",
       "nameChars": 21,
       "descriptionChars": 151,
-      "inputSchemaChars": 485,
-      "totalChars": 657,
-      "estimatedTokens": 260
+      "inputSchemaChars": 475,
+      "totalChars": 647,
+      "estimatedTokens": 256
     },
     {
       "name": "search_boe_legislation",
       "nameChars": 22,
       "descriptionChars": 547,
-      "inputSchemaChars": 1549,
-      "totalChars": 2118,
-      "estimatedTokens": 836
+      "inputSchemaChars": 1539,
+      "totalChars": 2108,
+      "estimatedTokens": 831
     },
     {
       "name": "search_case_law",
       "nameChars": 15,
-      "descriptionChars": 740,
-      "inputSchemaChars": 6242,
-      "totalChars": 6997,
-      "estimatedTokens": 2853
+      "descriptionChars": 637,
+      "inputSchemaChars": 5008,
+      "totalChars": 5660,
+      "estimatedTokens": 2305
     },
     {
       "name": "search_guidance",
       "nameChars": 15,
       "descriptionChars": 661,
-      "inputSchemaChars": 1789,
-      "totalChars": 2465,
-      "estimatedTokens": 971
+      "inputSchemaChars": 1776,
+      "totalChars": 2452,
+      "estimatedTokens": 966
     },
     {
       "name": "search_legislation",
       "nameChars": 18,
-      "descriptionChars": 715,
-      "inputSchemaChars": 2485,
-      "totalChars": 3218,
-      "estimatedTokens": 1280
+      "descriptionChars": 596,
+      "inputSchemaChars": 2334,
+      "totalChars": 2948,
+      "estimatedTokens": 1178
     },
     {
       "name": "set_field_value",
@@ -719,7 +743,7 @@
     }
   ],
   "totals": {
-    "characters": 157239,
-    "estimatedTokens": 62608
+    "characters": 155590,
+    "estimatedTokens": 61932
   }
 }

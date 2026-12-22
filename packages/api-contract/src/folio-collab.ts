@@ -3,17 +3,15 @@ import * as v from "valibot";
 import { toSafeId } from "./safe-id";
 import type { SafeId } from "./safe-id";
 
+export {
+  FOLIO_COLLAB_RECORD_REFUSAL,
+  FOLIO_COLLAB_SEED_PREPARING_CODE,
+} from "./folio-collab-codes";
+
 export const FOLIO_COLLAB_FLUSH_REQUEST_TYPE = "snapshot-flush-request";
 export const FOLIO_COLLAB_FLUSH_RESPONSE_TYPE = "snapshot-flush-response";
 export const FOLIO_COLLAB_REDIS_RETRY_CLOSE_CODE = 4503;
 export const FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE = 4504;
-
-export const FOLIO_COLLAB_RECORD_REFUSAL = {
-  emptyBatch: "emptyBatch",
-  invalidRecord: "invalidRecord",
-  seqConflict: "seqConflict",
-  staleTerm: "staleTerm",
-} as const;
 
 export const FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME = {
   loaded: "loaded",
@@ -81,5 +79,3 @@ export const parseFolioCollabRoomName = (roomName: string) => {
     FOLIO_COLLAB_ROOM_NAME_PATTERN.exec(roomName)?.groups?.["roomId"];
   return roomId === undefined ? null : toSafeId<"folioCollabRoom">(roomId);
 };
-
-export const FOLIO_COLLAB_SEED_PREPARING_CODE = "folio_collab_seed_preparing";

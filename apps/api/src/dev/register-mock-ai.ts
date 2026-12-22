@@ -10,12 +10,16 @@ import type {
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+import {
+  MOCK_CHAT_PROMPT,
+  MOCK_CHAT_REPLY,
+} from "@stll/api-contract/chat-mock-prompts";
 import {
   REQUEST_SECRET_TOOL_NAME,
   requestSecretInputSchema,
 } from "@stll/api-contract/chat-secret";
 import type { RequestSecretInput } from "@stll/api-contract/chat-secret";
+import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 import { Temporal } from "@stll/time";
 
 import { isMockAI } from "@/api/consts";
@@ -65,10 +69,6 @@ import { registerBatchGenerator } from "@/api/lib/workflow/generate-batch-provid
 // which is what actually proves a reply painted. The "Mock AI" composer badge
 // is the visible signal that the model is stubbed; captures hide it as dev
 // chrome (`data-dev-chrome`).
-const MOCK_REPLY =
-  "Based on the documents in this workspace, the notice periods, governing " +
-  "law, and liability caps are the provisions that differ most. Ask a " +
-  "follow-up to open any of them at the cited passage.";
 
 const CONSULT_WORKER_SYSTEM_MARKER =
   "You are one independent reviewer in a multi-model consultation.";
@@ -484,7 +484,135 @@ function* requestSecretCallChunks({
   };
 }
 
-type CreateDocumentCallChunksOptions = {
+const mockDocxEdits = [
+  {
+    prompt: MOCK_CHAT_PROMPT.reviewDocument,
+    find: "test document",
+    replace: "revised agreement",
+  },
+  {
+    prompt: MOCK_CHAT_PROMPT.editTemplate,
+    find: "test document",
+    replace: "revised agreement",
+  },
+  {
+    prompt: MOCK_CHAT_PROMPT.editDocument,
+    find: "test document",
+    replace: "revised agreement",
+  },
+  {
+    prompt: MOCK_CHAT_PROMPT.editDocumentAgain,
+    find: "revised agreement",
+    replace: "final contract",
+  },
+] as const;
+
+type MockDocxEdit = (typeof mockDocxEdits)[number];
+
+// Both manual surfaces queue suggestions for review. Only the server's
+// automatic tool can pin and write a version of a file.
+const mockDocxVersion = (inputSchema: unknown, edit: MockDocxEdit) => {
+  if (
+    edit.prompt === MOCK_CHAT_PROMPT.editTemplate ||
+    edit.prompt === MOCK_CHAT_PROMPT.reviewDocument
+  ) {
+    const review = v.safeParse(
+      v.object({
+        properties: v.strictObject({
+          operations: v.object({ type: v.literal("array") }),
+        }),
+      }),
+      inputSchema,
+    );
+    if (!review.success) {
+      return panic("The mock manual edit needs a review-only suggest_changes");
+    }
+    return undefined;
+  }
+  const schema = v.safeParse(
+    v.object({
+      properties: v.object({
+        documentVersion: v.object({ enum: v.tuple([v.string()]) }),
+      }),
+    }),
+    inputSchema,
+  );
+  if (!schema.success) {
+    return panic("The mock DOCX edit needs a version-pinned suggest_changes");
+  }
+
+  return schema.output.properties.documentVersion.enum[0];
+};
+
+const mockDocxEdit = (
+  options: Parameters<AnyTextAdapter["chatStream"]>[0],
+  edit: MockDocxEdit,
+) => {
+  const tool = options.tools?.find(
+    ({ name }) => name === FOLIO_AGENT_TOOL_NAMES.suggestChanges,
+  );
+  const documentVersion = mockDocxVersion(tool?.inputSchema, edit);
+  const template = edit.prompt === MOCK_CHAT_PROMPT.editTemplate;
+  const heading = template
+    ? "Editable template blocks:"
+    : "Editable DOCX blocks:";
+  const prompt = extractSystemText(options.systemPrompts);
+  const blocks = v.safeParse(
+    v.pipe(
+      v.string(),
+      v.parseJson(),
+      v.array(
+        v.object({
+          blockId: v.string(),
+          blockContentHash: v.optional(v.string()),
+          text: v.string(),
+        }),
+      ),
+    ),
+    prompt.split(`${heading}\n\`\`\`json\n`).at(1)?.split("\n").at(0),
+  );
+  if (!blocks.success) {
+    return panic("The mock DOCX edit needs the editable blocks prompt");
+  }
+  const block = blocks.output.find(
+    ({ text }) => text === `Stella E2E ${edit.find}.`,
+  );
+  if (!block?.blockContentHash) {
+    return panic("The mock DOCX edit needs the fixture paragraph and its hash");
+  }
+
+  const operation = {
+    type: "replaceInBlock",
+    blockId: block.blockId,
+    precondition: { blockContentHash: block.blockContentHash },
+    find: edit.find,
+    replace: edit.replace,
+  };
+  if (documentVersion !== undefined) {
+    return { documentVersion, operations: [operation] };
+  }
+  const proposal = { ...operation, severity: "low", area: "Wording" };
+  if (template) {
+    return { operations: [proposal] };
+  }
+  // Both spans exist and do not overlap. Only the first precondition
+  // distinguishes the obsolete proposal from an actionable edit.
+  const hash = block.blockContentHash;
+  const previous = {
+    ...proposal,
+    find: "Stella",
+    replace: "Customer",
+    precondition: {
+      blockContentHash: `${hash.slice(0, -1)}${hash.endsWith("0") ? "1" : "0"}`,
+    },
+  };
+  return { operations: [previous, proposal] };
+};
+
+type DocumentCallChunksOptions = {
+  toolCallId: string;
+  toolCallName: string;
+  serialized: string;
   messageId: string;
   model: string;
   runId: string;
@@ -495,20 +623,19 @@ type CreateDocumentCallChunksOptions = {
 };
 
 /**
- * The run `MOCK_CHAT_PROMPT.createDocument` asks for first: the `create-document`
- * call the client answers.
- *
  * @yields Each provider event of the run, after its `RUN_STARTED`.
  */
-async function* createDocumentCallChunks({
+async function* documentCallChunks({
+  toolCallId,
+  toolCallName,
+  serialized,
   messageId,
   model,
   runId,
   streamedArguments,
   threadId,
   timestamp,
-}: CreateDocumentCallChunksOptions): AsyncGenerator<AdapterYieldChunk> {
-  const toolCallId = "mock-create-document-call";
+}: DocumentCallChunksOptions): AsyncGenerator<AdapterYieldChunk> {
   yield {
     type: EventType.TEXT_MESSAGE_START,
     messageId,
@@ -519,15 +646,11 @@ async function* createDocumentCallChunks({
   yield {
     type: EventType.TOOL_CALL_START,
     toolCallId,
-    toolCallName: E2E_CREATE_DOCUMENT_TOOL_NAME,
+    toolCallName,
     parentMessageId: messageId,
     timestamp,
   };
   if (streamedArguments) {
-    const serialized = JSON.stringify({
-      name: E2E_CREATE_DOCUMENT_NAME,
-      source: E2E_STREAMED_CREATE_DOCUMENT_SOURCE,
-    });
     for (
       let offset = 0;
       offset < serialized.length;
@@ -549,10 +672,7 @@ async function* createDocumentCallChunks({
     yield {
       type: EventType.TOOL_CALL_ARGS,
       toolCallId,
-      delta: JSON.stringify({
-        name: E2E_CREATE_DOCUMENT_NAME,
-        source: E2E_CREATE_DOCUMENT_SOURCE,
-      }),
+      delta: serialized,
       model,
       timestamp,
     };
@@ -568,6 +688,36 @@ async function* createDocumentCallChunks({
     usage: mockUsage,
   };
 }
+
+const documentToolCall = (
+  options: Parameters<AnyTextAdapter["chatStream"]>[0],
+  latestUserText: string,
+  edit: MockDocxEdit | undefined,
+) => {
+  if (edit) {
+    const input = mockDocxEdit(options, edit);
+    return {
+      streamedArguments: false,
+      toolCallId: `mock-docx-edit-${options.runId ?? input.documentVersion ?? "template"}`,
+      toolCallName: FOLIO_AGENT_TOOL_NAMES.suggestChanges,
+      serialized: JSON.stringify(input),
+    };
+  }
+  const streamedArguments = latestUserText.includes(
+    MOCK_CHAT_PROMPT.streamToolArguments,
+  );
+  return {
+    streamedArguments,
+    toolCallId: "mock-create-document-call",
+    toolCallName: E2E_CREATE_DOCUMENT_TOOL_NAME,
+    serialized: JSON.stringify({
+      name: E2E_CREATE_DOCUMENT_NAME,
+      source: streamedArguments
+        ? E2E_STREAMED_CREATE_DOCUMENT_SOURCE
+        : E2E_CREATE_DOCUMENT_SOURCE,
+    }),
+  };
+};
 
 async function* mockTextChatStream(
   options: Parameters<AnyTextAdapter["chatStream"]>[0],
@@ -614,14 +764,16 @@ async function* mockTextChatStream(
     return;
   }
 
-  if (createDocumentPhase === "call") {
-    yield* createDocumentCallChunks({
+  const editDocument =
+    messages.at(-1)?.role === "tool"
+      ? undefined
+      : mockDocxEdits.find(({ prompt }) => latestUserText.includes(prompt));
+  if (editDocument || createDocumentPhase === "call") {
+    yield* documentCallChunks({
+      ...documentToolCall(options, latestUserText, editDocument),
       messageId,
       model,
       runId: resolvedRunId,
-      streamedArguments: latestUserText.includes(
-        MOCK_CHAT_PROMPT.streamToolArguments,
-      ),
       threadId: resolvedThreadId,
       timestamp,
     });
@@ -757,7 +909,7 @@ async function* mockTextChatStream(
       delta:
         createDocumentPhase === "reply"
           ? E2E_CREATE_DOCUMENT_REPLY
-          : MOCK_REPLY,
+          : MOCK_CHAT_REPLY,
       model,
       timestamp,
     } satisfies AdapterYieldChunk;

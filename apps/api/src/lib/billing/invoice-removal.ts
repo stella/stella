@@ -632,7 +632,7 @@ const replacementLineDraft = (line: CorrectableLine): InvoiceLineDraft => ({
       : INVOICE_BILLING_PURPOSE.ORDINARY,
   timeEntryId: null,
   expenseId: null,
-  creditedLineId: null,
+  credit: null,
 });
 
 /**

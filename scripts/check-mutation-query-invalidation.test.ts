@@ -1054,6 +1054,12 @@ export const readEntities = () => useQuery({ ...options, ${overrides} });
   }
   expect(violations(fixture("enabled: false"))).toEqual([]);
   expect(
+    violations(fixture('staleTime: 0, retry: false, networkMode: "always"')),
+  ).toEqual([]);
+  expect(
+    violations(fixture('networkMode: "always", queryKey: ["other"]')),
+  ).not.toEqual([]);
+  expect(
     violations(
       fixture(`enabled: config !== null,
     ...(config !== null && JSON.stringify(providers) === JSON.stringify(storedProviders)

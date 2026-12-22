@@ -29,7 +29,7 @@ if ! changed_instructions="$(
   git -C "$repo_root" diff --name-only --no-renames "$comparison_base" HEAD -- "${instruction_paths[@]}" &&
     git -C "$repo_root" diff --name-only --no-renames HEAD -- "${instruction_paths[@]}" &&
     git -C "$repo_root" diff --name-only --no-renames --cached -- "${instruction_paths[@]}" &&
-    git -C "$repo_root" ls-files --others --exclude-standard -- "${instruction_paths[@]}"
+    bun "$(dirname -- "${BASH_SOURCE[0]}")/git-path-list.ts" untracked "$repo_root" "${instruction_paths[@]}"
 )"; then
   echo "error: cannot inspect instruction changes; initialize .ai/shared before checking sync." >&2
   exit 1

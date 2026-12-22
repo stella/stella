@@ -1,6 +1,6 @@
 {
   "name": "@stll/money",
-  "version": "0.4.1",
+  "version": "0.5.2",
   "description": "Branded minor-unit monetary amounts and currency-safe billing arithmetic.",
   "keywords": [
     "billing",
@@ -26,6 +26,14 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "esnext"
+    ]
+  },
   "exports": {
     ".": "./src/index.ts"
   },
@@ -34,11 +42,11 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/money",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/money",
     "prepack": "bun run build"
@@ -50,7 +58,6 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
-    "fast-check": "catalog:",
-    "tsdown": "catalog:"
+    "fast-check": "catalog:"
   }
 }

@@ -2,11 +2,8 @@ import { Result } from "better-result";
 import {
   afterAll,
   beforeAll,
-  beforeEach,
   describe,
   expect,
-  type Mock,
-  mock,
   setDefaultTimeout,
   test,
 } from "bun:test";
@@ -22,22 +19,33 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { apiKeysRoute } from "@/api/handlers/api-keys/routes";
 import { desktopRegistryRoute } from "@/api/handlers/desktop-registry/routes";
 import { getAuth } from "@/api/lib/auth";
-import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { toSafeId } from "@/api/lib/branded-types";
 import { authorizeDesktopRegistry } from "@/api/lib/business-registries/desktop/auth";
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
-import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
+import {
+  McpAuthenticationError,
+  McpOrganizationAccessError,
+} from "@/api/mcp/errors";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
-import { signInHuman } from "@/api/tests/helpers/human-session";
+import {
+  createHumanSession,
+  signInHuman,
+} from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import {
+  authorizeOAuthClient,
+  consentAndExchange,
+  continueOAuthClient,
   grantOAuthClient,
   isOAuthTokenActive,
+  OAUTH_ORGANIZATION_PAGE_PATH,
+  readSignedQuery,
   refreshOAuthGrant,
   registerOAuthClient,
 } from "@/api/tests/helpers/oauth-grant";
@@ -46,10 +54,6 @@ import type {
   RegisteredOAuthClient,
 } from "@/api/tests/helpers/oauth-grant";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-
-const testFetchState = createTestFetch();
 
 const routeServer = serveRoutesForTest([
   ...apiKeysRoute,
@@ -57,7 +61,6 @@ const routeServer = serveRoutesForTest([
 ]);
 afterAll(async () => {
   await routeServer.stop();
-  testFetchState.restore();
   await releaseAgentAuthTestDb();
 });
 
@@ -68,28 +71,8 @@ afterAll(async () => {
 
 setDefaultTimeout(120_000);
 
-// The MCP verifier loads the signing keys over HTTP; serve that one address
-// from the real auth handler so the token path runs unchanged.
-const passThroughFetch = globalThis.fetch;
-let fetchSpy: Mock<typeof globalThis.fetch>;
-let serveJwks: typeof fetch;
-
 beforeAll(async () => {
   await initAgentAuthTestDb();
-  const jwksUrl = getAuthEndpointUrl("jwks");
-  serveJwks = Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request =
-        input instanceof Request
-          ? new Request(input, init)
-          : new Request(String(input), init);
-      if (request.url === jwksUrl) {
-        return await sendAuthRequest(getAuth(), request);
-      }
-      return await passThroughFetch(input, init);
-    },
-    { preconnect: passThroughFetch.preconnect },
-  );
 });
 
 const BASE = "http://localhost";
@@ -248,29 +231,54 @@ const inviteIntoOrganization = async ({
   await invitee.setActiveOrganization(organizationId);
 };
 
-/** Whether an OAuth access token opens an MCP request context. */
-const opensMcpContext = async (accessToken: string): Promise<boolean> => {
-  const session = await authenticateMcpRequest(accessToken, {
+const grantForOrganization = async (
+  browser: HumanBrowser,
+  client: RegisteredOAuthClient,
+  organizationId: string,
+) => {
+  const { codeVerifier, redirect } = await authorizeOAuthClient(
+    browser,
+    client,
+  );
+  expect(redirect.pathname).toBe(OAUTH_ORGANIZATION_PAGE_PATH);
+  await browser.setActiveOrganization(organizationId);
+  const consentPage = await continueOAuthClient({
+    browser,
+    signedQuery: readSignedQuery(redirect),
+  });
+  return await consentAndExchange({
+    browser,
+    client,
+    codeVerifier,
+    consentPage,
+  });
+};
+
+const readMcpMembership = async (grant: OAuthGrant) => {
+  const session = await authenticateMcpRequest(grant.accessToken, {
     resolveApiKeySession: resolveMachineApiKeySession,
   });
   if (session.isErr()) {
-    return false;
+    expect(McpAuthenticationError.is(session.error)).toBe(true);
+    return { status: "refused" } as const;
   }
-  const context = await Result.tryPromise(
-    async () =>
+  const context = await Result.tryPromise({
+    try: async () =>
       await resolveMcpSessionContext(session.value, {
         request: new Request(`${BASE}/mcp`, { method: "POST" }),
       }),
-  );
-  return context.isOk();
-};
-
-beforeEach(() => {
-  fetchSpy = Object.assign(mock(serveJwks), {
-    preconnect: globalThis.fetch.preconnect,
+    catch: (error) => error,
   });
-  testFetchState.set(asFetchMock(fetchSpy));
-});
+  if (context.isErr()) {
+    expect(McpOrganizationAccessError.is(context.error)).toBe(true);
+    return { status: "refused" } as const;
+  }
+  return {
+    status: "admitted",
+    organizationId: context.value.organizationId,
+    userId: context.value.userId,
+  } as const;
+};
 
 describe("organization member credential lifecycle", () => {
   test("removing a member ends every credential they hold in that organization, and re-inviting them restores none", async () => {
@@ -359,14 +367,36 @@ describe("organization member credential lifecycle", () => {
 
     const oauthClient = await registerOAuthClient();
     const firstGrant = await grantOAuthClient(member, oauthClient);
-    expect(await opensMcpContext(firstGrant.accessToken)).toBe(true);
+    const retained = await createHumanSession({
+      email: memberEmail,
+      orgName: "Continuing membership",
+      orgSlugPrefix: "continuing-membership",
+    });
+    const retainedGrant = await grantForOrganization(
+      retained.browser,
+      oauthClient,
+      retained.organizationId,
+    );
+    const originalMembership = {
+      status: "admitted",
+      organizationId: toSafeId<"organization">(organization.id),
+      userId: member.userId,
+    } as const;
+    const retainedMembership = {
+      status: "admitted",
+      organizationId: toSafeId<"organization">(retained.organizationId),
+      userId: member.userId,
+    } as const;
+    expect(await readMcpMembership(firstGrant)).toEqual(originalMembership);
+    expect(await readMcpMembership(retainedGrant)).toEqual(retainedMembership);
 
     await auth.api.removeMember({
       body: { memberIdOrEmail: memberEmail, organizationId: organization.id },
       headers: owner.headers(),
     });
-    expect(await opensMcpContext(firstGrant.accessToken)).toBe(false);
+    expect(await readMcpMembership(firstGrant)).toEqual({ status: "refused" });
 
+    expect(await readMcpMembership(retainedGrant)).toEqual(retainedMembership);
     const returningMember = await signInHuman(memberEmail);
     await inviteIntoOrganization({
       owner,
@@ -376,8 +406,13 @@ describe("organization member credential lifecycle", () => {
 
     // The access token is still within its lifetime and its signature is
     // valid; the new membership is a different row, so it no longer opens.
-    expect(await opensMcpContext(firstGrant.accessToken)).toBe(false);
-    const secondGrant = await grantOAuthClient(returningMember, oauthClient);
-    expect(await opensMcpContext(secondGrant.accessToken)).toBe(true);
+    expect(await readMcpMembership(firstGrant)).toEqual({ status: "refused" });
+    const secondGrant = await grantForOrganization(
+      returningMember,
+      oauthClient,
+      organization.id,
+    );
+    expect(await readMcpMembership(secondGrant)).toEqual(originalMembership);
+    expect(await readMcpMembership(retainedGrant)).toEqual(retainedMembership);
   });
 });

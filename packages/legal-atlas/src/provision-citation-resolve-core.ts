@@ -483,6 +483,22 @@ const findSection = (
   return found;
 };
 
+/** Offsets in the original prose, before whitespace normalization. */
+export const sectionOffsetsWithProfile = (
+  text: string,
+  profile: ReadableProfile,
+) =>
+  compiledFor(profile).sections.flatMap(({ pattern }) =>
+    Array.from(
+      text.matchAll(
+        pattern.global
+          ? pattern
+          : new RegExp(pattern.source, `${pattern.flags}g`),
+      ),
+      (match) => match.index,
+    ),
+  );
+
 const compile = (profile: ReadableProfile): CompiledResolver => ({
   profile,
   sections: sectionPatterns(profile),
@@ -1341,7 +1357,7 @@ const namesFurtherProvision = (
   resolver: CompiledResolver,
 ): boolean => {
   const blank = (text: string, start: number, end: number) =>
-    `${text.slice(0, start)}${" ".repeat(end - start)}${text.slice(end)}`;
+    `${text.slice(0, start).padEnd(end)}${text.slice(end)}`;
   let residual = after.replace(
     new RegExp(resolver.gazette.source, "giu"),
     (match) => " ".repeat(match.length),

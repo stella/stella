@@ -56,7 +56,7 @@ type QueueRequest = {
 };
 
 const queuePath = (threadId: string) =>
-  `/v1/chat/threads/${encodeURIComponent(threadId)}/queue`;
+  `/v1/chat/threads/${encodeURIComponent(threadId)}/queue` as const;
 
 const messagePath = (threadId: string, messageId: string) =>
   `${queuePath(threadId)}/${encodeURIComponent(messageId)}`;

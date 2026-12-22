@@ -81,32 +81,31 @@ const loadBakedListings = async (): Promise<readonly RegistryToolListing[]> => {
       JSON.parse(await readFile(SNAPSHOT_URL, "utf-8")),
     catch: (cause) => cause,
   });
-  if (Result.isError(parsed) || !Array.isArray(parsed.value)) {
-    return [];
-  }
   const listings: RegistryToolListing[] = [];
-  for (const entry of parsed.value) {
-    // The snapshot is committed, trusted data; project the diff-relevant fields
-    // (name identity + schema shape) with plain guards, no casts.
-    if (!isRecord(entry)) {
-      continue;
-    }
-    const name = entry["name"];
-    const inputSchema = entry["inputSchema"];
-    const description = entry["description"];
-    const cli = entry["cli"];
-    const meta = entry["_meta"];
-    const cliFeatureId = isRecord(cli) ? cli["featureId"] : undefined;
-    const metaFeatureId = isRecord(meta) ? meta["featureId"] : undefined;
-    const featureId =
-      typeof cliFeatureId === "string" ? cliFeatureId : metaFeatureId;
-    if (typeof name === "string" && isRecord(inputSchema)) {
-      listings.push({
-        name,
-        ...(typeof featureId === "string" ? { featureId } : {}),
-        description: typeof description === "string" ? description : "",
-        inputSchema,
-      });
+  if (Result.isOk(parsed) && Array.isArray(parsed.value)) {
+    for (const entry of parsed.value) {
+      // The snapshot is committed, trusted data; project the diff-relevant fields
+      // (name identity + schema shape) with plain guards, no casts.
+      if (!isRecord(entry)) {
+        continue;
+      }
+      const name = entry["name"];
+      const inputSchema = entry["inputSchema"];
+      const description = entry["description"];
+      const cli = entry["cli"];
+      const meta = entry["_meta"];
+      const cliFeatureId = isRecord(cli) ? cli["featureId"] : undefined;
+      const metaFeatureId = isRecord(meta) ? meta["featureId"] : undefined;
+      const featureId =
+        typeof cliFeatureId === "string" ? cliFeatureId : metaFeatureId;
+      if (typeof name === "string" && isRecord(inputSchema)) {
+        listings.push({
+          name,
+          ...(typeof featureId === "string" ? { featureId } : {}),
+          description: typeof description === "string" ? description : "",
+          inputSchema,
+        });
+      }
     }
   }
   return listings;

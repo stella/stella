@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
+import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import { status } from "@/api/http/status";
 import {
@@ -12,7 +13,9 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockDesktopEditSession } from "@/api/lib/db/aggregate-lock";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
+import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
   authorizeDesktopEditSession,
   computeTokenExpiresAt,
@@ -88,23 +91,19 @@ export const respondDesktopEditTakeoverHandler = async ({
   });
 
   const txResult = await authorizedSession.value.scopedDb(async (tx) => {
-    const sessions = await tx
-      .select({
-        id: desktopEditSessions.id,
-        takeoverRequestedBy: desktopEditSessions.takeoverRequestedBy,
-        workspaceId: desktopEditSessions.workspaceId,
-      })
-      .from(desktopEditSessions)
-      .where(
-        and(
-          eq(desktopEditSessions.id, sessionId),
-          eq(desktopEditSessions.status, "open"),
+    const session = await lockDesktopEditSession(
+      tx,
+      allOf([
+        eq(desktopEditSessions.id, sessionId),
+        eq(
+          desktopEditSessions.sessionTokenHash,
+          hashDesktopEditSessionToken(sessionToken),
         ),
-      )
-      .limit(1)
-      .for("update");
-
-    const session = sessions.at(0);
+        // Browser holders finish their own draft before relinquishing the lock.
+        eq(desktopEditSessions.onExpiry, "expire"),
+        ...liveDesktopEditSessionPredicates(new Date()),
+      ]),
+    );
     if (!session || !session.takeoverRequestedBy) {
       return { outcome: "not_found" as const };
     }
@@ -120,7 +119,9 @@ export const respondDesktopEditTakeoverHandler = async ({
         .set({
           createdBy: session.takeoverRequestedBy,
           sessionTokenHash: newTokenHash,
-          tokenExpiresAt: computeTokenExpiresAt(),
+          tokenExpiresAt: computeTokenExpiresAt(
+            authorizedSession.value.onExpiry,
+          ),
           takeoverRequestedBy: null,
           takeoverRequestedAt: null,
         })

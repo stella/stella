@@ -1,9 +1,8 @@
 import { Result } from "better-result";
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { chatRunTargetSchema } from "@stll/api-contract/chat-run-target";
-import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -13,9 +12,9 @@ import {
   chatThreadCoworkSharedColumn,
   localRunUnavailableWhileCoworkingError,
 } from "@/api/handlers/chat/thread-shares/access";
+import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   decodeChatModelSelection,
@@ -91,35 +90,6 @@ const config = {
   }),
 } satisfies HandlerConfig;
 
-type StoredRunTargetColumns = ReturnType<typeof storedChatRunTarget>;
-
-/** The audit change of a run target the request set; none when it left it. */
-const runTargetChange = (
-  stored: StoredRunTargetColumns,
-  next: StoredRunTargetColumns | undefined,
-) =>
-  next === undefined
-    ? {}
-    : {
-        chatLocalRunTarget: {
-          old: stored.chatLocalRunTarget,
-          new: next.chatLocalRunTarget,
-        },
-        chatCloudApprovals: {
-          old: stored.chatCloudApprovals,
-          new: next.chatCloudApprovals,
-        },
-      };
-
-/** The settings a model update compares against for its audit record. */
-const STORED_THREAD_SETTINGS = {
-  id: chatThreads.id,
-  chatModel: chatThreads.chatModel,
-  chatReasoningEffort: chatThreads.chatReasoningEffort,
-  chatLocalRunTarget: chatThreads.chatLocalRunTarget,
-  chatCloudApprovals: chatThreads.chatCloudApprovals,
-};
-
 const updateThreadModel = createSafeRootHandler(
   config,
   async function* ({
@@ -139,7 +109,6 @@ const updateThreadModel = createSafeRootHandler(
       body.runTarget === undefined
         ? undefined
         : storedChatRunTarget(body.runTarget);
-    const runTargetSet = runTarget ?? {};
     if (model === null && reasoningEffort !== null) {
       return Result.err(
         new HandlerError({
@@ -178,141 +147,31 @@ const updateThreadModel = createSafeRootHandler(
 
     yield* await refuseCoworkedComputer(params.threadId, runTarget, safeDb);
     const result = yield* Result.await(
-      safeDb(async (tx) => {
-        const threadPredicate = () =>
-          and(
-            eq(chatThreads.id, params.threadId),
-            eq(chatThreads.organizationId, session.activeOrganizationId),
-            eq(chatThreads.userId, user.id),
-            scope.scope === "workspace"
-              ? eq(chatThreads.workspaceId, scope.workspaceId)
-              : isNull(chatThreads.workspaceId),
-          );
-
-        const [existing] = await tx
-          .select(STORED_THREAD_SETTINGS)
-          .from(chatThreads)
-          .where(threadPredicate())
-          .limit(1);
-
-        if (existing) {
-          await tx
-            .update(chatThreads)
-            .set({
-              chatModel: model,
-              chatReasoningEffort: reasoningEffort,
-              ...runTargetSet,
-            })
-            .where(threadPredicate());
-
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.UPDATE,
-            resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-            resourceId: existing.id,
-            workspaceId: scope.scope === "workspace" ? scope.workspaceId : null,
-            changes: {
-              chatModel: {
-                old: existing.chatModel,
-                new: model,
-              },
-              chatReasoningEffort: {
-                old: existing.chatReasoningEffort,
-                new: reasoningEffort,
-              },
-              ...runTargetChange(existing, runTarget),
+      safeDb(
+        async (tx) =>
+          await writeThreadSettings(
+            tx,
+            {
+              recordAuditEvent,
+              organizationId: session.activeOrganizationId,
+              userId: user.id,
+              threadId: params.threadId,
+              scope,
             },
-          });
-
-          return [{ id: existing.id }];
-        }
-
-        const resolvedWorkspaceId =
-          scope.scope === "workspace" ? scope.workspaceId : null;
-        const dataWorkspaceIds =
-          scope.scope === "workspace" ? [scope.workspaceId] : [];
-
-        const inserted = await tx
-          .insert(chatThreads)
-          .values({
-            id: params.threadId,
-            organizationId: session.activeOrganizationId,
-            title: CHAT_THREAD_PLACEHOLDER_TITLE,
-            userId: user.id,
-            workspaceId: resolvedWorkspaceId,
-            contextMatterIds: [],
-            dataWorkspaceIds,
-            chatModel: model,
-            chatReasoningEffort: reasoningEffort,
-            ...runTargetSet,
-          })
-          .onConflictDoNothing()
-          .returning({ id: chatThreads.id });
-
-        const insertedThread = inserted.at(0);
-        if (insertedThread) {
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.CREATE,
-            resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-            resourceId: insertedThread.id,
-            workspaceId: resolvedWorkspaceId,
-            changes: {
-              created: {
-                old: null,
-                new: {
-                  chatModel: model,
-                  chatReasoningEffort: reasoningEffort,
-                  chatLocalRunTarget: runTarget?.chatLocalRunTarget ?? null,
-                  chatCloudApprovals: runTarget?.chatCloudApprovals ?? null,
-                },
+            {
+              type: "model",
+              settings: {
+                chatModel: model,
+                chatReasoningEffort: reasoningEffort,
+                runTarget,
               },
             },
-          });
-
-          return inserted;
-        }
-
-        const [racedExisting] = await tx
-          .select(STORED_THREAD_SETTINGS)
-          .from(chatThreads)
-          .where(threadPredicate())
-          .limit(1);
-
-        if (!racedExisting) {
-          return [];
-        }
-
-        await tx
-          .update(chatThreads)
-          .set({
-            chatModel: model,
-            chatReasoningEffort: reasoningEffort,
-            ...runTargetSet,
-          })
-          .where(threadPredicate());
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-          resourceId: racedExisting.id,
-          workspaceId: resolvedWorkspaceId,
-          changes: {
-            chatModel: {
-              old: racedExisting.chatModel,
-              new: model,
-            },
-            chatReasoningEffort: {
-              old: racedExisting.chatReasoningEffort,
-              new: reasoningEffort,
-            },
-            ...runTargetChange(racedExisting, runTarget),
-          },
-        });
-
-        return [{ id: racedExisting.id }];
-      }, defaultDatabaseRetry),
+          ),
+        defaultDatabaseRetry,
+      ),
     );
 
-    if (result.length === 0) {
+    if (!result) {
       yield* Result.err(
         new HandlerError({
           status: 404,

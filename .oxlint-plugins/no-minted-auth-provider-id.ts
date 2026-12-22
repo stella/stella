@@ -30,7 +30,7 @@
 //   toSafeId<"entity">(Bun.randomUUIDv7())  // a minted id type
 //   fetchFixture<"user">(Bun.randomUUIDv7()) // not a branding call
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { everyNode, isAstNode } from "./utils.ts";
 
@@ -110,7 +110,7 @@ const brandedAuthProviderType = (node: unknown): string | null => {
   return typeArgumentIsAuthProvider(first) ? "auth-provider" : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-minted-auth-provider-id" },
   rules: {
     "no-minted-auth-provider-id": {
@@ -216,4 +216,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -44,6 +44,7 @@ type CollabAuthContext = {
   join: CollabRoomJoin;
   roomId: string;
   tokenState: CollabRoomTokenState;
+  userColor: string;
   userId: string;
   userName: string;
 };
@@ -202,10 +203,9 @@ const presenceColorFromUserId = (userId: string) => {
  * seeds a room and otherwise writes only in answer to a client's request, so
  * such a room holds nothing its seed DOCX does not.
  */
-const onlyAuthorityWrote = (document: Doc): boolean =>
-  [...document.store.clients.keys()].every(
-    (client) => client === CANONICAL_YJS_AUTHORITY,
-  );
+const onlyAuthorityWrote = ({ store: { clients } }: Doc): boolean =>
+  clients.size === 0 ||
+  (clients.size === 1 && clients.has(CANONICAL_YJS_AUTHORITY));
 
 /**
  * A peer's room presence as this server vouches for it: its actor must be
@@ -214,7 +214,7 @@ const onlyAuthorityWrote = (document: Doc): boolean =>
  */
 const vouchedRoomPresence = (
   claimed: unknown,
-  { userId, userName }: Pick<CollabAuthContext, "userId" | "userName">,
+  { userColor, userId, userName }: CollabAuthContext,
 ): CanonicalPresenceState | null => {
   const presence = parseCanonicalPresence(claimed);
   if (presence === undefined || !presence.actor.startsWith(`${userId}:`)) {
@@ -222,7 +222,7 @@ const vouchedRoomPresence = (
   }
   return {
     ...presence,
-    user: { name: userName, color: presenceColorFromUserId(userId) },
+    user: { name: userName, color: userColor },
   };
 };
 
@@ -755,6 +755,27 @@ export const createCollabServer = async (
     );
   };
 
+  const handleRoomLeaseFailure = (
+    state: CollabRoomTokenState,
+    error: unknown,
+  ) => {
+    if (tokenStates.get(state.token) !== state) {
+      return;
+    }
+    // Both renewal endpoints recheck membership for the presenting token.
+    if (
+      CollabPermissionChangedError.is(error) ||
+      (error instanceof FetchBoundaryError && error.status === 403)
+    ) {
+      clearRoomHeartbeat(state);
+      clearRoomTokenRefresh(state);
+      closeTokenConnections(state);
+      return;
+    }
+    hocuspocus.closeConnections(state.roomName);
+    clearRoomTokens(state.roomName);
+  };
+
   const scheduleTokenRefresh = (
     state: CollabRoomTokenState,
     delayMs = tokenRefreshDelayMs(state.tokenExpiresAtMs),
@@ -762,9 +783,8 @@ export const createCollabServer = async (
     clearRoomTokenRefresh(state);
     state.refreshTimer = setTimeout(() => {
       state.refreshTimer = null;
-      void refreshRoomToken(state).catch(() => {
-        hocuspocus.closeConnections(state.roomName);
-        clearRoomTokens(state.roomName);
+      void refreshRoomToken(state).catch((error: unknown) => {
+        handleRoomLeaseFailure(state, error);
       });
     }, delayMs);
   };
@@ -932,13 +952,9 @@ export const createCollabServer = async (
           return undefined;
         })
         .catch((error: unknown) => {
-          if (CollabPermissionChangedError.is(error)) {
-            clearRoomHeartbeat(tokenState);
-            closeTokenConnections(tokenState);
-            return;
+          if (roomHeartbeatStates.get(tokenState) === state) {
+            handleRoomLeaseFailure(tokenState, error);
           }
-          hocuspocus.closeConnections(state.tokenState.roomName);
-          clearRoomTokens(state.tokenState.roomName);
         });
     }, roomHeartbeatIntervalMs);
   };
@@ -1314,6 +1330,7 @@ export const createCollabServer = async (
           join: { released: false },
           roomId: authorized.roomId,
           tokenState,
+          userColor: presenceColorFromUserId(authorized.userId),
           userId: authorized.userId,
           userName: authorized.userName,
         };
@@ -1347,7 +1364,7 @@ export const createCollabServer = async (
           continue;
         }
         state["user"] = {
-          color: presenceColorFromUserId(context.userId),
+          color: context.userColor,
           id: context.userId,
           image: null,
           name: context.userName,

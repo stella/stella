@@ -192,9 +192,13 @@ test("a connection still opening does not spend the inspection's time", async ()
     const observed: StorePolicyObservation[] = [];
     const policy = createStorePolicy({
       storeClass: "durable-coordination",
-      connect: async () => {
-        connectStarted.resolve(undefined);
-        await opening.promise;
+      connection: {
+        open: async () => {
+          connectStarted.resolve(undefined);
+          await opening.promise;
+        },
+        isOpen: () => false,
+        reopenInBackground: () => undefined,
       },
       inspect: async () => valkeyInfoMemoryReplyWithPolicy(reported),
       observe: (observation) => {
@@ -283,9 +287,13 @@ test("a connection that does not open within its budget is unknown, not connecte
   const observed: StorePolicyObservation[] = [];
   const policy = createStorePolicy({
     storeClass: "durable-coordination",
-    connect: async () => {
-      connectStarted.resolve(undefined);
-      await new Promise<never>(() => {});
+    connection: {
+      open: async () => {
+        connectStarted.resolve(undefined);
+        await new Promise<never>(() => {});
+      },
+      isOpen: () => false,
+      reopenInBackground: () => undefined,
     },
     inspect: async () => {
       inspected += 1;
@@ -312,8 +320,12 @@ test("a connection that fails to open is unknown, not connected, without an insp
   const observed: StorePolicyObservation[] = [];
   const policy = createStorePolicy({
     storeClass: "durable-coordination",
-    connect: async () => {
-      await Promise.reject(new Error("connection refused"));
+    connection: {
+      open: async () => {
+        await Promise.reject(new Error("connection refused"));
+      },
+      isOpen: () => false,
+      reopenInBackground: () => undefined,
     },
     inspect: async () => {
       inspected += 1;
@@ -334,12 +346,16 @@ test("the open event of the connection an inspection opened supersedes it, and t
   const observed: StorePolicyObservation[] = [];
   const policy = createStorePolicy({
     storeClass: "durable-coordination",
-    connect: async () => {
-      if (!opened) {
-        opened = true;
-        // The client's open event, as the coordination client wires it.
-        policy.invalidate();
-      }
+    connection: {
+      open: async () => {
+        if (!opened) {
+          opened = true;
+          // The client's open event, as the coordination client wires it.
+          policy.invalidate();
+        }
+      },
+      isOpen: () => false,
+      reopenInBackground: () => undefined,
     },
     inspect: async () => {
       inspected += 1;
@@ -358,4 +374,59 @@ test("the open event of the connection an inspection opened supersedes it, and t
   expect(checked.isErr()).toBe(true);
   expect(inspected).toBe(1);
   expect(observed).toEqual([{ status: "refused", policy: "allkeys-lru" }]);
+});
+
+test("once a tried connection is closed, a command answers unavailable at once and only the process reopens it", async () => {
+  let open = true;
+  // The process's reopens, started and never awaited by a command.
+  const reopens: Promise<void>[] = [];
+  let opens = 0;
+  const policy = createStorePolicy({
+    storeClass: "durable-coordination",
+    connection: {
+      open: async () => {
+        opens += 1;
+        // The reopen the process runs: it never answers here.
+        if (!open) {
+          await new Promise<never>(() => {});
+        }
+      },
+      isOpen: () => open,
+      reopenInBackground: (reopen) => {
+        reopens.push(reopen());
+      },
+    },
+    inspect: async () => VALKEY_INFO_MEMORY_REPLY,
+    observe: () => {},
+  });
+  await policy.assertAllowed();
+  expect(opens).toBe(1);
+
+  // The client dropped; its close event invalidates the inspection.
+  open = false;
+  policy.invalidate();
+  const refusals = await Promise.all(
+    Array.from(
+      { length: 3 },
+      async () =>
+        await Result.tryPromise({
+          try: async () => {
+            await policy.assertAllowed();
+          },
+          catch: (error: unknown) => error,
+        }),
+    ),
+  );
+  for (const refusal of refusals) {
+    expect(refusal.isErr() && refusal.error).toBeInstanceOf(
+      StoreUnavailableError,
+    );
+  }
+  // One reopen, handed to the process; no command waited for it.
+  expect(reopens).toHaveLength(1);
+  expect(opens).toBe(2);
+
+  open = true;
+  policy.invalidate();
+  await policy.assertAllowed();
 });

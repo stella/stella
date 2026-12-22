@@ -8,10 +8,36 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
 import plannerSettings from "./planner-settings.json" with { type: "json" };
 
-// Startup settings cover seed, VACUUM, policy DDL and database DDL outside transactions.
+/** PostgreSQL's largest statistics target. */
+const STATISTICS_TARGET_MAX = 10_000;
+
+const parseStatisticsTarget = (value: string) => {
+  const target = /^[1-9][0-9]*$/u.test(value) ? Number(value) : Number.NaN;
+  return target <= STATISTICS_TARGET_MAX
+    ? target
+    : panic(
+        `Query perf default_statistics_target must be an integer from 1 to ${String(STATISTICS_TARGET_MAX)}`,
+      );
+};
+
+const statisticsTarget = parseStatisticsTarget(
+  plannerSettings.default_statistics_target,
+);
+/**
+ * Rows ANALYZE reads at the query-perf statistics target: 300 per unit of
+ * target. A table of at most this many rows (and pages) is read whole, so its
+ * statistics are a function of its rows; a larger one is sampled at random,
+ * and a plan near a cost tie can flip between two runs of identical code.
+ */
+export const QUERY_PERF_FULL_SAMPLE_ROWS = 300 * statisticsTarget;
+
+// Startup settings cover seed, VACUUM, policy DDL and database DDL outside
+// transactions. Every ANALYZE a fixture runs uses the committed statistics
+// target, so the seed's statistics are the same on every run.
 export const QUERY_PERF_CONNECTION_SETTINGS = {
   statement_timeout: 30_000,
   lock_timeout: 3000,
+  default_statistics_target: statisticsTarget,
 } as const;
 /**
  * A template copy (`CREATE DATABASE ... TEMPLATE`) copies a whole database:

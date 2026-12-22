@@ -10,7 +10,12 @@ import {
   inheritedOverrideGroup,
   isBYOKModelRoleSupported,
   isBYOKProviderRoleSupported,
+  isOptionalModelOverrideGroup,
+  isTanStackDeploymentAIProvider,
   MODEL_OVERRIDE_GROUPS,
+  OPENAI_COMPATIBLE_CONTEXT_WINDOW_TOKENS,
+  OPENAI_COMPATIBLE_MAX_MODELS,
+  OPENAI_COMPATIBLE_MODEL_ID_PATTERN,
   resolveCurrentBYOKModelId,
   TANSTACK_DEPLOYMENT_AI_PROVIDERS,
 } from "@stll/ai-catalog";
@@ -22,9 +27,15 @@ import type {
 } from "@stll/ai-catalog";
 import {
   AZURE_FOUNDRY_MODEL_FAMILIES,
-  azureFoundryDeploymentServesRole,
+  deploymentServesRole,
+  OPENAI_COMPATIBLE_REPLY_STARTS,
+  OPENAI_COMPATIBLE_TOOL_CALLING,
 } from "@stll/ai-catalog/deployment-capabilities";
-import type { AzureFoundryModelFamily } from "@stll/ai-catalog/deployment-capabilities";
+import type {
+  AzureFoundryModelFamily,
+  OpenAICompatibleReplyStart,
+  OpenAICompatibleToolCalling,
+} from "@stll/ai-catalog/deployment-capabilities";
 
 import type { TranslationKey } from "@/i18n/types";
 import { keysOf } from "@/lib/arrays";
@@ -42,19 +53,56 @@ const CATALOG_PROVIDER_LABELS = {
 export const PROVIDER_KEYS = keysOf(CATALOG_PROVIDER_LABELS);
 
 /**
- * Every provider an organization can add. Azure AI Foundry runs the
- * organization's own deployments, so it has no catalog models: its model ids
- * are the deployment names listed on its row.
+ * Every provider an organization can add. Azure AI Foundry and an
+ * OpenAI-compatible server run the organization's own models, so they have no
+ * catalog models: their model ids are the deployments or models listed on
+ * their row.
  */
 export const ORGANIZATION_PROVIDER_KEYS = [
   ...PROVIDER_KEYS,
   ...TANSTACK_DEPLOYMENT_AI_PROVIDERS,
 ] as const;
 
-export const PROVIDER_LABELS = {
-  ...CATALOG_PROVIDER_LABELS,
-  azure_foundry: "Azure AI Foundry",
-} as const satisfies Record<OrganizationAIProvider, string>;
+/**
+ * How a provider is named: by its brand, which no locale translates, or by a
+ * message for a provider named by what it is.
+ */
+type ProviderLabel =
+  { kind: "brand"; name: string } | { kind: "message"; key: ProviderLabelKey };
+
+/** The `organization.aiConfig` messages that name a provider. */
+type ProviderLabelKey = "openAICompatible.provider";
+
+/** Translates a provider's name from the `organization.aiConfig` messages. */
+export type ProviderLabelTranslate = (key: ProviderLabelKey) => string;
+
+const PROVIDER_LABELS = {
+  google: { kind: "brand", name: CATALOG_PROVIDER_LABELS.google },
+  anthropic: { kind: "brand", name: CATALOG_PROVIDER_LABELS.anthropic },
+  openai: { kind: "brand", name: CATALOG_PROVIDER_LABELS.openai },
+  openrouter: { kind: "brand", name: CATALOG_PROVIDER_LABELS.openrouter },
+  mistral: { kind: "brand", name: CATALOG_PROVIDER_LABELS.mistral },
+  bedrock: { kind: "brand", name: CATALOG_PROVIDER_LABELS.bedrock },
+  azure_foundry: { kind: "brand", name: "Azure AI Foundry" },
+  openai_compatible: { kind: "message", key: "openAICompatible.provider" },
+} as const satisfies Record<OrganizationAIProvider, ProviderLabel>;
+
+/** A provider's name in the reader's language. */
+export const providerLabel = (
+  provider: ProviderValue,
+  translate: ProviderLabelTranslate,
+): string => {
+  const label: ProviderLabel = PROVIDER_LABELS[provider];
+  switch (label.kind) {
+    case "brand":
+      return label.name;
+    case "message":
+      return translate(label.key);
+    default:
+      label satisfies never;
+      return panic("Unhandled provider label");
+  }
+};
 
 const MODEL_GROUP_DISPLAY_ORDER = {
   chat: 0,
@@ -77,11 +125,12 @@ true satisfies Exclude<OrganizationAIProvider, ProviderValue> extends never
 true satisfies Exclude<ProviderValue, OrganizationAIProvider> extends never
   ? true
   : never;
-// Azure's row and draft are the only deployment-provider UI: a second
-// deployment provider needs its own fields before it can be offered.
+// Azure's and the OpenAI-compatible server's rows and drafts are the only
+// deployment-provider UI: another deployment provider needs its own fields
+// before it can be offered.
 true satisfies Exclude<
   TanStackDeploymentAIProvider,
-  "azure_foundry"
+  "azure_foundry" | "openai_compatible"
 > extends never
   ? true
   : never;
@@ -138,16 +187,54 @@ export type AzureFoundryProviderDraft = ProviderCredentialFields & {
   savedDeployments: AzureDeploymentsStatus;
 };
 
-export type ProviderCredentialDraft =
-  CatalogProviderDraft | AzureFoundryProviderDraft;
+/**
+ * What the API holds for an OpenAI-compatible server's models: `validated`
+ * once a save found the server serving every one, `needs-validation` when
+ * its stored address is no longer allowed and must be saved again, `unsaved`
+ * for a new row.
+ */
+type OpenAICompatibleModelsStatus =
+  "validated" | "needs-validation" | "unsaved";
 
 /**
- * What a configured provider offers to pick from: the catalog's models, or
- * an Azure resource's listed deployments. Every draft is one.
+ * One model on an OpenAI-compatible server: the id the server serves it
+ * under (the model id roles pick) and what the admin declares about it,
+ * since such servers report neither. The context window is null while its
+ * field is blank.
+ */
+export type OpenAICompatibleModelDraft = {
+  id: string;
+  toolCalling: OpenAICompatibleToolCalling;
+  replyStart: OpenAICompatibleReplyStart;
+  contextWindowTokens: number | null;
+};
+
+/**
+ * An OpenAI-compatible server row. Its key is optional: an empty key field
+ * saves the server without one, and, when a key is stored and the admin
+ * chose to replace it, removes the stored key.
+ */
+export type OpenAICompatibleProviderDraft = ProviderCredentialFields & {
+  provider: "openai_compatible";
+  endpoint: string;
+  models: readonly OpenAICompatibleModelDraft[];
+  savedModels: OpenAICompatibleModelsStatus;
+};
+
+export type ProviderCredentialDraft =
+  | CatalogProviderDraft
+  | AzureFoundryProviderDraft
+  | OpenAICompatibleProviderDraft;
+
+/**
+ * What a configured provider offers to pick from: the catalog's models, an
+ * Azure resource's listed deployments, or an OpenAI-compatible server's
+ * listed models. Every draft is one.
  */
 export type ProviderModelSource =
   | Pick<CatalogProviderDraft, "provider">
-  | Pick<AzureFoundryProviderDraft, "provider" | "deployments">;
+  | Pick<AzureFoundryProviderDraft, "provider" | "deployments">
+  | Pick<OpenAICompatibleProviderDraft, "provider" | "models">;
 
 // The API enforces the same limits from the same catalog constants; checking
 // them here lets the row say what is wrong before a save round trip.
@@ -192,6 +279,104 @@ const isAzureDraftComplete = (draft: AzureFoundryProviderDraft): boolean =>
 const deploymentKey = ({ name, family }: AzureDeploymentDraft): string =>
   `${family}:${name}`;
 
+const OPENAI_COMPATIBLE_ID_PATTERN = new RegExp(
+  OPENAI_COMPATIBLE_MODEL_ID_PATTERN,
+  "u",
+);
+export const OPENAI_COMPATIBLE_MODEL_LIMIT = OPENAI_COMPATIBLE_MAX_MODELS;
+
+/** Why a typed model id cannot be added, or null when it can. */
+export type OpenAICompatibleModelIdIssue = "invalid" | "duplicate" | "limit";
+
+export const openAICompatibleModelIdIssue = ({
+  id,
+  models,
+}: {
+  id: string;
+  models: readonly OpenAICompatibleModelDraft[];
+}): OpenAICompatibleModelIdIssue | null => {
+  if (models.length >= OPENAI_COMPATIBLE_MAX_MODELS) {
+    return "limit";
+  }
+  if (!OPENAI_COMPATIBLE_ID_PATTERN.test(id)) {
+    return "invalid";
+  }
+  return models.some((model) => model.id === id) ? "duplicate" : null;
+};
+
+/** Why a listed model's context window cannot be saved, or null. */
+export type ContextWindowIssue = "missing" | "out-of-range";
+
+export const contextWindowIssue = (
+  tokens: number | null,
+): ContextWindowIssue | null => {
+  if (tokens === null) {
+    return "missing";
+  }
+  return Number.isInteger(tokens) &&
+    tokens >= OPENAI_COMPATIBLE_CONTEXT_WINDOW_TOKENS.min &&
+    tokens <= OPENAI_COMPATIBLE_CONTEXT_WINDOW_TOKENS.max
+    ? null
+    : "out-of-range";
+};
+
+export const isOpenAICompatibleDraftComplete = (
+  draft: OpenAICompatibleProviderDraft,
+): boolean =>
+  draft.endpoint.trim().length > 0 &&
+  draft.models.length > 0 &&
+  draft.models.length <= OPENAI_COMPATIBLE_MAX_MODELS &&
+  new Set(draft.models.map(({ id }) => id)).size === draft.models.length &&
+  draft.models.every(
+    ({ id, contextWindowTokens }) =>
+      OPENAI_COMPATIBLE_ID_PATTERN.test(id) &&
+      contextWindowIssue(contextWindowTokens) === null,
+  );
+
+/** A model's identity as saved: any declared change is a change. */
+const openAICompatibleModelKey = ({
+  id,
+  toolCalling,
+  replyStart,
+  contextWindowTokens,
+}: OpenAICompatibleModelDraft): string =>
+  `${id}:${toolCalling}:${replyStart}:${String(contextWindowTokens)}`;
+
+/**
+ * Whether saving an OpenAI-compatible row removes its stored key: the admin
+ * chose to replace the key and left the field empty.
+ */
+export const removesStoredKey = (
+  draft: OpenAICompatibleProviderDraft,
+): boolean =>
+  draft.replacingKey &&
+  draft.apiKeyMasked !== undefined &&
+  draft.apiKey.trim().length === 0;
+
+/**
+ * Whether a row holds what its check needs: a key, typed or saved, or for an
+ * OpenAI-compatible server, which may take no key, its address and models.
+ */
+export const isProviderDraftReadyToCheck = (
+  draft: ProviderCredentialDraft,
+): boolean =>
+  draft.provider === "openai_compatible"
+    ? isOpenAICompatibleDraftComplete(draft)
+    : draft.apiKey.trim().length > 0 ||
+      (draft.apiKeyMasked !== undefined && !draft.replacingKey);
+
+/**
+ * Whether a draft stands for a provider the organization has saved. An
+ * OpenAI-compatible server may be saved without a key, so its saved models
+ * tell; every other saved provider has a key.
+ */
+export const isStoredProviderDraft = (
+  draft: ProviderCredentialDraft,
+): boolean =>
+  draft.provider === "openai_compatible"
+    ? draft.savedModels !== "unsaved"
+    : draft.apiKeyMasked !== undefined;
+
 type ProviderCredentialChangesOptions = {
   draft: ProviderCredentialDraft;
   stored: ProviderCredentialDraft | undefined;
@@ -224,10 +409,21 @@ const haveProviderSettingsChanged = ({
         saved.deployments.map(deploymentKey).join("\n")
     );
   }
-  const saved = stored?.provider === "azure_foundry" ? undefined : stored;
+  if (draft.provider === "openai_compatible") {
+    const saved = stored?.provider === "openai_compatible" ? stored : undefined;
+    return (
+      saved === undefined ||
+      removesStoredKey(draft) ||
+      draft.endpoint.trim() !== saved.endpoint ||
+      draft.models.map(openAICompatibleModelKey).join("\n") !==
+        saved.models.map(openAICompatibleModelKey).join("\n")
+    );
+  }
+  const saved =
+    stored?.provider === "anthropic" ? stored.anthropicWorkspaceId : undefined;
   return (
     normalizeWorkspaceId(draft.anthropicWorkspaceId) !==
-    normalizeWorkspaceId(saved?.anthropicWorkspaceId)
+    normalizeWorkspaceId(saved)
   );
 };
 
@@ -286,12 +482,23 @@ type StoredAzureDeployments =
     }
   | { status: "needs-validation" };
 
+type StoredOpenAICompatibleModels = {
+  status: "validated" | "needs-validation";
+  models: readonly {
+    id: string;
+    toolCalling: OpenAICompatibleToolCalling;
+    replyStart: OpenAICompatibleReplyStart;
+    contextWindowTokens: number;
+  }[];
+};
+
 export type StoredProviderConfig = {
   anthropicWorkspaceId?: string | undefined;
   provider: string;
   apiKeyMasked?: string | undefined;
   endpoint?: string | undefined;
   deployments?: StoredAzureDeployments | undefined;
+  openAICompatibleModels?: StoredOpenAICompatibleModels | undefined;
   region?: string | undefined;
 };
 
@@ -320,6 +527,18 @@ export type SerializedProviderConfig =
       endpoint?: string;
       deployments?: { name: string; family: AzureFoundryModelFamily }[];
       region: RegionValue;
+    }
+  | {
+      provider: "openai_compatible";
+      /** Absent keeps the stored key, null removes it. */
+      apiKey?: string | null;
+      endpoint?: string;
+      models?: {
+        id: string;
+        toolCalling: OpenAICompatibleToolCalling;
+        replyStart: OpenAICompatibleReplyStart;
+        contextWindowTokens: number;
+      }[];
     };
 
 // Catalog data is the single source of truth in @stll/ai-catalog,
@@ -341,59 +560,133 @@ const MODEL_OPTIONS_BY_PROVIDER = BYOK_MODEL_OPTIONS satisfies Record<
 >;
 
 /**
- * Whether a provider can serve a role at all. A deployment provider can serve
- * every role; which of its deployments do is each one's family's declaration
- * (`getModelOptionsForRole`).
+ * Whether an OpenAI-compatible model serves a role, from what the admin
+ * declared for it (`deploymentServesRole`). No role depends on the context
+ * window, so a model whose window field is still blank is read at the
+ * smallest window allowed, and a role keeps its pick while it is retyped.
+ */
+const openAICompatibleModelServesRole = (
+  { toolCalling, replyStart, contextWindowTokens }: OpenAICompatibleModelDraft,
+  role: RoleValue,
+): boolean =>
+  deploymentServesRole(
+    {
+      provider: "openai_compatible",
+      toolCalling,
+      replyStart,
+      contextWindowTokens:
+        contextWindowTokens ?? OPENAI_COMPATIBLE_CONTEXT_WINDOW_TOKENS.min,
+    },
+    role,
+  );
+
+/**
+ * Whether a provider can serve a role at all. Every Azure family serves
+ * every role; which of an Azure row's deployments do is each one's family's
+ * declaration (`getModelOptionsForRole`). An OpenAI-compatible server serves
+ * a role when a model declared any way the admin can declare it does.
  */
 export const isProviderRoleSupported = (
   provider: ProviderValue,
   role: RoleValue,
-): boolean =>
-  provider === "azure_foundry" ||
-  isBYOKProviderRoleSupported({ provider, role });
+): boolean => {
+  if (provider === "azure_foundry") {
+    return true;
+  }
+  if (provider === "openai_compatible") {
+    return OPENAI_COMPATIBLE_TOOL_CALLING.some((toolCalling) =>
+      OPENAI_COMPATIBLE_REPLY_STARTS.some((replyStart) =>
+        openAICompatibleModelServesRole(
+          { id: "", toolCalling, replyStart, contextWindowTokens: null },
+          role,
+        ),
+      ),
+    );
+  }
+  return isBYOKProviderRoleSupported({ provider, role });
+};
 
 /**
  * A provider's default for a role: the catalog's model, `unsupported`, or
- * `deployment` for Azure, whose admin picks one of the listed deployments.
+ * `deployment` for a deployment provider, whose admin picks one of the
+ * models listed on its row.
  */
 export const providerRoleDefault = (
   provider: ProviderValue,
   role: RoleValue,
 ) => {
-  if (provider !== "azure_foundry") {
+  if (!isTanStackDeploymentAIProvider(provider)) {
     return DEFAULT_MODELS_BY_PROVIDER[provider][role];
   }
   return { kind: "deployment" } as const;
 };
 
-/** The deployments of an Azure row that can serve a role. */
-const deploymentsServingRole = (
-  deployments: readonly AzureDeploymentDraft[],
+type DeploymentModelSource = Exclude<
+  ProviderModelSource,
+  Pick<CatalogProviderDraft, "provider">
+>;
+
+/** The model ids of a deployment provider's row that can serve a role. */
+const deploymentModelsServingRole = (
+  source: DeploymentModelSource,
   role: RoleValue,
-): readonly string[] =>
-  deployments
-    .filter((deployment) =>
-      azureFoundryDeploymentServesRole(
-        {
-          family: deployment.family,
-          catalogModelId: deployment.catalogModelId,
-        },
-        role,
-      ),
-    )
-    .map(({ name }) => name);
+): readonly string[] => {
+  switch (source.provider) {
+    case "azure_foundry":
+      return source.deployments
+        .filter((deployment) =>
+          deploymentServesRole(
+            {
+              provider: "azure_foundry",
+              family: deployment.family,
+              catalogModelId: deployment.catalogModelId,
+            },
+            role,
+          ),
+        )
+        .map(({ name }) => name);
+    case "openai_compatible":
+      return source.models
+        .filter((model) => openAICompatibleModelServesRole(model, role))
+        .map(({ id }) => id);
+    default:
+      source satisfies never;
+      return panic("Unhandled deployment provider");
+  }
+};
+
+/** Every model id listed on a deployment provider's row. */
+const deploymentModelIds = (
+  source: DeploymentModelSource,
+): readonly string[] => {
+  switch (source.provider) {
+    case "azure_foundry":
+      return source.deployments.map(({ name }) => name);
+    case "openai_compatible":
+      return source.models.map(({ id }) => id);
+    default:
+      source satisfies never;
+      return panic("Unhandled deployment provider");
+  }
+};
+
+const isDeploymentModelSource = (
+  source: ProviderModelSource,
+): source is DeploymentModelSource =>
+  source.provider === "azure_foundry" ||
+  source.provider === "openai_compatible";
 
 /**
  * Whether a configured provider has a model for a role: a catalog provider
- * whose catalog serves it, or an Azure row with a deployment whose family
- * does.
+ * whose catalog serves it, or a deployment provider's row with a listed
+ * model that does.
  */
 export const isSourceRoleSupported = (
   source: ProviderModelSource,
   role: RoleValue,
 ): boolean =>
-  source.provider === "azure_foundry"
-    ? deploymentsServingRole(source.deployments, role).length > 0
+  isDeploymentModelSource(source)
+    ? deploymentModelsServingRole(source, role).length > 0
     : isProviderRoleSupported(source.provider, role);
 
 export const getModelOptionsForRole = ({
@@ -406,8 +699,8 @@ export const getModelOptionsForRole = ({
   if (!isProviderRoleSupported(source.provider, role)) {
     return [];
   }
-  if (source.provider === "azure_foundry") {
-    return deploymentsServingRole(source.deployments, role);
+  if (isDeploymentModelSource(source)) {
+    return deploymentModelsServingRole(source, role);
   }
   const { provider } = source;
   return MODEL_OPTIONS_BY_PROVIDER[provider].filter((modelId) =>
@@ -426,6 +719,9 @@ export function createProviderCredentialDraft(
   provider: "azure_foundry",
 ): AzureFoundryProviderDraft;
 export function createProviderCredentialDraft(
+  provider: "openai_compatible",
+): OpenAICompatibleProviderDraft;
+export function createProviderCredentialDraft(
   provider: ProviderValue,
 ): ProviderCredentialDraft;
 export function createProviderCredentialDraft(
@@ -436,15 +732,25 @@ export function createProviderCredentialDraft(
     region: "global",
     replacingKey: true,
   } as const;
-  return provider === "azure_foundry"
-    ? {
-        provider,
-        ...credentials,
-        endpoint: "",
-        deployments: [],
-        savedDeployments: "unsaved",
-      }
-    : { provider, ...credentials };
+  if (provider === "azure_foundry") {
+    return {
+      provider,
+      ...credentials,
+      endpoint: "",
+      deployments: [],
+      savedDeployments: "unsaved",
+    };
+  }
+  if (provider === "openai_compatible") {
+    return {
+      provider,
+      ...credentials,
+      endpoint: "",
+      models: [],
+      savedModels: "unsaved",
+    };
+  }
+  return { provider, ...credentials };
 }
 
 const storedRegion = (region: string | undefined): RegionValue =>
@@ -473,6 +779,28 @@ const draftFromStoredProvider = (
             }))
           : [],
       savedDeployments: stored?.status ?? "needs-validation",
+      region: "global",
+      replacingKey: false,
+    };
+  }
+  if (provider === "openai_compatible") {
+    const stored = providerConfig.openAICompatibleModels;
+    return {
+      provider,
+      apiKey: "",
+      apiKeyMasked: providerConfig.apiKeyMasked,
+      endpoint: providerConfig.endpoint ?? "",
+      models: stored
+        ? stored.models.map(
+            ({ id, toolCalling, replyStart, contextWindowTokens }) => ({
+              id,
+              toolCalling,
+              replyStart,
+              contextWindowTokens,
+            }),
+          )
+        : [],
+      savedModels: stored?.status ?? "needs-validation",
       region: "global",
       replacingKey: false,
     };
@@ -562,8 +890,8 @@ const isSelectionOffered = ({
     return false;
   }
   return (
-    source.provider !== "azure_foundry" ||
-    deploymentsServingRole(source.deployments, role).includes(selection.modelId)
+    !isDeploymentModelSource(source) ||
+    deploymentModelsServingRole(source, role).includes(selection.modelId)
   );
 };
 
@@ -667,8 +995,8 @@ export const roleOverridesFromStoredModels = ({
  * Roles the admin must pick a model for: no configured provider has a
  * catalog default for them, yet one serves them. That is an organization
  * whose only providers are Azure deployments, for every role that owns its
- * task (browse follows fast). PDF may stay unassigned, as the API allows:
- * PDF flows then report that no model reads documents.
+ * task (browse follows fast). An optional role (PDF) may stay unassigned,
+ * as the API allows: its flows then report that no model serves them.
  */
 export const rolesRequiringPick = (
   providers: readonly ProviderModelSource[],
@@ -676,7 +1004,7 @@ export const rolesRequiringPick = (
   ROLE_KEYS.filter(
     (role) =>
       inheritedOverrideGroup(role) === null &&
-      role !== "pdf" &&
+      !isOptionalModelOverrideGroup(role) &&
       providers.some(({ provider }) =>
         isProviderRoleSupported(provider, role),
       ) &&
@@ -777,8 +1105,8 @@ const modelIdsOffered = (
   if (role !== undefined) {
     return getModelOptionsForRole({ source, role });
   }
-  return source.provider === "azure_foundry"
-    ? source.deployments.map(({ name }) => name)
+  return isDeploymentModelSource(source)
+    ? deploymentModelIds(source)
     : MODEL_OPTIONS_BY_PROVIDER[source.provider];
 };
 
@@ -825,7 +1153,7 @@ export const getRolePickerRows = ({
 export const isKnownModelSelection = (
   selection: ModelSelection | null,
 ): boolean => {
-  if (!selection || selection.provider === "azure_foundry") {
+  if (!selection || isTanStackDeploymentAIProvider(selection.provider)) {
     return false;
   }
   const knownModels: readonly string[] =
@@ -932,11 +1260,47 @@ export const getProviderValues = (
   providers: readonly ProviderCredentialDraft[],
 ): ProviderValue[] => providers.map((providerDraft) => providerDraft.provider);
 
+/** The key change an OpenAI-compatible row saves: a new key, removal, or none. */
+const openAICompatibleKeyChange = (
+  draft: OpenAICompatibleProviderDraft,
+): { apiKey?: string | null } => {
+  const apiKey = draft.apiKey.trim();
+  if (apiKey) {
+    return { apiKey };
+  }
+  return removesStoredKey(draft) ? { apiKey: null } : {};
+};
+
+export const serializeOpenAICompatibleModel = ({
+  id,
+  toolCalling,
+  replyStart,
+  contextWindowTokens,
+}: OpenAICompatibleModelDraft) => {
+  if (contextWindowTokens === null) {
+    // Saving is offered only once every listed model is complete
+    // (`hasUsableProviderDrafts`).
+    return panic("OpenAI-compatible model serialized without a context window");
+  }
+  return { id, toolCalling, replyStart, contextWindowTokens };
+};
+
 const serializeProviderDraft = (
   providerDraft: ProviderCredentialDraft,
 ): SerializedProviderConfig => {
   const apiKey = providerDraft.apiKey.trim();
   const replacementKey = apiKey ? { apiKey } : {};
+  if (providerDraft.provider === "openai_compatible") {
+    const endpoint = providerDraft.endpoint.trim();
+    return {
+      provider: providerDraft.provider,
+      ...openAICompatibleKeyChange(providerDraft),
+      ...(endpoint ? { endpoint } : {}),
+      ...(providerDraft.models.length > 0
+        ? { models: providerDraft.models.map(serializeOpenAICompatibleModel) }
+        : {}),
+    };
+  }
   if (providerDraft.provider === "azure_foundry") {
     const endpoint = providerDraft.endpoint.trim();
     return {
@@ -996,6 +1360,13 @@ export const hasUsableProviderDrafts = (
     }
     seenProviders.add(providerDraft.provider);
 
+    if (providerDraft.provider === "openai_compatible") {
+      // The server may take no key, so only its address and models decide.
+      if (!isOpenAICompatibleDraftComplete(providerDraft)) {
+        return false;
+      }
+      continue;
+    }
     if (
       (providerDraft.replacingKey || !providerDraft.apiKeyMasked) &&
       !providerDraft.apiKey.trim()

@@ -21,6 +21,7 @@ import arMessages from "../../src/i18n/langs/ar.json" with { type: "json" };
 import enMessages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { detectDesktopPlatform } from "../../src/shared/shortcut-keys";
 import { DESKTOP_WINDOW_SIZES } from "../desktop-window-sizes";
+import { DESKTOP_USER_AGENTS } from "./desktop-window-harness";
 import {
   ACCOUNT,
   APP_STATE,
@@ -4217,7 +4218,7 @@ test("Settings withdraws consent to stella AI drafts and sends nothing else", as
     page.getByText(enMessages.activity.billingDraftsGranted),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: enMessages.activity.billingDraftsWithdraw })
+    .getByRole("switch", { name: enMessages.activity.billingDraftsTitle })
     .click();
   await expect(
     page.getByText(enMessages.activity.billingDraftsRevoked),
@@ -4248,7 +4249,7 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
     enMessages.activity.aiDraftConsent.slice(0, 20),
   );
   await page
-    .getByRole("button", { name: enMessages.activity.aiDraftAllow })
+    .getByRole("switch", { name: enMessages.activity.billingDraftsTitle })
     .click();
   await expect(
     page.getByText(enMessages.activity.billingDraftsGranted),
@@ -4621,13 +4622,21 @@ test("with every row skipped, the review is not caught up and its totals count w
     windowView: "review",
   });
   const editor = page.locator("[data-activity-entry-editor]");
+  const rowOf = (title: string) =>
+    page.getByRole("listitem").filter({ hasText: title });
+  // Rows come in day order, and skipping one opens the next.
+  await rowOf("Lease review.docx")
+    .getByRole("button", { name: review.makeEntry })
+    .click();
   for (const title of ["Lease review.docx", "Client correspondence"]) {
-    const row = page.getByRole("listitem").filter({ hasText: title });
-    await row.getByRole("button", { name: review.makeEntry }).click();
+    // Open: the row offers no Make time entry while its editor shows.
+    await expect(
+      rowOf(title).getByRole("button", { name: review.makeEntry }),
+    ).toHaveCount(0);
     await editor
       .getByRole("button", { name: enMessages.onboarding.skip })
       .click();
-    await expect(row).toHaveCount(0);
+    await expect(rowOf(title)).toHaveCount(0);
   }
   await expect(page.getByText(review.caughtUpTitle)).toHaveCount(0);
   await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
@@ -5115,3 +5124,120 @@ test("Remember files exactly the one document, not every path that starts with i
       ),
     );
 });
+
+/** A day as it was lived: a terminal session with a chat inside it, then
+ * two more sessions, none on a matter yet; and two entries this computer
+ * made, the afternoon one first, with one from the web. */
+const OUT_OF_ORDER_SNAPSHOT = {
+  ...SNAPSHOT,
+  captureDetails: true,
+  detailsAccess: "ready",
+  draftedEntries: [
+    {
+      start: "2026-10-07T13:00:00Z",
+      end: "2026-10-07T13:40:00Z",
+      entryId: "afternoon",
+    },
+    {
+      start: "2026-10-07T07:00:00Z",
+      end: "2026-10-07T07:30:00Z",
+      entryId: "early",
+    },
+  ],
+  segments: [
+    ["terminal", "08:41", "08:44"],
+    ["chat", "08:44", "08:52"],
+    ["terminal", "08:52", "09:01"],
+    ["terminal", "09:11", "10:09"],
+    ["terminal", "10:46", "10:57"],
+    ["notes", "11:02", "11:40"],
+    ["browser", "11:41", "12:20"],
+    ["mail", "12:21", "12:50"],
+  ].map(([app = "", start = "", end = ""]) => ({
+    appIdentifier: `com.example.${app}`,
+    appName: `Example ${app.charAt(0).toUpperCase()}${app.slice(1)}`,
+    matterId: null,
+    start: `2026-10-07T${start}:00Z`,
+    end: `2026-10-07T${end}:00Z`,
+  })),
+} satisfies ActivityDaySnapshot;
+
+for (const platform of ["mac", "windows"] as const) {
+  test(`on ${platform}, Review lists the day in order and scrolls below the window buttons`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(DESKTOP_WINDOW_SIZES.activity);
+    await page.addInitScript((userAgent) => {
+      Object.defineProperty(navigator, "userAgent", { get: () => userAgent });
+    }, DESKTOP_USER_AGENTS[platform]);
+    const entry = {
+      matterId: "matter-1",
+      matterName: "Lease review",
+      matterReference: "L/7",
+      narrative: "Reviewed the lease",
+      durationMinutes: 30,
+      billedMinutes: 30,
+      splitFrom: null,
+    };
+    await installNativeBoundary({
+      page,
+      snapshot: OUT_OF_ORDER_SNAPSHOT,
+      windowView: "review",
+      dayEntries: [
+        { ...entry, id: "afternoon", narrative: "Afternoon entry" },
+        { ...entry, id: "web", narrative: "Entry from the web" },
+        { ...entry, id: "early", narrative: "Early entry" },
+      ],
+    });
+    // Earliest start first, as the calendar reads: the chat inside the
+    // first terminal session follows it.
+    const rows = page
+      .getByRole("region", { name: review.toReview })
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: review.makeEntry }) });
+    await expect(rows.first()).toBeVisible();
+    const titles = await rows.allInnerTexts();
+    const firstOf = (app: string) =>
+      titles.findIndex((text) => text.includes(`Example ${app}`));
+    expect(
+      ["Terminal", "Chat", "Notes", "Browser", "Mail"].map(firstOf),
+    ).toEqual(
+      ["Terminal", "Chat", "Notes", "Browser", "Mail"]
+        .map(firstOf)
+        .toSorted((left, right) => left - right),
+    );
+    expect(firstOf("Terminal")).toBe(0);
+    expect(["Chat", "Notes", "Browser", "Mail"].map(firstOf)).not.toContain(-1);
+    // This computer's entries by their time, then the one from the web.
+    await expect(
+      page
+        .getByRole("region", { name: enMessages.activity.timeEntries })
+        .getByRole("listitem"),
+    ).toHaveText([/Early entry/u, /Afternoon entry/u, /Entry from the web/u]);
+
+    // The window never scrolls as a whole, so the header can never slide
+    // under the macOS window buttons, scrolled to the end or not.
+    const heading = page.getByRole("heading", { level: 1 });
+    for (const end of [false, true]) {
+      const scrolledBy = await page
+        .locator("[data-slot=scroll-area-viewport]")
+        .first()
+        .evaluate((viewport, toEnd) => {
+          viewport.scrollTop = toEnd ? viewport.scrollHeight : 0;
+          return viewport.scrollTop;
+        }, end);
+      // The day is longer than the window, so the end is really scrolled to.
+      expect(scrolledBy > 0).toBe(end);
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollHeight <= window.innerHeight &&
+            window.scrollY === 0,
+        ),
+      ).toBe(true);
+      const box = await heading.boundingBox();
+      // macOS draws its window buttons over the top 28 pixels.
+      expect(box?.y ?? -1).toBeGreaterThanOrEqual(28);
+    }
+  });
+}

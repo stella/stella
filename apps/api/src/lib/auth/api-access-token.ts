@@ -23,11 +23,13 @@ import * as v from "valibot";
 import type { ApiOAuthResourceScope } from "@stll/api-contract/api-oauth-resource";
 import { declareFingerprintFields } from "@stll/errors";
 
-import {
-  getAuthEndpointUrl,
-  getAuthIssuerUrl,
-} from "@/api/lib/auth/auth-paths";
+import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
 import type { AdmittedOAuthCredential } from "@/api/lib/auth/oauth-grant-admission";
+import { verifyOAuthToken } from "@/api/lib/auth/oauth-token-verification";
+import type {
+  TokenIssuer,
+  VerifyBearerToken,
+} from "@/api/lib/auth/oauth-token-verification";
 import { narrowReviewOrganizationScopes } from "@/api/lib/auth/review-account-policy";
 import type { ReviewAccountConfig } from "@/api/lib/auth/review-account-policy";
 import {
@@ -35,8 +37,6 @@ import {
   SERVICE_CLIENT_PRINCIPAL_CLAIM,
 } from "@/api/lib/db/service-client-contract";
 import { getApiOAuthResourceIdentifier } from "@/api/lib/oauth-resource-policy";
-import { verifyOAuthToken } from "@/api/mcp/auth";
-import type { VerifyBearerToken } from "@/api/mcp/auth";
 import { McpAuthenticationError } from "@/api/mcp/errors";
 
 /**
@@ -55,6 +55,12 @@ import { McpAuthenticationError } from "@/api/mcp/errors";
 export type ApiTokenClient = "mobile";
 
 export const API_OAUTH_ROUTES = {
+  "GET /v1/desktop/pin-sync": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/pin-sync/read.ts",
+    uncataloged: "native_tool_ui",
+    client: "mobile",
+  },
   "POST /v1/dictation/transcribe": {
     scope: "stella:chat",
     handler: "apps/api/src/handlers/dictation/transcribe.ts",
@@ -151,6 +157,21 @@ export const API_OAUTH_ROUTES = {
   "POST /v1/entities/:workspaceId/query": {
     scope: "stella:read",
     handler: "apps/api/src/handlers/entities/list.ts",
+  },
+  "GET /v1/entities/:workspaceId/folders": {
+    scope: "stella:read",
+    handler: "apps/api/src/handlers/entities/folders/list.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/entities/:workspaceId/rename": {
+    scope: "stella:documents_write",
+    handler: "apps/api/src/handlers/entities/rename.ts",
+    client: "mobile",
+  },
+  "PATCH /v1/entities/:workspaceId/move": {
+    scope: "stella:documents_write",
+    handler: "apps/api/src/handlers/entities/move.ts",
+    client: "mobile",
   },
   "GET /v1/entities/:workspaceId/entity/:entityId": {
     scope: "stella:read",
@@ -686,10 +707,13 @@ export const authenticateApiAccessToken = async (
   token: string,
   {
     reviewAccount,
+    authServer,
     verifyToken,
     admissionOptions,
   }: {
     readonly reviewAccount: Pick<ReviewAccountConfig, "organizationId">;
+    /** The auth module calls this one, so it supplies itself. */
+    readonly authServer: () => TokenIssuer;
     readonly verifyToken?: VerifyBearerToken | undefined;
     readonly admissionOptions?: Parameters<
       typeof verifyOAuthToken
@@ -697,13 +721,11 @@ export const authenticateApiAccessToken = async (
   },
 ): Promise<Result<ApiAccessTokenSession, ApiAccessTokenError>> => {
   const verified = await verifyOAuthToken(token, {
-    verificationOptions: {
-      jwksUrl: getAuthEndpointUrl("jwks"),
-      verifyOptions: {
-        audience: getApiOAuthResourceIdentifier(),
-        issuer: getAuthIssuerUrl(),
-      },
+    verifyOptions: {
+      audience: getApiOAuthResourceIdentifier(),
+      issuer: getAuthIssuerUrl(),
     },
+    authServer,
     verifyToken,
     admissionOptions,
   });

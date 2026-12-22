@@ -1,5 +1,20 @@
 # @stll/calculations
 
+## 0.1.8
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/money@0.5.1
+
+## 0.1.7
+
+### Patch Changes
+
+- Updated dependencies [[`8a07d4d`](https://github.com/stella/stella/commit/8a07d4dc48ae4dac5bf0836a8a6685c7921f376f)]:
+  - @stll/money@0.5.0
+
 ## 0.1.6
 
 ### Patch Changes

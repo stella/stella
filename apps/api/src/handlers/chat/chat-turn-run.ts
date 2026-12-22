@@ -23,7 +23,7 @@ import {
   AI_ERROR_FAILURE_CODE,
   AI_ERROR_RETRYABLE,
   CHAT_METERED_PROVIDER_TIMEOUT_MS,
-  isChatTurnNotOwned,
+  ChatTurnNotOwnedError,
   readChatTurnExecutionStanding,
   renewChatTurnExecutionLease,
 } from "@/api/handlers/chat/chat-turn-persistence";
@@ -909,8 +909,11 @@ export class ChatTurnRun {
       } else {
         const restored = await this.restoreCheckpoint(checkpoint);
         this.stored =
-          Result.isOk(restored) || isChatTurnNotOwned(restored.error);
-        if (Result.isError(restored) && !isChatTurnNotOwned(restored.error)) {
+          Result.isOk(restored) || ChatTurnNotOwnedError.is(restored.error);
+        if (
+          Result.isError(restored) &&
+          !ChatTurnNotOwnedError.is(restored.error)
+        ) {
           observeFailure(restored.error, {
             sink: SETTLEMENT_FAILED_SINK,
             ctx: { threadId: this.options.owner.threadId },
@@ -943,7 +946,7 @@ export class ChatTurnRun {
         workspaceId: owner.workspaceId,
       });
       if (Result.isError(released)) {
-        if (isChatTurnNotOwned(released.error)) {
+        if (ChatTurnNotOwnedError.is(released.error)) {
           return { type: "not-owned" };
         }
         observeFailure(released.error, {
@@ -1017,7 +1020,7 @@ export class ChatTurnRun {
           })
         : await this.restoreCheckpoint(checkpoint);
     const settledElsewhere =
-      Result.isError(failure) && isChatTurnNotOwned(failure.error);
+      Result.isError(failure) && ChatTurnNotOwnedError.is(failure.error);
     if (checkpoint === undefined && Result.isOk(failure)) {
       // Counted only once stored, so the count matches the turn row: a turn
       // another owner settled keeps (and counts) that outcome, and one whose

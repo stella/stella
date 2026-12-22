@@ -31,7 +31,7 @@ export const takeChatLimitResumeOnTx = async ({
     .select({ id: chatTurns.id })
     .from(chatTurns)
     .where(eq(chatTurns.threadId, threadId))
-    .orderBy(...NEWEST_CHAT_TURN_FIRST)
+    .orderBy(() => [...NEWEST_CHAT_TURN_FIRST])
     .limit(1);
   if (latest?.id !== failedTurnId) {
     return "not-due";

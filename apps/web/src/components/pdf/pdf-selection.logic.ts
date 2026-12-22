@@ -11,6 +11,7 @@ import type {
   SelectionCopyText,
 } from "@/components/selection-toolbar-copy.logic";
 import { TEXT_LAYER_ATTRIBUTE } from "@/lib/pdf/consts";
+import { selectionPoint } from "@/lib/pdf/viewer-text";
 
 /** The first and last page a passage covers, numbered as the viewer shows them. */
 export type PdfPageSpan = { end: number; start: number };
@@ -27,7 +28,7 @@ type LayerSelection = Omit<SelectedLayerText, "pageNumber">;
 
 /**
  * The selected words inside one page's text layer, and where in the layer's
- * text they begin. pdf.js ends each line with a `<br>` rather than a space,
+ * text they begin. The viewer ends each line with a `<br>` rather than a space,
  * so reading the text nodes alone would glue the last word of a line to the
  * first of the next.
  */
@@ -37,6 +38,7 @@ const layerSelection = (range: Range, layer: Element): LayerSelection => {
     NodeFilter.SHOW_ALL,
   );
   const parts: string[] = [];
+  let point: ReturnType<typeof selectionPoint>;
   let before = 0;
   let total = 0;
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -65,9 +67,26 @@ const layerSelection = (range: Range, layer: Element): LayerSelection => {
     if (parts.length === 0) {
       before += start;
     }
-    parts.push(node.data.slice(start, end));
+    const selected = node.data.slice(start, end);
+    if (!point) {
+      // A word's left edge can be its end. Measure the first selected
+      // character in DOM order even on a rotated or multi-page selection.
+      const first = selected.search(/\S/u);
+      if (first >= 0) {
+        const unit = layer.ownerDocument.createRange();
+        unit.setStart(node, start + first);
+        unit.setEnd(
+          node,
+          start +
+            first +
+            ((selected.codePointAt(first) ?? 0) > 0xff_ff ? 2 : 1),
+        );
+        point = selectionPoint(layer, unit);
+      }
+    }
+    parts.push(selected);
   }
-  return { before, text: parts.join(""), total };
+  return { before, text: parts.join(""), total, ...(point && { point }) };
 };
 
 type PdfSelectionPassageOptions = {

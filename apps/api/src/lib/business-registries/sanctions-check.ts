@@ -26,15 +26,14 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   SANCTIONS_SUBJECT_ERROR_MESSAGES,
   screenSanctionsSubject,
-  signedInScreening,
   unavailableSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
 import type {
   SanctionsPossibleMatch,
+  SanctionsScreening,
   SanctionsScreeningSubject,
-  SignedInSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
-import type { SanctionsSignedInUnavailableReason } from "@/api/lib/lists/sanctions/screening-vocabulary";
+import type { SanctionsUnavailableReason } from "@/api/lib/lists/sanctions/screening-vocabulary";
 
 // The sanctions check of the counterparty check: resolves the subject the
 // caller named into a name to screen, reads the firm's practice
@@ -120,10 +119,10 @@ type PublisherLinkedList<TList> = TList extends {
 
 /** One list's answer as the counterparty check states it. */
 export type SanctionsCheckListOutcome = PublisherLinkedList<
-  SignedInSanctionsScreening["lists"][number]
+  SanctionsScreening["lists"][number]
 >;
 
-type PublisherLinkedScreening = Omit<SignedInSanctionsScreening, "lists"> & {
+type PublisherLinkedScreening = Omit<SanctionsScreening, "lists"> & {
   lists: SanctionsCheckListOutcome[];
 };
 
@@ -136,7 +135,7 @@ const withLinkedMatch = ({
 });
 
 const withLinkedMatches = (
-  list: SignedInSanctionsScreening["lists"][number],
+  list: SanctionsScreening["lists"][number],
 ): SanctionsCheckListOutcome => {
   if (list.status !== "possible-match") {
     return { ...list, possibleMatches: [] };
@@ -153,7 +152,7 @@ const withLinkedMatches = (
  * publisher link `source_url`, here as beside a register finding.
  */
 export const withPublisherLinkKeys = (
-  screening: SignedInSanctionsScreening,
+  screening: SanctionsScreening,
 ): PublisherLinkedScreening => ({
   ...screening,
   lists: screening.lists.map(withLinkedMatches),
@@ -204,7 +203,7 @@ type ResolvedName =
       subject: SanctionsScreeningSubject;
       checked: SanctionsCheckedSubject;
     }
-  | { type: "unresolved"; reason: SanctionsSignedInUnavailableReason };
+  | { type: "unresolved"; reason: SanctionsUnavailableReason };
 
 const resolveCompanyName = async ({
   value,
@@ -445,12 +444,10 @@ export const runSanctionsCheck = async ({
         country: subject.country,
       },
       ...withPublisherLinkKeys(
-        signedInScreening(
-          unavailableSanctionsScreening({
-            reason: outcome.reason,
-            practiceJurisdictions,
-          }),
-        ),
+        unavailableSanctionsScreening({
+          reason: outcome.reason,
+          practiceJurisdictions,
+        }),
       ),
     });
   }
@@ -467,12 +464,10 @@ export const runSanctionsCheck = async ({
         ...coverage,
         subject: outcome.checked,
         ...withPublisherLinkKeys(
-          signedInScreening(
-            unavailableSanctionsScreening({
-              reason: "load-failed",
-              practiceJurisdictions,
-            }),
-          ),
+          unavailableSanctionsScreening({
+            reason: "load-failed",
+            practiceJurisdictions,
+          }),
         ),
       });
     }
@@ -484,6 +479,6 @@ export const runSanctionsCheck = async ({
     kind: "sanctions",
     ...coverage,
     subject: outcome.checked,
-    ...withPublisherLinkKeys(signedInScreening(screened.value)),
+    ...withPublisherLinkKeys(screened.value),
   });
 };

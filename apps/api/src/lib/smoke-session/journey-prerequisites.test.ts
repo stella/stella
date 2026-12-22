@@ -8,6 +8,7 @@ import {
   JOURNEY_PREREQUISITES,
   judgePrerequisiteRun,
   parseJourneyPrerequisiteId,
+  sanctionsPrerequisiteReport,
   unavailableSanctionsSources,
 } from "@/api/lib/smoke-session/journey-prerequisites";
 import type {
@@ -64,15 +65,8 @@ describe("journey prerequisite declarations", () => {
 
 describe("judgePrerequisiteRun", () => {
   test("a successful run hands over to the journey's check", () => {
-    expect(
-      judge(
-        dueJob(),
-        run({
-          status: "success",
-          finishedAt: new Date("2026-11-08T20:29:00Z"),
-        }),
-      ),
-    ).toEqual({ state: "check" });
+    const latest = run({ status: "success", finishedAt: NOW });
+    expect(judge(dueJob(), latest)).toEqual({ state: "check", run: latest });
   });
 
   test("a failed run is final and carries the run's own error", () => {
@@ -237,5 +231,78 @@ describe("unavailableSanctionsSources", () => {
       "un not-loaded (never verified)",
       "cz is not configured",
     ]);
+  });
+});
+
+describe("sanctions prerequisite evidence", () => {
+  const verifiedAt = new Date("2026-11-05T05:00:00Z");
+  const failedFetch = freshness({
+    source: "eu",
+    status: "unavailable",
+    reason: "stale",
+    lastSuccessfulVerifiedAt: verifiedAt,
+    annotation: {
+      type: "transport-failure",
+      code: "fetch-failed",
+      at: STARTED,
+    },
+  });
+  const report = (row: SanctionsSourceFreshness, euXmlUrlOverride?: string) =>
+    sanctionsPrerequisiteReport({
+      ...JOURNEY_PREREQUISITES["sanctions-screening"][0],
+      run: run({ status: "success", finishedAt: NOW }),
+      freshness: [row],
+      euXmlUrlOverride,
+    });
+  test("requires a transport failure during the successful run for a previously verified list", () => {
+    expect(report(failedFetch, "https://example.test/").state).toBe("failed");
+    for (const code of ["access-denied", "fetch-failed"] as const) {
+      expect(
+        report({
+          ...failedFetch,
+          annotation: { type: "transport-failure", code, at: NOW },
+        }),
+      ).toEqual({
+        state: "eu-fetch-failed",
+        jobId: JOB_ID,
+        startedAt: STARTED.toISOString(),
+        verifiedAt: verifiedAt.toISOString(),
+      });
+    }
+    for (const at of [
+      new Date(STARTED.getTime() - 1),
+      new Date(NOW.getTime() + 1),
+    ]) {
+      expect(
+        report({
+          ...failedFetch,
+          annotation: { type: "transport-failure", code: "fetch-failed", at },
+        }).state,
+      ).toBe("failed");
+    }
+    expect(
+      report({ ...failedFetch, lastSuccessfulVerifiedAt: null }).state,
+    ).toBe("failed");
+    expect(report({ ...failedFetch, reason: "not-loaded" }).state).toBe(
+      "failed",
+    );
+    expect(report({ ...failedFetch, annotation: null }).state).toBe("failed");
+    expect(
+      report({
+        ...failedFetch,
+        annotation: { type: "held-for-review", code: "contracted" },
+      }).state,
+    ).toBe("failed");
+    expect(
+      report({
+        ...failedFetch,
+        annotation: {
+          type: "transport-failure",
+          code: "parse-failed",
+          at: NOW,
+        },
+      }).state,
+    ).toBe("failed");
+    expect(report(freshness({ source: "eu" })).state).toBe("ready");
   });
 });

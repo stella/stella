@@ -11,11 +11,11 @@
  * the optional and computed forms. A `fulfill` reached through an alias of the
  * method is not seen.
  */
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isAstNode } from "./utils.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-e2e-route-fulfill" },
   rules: {
     "no-raw-e2e-route-fulfill": {
@@ -42,4 +42,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

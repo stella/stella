@@ -10,6 +10,7 @@ import {
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   type DesktopRunnerApprovalMode,
+  type DesktopRunnerReasoningEffort,
   knownReasoningEfforts,
   networkAllowsApprovals,
 } from "@stll/api-contract/desktop-runner";
@@ -42,6 +43,7 @@ import {
 import {
   type HarnessBoundary,
   type HarnessContinuation,
+  type HarnessFailure,
   type HarnessSessionId,
   harnessSessionId,
   lostSessionContinuation,
@@ -77,6 +79,7 @@ import {
   GetUsageResponseSchema,
   InitializeResponseSchema,
   McpSetServersResponseSchema,
+  permissionModeConfirmed,
   StartupResultSchema,
 } from "./protocol";
 import { confines, settingsNotInEffect } from "./settings-in-effect";
@@ -88,6 +91,10 @@ import {
   skillPluginPermissions,
 } from "./skill-plugin";
 import { ClaudeCodeTurnSession, type ClaudeTurnNetwork } from "./turn";
+import {
+  ClaudeWarmCompletion,
+  WARM_COMPLETION_STOPPED,
+} from "./warm-completion";
 
 /**
  * Claude Code over its stream-json stdio mode, one CLI process per turn,
@@ -459,6 +466,9 @@ const FIXED_ENV = {
   // The managed release is replaced by the desktop, never by the CLI.
   DISABLE_AUTOUPDATER: "1",
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  // Recover from a damaged `.claude.json` from its newest good backup instead
+  // of failing headless startup with `config_file_invalid`.
+  CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP: "1",
   // Connectors from the claude.ai account are not part of a stella turn.
   ENABLE_CLAUDEAI_MCP_SERVERS: "false",
 } as const;
@@ -666,6 +676,8 @@ type ConnectOptions = {
   /** Set over the base environment for this process. */
   environment: Readonly<Record<string, string>>;
   handlers: ClaudeCliHandlers;
+  /** Gets the running process before `initialize` is answered. */
+  spawned?: (client: ClaudeCliClient) => void;
   /** Extra `initialize` fields, such as the turn's instructions. */
   initialize: Record<string, unknown>;
 };
@@ -677,6 +689,7 @@ const connect = async ({
   args,
   environment,
   handlers,
+  spawned,
   initialize,
 }: ConnectOptions): Promise<Result<Connection, ConnectFailure>> => {
   // A CLI that cannot start the session (a missing resume target, say)
@@ -720,6 +733,7 @@ const connect = async ({
     });
   }
   const client = started.value;
+  spawned?.(client);
   const initialized = await client.request("initialize", initialize);
   startup.initialized = true;
   const parsed = Result.isOk(initialized)
@@ -1552,10 +1566,14 @@ const continueTurn = async (
   held.settings = wanted;
   // A kept process may have left the mode it started in (an approved plan
   // switches to Ask's mode): every turn starts in its own mode.
+  const wantedMode = PERMISSION_MODE[input.policy.approvals];
   const reset = await client.request("set_permission_mode", {
-    mode: PERMISSION_MODE[input.policy.approvals],
+    mode: wantedMode,
   });
-  if (Result.isError(reset)) {
+  if (
+    Result.isError(reset) ||
+    !permissionModeConfirmed(reset.value, wantedMode)
+  ) {
     return relaunch();
   }
   const session = turnSession(options, input, cli, held.skills);
@@ -1657,6 +1675,15 @@ const startTurn = async (
   return opened;
 };
 
+/** A process that may call nothing, load nothing and keep nothing. */
+const TOOL_FREE_ARGS = [
+  ...PROTOCOL_ARGS,
+  { flag: "--tools", value: "" },
+  { flag: "--disable-slash-commands" },
+  { flag: "--no-session-persistence" },
+  { flag: "--permission-mode", value: "dontAsk" },
+] as const satisfies readonly ClaudeArg[];
+
 /**
  * The CLI's arguments for a completion: no built-in tools, no MCP server, no
  * settings, skills or commands from anywhere, no session kept, and nothing
@@ -1664,11 +1691,7 @@ const startTurn = async (
  * structured output tool, the one call the turn may make.
  */
 const completionArgs = (input: HarnessCompletionInput): ClaudeArg[] => [
-  ...PROTOCOL_ARGS,
-  { flag: "--tools", value: "" },
-  { flag: "--disable-slash-commands" },
-  { flag: "--no-session-persistence" },
-  { flag: "--permission-mode", value: "dontAsk" },
+  ...TOOL_FREE_ARGS,
   ...(input.outputSchema === null
     ? []
     : ([
@@ -1774,6 +1797,83 @@ const startCompletion = async (
       return null;
     },
   });
+};
+
+export type ClaudeWarmCompletionInput = {
+  /** An empty directory the harness runs in; nothing is written there. */
+  workspaceDir: string;
+  model: string;
+  reasoningEffort: DesktopRunnerReasoningEffort;
+  /** The whole system prompt, in place of the CLI's own. */
+  systemPrompt: string;
+  /** A message with nothing of the member's in it, answered and dropped. */
+  warmUp: string;
+  /** Ends the process, even before it is warm. */
+  signal: AbortSignal;
+};
+
+/**
+ * A tool-free process like `startCompletion`'s, started before its material
+ * exists: it answers `warmUp` first, so the model's caches and the CLI's
+ * connection are ready when the one real message comes.
+ */
+export const openClaudeWarmCompletion = async (
+  options: ClaudeCodeHarnessAdapterOptions,
+  input: ClaudeWarmCompletionInput,
+): Promise<Result<ClaudeWarmCompletion, HarnessFailure>> => {
+  validateOptions(options);
+  const sessionId = harnessSessionId(crypto.randomUUID());
+  const completion = new ClaudeWarmCompletion(sessionId);
+  const { signal } = input;
+  if (signal.aborted) {
+    return Result.err(WARM_COMPLETION_STOPPED);
+  }
+  // Ends the process at once, also while `initialize` waits for its answer.
+  const detached = createDetached(options.onBackgroundError);
+  signal.addEventListener(
+    "abort",
+    () => {
+      detached(completion.dispose(), "claude.warm-completion.abort");
+    },
+    { once: true },
+  );
+  const connected = await connect({
+    options,
+    cwd: input.workspaceDir,
+    args: [
+      ...TOOL_FREE_ARGS,
+      ...modelArgs(input),
+      { flag: "--session-id", value: sessionId },
+    ],
+    environment: toolPathEnvironment(options.environment, []),
+    handlers: completion.handlers,
+    spawned: (client) => {
+      completion.attach(client);
+    },
+    initialize: { systemPrompt: input.systemPrompt },
+  });
+  if (Result.isError(connected)) {
+    return Result.err({
+      type: "harness_exited",
+      message: connected.error.message,
+      exitCode: null,
+      signal: null,
+    });
+  }
+  if (authOf(connected.value.init).type === "signed_out") {
+    await completion.dispose();
+    return Result.err({
+      type: "auth_required",
+      message: "The harness is not signed in to a Claude subscription.",
+    });
+  }
+  // Aborted meanwhile, it sends nothing and fails.
+  const warmed = await completion.warmUp(input.warmUp);
+  if (Result.isError(warmed)) {
+    await completion.dispose();
+    return warmed;
+  }
+  return Result.ok(completion);
 };
 
 export const createClaudeCodeHarnessAdapter = (

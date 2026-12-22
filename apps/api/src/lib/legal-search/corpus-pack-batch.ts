@@ -1,8 +1,8 @@
 import { panic, Result } from "better-result";
 
+import { maxOf, minOf } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { sha256Hex } from "@stll/sha256/bun";
-import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { corpusMemberLayout } from "@/api/env-base";
@@ -17,6 +17,7 @@ import {
 import type {
   CaseLawCorpusUploadReservationInput,
   CaseLawCorpusUploadReservations,
+  StagedCorpusReservations,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
 import {
@@ -142,10 +143,10 @@ export type CorpusPackBatch = {
 const stagedCorpusWriteBrand = Symbol("stella.stagedCorpusWrite");
 
 /**
- * A new decision's payloads, durable in a pack and owned by an active upload
- * reservation. The only value a row may be inserted settled from: it is made
- * here, after the transfer landed, and nowhere else, so an insert cannot
- * point at payloads that were never written.
+ * A decision's payloads, durable in a pack and owned by an active upload
+ * reservation. The only value a row may be inserted settled from, or a stored
+ * row replaced from: it is made here, after the transfer landed, and nowhere
+ * else, so no such write can point at payloads that were never written.
  */
 export type StagedCorpusWrite = {
   readonly [stagedCorpusWriteBrand]: true;
@@ -231,6 +232,7 @@ export const stageNewCorpusPayloads = async ({
   const { staged: landed } = await stagePlans({
     scopedDb,
     putPacks,
+    rows: { type: "new" },
     planned,
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
@@ -263,8 +265,41 @@ export type FramedCorpusStageEntry = {
   members: readonly FramedCorpusMember[];
 };
 
+/**
+ * Whether a stage's decisions have rows yet: new ones are staged to be
+ * inserted, stored ones to have their rows replaced, reserved for the work
+ * that may take the reservations over when it is started again.
+ */
+type StagedDecisionRows =
+  { type: "new" } | { type: "stored"; reservedFor: string };
+
+/** What one pack's stage came to. */
+type PackStage = {
+  landed: ReadonlyMap<SafeId<"caseLawDecision">, LandedStage>;
+  /**
+   * Stored decisions whose new files would lie at addresses readers refuse.
+   * The same members make the same pack, so staging them again answers the
+   * same. Never a new decision's: an address covers its decision's id.
+   */
+  refused: readonly SafeId<"caseLawDecision">[];
+  /** What is left of the longest lease another writer holds on one of them. */
+  heldForMs: number | null;
+  /**
+   * Why the pack's transfer failed, when it did: nothing landed, but the
+   * members refused before it stay refused.
+   */
+  transferFailure?: { cause: unknown };
+};
+
+const longestOf = (durations: readonly (number | null)[]): number | null => {
+  const held = durations.filter((duration) => duration !== null);
+  return held.length === 0 ? null : maxOf(held);
+};
+
 type FramedCorpusStage = {
   staged: Map<SafeId<"caseLawDecision">, LandedStage>;
+  refused: ReadonlySet<SafeId<"caseLawDecision">>;
+  heldForMs: number | null;
   packFailures: readonly unknown[];
 };
 
@@ -279,24 +314,33 @@ type FramedCorpusStage = {
  * Every entry must carry its text, sections and ast frames, as a row's
  * corpus pointers name all three. A decision comes back with every address
  * its pack gave it (a raw member's among them) only once that pack landed
- * under its reservation; one already stored, reserved elsewhere or whose
- * pack did not land is absent, and the caller treats it as not loaded.
+ * under its reservation; one whose addresses readers refuse is in `refused`,
+ * and one reserved elsewhere (for `heldForMs` at most), whose pack did
+ * not land or whose row does not stand as `rows` says is absent, and the
+ * caller treats it as not loaded.
  */
 export const stageFramedCorpusPayloads = async ({
   scopedDb,
   putPacks,
   signal,
   s3Policy,
+  rows,
   entries,
 }: {
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
+  rows: StagedDecisionRows;
   entries: readonly FramedCorpusStageEntry[];
 }): Promise<FramedCorpusStage> => {
   if (signal?.aborted === true) {
-    return { staged: new Map(), packFailures: [signal.reason] };
+    return {
+      staged: new Map(),
+      refused: new Set(),
+      heldForMs: null,
+      packFailures: [signal.reason],
+    };
   }
   if (
     new Set(entries.map(({ decisionId }) => decisionId)).size !== entries.length
@@ -338,10 +382,75 @@ export const stageFramedCorpusPayloads = async ({
   return await stagePlans({
     scopedDb,
     putPacks,
+    rows,
     planned,
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
   });
+};
+
+/**
+ * Reserve a pack's decisions as their rows stand: a new decision is reserved
+ * only while nothing stores it, a stored one only while its row is there and
+ * not redacted, under the fence redaction waits on.
+ */
+const reserveStagedRows = async (
+  rows: StagedDecisionRows,
+  options: Parameters<typeof reserveNewCaseLawCorpusUploadIntents>[0],
+): Promise<
+  Result<
+    { reserved: StagedCorpusReservations } & Omit<PackStage, "landed">,
+    unknown
+  >
+> => {
+  switch (rows.type) {
+    case "new":
+      return Result.ok({
+        reserved: await reserveNewCaseLawCorpusUploadIntents(options),
+        refused: [],
+        heldForMs: null,
+      });
+    case "stored":
+      return (
+        await reserveCaseLawCorpusUploadIntents({
+          ...options,
+          reservedFor: rows.reservedFor,
+        })
+      ).map((outcomes) => {
+        const reserved = [...outcomes].flatMap(([decisionId, outcome]) =>
+          outcome.type === "reserved" ? [{ decisionId, ...outcome }] : [],
+        );
+        const refused = [...outcomes].flatMap(([decisionId, outcome]) =>
+          outcome.type === "denied" ? [decisionId] : [],
+        );
+        const [first] = reserved;
+        return {
+          refused,
+          heldForMs: longestOf(
+            [...outcomes.values()].map((outcome) =>
+              outcome.type === "busy" ? outcome.leaseRemainingMs : null,
+            ),
+          ),
+          reserved:
+            first === undefined
+              ? { type: "none" }
+              : {
+                  type: "reserved",
+                  intents: new Map(
+                    reserved.map(({ decisionId, intentId }) => [
+                      decisionId,
+                      intentId,
+                    ]),
+                  ),
+                  // One reservation call gives every decision the same lease.
+                  leaseEndsMs: first.leaseEndsMs,
+                },
+        };
+      });
+    default:
+      rows satisfies never;
+      return panic("Unhandled staged decision rows");
+  }
 };
 
 /**
@@ -354,15 +463,19 @@ const stagePlans = async ({
   putPacks,
   signal,
   s3Policy,
+  rows,
   planned,
 }: {
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
+  rows: StagedDecisionRows;
   planned: readonly StagedPlan[];
 }): Promise<FramedCorpusStage> => {
   const staged = new Map<SafeId<"caseLawDecision">, LandedStage>();
+  const refused = new Set<SafeId<"caseLawDecision">>();
+  const leases: (number | null)[] = [];
   const packFailures: unknown[] = [];
   const byJurisdiction = new Map<string, StagedPlan[]>();
   for (const plan of planned) {
@@ -388,6 +501,7 @@ const stagePlans = async ({
               scopedDb,
               putPacks,
               jurisdiction,
+              rows,
               group: packGroup,
               ...(signal === undefined ? {} : { signal }),
               ...(s3Policy === undefined ? {} : { s3Policy }),
@@ -406,11 +520,24 @@ const stagePlans = async ({
       });
       continue;
     }
-    for (const [decisionId, landedStage] of pack.value) {
+    for (const decisionId of pack.value.refused) {
+      refused.add(decisionId);
+    }
+    const { transferFailure } = pack.value;
+    if (transferFailure !== undefined) {
+      packFailures.push(transferFailure.cause);
+      observeFailure(transferFailure.cause, {
+        sink: stagedPackNotLanded,
+        ctx: { step: "stageNewCorpusPayloads" },
+      });
+      continue;
+    }
+    for (const [decisionId, landedStage] of pack.value.landed) {
       staged.set(decisionId, landedStage);
     }
+    leases.push(pack.value.heldForMs);
   }
-  return { staged, packFailures };
+  return { staged, refused, heldForMs: longestOf(leases), packFailures };
 };
 
 /**
@@ -497,6 +624,7 @@ const stagePack = async ({
   scopedDb,
   putPacks,
   jurisdiction,
+  rows,
   group,
   signal,
   s3Policy,
@@ -504,15 +632,16 @@ const stagePack = async ({
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
   jurisdiction: string;
+  rows: StagedDecisionRows;
   group: readonly StagedPlan[];
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
-}): Promise<Result<Map<SafeId<"caseLawDecision">, LandedStage>, unknown>> => {
+}): Promise<Result<PackStage, unknown>> => {
   const landed = new Map<SafeId<"caseLawDecision">, LandedStage>();
   // Aborted between packs: reserve nothing more; the decisions stop at
   // their own abort checks.
   if (signal?.aborted === true) {
-    return Result.ok(landed);
+    return Result.ok({ landed, refused: [], heldForMs: null });
   }
   const packed = await planCorpusPacks({
     jurisdiction,
@@ -533,7 +662,7 @@ const stagePack = async ({
       fulltextBytes: plan.fulltextBytes,
     };
   });
-  const reserved = await reserveNewCaseLawCorpusUploadIntents({
+  const reservation = await reserveStagedRows(rows, {
     reservations: addressed.map(({ decisionId, packKey, written }) => ({
       contentHash: written.contentHash,
       decisionId,
@@ -543,15 +672,20 @@ const stagePack = async ({
     })),
     scopedDb,
   });
-  // Every decision already had a row or another writer's reservation, or
-  // the pack's address is being removed: nothing to stage, and nothing failed.
+  if (Result.isError(reservation)) {
+    return Result.err(reservation.error);
+  }
+  const { reserved, refused, heldForMs } = reservation.value;
+  // No decision's row stood as the stage was told, another writer holds each
+  // one's reservation, readers refuse its addresses, or the pack's address is
+  // being removed: nothing to stage, and nothing failed.
   if (reserved.type === "none") {
-    return Result.ok(landed);
+    return Result.ok({ landed, refused, heldForMs });
   }
   const transferSignal = leaseTransferSignal({
-    leases: [reserved.leaseExpiresAt],
+    leases: [reserved.leaseEndsMs],
     signal,
-    nowMs: Temporal.Now.instant().epochMilliseconds,
+    nowMs: performance.now(),
   });
   const transferred = await transferReserved(putPacks, {
     packs: packed.value.packs,
@@ -563,7 +697,12 @@ const stagePack = async ({
       intentIds: [...reserved.intents.values()],
       scopedDb,
     });
-    return Result.err(transferred.error);
+    return Result.ok({
+      landed,
+      refused,
+      heldForMs: null,
+      transferFailure: { cause: transferred.error },
+    });
   }
   for (const { decisionId, locations, written, fulltextBytes } of addressed) {
     const intentId = reserved.intents.get(decisionId);
@@ -574,7 +713,7 @@ const stagePack = async ({
       });
     }
   }
-  return Result.ok(landed);
+  return Result.ok({ landed, refused, heldForMs });
 };
 
 /**
@@ -609,11 +748,12 @@ export const reservedTransferSignal = ({
 }: {
   reserved: CaseLawCorpusUploadReservations;
   signal: AbortSignal | undefined;
+  /** On the monotonic clock the leases' ends are stated on. */
   nowMs: number;
 }): AbortSignal | undefined =>
   leaseTransferSignal({
     leases: [...reserved.values()].flatMap((reservation) =>
-      reservation.type === "reserved" ? [reservation.leaseExpiresAt] : [],
+      reservation.type === "reserved" ? [reservation.leaseEndsMs] : [],
     ),
     signal,
     nowMs,
@@ -629,17 +769,14 @@ const leaseTransferSignal = ({
   signal,
   nowMs,
 }: {
-  leases: readonly Date[];
+  leases: readonly number[];
   signal: AbortSignal | undefined;
   nowMs: number;
 }): AbortSignal | undefined => {
   if (leases.length === 0) {
     return signal;
   }
-  const remainingMs =
-    Math.min(...leases.map((lease) => lease.getTime())) -
-    CORPUS_UPLOAD_TRANSFER_MARGIN_MS -
-    nowMs;
+  const remainingMs = minOf(leases) - CORPUS_UPLOAD_TRANSFER_MARGIN_MS - nowMs;
   const deadline =
     remainingMs > 0
       ? AbortSignal.timeout(remainingMs)
@@ -969,7 +1106,7 @@ export const openCorpusPackBatch = ({
     const transferSignal = reservedTransferSignal({
       reserved: reserved.value,
       signal,
-      nowMs: Temporal.Now.instant().epochMilliseconds,
+      nowMs: performance.now(),
     });
     const transferred = await transferReserved(putPacks, {
       packs: packed.value.packs,
@@ -1021,7 +1158,7 @@ export const openCorpusPackBatch = ({
     const transferSignal = reservedTransferSignal({
       reserved: reserved.value,
       signal,
-      nowMs: Temporal.Now.instant().epochMilliseconds,
+      nowMs: performance.now(),
     });
     const written: PlannedEntry[] = [];
     const abandoned: SafeId<"caseLawCorpusUploadIntent">[] = [];

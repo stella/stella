@@ -95,7 +95,11 @@ const BLOCKS: VerificationBlock[] = [
   {
     id: "P2",
     text: "I saw the “final” version at the meeting in April 2021.",
-    source: { type: "pdf-page", pageNumber: 2 },
+    source: {
+      type: "pdf-page",
+      pageNumber: 2,
+      pdfOffsetVersion: "darkline-utf16-v2",
+    },
   },
 ];
 
@@ -161,7 +165,13 @@ describe("extractFacts", () => {
       },
       {
         // The quote is the document's spelling, curly quotes included.
-        locator: { type: "pdf-page", pageNumber: 2, start: 0, end: 40 },
+        locator: {
+          type: "pdf-page",
+          pdfOffsetVersion: "darkline-utf16-v2",
+          pageNumber: 2,
+          start: 0,
+          end: 40,
+        },
         quote: "I saw the “final” version at the meeting",
         evidenceKind: "Testimony",
         occurredOn: { date: "2021-04-01", precision: "month" },

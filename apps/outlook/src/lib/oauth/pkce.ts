@@ -8,11 +8,16 @@ const VERIFIER_BYTES = 32;
 const STATE_BYTES = 32;
 
 /** RFC 4648 §5 base64url without padding. */
-const encodeBase64Url = (bytes: Uint8Array): string =>
-  btoa(String.fromCodePoint(...bytes))
+const encodeBase64Url = (bytes: Uint8Array): string => {
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
+  }
+  return btoa(binary)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "");
+};
 
 const randomBytes = (length: number): Uint8Array =>
   crypto.getRandomValues(new Uint8Array(length));

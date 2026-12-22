@@ -12,6 +12,8 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { envBase } from "@/api/env-base";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
+  type CaseLawAnswerParts,
+  everyAnswerPartRead,
   readsCaseLawHitWords,
   searchCorpusIndexDecisions,
   searchDecisionsHandler,
@@ -463,4 +465,88 @@ describe("a result set is described only when the request names its facets", () 
       }
     },
   );
+});
+
+test("a description whose court-by-year matrix was unread is answered and not counted", async () => {
+  const originalFetch = globalThis.fetch;
+  testFetchState.set(
+    Object.assign(
+      async (
+        _input: string | URL | Request,
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const body: Record<string, unknown> =
+          typeof init?.body === "string" ? JSON.parse(init.body) : {};
+        if (body["aggs"] === undefined) {
+          panic("A description alone must not scan a page");
+        }
+        // The total is counted; the matrix aggregation is absent.
+        return await Promise.resolve(
+          Response.json({ aggregations: { total: { value: 3 } } }),
+        );
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    panic("Expected the base Czech corpus group to be ready");
+  }
+  const target = {
+    ...resolution.target,
+    manifest,
+    serving: {
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+    },
+  } as const satisfies ServingCorpusIndexTarget;
+  const reported: CaseLawAnswerParts[] = [];
+
+  const answer = await searchCorpusIndexDecisions({
+    body: {
+      // A query no other test caches an aggregation for.
+      query: "describe an unread court year matrix",
+      country: "CZE",
+      limit: 1,
+      strict: true,
+      facets: ["courtYear"],
+      describeOnly: true,
+    },
+    caseLawDb: Object.assign(
+      async () => panic("A description alone must not read decision rows"),
+      caseLawPublicReadDb,
+    ),
+    observer: "unobserved",
+    dependencies: {
+      loadCourtWeights: async () =>
+        await Promise.resolve(courtWeightMapFromSeed()),
+      readServingTarget: async () => await Promise.resolve(Result.ok(target)),
+      readSourceRegistry: async () =>
+        await Promise.resolve(
+          Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+        ),
+    },
+    reportAnswerParts: (parts) => {
+      reported.push(parts);
+    },
+  }).finally(() => {
+    testFetchState.restore();
+  });
+
+  expect(answer).toMatchObject({ hits: [] });
+  expect(reported).toEqual([
+    {
+      termDecisionCounts: { state: "not_due" },
+      facets: { state: "not_counted", reason: "failed" },
+      queryExpansion: { state: "complete" },
+    },
+  ]);
+  expect(reported.every(everyAnswerPartRead)).toBe(false);
 });

@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Saglabājot izmaiņas, tā aizstās saglabāto atslēgu.",
       "noModelResults": "Nav atbilstošu piedāvāto modeļu",
       "noProviders": "Pakalpojumu sniedzēju atslēgas vēl nav pievienotas.",
+      "openAICompatible": {
+        "addModel": "Pievienot modeli",
+        "checkFailed": "Serveris neizturēja pārbaudi. Pārbaudiet tā bāzes URL, atslēgu un modeļus.",
+        "contextWindowFor": "Modeļa {model} konteksta logs, marķieros",
+        "contextWindowInvalid": "Ievadiet modeļa {model} konteksta logu no {min} līdz {max} marķieriem.",
+        "endpointHint": "Servera API sakne, kas beidzas ar /v1. Privātā tīklā esošs serveris ir sasniedzams tikai pašmitinātā instancē, kuras operators atļauj tā adresi.",
+        "keyOptional": "API atslēga nav obligāta. Ja serverim atslēga nav vajadzīga, atstājiet lauku tukšu.",
+        "keyRemovedOnSave": "Saglabājot ar tukšu atslēgas lauku, saglabātā atslēga tiek noņemta.",
+        "modelDuplicate": "{model} jau ir sarakstā.",
+        "modelIdPlaceholder": "Modeļa ID",
+        "modelInvalid": "Modeļa ID sākas ar burtu vai ciparu un satur tikai burtus, ciparus un rakstzīmes . _ : / @ + -, ne vairāk kā 256 rakstzīmes.",
+        "modelLimit": "Saraksts ir pilns. Noņemiet kādu modeli, lai pievienotu citu.",
+        "models": "Šī servera modeļi",
+        "modelsHint": "Ievadiet katra modeļa ID tieši tā, kā to norāda serveris.",
+        "needsValidation": "Šī servera adrese vairs nav atļauta. Ievadiet atļautu bāzes URL un saglabājiet, lai to pārbaudītu. Līdz tam AI pieprasījumi šim serverim neizdodas.",
+        "noModels": "Vēl nav norādīts neviens modelis.",
+        "provider": "Ar OpenAI saderīgs serveris",
+        "replyStart": {
+          "answer": "Sāk ar atbildi",
+          "reasoning": "Sāk ar argumentāciju"
+        },
+        "replyStartFor": "Kur modelis {model} sāk atbildi",
+        "replyStartHint": "Daži argumentācijas modeļi atver argumentācijas bloku jau pašā uzvednē, tāpēc to atbildes sākas ar argumentāciju.",
+        "toolCalling": {
+          "supported": "Izsauc rīkus",
+          "unsupported": "Neizsauc rīkus"
+        },
+        "toolCallingFor": "Modeļa {model} rīku izsaukumi"
+      },
       "openaiInsufficientQuota": "Pārbaudiet OpenAI projekta budžetu un API norēķinu iestatījumus. Papildiniet kredītu atlikumu vai palieliniet attiecīgo limitu un mēģiniet vēlreiz.",
       "openaiProjectOrganizationMismatch": "Izmantojiet vajadzīgā OpenAI projekta un organizācijas API atslēgu. Pārbaudiet to piekļuves iestatījumus un mēģiniet vēlreiz.",
       "openrouterNoCredits": "Papildiniet kredītu atlikumu OpenRouter norēķinu sadaļā un mēģiniet vēlreiz.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Tikai privāta piekļuves informācija",
       "searchPlaceholder": "Meklēt savienojumus",
       "title": "Savienojumi",
-      "turnedOff": "Izslēgts"
+      "turnedOff": "Izslēgts",
+      "writePolicyAllowWrites": "Atļaut rakstīšanu",
+      "writePolicyAskBeforeWriting": "Jautāt pirms rakstīšanas",
+      "writePolicyLabel": "Rakstīšanas piekļuve: {name}",
+      "writePolicyReadOnly": "Tikai lasīšanai",
+      "writePolicyUpdateError": "Neizdevās atjaunināt rakstīšanas piekļuvi"
     },
     "organization": {
       "activeMembers": "Aktīvie dalībnieki",
@@ -822,6 +856,9 @@
         "ledes": "Elektroniskie norēķini (LEDES)",
         "title": "AI norēķinu melnraksti"
       },
+      "connections": {
+        "noneOffered": "SharePoint un OneDrive šajā instalācijā nav iestatīti. Lūdziet instalācijas uzturētājam tos iestatīt."
+      },
       "dataBoxes": {
         "description": "Ziņas, kas nosūtītas no šīm pastkastēm, tiek reģistrētas kā izejošās, bet uz tām nosūtītās – kā ienākošās. Izmaiņas attiecas arī uz jau reģistrētajām ziņām.",
         "invalid": "Datu pastkastes ID ir septiņi burti vai cipari.",
@@ -887,6 +924,9 @@
         "title": "Dokumentu tipi"
       },
       "enterSlug": "Ievadiet organizācijas URL identifikatoru.",
+      "knowhowGroupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
+      "knowhowGroups": "Zināšanu apmaiņas grupas",
+      "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
       "localRuns": {
         "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
         "title": "Tērzēšanas atļaujas",
@@ -995,6 +1035,7 @@
           "idpCertLabel": "X.509 parakstīšanas sertifikāts (PEM)",
           "idpEntityIdLabel": "Identitātes nodrošinātāja Entity ID",
           "idpSignInUrlLabel": "Identitātes nodrošinātāja pieslēgšanās URL",
+          "importPhotos": "Importēt profila fotoattēlus pirmajā pieteikšanās reizē (User.Read)",
           "issuerLabel": "Izdevēja URL",
           "keepPrevious": "Paturēt iepriekšējos datus",
           "load": "Ielādēt",

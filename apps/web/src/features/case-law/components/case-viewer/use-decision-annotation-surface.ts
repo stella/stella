@@ -53,7 +53,7 @@ export type DecisionAnnotationSurface = {
   removeOrphaned: (id: string) => void;
   setActiveAnnotationId: (id: string | null) => void;
   /** The reader chose to comment on these paragraphs. */
-  startComposing: (spans: SelectionAnchor[]) => void;
+  startComposing: ((spans: SelectionAnchor[]) => void) | undefined;
 };
 
 /**
@@ -109,20 +109,16 @@ export const useDecisionAnnotationSurface = ({
           "legal-reader.annotation-remove",
         );
       },
-      onEdit: (edit) => {
-        detached(
-          saveCommentEdit({
-            comment: {
-              body: item.body ?? "",
-              id: item.id,
-              visibility: item.visibility,
-            },
-            edit,
-            update: annotations.controller.update,
-          }),
-          "legal-reader.annotation-comment-edit",
-        );
-      },
+      onEdit: async (edit) =>
+        saveCommentEdit({
+          comment: {
+            body: item.body ?? "",
+            id: item.id,
+            visibility: item.visibility,
+          },
+          edit,
+          update: annotations.controller.update,
+        }),
       onToggleVisibility: () => {
         detached(
           annotations.controller.update({
@@ -151,19 +147,15 @@ export const useDecisionAnnotationSurface = ({
       {
         id: "composer",
         kind: "composer",
-        onCancel: () => setComposing(null),
-        onSubmit: (body, visibility) => {
-          detached(
-            annotations.controller.create({
-              body,
-              kind: "comment",
-              spans: composing,
-              visibility,
-            }),
-            "legal-reader.annotation-comment",
-          );
-          setComposing(null);
-        },
+        onClose: () =>
+          setComposing((current) => (current === composing ? null : current)),
+        onSubmit: async (body, visibility) =>
+          annotations.controller.create({
+            body,
+            kind: "comment",
+            spans: composing,
+            visibility,
+          }),
         startAnchorId: first.blockAnchorId,
         targetType: target.type,
       },
@@ -188,6 +180,9 @@ export const useDecisionAnnotationSurface = ({
       );
     },
     setActiveAnnotationId,
-    startComposing: setComposing,
+    startComposing:
+      composing === null
+        ? (spans) => setComposing((current) => current ?? spans)
+        : undefined,
   };
 };

@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, expectTypeOf, test } from "bun:test";
 
+import type { RouteTree } from "@stll/http-wire/route-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createApiClient } from "./index";
@@ -35,6 +36,23 @@ type AnswerRoute<TOk, TRefusals = Record<never, never>> = {
   response: { 200: TOk } & TRefusals;
 };
 
+const MEDIA = {
+  text: "text/plain; charset=utf-8",
+  bytes: "application/octet-stream",
+  image: "image/png",
+  events: "text/event-stream",
+} as const;
+
+// Give the mounted route projection and the real HTTP fixture the same inputs.
+type MediaAnswers = RouteTree<{
+  [K in keyof typeof MEDIA as `/${K}`]: {
+    GET: {
+      config: { responseMediaType: (typeof MEDIA)[K] };
+      run: () => Promise<Response>;
+    };
+  };
+}>;
+
 type TestRoutes = {
   v1: {
     items: {
@@ -69,13 +87,9 @@ type TestRoutes = {
         response: { 200: Echo };
       };
     };
-    answers: {
+    answers: MediaAnswers & {
       json: { get: AnswerRoute<{ items: number[] }> };
-      text: { get: AnswerRoute<string> };
-      bytes: { get: AnswerRoute<ArrayBuffer> };
-      image: { get: AnswerRoute<Blob> };
       empty: { delete: AnswerRoute<undefined> };
-      events: { get: AnswerRoute<ReadableStream> };
       refused: {
         get: AnswerRoute<Echo, { 404: { code: string; message: string } }>;
       };
@@ -137,19 +151,20 @@ const server = Bun.serve({
   port: 0,
   routes: {
     "/v1/answers/json": () => Response.json({ items: [1, 2] }),
-    "/v1/answers/text": () => new Response("plain answer"),
+    "/v1/answers/text": () =>
+      new Response("plain answer", { headers: { "content-type": MEDIA.text } }),
     "/v1/answers/bytes": () =>
       new Response(new Uint8Array([1, 2, 3]), {
-        headers: { "content-type": "application/octet-stream" },
+        headers: { "content-type": MEDIA.bytes },
       }),
     "/v1/answers/image": () =>
       new Response(new Uint8Array([137, 80, 78, 71]), {
-        headers: { "content-type": "image/png" },
+        headers: { "content-type": MEDIA.image },
       }),
     "/v1/answers/empty": () => new Response(null, { status: 204 }),
     "/v1/answers/events": () =>
       new Response("data: one\n\n", {
-        headers: { "content-type": "text/event-stream" },
+        headers: { "content-type": MEDIA.events },
       }),
     "/v1/answers/refused": () =>
       Response.json(
@@ -340,6 +355,15 @@ describe("createApiClient", () => {
     const empty = await api.answers.empty.delete();
     const events = await api.answers.events.get();
 
+    expectTypeOf(text.data).toEqualTypeOf<string | null>();
+    expectTypeOf(bytes.data).toEqualTypeOf<ArrayBuffer | null>();
+    expectTypeOf(image.data).toEqualTypeOf<Blob | null>();
+    expectTypeOf(
+      events.data,
+    ).toEqualTypeOf<ReadableStream<Uint8Array> | null>();
+    expect(text.response.bodyUsed).toBe(true);
+    expect(events.response.bodyUsed).toBe(false);
+    expect(events.data).toBe(events.response.body);
     expect(text.data).toBe("plain answer");
     expect(bytes.data).toBeInstanceOf(ArrayBuffer);
     expect(image.data).toBeInstanceOf(Blob);

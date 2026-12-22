@@ -8,6 +8,7 @@ import {
   CHAT_PROMPT_IMPROVEMENT_STRATEGY,
   type ChatPromptImprovementStrategy,
 } from "@stll/api-contract/chat-prompt-improvement";
+import { useIsMounted, useLatestCallback } from "@stll/ui/effects";
 import { AiActionIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { MenuItem, MenuPopup } from "@stll/ui/menu";
@@ -105,11 +106,15 @@ export const ChatPromptImproveButton = ({
   disabledReason,
 }: ChatPromptImproveButtonProps) => {
   const t = useTranslations();
+  const isMounted = useIsMounted();
+  const currentEditor = useLatestCallback(() =>
+    getLiveEditor(controller.editor),
+  );
   const [isPending, setIsPending] = useState(false);
   const [open, setOpen] = useState(false);
 
   const improvePrompt = async (strategy: ChatPromptImprovementStrategy) => {
-    const editor = getLiveEditor(controller.editor);
+    const editor = currentEditor();
     if (!editor || !isPlainTextDraft(editor)) {
       stellaToast.add({
         title: t("chat.improvePromptPlainTextOnly"),
@@ -118,6 +123,9 @@ export const ChatPromptImproveButton = ({
       return;
     }
 
+    // ProseMirror preserves document identity through selection changes.
+    // Prompt text alone cannot detect new marks or a trailing hard break.
+    const submittedDoc = editor.state.doc;
     const prompt = editor.getText().trim();
     if (!prompt) {
       return;
@@ -134,6 +142,9 @@ export const ChatPromptImproveButton = ({
       });
       return unwrapApiResponse(response);
     });
+    if (!isMounted()) {
+      return;
+    }
     setIsPending(false);
 
     if (Result.isError(result)) {
@@ -147,7 +158,7 @@ export const ChatPromptImproveButton = ({
       notifyUserError(result.error, t("common.somethingWentWrong"));
       return;
     }
-    if (!isCurrentDraftUnchanged({ controller, editor, prompt })) {
+    if (currentEditor() !== editor || editor.state.doc !== submittedDoc) {
       stellaToast.add({
         title: t("chat.improvePromptDraftChanged"),
         type: "info",
@@ -224,40 +235,22 @@ export const ChatPromptImproveButton = ({
   );
 };
 
-const PLAIN_TEXT_NODE_NAMES = [
-  "doc",
-  "hardBreak",
-  "paragraph",
-  "text",
-] as const;
-
 const isPlainTextDraft = (
   editor: NonNullable<ChatEditorController["editor"]>,
 ): boolean => {
+  const { doc, schema } = editor.state;
   let isPlainText = true;
-  editor.state.doc.descendants((node) => {
-    if (!PLAIN_TEXT_NODE_NAMES.some((name) => name === node.type.name)) {
+  doc.descendants((node) => {
+    if (
+      !node.isText &&
+      node.type !== schema.topNodeType &&
+      node.type !== schema.nodes["hardBreak"] &&
+      node.type !== schema.nodes["paragraph"]
+    ) {
       isPlainText = false;
       return false;
     }
     return isPlainText;
   });
   return isPlainText;
-};
-
-const isCurrentDraftUnchanged = ({
-  controller,
-  editor,
-  prompt,
-}: {
-  controller: ChatEditorController;
-  editor: NonNullable<ChatEditorController["editor"]>;
-  prompt: string;
-}): boolean => {
-  const currentEditor = getLiveEditor(controller.editor);
-  return (
-    currentEditor !== null &&
-    currentEditor === editor &&
-    currentEditor.getText().trim() === prompt
-  );
 };

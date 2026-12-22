@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { guardEnforcesLine } from "../../../../scripts/guard-rollouts.ts";
+import { sourceLineNumber } from "../../../../scripts/source-line-number.ts";
 
 // Every browser spec runs under the storm watch: it takes `test` from the
 // shared fixture (../helpers/test.ts) or the storm-watch fixture
@@ -43,10 +44,6 @@ const specs = [...new Bun.Glob("**/*.spec.ts").scanSync(E2E_ROOT)].toSorted();
 
 const read = (spec: string) => readFileSync(path.join(E2E_ROOT, spec), "utf-8");
 
-// The line a match starts on, counted from 1.
-const lineOf = (source: string, index: number) =>
-  source.slice(0, index).split("\n").length;
-
 describe("storm watch coverage", () => {
   test("finds the browser specs", () => {
     expect(specs.length).toBeGreaterThan(50);
@@ -60,7 +57,11 @@ describe("storm watch coverage", () => {
         const file = `${E2E_IN_REPO}/${spec}`;
         return UNWATCHED_USES.flatMap(({ pattern, fix }) =>
           [...source.matchAll(new RegExp(pattern.source, "gu"))].map(
-            (match) => ({ file, line: lineOf(source, match.index), fix }),
+            (match) => ({
+              file,
+              line: sourceLineNumber(source, match.index),
+              fix,
+            }),
           ),
         );
       })

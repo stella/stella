@@ -34,6 +34,7 @@ beforeEach(() => {
 });
 
 type CapturedGenerateOptions = {
+  system: string;
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
   messages: readonly ModelMessage[];
 };
@@ -91,13 +92,14 @@ const usageMetering = {
   workspaceId,
 } satisfies AIUsageMetering;
 
-const grade = async () =>
+const grade = async (guidance?: string) =>
   await gradeReferencePositions({
     perspective: NEUTRAL_PERSPECTIVE,
     positions: [
       {
         sourceId: POSITION_ID,
         issue: "Payment timing",
+        guidance,
         termKind: "language",
         passages: [
           {
@@ -128,7 +130,7 @@ const grade = async () =>
         },
       ],
     },
-    targetLanguage: null,
+    targetLanguage: "EN-GB",
     targetEntityVersionId: toSafeId<"entityVersion">("target-version-fixture"),
     referenceEntityVersionIds: [
       toSafeId<"entityVersion">("reference-version-fixture"),
@@ -171,6 +173,20 @@ describe("reference grading AI boundary", () => {
       workspaceId,
     ]);
     expect(analytics.exceptions()).toEqual([]);
+  });
+
+  test("keeps the language of the explanation separate from the proposed wording", async () => {
+    queuedAnswers.push({ findings: [answer("target-block")] });
+    await grade(
+      "Verificare che il termine per il pagamento delle fatture sia indicato nel contratto e che le parti abbiano concordato la data di scadenza.",
+    );
+    const call = capturedGenerateOptions.at(0);
+    expect(call?.system).toContain(
+      "rationale and recommendation in each position's reviewer language",
+    );
+    const prompt = JSON.stringify(call?.messages);
+    expect(prompt).toContain("Reviewer language: Italian");
+    expect(prompt).toContain("write proposedText in British English");
   });
 
   test("a batch that checks out is one call", async () => {

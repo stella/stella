@@ -76,9 +76,19 @@ const LIST_GENERATION_FACT_DETAILS_MIGRATION_PATH = nodePath.join(
   "20261109180000_list_generation_fact_details",
   "migration.sql",
 );
+const SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261217121611_skill_write_timestamps",
+  "migration.sql",
+);
 const AGENT_SKILL_REVISIONS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20260827080000_agent_skill_revisions",
+  "migration.sql",
+);
+const AGENT_SKILL_CITATIONS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261217121621_agent_skill_citations",
   "migration.sql",
 );
 const AGENT_SKILL_ANCHOR_LOCK_MIGRATION_PATH = nodePath.join(
@@ -618,9 +628,10 @@ const AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES = [
 export const installPgliteAgentSkillRevisionTrigger = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
-  const statements = readMigrationStatements(
-    AGENT_SKILL_REVISIONS_MIGRATION_PATH,
-  ).filter((statement) =>
+  const statements = [
+    ...readMigrationStatements(AGENT_SKILL_REVISIONS_MIGRATION_PATH),
+    ...readMigrationStatements(AGENT_SKILL_CITATIONS_MIGRATION_PATH),
+  ].filter((statement) =>
     AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
       executableSql(statement).startsWith(prefix),
     ),
@@ -628,6 +639,10 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   for (const statement of statements) {
     await db.execute(sql.raw(statement));
   }
+  await installPgliteMigration({
+    db,
+    migrationPath: SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH,
+  });
   // The anchor lock migration holds only its function and grants.
   await installPgliteMigration({
     db,
@@ -2310,6 +2325,60 @@ export const installPgliteLegalHoldDeleteBackstop = async (
   }
 };
 
+/** The migrations that define the hold checks' owner-run reads, in order. */
+const LEGAL_HOLD_READ_MIGRATIONS = [
+  "20261218191721_chat_subagent_runs",
+  "20261219073719_matter_derived_record_holds",
+] as const;
+
+/** The statements that define the hold checks' owner-run reads, in order. */
+export const readLegalHoldReads = (): string[] =>
+  LEGAL_HOLD_READ_MIGRATIONS.flatMap((migration) => {
+    const statements = readMigrationStatements(
+      nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
+    ).filter((statement) =>
+      /^(?:CREATE (?:OR REPLACE )?FUNCTION|REVOKE ALL ON FUNCTION|GRANT EXECUTE ON FUNCTION)\s/u.test(
+        executableSql(statement),
+      ),
+    );
+    return statements.length === 0
+      ? panic(`Expected hold reads in ${migration}`)
+      : statements;
+  });
+
+/** Install the hold checks' owner-run reads. */
+export const installPgliteLegalHoldReads = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  for (const statement of readLegalHoldReads()) {
+    // db-await-in-loop: a later definition replaces an earlier one.
+    await db.execute(sql.raw(statement));
+  }
+};
+
+/** Install the bulk contact deletion's owner-run read of client contacts. */
+export const installPgliteClientContactsRead = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261219073349_client_contacts_read",
+      "migration.sql",
+    ),
+  ).filter((statement) =>
+    /^(?:CREATE FUNCTION|REVOKE ALL ON FUNCTION|GRANT EXECUTE ON FUNCTION)\s/u.test(
+      executableSql(statement),
+    ),
+  );
+  if (statements.length !== 3) {
+    panic("Expected the client contacts read with its revoke and its grant");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** Install migration-owned timer signals and grants omitted by schema push. */
 /** Install the chat stored-content egress fences on threads and memberships. */
 export const installPgliteChatStoredContentEgress = async (
@@ -2492,6 +2561,17 @@ export const installPgliteMigration = async ({
   }
 };
 
+export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
+  await installPgliteMigration({
+    db,
+    migrationPath: nodePath.join(
+      DRIZZLE_DIR,
+      "20261220140900_editor_write_revisions",
+      "migration.sql",
+    ),
+  });
+};
+
 export const installPgliteDocumentProcessingPreference = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
@@ -2525,6 +2605,7 @@ export const installPgliteDecisionAliases = async (
     "20261003123000_case_law_decision_aliases",
     "20261020130000_cross_source_decision_aliases",
     "20261209080142_case_law_decision_uuid_guard_shared",
+    "20261218170000_case_law_decision_alias_pair_kind",
   ]
     .flatMap((migration) =>
       readMigrationStatements(
@@ -2981,6 +3062,12 @@ const CORPUS_INDEX_ROUTE_SEEDINGS_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+const CORPUS_INDEX_ROUTE_DATE_WALKS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261218025112_corpus_index_route_date_walks",
+  "migration.sql",
+);
+
 /**
  * Apply what schema push omits from the seeding tables: forced row security
  * and the status trigger that deletes a generation's seeding pass when it
@@ -3006,7 +3093,25 @@ export const installPgliteCorpusIndexSeedingLifecycle = async (
       `Corpus index seeding lifecycle migration statements changed: ${statements.length}`,
     );
   }
-  for (const statement of statements) {
+  // The date walks: forced row security, and the status trigger's function
+  // replaced so it deletes them too.
+  const dateWalkStatements = readMigrationStatements(
+    CORPUS_INDEX_ROUTE_DATE_WALKS_MIGRATION_PATH,
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      (source.startsWith("ALTER TABLE") &&
+        source.endsWith("FORCE ROW LEVEL SECURITY;")) ||
+      source.startsWith("CREATE OR REPLACE FUNCTION") ||
+      source.startsWith("REVOKE ALL ON FUNCTION")
+    );
+  });
+  if (dateWalkStatements.length !== 3) {
+    panic(
+      `Corpus index date walk migration statements changed: ${dateWalkStatements.length}`,
+    );
+  }
+  for (const statement of [...statements, ...dateWalkStatements]) {
     await db.execute(sql.raw(statement));
   }
 };

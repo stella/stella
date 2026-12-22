@@ -117,10 +117,20 @@ const callFunction = (name: string, args: readonly number[]): number => {
   }
 
   switch (name) {
-    case "min":
-      return Math.min(...args);
-    case "max":
-      return Math.max(...args);
+    case "min": {
+      let min = Infinity;
+      for (const arg of args) {
+        min = Math.min(min, arg);
+      }
+      return min;
+    }
+    case "max": {
+      let max = -Infinity;
+      for (const arg of args) {
+        max = Math.max(max, arg);
+      }
+      return max;
+    }
     case "abs":
       return Math.abs(args[0] ?? Number.NaN);
     case "floor":

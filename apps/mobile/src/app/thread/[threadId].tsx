@@ -38,8 +38,9 @@ const ThreadScreen = () => {
       <Stack.Screen
         options={{
           headerBackButtonDisplayMode: "minimal",
+          headerShadowVisible: false,
           headerShown: true,
-          headerStyle: { backgroundColor: colors.card },
+          headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.text,
           headerTitleStyle: { color: colors.text },
           title: title ?? t("threadTitle"),
@@ -52,6 +53,7 @@ const ThreadScreen = () => {
             fresh={fresh === "1"}
             matterId={matterId}
             shareId={shareId}
+            shareInHeader
             source={state.source}
             threadId={threadId}
           />

@@ -24,8 +24,8 @@ import {
   CheckIcon,
   DownloadIcon,
   FileDiffIcon,
+  GitCommitHorizontalIcon,
   HistoryIcon,
-  PlusIcon,
   Trash2Icon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -35,7 +35,10 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
+import { isMenuNavigationKey } from "@/components/menu-input-keys";
 import Tooltip from "@/components/tooltip";
+import { versionDisplayLabel } from "@/components/versions/version-label";
 import { VersionList, VersionRow } from "@/components/versions/version-list";
 import type { VersionDiffSegment } from "@/components/versions/version-list";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -331,6 +334,7 @@ export const VersionsSidebar = ({
     <div className="flex h-full flex-col">
       {/* Version list */}
       <ScrollArea className="flex-1" viewportRef={viewportRef}>
+        <RecoveryDrafts entityId={entityId} workspaceId={workspaceId} />
         <VersionList>
           {orderedVersions.map((version, idx) => {
             const isDocx = version.file?.mimeType === DOCX_MIME_TYPE;
@@ -417,7 +421,7 @@ export const VersionsSidebar = ({
           type="button"
           variant="ghost"
         >
-          <PlusIcon className="size-4" />
+          <GitCommitHorizontalIcon className="size-4" />
           <TruncatedText>{t("fileDetail.uploadNewVersion")}</TruncatedText>
         </Button>
       </div>
@@ -571,7 +575,9 @@ const VersionItem = ({
                       labelDotColor,
                     )}
                   />
-                  <TruncatedText>{version.label}</TruncatedText>
+                  <TruncatedText>
+                    {versionDisplayLabel(version, t)}
+                  </TruncatedText>
                 </span>
               )}
             </div>
@@ -717,11 +723,6 @@ const VersionItem = ({
 
 const DEFAULT_LABEL_COLOR = "bg-foreground-disabled";
 
-// Keys the surrounding menu keeps: Escape closes it and the arrows move
-// between items. Every other key, Enter included, stays in the field so the
-// menu's typeahead cannot eat the typed label and Enter submits the form.
-const MENU_OWNED_KEYS = ["Escape", "ArrowDown", "ArrowUp"] as const;
-
 // Uncontrolled custom-label field (the form action reads it via FormData). It
 // is free text in any language; `Input` resolves its direction from the typed
 // content (empty inherits the UI direction; first character sets LTR vs RTL).
@@ -731,7 +732,7 @@ const VersionLabelInput = ({ placeholder }: { placeholder: string }) => (
     maxLength={DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength}
     name="customLabel"
     onKeyDown={(event) => {
-      if (!MENU_OWNED_KEYS.some((key) => key === event.key)) {
+      if (!isMenuNavigationKey(event.key, "field")) {
         event.stopPropagation();
       }
     }}

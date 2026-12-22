@@ -16,6 +16,7 @@ import {
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
 import { nationalityCodesSchema } from "@/api/lib/business-registries/nationality-codes";
 import {
+  DEFAULT_SANCTIONS_COMPANY_ID_COUNTRY,
   POLISH_SANCTIONS_COVERAGE_NOTE,
   SANCTIONS_COMPANY_ID_COUNTRIES,
 } from "@/api/lib/business-registries/sanctions-check-vocabulary";
@@ -120,7 +121,7 @@ const subjectFromBody = (
         : Result.ok({
             type: "company-id",
             value: body.companyId,
-            country: body.country ?? "CZ",
+            country: body.country ?? DEFAULT_SANCTIONS_COMPANY_ID_COUNTRY,
           } satisfies CounterpartyCheckSubject);
     }
     case "tax-id": {

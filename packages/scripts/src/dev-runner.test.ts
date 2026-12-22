@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { resolveDockerTarget } from "./dev-docker";
+import { dockerCompose, resolveDockerTarget } from "./dev-docker";
 import { DevProcessRegistrationError } from "./dev-process-groups";
 import {
   AUTO_INFRA_OFFSET_GRID,
@@ -25,8 +25,6 @@ import {
   createDesktopEnv,
   createWebEnv,
   describeFailedProbes,
-  dockerComposeCommand,
-  dockerComposeDownCommand,
   dockerProjectBelongsToWorktree,
   dockerProjectName,
   ensureWorktreeEnvLinks,
@@ -44,6 +42,7 @@ import {
   parseDockerComposePsJson,
   parseForeignPortOwners,
   parseStellaDockerProject,
+  pendingDockerServices,
   portsForOffset,
   projectsForDeletedWorktrees,
   reportGroupStopFailure,
@@ -87,13 +86,12 @@ afterEach(() => {
 test("worktree Compose commands build that checkout's Postgres image", async () => {
   // Resolved, so Windows compares drive-qualified paths on both sides.
   const worktree = path.resolve("/tmp/stella-worktree");
-  const command = dockerComposeCommand({
+  const command = dockerCompose.up({
     dockerTarget: resolveDockerTarget({
       env: {},
       inspect: () =>
         Result.ok(dockerInspection("unix:///tmp/test-docker.sock")),
     }).unwrap(),
-    args: ["up", "-d", "--build"],
     composeFile: path.resolve(worktree, "docker-compose.yml"),
     dockerProject: "worktree-parity",
   }).cmd;
@@ -510,17 +508,18 @@ describe("Docker project ownership", () => {
   });
 
   test("builds cleanup against the durable main compose file without deleting volumes", () => {
-    const command = dockerComposeDownCommand({
+    const composeFile = path.resolve(tmpdir(), "stella", "docker-compose.yml");
+    const command = dockerCompose.down({
       dockerTarget: resolveDockerTarget({
         env: {},
         inspect: () =>
           Result.ok(dockerInspection("unix:///tmp/test-docker.sock")),
       }).unwrap(),
-      composeFile: "/Users/dev/stella/docker-compose.yml",
+      composeFile,
       dockerProject: "stella-dev-44000-cafef00dbeef",
     }).cmd;
 
-    expect(command).toContain("/Users/dev/stella/docker-compose.yml");
+    expect(command).toContain(composeFile);
     expect(command).toContain("stella-dev-44000-cafef00dbeef");
     expect(command.slice(-2)).toEqual(["down", "--remove-orphans"]);
     expect(command).not.toContain("--volumes");
@@ -651,6 +650,45 @@ describe("shared Docker service readiness", () => {
         service: "rustfs-setup",
         state: "exited",
       },
+    ]);
+  });
+
+  test("setup waits for RustFS to recover before its stall window starts", () => {
+    const statuses = readyStatuses
+      .slice(0, -1)
+      .map((status) =>
+        status.service === "rustfs"
+          ? { ...status, health: "unhealthy" }
+          : status,
+      );
+    expect(pendingDockerServices(statuses)).toEqual([
+      { service: "rustfs", detail: "is health=unhealthy", failed: false },
+    ]);
+    expect(pendingDockerServices(readyStatuses.slice(0, -1))).toEqual([
+      { service: "rustfs-setup", detail: "status is missing", failed: false },
+    ]);
+  });
+
+  test("a pending service cannot hide a failed sibling", () => {
+    expect(
+      pendingDockerServices([
+        {
+          service: "postgres",
+          state: "running",
+          health: "starting",
+          exitCode: undefined,
+        },
+        ...readyStatuses.slice(1, -1),
+        {
+          service: "rustfs-setup",
+          state: "exited",
+          exitCode: 2,
+          health: undefined,
+        },
+      ]),
+    ).toEqual([
+      { service: "postgres", detail: "is health=starting", failed: false },
+      { service: "rustfs-setup", detail: "exited with code 2", failed: true },
     ]);
   });
 
@@ -1114,6 +1152,41 @@ describe("worktree helpers", () => {
     expect(Bun.file(path.resolve(mainRoot, "apps/web/.env")).size).toBe(
       "WEB=1\n".length,
     );
+  });
+
+  test("worktree retries reuse unchanged example copies and preserve local edits", () => {
+    const currentRoot = createTempDir();
+    const options = {
+      currentRoot,
+      isWorktree: true,
+      mainRoot: createTempDir(),
+    };
+    const api = path.resolve(currentRoot, "apps/api/.env");
+    const web = path.resolve(currentRoot, "apps/web/.env");
+    for (const target of [api, web]) {
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(`${target}.example`, "DEFAULT=1\n");
+    }
+
+    expect(ensureWorktreeEnvLinks(options)).toMatchObject({
+      status: "ok",
+      value: 2,
+    });
+    expect(ensureWorktreeEnvLinks(options)).toMatchObject({
+      status: "ok",
+      value: 0,
+    });
+    for (const target of [api, web]) {
+      expect(lstatSync(target).isFile()).toBe(true);
+      expect(readFileSync(target, "utf-8")).toBe("DEFAULT=1\n");
+    }
+
+    writeFileSync(web, "LOCAL=1\n");
+    expect(ensureWorktreeEnvLinks(options)).toMatchObject({
+      status: "error",
+      error: { message: expect.stringContaining(web) },
+    });
+    expect(readFileSync(web, "utf-8")).toBe("LOCAL=1\n");
   });
 
   test("surfaces symlink failure without writing a copied env file", () => {

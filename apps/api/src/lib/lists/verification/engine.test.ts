@@ -115,7 +115,11 @@ const BLOCKS: VerificationBlock[] = [
   {
     id: "P2",
     text: "The payment of “EUR 40,000” was proper.",
-    source: { type: "pdf-page", pageNumber: 2 },
+    source: {
+      type: "pdf-page",
+      pageNumber: 2,
+      pdfOffsetVersion: "darkline-utf16-v2",
+    },
   },
 ];
 
@@ -247,7 +251,13 @@ describe("extractClaims", () => {
     ).toBe(true);
     expect(claims.map((claim) => claim.anchor)).toEqual([
       { type: "docx-block", blockId: "b1", start: 0, end: 31 },
-      { type: "pdf-page", pageNumber: 2, start: 0, end: 38 },
+      {
+        type: "pdf-page",
+        pdfOffsetVersion: "darkline-utf16-v2",
+        pageNumber: 2,
+        start: 0,
+        end: 38,
+      },
     ]);
     expect(claims.at(0)?.text).toBe("I first met him on 9 March 2021");
   });
@@ -337,6 +347,7 @@ describe("extractClaims", () => {
         text: target,
         anchor: {
           type: "pdf-page",
+          pdfOffsetVersion: "libpdf-reading-utf16-v1",
           pageNumber: 3,
           start: page.indexOf(target),
           end: page.indexOf(target) + target.length,
@@ -451,6 +462,7 @@ describe("extractClaims", () => {
         text: "The plan was then published",
         anchor: {
           type: "pdf-page",
+          pdfOffsetVersion: "libpdf-reading-utf16-v1",
           pageNumber: 5,
           start: page.indexOf("The plan"),
           end: page.indexOf("The plan") + "The plan was then published".length,

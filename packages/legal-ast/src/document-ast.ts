@@ -1,3 +1,23 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+import { panic } from "better-result";
+/**
+ * Canonical legal-document AST shared by legal corpus readers and parsers.
+ *
+ * Some structure deliberately does not live here. A quotation running over
+ * several paragraphs is several adjacent `quote` paragraphs: adjacency is
+ * the grouping, and no wrapper block exists for it. Scan provenance (a
+ * page image, bounding boxes per block) is not part of the AST either; if
+ * it is ever needed it belongs in a sidecar keyed by block id, so the text
+ * axis stays independent of how a document was captured. And `number` is
+ * the court's own citable paragraph number and nothing else — editorial
+ * numbering and list counters stay inside the text, which is why there is
+ * no list block.
+ */
+import * as v from "valibot";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [case-law-citations] Registering the image marker check for JSON Schema export leaves citation extraction unchanged.
+// parser-output-unchanged: Only BOE emits the new image marker. Registering its runtime check for schema export does not alter existing document blocks.
 // parser-output-unchanged: [case-law-citations] the optional boundaries do not change citation extraction on existing blocks or scopes.
 // parser-output-unchanged: [case-law-reviews] review derivation reads the same sections for every existing document.
 // parser-output-unchanged: optional edition boundaries leave single-part documents unchanged.
@@ -31,22 +51,7 @@
 // parser-output-unchanged: [us-courtlistener] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: Guidance metadata is a new union branch; decision metadata keeps its fields and no parser writes the optional type.
 // parser-output-unchanged: Statute anchor resolution (`resolveDocumentAnchor`, `resolveDocumentHeadingAnchor`) now reads the publisher's scheme; no decision parser or adapter calls either.
-import { panic } from "better-result";
-/**
- * Canonical legal-document AST shared by legal corpus readers and parsers.
- *
- * Some structure deliberately does not live here. A quotation running over
- * several paragraphs is several adjacent `quote` paragraphs: adjacency is
- * the grouping, and no wrapper block exists for it. Scan provenance (a
- * page image, bounding boxes per block) is not part of the AST either; if
- * it is ever needed it belongs in a sidecar keyed by block id, so the text
- * axis stays independent of how a document was captured. And `number` is
- * the court's own citable paragraph number and nothing else — editorial
- * numbering and list counters stay inside the text, which is why there is
- * no list block.
- */
-import * as v from "valibot";
-
+import { pushEach } from "@stll/collections";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
 import {
@@ -57,6 +62,7 @@ import {
 import type { DocumentIssuer, GuidanceKind } from "./document-kind.js";
 import {
   flattenInlineText,
+  imagePlaceholderTextCheck,
   inlineSchema,
   isKnownInlineType,
   persistedInlineArraySchema,
@@ -874,11 +880,12 @@ const paragraphNumberFinite = v.finite();
 /**
  * Actions JSON Schema cannot express. A JSON number is always finite, and the
  * https rule reads the parsed URL; a converter publishes the remaining number
- * and URL string while both actions still run at runtime.
+ * and URL string. The inline image marker also requires a matching text value.
  */
 export const DOCUMENT_AST_RUNTIME_ONLY_ACTIONS = [
   paragraphNumberFinite,
   imageSrcHttpsCheck,
+  imagePlaceholderTextCheck,
 ] as const;
 
 const paragraphEntries = {
@@ -1191,7 +1198,7 @@ const blockInlineTypes = (block: {
   }
   for (const row of rows.output) {
     for (const cell of row) {
-      types.push(...rawInlineTypes(cell.inlines));
+      pushEach(types, rawInlineTypes(cell.inlines));
     }
   }
   return types;

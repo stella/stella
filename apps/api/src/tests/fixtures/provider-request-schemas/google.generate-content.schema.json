@@ -448,7 +448,8 @@
           "enum": [
             "MEDIA_PROCESSING_UNSPECIFIED",
             "STATIC",
-            "AGENTIC"
+            "AGENTIC",
+            "AUTO"
           ],
           "type": "string"
         },
@@ -854,7 +855,8 @@
           "enum": [
             "MEDIA_PROCESSING_UNSPECIFIED",
             "STATIC",
-            "AGENTIC"
+            "AGENTIC",
+            "AUTO"
           ],
           "type": "string"
         },

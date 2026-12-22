@@ -1,103 +1,126 @@
-import type * as React from "react";
-
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
-import { composeRefs } from "./utils";
+import { assertProperty } from "@stll/property-testing";
 
-// React attaches by calling the composed ref and detaches by calling the
-// cleanup it returns. The package has no DOM environment, so the tests drive
-// that contract directly; a string stands in for the node.
-const NODE = "node";
+import { type ClassValue, cn, cx as joinClasses } from "./utils";
 
-describe("composeRefs", () => {
-  test("runs a callback ref's own cleanup rather than detaching it again", () => {
-    const calls: (string | null)[] = [];
-    let cleaned = 0;
-    const ref = (node: string | null) => {
-      calls.push(node);
-      return () => {
-        cleaned += 1;
-      };
-    };
+const tokenArb = fc.stringMatching(/^[a-z][a-z0-9_-]{0,8}$/u);
 
-    const cleanup = composeRefs(ref)(NODE);
-    cleanup?.();
+const classValueArb: fc.Arbitrary<ClassValue> = fc.letrec<{
+  value: ClassValue;
+}>((tie) => ({
+  value: fc.oneof(
+    tokenArb,
+    fc.constant(""),
+    fc.constant(0),
+    fc.integer({ min: 1, max: 99 }),
+    fc.constant(Number.NaN),
+    fc.boolean(),
+    fc.constant(null),
+    fc.constant(undefined),
+    fc.dictionary(
+      tokenArb,
+      fc.oneof(fc.boolean(), fc.constant(0), fc.constant(1)),
+    ),
+    fc.array(tie("value"), { maxLength: 4 }),
+  ),
+})).value;
 
-    expect(cleaned).toBe(1);
-    // Detaching on top of the ref's own cleanup would tear down twice.
-    expect(calls).toEqual([NODE]);
+const referenceFlatten = (input: ClassValue): string[] => {
+  if (!input) {
+    return [];
+  }
+  if (typeof input === "string" || typeof input === "number") {
+    return [String(input)];
+  }
+  if (typeof input === "object") {
+    if (Array.isArray(input)) {
+      return input.flatMap(referenceFlatten);
+    }
+    const keys: string[] = [];
+    for (const key in input) {
+      if (input[key]) {
+        keys.push(key);
+      }
+    }
+    return keys;
+  }
+  return [];
+};
+
+describe("cx (clsx compatibility)", () => {
+  const truthy = (): boolean => true;
+  const falsy = (): boolean => false;
+
+  test("strings", () => {
+    expect(joinClasses("")).toBe("");
+    expect(joinClasses("foo")).toBe("foo");
+    expect(joinClasses(truthy() && "foo")).toBe("foo");
+    expect(joinClasses(falsy() && "foo")).toBe("");
+    expect(joinClasses("foo", "bar", "baz")).toBe("foo bar baz");
   });
 
-  test("detaches a callback ref that returns no cleanup", () => {
-    const calls: (string | null)[] = [];
-
-    const cleanup = composeRefs((node: string | null) => {
-      calls.push(node);
-    })(NODE);
-    expect(calls).toEqual([NODE]);
-
-    cleanup?.();
-    expect(calls).toEqual([NODE, null]);
+  test("numbers and falsy primitives", () => {
+    expect(joinClasses(1)).toBe("1");
+    expect(joinClasses(12, 34)).toBe("12 34");
+    expect(joinClasses(0)).toBe("");
+    expect(joinClasses(Number.NaN)).toBe("");
+    expect(joinClasses(null, undefined, false, true, "", 0, 1n)).toBe("");
+    expect(joinClasses(0, 1, "a")).toBe("1 a");
   });
 
-  test("assigns and clears object refs", () => {
-    const objectRef: React.RefObject<string | null> = { current: null };
+  test("objects including inherited enumerable keys", () => {
+    expect(joinClasses({})).toBe("");
+    expect(joinClasses({ foo: true })).toBe("foo");
+    expect(joinClasses({ foo: true, bar: false })).toBe("foo");
+    expect(joinClasses({ foo: "hiya", bar: 1 })).toBe("foo bar");
+    expect(joinClasses({ foo: 1, bar: 0, baz: 1 })).toBe("foo baz");
+    expect(joinClasses({ "-foo": 1, "--bar": 1 })).toBe("-foo --bar");
 
-    const cleanup = composeRefs(objectRef)(NODE);
-    expect(objectRef.current).toBe(NODE);
-
-    cleanup?.();
-    expect(objectRef.current).toBeNull();
+    const proto = { inherited: true, skipped: false };
+    const obj: Record<string, unknown> = Object.assign(Object.create(proto), {
+      own: true,
+    });
+    expect(joinClasses(obj)).toBe("own inherited");
   });
 
-  test("returns no cleanup when there is nothing to undo", () => {
-    const detached: (string | null)[] = [];
-
-    // React still calls refs with `null` on the legacy detach path. Handing it
-    // a cleanup there would leave it holding teardown for a dropped node, and
-    // the object-ref branch would null out a ref that is already null.
-    const detaching = composeRefs((node: string | null) => {
-      detached.push(node);
-    })(null);
-
-    expect(detaching).toBeUndefined();
-    expect(detached).toEqual([null]);
-
-    // Optional forwarded refs arrive absent, which must not synthesize a
-    // cleanup for React to call.
-    expect(composeRefs(undefined, null)(NODE)).toBeUndefined();
+  test("arrays and deeply nested mixtures", () => {
+    expect(joinClasses([])).toBe("");
+    expect(joinClasses(["foo"])).toBe("foo");
+    expect(joinClasses(["foo", "bar"])).toBe("foo bar");
+    expect(joinClasses(["foo", falsy() && "bar", truthy() && "baz"])).toBe(
+      "foo baz",
+    );
+    expect(joinClasses(["foo", ["bar", ["", [[["baz"]]]]]])).toBe(
+      "foo bar baz",
+    );
+    expect(
+      joinClasses(
+        "foo",
+        [truthy() && "bar", { baz: false, bat: null }, ["hello", ["world"]]],
+        "cya",
+      ),
+    ).toBe("foo bar hello world cya");
   });
 
-  test("reaches every ref on attach and on detach", () => {
-    const objectRef: React.RefObject<string | null> = { current: null };
-    const attached: string[] = [];
-    const detached: string[] = [];
+  test("cn merges conflicting Tailwind classes", () => {
+    expect(cn("px-2 py-1", "px-4")).toBe("py-1 px-4");
+    expect(cn("text-sm", { "text-lg": true, hidden: false })).toBe("text-lg");
+  });
 
-    const cleanup = composeRefs(
-      // Ordered so a ref that supplies its own cleanup sits between two that
-      // do not: whichever branch the loop takes, it must keep going.
-      (node: string | null) => {
-        attached.push(`first:${node ?? "null"}`);
-      },
-      (node: string | null) => {
-        attached.push(`second:${node ?? "null"}`);
-        return () => {
-          detached.push("second");
-        };
-      },
-      objectRef,
-    )(NODE);
-
-    expect(attached).toEqual([`first:${NODE}`, `second:${NODE}`]);
-    expect(objectRef.current).toBe(NODE);
-
-    cleanup?.();
-
-    // The first ref returns no cleanup of its own, so detaching it is a call
-    // with `null`; without this the branch that synthesizes that call could go
-    // missing unnoticed.
-    expect(attached).toEqual([`first:${NODE}`, `second:${NODE}`, "first:null"]);
-    expect(detached).toEqual(["second"]);
-    expect(objectRef.current).toBeNull();
+  test("property: matches reference flatten, is idempotent, and produces clean spacing", () => {
+    assertProperty(
+      "property: matches reference flatten, is idempotent, and produces clean spacing",
+      fc.property(fc.array(classValueArb, { maxLength: 6 }), (inputs) => {
+        const result = joinClasses(...inputs);
+        const expected = inputs.flatMap(referenceFlatten).join(" ");
+        expect(result).toBe(expected);
+        expect(joinClasses(result)).toBe(result);
+        expect(result.startsWith(" ")).toBe(false);
+        expect(result.endsWith(" ")).toBe(false);
+        expect(result.includes("  ")).toBe(false);
+      }),
+    );
   });
 });

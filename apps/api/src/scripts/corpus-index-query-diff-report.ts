@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { maxOf } from "@stll/collections";
 
 import type { CorpusIndexHit } from "@/api/lib/legal-search/corpus-index-client";
 import {
@@ -243,7 +244,7 @@ export const diffRankedDocuments = ({
         : Number(
             (shifts.reduce((sum, shift) => sum + shift, 0) / shared).toFixed(2),
           ),
-    maxRankShift: shared === 0 ? null : Math.max(...shifts),
+    maxRankShift: shared === 0 ? null : maxOf(shifts),
   };
 };
 
@@ -304,7 +305,7 @@ export const renderDiffTable = ({
     row.diff.divergence > maxDivergence ? "DIVERGED" : "ok",
   ]);
   const widths = header.map((column, index) =>
-    Math.max(column.length, ...cells.map((row) => row[index]?.length ?? 0)),
+    maxOf([column.length, ...cells.map((row) => row[index]?.length ?? 0)]),
   );
   const renderLine = (line: readonly string[]): string =>
     line

@@ -29,12 +29,15 @@ const parsed = (source: string) =>
     mdastExtensions: [gfmFromMarkdown()],
   });
 
+type RenderedLink = Extract<MarkdownNode, { type: "link" }>;
+
 type RenderedChar = {
   value: string;
   start: number;
   end: number;
   prose: boolean;
   marks: Set<string>;
+  link: RenderedLink | undefined;
 };
 
 /** Each rendered character with the inline marks a reader sees on it. */
@@ -43,7 +46,11 @@ const renderedChars = (source: string) => {
     markdownTextLeaves(source).map((leaf) => [leaf.sourceStart, leaf]),
   );
   const chars: RenderedChar[] = [];
-  const walk = (node: MarkdownNode, marks: Set<string>) => {
+  const walk = (
+    node: MarkdownNode,
+    marks: Set<string>,
+    link?: RenderedLink,
+  ) => {
     const start = node.position?.start.offset ?? -1;
     const end = node.position?.end.offset ?? -1;
     if (node.type === "text") {
@@ -55,6 +62,7 @@ const renderedChars = (source: string) => {
           end: leaf?.offsets.at(index + 1) ?? end,
           prose: true,
           marks,
+          link,
         });
       }
       return;
@@ -69,6 +77,7 @@ const renderedChars = (source: string) => {
           end: offsets?.at(-1) ?? end,
           prose: false,
           marks,
+          link,
         });
       }
       return;
@@ -82,13 +91,13 @@ const renderedChars = (source: string) => {
         node.type === "link" ? `link:${node.url}` : node.type,
       );
       for (const child of node.children) {
-        walk(child, nested);
+        walk(child, nested, node.type === "link" ? node : link);
       }
       return;
     }
     if ("children" in node) {
       for (const child of node.children) {
-        walk(child, marks);
+        walk(child, marks, link);
       }
     }
   };
@@ -346,6 +355,30 @@ test("bold and italic mark exactly the selected prose and toggle back", () => {
   expect(partialMarkApplied).toBe(true);
 });
 
+test("selecting one letter replaces only that link, including the rest of its label", () => {
+  const source =
+    "[**Kupní**](https://example.test/5) [Kupní](https://example.test/5)";
+  const start = source.indexOf("Kupní") + 1;
+  const url = "https://smlouvy.example.test/kupni";
+  const result = formatAnswerSpan({
+    source,
+    start,
+    end: start + 1,
+    action: {
+      format: CHAT_MESSAGE_EDIT_FORMAT.link,
+      intent: CHAT_MESSAGE_LINK_INTENT.set,
+      url,
+    },
+  });
+  if (result.status !== "proposal") {
+    panic("Expected a link replacement");
+  }
+  const expected = `[**Kupní**](${url}) [Kupní](https://example.test/5)`;
+  const visible = (text: string) =>
+    renderedChars(text).map(({ value, marks }) => ({ value, marks }));
+  expect(visible(applied(source, result))).toEqual(visible(expected));
+});
+
 test("links and text styles keep the rendered text and every other mark", () => {
   assertProperty(
     "links and text styles keep the rendered text and every other mark",
@@ -372,21 +405,23 @@ test("links and text styles keep the rendered text and every other mark", () => 
         expect(after.map((char) => char.value)).toEqual(
           before.map((char) => char.value),
         );
+        const selected = (char: RenderedChar) =>
+          char.start >= start && char.end <= end;
+        // A selection inside an existing label changes that entire link, including
+        // unselected characters. Other links may share its destination.
+        const existing = before.find(selected)?.link;
         for (const [index, char] of before.entries()) {
           const now = after.at(index) ?? panic("Rendered text changed");
-          if (action.format === CHAT_MESSAGE_EDIT_FORMAT.style) {
-            expect(marksWithout(now.marks, "")).toBe(
-              marksWithout(char.marks, ""),
-            );
-            continue;
+          const expected = new Set(char.marks);
+          if (action.format === CHAT_MESSAGE_EDIT_FORMAT.link) {
+            if (existing && char.link === existing) {
+              expected.delete(`link:${existing.url}`);
+              expected.add(`link:${action.url}`);
+            } else if (!existing && selected(char)) {
+              expected.add(`link:${action.url}`);
+            }
           }
-          const linked = `link:${action.url}`;
-          expect(marksWithout(now.marks, linked)).toBe(
-            marksWithout(char.marks, linked),
-          );
-          if (char.start >= start && char.end <= end) {
-            expect(now.marks.has(linked)).toBe(true);
-          }
+          expect(now.marks).toEqual(expected);
         }
       },
     ),

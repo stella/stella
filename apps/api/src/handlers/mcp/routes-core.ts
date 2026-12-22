@@ -43,7 +43,7 @@ type HandleMcpHttpRequest = (
 const preflight = (createHeaders: () => Headers) =>
   defineEndpoint.public(
     { effect: "unverified", cors: "own" },
-    () => new Response(null, { headers: createHeaders(), status: 204 }),
+    () => new Response(null, { headers: [...createHeaders()], status: 204 }),
   );
 
 const transportPreflight = preflight(createMcpPreflightHeaders);

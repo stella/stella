@@ -10,11 +10,12 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { DecisionRow } from "@/components/decision-row";
-import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
+import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
+import { listContentStyle } from "@/components/screen-content";
 import { epochMilliseconds } from "@/connection/clock";
 import type { ApiError, Load } from "@/state/api-request";
 import {
@@ -23,6 +24,7 @@ import {
   countryLabel,
   defaultCaseLawCountry,
   listDecisions,
+  readNextDecisions,
 } from "@/state/case-law";
 import type { CaseLawCountry, DecisionsPage } from "@/state/case-law";
 import { useAppColors } from "@/theme";
@@ -158,13 +160,11 @@ const DecisionTimeline = ({
       return;
     }
     setMore("loading");
-    const next = await listDecisions({
-      country,
+    const next = await readNextDecisions(
       cursor,
-      fetch,
-      query,
-      serverUrl,
-    });
+      async (at) =>
+        await listDecisions({ country, cursor: at, fetch, query, serverUrl }),
+    );
     if (Result.isOk(next)) {
       setDecisions((loaded) =>
         appendDecisionsPage(loaded, next.value.decisions),
@@ -178,7 +178,7 @@ const DecisionTimeline = ({
 
   return (
     <FlatList
-      contentContainerStyle={screenStyles.content}
+      contentContainerStyle={listContentStyle(decisions.length === 0)}
       // The header is the platform's translucent bar; the list scrolls under it.
       contentInsetAdjustmentBehavior="automatic"
       data={decisions}
@@ -186,7 +186,7 @@ const DecisionTimeline = ({
       keyboardDismissMode="on-drag"
       ListEmptyComponent={
         failure === undefined ? (
-          <EmptyCard description={t("noResultsHint")} title={t("noResults")} />
+          <NoDecisions nextCursor={cursor} />
         ) : (
           <LoadFailedCard
             error={failure}
@@ -247,4 +247,12 @@ const DecisionTimeline = ({
       renderItem={({ item }) => <DecisionRow decision={item} />}
     />
   );
+};
+
+/** An empty page with a next one is not an empty list; the end reader loads on past it. */
+const NoDecisions = ({ nextCursor }: { nextCursor: string | null }) => {
+  const t = useTranslations("law");
+  return nextCursor === null ? (
+    <EmptyCard description={t("noResultsHint")} title={t("noResults")} />
+  ) : null;
 };

@@ -19,7 +19,7 @@ import {
   trackedSymlinkProblems,
 } from "./check-tracked-symlinks";
 
-type GitOptions = { root: string; args: string[]; input?: string };
+type GitOptions = { root: string; args: string[]; input?: string | Buffer };
 
 const git = ({ root, args, input }: GitOptions) => {
   const result = spawnSync("git", args, {
@@ -279,4 +279,42 @@ test("unmerged staged index entries fail with the inventory invariant", async ()
         "Tracked archive inventory is malformed or has unresolved merge stages",
     });
   });
+});
+
+test("index paths that are not UTF-8 fail with the inventory invariant", async () => {
+  await withIndex([], async (root) => {
+    const oid = git({
+      root,
+      args: ["hash-object", "-w", "--stdin"],
+      input: "content\n",
+    });
+    git({
+      root,
+      args: ["update-index", "-z", "--index-info"],
+      input: Buffer.concat([
+        Buffer.from(`100644 ${oid} 0\tname-`),
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from(".txt\0"),
+      ]),
+    });
+    expect(await rejectionOf(readTrackedArchiveEntries(root))).toMatchObject({
+      name: "TrackedSymlinkInvariantError",
+      cause: {
+        name: "GitInventoryError",
+        message: expect.stringContaining("paths that are not valid UTF-8"),
+      },
+    });
+  });
+});
+
+test("an unreadable index fails with the inventory invariant", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "tracked-symlinks-no-git-"));
+  try {
+    expect(await rejectionOf(readTrackedArchiveEntries(root))).toMatchObject({
+      name: "TrackedSymlinkInvariantError",
+      cause: { name: "GitInventoryError" },
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -3,7 +3,7 @@ import type {
   BetaThinkingConfigParam,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import type { ThinkingConfig } from "@google/genai";
-import { HarmBlockThreshold, HarmCategory } from "@google/genai";
+import { HarmBlockThreshold, HarmCategory, ThinkingLevel } from "@google/genai";
 import { FetchHttpHandler } from "@smithy/fetch-http-handler";
 import { createModel, EventType, extendAdapter } from "@tanstack/ai";
 import type {
@@ -85,14 +85,17 @@ import type {
 } from "@stll/ai-catalog";
 import {
   AZURE_FOUNDRY_FAMILIES,
-  azureFoundryDeploymentServesRole,
-  resolveAzureFoundryCapability,
+  deploymentServesRole,
+  deploymentWireProvider,
+  resolveDeploymentCapability,
 } from "@stll/ai-catalog/deployment-capabilities";
 import type {
   AzureFoundryDeploymentModel,
   AzureFoundryModelFamily,
   CapabilityDeclarations,
+  DeploymentModel,
   ModelRuntimeTarget,
+  OpenAICompatibleDeploymentModel,
   RuntimeCapability,
 } from "@stll/ai-catalog/deployment-capabilities";
 import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
@@ -144,6 +147,7 @@ import {
   PROVIDER_DATA_POLICY,
 } from "@/api/lib/chat/provider-data-policy";
 import { withProviderImageInput } from "@/api/lib/chat/provider-image-input";
+import { CHAT_COMPLETIONS_STOP_REASONS } from "@/api/lib/chat/provider-stop-reasons";
 import { withProviderStreamContract } from "@/api/lib/chat/provider-stream-contract";
 import type { StreamContractTarget } from "@/api/lib/chat/provider-stream-contract";
 import type {
@@ -165,6 +169,21 @@ import type { ProviderSendRecord } from "@/api/lib/errors/provider-retry-evidenc
 import { registerProviderDiagnosticCredentials } from "@/api/lib/errors/redacted-provider-diagnostic";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { withOpenAICompatibleTextRecovery } from "@/api/lib/openai-compatible/adapter";
+import {
+  findOpenAICompatibleModel,
+  openAICompatibleConfigState,
+  openAICompatibleDeploymentModel,
+} from "@/api/lib/openai-compatible/config";
+import type {
+  OpenAICompatibleConfigState,
+  OpenAICompatibleModel,
+} from "@/api/lib/openai-compatible/config";
+import {
+  createOpenAICompatibleTextAdapters,
+  openAICompatibleNetworkPolicy,
+} from "@/api/lib/openai-compatible/transport";
+import type { OutboundNetworkPolicy } from "@/api/lib/safe-outbound-fetch";
 import {
   createManagedOpenRouterText,
   createStellaOpenRouterText,
@@ -248,12 +267,8 @@ const isAnthropicReasoningEffort = (
 ): effort is ResolvedReasoningEffort & AnthropicReasoningEffort =>
   effort !== "none" && effort !== "minimal";
 
-const GOOGLE_THINKING_LEVELS = ["MINIMAL", "LOW", "MEDIUM", "HIGH"] as const;
-
-type GoogleThinkingLevel = (typeof GOOGLE_THINKING_LEVELS)[number];
-
 const resolvedGoogleThinkingLevelSchema = v.pipe(
-  v.picklist(GOOGLE_THINKING_LEVELS),
+  v.enum(ThinkingLevel),
   v.brand("ResolvedGoogleThinkingLevel"),
 );
 
@@ -321,9 +336,19 @@ export type TanStackAIProviderSupport =
       message: string;
     };
 
+/**
+ * What a request to an OpenAI-compatible server sets beyond the server's
+ * defaults: the Chat Completions sampling temperature and output ceiling.
+ */
+type OpenAICompatibleTextProviderOptions = {
+  temperature?: number;
+  max_tokens?: number;
+};
+
 type TanStackModelOptionsByProvider = {
   anthropic: StellaAnthropicTextProviderOptions;
   azure_foundry: AzureFoundryModelOptionsByFamily[AzureFoundryModelFamily];
+  openai_compatible: OpenAICompatibleTextProviderOptions;
   bedrock: BedrockConverseProviderOptions;
   google: StellaGeminiTextProviderOptions;
   mistral: MistralTextProviderOptions;
@@ -366,6 +391,20 @@ type ResolvedAzureFoundryTextModelForFamily<
   region?: undefined;
 };
 
+/**
+ * A model on an organization's OpenAI-compatible server: `modelId` is the id
+ * the server serves it under, and `deployment` is what the admin declared.
+ */
+type ResolvedOpenAICompatibleTextModel = {
+  adapter: AnyTextAdapter;
+  keySource: "byok";
+  provider: "openai_compatible";
+  deployment: OpenAICompatibleDeploymentModel;
+  modelId: string;
+  modelOptions: OpenAICompatibleTextProviderOptions;
+  region?: undefined;
+};
+
 export type ResolvedTanStackTextModel =
   | {
       [
@@ -376,7 +415,8 @@ export type ResolvedTanStackTextModel =
       [
         TFamily in AzureFoundryModelFamily
       ]: ResolvedAzureFoundryTextModelForFamily<TFamily>;
-    }[AzureFoundryModelFamily];
+    }[AzureFoundryModelFamily]
+  | ResolvedOpenAICompatibleTextModel;
 
 /**
  * The model identity as a run records it: provider and model in one string, so
@@ -394,14 +434,14 @@ export const isBYOKProvider = (
 ): provider is BYOKProvider => provider in BYOK_MODEL_OPTIONS;
 
 /**
- * A deployment's answer on one capability, from its family's declaration
- * (`AZURE_FOUNDRY_FAMILIES`): the gates never name a provider or family.
+ * A deployment's answer on one capability, from its declaration
+ * (`resolveDeploymentCapability`): the gates never name a provider or family.
  */
 const deploymentSupports = (
-  deployment: AzureFoundryDeploymentModel,
+  deployment: DeploymentModel,
   capability: RuntimeCapability,
 ): boolean =>
-  resolveAzureFoundryCapability(deployment, capability) === "supported";
+  resolveDeploymentCapability(deployment, capability) === "supported";
 
 /**
  * Whether a resolved model can accept a PDF `document` content part in chat.
@@ -460,7 +500,7 @@ export const modelImageInputCapability = (
         provider: model.provider,
         modelId: model.modelId,
       })
-    : resolveAzureFoundryCapability(model.deployment, "image-input");
+    : resolveDeploymentCapability(model.deployment, "image-input");
 
 /** A resolved model as the capability checks read it. */
 export const modelRuntimeTarget = (
@@ -486,9 +526,28 @@ const catalogLimitsModelId = (
   if (model.deployment === undefined) {
     return model.modelId;
   }
-  return deploymentSupports(model.deployment, "catalog-output-limit")
-    ? model.deployment.catalogModelId
-    : undefined;
+  return deploymentCatalogLimitsModelId(model.deployment);
+};
+
+/**
+ * The catalog id whose limits describe a deployment: an Azure deployment's
+ * underlying model when its family reads limits per model and stella knows
+ * it. A model on an OpenAI-compatible server is no catalog model.
+ */
+const deploymentCatalogLimitsModelId = (
+  deployment: DeploymentModel,
+): string | undefined => {
+  switch (deployment.provider) {
+    case "azure_foundry":
+      return deploymentSupports(deployment, "catalog-output-limit")
+        ? deployment.catalogModelId
+        : undefined;
+    case "openai_compatible":
+      return undefined;
+    default:
+      deployment satisfies never;
+      return panic("Unhandled deployment provider");
+  }
 };
 
 /** The catalog output limit of the model behind a request, if it has one. */
@@ -503,42 +562,46 @@ export const modelOutputTokenLimit = (
 
 /**
  * The validated deployment `modelId` names on an organization's deployment
- * provider, if it names one.
+ * provider config, as its capabilities are read, if it names one.
  */
-const organizationDeployment = (
-  orgConfig: OrgAIConfig | null | undefined,
+export const providerDeploymentModel = (
+  providerConfig: OrgAIProviderConfig,
   modelId: string,
-): AzureFoundryDeployment | undefined => {
-  if (orgConfig === null || orgConfig === undefined) {
-    return undefined;
-  }
-  for (const providerConfig of orgConfig.providers) {
-    switch (providerConfig.provider) {
-      case "azure_foundry": {
-        const deployment = findAzureFoundryDeployment(
-          azureFoundryConfigState(providerConfig),
-          modelId,
-        );
-        if (deployment !== undefined) {
-          return deployment;
-        }
-        break;
-      }
-      case "google":
-      case "openrouter":
-      case "openai":
-      case "anthropic":
-      case "bedrock":
-      case "mistral":
-      case "openai_compatible":
-      case "huggingface":
-        break;
-      default:
-        providerConfig satisfies never;
-        return panic("Unhandled AI provider configuration");
+): DeploymentModel | undefined => {
+  switch (providerConfig.provider) {
+    case "azure_foundry": {
+      const deployment = findAzureFoundryDeployment(
+        azureFoundryConfigState(providerConfig),
+        modelId,
+      );
+      return deployment === undefined
+        ? undefined
+        : azureFoundryDeploymentModel(deployment);
     }
+    case "openai_compatible": {
+      const model = findOpenAICompatibleModel(
+        openAICompatibleConfigState(
+          providerConfig,
+          openAICompatibleNetworkPolicy(),
+        ),
+        modelId,
+      );
+      return model === undefined
+        ? undefined
+        : openAICompatibleDeploymentModel(model);
+    }
+    case "google":
+    case "openrouter":
+    case "openai":
+    case "anthropic":
+    case "bedrock":
+    case "mistral":
+    case "huggingface":
+      return undefined;
+    default:
+      providerConfig satisfies never;
+      return panic("Unhandled AI provider configuration");
   }
-  return undefined;
 };
 
 /**
@@ -556,33 +619,63 @@ export const modelContextWindowTokens = ({
   modelId: string;
   orgConfig: OrgAIConfig | null | undefined;
 }): number => {
-  const limitsModelId = isTanStackDeploymentAIProvider(provider)
-    ? deploymentLimitsModelId(organizationDeployment(orgConfig, modelId))
-    : modelId;
-  return limitsModelId === undefined
-    ? DEFAULT_CONTEXT_WINDOW_TOKENS
-    : getContextWindowTokens(limitsModelId);
-};
-
-const deploymentLimitsModelId = (
-  deployment: AzureFoundryDeployment | undefined,
-): string | undefined => {
-  if (deployment === undefined) {
-    return undefined;
+  if (!isTanStackDeploymentAIProvider(provider)) {
+    return getContextWindowTokens(modelId);
   }
-  const model = azureFoundryDeploymentModel(deployment);
-  return deploymentSupports(model, "catalog-output-limit")
-    ? model.catalogModelId
-    : undefined;
+  const providerConfig = orgConfig?.providers.find(
+    (candidate) => candidate.provider === provider,
+  );
+  const deployment =
+    providerConfig === undefined
+      ? undefined
+      : providerDeploymentModel(providerConfig, modelId);
+  if (deployment === undefined) {
+    return DEFAULT_CONTEXT_WINDOW_TOKENS;
+  }
+  switch (deployment.provider) {
+    case "azure_foundry": {
+      const limitsModelId = deploymentCatalogLimitsModelId(deployment);
+      return limitsModelId === undefined
+        ? DEFAULT_CONTEXT_WINDOW_TOKENS
+        : getContextWindowTokens(limitsModelId);
+    }
+    case "openai_compatible":
+      return deployment.contextWindowTokens;
+    default:
+      deployment satisfies never;
+      return panic("Unhandled deployment provider");
+  }
 };
 
-/** How the provider or deployment family behind a model caches prompts. */
+/**
+ * How a model on an OpenAI-compatible server caches prompts: the common
+ * servers reuse the computed prefix of a request whose start repeats an
+ * earlier one; nothing is marked in the request.
+ */
+const OPENAI_COMPATIBLE_PROMPT_CACHING = {
+  mechanism: "implicit-prefix",
+  source:
+    "OpenAI-compatible servers: prefix reuse is the server's own (automatic prefix caching or a kept prompt cache); stella sends no marker.",
+} as const satisfies ProviderPromptCaching;
+
+/** How the provider or deployment behind a model caches prompts. */
 export const modelPromptCaching = (
   model: ModelRuntimeTarget,
-): ProviderPromptCaching =>
-  model.deployment === undefined
-    ? PROVIDER_PROMPT_CACHING[model.provider]
-    : AZURE_FOUNDRY_FAMILY_RUNTIME[model.deployment.family].promptCaching;
+): ProviderPromptCaching => {
+  if (model.deployment === undefined) {
+    return PROVIDER_PROMPT_CACHING[model.provider];
+  }
+  switch (model.deployment.provider) {
+    case "azure_foundry":
+      return AZURE_FOUNDRY_FAMILY_RUNTIME[model.deployment.family]
+        .promptCaching;
+    case "openai_compatible":
+      return OPENAI_COMPATIBLE_PROMPT_CACHING;
+    default:
+      model.deployment satisfies never;
+      return panic("Unhandled deployment provider");
+  }
+};
 
 export const isAllowedBYOKModel = (
   provider: AIProvider,
@@ -734,15 +827,41 @@ type AzureFoundryRuntimeConfig = {
   deployments: readonly AzureFoundryDeployment[];
 };
 
+/**
+ * An organization's OpenAI-compatible server as its factory runs it: the API
+ * root, the key (absent when the server takes none), its models, and the
+ * network policy every request is held to. It comes only from a config that
+ * passed `openAICompatibleConfigState`.
+ */
+type OpenAICompatibleRuntimeConfig = {
+  baseURL: string;
+  apiKey: string | undefined;
+  models: readonly OpenAICompatibleModel[];
+  network: OutboundNetworkPolicy;
+};
+
 type TanStackModelFactoryOptions = {
   provider: AIProvider;
   region?: DataRegion | undefined;
   anthropicWorkspaceId?: string | undefined;
   azureFoundry?: AzureFoundryRuntimeConfig | undefined;
 } & (
-  | { apiKey: string; dataClass: AIDataClass }
+  | {
+      apiKey: string;
+      dataClass: AIDataClass;
+      openAICompatible?: undefined;
+    }
+  // An OpenAI-compatible server is the organization's own, with or without
+  // a key: the key travels with its config.
+  | {
+      apiKey?: undefined;
+      dataClass: AIDataClass;
+      openAICompatible: OpenAICompatibleRuntimeConfig;
+      managedOpenRouterCredential?: undefined;
+    }
   | ({
       apiKey?: undefined;
+      openAICompatible?: undefined;
       managedOpenRouterCredential?: ManagedOpenRouterCredential | undefined;
     } & AIRequestPolicy)
 );
@@ -833,9 +952,6 @@ const decodeModelOverride = (value: string): ModelOverride => {
  * runtime or removing it, and this map shrinks with it.
  */
 const WITHOUT_RUNTIME_MESSAGE = {
-  openai_compatible:
-    "OpenAI-compatible custom providers have no runtime in stella. Choose " +
-    "another provider.",
   huggingface:
     "Hugging Face has no runtime in stella. Choose another provider.",
 } as const satisfies Record<AIProviderWithoutRuntime, string>;
@@ -925,9 +1041,9 @@ const resolveTanStackTextProvider = ({
     case "openai":
     case "openrouter":
     case "azure_foundry":
+    case "openai_compatible":
       return provider;
     case "huggingface":
-    case "openai_compatible":
       return panic(
         `A provider without a runtime passed the support check: ${provider}`,
       );
@@ -1922,13 +2038,31 @@ const azureFoundryDeploymentFor = (
   );
 };
 
+/** The model an OpenAI-compatible factory was asked for. */
+const openAICompatibleModelFor = (
+  config: OpenAICompatibleRuntimeConfig | undefined,
+  modelId: string,
+): OpenAICompatibleModel => {
+  // Resolution admits only the organization's listed models
+  // (`orgDeploymentModelError`) before it asks a factory for one.
+  const model = config?.models.find(({ id }) => id === modelId);
+  return (
+    model ?? panic("An OpenAI-compatible factory serves only the listed models")
+  );
+};
+
+type FactoryDeploymentOptions = Pick<
+  TanStackModelFactoryOptions,
+  "provider" | "azureFoundry" | "openAICompatible"
+>;
+
 /**
  * Who decides an adapter's stream for `modelId`: a catalog provider itself,
- * or a deployment's family (`AZURE_FOUNDRY_FAMILY_RUNTIME`). A provider
+ * or the API a deployment speaks (`deploymentWireProvider`). A provider
  * without a runtime has none; only a mock adapter is built for it.
  */
 const streamContractTargetFor = (
-  options: Pick<TanStackModelFactoryOptions, "provider" | "azureFoundry">,
+  options: FactoryDeploymentOptions,
   modelId: string,
 ): StreamContractTarget | undefined => {
   const { provider } = options;
@@ -1941,18 +2075,29 @@ const streamContractTargetFor = (
     case "openrouter":
       return provider;
     case "azure_foundry": {
-      const deployment = azureFoundryDeploymentFor(
-        options.azureFoundry,
-        modelId,
+      const deployment = azureFoundryDeploymentModel(
+        azureFoundryDeploymentFor(options.azureFoundry, modelId),
       );
+      const wire = deploymentWireProvider(deployment);
       return {
         provider,
-        wire: AZURE_FOUNDRY_FAMILY_RUNTIME[deployment.family].wire,
-        catalogModelId: azureFoundryDeploymentModel(deployment).catalogModelId,
+        wire,
+        stopReasons: wire,
+        catalogModelId: deployment.catalogModelId,
       };
     }
-    case "huggingface":
     case "openai_compatible":
+      return {
+        provider,
+        wire: deploymentWireProvider(
+          openAICompatibleDeploymentModel(
+            openAICompatibleModelFor(options.openAICompatible, modelId),
+          ),
+        ),
+        stopReasons: CHAT_COMPLETIONS_STOP_REASONS,
+        catalogModelId: undefined,
+      };
+    case "huggingface":
       return undefined;
     default: {
       provider satisfies never;
@@ -1969,9 +2114,12 @@ export const createTanStackTextAdapterFactory = (
   }
 
   // Only a BYOK factory carries a key; the deployment's own factory reads its
-  // key from the environment.
+  // key from the environment. An OpenAI-compatible server is the
+  // organization's own whether or not it takes a key.
   const mockFactory = mockAnswersRequest({
-    organizationKey: options.apiKey !== undefined && options.apiKey !== "",
+    organizationKey:
+      (options.apiKey !== undefined && options.apiKey !== "") ||
+      options.openAICompatible !== undefined,
   })
     ? activeMockTextAdapterFactory()
     : undefined;
@@ -1987,9 +2135,9 @@ export const createTanStackTextAdapterFactory = (
       return adapter;
     };
   }
-  if (options.apiKey === undefined) {
-    // A deployment provider runs on an organization's key only; there is no
-    // deployment-wide credential to fall back on.
+  if (options.apiKey === undefined && options.openAICompatible === undefined) {
+    // A deployment provider runs on an organization's config only; there is
+    // no deployment-wide credential to fall back on.
     const availability = isTanStackDeploymentAIProvider(options.provider)
       ? Result.err(managedProviderUnavailable(options.provider))
       : checkManagedProviderAvailable(options.provider, options.dataClass);
@@ -2010,13 +2158,40 @@ export const createTanStackTextAdapterFactory = (
         : withProviderImageInput(
             adapter,
             target.wire,
-            azureFoundryDeploymentModel(
-              azureFoundryDeploymentFor(options.azureFoundry, modelId),
-            ),
+            factoryDeploymentModel(options, modelId),
           ),
       target,
     );
   };
+};
+
+/** The deployment a deployment factory serves as `modelId`. */
+const factoryDeploymentModel = (
+  options: FactoryDeploymentOptions,
+  modelId: string,
+): DeploymentModel => {
+  const { provider } = options;
+  switch (provider) {
+    case "azure_foundry":
+      return azureFoundryDeploymentModel(
+        azureFoundryDeploymentFor(options.azureFoundry, modelId),
+      );
+    case "openai_compatible":
+      return openAICompatibleDeploymentModel(
+        openAICompatibleModelFor(options.openAICompatible, modelId),
+      );
+    case "google":
+    case "anthropic":
+    case "bedrock":
+    case "mistral":
+    case "openai":
+    case "openrouter":
+    case "huggingface":
+      return panic("Only a deployment factory serves deployments");
+    default:
+      provider satisfies never;
+      return panic(`Unhandled provider: ${String(provider)}`);
+  }
 };
 
 const createProviderTextAdapterFactory = (
@@ -2079,6 +2254,9 @@ const createProviderTextAdapterFactory = (
             keySource: "byok",
           });
       }
+      if (options.openAICompatible !== undefined) {
+        return panic("An OpenRouter factory runs no OpenAI-compatible server");
+      }
       const credential = managedCredential ?? {
         type: "static" as const,
         apiKey: key,
@@ -2119,6 +2297,17 @@ const createProviderTextAdapterFactory = (
         });
       };
     }
+    case "openai_compatible": {
+      const config =
+        options.openAICompatible ??
+        panic("An OpenAI-compatible factory needs its validated config");
+      const adapterFor = createOpenAICompatibleTextAdapters(config);
+      return (modelId) =>
+        withOpenAICompatibleTextRecovery(
+          adapterFor(modelId),
+          openAICompatibleModelFor(config, modelId),
+        );
+    }
     default: {
       supportedProvider satisfies never;
       return panic(
@@ -2156,11 +2345,10 @@ const hasInstanceProviderCredentials = (provider: AIProvider): boolean => {
       return env.AI_PROVIDER === "bedrock" || !!env.BEDROCK_API_KEY;
     case "mistral":
       return !!env.MISTRAL_API_KEY;
-    case "openai_compatible":
-      return !!(env.OPENAI_API_KEY && env.AI_PROVIDER_BASE_URL);
     case "huggingface":
       return !!(env.HUGGINGFACE_API_KEY && env.HUGGINGFACE_BASE_URL);
     case "azure_foundry":
+    case "openai_compatible":
       return false;
     default: {
       provider satisfies never;
@@ -2216,6 +2404,7 @@ const providerRegion = (
 ): DataRegion | undefined => {
   switch (config.provider) {
     case "azure_foundry":
+    case "openai_compatible":
     case "huggingface":
       return undefined;
     case "google":
@@ -2224,7 +2413,6 @@ const providerRegion = (
     case "anthropic":
     case "bedrock":
     case "mistral":
-    case "openai_compatible":
       return normalizeProviderRegion(config.provider, config.region);
     default:
       return panic("Unsupported AI provider configuration");
@@ -2320,12 +2508,84 @@ export const AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE = {
   string
 >;
 
+export const OPENAI_COMPATIBLE_NEEDS_VALIDATION_MESSAGE = {
+  "endpoint-not-allowed":
+    "The saved OpenAI-compatible endpoint is not allowed on this deployment " +
+    "(a private address the operator has not listed, or not HTTPS). Enter " +
+    "the endpoint again in organization AI settings and save to validate it.",
+} as const satisfies Record<
+  Extract<
+    OpenAICompatibleConfigState,
+    { status: "needs-validation" }
+  >["reason"],
+  string
+>;
+
+/**
+ * Why an organization cannot run `modelId` for `task` on its
+ * OpenAI-compatible server, or null when it can: the endpoint must still be
+ * allowed, the model listed, and the task one the model serves.
+ */
+const openAICompatibleModelError = ({
+  providerConfig,
+  modelId,
+  task,
+}: {
+  providerConfig: Extract<
+    OrgAIProviderConfig,
+    { provider: "openai_compatible" }
+  >;
+  modelId: string;
+  task: ModelTask;
+}): HandlerError<400 | 403> | null => {
+  const state = openAICompatibleConfigState(
+    providerConfig,
+    openAICompatibleNetworkPolicy(),
+  );
+  switch (state.status) {
+    case "needs-validation":
+      return new HandlerError({
+        code: AI_FAILURE_CODES.role_not_configured,
+        status: 403,
+        message: OPENAI_COMPATIBLE_NEEDS_VALIDATION_MESSAGE[state.reason],
+      });
+    case "validated": {
+      const model = findOpenAICompatibleModel(state, modelId);
+      if (model === undefined) {
+        return new HandlerError({
+          code: AI_FAILURE_CODES.role_not_configured,
+          status: 403,
+          message:
+            `Model "${modelId}" is not one of the models listed for this ` +
+            "organization's OpenAI-compatible server.",
+        });
+      }
+      return deploymentServesRole(
+        openAICompatibleDeploymentModel(model),
+        MODEL_TASK_OVERRIDE_GROUP[task],
+      )
+        ? null
+        : new HandlerError({
+            code: AI_FAILURE_CODES.provider_task_unsupported,
+            status: 400,
+            message:
+              `Model "${modelId}" on the OpenAI-compatible server is not ` +
+              `available for the "${task}" AI task. Choose a provider whose ` +
+              "model reads documents for PDF flows.",
+          });
+    }
+    default:
+      state satisfies never;
+      return panic("Unhandled OpenAI-compatible config state");
+  }
+};
+
 /**
  * Why an organization cannot run `modelId` for `task` on a deployment
  * provider, or null when it can (and for catalog providers, whose models the
- * catalog checks). Only deployments that answered on their family's API when
- * the config was saved may run, and only for a task their family serves
- * (`azureFoundryDeploymentServesRole`).
+ * catalog checks). Only deployments that answered when the config was saved
+ * may run, and only for a task their declaration serves
+ * (`deploymentServesRole`).
  */
 const orgDeploymentModelError = ({
   providerConfig,
@@ -2336,6 +2596,9 @@ const orgDeploymentModelError = ({
   modelId: string;
   task: ModelTask;
 }): HandlerError<400 | 403> | null => {
+  if (providerConfig.provider === "openai_compatible") {
+    return openAICompatibleModelError({ providerConfig, modelId, task });
+  }
   if (providerConfig.provider !== "azure_foundry") {
     return null;
   }
@@ -2358,7 +2621,7 @@ const orgDeploymentModelError = ({
             "organization's validated deployments.",
         });
       }
-      return azureFoundryDeploymentServesRole(
+      return deploymentServesRole(
         azureFoundryDeploymentModel(deployment),
         MODEL_TASK_OVERRIDE_GROUP[task],
       )
@@ -2661,7 +2924,7 @@ export const clearByokAdapterCache = () => {
 const byokCacheKey = (config: OrgAIProviderConfig): string => {
   const hasher = createSha256();
   hasher.update(config.provider);
-  hasher.update(config.apiKey);
+  hasher.update(config.apiKey ?? "");
   switch (config.provider) {
     case "azure_foundry":
       // The factory picks each deployment's adapter by its family, so a
@@ -2670,6 +2933,12 @@ const byokCacheKey = (config: OrgAIProviderConfig): string => {
       if (config.deployments !== undefined) {
         hasher.update(JSON.stringify(config.deployments));
       }
+      break;
+    case "openai_compatible":
+      // The factory reads each model's declaration, so a changed list is a
+      // different factory.
+      hasher.update(config.baseURL);
+      hasher.update(JSON.stringify(config.models));
       break;
     case "huggingface":
       hasher.update(config.baseURL);
@@ -2683,7 +2952,6 @@ const byokCacheKey = (config: OrgAIProviderConfig): string => {
     case "openai":
     case "bedrock":
     case "mistral":
-    case "openai_compatible":
       hasher.update(providerRegion(config) ?? "global");
       break;
     default: {
@@ -2696,7 +2964,7 @@ const byokCacheKey = (config: OrgAIProviderConfig): string => {
 };
 
 const factoryExtras = (
-  config: OrgAIProviderConfig,
+  config: Exclude<OrgAIProviderConfig, { provider: "openai_compatible" }>,
 ): Pick<
   TanStackModelFactoryOptions,
   "region" | "anthropicWorkspaceId" | "azureFoundry"
@@ -2727,11 +2995,40 @@ const factoryExtras = (
     case "openai":
     case "bedrock":
     case "mistral":
-    case "openai_compatible":
       return { region: providerRegion(config) };
     default:
       return panic("Unsupported AI provider configuration");
   }
+};
+
+/** The factory options an organization's provider config runs with. */
+const orgFactoryOptions = (
+  config: OrgAIProviderConfig,
+): TanStackModelFactoryOptions => {
+  if (config.provider !== "openai_compatible") {
+    return {
+      provider: config.provider,
+      apiKey: config.apiKey,
+      dataClass: "customer",
+      ...factoryExtras(config),
+    };
+  }
+  // Resolution refuses a config whose endpoint is no longer allowed
+  // (`orgDeploymentModelError`) before it asks for a factory.
+  const network = openAICompatibleNetworkPolicy();
+  const state = openAICompatibleConfigState(config, network);
+  return state.status === "validated"
+    ? {
+        provider: config.provider,
+        dataClass: "customer",
+        openAICompatible: {
+          baseURL: state.baseURL,
+          apiKey: config.apiKey,
+          models: state.models,
+          network,
+        },
+      }
+    : panic("An OpenAI-compatible factory needs an allowed endpoint");
 };
 
 const getCachedFactory = (
@@ -2757,12 +3054,7 @@ const getCachedFactory = (
     }
   }
 
-  const factory = createTanStackTextAdapterFactory({
-    provider: config.provider,
-    apiKey: config.apiKey,
-    dataClass: "customer",
-    ...factoryExtras(config),
-  });
+  const factory = createTanStackTextAdapterFactory(orgFactoryOptions(config));
   byokCache.set(key, factory);
   return factory;
 };
@@ -2899,28 +3191,12 @@ type TanStackModelOptionsForTaskInput<TProvider extends TanStackTextProvider> =
     useTaskReasoningDefault?: boolean | undefined;
   };
 
-const GOOGLE_THINKING_LEVEL_BY_EFFORT = {
-  none: "MINIMAL",
-  minimal: "MINIMAL",
-  low: "LOW",
-  medium: "MEDIUM",
-  high: "HIGH",
-  xhigh: "HIGH",
-  max: "HIGH",
-} as const satisfies Record<ReasoningEffort, GoogleThinkingLevel>;
-
-// Capability-based constructor of the ResolvedGoogleThinkingLevel brand; the
-// input effort is already capability-checked, the mapping is
-// exhaustive over the effort ladder, and the parse revalidates it.
+// Gemini spells its supported efforts in uppercase. Validate the catalog's
+// resolved value against the SDK before sending a newly offered level.
 const googleThinkingLevelForEffort = (
   effort: ResolvedReasoningEffort,
-): ResolvedGoogleThinkingLevel => {
-  const requested: ReasoningEffort = effort;
-  return v.parse(
-    resolvedGoogleThinkingLevelSchema,
-    GOOGLE_THINKING_LEVEL_BY_EFFORT[requested],
-  );
-};
+): ResolvedGoogleThinkingLevel =>
+  v.parse(resolvedGoogleThinkingLevelSchema, effort.toUpperCase());
 
 const tanStackGoogleModelOptionsForTask = ({
   task,
@@ -3251,27 +3527,65 @@ const buildResolvedTextModelWithOptions = <
   ...(region === undefined ? {} : { region }),
 });
 
+/** The effort a call asks for and the one it falls back to. */
+type ReasoningEffortChoice = {
+  reasoningEffort?: ReasoningEffort | undefined;
+  /** Used where neither `reasoningEffort` nor the task's mode sets one. */
+  reasoningEffortDefault?: ReasoningEffort | undefined;
+};
+
+const chosenReasoningEffort = ({
+  provider,
+  reasoningEffort,
+  reasoningEffortDefault,
+  task,
+  useTaskReasoningDefault = true,
+}: ReasoningEffortChoice & {
+  provider: TanStackTextProvider;
+  task: ModelTask;
+  useTaskReasoningDefault?: boolean | undefined;
+}): ReasoningEffort | undefined => {
+  if (reasoningEffort !== undefined) {
+    return reasoningEffort;
+  }
+  const entry = MODEL_DEFAULTS_LEDGER[task][provider];
+  if (entry.kind !== "candidate") {
+    return undefined;
+  }
+  // A Google model someone chose does not take the task's thinking level.
+  const { type } = entry.candidate.mode;
+  const leftToProvider =
+    type === "provider-default" ||
+    (type === "google-thinking" && !useTaskReasoningDefault);
+  return leftToProvider ? reasoningEffortDefault : undefined;
+};
+
 const buildResolvedTextModel = ({
   adapter,
   keySource,
   modelId,
   organizationId,
   provider,
-  reasoningEffort,
   region,
   task,
   useTaskReasoningDefault = true,
+  ...effort
 }: {
   adapter: AnyTextAdapter;
   keySource: "byok" | "instance";
   modelId: string;
   organizationId: SafeId<"organization"> | null;
   provider: TanStackTextProvider;
-  reasoningEffort?: ReasoningEffort | undefined;
   region?: DataRegion | undefined;
   task: ModelTask;
   useTaskReasoningDefault?: boolean | undefined;
-}): ResolvedTanStackTextModel => {
+} & ReasoningEffortChoice): ResolvedTanStackTextModel => {
+  const reasoningEffort = chosenReasoningEffort({
+    ...effort,
+    provider,
+    task,
+    useTaskReasoningDefault,
+  });
   switch (provider) {
     case "google":
       return buildResolvedTextModelWithOptions({
@@ -3365,9 +3679,10 @@ const buildResolvedTextModel = ({
         task,
       });
     case "azure_foundry":
+    case "openai_compatible":
       // A deployment provider has no instance factory (it refuses without an
-      // organization key), and organization deployments resolve through
-      // `buildResolvedAzureFoundryTextModel`.
+      // organization config), and organization deployments resolve through
+      // `buildResolvedDeploymentTextModel`.
       return panic("A deployment resolves with its validated deployment");
     default: {
       provider satisfies never;
@@ -3377,25 +3692,74 @@ const buildResolvedTextModel = ({
 };
 
 /**
- * An organization's Azure AI Foundry deployment as a resolved model: the
- * request names the deployment, and its family decides the options and how
- * its capabilities are read.
+ * An organization's deployment as a resolved model: the request names the
+ * deployment, and its declaration decides the options and how its
+ * capabilities are read. A model on an OpenAI-compatible server starts from
+ * the server's defaults.
  */
-const buildResolvedAzureFoundryTextModel = ({
+const buildResolvedDeploymentTextModel = ({
   adapter,
-  deployment,
+  deployment: model,
+  modelId,
   organizationId,
-  reasoningEffort,
   task,
+  ...effort
 }: {
   adapter: AnyTextAdapter;
-  deployment: AzureFoundryDeployment;
+  deployment: DeploymentModel;
+  modelId: string;
   organizationId: SafeId<"organization"> | null;
-  reasoningEffort?: ReasoningEffort | undefined;
   task: ModelTask;
-}): ResolvedTanStackTextModel => {
-  const model = azureFoundryDeploymentModel(deployment);
-  const input = { task, deployment: model, organizationId, reasoningEffort };
+} & ReasoningEffortChoice): ResolvedTanStackTextModel => {
+  switch (model.provider) {
+    case "azure_foundry":
+      return buildResolvedAzureFoundryTextModel({
+        adapter,
+        model,
+        modelId,
+        organizationId,
+        task,
+        ...effort,
+      });
+    case "openai_compatible":
+      return {
+        adapter,
+        keySource: "byok",
+        provider: "openai_compatible",
+        deployment: model,
+        modelId,
+        modelOptions: {},
+      };
+    default:
+      model satisfies never;
+      return panic("Unhandled deployment provider");
+  }
+};
+
+const buildResolvedAzureFoundryTextModel = ({
+  adapter,
+  model,
+  modelId,
+  organizationId,
+  task,
+  ...effort
+}: {
+  adapter: AnyTextAdapter;
+  model: AzureFoundryDeploymentModel;
+  modelId: string;
+  organizationId: SafeId<"organization"> | null;
+  task: ModelTask;
+} & ReasoningEffortChoice): ResolvedTanStackTextModel => {
+  const input = {
+    task,
+    deployment: model,
+    organizationId,
+    reasoningEffort: chosenReasoningEffort({
+      ...effort,
+      provider: model.family,
+      task,
+    }),
+  };
   switch (model.family) {
     case "openai":
       return {
@@ -3404,7 +3768,7 @@ const buildResolvedAzureFoundryTextModel = ({
         provider: "azure_foundry",
         deploymentFamily: model.family,
         deployment: model,
-        modelId: deployment.name,
+        modelId,
         modelOptions: tanStackAzureOpenAIModelOptionsForTask(input),
       };
     case "anthropic":
@@ -3414,7 +3778,7 @@ const buildResolvedAzureFoundryTextModel = ({
         provider: "azure_foundry",
         deploymentFamily: model.family,
         deployment: model,
-        modelId: deployment.name,
+        modelId,
         modelOptions: tanStackAzureAnthropicModelOptionsForTask(input),
       };
     default:
@@ -3429,15 +3793,15 @@ const resolveByokTextModel = ({
   modelId,
   organizationId,
   reasoningEffort,
+  reasoningEffortDefault,
   useTaskReasoningDefault,
 }: {
   task: ModelTask;
   providerConfig: OrgAIProviderConfig;
   modelId: string;
   organizationId: SafeId<"organization"> | null;
-  reasoningEffort?: ReasoningEffort | undefined;
   useTaskReasoningDefault?: boolean | undefined;
-}): ResolvedTanStackTextModel => {
+} & ReasoningEffortChoice): ResolvedTanStackTextModel => {
   const region = providerRegion(providerConfig);
   const provider = resolveTanStackTextProvider({
     provider: providerConfig.provider,
@@ -3448,31 +3812,34 @@ const resolveByokTextModel = ({
   assertOrgDeploymentModel({ providerConfig, modelId, task });
 
   const factory = getCachedFactory(providerConfig);
-  const resolved =
-    providerConfig.provider === "azure_foundry"
-      ? buildResolvedAzureFoundryTextModel({
-          adapter: factory(modelId),
-          deployment:
-            findAzureFoundryDeployment(
-              azureFoundryConfigState(providerConfig),
-              modelId,
-            ) ?? panic("A resolved deployment is a validated one"),
-          organizationId,
-          reasoningEffort,
-          task,
-        })
-      : buildResolvedTextModel({
-          adapter: factory(modelId),
-          keySource: "byok",
-          provider,
-          modelId,
-          region,
-          task,
-          organizationId,
-          reasoningEffort,
-          useTaskReasoningDefault,
-        });
-  registerProviderDiagnosticCredentials(resolved, [providerConfig.apiKey]);
+  const deployment = providerDeploymentModel(providerConfig, modelId);
+  const resolved = isTanStackDeploymentAIProvider(providerConfig.provider)
+    ? buildResolvedDeploymentTextModel({
+        adapter: factory(modelId),
+        deployment:
+          deployment ?? panic("A resolved deployment is a validated one"),
+        modelId,
+        organizationId,
+        reasoningEffort,
+        reasoningEffortDefault,
+        task,
+      })
+    : buildResolvedTextModel({
+        adapter: factory(modelId),
+        keySource: "byok",
+        provider,
+        modelId,
+        region,
+        task,
+        organizationId,
+        reasoningEffort,
+        reasoningEffortDefault,
+        useTaskReasoningDefault,
+      });
+  registerProviderDiagnosticCredentials(
+    resolved,
+    providerConfig.apiKey === undefined ? [] : [providerConfig.apiKey],
+  );
   return resolved;
 };
 
@@ -3501,6 +3868,7 @@ const resolveInstanceTextModel = ({
   provider,
   organizationId,
   reasoningEffort,
+  reasoningEffortDefault,
   useTaskReasoningDefault,
   ...policy
 }: {
@@ -3508,10 +3876,10 @@ const resolveInstanceTextModel = ({
   modelId: string;
   provider: AIProvider;
   organizationId: SafeId<"organization"> | null;
-  reasoningEffort?: ReasoningEffort | undefined;
   useTaskReasoningDefault?: boolean | undefined;
   managedOpenRouterCredential?: ManagedOpenRouterCredential | undefined;
-} & AIRequestPolicy): ResolvedTanStackTextModel => {
+} & ReasoningEffortChoice &
+  AIRequestPolicy): ResolvedTanStackTextModel => {
   if (!isMockTextAdapterActive()) {
     const availability = checkManagedProviderAvailable(
       provider,
@@ -3539,6 +3907,7 @@ const resolveInstanceTextModel = ({
     task,
     organizationId,
     reasoningEffort,
+    reasoningEffortDefault,
     useTaskReasoningDefault,
   });
 };
@@ -3546,6 +3915,7 @@ const resolveInstanceTextModel = ({
 type TextModelOptions = {
   organizationId: SafeId<"organization"> | null;
   modelTier: ManagedModelTier;
+  reasoningEffortDefault?: ReasoningEffort | undefined;
   managedOpenRouterCredential?: ManagedOpenRouterCredential | undefined;
 } & AIRequestPolicy;
 
@@ -3585,6 +3955,7 @@ const getTanStackTextModelForLookup = (
       providerConfig: getOrgProviderConfig(orgConfig, selection.provider),
       modelId: selection.modelId,
       organizationId: options.organizationId,
+      reasoningEffortDefault: options.reasoningEffortDefault,
     });
   }
 
@@ -3798,9 +4169,9 @@ export const getTanStackTextModelById = (
     task: ModelTask;
     organizationId: SafeId<"organization"> | null;
     modelTier: ManagedModelTier;
-    reasoningEffort?: ReasoningEffort | undefined;
     managedOpenRouterCredential?: ManagedOpenRouterCredential | undefined;
-  } & AIRequestPolicy,
+  } & ReasoningEffortChoice &
+    AIRequestPolicy,
 ): ResolvedTanStackTextModel => {
   const override = decodeModelOverride(modelId);
 
@@ -3819,6 +4190,7 @@ export const getTanStackTextModelById = (
       modelId: override.modelId,
       organizationId: options.organizationId,
       reasoningEffort: options.reasoningEffort,
+      reasoningEffortDefault: options.reasoningEffortDefault,
       useTaskReasoningDefault: false,
     });
   }
@@ -3859,6 +4231,7 @@ export const getTanStackTextModelById = (
       task: options.task,
       organizationId: options.organizationId,
       reasoningEffort: options.reasoningEffort,
+      reasoningEffortDefault: options.reasoningEffortDefault,
       useTaskReasoningDefault: false,
     });
   }

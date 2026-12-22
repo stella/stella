@@ -1,5 +1,6 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
+import { OPENAI_COMPATIBLE_MODEL_ID_PATTERN } from "@stll/ai-catalog";
 import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
 import type { AzureFoundryModelFamily } from "@stll/ai-catalog/deployment-capabilities";
 import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
@@ -10,8 +11,15 @@ import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
  * committing the config.
  */
 import type { ProviderSetupErrorCode } from "@stll/api-contract/provider-setup";
+import {
+  BodyByteLimitError,
+  readBodyWithIdleDeadline,
+} from "@stll/fetch/body-reader";
 
-import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import {
+  safeOutboundFetchBytes,
+  safeOutboundFetchStreamWithHeadersTimeout,
+} from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { azureFoundryResource } from "@/api/lib/azure-foundry";
 import type {
@@ -22,10 +30,20 @@ import { anthropicWorkspaceHeaders } from "@/api/lib/chat/anthropic-config";
 import { PROVIDER_DATA_POLICY } from "@/api/lib/chat/provider-data-policy";
 import { identifyProviderSetupError } from "@/api/lib/errors/provider-error-catalogue";
 import { PROVIDER_ERROR_TEXT_MAX_BYTES } from "@/api/lib/errors/redacted-provider-diagnostic";
+import { isRetryLaterStatus } from "@/api/lib/errors/upstream-status";
 import { normalizeHuggingFaceBaseURL } from "@/api/lib/huggingface";
 import { sanitizeCredentialText } from "@/api/lib/observability/credential-text";
+import { logger } from "@/api/lib/observability/logger";
+import { normalizeOpenAICompatibleBaseURL } from "@/api/lib/openai-compatible/config";
+import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
+import { openAICompatibleNetworkPolicy } from "@/api/lib/openai-compatible/transport";
+import {
+  isOutboundTransportFailure,
+  SafeOutboundFetchError,
+} from "@/api/lib/safe-outbound-fetch";
 import type {
   BoundedMetadataTransferPolicy,
+  OutboundNetworkPolicy,
   SafeOutboundFetchBody,
   SafeOutboundFetchResponse,
   SafeOutboundHeaders,
@@ -39,6 +57,7 @@ type ProbeFetch = (
     body?: SafeOutboundFetchBody;
     headers?: SafeOutboundHeaders;
     method?: string;
+    network?: OutboundNetworkPolicy;
     permit: ThirdPartyOutboundPermit;
     url: string | URL;
   } & (
@@ -59,16 +78,30 @@ const PROVIDER_PROBE_VALUES = [
   "anthropic",
   "bedrock",
   "mistral",
+  "openai_compatible",
   "huggingface",
 ] as const;
 
 type ProviderProbeValue = (typeof PROVIDER_PROBE_VALUES)[number];
 
+export const PROVIDER_PROBE_UNAVAILABLE = {
+  code: "ai_config_provider_unavailable",
+  status: 502,
+  message: "Could not verify the AI provider right now. Try again shortly.",
+  retryable: true,
+} as const;
+
 type ProviderProbeFailure = {
   valid: false;
   error: string;
-  code?: ProviderSetupErrorCode;
+  code?: ProviderSetupErrorCode | typeof PROVIDER_PROBE_UNAVAILABLE.code;
 };
+
+const unavailable = (): ProviderProbeFailure => ({
+  valid: false,
+  code: PROVIDER_PROBE_UNAVAILABLE.code,
+  error: PROVIDER_PROBE_UNAVAILABLE.message,
+});
 
 /**
  * A passing probe. An Azure AI Foundry probe also returns each deployment
@@ -87,7 +120,10 @@ type ProbeTarget = {
 };
 
 const PROBE_TARGETS: Record<
-  Exclude<ProviderProbeValue, "azure_foundry" | "huggingface">,
+  Exclude<
+    ProviderProbeValue,
+    "azure_foundry" | "openai_compatible" | "huggingface"
+  >,
   (apiKey: string) => ProbeTarget
 > = {
   google: (apiKey) => ({
@@ -129,6 +165,7 @@ const PROVIDER_LABELS: Record<ProviderProbeValue, string> = {
   azure_foundry: "Azure AI Foundry",
   openrouter: "OpenRouter",
   mistral: "Mistral",
+  openai_compatible: "The OpenAI-compatible server",
   huggingface: "Hugging Face",
 };
 
@@ -141,6 +178,7 @@ const PROVIDER_REJECTED_SETTING = {
   azure_foundry: "key, endpoint or deployment",
   openrouter: "key",
   mistral: "key",
+  openai_compatible: "key or endpoint",
   huggingface: "key or endpoint",
 } as const satisfies Record<ProviderProbeValue, string>;
 
@@ -158,7 +196,7 @@ const parseJsonBody = (
 
 const extractDetail = (
   response: SafeOutboundFetchResponse,
-  apiKey: string,
+  secrets: readonly string[],
 ): string | undefined => {
   const body = parseJsonBody(response);
   if (!body) {
@@ -166,30 +204,42 @@ const extractDetail = (
   }
   const errorField = body["error"];
   if (typeof errorField === "string") {
-    return sanitizeCredentialText(errorField, [apiKey]).text;
+    return sanitizeCredentialText(errorField, secrets).text;
   }
   if (isRecord(errorField) && typeof errorField["message"] === "string") {
-    return sanitizeCredentialText(errorField["message"], [apiKey]).text;
+    return sanitizeCredentialText(errorField["message"], secrets).text;
   }
   if (typeof body["message"] === "string") {
-    return sanitizeCredentialText(body["message"], [apiKey]).text;
+    return sanitizeCredentialText(body["message"], secrets).text;
   }
   return undefined;
 };
 
 type ProviderProbeFailureOptions = {
-  apiKey: string;
+  /** Credentials the request carried, redacted from the provider's reply. */
+  secrets: readonly string[];
   provider: ProviderProbeValue;
   response: SafeOutboundFetchResponse;
 };
 
 const providerProbeFailure = ({
-  apiKey,
+  secrets,
   provider,
   response,
 }: ProviderProbeFailureOptions): ProviderProbeFailure => {
+  logger.warn("ai_config.provider_probe_response", {
+    provider,
+    "provider.status_code": response.status,
+  });
   const label = PROVIDER_LABELS[provider];
-  const detail = extractDetail(response, apiKey);
+  const parsed = parseJsonBody(response);
+  const error = isRecord(parsed?.["error"]) ? parsed["error"] : parsed;
+  const code = identifyProviderSetupError({ provider, error });
+  // An explicit setup error (e.g. exhausted credit on a 429) is actionable.
+  if (code === undefined && isRetryLaterStatus(response.status)) {
+    return unavailable();
+  }
+  const detail = extractDetail(response, secrets);
   if (
     detail !== undefined &&
     Buffer.byteLength(detail) > PROVIDER_ERROR_TEXT_MAX_BYTES
@@ -200,9 +250,6 @@ const providerProbeFailure = ({
     };
   }
 
-  const parsed = parseJsonBody(response);
-  const error = isRecord(parsed?.["error"]) ? parsed["error"] : parsed;
-  const code = identifyProviderSetupError({ provider, error });
   const rejected = PROVIDER_REJECTED_SETTING[provider];
   const summary = `${label} rejected the ${rejected} (HTTP ${response.status})`;
   return {
@@ -217,27 +264,75 @@ const providerProbeFailure = ({
  * deployments it must expose, and how the probe reaches it.
  */
 export type ProbeProviderOptions = {
-  apiKey: string;
   permit: ThirdPartyOutboundPermit;
-  provider: ProviderProbeValue;
   anthropicWorkspaceId?: string | undefined;
   endpoint?: string | undefined;
   /** The Azure AI Foundry deployments to call, each on its family's API. */
   azureDeployments?: readonly AzureFoundryProbeInput[] | undefined;
   timeoutMs?: number;
-  fetchBytes?: ProbeFetch;
+} & (
+  | {
+      provider: Exclude<ProviderProbeValue, "openai_compatible">;
+      apiKey: string;
+      fetchBytes?: ProbeFetch;
+    }
+  | {
+      provider: "openai_compatible";
+      /** Absent when the server takes no key. */
+      apiKey: string | undefined;
+      /** The models the organization lists, each of which must be served. */
+      openAICompatibleModels: readonly Pick<OpenAICompatibleModel, "id">[];
+      network?: OutboundNetworkPolicy;
+    }
+);
+
+const probeFetchFailure = (
+  provider: ProviderProbeValue,
+  cause: unknown,
+): ProviderProbeFailure => {
+  if (!SafeOutboundFetchError.is(cause)) {
+    // The thrown message may include credentials from a provider URL.
+    return panic("Unexpected failure in AI provider verification");
+  }
+  const transport = isOutboundTransportFailure(cause);
+  logger.warn("ai_config.provider_probe_failed", {
+    provider,
+    reason: transport ? "transport" : "policy",
+  });
+  return transport
+    ? unavailable()
+    : {
+        valid: false,
+        error: "The provider endpoint or response failed validation.",
+      };
 };
 
-export const probeProvider = async ({
-  apiKey,
-  provider,
-  permit,
-  endpoint,
-  anthropicWorkspaceId,
-  azureDeployments,
-  timeoutMs = DEFAULT_VALIDATION_TIMEOUT_MS,
-  fetchBytes = safeOutboundFetchBytes,
-}: ProbeProviderOptions): Promise<ProviderProbeResult> => {
+export const probeProvider = async (
+  options: ProbeProviderOptions,
+): Promise<ProviderProbeResult> => {
+  if (options.provider === "openai_compatible") {
+    const timeoutMs = options.timeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_MS;
+    return await probeOpenAICompatible({
+      apiKey: options.apiKey,
+      // The check's whole deadline, whatever the server does with its list.
+      deadline: AbortSignal.timeout(timeoutMs),
+      endpoint: options.endpoint,
+      models: options.openAICompatibleModels,
+      network: options.network ?? openAICompatibleNetworkPolicy(),
+      permit: options.permit,
+      timeoutMs,
+    });
+  }
+  const {
+    apiKey,
+    provider,
+    permit,
+    endpoint,
+    anthropicWorkspaceId,
+    azureDeployments,
+    timeoutMs = DEFAULT_VALIDATION_TIMEOUT_MS,
+    fetchBytes = safeOutboundFetchBytes,
+  } = options;
   if (provider === "anthropic" && apiKey.startsWith("sk-ant-oat")) {
     return {
       valid: false,
@@ -247,14 +342,19 @@ export const probeProvider = async ({
     };
   }
   if (provider === "azure_foundry") {
-    return await probeAzureFoundry({
-      apiKey,
-      endpoint,
-      deployments: azureDeployments,
-      timeoutMs,
-      fetchBytes,
-      permit,
+    const result = await Result.tryPromise({
+      try: async () =>
+        await probeAzureFoundry({
+          apiKey,
+          endpoint,
+          deployments: azureDeployments,
+          timeoutMs,
+          fetchBytes,
+          permit,
+        }),
+      catch: (cause: unknown) => probeFetchFailure(provider, cause),
     });
+    return result.isErr() ? result.error : result.value;
   }
 
   if (provider === "huggingface") {
@@ -284,14 +384,18 @@ export const probeProvider = async ({
   });
 
   if (Result.isError(response)) {
-    throw response.error;
+    return probeFetchFailure(provider, response.error);
   }
 
   if (response.value.ok) {
     return { valid: true };
   }
 
-  return providerProbeFailure({ apiKey, provider, response: response.value });
+  return providerProbeFailure({
+    secrets: [apiKey],
+    provider,
+    response: response.value,
+  });
 };
 
 const probeHuggingFace = async ({
@@ -331,7 +435,7 @@ const probeHuggingFace = async ({
   });
 
   if (Result.isError(response)) {
-    throw response.error;
+    return probeFetchFailure("huggingface", response.error);
   }
 
   if (response.value.ok) {
@@ -339,10 +443,183 @@ const probeHuggingFace = async ({
   }
 
   return providerProbeFailure({
-    apiKey,
+    secrets: [apiKey],
     provider: "huggingface",
     response: response.value,
   });
+};
+
+/** How many served model ids a failed check names. */
+const LISTED_SERVED_MODELS_MAX = 10;
+
+const servedModelIds = (
+  response: SafeOutboundFetchResponse,
+): readonly string[] | undefined => {
+  const data = parseJsonBody(response)?.["data"];
+  if (!Array.isArray(data)) {
+    return undefined;
+  }
+  return data.flatMap((entry: unknown) => {
+    const id = isRecord(entry) ? entry["id"] : undefined;
+    return typeof id === "string" ? [id] : [];
+  });
+};
+
+/**
+ * A failed body read as the outbound failure it is: an over-cap body is the
+ * policy refusal the transport gives one, a deadline or a dropped connection
+ * a transport failure.
+ */
+const bodyReadFailure = (cause: unknown): SafeOutboundFetchError => {
+  if (SafeOutboundFetchError.is(cause)) {
+    return cause;
+  }
+  if (BodyByteLimitError.is(cause)) {
+    return new SafeOutboundFetchError({ message: cause.message });
+  }
+  return new SafeOutboundFetchError({
+    message: "Outbound request failed",
+    cause,
+  });
+};
+
+/**
+ * Validate an organization's OpenAI-compatible server with one cheap
+ * request, `GET <base URL>/models`, through the same transport and network
+ * policy as its model requests: the endpoint must answer as an OpenAI
+ * models list with the key (if any), and serve every model listed.
+ */
+const probeOpenAICompatible = async ({
+  apiKey,
+  endpoint,
+  models,
+  network,
+  permit,
+  timeoutMs,
+  deadline,
+}: {
+  apiKey: string | undefined;
+  deadline: AbortSignal;
+  endpoint: string | undefined;
+  models: readonly Pick<OpenAICompatibleModel, "id">[];
+  network: OutboundNetworkPolicy;
+  permit: ThirdPartyOutboundPermit;
+  timeoutMs: number;
+}): Promise<ProviderProbeResult> => {
+  const trimmed = endpoint?.trim();
+  if (!trimmed) {
+    return { valid: false, error: "The server's base URL is required" };
+  }
+  if (models.length === 0) {
+    return { valid: false, error: "Add at least one model" };
+  }
+  const normalized = normalizeOpenAICompatibleBaseURL(trimmed, network);
+  if (!normalized.ok) {
+    return { valid: false, error: normalized.error };
+  }
+  // The check needs the whole list to find every model, and a gateway's list
+  // can be long: the byte cap bounds its size, the headers and idle deadlines
+  // each wait, and `deadline` ends the whole check.
+  const fetched = await safeOutboundFetchStreamWithHeadersTimeout({
+    permit,
+    url: new URL(`${normalized.baseURL}/models`),
+    ...(apiKey === undefined
+      ? {}
+      : { headers: { Authorization: `Bearer ${apiKey}` } }),
+    maxBytes: PROBE_MAX_BYTES,
+    method: "GET",
+    network,
+    redirect: "error",
+    signal: deadline,
+    timeout: { type: "headers", ms: timeoutMs },
+  });
+  if (Result.isError(fetched)) {
+    return probeFetchFailure("openai_compatible", fetched.error);
+  }
+  const read = await Result.tryPromise({
+    try: async () =>
+      await readBodyWithIdleDeadline(new Response(fetched.value.body), {
+        idleMs: timeoutMs,
+        maxBytes: PROBE_MAX_BYTES,
+        signal: deadline,
+      }),
+    catch: bodyReadFailure,
+  });
+  if (read.isErr()) {
+    return probeFetchFailure("openai_compatible", read.error);
+  }
+  const response: SafeOutboundFetchResponse = {
+    body: new Uint8Array(read.value).buffer,
+    headers: fetched.value.headers,
+    ok: fetched.value.ok,
+    status: fetched.value.status,
+  };
+  if (!response.ok) {
+    return providerProbeFailure({
+      secrets: apiKey === undefined ? [] : [apiKey],
+      provider: "openai_compatible",
+      response,
+    });
+  }
+  const served = servedModelIds(response);
+  if (served === undefined) {
+    return {
+      valid: false,
+      error:
+        "The endpoint did not answer with an OpenAI models list. Enter the " +
+        "server's API root, which usually ends in /v1.",
+    };
+  }
+  const missing = models.filter(({ id }) => !served.includes(id));
+  if (missing.length === 0) {
+    return { valid: true };
+  }
+  const missingIds = missing.map(({ id }) => `"${id}"`).join(", ");
+  const secrets = apiKey === undefined ? [] : [apiKey];
+  return {
+    valid: false,
+    error: sanitizeCredentialText(
+      `The server does not serve ${missingIds}. ${servedModelsNote(served, secrets)}`,
+      secrets,
+    ).text,
+  };
+};
+
+/** The most bytes of served model ids a failed check quotes. */
+const SERVED_MODELS_NOTE_MAX_BYTES = 1024;
+
+const MODEL_ID_PATTERN = new RegExp(OPENAI_COMPATIBLE_MODEL_ID_PATTERN, "u");
+
+/**
+ * What a server lists, for an admin choosing model ids: the ids it serves,
+ * as the server wrote them, so untrusted text. Only ids an admin could enter
+ * are quoted, each redacted of the key and credential-shaped text, within
+ * a count and size bound.
+ */
+const servedModelsNote = (
+  served: readonly string[],
+  secrets: readonly string[],
+): string => {
+  const quotable = served.filter((id) => MODEL_ID_PATTERN.test(id));
+  if (quotable.length === 0) {
+    return served.length === 0
+      ? "It lists no models."
+      : "It lists no model ids that can be entered here.";
+  }
+  const quoted: string[] = [];
+  let bytes = 0;
+  for (const id of quotable.slice(0, LISTED_SERVED_MODELS_MAX)) {
+    const text = sanitizeCredentialText(id, secrets).text;
+    bytes += Buffer.byteLength(text) + 2;
+    if (bytes > SERVED_MODELS_NOTE_MAX_BYTES) {
+      break;
+    }
+    quoted.push(text);
+  }
+  const more = quoted.length < served.length ? ", ..." : "";
+  return quoted.length === 0
+    ? "It lists models whose ids are too long to quote."
+    : `It serves: ${quoted.join(", ")}${more}.`;
 };
 
 const AZURE_FOUNDRY_RATE_LIMITED_STATUS = 429;
@@ -454,6 +731,14 @@ const probeAzureFoundryDeployment = async ({
       },
     };
   }
+  const failure = providerProbeFailure({
+    secrets: [options.apiKey],
+    provider: "azure_foundry",
+    response,
+  });
+  if (failure.code === PROVIDER_PROBE_UNAVAILABLE.code) {
+    return failure;
+  }
   const other = await answeringFamily(call);
   if (other !== undefined) {
     const chosen = AZURE_FOUNDRY_FAMILY_RUNTIME[family];
@@ -465,11 +750,6 @@ const probeAzureFoundryDeployment = async ({
         `${actual.modelNoun}. Choose ${actual.label} as its model family.`,
     };
   }
-  const failure = providerProbeFailure({
-    apiKey: options.apiKey,
-    provider: "azure_foundry",
-    response,
-  });
   return { ...failure, error: `Deployment "${name}": ${failure.error}` };
 };
 
@@ -535,6 +815,9 @@ const probeAzureFoundry = async ({
         result.valid ? [result.deployment] : [],
       ),
     };
+  }
+  if (failures.some(({ code }) => code === PROVIDER_PROBE_UNAVAILABLE.code)) {
+    return unavailable();
   }
   const sharedCode = failures.every(({ code }) => code === firstFailure.code)
     ? firstFailure.code

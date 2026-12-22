@@ -181,6 +181,7 @@ import type {
   ReviewSeverityKey,
   ReviewSuggestion,
 } from "@/components/ai-suggestions/review-store";
+import { summarizeOperation } from "@/components/ai-suggestions/review-suggestion-builder";
 import {
   isDealBreakingSeverity,
   isNegotiableVerdict,
@@ -195,6 +196,7 @@ import {
 } from "@/components/chat-editor-source";
 import type { ComposerSource } from "@/components/chat-editor-source";
 import { DocumentIcon } from "@/components/document-icon";
+import { captureDocxEditor } from "@/components/docx/capture-docx-editor";
 import { reportCounterpartyNote } from "@/components/inspector/counterparty-note.logic";
 import type { CounterpartyNoteOutcome } from "@/components/inspector/counterparty-note.logic";
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
@@ -206,6 +208,7 @@ import { useInspectorCommandStore } from "@/components/inspector/inspector-comma
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { counterpartyNoteInput } from "@/components/inspector/inspector-text-input.logic";
 import { filterPlaybooksByName } from "@/components/inspector/playbook-facet.logic";
 import {
   buildReviewResultItems,
@@ -406,7 +409,7 @@ export const PlaybookFacet = ({
   const targetEditorRef = registration?.editorRef ?? fallbackEditorRef;
   const reviewActions = useReviewActions({
     entityId,
-    persistence: { type: "workspace", workspaceId },
+    persistence: { type: "workspace", workspaceId, fileFieldId },
     docxEditorRef: targetEditorRef,
     docxEditable: registration?.editable ?? false,
     requestDocxEditMode: registration?.requestEditMode,
@@ -419,7 +422,7 @@ export const PlaybookFacet = ({
   // what one change is.
   const documentBlocks = useFolioDocumentBlocks(
     targetEditorRef,
-    suggestions.length > 0,
+    suggestions.length > 0 ? reviewSessionKey(entityId, fileFieldId) : null,
   );
   const changes = groupReviewChanges(
     orderSuggestionsByDocumentPosition(suggestions, documentBlocks),
@@ -649,16 +652,27 @@ export const PlaybookFacet = ({
     blockId: string,
     note: string,
   ): Promise<boolean> => {
-    const editor = registration?.editorRef.current;
-    if (registration === undefined || !editor) {
+    if (!registration?.editorRef.current) {
       return reportNote({ type: "failed" }, blockId);
     }
+    const getEditor = captureDocxEditor(registration.editorRef);
     const application = await Result.tryPromise(async () => {
       if (!registration.editable) {
         const editMode = await registration.requestEditMode();
         if (editMode.type === "blocked") {
           return { type: "blocked", reason: editMode.reason } as const;
         }
+      }
+      const active =
+        useActiveDocxStore.getState().byKey[
+          activeDocxKey(entityId, fileFieldId)
+        ];
+      const editor = getEditor();
+      if (
+        !editor ||
+        active?.registration.editorRef !== registration.editorRef
+      ) {
+        return { type: "failed" } as const;
       }
       const snapshot = editor.createAIEditSnapshot();
       if (!snapshot) {
@@ -2922,7 +2936,10 @@ const ResultsView = ({
   const marginMode = paneSwap?.pane === DOCUMENT_PANE.margin;
   // The document's own block order, for the clause map and the sidenotes.
   // Nothing to place while the run answered nothing, so nothing is read.
-  const documentBlocks = useFolioDocumentBlocks(editorRef, results.length > 0);
+  const documentBlocks = useFolioDocumentBlocks(
+    editorRef,
+    results.length > 0 ? runId : null,
+  );
   // A sidenote hands its finding back to the list: the note is a pointer, the
   // card is the thing. Local to this view, which survives the pane switch.
   const [focusedFindingId, setFocusedFindingId] = useState<
@@ -4390,6 +4407,29 @@ const WhyDisclosure = ({
   );
 };
 
+const ReviewRedlines = ({
+  suggestion,
+  rejected,
+}: {
+  suggestion: ReviewSuggestion;
+  rejected: boolean;
+}) =>
+  (suggestion.reviewPreviews ?? [suggestion.preview]).map((preview, index) => {
+    const operation = suggestion.reviewBatch?.at(index);
+    return (
+      <RedlinePreview
+        key={operation?.id ?? suggestion.id}
+        preview={preview}
+        rejected={rejected}
+        srSummary={
+          operation === undefined
+            ? suggestion.summary
+            : summarizeOperation(operation)
+        }
+      />
+    );
+  });
+
 type ReviewCardActionsProps = {
   item: ReviewResultItem;
   suggestion: ReviewSuggestion | undefined;
@@ -4457,10 +4497,9 @@ const ReviewCardActions = ({
               </Button>
             )}
           </div>
-          <RedlinePreview
-            preview={suggestion.preview}
+          <ReviewRedlines
+            suggestion={suggestion}
             rejected={suggestion.status === "rejected"}
-            srSummary={suggestion.summary}
           />
         </div>
       )}
@@ -4776,7 +4815,7 @@ const CounterpartyNotePopover = ({
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const trimmed = note.trim();
+  const trimmed = counterpartyNoteInput.read(note);
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
@@ -4803,7 +4842,7 @@ const CounterpartyNotePopover = ({
             // wait would be cleared below by a submission that never carried
             // it, which is the loss this whole path exists to prevent.
             disabled={submitting}
-            maxLength={2000}
+            maxLength={counterpartyNoteInput.maxLength}
             onChange={(event) => setNote(event.target.value)}
             placeholder={t("inspector.review.addNotePlaceholder")}
             value={note}
@@ -5274,16 +5313,15 @@ const ChatSuggestionCard = ({
           </p>
         ))}
         {members.map((member) => (
-          <RedlinePreview
+          <ReviewRedlines
             key={member.id}
-            preview={member.preview}
+            suggestion={member}
             rejected={status === "rejected"}
-            srSummary={member.summary}
           />
         ))}
         {status === "skipped" && first.skipReason !== undefined && (
           <p className="text-destructive text-xs">
-            {t("docxReview.skipped", { reason: first.skipReason })}
+            {t("docxReview.notApplied")}
           </p>
         )}
         <section

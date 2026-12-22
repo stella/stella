@@ -1,6 +1,6 @@
-import { createEnv } from "@t3-oss/env-core";
 import { panic } from "better-result";
 
+import { createServerEnv } from "@stll/env";
 import {
   readRuntimeMode,
   secretExampleInvariantViolation,
@@ -20,7 +20,7 @@ if (exampleViolation !== null) {
   panic(exampleViolation);
 }
 
-const validatedEnv = createEnv({
+const validatedEnv = createServerEnv({
   server: envCollabServerSchema,
   emptyStringAsUndefined: true,
   runtimeEnv: process.env,

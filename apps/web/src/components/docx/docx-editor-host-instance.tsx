@@ -53,6 +53,9 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
   const claim = useDocxEditorHostStore((s) =>
     selectDocxEditorClaim(s, hostKey),
   );
+  const hostActionsRef = useDocxEditorHostStore(
+    (s) => s.registry[hostKey]?.hostActionsRef,
+  );
   const slot = claim?.slot;
   const target = useDocxEditorHostStore((s) =>
     selectDocxEditorSlotElement(s, hostKey, slot),
@@ -73,7 +76,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
     setAttachedSlot(hostKey, slot);
   }, [container, hostKey, setAttachedSlot, slot, target]);
 
-  if (claim === null) {
+  if (claim === null || !hostActionsRef) {
     return null;
   }
 
@@ -86,6 +89,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
           <DocxEditorActionBarOutlet hostKey={hostKey} />
         ) : undefined
       }
+      hostActionsRef={hostActionsRef}
       actionsKey={bindings.actionsKey}
       actionsMapRef={bindings.actionsMapRef}
       actionsRef={bindings.actionsRef}
@@ -101,9 +105,6 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
       isEditing={claim.isEditing}
       onBlockedUnlock={bindings.onBlockedUnlock}
       onClose={bindings.onClose}
-      onCollaborationPublishableChange={
-        bindings.onCollaborationPublishableChange
-      }
       onCompatibilityChange={bindings.onCompatibilityChange}
       onError={bindings.onError}
       onSaved={bindings.onSaved}

@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
  * content, and every object and row is deleted or expires.
  */
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { CompareResult } from "@stll/folio-core";
 import { sha256Base64ToHex } from "@stll/sha256";
@@ -68,6 +69,7 @@ import {
   fileComparisonObjectKey,
 } from "@/api/lib/uploads/file-comparison/uploads";
 import { withTimeout } from "@/api/lib/with-timeout";
+import { refusalIssues } from "@/api/mcp/error-codes";
 import type { InternalToolErrorResult } from "@/api/mcp/tool-types";
 import { notFoundResult, structuredErrorResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -346,7 +348,9 @@ const loadInput = async ({
         code: "validation_error",
         message,
         hint,
-        issues: [{ path, message }],
+        issues: [
+          { path, message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+        ],
       }),
     };
   };
@@ -458,10 +462,13 @@ const loadInput = async ({
         code: "validation_error",
         message: rejection.message,
         hint: rejection.hint,
-        issues: rejection.issues.map(({ code, message }) => ({
-          path,
-          message: `${code}: ${message}`,
-        })),
+        issues: refusalIssues(
+          rejection.issues.map(({ code, message }) => ({
+            path,
+            message: `${code}: ${message}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          })),
+        ),
       }),
     };
   }
@@ -847,6 +854,7 @@ export const runFileComparison = async (
           {
             path: "source.target_upload_id",
             message: "Must differ from source.base_upload_id",
+            reason: AGENT_INPUT_REFUSAL_REASON.conflict,
           },
         ],
       }),
@@ -876,6 +884,13 @@ export const runFileComparison = async (
         code: "validation_error",
         message: "Add a profile name before creating a document comparison",
         hint: "Set your display name in stella, then retry the comparison.",
+        issues: [
+          {
+            path: "",
+            message: "Add a profile name before creating a document comparison",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+        ],
       }),
     };
   }

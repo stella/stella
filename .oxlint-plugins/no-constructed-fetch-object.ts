@@ -25,8 +25,7 @@
 //   return response;
 //   const { Response } = makeStub(); new Response();
 
-import type { Context } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -75,7 +74,7 @@ const globalFetchClass = (context: Context, value: unknown): string | null => {
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-constructed-fetch-object" },
   rules: {
     "no-constructed-fetch-object": {
@@ -106,4 +105,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

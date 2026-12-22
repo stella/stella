@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isAstNode, isCallTo } from "./utils.ts";
 
@@ -70,7 +70,7 @@ const describeChain = (start: unknown): ChainShape => {
   return { negated, rootedAtExpect, asyncCallback };
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-vacuous-throw-assertion" },
   rules: {
     "no-vacuous-throw-assertion": {
@@ -125,4 +125,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

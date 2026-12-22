@@ -42,6 +42,7 @@ mod clipboard;
 mod clipboard_commands;
 #[cfg(target_os = "macos")]
 mod clipboard_image_export;
+mod clipboard_pin_commands;
 mod clipboard_screen_capture;
 mod clipboard_settings;
 mod clipboard_shortcut;
@@ -67,6 +68,7 @@ mod dictation_audio;
 mod dictation_cancel_confirm;
 mod dictation_citations;
 mod dictation_cleanup;
+mod dictation_cleanup_skip;
 mod dictation_cloud;
 mod dictation_context;
 mod dictation_continuation;
@@ -86,6 +88,7 @@ mod dictation_join;
 mod dictation_language;
 mod dictation_learned;
 mod dictation_live;
+mod dictation_local_cleanup;
 mod dictation_media;
 mod dictation_microphone;
 mod dictation_model_download;
@@ -139,6 +142,7 @@ mod onboarding;
 mod outcome_page;
 mod pdf_signing;
 mod permissions;
+mod pin_transport;
 mod pkcs11_module_setting;
 mod pkcs11_signing;
 mod presence;
@@ -400,6 +404,7 @@ pub fn run() {
         feature_access::start(
           handle.clone(),
           Arc::new(activity_capture::decision_installed),
+          Arc::new(dictation_local_cleanup::ai_use_changed),
           Arc::new(move |app, feature, enabled| match feature {
             feature_gate::DesktopFeature::ActivityTimeline => {
               activity::apply_feature_gate(app, enabled);
@@ -430,6 +435,10 @@ pub fn run() {
               chatgpt_auth_commands::apply_feature_gate(app, enabled);
               desktop_runner::apply_feature_gate(app, enabled);
               claude_code_auth_commands::apply_feature_gate(app, enabled);
+              if !enabled {
+                dictation_local_cleanup::cool(app);
+              }
+              dictation::publish(app);
             }
           }),
         );
@@ -613,6 +622,7 @@ pub fn run() {
 
       presence::start(handle.clone());
       desktop_runner::watch_state(&handle);
+      dictation_local_cleanup::watch_wakes(&handle);
       keep_awake::watch_power_source();
 
       // Check for updates in the background after launch settles.

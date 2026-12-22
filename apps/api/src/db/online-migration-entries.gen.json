@@ -25,6 +25,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-bulk-load-replace-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-corpus-raw-pack-member",
     "lifecycle": "pending",
     "type": "constraints"
@@ -106,6 +111,11 @@
   },
   {
     "id": "constraints-chat-limit-reminder-on-reset-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-chat-message-rewrites-kept-for",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -240,6 +250,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-invoice-amount-credits",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-invoice-correction-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -321,6 +336,11 @@
   },
   {
     "id": "constraints-matter-visibility-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-mcp-connection-write-policy-constraint",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -416,6 +436,16 @@
   },
   {
     "id": "constraints-sharepoint-push-attempt-create-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-skill-law-proposals",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-skill-law-signals",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -948,6 +978,19 @@
         "tableName": "case_law_decisions",
         "isUnique": false,
         "definitionBody": "ON public.case_law_decisions USING btree (source_id, COALESCE(shared_text_rule_epoch, 0), id) WHERE (redacted_at IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-sitemap-content-month-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_sitemap_content_month_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, decision_date, source_id, content_changed_at, id, language_group_key, language) WHERE published"
       }
     ]
   },
@@ -1847,6 +1890,19 @@
     ]
   },
   {
+    "id": "indexes-invoice-amount-credits",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoice_lines_amount_credited_line_idx",
+        "tableName": "invoice_lines",
+        "isUnique": false,
+        "definitionBody": "ON public.invoice_lines USING btree (amount_credited_line_id) WHERE (amount_credited_line_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-invoice-lines-credited-line-uidx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2732,11 +2788,6 @@
     ]
   },
   {
-    "id": "maintenance-corpus-projection-revision-space",
-    "lifecycle": "pending",
-    "type": "maintenance"
-  },
-  {
     "id": "maintenance-space-reclaim",
     "lifecycle": "pending",
     "type": "maintenance"
@@ -2768,6 +2819,11 @@
   },
   {
     "id": "repairs-case-law-bulk-load-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-bulk-load-replace-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -2888,6 +2944,11 @@
   },
   {
     "id": "repairs-chat-limit-reminder-on-reset-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-message-rewrites-kept-for",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3077,6 +3138,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-invoice-amount-credits",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-invoice-correction-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3197,6 +3263,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-mcp-connection-write-policy-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-notification-task-assigned-constraint-validations",
     "lifecycle": "finalized",
     "type": "repairs"
@@ -3303,6 +3374,16 @@
   },
   {
     "id": "repairs-sharepoint-push-attempt-create-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-skill-law-proposals",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-skill-law-signals",
     "lifecycle": "pending",
     "type": "repairs"
   },

@@ -61,6 +61,7 @@ const ROUTE_ENTITIES = [
   "decision",
   "decision block",
   "document",
+  "document review",
   "document version",
   "feedback",
   "field value",
@@ -486,6 +487,13 @@ export const TOOL_ROUTES = {
       loser: "prepare_file_comparison",
     },
   ],
+  preview_case_law_results: [
+    {
+      intent: { verb: "preview", entity: "case law", selector: "id" },
+      request: "Show the decisions we found together, grouped by question.",
+      loser: "search_case_law",
+    },
+  ],
   preview_cited_provision: [
     {
       intent: { verb: "preview", entity: "provision", selector: "anchor" },
@@ -643,6 +651,20 @@ export const TOOL_ROUTES = {
       request:
         "Which hourly rate applies to my work on this matter on 3 March?",
       loser: "list_time_entries",
+    },
+  ],
+  run_document_review: [
+    {
+      intent: { verb: "run", entity: "document review", selector: "file" },
+      request: "Review this contract against our usual terms.",
+      loser: "run_playbook",
+    },
+  ],
+  read_document_review: [
+    {
+      intent: { verb: "read", entity: "document review", selector: "report" },
+      request: "What did the review of this contract find?",
+      loser: "read_document",
     },
   ],
   run_playbook: [

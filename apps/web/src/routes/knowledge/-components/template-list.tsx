@@ -25,6 +25,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { openFilePicker } from "@stll/ui/file-picker";
 import {
   AiActionIcon,
   CheckIcon,
@@ -34,6 +35,7 @@ import {
   SquarePenIcon,
   TagIcon,
   Trash2Icon,
+  UploadIcon,
   XIcon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -230,15 +232,32 @@ export const TemplateList = ({
       source={source}
       toolbar={
         canCreateTemplate && (
-          <Button
-            disabled={discovering}
-            disabledReason={t("common.loading")}
-            onClick={onCreateBlank}
-            size="sm"
-          >
-            <PlusIcon />
-            {discovering ? t("common.loading") : t("templates.newTemplate")}
-          </Button>
+          <>
+            <Button
+              disabled={discovering}
+              disabledReason={t("common.loading")}
+              onClick={() =>
+                openFilePicker({
+                  accept: ".docx",
+                  onPick: ([file]) => dropFile(file),
+                })
+              }
+              size="sm"
+              variant="outline"
+            >
+              <UploadIcon />
+              {t("templates.importFromDocument")}
+            </Button>
+            <Button
+              disabled={discovering}
+              disabledReason={t("common.loading")}
+              onClick={onCreateBlank}
+              size="sm"
+            >
+              <PlusIcon />
+              {discovering ? t("common.loading") : t("templates.newTemplate")}
+            </Button>
+          </>
         )
       }
     >

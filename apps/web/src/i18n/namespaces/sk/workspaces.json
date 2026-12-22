@@ -222,8 +222,12 @@
     "noFileInVersion": "V tejto verzii nie je žiadny súbor",
     "noFullScreenPreview": "Tento typ súboru nemá náhľad na celú obrazovku.",
     "noLabel": "Bez označenia",
+    "recoveryDraftExpiry": "Kópiu si môžete stiahnuť do {expiresAt}.",
+    "recoveryDrafts": "Uložené koncepty",
+    "recoveryDraftsFailed": "Uložené koncepty sa nepodarilo načítať.",
     "redlinePreview": "Sledované zmeny",
     "removeLabel": "Odstrániť označenie",
+    "restoredFromVersion": "Obnovené z verzie {version}",
     "saveComparison": "Uložiť porovnanie",
     "savingComparison": "Ukladanie porovnania…",
     "selectVersion": "Vyberte verziu",
@@ -263,6 +267,12 @@
     "filter": {
       "mine": "Priradené mne"
     },
+    "lawChange": {
+      "affected": "Zmena sa týka {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v zručnosti <bdi>{skillName}</bdi>",
+      "openProposal": "Otvoriť návrh",
+      "openSkill": "Otvoriť zručnosť",
+      "transitional": "Prechodné ustanovenia"
+    },
     "origin": {
       "manual": "Kolega",
       "model": "AI",
@@ -272,6 +282,7 @@
     "scout": {
       "documentDeadlines": "Lehoty z dokumentu",
       "documentReview": "Kontrola podľa playbooku",
+      "lawChange": "Zmena zákona",
       "manualRequest": "Požiadavka",
       "workAttention": "Sledovanie práce"
     },
@@ -679,7 +690,7 @@
     "deleteFromMatter": "Vymazať zo spisu…",
     "deleteItem": "Vymazať položku",
     "deleteItems": "Vymazať {count, plural, one {# položku} few {# položky} other {# položiek} many {# položky}}",
-    "deleteItemsDescription": "Naozaj chcete vymazať {count, plural, one {# položku} few {# položky} other {# položiek} many {# položky}}? Túto akciu nemožno vrátiť späť.",
+    "deleteUndoHint": "Kým sa zobrazuje oznámenie, môžete vymazanie vrátiť späť. Po zatvorení oznámenia je vymazanie trvalé.",
     "deleteWorkspace": "Vymazať spis",
     "deleteWorkspaceConfirmDescription": "Naozaj chcete vymazať tento spis? Túto akciu nemožno vrátiť.",
     "deletedItem": "Odstránené: {name}",
@@ -743,6 +754,7 @@
         "action": "Upraviť v desktopovej aplikácii",
         "authRequiredDescription": "Pred použitím úprav v desktopovej aplikácii obnovte stella a znovu sa prihláste.",
         "authRequiredTitle": "Relácia vypršala",
+        "draftConflict": "Skôr než koncept zahodíte, stiahnite si ho a overte, že kópiu možno otvoriť.",
         "editInApplication": "Upraviť v aplikácii <bdi>{application}</bdi>",
         "editLocallyPrompt": "Upravte tento súbor lokálne a synchronizujte zmeny s aplikáciou stella.",
         "notOpenedDescription": "stella desktop nepotvrdil otvorenie aplikácie <bdi>{application}</bdi>. Spustite stella desktop a skúste to znova.",
@@ -752,6 +764,7 @@
         "releaseLock": "Uvoľniť zámok",
         "sentDescription": "Čaká sa, kým aplikácia <bdi>{application}</bdi> otvorí lokálnu kópiu.",
         "sentTitle": "Odoslané do aplikácie stella desktop",
+        "takeoverRequested": "{name} chce upraviť súbor {file}. Uložiť zmeny a uvoľniť zámok?",
         "takeoverWaiting": "Čakanie na odpoveď",
         "takeoverWaitingDescription": "Žiadame {name} o uvoľnenie zámku…",
         "unavailableDescription": "Pred použitím úprav v desktopovej aplikácii spustite stella desktop a nechajte ho bežať.",
@@ -1520,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Zahrnúť zhrnutia od AI",
         "completed": "Správa je pripravená",
-        "customize": "Prispôsobiť",
         "customized": "Skopírované do vašich vzorov",
         "deliveryLabel": "Doručenie",
         "description": "Vytvorte dokument so správou z tohto zobrazenia pomocou vzoru správy.",

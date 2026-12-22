@@ -80,11 +80,6 @@ const READS_WITHOUT_BREAKS = {
       reason:
         "A test word oracle reading a <pre> source, whose text carries its own line ends.",
     },
-  "apps/api/src/handlers/case-law/ingestion/retention/sources/at-findok.ts": {
-    calls: 2,
-    reason:
-      "Reads an XML text element holding escaped XHTML, then checks a body for emptiness.",
-  },
   "apps/api/src/handlers/case-law/ingestion/retention/sources/cz-nss.ts": {
     calls: 1,
     reason:

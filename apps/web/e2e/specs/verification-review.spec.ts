@@ -1,5 +1,6 @@
-import { PDF } from "@libpdf/core";
 import type { APIRequestContext, Page } from "@playwright/test";
+
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   contradicted,
@@ -320,7 +321,7 @@ test("the original PDF draws each claim's box, selects a claim by its box, and b
     const signedText = "The parties signed the agreement in July.";
     const depositText = "The buyer paid the deposit on 3 August.";
     const deliveredText = "The seller delivered the goods in March.";
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const first = pdf.addPage({ size: "letter" });
     first.drawText(signedText, { x: 72, y: 700, size: 12 });
     first.drawText(depositText, { x: 72, y: 660, size: 12 });
@@ -328,7 +329,7 @@ test("the original PDF draws each claim's box, selects a claim by its box, and b
     pdf
       .addPage({ size: "letter" })
       .drawText(deliveredText, { x: 72, y: 72, size: 12 });
-    const bytes = await pdf.save();
+    const bytes = pdf.bytes();
     const pageOneText = `${signedText}\n${depositText}`;
     const pageTexts = new Map([
       [1, pageOneText],

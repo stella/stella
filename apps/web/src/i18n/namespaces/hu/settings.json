@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Mentéskor lecseréli a mentett kulcsot.",
       "noModelResults": "Nincs egyező felkínált modell",
       "noProviders": "Még nincs szolgáltatói kulcs megadva.",
+      "openAICompatible": {
+        "addModel": "Modell hozzáadása",
+        "checkFailed": "A szerver nem ment át az ellenőrzésen. Ellenőrizze az alap-URL-t, a kulcsot és a modelleket.",
+        "contextWindowFor": "{model} kontextusablaka tokenben",
+        "contextWindowInvalid": "Adja meg {model} kontextusablakát {min} és {max} token között.",
+        "endpointHint": "A szerver API-gyökere, /v1 végződéssel. Magánhálózaton lévő szerver csak olyan saját üzemeltetésű példányon érhető el, amelynek üzemeltetője engedélyezi a címét.",
+        "keyOptional": "Az API-kulcs nem kötelező. Hagyja üresen, ha a szerver nem kér kulcsot.",
+        "keyRemovedOnSave": "Üres kulcsmezővel mentve a mentett kulcs törlődik.",
+        "modelDuplicate": "{model} már szerepel a listában.",
+        "modelIdPlaceholder": "Modellazonosító",
+        "modelInvalid": "A modellazonosító betűvel vagy számjeggyel kezdődik, és csak betűket, számjegyeket, valamint a . _ : / @ + - karaktereket tartalmazhatja, legfeljebb 256 karakter hosszan.",
+        "modelLimit": "A lista megtelt. Távolítson el egy modellt, hogy újat adhasson hozzá.",
+        "models": "A kiszolgáló modelljei",
+        "modelsHint": "Minden modellazonosítót pontosan úgy adjon meg, ahogy a szerver listázza.",
+        "needsValidation": "Ennek a szervernek a címe már nem engedélyezett. Adjon meg engedélyezett alap-URL-t, és mentsen az ellenőrzéséhez. Addig a szerverhez intézett AI-kérések sikertelenek.",
+        "noModels": "Még nincs megadva modell.",
+        "provider": "OpenAI-kompatibilis szerver",
+        "replyStart": {
+          "answer": "A válasszal kezd",
+          "reasoning": "Érveléssel kezd"
+        },
+        "replyStartFor": "Hol kezdi {model} a válaszát",
+        "replyStartHint": "Egyes érvelő modellek már magában a promptban megnyitják az érvelési blokkot, így válaszuk érveléssel kezdődik.",
+        "toolCalling": {
+          "supported": "Hív eszközöket",
+          "unsupported": "Nem hív eszközöket"
+        },
+        "toolCallingFor": "{model} eszközhívásai"
+      },
       "openaiInsufficientQuota": "Ellenőrizze az OpenAI-projekt költségkeretét és az API számlázását. Töltse fel az egyenleget vagy emelje meg az érintett korlátot, majd próbálja újra.",
       "openaiProjectOrganizationMismatch": "A kívánt OpenAI-projekthez és szervezethez tartozó API-kulcsot használjon. Ellenőrizze a hozzáférési beállításaikat, majd próbálja újra.",
       "openrouterNoCredits": "Töltsön fel egyenleget az OpenRouter számlázási részében, majd próbálja újra.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Csak privát hitelesítő adat",
       "searchPlaceholder": "Kapcsolatok keresése",
       "title": "Kapcsolatok",
-      "turnedOff": "Kikapcsolva"
+      "turnedOff": "Kikapcsolva",
+      "writePolicyAllowWrites": "Írás engedélyezése",
+      "writePolicyAskBeforeWriting": "Kérdezzen írás előtt",
+      "writePolicyLabel": "Írási jogosultság: {name}",
+      "writePolicyReadOnly": "Csak olvasható",
+      "writePolicyUpdateError": "Nem sikerült frissíteni az írási jogosultságot"
     },
     "organization": {
       "activeMembers": "Aktív tagok",
@@ -822,6 +856,9 @@
         "ledes": "Elektronikus számlázás (LEDES)",
         "title": "AI számlázási vázlatok"
       },
+      "connections": {
+        "noneOffered": "A SharePoint és a OneDrive nincs beállítva ehhez a telepítéshez. Kérje meg a telepítés üzemeltetőjét, hogy állítsa be őket."
+      },
       "dataBoxes": {
         "description": "Az ezekből az adatfiókokból küldött üzenetek kimenőként, a nekik küldöttek bejövőként kerülnek iktatásra. A módosítások a már iktatott üzenetekre is vonatkoznak.",
         "invalid": "Az adatfiók-azonosító hét betűből vagy számjegyből áll.",
@@ -887,6 +924,9 @@
         "title": "Dokumentumtípusok"
       },
       "enterSlug": "Adja meg a szervezet URL-azonosítóját.",
+      "knowhowGroupNameTaken": "Már létezik ilyen nevű csoport.",
+      "knowhowGroups": "Tudásmegosztó csoportok",
+      "knowhowGroupsEmpty": "Még nincsenek csoportok.",
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
         "title": "Csevegési engedélyek",
@@ -995,6 +1035,7 @@
           "idpCertLabel": "X.509 aláíró tanúsítvány (PEM)",
           "idpEntityIdLabel": "Az identitásszolgáltató Entity ID-ja",
           "idpSignInUrlLabel": "Az identitásszolgáltató bejelentkezési URL-címe",
+          "importPhotos": "Profilképek importálása az első bejelentkezéskor (User.Read)",
           "issuerLabel": "Kibocsátó (Issuer) URL-címe",
           "keepPrevious": "Korábbi adatok megtartása",
           "load": "Betöltés",

@@ -93,7 +93,7 @@ const s3 = startFakeS3();
 
 const DRIVE_ID = "b!matterFiles";
 const FOLDER_ID = "01ENGAGEMENTS";
-const FILE_NAME = "Engagement letter (2).docx";
+const FILE_NAME = "Engagement letter (2).txt";
 const SOURCE_TAGS = { eTag: '"{5D1E},1"', cTag: '"c:{5D1E},1"' } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
 
@@ -447,6 +447,24 @@ describe("saving a document as a new SharePoint file", () => {
     });
     expect(graph.requests).toEqual([]);
   });
+
+  test.each(["Agreement", "Agreement.pdf", ".txt"])(
+    "refuses %s before upload when it drops or replaces the stored extension",
+    async (fileName) => {
+      const entityId = await seedUnlinkedDocument();
+      await grantWrite();
+      const answer = await create(entityId, {
+        destination: INTO_FOLDER,
+        fileName,
+      });
+      expect(refusalOf(answer)).toMatchObject({
+        status: 400,
+        body: { code: SHAREPOINT_REFUSAL_CODE.invalidFileName },
+      });
+      expect(graph.requests).toEqual([]);
+      expect(await attemptsOf(entityId)).toEqual([]);
+    },
+  );
 
   test("a name SharePoint does not accept is refused before any Graph call", async () => {
     const entityId = await seedUnlinkedDocument();

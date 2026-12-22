@@ -242,7 +242,7 @@ const readAcrossOrigins = (response: Response): Response => {
     }
   }
   return new Response(response.body, {
-    headers,
+    headers: [...headers],
     status: response.status,
     statusText: response.statusText,
   });
@@ -307,6 +307,7 @@ export const createApprovalHarness = ({
   grantableApprovalConnectorId,
   ids,
   localRunOf,
+  loadSkillLawNotices,
   model: provider,
   organizationAIConfig = orgAIConfig,
   promptCachingEnabled = false,
@@ -319,6 +320,7 @@ export const createApprovalHarness = ({
   withDirectRefTool = false,
   workspaceId: homeWorkspaceId,
 }: {
+  loadSkillLawNotices?: SendMessageDependencies["loadSkillLawNotices"];
   /** Observe or control the real send's pre-model compaction boundary. */
   compactMessages?: typeof compactMessagesForContext | undefined;
   /**
@@ -473,6 +475,7 @@ export const createApprovalHarness = ({
    *  accept its turn. */
   let nextAcceptanceRace: (() => Promise<void>) | undefined;
   const sendMessageDependencies = {
+    loadSkillLawNotices,
     // Admission is the last step before acceptance: the thread and its
     // history are read, and no turn is owned yet.
     startAdmission: async (options) => {
@@ -550,6 +553,7 @@ export const createApprovalHarness = ({
                   slug: "external",
                   toolNames: ["delete"],
                   exposedToolNames: [APPROVAL_TOOL_NAME],
+                  writePolicy: "allow_writes",
                 },
               ],
         source: createStellaMcpToolSource({
@@ -557,6 +561,7 @@ export const createApprovalHarness = ({
           sourceTools: sources.lazyExternalTools ?? {},
         }),
         tools: {
+          ...sources.lazyExternalTools,
           [APPROVAL_TOOL_NAME]: createApprovalTool(),
           ...(withDirectRefTool
             ? { [DIRECT_REF_TOOL_NAME]: directRefTool }
@@ -1091,7 +1096,7 @@ export const createApprovalHarness = ({
         : [];
       const text = await drainResponse(result);
       const chunks = await readClientStreamChunks({
-        response: new Response(text, { headers: result.headers }),
+        response: new Response(text, { headers: [...result.headers] }),
         runId: body.runId,
         threadId,
       });
@@ -1420,7 +1425,7 @@ export const createApprovalHarness = ({
     const done = settleResponse();
     return {
       done,
-      response: new Response(body, { headers: response.headers }),
+      response: new Response(body, { headers: [...response.headers] }),
     };
   };
 
@@ -1555,7 +1560,7 @@ export const createApprovalHarness = ({
     );
     return {
       done: Promise.resolve(),
-      response: new Response(outcome.text, { headers: outcome.headers }),
+      response: new Response(outcome.text, { headers: [...outcome.headers] }),
     };
   };
 

@@ -56,28 +56,29 @@ On the catalog as of this writing: **20 of 313** entries are suppressed, and one
 `IN` = file input, `OUT` = file response. "Alternative" is the entry's declared
 alternative transport.
 
-| Capability                     | IN       | OUT | Alternative                                                            |
-| ------------------------------ | -------- | --- | ---------------------------------------------------------------------- |
-| `entities.upload`              | x        |     | complete: `uploads.create` + `uploads.update` (`entity_create`)        |
-| `entities.versions.upload`     | x        |     | complete: `uploads.create` + `uploads.update` (`entity_version`)       |
-| `skills.upload`                | x        |     | complete: `uploads.create` + `uploads.update` (`agent_skill`)          |
-| `templates.fills.download`     |          | x   | complete: `templates.fills.create`                                     |
-| `clauses.import`               | x        |     | partial: `clauses.create` (one clause per call, no CSV bulk)           |
-| `clauses.export`               |          | x   | partial: `clauses.list` + `clauses.get` (no single export file)        |
-| `skills.resources.upload`      | x        |     | partial: `skills.resources.create` (text only, no binary resource)     |
-| `style-sets.create`            | x        |     | partial: `style-sets.from-editor.create` (settings, not a DOCX)        |
-| `style-sets.replace`           | x        |     | partial: `style-sets.from-editor.update` (settings, not a DOCX)        |
-| `templates.from-styles.create` | x        |     | partial: style set from editor, then `templates.from-style-set.create` |
-| `templates.fill`               | x        | x   | partial: `templates.fills.create` (stored template, to matter)         |
-| `time-entries.pdf.export`      |          | x   | partial: `time-entries.csv.export` / `ledes.export` (no rendered PDF)  |
-| `entities.stamps.check`        | x        |     | none                                                                   |
-| `entities.zip.download`        |          | x   | none                                                                   |
-| `templates.create`             | x        |     | none                                                                   |
-| `templates.discover`           | x        |     | none                                                                   |
-| `templates.prepare`            | x        |     | none                                                                   |
-| `templates.document.update`    | x        |     | none                                                                   |
-| `views.table.export`           |          | x   | none                                                                   |
-| `templates.prefill`            | x (opt.) |     | none (exposed: fileless mode)                                          |
+| Capability                                | IN       | OUT | Alternative                                                            |
+| ----------------------------------------- | -------- | --- | ---------------------------------------------------------------------- |
+| `entities.upload`                         | x        |     | complete: `uploads.create` + `uploads.update` (`entity_create`)        |
+| `entities.versions.upload`                | x        |     | complete: `uploads.create` + `uploads.update` (`entity_version`)       |
+| `skills.upload`                           | x        |     | complete: `uploads.create` + `uploads.update` (`agent_skill`)          |
+| `templates.fills.download`                |          | x   | complete: `templates.fills.create`                                     |
+| `clauses.import`                          | x        |     | partial: `clauses.create` (one clause per call, no CSV bulk)           |
+| `clauses.export`                          |          | x   | partial: `clauses.list` + `clauses.get` (no single export file)        |
+| `skills.resources.upload`                 | x        |     | partial: `skills.resources.create` (text only, no binary resource)     |
+| `organization-settings.letterhead.update` | x        |     | none (requires a source DOCX with header and footer relationships)     |
+| `style-sets.create`                       | x        |     | partial: `style-sets.from-editor.create` (settings, not a DOCX)        |
+| `style-sets.replace`                      | x        |     | partial: `style-sets.from-editor.update` (settings, not a DOCX)        |
+| `templates.from-styles.create`            | x        |     | partial: style set from editor, then `templates.from-style-set.create` |
+| `templates.fill`                          | x        | x   | partial: `templates.fills.create` (stored template, to matter)         |
+| `time-entries.pdf.export`                 |          | x   | partial: `time-entries.csv.export` / `ledes.export` (no rendered PDF)  |
+| `entities.stamps.check`                   | x        |     | none                                                                   |
+| `entities.zip.download`                   |          | x   | none                                                                   |
+| `templates.create`                        | x        |     | none                                                                   |
+| `templates.discover`                      | x        |     | none                                                                   |
+| `templates.prepare`                       | x        |     | none                                                                   |
+| `templates.document.update`               | x        |     | none                                                                   |
+| `views.table.export`                      |          | x   | none                                                                   |
+| `templates.prefill`                       | x (opt.) |     | none (exposed: fileless mode)                                          |
 
 Four complete alternatives, eight partial alternatives, and eight entries with
 no alternative.
@@ -240,3 +241,13 @@ in memory) lists every suppressed capability, so a newly suppressed capability
 cannot appear without a reviewed ledger line. It lists a capability, not a
 flag, and excludes an optional file input — so exposing a fileless mode is a
 real burn-down that deletes its line, and re-suppressing one fails the guard.
+
+`organization-settings.letterhead.update` requires a DOCX upload. The organization setting retains only the normalized headers, footers and page setup. A matter-scoped upload cannot stand in for the organization administrator’s source file. JSON clients can read the status and remove the letterhead with its revision.
+
+`skills.resources.archive` returns a ZIP of the chosen files or folder.
+Use `skills.export` for the whole package or `skills.get` for the text.
+
+`skills.resources.download` returns the bytes of a single attachment with its
+filename and media type. Generic JSON clients can read the resource text
+through `skills.get` or retrieve the original as part of the archive from
+`skills.export`. Neither operation returns an individual HTTP attachment.

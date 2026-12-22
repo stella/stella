@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { Temporal } from "temporal-polyfill/full";
 
@@ -15,7 +15,17 @@ export type ReviewCommentAuthor = {
   deleted?: boolean | undefined;
 };
 
-type ReviewCommentCardProps = {
+type CommentActions = {
+  onToggleResolved?: (() => void) | undefined;
+  resolveLabel?: string | undefined;
+  reopenLabel?: string | undefined;
+  canDelete?: boolean | undefined;
+  onDelete?: (() => void) | undefined;
+  deleteLabel?: string | undefined;
+  resolved?: boolean | undefined;
+};
+
+type ReviewCommentCardProps = CommentActions & {
   author: ReviewCommentAuthor;
   /** Machine-readable instant for `<time>`; ISO string or Date. */
   timestamp: string | Date;
@@ -27,13 +37,6 @@ type ReviewCommentCardProps = {
   /** The comment is anchored to text the document has since moved past. */
   isStale?: boolean | undefined;
   staleLabel?: string | undefined;
-  resolved?: boolean | undefined;
-  onToggleResolved?: (() => void) | undefined;
-  resolveLabel?: string | undefined;
-  reopenLabel?: string | undefined;
-  canDelete?: boolean | undefined;
-  onDelete?: (() => void) | undefined;
-  deleteLabel?: string | undefined;
   className?: string;
 };
 
@@ -100,28 +103,17 @@ export const ReviewCommentCard = ({
         <p className="text-muted-foreground text-2xs mt-0.5">{staleLabel}</p>
       ) : null}
     </div>
-    <div className="flex shrink-0 items-center gap-0.5">
-      {onToggleResolved === undefined ? null : (
-        <Button
-          aria-label={resolved ? reopenLabel : resolveLabel}
-          onClick={onToggleResolved}
-          size="icon-xs"
-          variant="ghost"
-        >
-          {resolved ? <RotateCcwIcon /> : <CheckIcon />}
-        </Button>
-      )}
-      {canDelete && onDelete !== undefined ? (
-        <Button
-          aria-label={deleteLabel}
-          onClick={onDelete}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <Trash2Icon />
-        </Button>
-      ) : null}
-    </div>
+    <ReviewCommentActions
+      {...{
+        resolved,
+        onToggleResolved,
+        resolveLabel,
+        reopenLabel,
+        canDelete,
+        onDelete,
+        deleteLabel,
+      }}
+    />
   </article>
 );
 
@@ -137,3 +129,100 @@ const toIsoInstant = (timestamp: string | Date): string | undefined => {
         fractionalSecondDigits: 3,
       });
 };
+
+/** A note beside marked text. Hosts supply identity, metadata and permitted actions. */
+export const ReviewCommentNote = ({
+  identity,
+  text,
+  metadata,
+  children,
+  onJump,
+  onHover,
+  presence = "normal",
+  className,
+  style,
+}: {
+  identity: ReactNode;
+  text: string;
+  metadata?: ReactNode;
+  children?: ReactNode;
+  onJump?: (() => void) | undefined;
+  onHover?: ((hover: boolean) => void) | undefined;
+  presence?: "normal" | "dimmed" | "highlighted";
+  className?: string;
+  style?: CSSProperties | undefined;
+}) => {
+  const stripe =
+    presence === "dimmed"
+      ? "color-mix(in srgb, var(--option-sky) 22%, transparent)"
+      : "var(--option-sky)";
+
+  return (
+    <div
+      className={cn("group/comment border-s-[3px] py-1 ps-2.5", className)}
+      onMouseEnter={() => onHover?.(true)}
+      onMouseLeave={() => onHover?.(false)}
+      style={{
+        ...style,
+        borderInlineStartColor: stripe,
+        ...(presence === "highlighted" && {
+          boxShadow: "inset 2px 0 0 var(--option-sky)",
+        }),
+      }}
+    >
+      <div className="flex items-center gap-1.5">
+        {identity}
+        {metadata}
+      </div>
+      {onJump === undefined ? (
+        <p className="text-foreground-muted mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
+          {text}
+        </p>
+      ) : (
+        <Button
+          className="mt-0.5 block w-full"
+          onClick={onJump}
+          variant="plain"
+        >
+          <span className="text-foreground-muted hover:text-foreground-strong-muted block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
+            {text}
+          </span>
+        </Button>
+      )}
+      {children}
+    </div>
+  );
+};
+
+export const ReviewCommentActions = ({
+  resolved,
+  onToggleResolved,
+  resolveLabel,
+  reopenLabel,
+  canDelete,
+  onDelete,
+  deleteLabel,
+}: CommentActions) => (
+  <div className="flex shrink-0 items-center gap-0.5">
+    {onToggleResolved === undefined ? null : (
+      <Button
+        aria-label={resolved ? reopenLabel : resolveLabel}
+        onClick={onToggleResolved}
+        size="icon-xs"
+        variant="ghost"
+      >
+        {resolved ? <RotateCcwIcon /> : <CheckIcon />}
+      </Button>
+    )}
+    {canDelete && onDelete !== undefined ? (
+      <Button
+        aria-label={deleteLabel}
+        onClick={onDelete}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <Trash2Icon />
+      </Button>
+    ) : null}
+  </div>
+);

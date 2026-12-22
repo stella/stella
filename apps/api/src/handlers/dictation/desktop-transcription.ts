@@ -17,6 +17,7 @@ import {
   MAX_DESKTOP_DICTATION_TRANSCRIPT_LENGTH,
 } from "@stll/api-contract/desktop-dictation-transcription";
 import type { DesktopFeatureId } from "@stll/api-contract/desktop-feature-access";
+import { typedDictationText } from "@stll/api-contract/dictation-cleanup-model";
 import {
   MAX_TRANSCRIPTION_MULTIPART_BYTES,
   MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
@@ -27,7 +28,6 @@ import { classifyFailure } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import { typedDictationText } from "@/api/handlers/dictation/cleanup-model";
 import { VOCABULARY_STATUS } from "@/api/handlers/dictation/provider";
 import { desktopDictationBodySchema } from "@/api/handlers/dictation/schema";
 import {
@@ -59,12 +59,12 @@ import {
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { resolveCredentialMemberAuthorization } from "@/api/lib/auth";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import { mayUseAI } from "@/api/lib/auth/ai-use-permission";
 import { checkRestrictedAccountOperation } from "@/api/lib/auth/review-account";
 import type { SafeId } from "@/api/lib/branded-types";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
-import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { readVocabularyHandler } from "@/api/lib/workspaces/vocabulary/read";
 
@@ -212,7 +212,7 @@ const authorizeDictation = async (
         }),
       );
     }
-    if (!hasMemberPermission(account.memberRole, { chat: ["create"] })) {
+    if (!mayUseAI(account.memberRole)) {
       return Result.err(
         new HandlerError({ status: 403, message: "AI use is not permitted" }),
       );

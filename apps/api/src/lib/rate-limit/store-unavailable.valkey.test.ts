@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { waitFor } from "@stll/test-kit";
+
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { defineEndpoint } from "@/api/lib/endpoints";
@@ -20,6 +22,11 @@ describe.skipIf(process.env["STELLA_RUN_VALKEY_TESTS"] !== "true")(
         createRedis: () =>
           createRedisClient({ storeClass: "durable-coordination" }),
       });
+      context.connect();
+      await waitFor(
+        () => (context.storeStatus() === "ready" ? true : undefined),
+        { description: "the limiter store connects" },
+      );
       const key = Bun.randomUUIDv7();
       const options = createPublicSanctionsRateLimitOptions();
       await options.context.kill();

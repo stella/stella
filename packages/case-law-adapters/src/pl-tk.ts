@@ -27,6 +27,7 @@ import {
   replayUnavailableListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   sourceTotalListed,
+  sourceTotalProbeFailed,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -77,6 +78,9 @@ import type {
   PlTkRuling,
 } from "@stll/case-law-parsers/pl-tk";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [pl-tk] a failed source total keeps the refusal behind it; no decision it builds changes.
+import { pushEach } from "@stll/collections";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 // parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
@@ -2120,8 +2124,9 @@ const listStageYear = async (
       return read;
     }
     const { page } = read.value;
-    rows.push(
-      ...page.rows.filter(
+    pushEach(
+      rows,
+      page.rows.filter(
         (row) =>
           row.decisionDate !== undefined &&
           row.decisionDate >= yearStart &&
@@ -2236,16 +2241,16 @@ export const plTkAdapter = defineSourceAdapter({
     for (const stage of STAGE_ORDER) {
       const counted = await Result.tryPromise({
         try: async () => await countStage(stage, signal),
-        catch: errorTag,
+        catch: (error: unknown) => error,
       });
       if (Result.isError(counted)) {
-        return { type: "probe-failed", errorTag: counted.error };
+        return sourceTotalProbeFailed(errorTag(counted.error), counted.error);
       }
       if (Result.isError(counted.value)) {
-        return {
-          type: "probe-failed",
-          errorTag: errorTag(counted.value.error),
-        };
+        return sourceTotalProbeFailed(
+          errorTag(counted.value.error),
+          counted.value.error,
+        );
       }
       total += counted.value.value.total;
     }

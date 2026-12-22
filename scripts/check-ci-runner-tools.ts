@@ -1133,7 +1133,9 @@ const deferRunnerBackgroundInstalls = ({
   if (records === undefined) {
     availablePending.set(step["id"], added);
   } else {
-    records.push(...added);
+    for (const item of added) {
+      records.push(item);
+    }
   }
 };
 
@@ -1168,7 +1170,9 @@ const walkRunnerSteps = ({
       availablePending,
     );
     if (completed !== undefined) {
-      availableInstalls.push(...completed);
+      for (const item of completed) {
+        availableInstalls.push(item);
+      }
       continue;
     }
     if ("parallel" in step) {
@@ -1365,7 +1369,9 @@ const walkRunnerParallelSteps = ({
       return installs;
     },
   });
-  availableInstalls.push(...additions);
+  for (const item of additions) {
+    availableInstalls.push(item);
+  }
 };
 
 // GitHub-hosted images GitHub has retired or scheduled for retirement

@@ -88,7 +88,10 @@ const textDecision = (overrides: Partial<TextDecision> = {}): TextDecision => ({
   ...overrides,
 });
 
-const renderDecision = (abstract: string): string =>
+const renderDecision = (
+  abstract: string,
+  sourceAttribution?: TextDecision["sourceAttribution"],
+): string =>
   renderToStaticMarkup(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
@@ -96,6 +99,7 @@ const renderDecision = (abstract: string): string =>
           <DecisionText
             surface="development"
             decision={textDecision({
+              sourceAttribution,
               sourceAttributionUrl: "https://rozhodnuti.nsoud.cz/detail/1",
               bodySource: { textSource: "host" },
               textFields: {
@@ -296,6 +300,20 @@ describe("a decision whose text did not resolve", () => {
 
 describe("source attribution", () => {
   const markup = renderDecision("Analytická právní věta");
+
+  test("shows the notice with the source and licence outside the decision", () => {
+    const result = renderDecision("Právní věta", {
+      publisher: "Archiv",
+      licence: "CC-BY-4.0",
+      adaptation: { type: "adapted" },
+    });
+    const footer = result.slice(result.indexOf("<footer"));
+    expect(footer).toContain("Archiv");
+    expect(footer).toContain(
+      'href="https://creativecommons.org/licenses/by/4.0/"',
+    );
+    expect(footer).toContain(messages.caseLaw.reader.searchAdaptation);
+  });
 
   test("closes the decision with a link to the publisher", () => {
     expect(markup).toContain('href="https://rozhodnuti.nsoud.cz/detail/1"');

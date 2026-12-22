@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -7,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  onTestFinished,
   test,
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -35,10 +35,12 @@ import {
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { SIGNED_DOSSIER_FORMATS } from "@stll/api-contract/signed-dossier-formats";
+import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
 import { STRUCTURED_DOCUMENT_FORMATS } from "@stll/api-contract/structured-document-formats";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { encodeDosCodePage } from "@stll/mojibake/dos-code-pages";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
@@ -47,6 +49,7 @@ import { session } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  anonymizationBlacklistEntries,
   auditLogs,
   correspondence,
   correspondenceAttachments,
@@ -64,6 +67,7 @@ import type { CurrentMembershipScope } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import asicPreviewEndpoint from "@/api/handlers/files/asic";
 import { cadesPreviewEndpoint } from "@/api/handlers/files/cades";
+import { readDocumentMask } from "@/api/handlers/files/document-mask";
 import { readDocumentProperties } from "@/api/handlers/files/document-properties";
 import { eInvoicePreviewEndpoint } from "@/api/handlers/files/e-invoice";
 import emailReadingEndpoint from "@/api/handlers/files/email-reading";
@@ -84,6 +88,7 @@ import { signedDossierPreviewEndpoint } from "@/api/handlers/files/signed-dossie
 import structuredDocumentEndpoint from "@/api/handlers/files/structured-document";
 import { zipArchivePreviewEndpoint } from "@/api/handlers/files/zip-archive";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { createResponseSet } from "@/api/http/context";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -96,7 +101,6 @@ import { dataBoxPayloadIdentity } from "@/api/lib/email/correspondence/data-box/
 import { parseDataBoxMessage } from "@/api/lib/email/correspondence/data-box/zfo";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
-import { readFileDeliveryGrant } from "@/api/lib/file-delivery/grant";
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
 import { xmlDocumentPreviewText } from "@/api/lib/files/e-invoice-text";
 import {
@@ -114,6 +118,7 @@ import {
 } from "@/api/lib/files/read-file";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { createFileKey } from "@/api/lib/files/utils";
+import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
@@ -213,7 +218,16 @@ beforeAll(async () => {
   ids = fixture.ids;
 });
 
-afterAll(async () => {
+afterAll(releaseRlsFixture);
+
+beforeEach(() => {
+  fake = startFakeS3();
+});
+
+afterEach(async () => {
+  fake.stop();
+  // Matter lookups can match by name as well as digest. Neither the rows
+  // nor their backing objects may outlive the test that supplied them.
   if (seededEntityIds.length > 0) {
     await testDb
       .update(entities)
@@ -234,6 +248,7 @@ afterAll(async () => {
       .delete(entityVersions)
       .where(inArray(entityVersions.entityId, seededEntityIds));
     await testDb.delete(entities).where(inArray(entities.id, seededEntityIds));
+    seededEntityIds.length = 0;
   }
   if (seededWorkspaceIds.length > 0) {
     await testDb
@@ -245,16 +260,8 @@ afterAll(async () => {
     await testDb
       .delete(workspaces)
       .where(inArray(workspaces.id, seededWorkspaceIds));
+    seededWorkspaceIds.length = 0;
   }
-  await releaseRlsFixture();
-});
-
-beforeEach(() => {
-  fake = startFakeS3();
-});
-
-afterEach(() => {
-  fake.stop();
 });
 
 type StoredFile = {
@@ -747,78 +754,117 @@ const redeemThroughEndpoint = async (grant: string, now: number) => {
 };
 
 describe("file URL grants", () => {
-  test("a scoped file delivery stops opening storage when its source matter starts deleting", async () => {
-    const { workspaceId } = await seedAssignedMatterFile();
-    const bytes = new TextEncoder().encode("reformatted document");
-    const delivery = (
-      await deliverFile({
-        bytes,
-        fileName: "agreement.docx",
-        contentType: DOCX_MIME_TYPE,
-        downloadUrl: "https://storage.example.test/object",
-        expiresAt: "2099-01-01T00:00:00.000Z",
-        owner: {
-          organizationId: ids.orgA,
-          userId: ids.userA1,
-          source: {
-            type: "temporary",
-            uploadId: createSafeId<"fileComparisonUpload">(),
-            workspaceId,
+  test.each(["temporary", "stored"] as const)(
+    "%s delivery checks the matter on every fetch and navigation",
+    async (type) => {
+      const { workspaceId, assignmentId } = await seedAssignedMatterFile();
+      const exportKey = `exports/${ids.orgA}/${workspaceId}/chat/answer.docx`;
+      const bytes = new TextEncoder().encode("reformatted document");
+      const delivery = (
+        await deliverFile({
+          bytes,
+          fileName: "agreement.docx",
+          contentType: DOCX_MIME_TYPE,
+          downloadUrl: "https://storage.example.test/object",
+          expiresAt: "2099-01-01T00:00:00.000Z",
+          owner: {
+            organizationId: ids.orgA,
+            userId: ids.userA1,
+            source:
+              type === "temporary"
+                ? {
+                    type,
+                    uploadId: createSafeId<"fileComparisonUpload">(),
+                    workspaceId,
+                  }
+                : { type, workspaceId, key: exportKey, keyspace: "exports" },
           },
-        },
-      })
-    ).unwrap();
-    const grant = contentGrantFromUrl(delivery.downloadUrl);
-    const caller = (await readFileDeliveryGrant(grant)).unwrap();
-    if (caller === null) {
-      panic("Expected the issued delivery grant");
-    }
-    let opens = 0;
-    const endpoint = createRedeemDeliveryEndpoint({
-      database: (grantee) =>
-        driverScopedDb(
-          createScopedDb(
-            testDb,
-            CURRENT_MEMBERSHIP,
-            grantee.organizationId,
-            grantee.userId,
+        })
+      ).unwrap();
+      const grant = contentGrantFromUrl(delivery.downloadUrl);
+      let opens = 0;
+      const endpoint = createRedeemDeliveryEndpoint({
+        database: (grantee) =>
+          driverScopedDb(
+            createScopedDb(
+              testDb,
+              CURRENT_MEMBERSHIP,
+              grantee.organizationId,
+              grantee.userId,
+            ),
           ),
-        ),
-      openObject: async () => {
-        opens += 1;
-        return await Promise.resolve({
-          body: new ReadableStream({
-            start(controller) {
-              controller.enqueue(bytes);
-              controller.close();
-            },
-          }),
-          contentLength: bytes.byteLength,
+        openObject: async (key) => {
+          if (type === "stored") {
+            expect(key).toBe(exportKey);
+          }
+          opens += 1;
+          return await Promise.resolve({
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(bytes);
+                controller.close();
+              },
+            }),
+            contentLength: bytes.byteLength,
+          });
+        },
+      });
+      const route = "/v1/file-content/delivery/:grant" satisfies ApiRoutePath;
+      const redeem = async (deliveryMode: string) => {
+        const url = new URL(delivery.downloadUrl);
+        url.searchParams.set("delivery", deliveryMode);
+        return await endpoint.run({
+          route,
+          ctx: {
+            route,
+            routeEntry: undefined,
+            path: url.pathname,
+            params: { grant },
+            request: new Request(url.href),
+            query: { delivery: deliveryMode },
+            server: null,
+            set: createResponseSet(),
+          },
+          readBody: async () => await Promise.resolve(undefined),
         });
-      },
-    });
-    const redeem = async () =>
-      await endpoint.handler(
-        asTestRaw<Parameters<typeof endpoint.handler>[0]>({
-          route: "/v1/file-content/delivery/:grant" satisfies ApiRoutePath,
-          caller,
-          params: { grant },
-          request: new Request(delivery.downloadUrl),
-        }),
-      );
-    const active = await redeem();
-    if (!(active instanceof Response)) {
-      panic("Expected the active matter's delivery response");
-    }
-    expect(await active.text()).toBe("reformatted document");
-    await testDb
-      .update(workspaces)
-      .set({ status: WORKSPACE_STATUS.deleting })
-      .where(eq(workspaces.id, workspaceId));
-
-    expect(await redeem()).toMatchObject({ code: 404 });
-    expect(opens).toBe(1);
-  });
+      };
+      const modes = Object.values(LINK_DELIVERY);
+      for (const mode of modes) {
+        const active = await redeem(mode);
+        if (!(active instanceof Response)) {
+          panic("Expected the active matter's delivery response");
+        }
+        expect(active.headers.get("location")).toBeNull();
+        expect(active.headers.get("content-disposition")).toContain(
+          "attachment",
+        );
+        expect(await active.text()).toBe("reformatted document");
+      }
+      await testDb
+        .delete(workspaceMembers)
+        .where(eq(workspaceMembers.id, assignmentId));
+      for (const mode of modes) {
+        expect(await redeem(mode)).toMatchObject({ code: 404 });
+      }
+      expect(opens).toBe(modes.length);
+      await testDb
+        .insert(workspaceMembers)
+        .values({ id: assignmentId, workspaceId, userId: ids.userA1 });
+      const restored = await redeem(LINK_DELIVERY.link);
+      if (!(restored instanceof Response)) {
+        panic("Expected the restored matter's delivery response");
+      }
+      expect(await restored.text()).toBe("reformatted document");
+      await testDb
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.deleting })
+        .where(eq(workspaces.id, workspaceId));
+      for (const mode of modes) {
+        expect(await redeem(mode)).toMatchObject({ code: 404 });
+      }
+      expect(opens).toBe(modes.length + 1);
+    },
+  );
 
   test("a dedicated principal receives a session-bound signed URL", async () => {
     const { download } = await setupDedicatedDownload();
@@ -1288,9 +1334,9 @@ const docxBytes = async () => {
 };
 
 const pdfBytes = async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ size: "a4" }).drawText("Rozsudek", { x: 72, y: 700, size: 12 });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const seedStored = async (stored: StoredFile, bytes: Uint8Array) => {
@@ -3742,6 +3788,66 @@ const seedPdf = async () =>
     { fileName: "rozsudek.pdf", mimeType: PDF_MIME_TYPE, pdfFileId: null },
     await pdfBytes(),
   );
+
+test("document masking exposes only the live rendition alias and follows policy changes", async () => {
+  onTestFinished(() => resetWorkAdmissionForTesting());
+  const { fieldId, entityId, entityVersionId } = await seedPdf();
+  const id = createSafeId<"anonymizationBlacklistEntry">();
+  const read = async () =>
+    await readDocumentMask({
+      fieldId,
+      workspaceId: ids.wsA1,
+      organizationId: ids.orgA,
+      scopedDb: scopedDbA(),
+      recordAuditEvent: recorderA(),
+    });
+  await testDb.insert(anonymizationBlacklistEntries).values({
+    id,
+    organizationId: ids.orgA,
+    canonical: "North Pier Holdings",
+    variants: ["ROZSUDEK", "Other subsidiary"],
+    label: "organization",
+    createdBy: ids.userA1,
+    updatedBy: ids.userA1,
+    enabled: true,
+  });
+  try {
+    resetWorkAdmissionForTesting({
+      readRssBytes: () => Number.MAX_SAFE_INTEGER,
+    });
+    const deferred = await read();
+    expect(deferred.isErr() && deferred.error).toMatchObject({
+      status: 503,
+      retryable: true,
+      retryAfterMs: expect.any(Number),
+    });
+    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    const policy = (await read()).unwrap();
+    expect(policy).toEqual({
+      matches: [{ surface: "Rozsudek", label: "organization" }],
+      textSha256: sha256Hex("Rozsudek"),
+    });
+    expect(await auditRowsFor(entityId)).toHaveLength(2);
+    await testDb
+      .update(anonymizationBlacklistEntries)
+      .set({ enabled: false })
+      .where(eq(anonymizationBlacklistEntries.id, id));
+    expect((await read()).unwrap()).toEqual({
+      matches: [],
+      textSha256: policy.textSha256,
+    });
+    await testDb
+      .update(entityVersions)
+      .set({ deletedAt: dbClock.now() })
+      .where(eq(entityVersions.id, entityVersionId));
+    const withdrawn = await read();
+    expect(withdrawn.isErr() && withdrawn.error.status).toBe(404);
+  } finally {
+    await testDb
+      .delete(anonymizationBlacklistEntries)
+      .where(eq(anonymizationBlacklistEntries.id, id));
+  }
+});
 
 type StreamedPath = {
   name: string;

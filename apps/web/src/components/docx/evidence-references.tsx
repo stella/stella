@@ -4,7 +4,6 @@ import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 import { Result, TaggedError } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import type { FolioFieldInsertion } from "@stll/folio-react";
@@ -17,7 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useMountEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Link2Icon, PlusIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
@@ -35,6 +34,7 @@ import {
   collectEvidenceReferences,
   evidenceFieldInsertion,
   evidenceLabel,
+  isEvidenceTitle,
 } from "./evidence-reference";
 import type { EvidenceReference } from "./evidence-reference";
 
@@ -233,6 +233,7 @@ const EvidenceFilePicker = ({
         if (
           field?.content.type !== "file" ||
           !isFileDisplayable(field.content) ||
+          !isEvidenceTitle(field.content.fileName) ||
           (entity.entityId === entityId && field.id === currentFieldId)
         ) {
           return [];
@@ -279,7 +280,11 @@ const EvidenceFilePicker = ({
             },
           }),
       );
-      if (data.file === null || !isFileDisplayable(data.file)) {
+      if (
+        data.file === null ||
+        !isFileDisplayable(data.file) ||
+        !isEvidenceTitle(data.file.fileName)
+      ) {
         return Result.err(
           new EvidenceSourceUnavailableError({
             message: "The selected evidence source is unavailable",

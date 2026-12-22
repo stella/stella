@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { TimeSubmitRefusal } from "@stll/api-contract/time-entries";
+import { pushEach } from "@stll/collections";
 import { Button } from "@stll/ui/button";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -87,7 +88,7 @@ const submitWeekInParts = async ({
     if (Result.isError(day)) {
       return Result.ok({ results, failure: day.error });
     }
-    results.push(...day.value.results);
+    pushEach(results, day.value.results);
   }
   return Result.ok({ results });
 };

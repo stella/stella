@@ -1,17 +1,22 @@
-import { Suspense, use, useState } from "react";
+import { useState } from "react";
 
 import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import * as Linking from "expo-linking";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { ScrollView, View } from "react-native";
+import { useLocalSearchParams, useNavigation } from "expo-router";
+import { AppState, ScrollView, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
+import { sleep } from "@stll/concurrency/sleep";
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
+import { DictationLevel } from "@/components/dictate-button";
 import { screenStyles } from "@/components/empty-state-screen";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
+import { RetryButton } from "@/components/retry-button";
 import { useKeyboardStatus } from "@/components/use-keyboard-status";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
@@ -23,8 +28,15 @@ import {
   startKeyboardSession,
   stopKeyboardCapture,
 } from "@/native/keyboard-dictation";
-import { readKeyboardHandoff } from "@/state/keyboard-dictation";
-import type { KeyboardHandoff } from "@/state/keyboard-dictation";
+import {
+  handoffSession,
+  readKeyboardHandoff,
+  startKeyboardHandoff,
+} from "@/state/keyboard-dictation";
+import type {
+  HandoffStart,
+  RecordingRequest,
+} from "@/state/keyboard-dictation";
 
 /**
  * Where the stella keyboard opens the app when the microphone is not warm:
@@ -36,6 +48,8 @@ const KeyboardDictateScreen = () => {
   const t = useTranslations("keyboardDictation");
   const { state } = useSession();
   const params = useLocalSearchParams();
+  const signInId =
+    state.status === "signed-in" ? state.source.session()?.signInId : undefined;
   return (
     <ScrollView
       alwaysBounceVertical={false}
@@ -43,66 +57,141 @@ const KeyboardDictateScreen = () => {
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
-      <Stack.Screen options={{ title: t("title") }} />
-      {state.status === "signed-in" ? <Handoff params={params} /> : null}
+      <LinkedScreenHeader
+        presentation="modal"
+        title={t("title")}
+        beforeClose={() => {
+          const session = readKeyboardStatus()?.session;
+          if (
+            session?.type === "warm" &&
+            (session.phase === "starting" || session.phase === "recording") &&
+            session.jobId !== undefined &&
+            session.jobId === params["job"]
+          ) {
+            if (session.phase === "starting") {
+              cancelKeyboardCapture(session.jobId);
+            } else {
+              stopKeyboardCapture(session.jobId);
+            }
+          }
+        }}
+      />
+      {signInId !== undefined ? (
+        <Handoff
+          key={JSON.stringify([signInId, params["job"]])}
+          params={params}
+        />
+      ) : null}
     </ScrollView>
   );
 };
-
-type HandoffStart =
-  | { readonly type: "started"; readonly jobId: string | undefined }
-  | { readonly type: "denied" }
-  | { readonly type: "failed" };
 
 const Handoff = ({
   params,
 }: {
   params: Readonly<Record<string, string | string[] | undefined>>;
 }) => {
-  // Started once, as the screen opens: a later render never records again,
-  // and the keyboard's handoff is claimed only here.
-  const [started] = useState(
-    async () =>
-      await begin(
+  const t = useTranslations();
+  const [outcome, setOutcome] = useState<HandoffStart>();
+  const [retry, setRetry] = useState<RecordingRequest>();
+  if (outcome?.type === "failed") {
+    return (
+      <View>
+        <Text>{t("keyboardDictation.micFailed")}</Text>
+        <RetryButton
+          label={t("chat.retry")}
+          onPress={() => {
+            setRetry(outcome.request);
+            setOutcome(undefined);
+          }}
+        />
+      </View>
+    );
+  }
+  if (outcome === undefined) {
+    return (
+      <StartHandoff params={params} retry={retry} onOutcome={setOutcome} />
+    );
+  }
+  return <HandoffStatus outcome={outcome} />;
+};
+
+const StartHandoff = ({
+  params,
+  retry,
+  onOutcome,
+}: {
+  params: Readonly<Record<string, string | string[] | undefined>>;
+  retry: RecordingRequest | undefined;
+  onOutcome: (outcome: HandoffStart) => void;
+}) => {
+  const navigation = useNavigation();
+  const { state } = useSession();
+  useMountEffect(() => {
+    let mounted = true;
+    const source = state.status === "signed-in" ? state.source : null;
+    const signInId = source?.session()?.signInId;
+    const current = () =>
+      mounted &&
+      navigation.isFocused() &&
+      signInId !== undefined &&
+      source?.session()?.signInId === signInId;
+    void startKeyboardHandoff({
+      current,
+      active: () => AppState.currentState === "active",
+      wait: sleep,
+      claim: () =>
+        retry ??
         readKeyboardHandoff(params, epochMilliseconds(), claimKeyboardHandoff),
-      ),
-  );
-  return (
-    <Suspense fallback={<Loader />}>
-      <HandoffStatus started={started} />
-    </Suspense>
-  );
+      permission: requestRecordingPermissionsAsync,
+      open: (request) => {
+        const session = startKeyboardSession(
+          readKeyboardStatus()?.keepWarm ?? 0,
+          request.jobId,
+        );
+        if (session !== "started") {
+          return session;
+        }
+        if (
+          startKeyboardCapture(request.jobId, request.language, request.modelId)
+        ) {
+          return "started";
+        }
+        const active = readKeyboardStatus()?.session;
+        return active?.type === "warm" && active.jobId === request.jobId
+          ? "started"
+          : "failed";
+      },
+    })
+      .then((outcome) => {
+        if (mounted) {
+          onOutcome(outcome);
+        }
+        return outcome;
+      })
+      .catch(() => {
+        if (mounted) {
+          onOutcome({ type: "ignored" });
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  });
+  return <Loader />;
 };
 
-/**
- * Opens the microphone, kept warm as Settings says, and records the
- * dictation the link named. A capture that cannot start (one is under way
- * already) leaves the session to say what it is doing.
- */
-const begin = async (handoff: KeyboardHandoff): Promise<HandoffStart> => {
-  const permission = await requestRecordingPermissionsAsync();
-  if (!permission.granted) {
-    return { type: "denied" };
-  }
-  const session = startKeyboardSession(readKeyboardStatus()?.keepWarm ?? 0);
-  if (session !== "started") {
-    return { type: session };
-  }
-  return {
-    type: "started",
-    jobId:
-      handoff.type === "record" &&
-      startKeyboardCapture(handoff.jobId, handoff.language)
-        ? handoff.jobId
-        : undefined,
-  };
-};
-
-const HandoffStatus = ({ started }: { started: Promise<HandoffStart> }) => {
+const HandoffStatus = ({
+  outcome,
+}: {
+  outcome: Exclude<HandoffStart, { type: "failed" }>;
+}) => {
   const t = useTranslations();
   const format = useFormatter();
-  const outcome = use(started);
   const { status } = useKeyboardStatus();
+  if (outcome.type === "ignored") {
+    return <Text>{t("keyboardDictation.handoffFailed")}</Text>;
+  }
   if (outcome.type === "denied") {
     return (
       <View className="gap-3">
@@ -118,21 +207,44 @@ const HandoffStatus = ({ started }: { started: Promise<HandoffStart> }) => {
       </View>
     );
   }
-  if (outcome.type === "failed") {
-    return <Text>{t("keyboardDictation.micFailed")}</Text>;
+  const session = handoffSession(status, outcome.jobId);
+  if (session.type === "failed") {
+    return (
+      <View className="gap-3">
+        <Text>{t("keyboardDictation.micFailed")}</Text>
+        <Text>{t("keyboardDictation.handoffFailed")}</Text>
+      </View>
+    );
   }
-  const session = status?.session ?? { type: "off" };
   if (session.type === "off") {
     return <Text>{t("keyboardDictation.micOff")}</Text>;
   }
   switch (session.phase) {
+    case "starting":
+      return (
+        <View className="gap-3">
+          <View className="flex-row items-center gap-2">
+            <Loader />
+            <Text>{t("keyboard.starting")}</Text>
+          </View>
+          <Button
+            onPress={() => {
+              cancelKeyboardCapture(outcome.jobId);
+            }}
+            variant="outline"
+          >
+            {t("keyboard.cancel")}
+          </Button>
+        </View>
+      );
     case "recording":
       return (
         <View className="gap-3">
-          <Text>{t("keyboardDictation.recordingHere")}</Text>
-          {session.jobId === undefined ? null : (
-            <CaptureButtons jobId={session.jobId} />
+          {session.audioLevel === undefined ? null : (
+            <DictationLevel level={session.audioLevel} />
           )}
+          <Text>{t("keyboardDictation.recordingHere")}</Text>
+          <CaptureButtons jobId={outcome.jobId} />
         </View>
       );
     case "transcribing":

@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
   type BusinessRegistryLookupDetail,
+  DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
 } from "@stll/api-contract";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -11,6 +12,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import {
   BUSINESS_REGISTRY_SLUGS,
   LOOKUP_DETAIL_DESCRIPTION,
+  type RegistrySelectionFields,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
@@ -118,6 +120,7 @@ const querySchema = v.strictObject({
       v.union([v.literal(standardDetail), v.literal(fullDetail)]),
       v.description(LOOKUP_DETAIL_DESCRIPTION),
     ),
+    DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
   ),
 });
 
@@ -136,12 +139,16 @@ const businessRegistriesLookup = createSafeRootHandler(
     query: querySchema,
   },
   async function* ({ query, scopedDb, session }) {
-    const invalidSelection = validateRegistryLookupSelection(
-      query.registry,
-      query.detail,
-      query.q,
-      query.purpose,
-    );
+    const invalidSelection = validateRegistryLookupSelection({
+      registry: query.registry,
+      detail: query.detail,
+      query: query.q,
+      purpose: query.purpose,
+      fields: {
+        query: "q",
+        detail: "detail",
+      } satisfies RegistrySelectionFields<typeof query>,
+    });
     if (invalidSelection) {
       return Result.err(invalidSelection);
     }

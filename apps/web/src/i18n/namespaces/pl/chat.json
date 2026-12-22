@@ -934,6 +934,7 @@
     "signInToChat": "Zaloguj się, aby czatować o tym dokumencie",
     "signInToChatAbout": "Zaloguj się, aby czatować o",
     "skills": {
+      "provisionChanged": "Przepis przywołany w umiejętności uległ zmianie (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Twoje umiejętności",
         "team": "Umiejętności zespołu"
@@ -967,7 +968,6 @@
       "notRecorded": "Ten krok został wykonany, zanim stella zaczęła zapisywać, czego szuka każdy krok.",
       "nothingFound": "Brak wyników.",
       "passagesMatched": "{count, plural, one {# pasujący fragment} few {# pasujące fragmenty} many {# pasujących fragmentów} other {# pasującego fragmentu}}",
-      "stillRunning": "Nadal trwa. Wyniki pobierze kolejne zapytanie.",
       "technicalDetails": "Szczegóły techniczne",
       "usedInAnswer": "Użyte w odpowiedzi",
       "versionFrom": "Wersja od {date}"
@@ -979,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Przeglądanie stron internetowych",
       "generic": "Praca nad podzadaniem"
+    },
+    "subagentTask": {
+      "continued": "Kontynuacja",
+      "effort": {
+        "deep": "Dogłębnie",
+        "quick": "Szybko",
+        "standard": "Standardowo"
+      },
+      "question": "Pytanie do asystenta",
+      "status": {
+        "budgetExhausted": "Nieukończone",
+        "needsInput": "Ma pytanie"
+      }
     },
     "suggestTitle": "Zaproponuj tytuł",
     "suggestTitleUnavailableAnonymized": "Propozycje tytułu są niedostępne dla rozmów zanonimizowanych.",
@@ -1111,6 +1124,7 @@
       "show_app": "Wyświetlanie widoku interaktywnego",
       "show_in_document": "Pokazywanie w dokumencie",
       "spawn_subagents": "Delegowanie do subagentów",
+      "run_document_review": "Rozpocznij przegląd dokumentu",
       "suggestChangesApplied": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}}",
       "suggestChangesAppliedWithSkipped": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}} (pominięto {skipped, plural, one {#} few {#} many {#} other {#}})",
       "suggestChangesAuthorNameDialogDescription": "Automatyczne zmiany w dokumencie są przypisywane Tobie jako autorowi zmian śledzonych. Aby kontynuować, ustaw preferowaną nazwę.",
@@ -1259,38 +1273,47 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Zaakceptuj i nadpisz nowsze zmiany",
     "backToCurrent": "Wróć do bieżącej wersji",
     "basedOnCurrent": "Oparta na bieżącej wersji",
     "clearComparison": "Wyczyść porównanie",
     "commentFromEarlierRevision": "Napisany do wcześniejszej wersji",
     "comments": "Komentarze",
     "commentsEmpty": "Zaznacz tekst, aby go skomentować.",
+    "namesFound": "Znalezione nazwy i nazwiska: {names}",
+    "noNames": "Sprawdzono tekst. Nie znaleziono nazw ani nazwisk.",
     "noRevisions": "Brak wersji",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Bez podsumowania",
     "proposals": "Propozycje zmian",
     "proposalsEmpty": "Brak propozycji",
     "proposeChange": "Zaproponuj zmianę",
+    "proposeFor": "Zaproponuj zmianę w „{name}”",
+    "publishNow": "Opublikuj teraz",
+    "publishOn": "Opublikuj {date}",
     "reject": "Odrzuć",
     "resolveComment": "Rozwiąż",
     "restoreRevision": "Przywróć tę wersję",
     "reviewAlreadyDecided": "Ktoś inny już podjął decyzję w sprawie tej propozycji zmian",
     "reviewAlreadyDecidedDescription": "Teraz widać jej aktualny stan.",
     "reviewBaseChanged": "Umiejętność zmieniła się w trakcie recenzji tej propozycji zmian",
-    "reviewBaseChangedDescription": "Sprawdź nowsze zmiany, a następnie zaakceptuj propozycję ponownie, aby je nadpisać.",
+    "reviewBaseChangedDescription": "Zaktualizuj propozycję do bieżącej wersji i sprawdź nowsze zmiany przed jej zaakceptowaniem.",
     "reviewNotSubmitted": "Autor wycofał tę propozycję zmian, aby ją edytować",
     "reviewNotSubmittedDescription": "Będzie można ją zrecenzować, gdy autor ponownie wyśle ją do recenzji.",
     "revisionLabel": "Wersja {number} · {author} · {date}",
+    "rulePlacement": "Reguła zostanie dodana na końcu instrukcji. Osoby sprawdzające mogą ją przenieść.",
+    "ruleToAppend": "Proponowane brzmienie",
+    "sendForReview": "Wyślij do sprawdzenia",
     "statusAccepted": "Zaakceptowana",
     "statusDraft": "Wersja robocza",
     "statusProposed": "W recenzji",
     "statusRejected": "Odrzucona",
+    "statusScheduled": "Zaplanowano",
     "submitForReview": "Wyślij do recenzji",
     "suggestImprovements": "Zaproponuj ulepszenia",
     "suggestingImprovements": "Proponowanie…",
     "summaryLabel": "Podsumowanie",
-    "summaryPlaceholder": "Co się zmienia?"
+    "summaryPlaceholder": "Co się zmienia?",
+    "updateToCurrent": "Zaktualizuj do bieżącej wersji"
   },
   "webSearch": {
     "settings": {

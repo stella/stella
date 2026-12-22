@@ -3,13 +3,16 @@ import { useCallback, useRef, useState } from "react";
 
 import type { EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { getFolioSelectionViewportRect } from "@stll/folio-react";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import {
+  useDebouncedCallback,
+  useExternalSyncEffect,
+  useMountEffect,
+} from "@stll/ui/effects";
 import type { LucideIcon } from "@stll/ui/icons";
 import {
   AiActionIcon,
@@ -31,7 +34,6 @@ import { isInputType } from "@/components/templates/template-field-manifest";
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { api } from "@/lib/api";
 import { BoundedMap } from "@/lib/bounded-set";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -42,6 +44,7 @@ import {
   useTemplateStudioStore,
 } from "@/routes/knowledge/-components/template-studio-store";
 import type { TemplateEditableField } from "@/routes/knowledge/-components/template-value-source";
+import { useTemplateFieldSuggestions } from "@/routes/knowledge/-components/use-template-field-suggestions";
 
 import { studioDirectives } from "./template-studio-edits";
 
@@ -279,6 +282,7 @@ export const useTemplateStudioSelectionGesture = ({
   upsertField,
 }: UseTemplateStudioSelectionGestureOptions) => {
   const t = useTranslations();
+  const suggestFields = useTemplateFieldSuggestions();
   const [gesture, setGestureState] = useState<SelectionGesture | null>(null);
   const gestureRef = useRef<SelectionGesture | null>(null);
   const setGesture = (next: SelectionGesture | null) => {
@@ -377,6 +381,9 @@ export const useTemplateStudioSelectionGesture = ({
     const knownPaths = enrichmentKnownPaths(
       useTemplateStudioStore.getState().fields,
     );
+    if (!suggestFields) {
+      return;
+    }
     const cacheKey = `${selection.text}\u0000${contextText}\u0000${hashStrings(knownPaths)}`;
     const cached = gestureEnrichmentCache.get(cacheKey);
     if (cached !== undefined) {
@@ -391,7 +398,7 @@ export const useTemplateStudioSelectionGesture = ({
           ` If the selection is just another occurrence of one of them, set` +
           ` fieldPath to that exact existing path instead of inventing a` +
           ` new field.`;
-    const { data, error } = await api.templates["suggest-fields"].post({
+    const { data, error } = await suggestFields({
       text: contextText,
       instructions:
         `The user selected this exact text: "${selection.text}". Propose exactly ` +

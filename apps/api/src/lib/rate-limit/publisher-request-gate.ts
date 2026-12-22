@@ -16,7 +16,6 @@
 // parser-output-unchanged: the GLEIF and FDIC gate labels apply only to their own request scheduling.
 // parser-output-unchanged: adaptive pacing widens and narrows the gap between requests; responses and parsed output are unchanged.
 import { panic, Result, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
@@ -44,6 +43,7 @@ import { publisherGateKeys } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import type * as RedisClientModule from "@/api/lib/admission-redis";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { isUnknownArray } from "@/api/lib/type-guards";
@@ -64,6 +64,9 @@ const PUBLISHER_GATE_TIMEOUT_LABEL = {
   "findok-bmf": "findok-bmf publisher gate reservation",
   "sn-pl": "sn-pl publisher gate reservation",
   "uzp-pl": "uzp-pl publisher gate reservation",
+  "boe-es": "boe-es publisher gate reservation",
+  "corte-costituzionale-it":
+    "corte-costituzionale-it publisher gate reservation",
   "trybunal-pl": "trybunal-pl publisher gate reservation",
   "ms-gov-pl": "ms-gov-pl publisher gate reservation",
   "wl2-mf-pl": "Polish VAT register request budget",
@@ -278,8 +281,9 @@ const paceBoundsArgument = (
   return { floorMs: floorMs.value, maxIntervalMs: maxIntervalMs.value };
 };
 
-const fixtureDependencies =
-  new AsyncLocalStorage<PublisherRequestGateDependencies>();
+const fixtureDependencies = contextStore<PublisherRequestGateDependencies>(
+  "rate-limit.publisher-gate-fixture",
+);
 
 /** Invalidate default local gate state without replacing captured singleton slots. */
 export const resetPublisherGateFixtures = () => {
@@ -302,11 +306,8 @@ export const withPublisherGateFixture = async <T>(
 
 export { abortableSleep } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
-let redisClientModulePromise: Promise<typeof RedisClientModule> | undefined;
-const loadRedisClient = async () => {
-  redisClientModulePromise ??= import("@/api/lib/admission-redis");
-  return await redisClientModulePromise;
-};
+// The runtime keeps an imported module, so each call imports again freely.
+const loadRedisClient = async () => await import("@/api/lib/admission-redis");
 
 /**
  * The gate's client over a Valkey script sender. The gate contract names its

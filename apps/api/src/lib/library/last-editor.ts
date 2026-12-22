@@ -8,7 +8,8 @@
  * write to one of these tables that does not name its editor, unless a
  * `// last-editor: none - <reason>` line above it says why no person changed
  * the item (a counter, a derived column, storage cleanup); such a write
- * leaves `updated_at` alone, so the time a list shows stays the editor's.
+ * leaves `updated_at` alone except for skills. Their database trigger
+ * advances the write base on every update, so editors supply only `updatedBy`.
  *
  * A list reads the editor through the organization's membership, so a person
  * who has left the organization, or whose account was deleted, shows as no

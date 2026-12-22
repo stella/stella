@@ -6,6 +6,7 @@ import type { CensusListingIdentity } from "@stll/case-law-ingestion-core/ingest
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -119,6 +120,7 @@ describe.skipIf(!enabled)("retained publisher identities (postgres)", () => {
         await db.insert(caseLawDecisionAliases).values({
           retiredDecisionId: retiredId,
           canonicalDecisionId: canonicalId,
+          pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
         });
         await db
           .delete(caseLawDecisions)

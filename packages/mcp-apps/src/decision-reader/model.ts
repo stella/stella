@@ -44,7 +44,7 @@ type PendingFragment = {
   json: string;
 };
 type ReaderPagerData = {
-  metadata: ReaderPage["metadata"];
+  metadata: OpenDecision["metadata"];
   blocks: Block[];
   editions: { sourceRowId: string; blocks: Block[] }[];
   citationAnchors: AvailablePage["citationAnchors"];
@@ -69,7 +69,7 @@ export type ReaderPager = ReaderPagerData &
     | { status: "unavailable" }
   );
 export const createReaderPager = (
-  metadata: ReaderPage["metadata"],
+  metadata: OpenDecision["metadata"],
 ): ReaderPager => ({
   metadata,
   status: "available",
@@ -175,11 +175,13 @@ const pageIssue = ({ state, page, cursor }: AppendReaderPageOptions) => {
   }
   const metadataEntries = new Map(Object.entries(page.metadata));
   const stripFragment = (url: string | null) => url?.split("#", 1).at(0);
+  // Credits belong to the opening, outside the repeated page budget.
   // Values are compared as validated JSON, so a warning list compares by value.
   if (
     Object.entries(state.metadata).some(
       ([key, value]) =>
         key !== "url" &&
+        key !== "sourceAttribution" &&
         JSON.stringify(metadataEntries.get(key)) !== JSON.stringify(value),
     ) ||
     stripFragment(state.metadata.url) !== stripFragment(page.metadata.url)

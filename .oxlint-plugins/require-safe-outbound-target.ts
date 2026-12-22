@@ -54,7 +54,7 @@
 // Soft-law handlers must use their supplied fetch capability, which owns the
 // publisher block latch; even a statically trusted destination cannot bypass it.
 
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   publicReadIoMethod,
@@ -261,7 +261,7 @@ const isBindCall = (node: AstNode | null): node is AstNode =>
   node.callee.type === "MemberExpression" &&
   memberPropertyName(node.callee) === "bind";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-safe-outbound-target" },
   rules: {
     "require-safe-outbound-target": {
@@ -1283,7 +1283,9 @@ export default eslintCompatPlugin({
               if (spread === null) {
                 return null;
               }
-              values.push(...spread);
+              for (const item of spread) {
+                values.push(item);
+              }
               continue;
             }
             const value = staticPattern(element, visited);
@@ -1508,4 +1510,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

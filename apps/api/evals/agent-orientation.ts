@@ -60,6 +60,7 @@ import {
 } from "@stll/api-contract/decision-query-intent";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { pushEach } from "@stll/collections";
 
 import {
   decisionConstraints,
@@ -373,7 +374,7 @@ const schemaCheck = (
     ? normalizeObjectInputAtBoundary({
         access: definition.access,
         exactProperties: ["confirm", "validate_only"],
-        schema: definition.inputSchema,
+        tool: definition,
         value: args,
       })
     : null;
@@ -661,6 +662,7 @@ const skillToolNameOf = (slug: string): string =>
 const ACME_MATTER_ID = "a1a1a1a1-0000-4000-8000-000000000001";
 const DILIGENCE_MATTER_ID = "a1a1a1a1-0000-4000-8000-000000000017";
 const NDA_TEMPLATE_ID = "7e7e7e7e-0000-4000-8000-000000000003";
+const REVIEW_RUN_ID = "b9b9b9b9-0000-4000-8000-000000000022";
 const DILIGENCE_PLAYBOOK_ID = "9b9b9b9b-0000-4000-8000-000000000002";
 const CONTACT_ID = "c0c0c0c0-0000-4000-8000-000000000088";
 const DOCUMENT_ID = "d0d0d0d0-0000-4000-8000-000000000042";
@@ -684,6 +686,8 @@ const STATUTE_ANCHOR = "par_1729";
 const STATUTE_SECOND_ANCHOR = "par_2079";
 /** A Czech IČO, the way a counterparty's record carries it. */
 const SANCTIONS_COMPANY_ID = "99300516";
+const ISIR_DOCUMENT_URL =
+  "https://isir.justice.cz/isir/doc/dokument.PDF?id=63000001";
 
 const TASKS: readonly Task[] = [
   {
@@ -1253,6 +1257,58 @@ const TASKS: readonly Task[] = [
     },
   },
   {
+    id: "start-document-review",
+    request: `Review only contract ${DOCUMENT_ID} in matter ${DILIGENCE_MATTER_ID} against our standard terms ${DILIGENCE_PLAYBOOK_ID}.`,
+    mcp: {
+      toolName: "run_document_review",
+      exampleArgs: {
+        document_id: DOCUMENT_ID,
+        matter_id: DILIGENCE_MATTER_ID,
+        playbook_id: DILIGENCE_PLAYBOOK_ID,
+      },
+      checkArgs: (args) => [
+        ...field(args, "document_id", DOCUMENT_ID),
+        ...field(args, "matter_id", DILIGENCE_MATTER_ID),
+        ...field(args, "playbook_id", DILIGENCE_PLAYBOOK_ID),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["document", "start-review"],
+      flags: {
+        "document-id": DOCUMENT_ID,
+        "matter-id": DILIGENCE_MATTER_ID,
+        "playbook-id": DILIGENCE_PLAYBOOK_ID,
+      },
+    },
+  },
+  {
+    id: "read-document-review",
+    request: `Show the findings from review ${REVIEW_RUN_ID} of document ${DOCUMENT_ID} in matter ${DILIGENCE_MATTER_ID}.`,
+    mcp: {
+      toolName: "read_document_review",
+      exampleArgs: {
+        document_id: DOCUMENT_ID,
+        matter_id: DILIGENCE_MATTER_ID,
+        run_id: REVIEW_RUN_ID,
+      },
+      checkArgs: (args) => [
+        ...field(args, "document_id", DOCUMENT_ID),
+        ...field(args, "matter_id", DILIGENCE_MATTER_ID),
+        ...field(args, "run_id", REVIEW_RUN_ID),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["document", "read-review"],
+      flags: {
+        "document-id": DOCUMENT_ID,
+        "matter-id": DILIGENCE_MATTER_ID,
+        "run-id": REVIEW_RUN_ID,
+      },
+    },
+  },
+  {
     id: "run-playbook",
     request: `Run playbook ${DILIGENCE_PLAYBOOK_ID} over matter ${DILIGENCE_MATTER_ID}.`,
     mcp: {
@@ -1347,6 +1403,70 @@ const TASKS: readonly Task[] = [
       flags: {
         input: JSON.stringify({
           source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" },
+        }),
+      },
+    },
+  },
+  {
+    id: "isir-docket",
+    request:
+      "Co nového přibylo v insolvenčním spise KSPH 38 INS 1234/2024 a jaké jsou k němu incidenční spory?",
+    mcp: {
+      toolName: "lookup_court_proceeding",
+      exampleArgs: {
+        source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" },
+      },
+      checkArgs: (args) => [
+        ...nestedField(args, ["source", "type"], "cz-isir"),
+        ...nestedField(
+          args,
+          ["source", "file_number"],
+          "KSPH 38 INS 1234/2024",
+        ),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["matter", "lookup-court-proceeding"],
+      flags: {
+        input: JSON.stringify({
+          source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" },
+        }),
+      },
+    },
+  },
+  {
+    id: "isir-document",
+    request: `Přečti mi dokument ${ISIR_DOCUMENT_URL} z insolvenčního spisu KSPH 38 INS 1234/2024.`,
+    mcp: {
+      toolName: "lookup_court_proceeding",
+      exampleArgs: {
+        source: {
+          type: "cz-isir",
+          file_number: "KSPH 38 INS 1234/2024",
+          document_url: ISIR_DOCUMENT_URL,
+        },
+      },
+      checkArgs: (args) => [
+        ...nestedField(args, ["source", "type"], "cz-isir"),
+        ...nestedField(
+          args,
+          ["source", "file_number"],
+          "KSPH 38 INS 1234/2024",
+        ),
+        ...nestedField(args, ["source", "document_url"], ISIR_DOCUMENT_URL),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["matter", "lookup-court-proceeding"],
+      flags: {
+        input: JSON.stringify({
+          source: {
+            type: "cz-isir",
+            file_number: "KSPH 38 INS 1234/2024",
+            document_url: ISIR_DOCUMENT_URL,
+          },
         }),
       },
     },
@@ -2562,7 +2682,7 @@ const scoreCliRun = async ({
       }
     }
   }
-  issues.push(...(await composedCliInputIssues(expected.path, parsed)));
+  pushEach(issues, await composedCliInputIssues(expected.path, parsed));
   for (const [flagName, minimum] of Object.entries(
     expected.repeatedAtLeast ?? {},
   )) {

@@ -7,7 +7,9 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockStyleSetForEdit } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import {
   normalizeStyleSetName,
   styleSetColumns,
@@ -39,38 +41,32 @@ export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user, params, body, recordAuditEvent }) {
     const name = yield* normalizeStyleSetName(body.name);
+    const fileName = styleSetExportFileName(name);
     const row = yield* Result.await(
       safeDb(async (tx) => {
+        await lockStyleSetForEdit(tx, params.styleSetId);
+        const active = and(
+          eq(styleSets.id, params.styleSetId),
+          eq(styleSets.organizationId, session.activeOrganizationId),
+          isNull(styleSets.deletedAt),
+        );
         const [existing] = await tx
-          .select({ name: styleSets.name })
+          .select(styleSetColumns)
           .from(styleSets)
-          .where(
-            and(
-              eq(styleSets.id, params.styleSetId),
-              eq(styleSets.organizationId, session.activeOrganizationId),
-              isNull(styleSets.deletedAt),
-            ),
-          )
+          .where(active)
           .limit(1);
         if (!existing) {
           return null;
         }
+        if (existing.name === name && existing.fileName === fileName) {
+          return existing;
+        }
 
+        const { updatedAt, updatedBy } = libraryEdit(user.id);
         const [updated] = await tx
           .update(styleSets)
-          .set({
-            name,
-            fileName: styleSetExportFileName(name),
-            updatedAt: new Date(),
-            updatedBy: user.id,
-          })
-          .where(
-            and(
-              eq(styleSets.id, params.styleSetId),
-              eq(styleSets.organizationId, session.activeOrganizationId),
-              isNull(styleSets.deletedAt),
-            ),
-          )
+          .set({ name, fileName, updatedAt, updatedBy })
+          .where(active)
           .returning(styleSetColumns);
 
         if (updated) {

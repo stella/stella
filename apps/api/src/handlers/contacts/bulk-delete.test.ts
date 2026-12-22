@@ -52,7 +52,7 @@ describe("bulkDeleteContacts", () => {
       lockSource.indexOf("\nexport const ", lockStart + 1),
     );
     const tenantFilter = /eq\(contacts\.organizationId, organizationId\)/gu;
-    expect(handlerSource.match(tenantFilter)).toHaveLength(1);
+    expect(handlerSource.match(tenantFilter)).toHaveLength(2);
     expect(lockHelper.match(tenantFilter)).toHaveLength(1);
   });
 

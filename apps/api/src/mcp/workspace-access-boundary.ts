@@ -10,10 +10,12 @@ type WorkspacePin = (workspaceId: SafeId<"workspace">) => boolean;
 export const createWorkspaceAccessBoundary = (
   workspaceIds: readonly SafeId<"workspace">[],
 ) => {
-  const pinnableWorkspaceIdSet = new Set<string>(workspaceIds);
+  const snapshot = [...workspaceIds];
+  const pinnableWorkspaceIdSet = new Set<string>(snapshot);
 
   return {
-    accessibleWorkspaceIdSet: new Set<string>(workspaceIds),
+    accessibleWorkspaceIdSet: new Set(pinnableWorkspaceIdSet),
+    operationWorkspaceIds: () => [...snapshot],
     bindWorkspacePin:
       (pinServerValidatedWorkspaceId: WorkspacePin): WorkspacePin =>
       (workspaceId) =>

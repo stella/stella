@@ -66,11 +66,13 @@ describe("statute anchor schemes", () => {
     ).toEqual({
       AUT: { type: "flat" },
       BRA: { type: "flat" },
+      ESP: { type: "flat" },
       COE: { type: "flat" },
       CZE: { type: "nested", separator: "-" },
       EU: { type: "nested", separator: "-" },
       GBR: { type: "flat" },
       HUN: { type: "nested", separator: "-" },
+      ITA: { type: "flat" },
       POL: { type: "flat" },
       SVK: { type: "nested", separator: "." },
       USA: { type: "nested", separator: "/" },

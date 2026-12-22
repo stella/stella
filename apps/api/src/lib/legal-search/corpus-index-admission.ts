@@ -1,8 +1,8 @@
 import { panic } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
-import { sleep } from "@stll/concurrency/sleep";
+import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { LIMITS } from "@/api/lib/limits";
 import { requestStartedAtMs } from "@/api/lib/load/request-latency-budget";
 import { createWorkBudget } from "@/api/lib/load/work-budget";
@@ -45,8 +45,8 @@ import { createWorkBudget } from "@/api/lib/load/work-budget";
 /** Lanes a request's reads are told apart by; later lanes share the last. */
 const LANES = 8;
 
-const searchLane = new AsyncLocalStorage<number>();
-const searchCaller = new AsyncLocalStorage<string>();
+const searchLane = contextStore<number>("corpus.search-lane");
+const searchCaller = contextStore<string>("corpus.search-caller");
 
 /**
  * What a patient run's reads met in the queue: whether any was admitted, how
@@ -88,7 +88,7 @@ const stopWaiting = (reads: PatientCorpusReads, atMs: number): void => {
   }
 };
 
-const patientReads = new AsyncLocalStorage<PatientCorpusReads>();
+const patientReads = contextStore<PatientCorpusReads>("corpus.patient-reads");
 
 /** How often a patient read looks again at a queue that was full. */
 const FULL_QUEUE_RETRY_MS = 250;
@@ -126,7 +126,9 @@ const SERVICE_EWMA_WEIGHT = 0.2;
 export const runInCorpusSearchLane = <T>(lane: number, fn: () => T): T =>
   searchLane.run(Math.min(Math.max(0, Math.trunc(lane)), LANES - 1), fn);
 
-const admissionWaitSink = new AsyncLocalStorage<(waitedMs: number) => void>();
+const admissionWaitSink = contextStore<(waitedMs: number) => void>(
+  "corpus.admission-wait-sink",
+);
 
 /**
  * Run `fn` with the time each corpus read it makes waited for an engine slot
@@ -143,7 +145,9 @@ export const reportCorpusAdmissionWait = (waitedMs: number): void => {
   admissionWaitSink.getStore()?.(waitedMs);
 };
 
-const admissionEntrySink = new AsyncLocalStorage<() => void>();
+const admissionEntrySink = contextStore<() => void>(
+  "corpus.admission-entry-sink",
+);
 
 /**
  * Run `fn` with `entered` called each time a corpus read it makes takes its
@@ -329,9 +333,9 @@ export const createCorpusSearchAdmission = ({
         result.reason === "busy" &&
         !waitSignal.aborted
       ) {
-        // Not cancelled by the wait limit: the next acquire reports it.
+        // Cut short by the wait limit or a cancel: the next acquire reports it.
         retriedFullQueue = true;
-        await sleep(FULL_QUEUE_RETRY_MS);
+        await sleepUntilAborted(FULL_QUEUE_RETRY_MS, waitSignal);
         result = await budget.acquire(request);
       }
     }

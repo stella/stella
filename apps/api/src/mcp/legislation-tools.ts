@@ -1,7 +1,12 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import {
   boundedApiDateSchema,
@@ -27,6 +32,7 @@ import {
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
 import { statuteActNumber } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { statuteIdentifierCountry } from "@stll/api-contract/statute-work-identifier";
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -91,7 +97,6 @@ import {
 } from "@/api/mcp/bound-text-window";
 import type { McpRequestContext } from "@/api/mcp/context";
 import {
-  continuationTokenInput,
   countryInputSchema,
   countryNormalization,
   cursorInput,
@@ -119,10 +124,7 @@ import {
   isLegislationSearchSuccess,
   isStatuteDocument,
 } from "@/api/mcp/public-law-handlers";
-import {
-  createToolContinuation,
-  runContinuablePublicRead,
-} from "@/api/mcp/public-read-continuation";
+import { runPublicSearch } from "@/api/mcp/public-read-request";
 import { serializeAuthorizedCorpusMcpResourceName } from "@/api/mcp/resource-serialization";
 import { buildStatuteOutline } from "@/api/mcp/statute-outline";
 import {
@@ -274,16 +276,14 @@ const searchLegislationArgsSchema = nullAsAbsent(
     limit: v.optional(
       v.pipe(
         positiveIntegerSchema(LIMITS.caseLawSearchPageSizeMax),
-        v.description(
-          `Max results to return; defaults to ${DEFAULT_SEARCH_LIMIT}.`,
-        ),
+        v.description("Max results to return."),
       ),
+      DEFAULT_SEARCH_LIMIT,
     ),
     cursor: cursorInput({
       description: "Opaque cursor from a previous search_legislation call",
       maxLength: CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH,
     }),
-    continuation_token: continuationTokenInput,
   }),
 );
 
@@ -382,8 +382,7 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "No facets are returned; `total` is not counted, so page with nextCursor. " +
       "A hit is metadata only: pass its `eli` to read_statute for the " +
       "text, the outline of anchors and the consolidated versions. " +
-      "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. " +
-      'Under load it may answer status "running": not a failure. After retryAfterMs, repeat the call with continuation_token.',
+      "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     inputSchema: searchLegislationArgsSchema,
     inputNormalization: {
       country: countryNormalization({
@@ -426,6 +425,9 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "`url`: stella reader when served, else publisher; `source_url`: publisher.",
     inputSchema: readStatuteArgsSchema,
     inputNormalization: { eli: ELI_NORMALIZATION },
+    inputAbsence: {
+      as_of: AGENT_INPUT_ABSENCE.derived,
+    },
     access: "read",
     permissions: openMcpRead("public legislation corpus"),
     readClass: "public",
@@ -463,6 +465,9 @@ const LEGISLATION_TOOL_DEFINITIONS = [
         ...ELI_NORMALIZATION,
         invalidValueDisposition: "handler-owned",
       },
+    },
+    inputAbsence: {
+      "items[].as_of": AGENT_INPUT_ABSENCE.derived,
     },
     access: "read",
     permissions: openMcpRead("public legislation corpus"),
@@ -512,7 +517,10 @@ const legislationResourceName = (documentId: string): string =>
     }),
   );
 
-/** A resolution that names a text to read: one in force, or a Work's text as promulgated. */
+/**
+ * A resolution that names a text to read: the wording on record for the day,
+ * or a Work's text as promulgated. Whether it is in force is its status.
+ */
 type StatuteTextResolution = Extract<
   StatuteExpressionResolution,
   { type: "expression" | "promulgated-only" }
@@ -576,9 +584,24 @@ const missingText = ({
   });
 
 /**
- * The one place a resolver refusal becomes an agent-facing next step. The two
+ * Why no work answers to an identifier whose country these tools do not serve.
+ * The read is closed to it, so a miss does not say the work is unknown.
+ */
+const closedCountryOf = (eli: string) => {
+  const country = statuteIdentifierCountry(eli);
+  return country === null
+    ? null
+    : publicCountryUnavailable(country, {
+        domain: "legislation",
+        surface: "search",
+      });
+};
+
+/**
+ * The one place a resolver refusal becomes an agent-facing next step. The
  * refusals are different questions: a misspelled ELI is answered by a search,
- * a date the corpus does not cover by another date.
+ * a date the corpus does not cover by another date, and an identifier of a
+ * country that is not served by neither.
  */
 const statuteResolutionError = (
   refusal: StatuteResolutionRefusal,
@@ -587,9 +610,21 @@ const statuteResolutionError = (
   const { reason, basis, message } = statuteRefusal(refusal);
   let hint = uncoveredHint;
   switch (refusal.type) {
-    case "unknown-work":
+    case "unknown-work": {
+      const closed = closedCountryOf(basis.scope);
+      if (closed !== null) {
+        return legalNotFound({
+          message: closed.message,
+          hint: closed.hint,
+          legalAnswer: {
+            reason: closed.code,
+            basis: requestBasis(basis.scope),
+          },
+        });
+      }
       hint = FIND_THE_ELI_HINT;
       break;
+    }
     case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT:
       hint = `${describeInconsistentVersions(refusal.versions)} ${uncoveredHint}`;
       break;
@@ -612,34 +647,6 @@ const invalidCursorError = (toolName: LegislationToolName, cursor: string) =>
 // --- search_legislation ---------------------------------------------------
 
 type SearchLegislationData = v.InferInput<typeof SEARCH_LEGISLATION_PROJECTION>;
-type FinishedSearchLegislationData = Exclude<
-  SearchLegislationData,
-  { status: "running" }
->;
-
-export const createLegislationContinuation = (
-  options: Pick<
-    Parameters<typeof createToolContinuation>[1],
-    "store" | "ownerId" | "limits"
-  > = {},
-) =>
-  createToolContinuation<
-    typeof searchLegislationArgsSchema,
-    FinishedSearchLegislationData,
-    null
-  >(searchLegislationArgsSchema, { ...options, progress: () => null });
-
-export type LegislationContinuation = ReturnType<
-  typeof createLegislationContinuation
->;
-
-let legislationContinuation: LegislationContinuation | undefined;
-
-/** One per process, so concurrent calls on this task can find each other. */
-const getLegislationContinuation = (): LegislationContinuation => {
-  legislationContinuation ??= createLegislationContinuation();
-  return legislationContinuation;
-};
 
 const handleSearchLegislationTool: TypedMcpToolHandler<
   SearchLegislationData
@@ -648,26 +655,17 @@ const handleSearchLegislationTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { continuation_token: continuationToken, ...searchArgs } =
-    parsed.output;
-  return await runContinuablePublicRead({
+  return await runPublicSearch({
     toolName: SEARCH_LEGISLATION_TOOL,
-    continuation:
-      context.testDependencies?.legislationSearchContinuation ??
-      getLegislationContinuation(),
-    args: searchArgs,
-    continuationToken,
     context,
-    execute: async (workArgs) => await searchLegislationWork(workArgs, context),
-    finish: async (response) => await Promise.resolve(response),
+    execute: async () => await searchLegislationWork(parsed.output, context),
   });
 };
 
-/** The search itself; it may outlive the call that started it. */
 const searchLegislationWork = async (
   searchArgs: v.InferOutput<typeof searchLegislationArgsSchema>,
   context: AuthorizedMcpRequestContext,
-): Promise<InternalToolResult<FinishedSearchLegislationData>> => {
+): Promise<InternalToolResult<SearchLegislationData>> => {
   const {
     country,
     as_of: asOf,
@@ -679,9 +677,7 @@ const searchLegislationWork = async (
     query,
     status,
   } = searchArgs;
-  const limit = normalizeTenantPageLimit(
-    searchArgs.limit ?? DEFAULT_SEARCH_LIMIT,
-  );
+  const limit = normalizeTenantPageLimit(searchArgs.limit);
 
   const unavailable = publicCountryUnavailable(country, {
     domain: "legislation",
@@ -790,13 +786,10 @@ const isStatuteVersionsPage = (
 
 // Reader hrefs are UI navigation metadata; the tool keeps its established
 // publisher-ELI projection and does not carry browser-only canonical routes.
-const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) =>
-  page === null
-    ? null
-    : {
-        ...page,
-        items: page.items.map(({ amendingHref: _uiHref, ...item }) => item),
-      };
+const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) => ({
+  ...page,
+  items: page.items.map(({ amendingHref: _uiHref, ...item }) => item),
+});
 
 type ReadStatutePageContextOptions = {
   asOf: string | null;
@@ -855,9 +848,10 @@ const readStatutePageContext = async ({
   return {
     ...navigation,
     versions: versionsPage.items.map((version) => ({
-      amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
+      amendedBy: projectToolAmendmentPage(version.amendedBy),
       documentId: version.id,
       resourceName: legislationResourceName(version.id),
+      status: version.status,
       versionValidFrom: version.versionValidFrom,
       versionValidTo: version.versionValidTo,
       expressionKind: version.expressionKind,
@@ -906,16 +900,24 @@ const statuteMetadataFields = (
       }),
 });
 
+type ReadStatuteArgumentErrorOptions = {
+  path: string;
+  message: string;
+  hint: string;
+  reason: AgentInputRefusalReason;
+};
+
 /** A typed refusal of one input, naming the field to change. */
-const readStatuteArgumentError = (
-  path: string,
-  message: string,
-  hint: string,
-) =>
+const readStatuteArgumentError = ({
+  path,
+  message,
+  hint,
+  reason,
+}: ReadStatuteArgumentErrorOptions) =>
   structuredErrorResult({
     code: "validation_error",
     message,
-    issues: [{ path, message }],
+    issues: [{ path, message, reason }],
     hint,
   });
 
@@ -950,11 +952,13 @@ const readStatuteQuery = ({
   const after =
     cursor === undefined ? 0 : decodeStatuteQueryCursor({ ...scope, cursor });
   if (after === null) {
-    return readStatuteArgumentError(
-      "cursor",
-      "With query, cursor continues that query's matches; this one belongs to another query, consolidation or text window.",
-      "Send the nextCursor of this query unchanged with the same eli, as_of and query, or drop cursor to start over.",
-    );
+    return readStatuteArgumentError({
+      path: "cursor",
+      message:
+        "With query, cursor continues that query's matches; this one belongs to another query, consolidation or text window.",
+      hint: "Send the nextCursor of this query unchanged with the same eli, as_of and query, or drop cursor to start over.",
+      reason: AGENT_INPUT_REFUSAL_REASON.foreignCursor,
+    });
   }
   const found = searchStatuteProvisions({
     after,
@@ -996,11 +1000,12 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   }
   const { as_of: asOf, cursor, eli, language, query } = parsed.output;
   if (query !== undefined && corpusTokens(query).length === 0) {
-    return readStatuteArgumentError(
-      "query",
-      "query holds no word to match.",
-      "Send the words a matching provision must contain.",
-    );
+    return readStatuteArgumentError({
+      path: "query",
+      message: "query holds no word to match.",
+      hint: "Send the words a matching provision must contain.",
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
 
   const resolved = await (
@@ -1124,6 +1129,17 @@ const provisionRequestKey = (item: ProvisionRequest): string =>
     item.consolidation_id ?? null,
   ]);
 
+/**
+ * Whether a version read for a request is one it named. An identifier resolves
+ * to its work's versions under any spelling the publisher gives the work; a
+ * consolidation handle is the caller's own pairing and must match the work.
+ */
+const versionAnswers = (
+  version: Pick<LegislationProvisionVersion, "eli">,
+  request: ProvisionRequest,
+): boolean =>
+  request.consolidation_id === undefined || version.eli === request.eli;
+
 type ProvisionItemBuildResult =
   { type: "item"; item: ProvisionItemResult } | { type: "invalid-cursor" };
 
@@ -1198,16 +1214,22 @@ const provisionItemResult = ({
 }): ProvisionItemBuildResult => {
   const subject = { anchor: item.anchor, eli: item.eli };
   switch (resolution.type) {
-    case "unknown-work":
+    case "unknown-work": {
+      const closed = closedCountryOf(item.eli);
       return {
         type: "item",
         item: {
           ...subject,
-          basis: resolution.basis,
-          message: `No stored work matched this ELI. ${FIND_THE_ELI_HINT}`,
+          basis: closed === null ? resolution.basis : requestBasis(item.eli),
+          ...(closed === null ? {} : { reason: closed.code }),
+          message:
+            closed === null
+              ? `No stored work matched this ELI. ${FIND_THE_ELI_HINT}`
+              : `${closed.message} ${closed.hint}`,
           status: PROVISION_STATUS.notFound,
         },
       };
+    }
     case "uncovered-date":
     case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT: {
       const { basis, message } = statuteRefusal(resolution);
@@ -1237,7 +1259,7 @@ const provisionItemResult = ({
         asOf: resolution.asOf,
         completeness: "unchecked",
       } as const;
-      if (version === undefined || version.eli !== item.eli) {
+      if (version === undefined || !versionAnswers(version, item)) {
         return {
           type: "item",
           item: {
@@ -1255,7 +1277,7 @@ const provisionItemResult = ({
         url: buildLegislationDocumentAppUrl({
           country: version.country,
           documentId: version.id,
-          eli: item.eli,
+          eli: version.eli,
           slug: version.slug,
           version: version.versionValidFrom,
           anchor: item.anchor,
@@ -1267,7 +1289,7 @@ const provisionItemResult = ({
         ...provisionCitationField({
           anchor: item.anchor,
           country: version.country,
-          eli: item.eli,
+          eli: version.eli,
         }),
       };
       // A structure is read only where the licence permits it, so a
@@ -1363,6 +1385,7 @@ const provisionItemResult = ({
           documentId: version.id,
           resourceName: legislationResourceName(version.id),
           status: PROVISION_STATUS.found,
+          documentStatus: version.documentStatus,
           versionValidFrom: version.versionValidFrom,
           versionValidTo: version.versionValidTo,
           wordingCheck: wordingCheck(version, resolution.asOf),
@@ -1431,11 +1454,12 @@ const parseProvisionEntries = (
               {
                 message: "Pass consolidation_id or as_of, not both",
                 path: "items[].consolidation_id",
+                reason: AGENT_INPUT_REFUSAL_REASON.conflict,
               },
             ],
             message: "Pass consolidation_id or as_of, not both",
             status: PROVISION_STATUS.invalid,
-            basis: requestBasis(index),
+            basis: requestBasis(`items[${String(index)}]`),
           },
         };
       }
@@ -1450,10 +1474,16 @@ const parseProvisionEntries = (
         type: "invalid",
         result: {
           index,
-          issues: [{ message, path: `items[].${conflict.old}` }],
+          issues: [
+            {
+              message,
+              path: `items[].${conflict.old}`,
+              reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+            },
+          ],
           message,
           status: PROVISION_STATUS.invalid,
-          basis: requestBasis(index),
+          basis: requestBasis(`items[${String(index)}]`),
         },
       };
     }
@@ -1462,11 +1492,10 @@ const parseProvisionEntries = (
       type: "invalid",
       result: {
         index,
-        issues,
-        message:
-          issues.at(0)?.message ?? "This entry does not match items[]'s shape",
+        issues: [...issues],
+        message: issues[0].message,
         status: PROVISION_STATUS.invalid,
-        basis: requestBasis(index),
+        basis: requestBasis(`items[${String(index)}]`),
       },
     };
   });
@@ -1556,22 +1585,26 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
 
   // Each AST is an object-storage hop, so the fan-out is bounded rather than
   // one read per requested item.
-  const requestedElisByDocumentId = new Map<string, Set<string>>();
-  for (const [key, resolution] of resolutionsByKey) {
-    if (!namesStatuteText(resolution)) {
-      continue;
-    }
-    const request = requestsByKey.get(key) ?? panic("Lost a provision request");
-    const id = String(resolution.id);
-    const requestedElis = requestedElisByDocumentId.get(id) ?? new Set();
-    requestedElis.add(request.eli);
-    requestedElisByDocumentId.set(id, requestedElis);
-  }
+  const requestsByDocumentId = Map.groupBy(
+    [...resolutionsByKey].flatMap(([key, resolution]) =>
+      namesStatuteText(resolution)
+        ? [
+            {
+              documentId: String(resolution.id),
+              request:
+                requestsByKey.get(key) ?? panic("Lost a provision request"),
+            },
+          ]
+        : [],
+    ),
+    ({ documentId }) => documentId,
+  );
   const readable = versions.filter(
     (version) =>
       version.allowsDerivedAi &&
-      requestedElisByDocumentId.get(String(version.id))?.has(version.eli) ===
-        true,
+      requestsByDocumentId
+        .get(String(version.id))
+        ?.some(({ request }) => versionAnswers(version, request)) === true,
   );
   const readBlocks =
     context.testDependencies?.readVersionBlocks ?? readVersionBlocks;
@@ -1616,10 +1649,16 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
               "Invalid text_cursor. Retry this entry without text_cursor to read its current wording.";
             return {
               index,
-              issues: [{ message, path: "items[].text_cursor" }],
+              issues: [
+                {
+                  message,
+                  path: "items[].text_cursor",
+                  reason: AGENT_INPUT_REFUSAL_REASON.foreignCursor,
+                },
+              ],
               message,
               status: PROVISION_STATUS.invalid,
-              basis: requestBasis(index),
+              basis: requestBasis(`items[${String(index)}]`),
             } satisfies ProvisionItemResult;
           }
           default:
@@ -1657,9 +1696,7 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
     language,
     text_cursor: textCursor,
   } = parsed.output;
-  const limit = normalizeTenantPageLimit(
-    parsed.output.limit ?? LIMITS.legislationProvisionHistoryPageSizeDefault,
-  );
+  const limit = normalizeTenantPageLimit(parsed.output.limit);
 
   // The history walks the whole Work, so it resolves the Work rather than a
   // consolidation applicable today: a repealed, expired or not-yet-effective
@@ -1728,6 +1765,7 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
       resourceName: legislationResourceName(item.documentId),
       versionValidFrom: item.versionValidFrom,
       versionValidTo: item.versionValidTo,
+      documentStatus: item.documentStatus,
       expressionKind: item.expressionKind,
       windowDisposition: item.windowDisposition,
       windowDispositionBasis: item.windowDispositionBasis,

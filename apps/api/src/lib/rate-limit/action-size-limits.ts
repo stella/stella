@@ -1,10 +1,10 @@
 import { Result, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { declareFingerprintFields } from "@stll/errors";
 
 import { reframeBoundedRequest } from "@/api/http/request-body";
 import type { BoundedRequest } from "@/api/http/request-body";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -95,7 +95,9 @@ export const getActionSizePolicy = (
   return Result.ok({ requestBytes, responseBytes, pageSize });
 };
 
-const tenantPolicy = new AsyncLocalStorage<ActionSizePolicy>();
+const tenantPolicy = contextStore<ActionSizePolicy>(
+  "rate-limit.action-size-policy",
+);
 
 export const getTenantActionSizePolicy = (): ActionSizePolicy | undefined =>
   tenantPolicy.getStore();
@@ -228,7 +230,10 @@ export const boundActionJsonResponse = async (
       headers.delete("content-encoding");
       headers.delete("etag");
       headers.delete("content-disposition");
-      return new Response(refused.body, { status: refused.status, headers });
+      return new Response(refused.body, {
+        status: refused.status,
+        headers: [...headers],
+      });
     }
     chunks.push(chunk);
   }
@@ -249,6 +254,6 @@ export const boundActionJsonResponse = async (
   return new Response(body, {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers,
+    headers: [...response.headers],
   });
 };

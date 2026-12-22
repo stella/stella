@@ -1,5 +1,39 @@
 # @stll/agent-input
 
+## 0.7.4
+
+### Patch Changes
+
+- [#11927](https://github.com/stella/stella/pull/11927) [`4ae8ffe`](https://github.com/stella/stella/commit/4ae8ffe6785a3617cd80535c3b46c5397940e165) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `normalizeEli` takes an optional `readAddress` reader for work addresses that are neither an ELI nor a URN.
+
+## 0.7.3
+
+### Patch Changes
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Parse decimal and grouping separators without allocating arrays of substrings.
+
+## 0.7.2
+
+### Patch Changes
+
+- [#11725](https://github.com/stella/stella/pull/11725) [`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh fuzzy search, DOCX processing, link detection and icon dependencies. The UI packages now require @atlaskit/pragmatic-drag-and-drop 4.0.1 or later within version 4.
+
+## 0.7.1
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/text-normalize@0.9.2
+  - @stll/country-codes@0.2.1
+  - @stll/template-conditions@0.7.2
+
+## 0.7.0
+
+### Minor Changes
+
+- [#11348](https://github.com/stella/stella/pull/11348) [`ad3d098`](https://github.com/stella/stella/commit/ad3d0989ab73364dcef92a6c1b0ef60dabb11c8a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Every ask now carries `reason`, a closed word from the new `AGENT_INPUT_REFUSAL_REASON` set, and `AgentInputNormalizationIssue` carries it too; `isAgentInputRefusalReason` checks a value read off the wire. `askForFix` requires the reason. Enum values read across word separators, and `normalizeCountry` reads corpus jurisdiction adjectives, locale-tag regions and one-item lists while asking about two countries in one input. A locale tag reads its region only where CLDR has the two agree: the region is the language's home, or the language is the region's main one (`cs-CZ`, `en-GB`); a retired language code asks, and so does a first part that is itself a country's code unless the tag is in tag casing and that country is the language's home (`de-AT`). An input with a negation word never reads as a country. A placeholder in an optional property reads as left out only where the property declares that absence filters nothing, by the `filter` kind or the new `x-stella-absence: "no_filter"` keyword (`AGENT_INPUT_ABSENCE_KEY`); every other one asks, and so does one beside a cursor marked by `normalizeAgentInput`'s new `cursorKeyword`. An empty string in an optional property is an omission, as `null` is. A property that declares the `string-list` kind reads its items by their own schema, as an undeclared list does. `readFlatEntryAsBatch` reads one entry sent beside its batch as a batch of that entry, through `$ref`, `anyOf` and `oneOf`, only on a closed schema, and asks when a sent key names both an argument and an entry field.
+
 ## 0.6.4
 
 ### Patch Changes

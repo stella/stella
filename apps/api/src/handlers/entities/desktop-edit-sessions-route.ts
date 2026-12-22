@@ -30,6 +30,7 @@ import {
   statusDesktopEditSessionHeadersSchema,
   statusDesktopEditSessionParamsSchema,
 } from "@/api/handlers/entities/status-desktop-edit-session";
+import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import { routes } from "@/api/http/route";
 import type { DesktopHandoffAuthorizationDependencies } from "@/api/lib/business-registries/desktop/handoff-auth";
 import { defineEndpoint } from "@/api/lib/endpoints";
@@ -64,6 +65,7 @@ const sessionStatus = defineEndpoint.public(
 const sessionEvents = defineEndpoint.public(
   {
     effect: "unverified",
+    responseMediaType: SSE_MEDIA_TYPE,
     headers: desktopEditSessionEventsHeadersSchema,
     params: desktopEditSessionEventsParamsSchema,
   },

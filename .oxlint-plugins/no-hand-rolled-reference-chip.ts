@@ -27,7 +27,7 @@
 //
 // Tests are exempt: they spell hrefs as fixtures.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -105,7 +105,7 @@ const importedFrom = (
   name: string,
 ): boolean => table.get(source)?.has(name) === true;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-rolled-reference-chip" },
   rules: {
     "no-hand-rolled-reference-chip": {
@@ -235,4 +235,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

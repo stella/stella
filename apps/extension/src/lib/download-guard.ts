@@ -602,7 +602,7 @@ const parseNotices = (input: unknown): DownloadNotices =>
       }
     : NO_NOTICES;
 
-const readNotices = async (): Promise<DownloadNotices> => {
+export const readDownloadNotices = async (): Promise<DownloadNotices> => {
   const stored = await chrome.storage.session.get(
     BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY,
   );
@@ -656,7 +656,7 @@ export const recordDownloadNotice = async (
 const applyDownloadNotice = async (
   outcome: keyof DownloadNotices,
 ): Promise<void> => {
-  const previous = await readNotices();
+  const previous = await readDownloadNotices();
   const next = { ...previous, [outcome]: previous[outcome] + 1 };
   await chrome.storage.session.set({
     [BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY]: next,
@@ -1304,7 +1304,7 @@ export const saveShownPdf = async ({
  */
 export const takeDownloadNotices = async (): Promise<DownloadNotices> =>
   await serializeNotices(async () => {
-    const notices = await readNotices();
+    const notices = await readDownloadNotices();
     await chrome.storage.session.remove(BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY);
     await chrome.action.setBadgeText({ text: "" });
     // The worker restores the connection tooltip once the notices are gone.

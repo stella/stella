@@ -47,6 +47,28 @@ impl DesktopFeature {
   }
 }
 
+/// Whether the member's role may use AI, for AI this computer runs itself:
+/// the API checks the same permission for what goes through it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AiUse {
+  /// Nothing says so yet: not read, or not answered.
+  #[default]
+  Unknown,
+  Permitted,
+  Withheld,
+}
+
+impl AiUse {
+  /// Anything but the two answers the contract names says nothing.
+  pub fn from_status(status: &str) -> Self {
+    match status {
+      "permitted" => Self::Permitted,
+      "withheld" => Self::Withheld,
+      _ => Self::Unknown,
+    }
+  }
+}
+
 /// What one read learned about the linked account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountDecision {
@@ -69,6 +91,7 @@ pub enum AccountDecision {
     namespace: String,
     expires_at: DateTime<Utc>,
     enabled: HashSet<DesktopFeature>,
+    ai_use: AiUse,
   },
 }
 
@@ -157,6 +180,15 @@ impl GateState {
     }
   }
 
+  fn ai_use(&self, now: DateTime<Utc>) -> AiUse {
+    match &self.decision {
+      Decision::Read(AccountDecision::Answered {
+        expires_at, ai_use, ..
+      }) if *expires_at > now => *ai_use,
+      Decision::Undecided | Decision::Read(_) => AiUse::Unknown,
+    }
+  }
+
   fn namespace(&self) -> Option<&String> {
     match &self.decision {
       Decision::Undecided | Decision::Read(AccountDecision::SignedOut) => None,
@@ -228,6 +260,19 @@ impl FeatureGates {
 
   pub fn access(&self, feature: DesktopFeature) -> FeatureAccess {
     self.access_at(feature, Utc::now())
+  }
+
+  /// Whether the linked account's role may use AI; unknown whenever that
+  /// cannot be read or its credential expired.
+  pub fn ai_use(&self) -> AiUse {
+    self.ai_use_at(Utc::now())
+  }
+
+  fn ai_use_at(&self, now: DateTime<Utc>) -> AiUse {
+    self
+      .0
+      .read()
+      .map_or(AiUse::Unknown, |state| state.ai_use(now))
   }
 
   /// Off whenever the decision cannot be read or its account expired.
@@ -359,6 +404,7 @@ pub(crate) fn answered(
     namespace: namespace.into(),
     expires_at: Utc::now() + chrono::Duration::hours(1),
     enabled,
+    ai_use: AiUse::Unknown,
   }
 }
 
@@ -454,6 +500,7 @@ mod tests {
           namespace: "a".into(),
           expires_at: now - chrono::Duration::seconds(1),
           enabled: HashSet::from([DesktopFeature::ActivityTimeline]),
+          ai_use: AiUse::Permitted,
         },
         OffReason::SignedOut,
         Some("a"),
@@ -541,6 +588,7 @@ mod tests {
           namespace: "a".into(),
           expires_at,
           enabled: HashSet::from([DesktopFeature::ActivityTimeline]),
+          ai_use: AiUse::Permitted,
         },
       )
       .unwrap();
@@ -555,6 +603,40 @@ mod tests {
       gates.access_at(DesktopFeature::ActivityTimeline, expires_at),
       FeatureAccess::Off(OffReason::SignedOut)
     );
+    assert_eq!(
+      gates.ai_use_at(expires_at - chrono::Duration::seconds(1)),
+      AiUse::Permitted
+    );
+    assert_eq!(gates.ai_use_at(expires_at), AiUse::Unknown);
+  }
+
+  #[test]
+  fn ai_use_is_unknown_until_answered_and_again_once_the_account_changes() {
+    let gates = FeatureGates::default();
+    assert_eq!(gates.ai_use(), AiUse::Unknown);
+    for answer in [AiUse::Permitted, AiUse::Withheld] {
+      let install = |decision| {
+        gates
+          .install(gates.generation().unwrap(), decision)
+          .unwrap()
+      };
+      install(AccountDecision::Answered {
+        namespace: "a".into(),
+        expires_at: Utc::now() + chrono::Duration::hours(1),
+        enabled: HashSet::new(),
+        ai_use: answer,
+      });
+      assert_eq!(gates.ai_use(), answer);
+      // The server is not reached: the last answer stands.
+      install(AccountDecision::Unconfirmed {
+        namespace: "a".into(),
+        expires_at: Utc::now() + chrono::Duration::hours(1),
+      });
+      assert_eq!(gates.ai_use(), answer);
+      gates.invalidate();
+      assert_eq!(gates.ai_use(), AiUse::Unknown);
+      gates.finish_account_change();
+    }
   }
 
   #[test]
@@ -572,6 +654,7 @@ mod tests {
       namespace: "a".into(),
       expires_at: Utc::now() - chrono::Duration::seconds(1),
       enabled: HashSet::from([DesktopFeature::ActivityTimeline]),
+      ai_use: AiUse::Unknown,
     });
     assert!(!gates.is_enabled(DesktopFeature::ActivityTimeline));
     assert_eq!(

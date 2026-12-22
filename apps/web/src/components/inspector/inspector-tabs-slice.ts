@@ -1,5 +1,6 @@
 import { panic } from "better-result";
-import { current, type Draft } from "immer";
+
+import { pushEach } from "@stll/collections";
 
 import { forgetDocxDocuments } from "@/components/docx/docx-document-cache";
 import {
@@ -22,6 +23,7 @@ import type {
   InspectorFocusIntent,
   InspectorTab,
   InspectorTabsSet,
+  InspectorTabsState,
   InspectorTabsStore,
   MatterTabId,
   OpenTabsArgs,
@@ -64,19 +66,20 @@ const isMainViewBoundTab = (tab: InspectorTab): boolean => {
 };
 
 const dropSupersededFileSuggestion = (
-  state: Pick<InspectorTabsStore, "reviveSuggestion">,
+  reviveSuggestion: InspectorTabsState["reviveSuggestion"],
   tab: Pick<FileTab, "id" | "entityId">,
-) => {
-  const suggestion = state.reviveSuggestion;
-  if (suggestion === null) {
-    return;
+): InspectorTabsState["reviveSuggestion"] => {
+  if (reviveSuggestion === null) {
+    return null;
   }
   if (
-    suggestion.id === tab.id ||
-    (suggestion.type === "pdf" && suggestion.entityId === tab.entityId)
+    reviveSuggestion.id === tab.id ||
+    (reviveSuggestion.type === "pdf" &&
+      reviveSuggestion.entityId === tab.entityId)
   ) {
-    state.reviveSuggestion = null;
+    return null;
   }
+  return reviveSuggestion;
 };
 
 const FILE_TAB_RENDER_ID_POLICY = {
@@ -88,29 +91,34 @@ type UpsertFileTabOptions = {
   renderIdPolicy: (typeof FILE_TAB_RENDER_ID_POLICY)[keyof typeof FILE_TAB_RENDER_ID_POLICY];
 };
 
-const normalizeFileTabFacet = (tab: Draft<FileTab>): void => {
+const normalizeFileTabFacet = (tab: FileTab): FileTab => {
   if (
     tab.facet === "attachments" &&
     !isEmailFile({ fileName: tab.fileName, mimeType: tab.mimeType })
   ) {
-    tab.facet = "preview";
+    return { ...tab, facet: "preview" };
   }
+  return tab;
 };
 
 const activateInspectorTab = (
-  state: Draft<InspectorTabsStore>,
+  state: Pick<
+    InspectorTabsState,
+    "tabs" | "groupAssignments" | "collapsedGroupIds"
+  >,
   id: string,
-): void => {
+): Pick<InspectorTabsState, "activeId" | "collapsedGroupIds"> => {
   const tab = state.tabs.find((candidate) => candidate.id === id);
+  let collapsedGroupIds = state.collapsedGroupIds;
   if (tab !== undefined) {
     const groupId = getInspectorTabGroupId(state, tab);
-    if (groupId !== null) {
-      state.collapsedGroupIds = state.collapsedGroupIds.filter(
+    if (groupId !== null && collapsedGroupIds.includes(groupId)) {
+      collapsedGroupIds = collapsedGroupIds.filter(
         (candidate) => candidate !== groupId,
       );
     }
   }
-  state.activeId = id;
+  return { activeId: id, collapsedGroupIds };
 };
 
 /**
@@ -119,122 +127,184 @@ const activateInspectorTab = (
  * the opener shows the pane only for a tab it brought forward.
  */
 const focusOpenedTab = (
-  state: Draft<InspectorTabsStore>,
+  state: Pick<
+    InspectorTabsState,
+    | "tabs"
+    | "groupAssignments"
+    | "collapsedGroupIds"
+    | "activeId"
+    | "activationSeq"
+  >,
   id: string,
   focus: InspectorFocusIntent,
-): boolean => {
+): {
+  focused: boolean;
+  activeId: string | null;
+  collapsedGroupIds: string[];
+  activationSeq: number;
+} => {
   const idle =
     state.activeId === null ||
     !state.tabs.some((tab) => tab.id === state.activeId);
   if (focus === INSPECTOR_FOCUS_INTENT.ifIdle && !idle) {
-    return false;
+    return {
+      focused: false,
+      activeId: state.activeId,
+      collapsedGroupIds: state.collapsedGroupIds,
+      activationSeq: state.activationSeq,
+    };
   }
-  activateInspectorTab(state, id);
-  state.activationSeq += 1;
-  return true;
+  return {
+    focused: true,
+    ...activateInspectorTab(state, id),
+    activationSeq: state.activationSeq + 1,
+  };
 };
 
 const removeGroupAssignment = (
-  state: Draft<InspectorTabsStore>,
+  groupAssignments: InspectorTabsState["groupAssignments"],
   tabId: string,
-): void => {
-  state.groupAssignments = Object.fromEntries(
-    Object.entries(state.groupAssignments).filter(([id]) => id !== tabId),
+): InspectorTabsState["groupAssignments"] => {
+  if (!Object.hasOwn(groupAssignments, tabId)) {
+    return groupAssignments;
+  }
+  return Object.fromEntries(
+    Object.entries(groupAssignments).filter(([id]) => id !== tabId),
   );
+};
+
+const removeGroupAssignments = (
+  groupAssignments: InspectorTabsState["groupAssignments"],
+  tabIds: ReadonlySet<string>,
+): InspectorTabsState["groupAssignments"] => {
+  const entries = Object.entries(groupAssignments);
+  const filtered = entries.filter(([id]) => !tabIds.has(id));
+  return filtered.length === entries.length
+    ? groupAssignments
+    : Object.fromEntries(filtered);
+};
+
+const renameGroupAssignment = (
+  groupAssignments: InspectorTabsState["groupAssignments"],
+  fromId: string,
+  toId: string,
+): InspectorTabsState["groupAssignments"] => {
+  if (fromId === toId || !Object.hasOwn(groupAssignments, fromId)) {
+    return groupAssignments;
+  }
+  return {
+    ...removeGroupAssignment(groupAssignments, fromId),
+    [toId]: groupAssignments[fromId] ?? null,
+  };
+};
+
+type UpsertFileTabResult = {
+  tabs: InspectorTab[];
+  groupAssignments: InspectorTabsState["groupAssignments"];
+  previousId: string | null;
 };
 
 /** Focus-neutral: the caller owns `activeId`. Returns the id the matching
  *  tab had before this upsert, or null when a tab was inserted, so callers
  *  that follow focus across an id replacement can do so. */
 const upsertFileTab = (
-  state: Draft<InspectorTabsStore>,
+  state: Pick<InspectorTabsState, "tabs" | "groupAssignments">,
   tab: Omit<FileTab, "type">,
   { renderIdPolicy }: UpsertFileTabOptions,
-): string | null => {
+): UpsertFileTabResult => {
   const matchIndex = state.tabs.findIndex(
     (candidate) =>
       candidate.type === "pdf" &&
       (candidate.entityId === tab.entityId || candidate.id === tab.id),
   );
   if (matchIndex === -1) {
-    state.tabs.push({ type: "pdf", renderId: createUuid(), ...tab });
-    return null;
+    return {
+      tabs: [...state.tabs, { type: "pdf", renderId: createUuid(), ...tab }],
+      groupAssignments: state.groupAssignments,
+      previousId: null,
+    };
   }
 
   const existing = state.tabs[matchIndex];
   if (existing?.type !== "pdf") {
-    return null;
+    return {
+      tabs: state.tabs,
+      groupAssignments: state.groupAssignments,
+      previousId: null,
+    };
   }
 
   const previousId = existing.id;
-  existing.id = tab.id;
-  if (
-    previousId !== tab.id &&
-    Object.hasOwn(state.groupAssignments, previousId)
-  ) {
-    state.groupAssignments[tab.id] = state.groupAssignments[previousId] ?? null;
-    removeGroupAssignment(state, previousId);
-  }
-  existing.entityId = tab.entityId;
-  existing.workspaceId = tab.workspaceId;
-  existing.justificationFieldId = tab.justificationFieldId;
-  existing.propertyId = tab.propertyId;
-  existing.metadataLane = tab.metadataLane;
+  const groupAssignments = renameGroupAssignment(
+    state.groupAssignments,
+    previousId,
+    tab.id,
+  );
   // A caller that names a facet asks for it even when the file is already
   // open; one that names none keeps the facet the reader chose.
-  if (tab.facet !== undefined) {
-    existing.facet = tab.facet;
+  const updated = normalizeFileTabFacet({
+    ...existing,
+    id: tab.id,
+    entityId: tab.entityId,
+    workspaceId: tab.workspaceId,
+    justificationFieldId: tab.justificationFieldId,
+    propertyId: tab.propertyId,
+    metadataLane: tab.metadataLane,
+    facet: tab.facet ?? existing.facet,
+    label: tab.label || existing.label,
+    fileName: tab.fileName,
+    mimeType: tab.mimeType ?? existing.mimeType,
+    encrypted:
+      previousId !== tab.id || tab.encrypted !== undefined
+        ? tab.encrypted
+        : existing.encrypted,
+    pdfFileId: tab.pdfFileId,
+    renderId:
+      renderIdPolicy === FILE_TAB_RENDER_ID_POLICY.always ||
+      previousId !== tab.id
+        ? createUuid()
+        : existing.renderId,
+  });
+  const tabs: InspectorTab[] = [];
+  for (let index = 0; index < state.tabs.length; index += 1) {
+    const candidate = state.tabs[index];
+    if (candidate === undefined) {
+      continue;
+    }
+    if (index === matchIndex) {
+      tabs.push(updated);
+    } else if (!(
+      candidate.type === "pdf" &&
+      (candidate.entityId === tab.entityId || candidate.id === tab.id)
+    )) {
+      tabs.push(candidate);
+    }
   }
-  if (tab.label) {
-    existing.label = tab.label;
-  }
-  existing.fileName = tab.fileName;
-  if (tab.mimeType !== undefined) {
-    existing.mimeType = tab.mimeType;
-  }
-  normalizeFileTabFacet(existing);
-  if (previousId !== tab.id || tab.encrypted !== undefined) {
-    existing.encrypted = tab.encrypted;
-  }
-  existing.pdfFileId = tab.pdfFileId;
-  if (
-    renderIdPolicy === FILE_TAB_RENDER_ID_POLICY.always ||
-    previousId !== tab.id
-  ) {
-    existing.renderId = createUuid();
-  }
-  state.tabs = state.tabs.filter(
-    (candidate, index) =>
-      index === matchIndex ||
-      !(
-        candidate.type === "pdf" &&
-        (candidate.entityId === tab.entityId || candidate.id === tab.id)
-      ),
-  );
-  return previousId;
+  return { tabs, groupAssignments, previousId };
 };
 
 /** Mirror of `upsertFileTab` for task tabs: focus-neutral, and keeps an
  *  existing tab's `creationStatus`. */
-const upsertTaskTab = (state: Draft<InspectorTabsStore>, tab: TaskTab) => {
-  const existing = state.tabs.find((candidate) => candidate.id === tab.id);
-  if (!existing) {
-    // Copy so the store never aliases (and immer never freezes) the
-    // caller's object.
-    state.tabs.push({ ...tab });
-    return;
+const upsertTaskTab = (tabs: InspectorTab[], tab: TaskTab): InspectorTab[] => {
+  const index = tabs.findIndex((candidate) => candidate.id === tab.id);
+  if (index === -1) {
+    // Copy so the store never aliases the caller's object.
+    return [...tabs, { ...tab }];
   }
-  if (existing.type !== "task") {
-    return;
+  const existing = tabs[index];
+  if (existing?.type !== "task") {
+    return tabs;
   }
-  if (tab.label) {
-    existing.label = tab.label;
-  }
-  existing.openedFrom = tab.openedFrom ?? "task";
-  if (tab.isNew) {
-    existing.isNew = true;
-  }
-  existing.workspaceId = tab.workspaceId;
+  const updated: TaskTab = {
+    ...existing,
+    label: tab.label || existing.label,
+    openedFrom: tab.openedFrom ?? "task",
+    isNew: tab.isNew ? true : existing.isNew,
+    workspaceId: tab.workspaceId,
+  };
+  return tabs.map((candidate, candidateIndex) =>
+    candidateIndex === index ? updated : candidate,
+  );
 };
 
 type ChatTabThreadIdArgs = Pick<
@@ -278,25 +348,47 @@ const openTabs = (
     panic("openTabs was given an activeId outside its targets");
   }
   set((state) => {
+    let tabs = state.tabs;
+    let groupAssignments = state.groupAssignments;
+    let reviveSuggestion = state.reviveSuggestion;
     for (const target of targets) {
       switch (target.type) {
-        case "pdf":
-          upsertFileTab(state, target, {
+        case "pdf": {
+          const result = upsertFileTab({ tabs, groupAssignments }, target, {
             renderIdPolicy: FILE_TAB_RENDER_ID_POLICY.whenIdChanges,
           });
-          dropSupersededFileSuggestion(state, target);
+          tabs = result.tabs;
+          groupAssignments = result.groupAssignments;
+          reviveSuggestion = dropSupersededFileSuggestion(
+            reviveSuggestion,
+            target,
+          );
           break;
+        }
         case "task":
-          upsertTaskTab(state, target);
+          tabs = upsertTaskTab(tabs, target);
           break;
         default:
           target satisfies never;
           panic("Unhandled inspector open target");
       }
     }
-    activateInspectorTab(state, activeId);
-    state.activationSeq += 1;
-    state.minimized = false;
+    const activated = activateInspectorTab(
+      {
+        tabs,
+        groupAssignments,
+        collapsedGroupIds: state.collapsedGroupIds,
+      },
+      activeId,
+    );
+    return {
+      tabs,
+      groupAssignments,
+      reviveSuggestion,
+      ...activated,
+      activationSeq: state.activationSeq + 1,
+      minimized: false,
+    };
   });
 };
 
@@ -346,21 +438,29 @@ export const createInspectorTabsSlice = (
 
   createGroup: ({ name, color }) => {
     const id = `custom:${createUuid()}`;
-    set((state) => {
-      state.groups.push({ id, type: "custom", name, color });
-    });
+    set((state) => ({
+      groups: [...state.groups, { id, type: "custom", name, color }],
+    }));
     return id;
   },
 
   updateGroup: ({ id, name, color }) =>
     set((state) => {
-      const group = state.groups.find(
+      const index = state.groups.findIndex(
         (candidate) => candidate.id === id && candidate.type === "custom",
       );
-      if (group?.type === "custom") {
-        group.name = name;
-        group.color = color;
+      if (index === -1) {
+        return state;
       }
+      const group = state.groups[index];
+      if (group?.type !== "custom") {
+        return state;
+      }
+      return {
+        groups: state.groups.map((candidate, candidateIndex) =>
+          candidateIndex === index ? { ...group, name, color } : candidate,
+        ),
+      };
     }),
 
   removeGroup: (id) =>
@@ -370,23 +470,27 @@ export const createInspectorTabsSlice = (
           (group) => group.id === id && group.type === "custom",
         )
       ) {
-        return;
+        return state;
       }
-      state.groups = state.groups.filter((group) => group.id !== id);
-      state.collapsedGroupIds = state.collapsedGroupIds.filter(
-        (groupId) => groupId !== id,
+      const groupAssignments = Object.fromEntries(
+        Object.entries(state.groupAssignments).map(([tabId, groupId]) => [
+          tabId,
+          groupId === id ? null : groupId,
+        ]),
       );
-      for (const [tabId, groupId] of Object.entries(state.groupAssignments)) {
-        if (groupId === id) {
-          state.groupAssignments[tabId] = null;
-        }
-      }
+      return {
+        groups: state.groups.filter((group) => group.id !== id),
+        collapsedGroupIds: state.collapsedGroupIds.filter(
+          (groupId) => groupId !== id,
+        ),
+        groupAssignments,
+      };
     }),
 
   setTabGroup: (tabId, groupId) =>
     set((state) => {
       if (!state.tabs.some((tab) => tab.id === tabId)) {
-        return;
+        return state;
       }
       if (
         groupId !== null &&
@@ -395,29 +499,39 @@ export const createInspectorTabsSlice = (
       ) {
         panic("Cannot assign an Inspector tab to a missing group");
       }
-      state.groupAssignments[tabId] = groupId;
-      if (state.activeId === tabId && groupId !== null) {
-        state.collapsedGroupIds = state.collapsedGroupIds.filter(
-          (candidate) => candidate !== groupId,
-        );
-      }
+      const groupAssignments = {
+        ...state.groupAssignments,
+        [tabId]: groupId,
+      };
+      const collapsedGroupIds =
+        state.activeId === tabId &&
+        groupId !== null &&
+        state.collapsedGroupIds.includes(groupId)
+          ? state.collapsedGroupIds.filter((candidate) => candidate !== groupId)
+          : state.collapsedGroupIds;
+      return { groupAssignments, collapsedGroupIds };
     }),
 
   toggleGroupCollapsed: (id) =>
     set((state) => {
-      const index = state.collapsedGroupIds.indexOf(id);
-      if (index === -1) {
-        state.collapsedGroupIds.push(id);
-      } else {
-        state.collapsedGroupIds.splice(index, 1);
-      }
+      const exists = state.collapsedGroupIds.includes(id);
+      return {
+        collapsedGroupIds: exists
+          ? state.collapsedGroupIds.filter((groupId) => groupId !== id)
+          : [...state.collapsedGroupIds, id],
+      };
     }),
 
   expandGroup: (id) =>
     set((state) => {
-      state.collapsedGroupIds = state.collapsedGroupIds.filter(
-        (groupId) => groupId !== id,
-      );
+      if (!state.collapsedGroupIds.includes(id)) {
+        return state;
+      }
+      return {
+        collapsedGroupIds: state.collapsedGroupIds.filter(
+          (groupId) => groupId !== id,
+        ),
+      };
     }),
 
   openFile: (tab) => {
@@ -434,17 +548,36 @@ export const createInspectorTabsSlice = (
 
   openFileForEntity: (tab) =>
     set((state) => {
-      const previousId = upsertFileTab(state, tab, {
+      const { tabs, groupAssignments, previousId } = upsertFileTab(state, tab, {
         renderIdPolicy: FILE_TAB_RENDER_ID_POLICY.always,
       });
       // Focus follows only a fresh tab or the tab that was already focused;
       // an entity-driven refresh must not steal focus from another tab.
-      if (previousId === null || state.activeId === previousId) {
-        activateInspectorTab(state, tab.id);
-      }
-      state.activationSeq += 1;
-      state.minimized = false;
-      dropSupersededFileSuggestion(state, tab);
+      const activated =
+        previousId === null || state.activeId === previousId
+          ? activateInspectorTab(
+              {
+                tabs,
+                groupAssignments,
+                collapsedGroupIds: state.collapsedGroupIds,
+              },
+              tab.id,
+            )
+          : {
+              activeId: state.activeId,
+              collapsedGroupIds: state.collapsedGroupIds,
+            };
+      return {
+        tabs,
+        groupAssignments,
+        ...activated,
+        activationSeq: state.activationSeq + 1,
+        minimized: false,
+        reviveSuggestion: dropSupersededFileSuggestion(
+          state.reviveSuggestion,
+          tab,
+        ),
+      };
     }),
 
   openTask: ({
@@ -474,17 +607,30 @@ export const createInspectorTabsSlice = (
   openPendingTask: ({ workspaceId, label = "" }) => {
     const pendingTaskId = `pending-task:${createUuid()}`;
     set((state) => {
-      state.tabs.push({
-        type: "task",
-        id: pendingTaskId,
-        creationStatus: "pending",
-        label,
-        isNew: true,
-        workspaceId,
-      });
-      activateInspectorTab(state, pendingTaskId);
-      state.activationSeq += 1;
-      state.minimized = false;
+      const tabs: InspectorTab[] = [
+        ...state.tabs,
+        {
+          type: "task",
+          id: pendingTaskId,
+          creationStatus: "pending",
+          label,
+          isNew: true,
+          workspaceId,
+        },
+      ];
+      return {
+        tabs,
+        ...activateInspectorTab(
+          {
+            tabs,
+            groupAssignments: state.groupAssignments,
+            collapsedGroupIds: state.collapsedGroupIds,
+          },
+          pendingTaskId,
+        ),
+        activationSeq: state.activationSeq + 1,
+        minimized: false,
+      };
     });
     return pendingTaskId;
   },
@@ -498,22 +644,30 @@ export const createInspectorTabsSlice = (
         pendingTab?.type !== "task" ||
         pendingTab.creationStatus !== "pending"
       ) {
-        return;
+        return state;
       }
 
-      state.tabs = state.tabs.filter(
-        (tab) => tab.id === pendingTaskId || tab.id !== taskId,
-      );
-      pendingTab.id = taskId;
-      if (Object.hasOwn(state.groupAssignments, pendingTaskId)) {
-        state.groupAssignments[taskId] =
-          state.groupAssignments[pendingTaskId] ?? null;
-        removeGroupAssignment(state, pendingTaskId);
+      const tabs: InspectorTab[] = [];
+      for (const tab of state.tabs) {
+        if (tab.id === pendingTaskId) {
+          tabs.push({
+            ...pendingTab,
+            id: taskId,
+            creationStatus: "ready",
+          });
+        } else if (tab.id !== taskId) {
+          tabs.push(tab);
+        }
       }
-      pendingTab.creationStatus = "ready";
-      if (state.activeId === pendingTaskId) {
-        state.activeId = taskId;
-      }
+      return {
+        tabs,
+        groupAssignments: renameGroupAssignment(
+          state.groupAssignments,
+          pendingTaskId,
+          taskId,
+        ),
+        activeId: state.activeId === pendingTaskId ? taskId : state.activeId,
+      };
     }),
 
   openExternal: ({
@@ -530,51 +684,93 @@ export const createInspectorTabsSlice = (
     set((state) => {
       const id: ExternalTabId = `external:${url}`;
       const fallbackLabel = URL.canParse(url) ? new URL(url).hostname : url;
-      const existing = state.tabs.find((tab) => tab.id === id);
+      const index = state.tabs.findIndex((tab) => tab.id === id);
+      const existing = index === -1 ? undefined : state.tabs[index];
+      let tabs = state.tabs;
       if (!existing) {
-        state.tabs.push({
-          type: "external",
-          id,
-          chatThreadId: createChatThreadId(),
-          label: label ?? fallbackLabel,
-          connectorSlug,
-          iconHref,
-          provider,
-          snippet,
-          sourceToolName,
-          text,
-          url,
-          workspaceId,
-        });
+        tabs = [
+          ...state.tabs,
+          {
+            type: "external",
+            id,
+            chatThreadId: createChatThreadId(),
+            label: label ?? fallbackLabel,
+            connectorSlug,
+            iconHref,
+            provider,
+            snippet,
+            sourceToolName,
+            text,
+            url,
+            workspaceId,
+          },
+        ];
       } else if (existing.type === "external") {
-        existing.label = label ?? existing.label;
-        existing.connectorSlug = connectorSlug ?? existing.connectorSlug;
-        existing.iconHref = iconHref ?? existing.iconHref;
-        existing.provider = provider ?? existing.provider;
-        existing.snippet = snippet ?? existing.snippet;
-        existing.sourceToolName = sourceToolName ?? existing.sourceToolName;
-        existing.text = text ?? existing.text;
-        existing.workspaceId = workspaceId;
+        const updated = {
+          ...existing,
+          label: label ?? existing.label,
+          connectorSlug: connectorSlug ?? existing.connectorSlug,
+          iconHref: iconHref ?? existing.iconHref,
+          provider: provider ?? existing.provider,
+          snippet: snippet ?? existing.snippet,
+          sourceToolName: sourceToolName ?? existing.sourceToolName,
+          text: text ?? existing.text,
+          workspaceId,
+        };
+        tabs = state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? updated : candidate,
+        );
       }
-      activateInspectorTab(state, id);
-      state.activationSeq += 1;
-      state.minimized = false;
+      return {
+        tabs,
+        ...activateInspectorTab(
+          {
+            tabs,
+            groupAssignments: state.groupAssignments,
+            collapsedGroupIds: state.collapsedGroupIds,
+          },
+          id,
+        ),
+        activationSeq: state.activationSeq + 1,
+        minimized: false,
+      };
     }),
 
   openMatter: ({ workspaceId, label, color }) =>
     set((state) => {
       const id: MatterTabId = `matter:${workspaceId}`;
-      const existing = state.tabs.find((tab) => tab.id === id);
+      const index = state.tabs.findIndex((tab) => tab.id === id);
+      const existing = index === -1 ? undefined : state.tabs[index];
+      let tabs = state.tabs;
       if (!existing) {
-        state.tabs.push({ type: "matter", id, label, workspaceId, color });
+        tabs = [
+          ...state.tabs,
+          { type: "matter", id, label, workspaceId, color },
+        ];
       } else if (existing.type === "matter") {
-        existing.label = label;
-        existing.workspaceId = workspaceId;
-        existing.color = color;
+        const updated = {
+          ...existing,
+          label,
+          workspaceId,
+          color,
+        };
+        tabs = state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? updated : candidate,
+        );
       }
-      activateInspectorTab(state, id);
-      state.activationSeq += 1;
-      state.minimized = false;
+      return {
+        tabs,
+        ...activateInspectorTab(
+          {
+            tabs,
+            groupAssignments: state.groupAssignments,
+            collapsedGroupIds: state.collapsedGroupIds,
+          },
+          id,
+        ),
+        activationSeq: state.activationSeq + 1,
+        minimized: false,
+      };
     }),
 
   openSkillResourceTab: ({
@@ -591,7 +787,7 @@ export const createInspectorTabsSlice = (
     set((state) => {
       const id = buildSkillResourceTabId({ skillName, resourcePath });
       const index = state.tabs.findIndex((tab) => tab.id === id);
-      const existing = state.tabs.at(index);
+      const existing = index === -1 ? undefined : state.tabs.at(index);
       const fields = {
         type: "skill-resource",
         id,
@@ -601,109 +797,198 @@ export const createInspectorTabsSlice = (
         resourcePath,
         mimeType,
       } as const;
+      let tabs = state.tabs;
       if (index === -1) {
-        state.tabs.push({ ...fields, ...source, content });
+        tabs = [...state.tabs, { ...fields, ...source, content }];
       } else if (existing?.type === "skill-resource") {
         const sourceChanged =
           existing.skillId !== source.skillId ||
           existing.origin !== source.origin;
-        state.tabs[index] = {
+        const updated = {
           ...fields,
           ...source,
+          updatedAt:
+            sourceChanged || refreshContent
+              ? source.updatedAt
+              : existing.updatedAt,
+          editorGeneration: sourceChanged
+            ? undefined
+            : existing.editorGeneration,
           content: sourceChanged || refreshContent ? content : existing.content,
         };
+        tabs = state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? updated : candidate,
+        );
       }
-      if (focusOpenedTab(state, id, focus)) {
-        state.minimized = false;
-      }
+      const { focused, activeId, collapsedGroupIds, activationSeq } =
+        focusOpenedTab(
+          {
+            tabs,
+            groupAssignments: state.groupAssignments,
+            collapsedGroupIds: state.collapsedGroupIds,
+            activeId: state.activeId,
+            activationSeq: state.activationSeq,
+          },
+          id,
+          focus,
+        );
+      return {
+        tabs,
+        activeId,
+        collapsedGroupIds,
+        activationSeq,
+        minimized: focused ? false : state.minimized,
+      };
     }),
 
-  updateSkillResourceTabContent: (tabId, content) =>
+  updateSkillResourceTabContent: (tabId, content, updatedAt, replacement) =>
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === tabId);
-      if (tab?.type === "skill-resource") {
-        tab.content = content;
+      const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
+      const tab = index === -1 ? undefined : state.tabs[index];
+      if (tab?.type !== "skill-resource") {
+        return state;
       }
+      if (replacement && tab.skillId !== replacement.skillId) {
+        return state;
+      }
+      const updated = {
+        ...tab,
+        editorGeneration: replacement
+          ? (tab.editorGeneration ?? 0) + 1
+          : tab.editorGeneration,
+        content,
+        updatedAt,
+      };
+      return {
+        tabs: state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? updated : candidate,
+        ),
+      };
     }),
 
   openChat: (args) => {
     const id = resolveChatTabThreadId(args);
     const { pane = INSPECTOR_PANE_INTENT.expand } = args;
     set((state) => {
-      const existing = state.tabs.find((tab) => tab.id === id);
+      const index = state.tabs.findIndex((tab) => tab.id === id);
+      const existing = index === -1 ? undefined : state.tabs[index];
+      let tabs = state.tabs;
       if (!existing) {
-        state.tabs.push({
-          type: "chat",
-          id,
-          label: args.label ?? "New chat",
-          workspaceId: args.workspaceId,
-          contextMatterIds: normalizeOptionalArray(args.contextMatterIds),
-          activeLegalKey: args.activeLegalKey,
-          activeSkill: args.activeSkill,
-          started: args.started,
-        });
+        tabs = [
+          ...state.tabs,
+          {
+            type: "chat",
+            id,
+            label: args.label ?? "New chat",
+            workspaceId: args.workspaceId,
+            contextMatterIds: normalizeOptionalArray(args.contextMatterIds),
+            activeLegalKey: args.activeLegalKey,
+            activeSkill: args.activeSkill,
+            started: args.started,
+          },
+        ];
       } else if (existing.type === "chat") {
-        if (args.started !== undefined) {
-          existing.started = args.started;
-        }
-        if (args.label !== undefined) {
-          existing.label = args.label;
-        }
-        if (args.workspaceId !== undefined) {
-          existing.workspaceId = args.workspaceId;
-        }
-        if (args.contextMatterIds !== undefined) {
-          existing.contextMatterIds = args.contextMatterIds;
-        }
-        if (args.activeLegalKey !== undefined) {
-          existing.activeLegalKey = args.activeLegalKey;
-        }
-        if (args.activeSkill !== undefined) {
-          existing.activeSkill = args.activeSkill;
-        }
+        const updated = {
+          ...existing,
+          started: args.started ?? existing.started,
+          label: args.label ?? existing.label,
+          workspaceId: args.workspaceId ?? existing.workspaceId,
+          contextMatterIds: args.contextMatterIds ?? existing.contextMatterIds,
+          activeLegalKey: args.activeLegalKey ?? existing.activeLegalKey,
+          activeSkill: args.activeSkill ?? existing.activeSkill,
+        };
+        tabs = state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? updated : candidate,
+        );
       }
-      if (
-        focusOpenedTab(state, id, args.focus) &&
-        pane === INSPECTOR_PANE_INTENT.expand
-      ) {
-        state.minimized = false;
-      }
+      const { focused, activeId, collapsedGroupIds, activationSeq } =
+        focusOpenedTab(
+          {
+            tabs,
+            groupAssignments: state.groupAssignments,
+            collapsedGroupIds: state.collapsedGroupIds,
+            activeId: state.activeId,
+            activationSeq: state.activationSeq,
+          },
+          id,
+          args.focus,
+        );
+      return {
+        tabs,
+        activeId,
+        collapsedGroupIds,
+        activationSeq,
+        minimized:
+          focused && pane === INSPECTOR_PANE_INTENT.expand
+            ? false
+            : state.minimized,
+      };
     });
   },
 
   markChatStarted: (tabId) =>
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === tabId);
-      if (tab?.type === "chat" && tab.started !== true) {
-        tab.started = true;
+      const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
+      const tab = index === -1 ? undefined : state.tabs[index];
+      if (tab?.type !== "chat" || tab.started === true) {
+        return state;
       }
+      return {
+        tabs: state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? { ...tab, started: true } : candidate,
+        ),
+      };
     }),
 
   setChatContext: (tabId, matterIds) =>
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === tabId);
-      if (tab?.type === "chat") {
-        tab.contextMatterIds = matterIds;
+      const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
+      const tab = index === -1 ? undefined : state.tabs[index];
+      if (tab?.type !== "chat") {
+        return state;
       }
+      return {
+        tabs: state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index
+            ? { ...tab, contextMatterIds: matterIds }
+            : candidate,
+        ),
+      };
     }),
 
   resetChatTabId: (oldId, newId) => {
     let rotatedLegalKey: LegalDocumentChatKey | undefined;
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === oldId);
+      const index = state.tabs.findIndex((candidate) => candidate.id === oldId);
+      const tab = index === -1 ? undefined : state.tabs[index];
+      let tabs = state.tabs;
+      let groupAssignments = state.groupAssignments;
       if (tab?.type === "chat") {
         rotatedLegalKey = tab.activeLegalKey;
-        tab.id = newId;
-        // Another conversation: whether it has begun is for it to say.
-        tab.started = undefined;
-        if (Object.hasOwn(state.groupAssignments, oldId)) {
-          state.groupAssignments[newId] = state.groupAssignments[oldId] ?? null;
-          removeGroupAssignment(state, oldId);
-        }
+        const updated = {
+          ...tab,
+          id: newId,
+          // Another conversation: whether it has begun is for it to say.
+          started: undefined,
+        };
+        tabs = state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? updated : candidate,
+        );
+        groupAssignments = renameGroupAssignment(
+          state.groupAssignments,
+          oldId,
+          newId,
+        );
       }
-      if (state.activeId === oldId) {
-        state.activeId = newId;
+      const activeId = state.activeId === oldId ? newId : state.activeId;
+      if (
+        tabs === state.tabs &&
+        groupAssignments === state.groupAssignments &&
+        activeId === state.activeId
+      ) {
+        return state;
       }
+      return { tabs, groupAssignments, activeId };
     });
     // This is the one action that moves a chat tab's thread, so it is the one
     // place the document's owner can learn about it. Told after the tab store
@@ -745,30 +1030,49 @@ export const createInspectorTabsSlice = (
         return;
       }
       set((state) => {
-        const existing = state.tabs.find((tab) => tab.id === id);
-        if (!existing) {
-          state.tabs.push({
-            type: "view",
+        const index = state.tabs.findIndex((tab) => tab.id === id);
+        const existingTab = index === -1 ? undefined : state.tabs[index];
+        let tabs = state.tabs;
+        if (!existingTab) {
+          tabs = [
+            ...state.tabs,
+            {
+              type: "view",
+              viewType: type,
+              id,
+              label,
+              payload,
+              ownerRouteId,
+            },
+          ];
+        } else if (isGenericInspectorTab(existingTab)) {
+          const updated = {
+            ...existingTab,
             viewType: type,
-            id,
             label,
             payload,
             ownerRouteId,
-          });
-        } else if (isGenericInspectorTab(existing)) {
-          existing.viewType = type;
-          existing.label = label;
-          existing.payload = payload;
-          existing.ownerRouteId = ownerRouteId;
+          };
+          tabs = state.tabs.map((candidate, candidateIndex) =>
+            candidateIndex === index ? updated : candidate,
+          );
         }
-        activateInspectorTab(state, id);
-        state.activationSeq += 1;
-        if (pane === INSPECTOR_PANE_INTENT.expand) {
-          state.minimized = false;
-        }
-        if (state.reviveSuggestion?.id === id) {
-          state.reviveSuggestion = null;
-        }
+        return {
+          tabs,
+          ...activateInspectorTab(
+            {
+              tabs,
+              groupAssignments: state.groupAssignments,
+              collapsedGroupIds: state.collapsedGroupIds,
+            },
+            id,
+          ),
+          activationSeq: state.activationSeq + 1,
+          minimized:
+            pane === INSPECTOR_PANE_INTENT.expand ? false : state.minimized,
+          reviveSuggestion:
+            state.reviveSuggestion?.id === id ? null : state.reviveSuggestion,
+        };
       });
     };
     const existing = get().tabs.find((tab) => tab.id === id);
@@ -794,12 +1098,21 @@ export const createInspectorTabsSlice = (
         return;
       }
       set((state) => {
-        const existing = state.tabs.find((tab) => tab.id === id);
-        if (!existing || !isGenericInspectorTab(existing)) {
-          return;
+        const index = state.tabs.findIndex((tab) => tab.id === id);
+        const existingTab = index === -1 ? undefined : state.tabs[index];
+        if (!existingTab || !isGenericInspectorTab(existingTab)) {
+          return state;
         }
-        existing.label = label;
-        existing.payload = payload;
+        if (existingTab.label === label && existingTab.payload === payload) {
+          return state;
+        }
+        return {
+          tabs: state.tabs.map((candidate, candidateIndex) =>
+            candidateIndex === index
+              ? { ...existingTab, label, payload }
+              : candidate,
+          ),
+        };
       });
     };
     const existing = get().tabs.find((tab) => tab.id === id);
@@ -820,22 +1133,18 @@ export const createInspectorTabsSlice = (
   },
 
   flashTab: (tabId) =>
-    set((state) => {
-      state.flashTabId = tabId;
-      state.flashSeq += 1;
-    }),
+    set((state) => ({
+      flashTabId: tabId,
+      flashSeq: state.flashSeq + 1,
+    })),
 
   clearTabFlash: (tabId) =>
-    set((state) => {
-      if (state.flashTabId === tabId) {
-        state.flashTabId = null;
-      }
-    }),
+    set((state) => (state.flashTabId === tabId ? { flashTabId: null } : state)),
 
   closeTabsOutsideRoutes: (routeIds) =>
     set((state) => {
       const removed = new Set<string>();
-      state.tabs = state.tabs.filter((tab) => {
+      const tabs = state.tabs.filter((tab) => {
         if (
           !isGenericInspectorTab(tab) ||
           tab.ownerRouteId === undefined ||
@@ -847,14 +1156,19 @@ export const createInspectorTabsSlice = (
         return false;
       });
       if (removed.size === 0) {
-        return;
+        return state;
       }
-      if (state.activeId !== null && removed.has(state.activeId)) {
-        state.activeId = state.tabs.at(0)?.id ?? null;
-      }
-      for (const tabId of removed) {
-        removeGroupAssignment(state, tabId);
-      }
+      return {
+        tabs,
+        activeId:
+          state.activeId !== null && removed.has(state.activeId)
+            ? (tabs.at(0)?.id ?? null)
+            : state.activeId,
+        groupAssignments: removeGroupAssignments(
+          state.groupAssignments,
+          removed,
+        ),
+      };
     }),
 
   closeTab: (id, options) => {
@@ -871,34 +1185,57 @@ export const createInspectorTabsSlice = (
       set((state) => {
         const index = state.tabs.findIndex((tab) => tab.id === id);
         if (index === -1) {
-          if (state.reviveSuggestion?.id === id) {
-            state.reviveSuggestion = null;
-          }
-          return;
+          return state.reviveSuggestion?.id === id
+            ? { reviveSuggestion: null }
+            : state;
         }
         const closing = state.tabs[index];
+        let reviveSuggestion = state.reviveSuggestion;
         if (
           closing !== undefined &&
           options?.suggestRevive === true &&
           isMainViewBoundTab(closing)
         ) {
-          state.reviveSuggestion = current(closing);
+          reviveSuggestion = closing;
         } else if (state.reviveSuggestion?.id === id) {
-          state.reviveSuggestion = null;
+          reviveSuggestion = null;
         }
-        state.tabs.splice(index, 1);
-        removeGroupAssignment(state, id);
-        if (options?.movedToMain === true) {
-          state.minimized = true;
+        const tabs = state.tabs.filter(
+          (_candidate, candidateIndex) => candidateIndex !== index,
+        );
+        const groupAssignments = removeGroupAssignment(
+          state.groupAssignments,
+          id,
+        );
+        const minimized =
+          options?.movedToMain === true ? true : state.minimized;
+        if (state.activeId !== id) {
+          return {
+            tabs,
+            groupAssignments,
+            reviveSuggestion,
+            minimized,
+          };
         }
-        if (state.activeId === id) {
-          const next = state.tabs[Math.min(index, state.tabs.length - 1)];
-          if (next === undefined) {
-            state.activeId = null;
-          } else {
-            activateInspectorTab(state, next.id);
-          }
-        }
+        const next = tabs[Math.min(index, tabs.length - 1)];
+        const activated =
+          next === undefined
+            ? { activeId: null, collapsedGroupIds: state.collapsedGroupIds }
+            : activateInspectorTab(
+                {
+                  tabs,
+                  groupAssignments,
+                  collapsedGroupIds: state.collapsedGroupIds,
+                },
+                next.id,
+              );
+        return {
+          tabs,
+          groupAssignments,
+          reviveSuggestion,
+          minimized,
+          ...activated,
+        };
       });
     };
     if (existing?.type === "view" && registration?.beforeLeave) {
@@ -937,19 +1274,29 @@ export const createInspectorTabsSlice = (
         set((state) => {
           const target = state.tabs.find((tab) => tab.id === id);
           if (!target) {
-            return;
+            return state;
           }
           const closingBound = state.tabs.find(
             (tab) => tab.id !== id && isMainViewBoundTab(tab),
           );
-          if (closingBound !== undefined) {
-            state.reviveSuggestion = current(closingBound);
-          }
-          state.tabs = [target];
-          state.groupAssignments = Object.hasOwn(state.groupAssignments, id)
-            ? { [id]: state.groupAssignments[id] ?? null }
-            : {};
-          activateInspectorTab(state, id);
+          const tabs = [target];
+          const groupAssignments: InspectorTabsState["groupAssignments"] =
+            Object.hasOwn(state.groupAssignments, id)
+              ? { [id]: state.groupAssignments[id] ?? null }
+              : {};
+          return {
+            tabs,
+            groupAssignments,
+            reviveSuggestion: closingBound ?? state.reviveSuggestion,
+            ...activateInspectorTab(
+              {
+                tabs,
+                groupAssignments,
+                collapsedGroupIds: state.collapsedGroupIds,
+              },
+              id,
+            ),
+          };
         });
       },
     });
@@ -959,29 +1306,41 @@ export const createInspectorTabsSlice = (
     set((state) => {
       const suggestion = state.reviveSuggestion;
       if (suggestion === null) {
-        return;
+        return state;
       }
-      state.reviveSuggestion = null;
-      if (!state.tabs.some((tab) => tab.id === suggestion.id)) {
-        state.tabs.push(suggestion);
-      }
-      activateInspectorTab(state, suggestion.id);
-      state.activationSeq += 1;
-      state.minimized = false;
+      const tabs = state.tabs.some((tab) => tab.id === suggestion.id)
+        ? state.tabs
+        : [...state.tabs, suggestion];
+      return {
+        reviveSuggestion: null,
+        tabs,
+        ...activateInspectorTab(
+          {
+            tabs,
+            groupAssignments: state.groupAssignments,
+            collapsedGroupIds: state.collapsedGroupIds,
+          },
+          suggestion.id,
+        ),
+        activationSeq: state.activationSeq + 1,
+        minimized: false,
+      };
     }),
 
   clearReviveSuggestion: () =>
-    set((state) => {
-      state.reviveSuggestion = null;
-    }),
+    set((state) =>
+      state.reviveSuggestion === null ? state : { reviveSuggestion: null },
+    ),
 
   setActive: (id) =>
     set((state) => {
       if (!state.tabs.some((candidate) => candidate.id === id)) {
-        return;
+        return state;
       }
-      activateInspectorTab(state, id);
-      state.activationSeq += 1;
+      return {
+        ...activateInspectorTab(state, id),
+        activationSeq: state.activationSeq + 1,
+      };
     }),
 
   closeAll: () => {
@@ -1004,12 +1363,12 @@ export const createInspectorTabsSlice = (
         }
         set((state) => {
           const closingBound = state.tabs.find(isMainViewBoundTab);
-          if (closingBound !== undefined) {
-            state.reviveSuggestion = current(closingBound);
-          }
-          state.tabs = [];
-          state.groupAssignments = {};
-          state.activeId = null;
+          return {
+            reviveSuggestion: closingBound ?? state.reviveSuggestion,
+            tabs: [],
+            groupAssignments: {},
+            activeId: null,
+          };
         });
       },
     });
@@ -1017,10 +1376,18 @@ export const createInspectorTabsSlice = (
 
   clearTaskNewFlag: (taskId) =>
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === taskId);
-      if (tab?.type === "task") {
-        tab.isNew = false;
+      const index = state.tabs.findIndex(
+        (candidate) => candidate.id === taskId,
+      );
+      const tab = index === -1 ? undefined : state.tabs[index];
+      if (tab?.type !== "task" || !tab.isNew) {
+        return state;
       }
+      return {
+        tabs: state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? { ...tab, isNew: false } : candidate,
+        ),
+      };
     }),
 
   replaceFileFieldId: (oldFieldId, replacement) =>
@@ -1029,22 +1396,12 @@ export const createInspectorTabsSlice = (
         (candidate) => candidate.type === "pdf" && candidate.id === oldFieldId,
       );
       if (tab?.type !== "pdf") {
-        return;
+        return state;
       }
       const next =
         typeof replacement === "string" ? { id: replacement } : replacement;
-      state.tabs = state.tabs.filter(
-        (candidate) => candidate.id === oldFieldId || candidate.id !== next.id,
-      );
       const idChanged = tab.id !== next.id;
-      tab.id = next.id;
-      if (idChanged && Object.hasOwn(state.groupAssignments, oldFieldId)) {
-        state.groupAssignments[next.id] =
-          state.groupAssignments[oldFieldId] ?? null;
-        removeGroupAssignment(state, oldFieldId);
-      }
       if (idChanged) {
-        tab.renderId = createUuid();
         // A new version supersedes the document behind both ids: the old field
         // will never be read again, and the new one must not be served the
         // bytes a previous tab left under that id.
@@ -1053,100 +1410,154 @@ export const createInspectorTabsSlice = (
           { fileFieldId: next.id, workspaceId: tab.workspaceId },
         ]);
       }
-      if (tab.justificationFieldId === oldFieldId) {
-        tab.justificationFieldId = next.id;
+      const updated = normalizeFileTabFacet({
+        ...tab,
+        id: next.id,
+        renderId: idChanged ? createUuid() : tab.renderId,
+        justificationFieldId:
+          tab.justificationFieldId === oldFieldId
+            ? next.id
+            : tab.justificationFieldId,
+        label: next.label || tab.label,
+        fileName: next.fileName || tab.fileName,
+        mimeType: next.mimeType ?? tab.mimeType,
+        encrypted:
+          idChanged || next.encrypted !== undefined
+            ? next.encrypted
+            : tab.encrypted,
+        pdfFileId:
+          next.pdfFileId !== undefined ? next.pdfFileId : tab.pdfFileId,
+        propertyId: next.propertyId ?? tab.propertyId,
+      });
+      const tabs: InspectorTab[] = [];
+      for (const candidate of state.tabs) {
+        if (candidate === tab) {
+          tabs.push(updated);
+        } else if (candidate.id !== next.id) {
+          tabs.push(candidate);
+        }
       }
-      if (next.label) {
-        tab.label = next.label;
-      }
-      if (next.fileName) {
-        tab.fileName = next.fileName;
-      }
-      if (next.mimeType !== undefined) {
-        tab.mimeType = next.mimeType;
-      }
-      if (idChanged || next.encrypted !== undefined) {
-        tab.encrypted = next.encrypted;
-      }
-      if (next.pdfFileId !== undefined) {
-        tab.pdfFileId = next.pdfFileId;
-      }
-      if (next.propertyId !== undefined) {
-        tab.propertyId = next.propertyId;
-      }
-      normalizeFileTabFacet(tab);
-      if (state.activeId === oldFieldId) {
-        state.activeId = next.id;
-      }
+      return {
+        tabs,
+        groupAssignments: idChanged
+          ? renameGroupAssignment(state.groupAssignments, oldFieldId, next.id)
+          : state.groupAssignments,
+        activeId: state.activeId === oldFieldId ? next.id : state.activeId,
+      };
     }),
 
   setFileMetadataLane: (tabId, metadataLane) =>
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === tabId);
+      const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
+      const tab = index === -1 ? undefined : state.tabs[index];
       if (tab?.type === "pdf") {
-        tab.metadataLane = metadataLane;
-        return;
+        if (tab.metadataLane === metadataLane) {
+          return state;
+        }
+        return {
+          tabs: state.tabs.map((candidate, candidateIndex) =>
+            candidateIndex === index ? { ...tab, metadataLane } : candidate,
+          ),
+        };
       }
       if (
         metadataLane !== "expanded" &&
         state.reviveSuggestion?.type === "pdf" &&
         state.reviveSuggestion.id === tabId
       ) {
-        state.reviveSuggestion = null;
+        return { reviveSuggestion: null };
       }
+      return state;
     }),
 
   setFileFacet: (tabId, facet, options) =>
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === tabId);
+      const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
+      const tab = index === -1 ? undefined : state.tabs[index];
       if (tab?.type !== "pdf") {
-        return;
+        return state;
       }
-      tab.facet = facet;
-      if (options?.pulse) {
-        tab.facetPulseSeq = (tab.facetPulseSeq ?? 0) + 1;
-        state.minimized = false;
+      if (!options?.pulse && tab.facet === facet) {
+        return state;
       }
+      const updated: FileTab = options?.pulse
+        ? {
+            ...tab,
+            facet,
+            facetPulseSeq: (tab.facetPulseSeq ?? 0) + 1,
+          }
+        : { ...tab, facet };
+      return {
+        tabs: state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? updated : candidate,
+        ),
+        minimized: options?.pulse ? false : state.minimized,
+      };
     }),
 
   updateFileMetadata: (tabId, { label, fileName }) =>
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === tabId);
+      const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
+      const tab = index === -1 ? undefined : state.tabs[index];
       if (tab?.type !== "pdf") {
-        return;
+        return state;
       }
-      tab.label = label;
-      tab.fileName = fileName;
-      normalizeFileTabFacet(tab);
+      const updated = normalizeFileTabFacet({
+        ...tab,
+        label,
+        fileName,
+      });
+      if (
+        updated.label === tab.label &&
+        updated.fileName === tab.fileName &&
+        updated.facet === tab.facet
+      ) {
+        return state;
+      }
+      return {
+        tabs: state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? updated : candidate,
+        ),
+      };
     }),
 
   updateLabel: (tabId, label) =>
     set((state) => {
-      const tab = state.tabs.find((candidate) => candidate.id === tabId);
-      if (tab) {
-        tab.label = label;
+      const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
+      const tab = index === -1 ? undefined : state.tabs[index];
+      if (!tab || tab.label === label) {
+        return state;
       }
+      return {
+        tabs: state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? { ...tab, label } : candidate,
+        ),
+      };
     }),
 
   updateTaskStatus: (taskId, status) =>
     set((state) => {
-      const tab = state.tabs.find(
+      const index = state.tabs.findIndex(
         (candidate) => candidate.type === "task" && candidate.id === taskId,
       );
-      if (tab?.type === "task") {
-        tab.status = status;
+      const tab = index === -1 ? undefined : state.tabs[index];
+      if (tab?.type !== "task" || tab.status === status) {
+        return state;
       }
+      return {
+        tabs: state.tabs.map((candidate, candidateIndex) =>
+          candidateIndex === index ? { ...tab, status } : candidate,
+        ),
+      };
     }),
 
   setMinimized: (minimized) =>
-    set((state) => {
-      state.minimized = minimized;
-    }),
+    set((state) => (state.minimized === minimized ? state : { minimized })),
 
   toggleMinimized: () =>
-    set((state) => {
-      state.minimized = !state.minimized;
-    }),
+    set((state) => ({
+      minimized: !state.minimized,
+    })),
 });
 
 export const closeTabsForDeletedEntities = (
@@ -1219,7 +1630,7 @@ export const reconcileSharedInspectorTabs = (
     const metadataLane = localMetadataLanes.get(tab.id);
     return metadataLane === undefined ? shared : { ...shared, metadataLane };
   });
-  tabs.push(...localViewTabs);
+  pushEach(tabs, localViewTabs);
   const localViewIds = new Set(localViewTabs.map((tab) => tab.id));
   const mergedGroupAssignments = {
     ...groupAssignments,

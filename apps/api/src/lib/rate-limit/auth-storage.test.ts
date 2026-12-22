@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
-import { createFakeTimers, type Deferred, deferred } from "@stll/test-kit";
+import { type Deferred, deferred, useFakeTimers } from "@stll/test-kit";
 
 import { createAuthRateLimitStorage } from "@/api/lib/rate-limit/auth-storage";
 
@@ -172,27 +172,15 @@ describe("auth rate-limit storage", () => {
   });
 
   test("clears command timeout timers after Redis resolves", async () => {
-    const timers = createFakeTimers();
-    let activeTimerCount = 0;
-    const storage = createAuthRateLimitStorage({
-      redis: new FakeRedisClient(),
-      commandTimer: {
-        set: (callback, delayMs) => {
-          activeTimerCount += 1;
-          return timers.setTimeout(callback, delayMs);
-        },
-        clear: (timeoutId) => {
-          if (typeof timeoutId === "number") {
-            timers.clearTimeout(timeoutId);
-          }
-          activeTimerCount -= 1;
-        },
-      },
-    });
-
-    await storage.consume("ip:timer", RULE);
-
-    expect(activeTimerCount).toBe(0);
+    using _timers = useFakeTimers();
+    const storage = createStorage();
+    const cleanupTimers = jest.getTimerCount();
+    stalledCommand = deferred<unknown>();
+    const pending = storage.consume("ip:timer", RULE);
+    expect(jest.getTimerCount()).toBe(cleanupTimers + 1);
+    stalledCommand.resolve([1, 60]);
+    expect(await pending).toMatchObject({ allowed: true });
+    expect(jest.getTimerCount()).toBe(cleanupTimers);
   });
   test("settles admission reservations once and never refunds another counter window", async () => {
     let now = 1000;

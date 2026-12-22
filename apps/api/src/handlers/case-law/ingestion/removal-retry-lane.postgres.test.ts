@@ -57,6 +57,11 @@ import {
 } from "@/api/lib/scheduler/tasks/case-law-publisher-removals";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import {
+  elapsePublisherHold,
+  readDatabaseNowMs,
+  readStoredPublisherHold,
+} from "@/api/tests/helpers/publisher-hold";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -148,6 +153,19 @@ if (!databaseUrl || !runPostgresTests) {
         probe,
         ...(remove === undefined ? {} : { remove }),
       });
+
+    /** The stored hold's end, after a refusal that asked for two hours. */
+    const twoHourHoldEnd = async (
+      sourceId: SafeId<"caseLawSource">,
+      refusedFrom: number,
+    ) => {
+      const untilMs =
+        (await readStoredPublisherHold({ db, sourceId })) ??
+        panic("Expected a hold");
+      expect(untilMs).toBeGreaterThanOrEqual(refusedFrom + 2 * 3_600_000);
+      expect(untilMs).toBeLessThan(refusedFrom + 2 * 3_600_000 + 60_000);
+      return new Date(untilMs);
+    };
 
     const makeRemove =
       (
@@ -971,7 +989,8 @@ if (!databaseUrl || !runPostgresTests) {
         cursor: null,
         ceiling: secondId,
       });
-      const resumeAt = new Date(FIXED_NOW.getTime() + 30_000 + 2 * 3_600_000);
+      const later = new Date(FIXED_NOW.getTime() + 30_000 + 2 * 3_600_000);
+      const refusedFrom = await readDatabaseNowMs({ db, sourceId });
       let currentTime = FIXED_NOW;
       let probes = 0;
       const probe = publisherRemovalProbe(
@@ -1009,6 +1028,7 @@ if (!databaseUrl || !runPostgresTests) {
         now: () => currentTime,
         probe,
       });
+      const resumeAt = await twoHourHoldEnd(sourceId, refusedFrom);
       expect(paused.unwrap()).toMatchObject({
         type: "paused",
         checked: 1,
@@ -1028,7 +1048,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
       const held = await reconcile({
         sourceId,
-        now: new Date(resumeAt.getTime() - 1),
+        now: new Date(resumeAt.getTime() + 60_000),
         probe,
       });
       expect(held.unwrap()).toMatchObject({
@@ -1039,9 +1059,10 @@ if (!databaseUrl || !runPostgresTests) {
       });
       expect(probes).toBe(1);
       let erasures = 0;
+      await elapsePublisherHold({ db, sourceId });
       const resumed = await reconcile({
         sourceId,
-        now: resumeAt,
+        now: later,
         probe: publisherRemovalProbe(async (identity) => {
           probes++;
           return identity.endsWith("source-after")
@@ -1101,6 +1122,7 @@ if (!databaseUrl || !runPostgresTests) {
         retried: 0,
       });
       const attemptAt = new Date(FIXED_NOW.getTime() + 60_000);
+      const refusedFrom = await readDatabaseNowMs({ db, sourceId });
       const retry = await reconcile({
         sourceId,
         now: attemptAt,
@@ -1116,7 +1138,7 @@ if (!databaseUrl || !runPostgresTests) {
           }
         }),
       });
-      const resumeAt = new Date(attemptAt.getTime() + 2 * 3_600_000);
+      const resumeAt = await twoHourHoldEnd(sourceId, refusedFrom);
       expect(retry.unwrap()).toMatchObject({
         type: "paused",
         checked: 0,
@@ -1133,9 +1155,10 @@ if (!databaseUrl || !runPostgresTests) {
         status: "paused",
         resume: { status: "waiting" },
       });
+      await elapsePublisherHold({ db, sourceId });
       const resumed = await reconcile({
         sourceId,
-        now: resumeAt,
+        now: new Date(attemptAt.getTime() + 2 * 3_600_000),
         probe: publisherRemovalProbe(async () => ({
           type: "present",
           value: null,

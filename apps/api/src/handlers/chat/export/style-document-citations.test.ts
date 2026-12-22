@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { documentToDocx } from "@stll/docx-authoring/document";
 import { markdownToStellaDocument } from "@stll/docx-authoring/markdown";
 import type { BlockContent, ParagraphContent } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { createChatExportDocx } from "@/api/handlers/chat/export/create-chat-export-docx";
 import {
   styleDocumentCitations,
   styleDocumentCitationsWithCounts,
@@ -629,15 +629,31 @@ describe("styleDocumentCitations", () => {
     expect(twice).toEqual(once);
   });
 
-  test("DOCX serialization writes footnote references and the footnote part", async () => {
+  test("DOCX without citations omits the footnotes part and its declarations", async () => {
+    const styled = styleDocumentCitations(
+      markdownToStellaDocument("Plain text"),
+      "footnotes",
+      options,
+    );
+    const zip = await ZipArchive.read(await documentToDocx(styled));
+    expect(zip.entry("word/footnotes.xml")).toBeUndefined();
+    expect(await zip.entry("[Content_Types].xml")?.text()).not.toContain(
+      "footnotes.xml",
+    );
+    expect(
+      await zip.entry("word/_rels/document.xml.rels")?.text(),
+    ).not.toContain("relationships/footnotes");
+  });
+
+  test("DOCX declares a single footnotes part for repeated references", async () => {
     const styled = styleDocumentCitations(
       markdownToStellaDocument(
-        "The [supported claim](https://example.com/source).",
+        "The [supported claim](https://example.com/source) and [supported claim](https://example.com/source).",
       ),
       "footnotes",
       options,
     );
-    const zip = await ZipArchive.read(await createChatExportDocx(styled));
+    const zip = await ZipArchive.read(await documentToDocx(styled));
     const contentTypes = await zip.entry("[Content_Types].xml")?.text();
     const documentXml = await zip.entry("word/document.xml")?.text();
     const relationships = await zip
@@ -645,11 +661,17 @@ describe("styleDocumentCitations", () => {
       ?.text();
     const footnotesXml = await zip.entry("word/footnotes.xml")?.text();
 
-    expect(contentTypes).toContain('PartName="/word/footnotes.xml"');
-    expect(relationships).toContain(
-      'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"',
+    expect(
+      contentTypes?.match(/PartName="\/word\/footnotes\.xml"/gu),
+    ).toHaveLength(1);
+    expect(relationships?.match(/\/relationships\/footnotes"/gu)).toHaveLength(
+      1,
     );
-    expect(documentXml).toContain('<w:footnoteReference w:id="1"/>');
+    expect(
+      documentXml?.match(/<w:footnoteReference w:id="1"\/>/gu),
+    ).toHaveLength(2);
+    expect(footnotesXml).toContain('<w:pStyle w:val="FootnoteText"/>');
+    expect(footnotesXml).toContain("<w:tab/>");
     expect(footnotesXml).toContain('<w:footnote w:type="separator" w:id="-1">');
     expect(footnotesXml).toContain('<w:footnote w:id="1">');
     expect(footnotesXml).toContain("<w:footnoteRef/>");

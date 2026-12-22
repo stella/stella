@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { ITALIAN_DECISION_TYPES } from "@stll/case-law-parsers/it-constitutional";
 import { flattenInlineText, type Inline } from "@stll/legal-ast/inline";
 import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
@@ -342,6 +343,42 @@ test("a type filter names every stored spelling of its kind, so an abbreviation 
 
   // A value no kind claims is matched as stated.
   expect(corpusDecisionTypeClause("jiné")).toBe('document_type:"jiné"');
+});
+
+test("Spanish supplement spellings stay within their jurisdiction", () => {
+  for (const [kind, spelling] of Object.entries({
+    judgment: "sentencia",
+    order: "auto",
+    decision: "declaración",
+  })) {
+    const literal = `document_type:${quoteCorpusValue(spelling)}`;
+    for (const requested of [kind, "other"]) {
+      expect(corpusDecisionTypeClause(requested, "ESP")).toContain(literal);
+      expect(corpusDecisionTypeClause(requested, "COE")).not.toContain(literal);
+      expect(corpusDecisionTypeClause(requested)).not.toContain(literal);
+    }
+    expect(corpusDecisionTypeClause(spelling)).toBe(literal);
+  }
+  expect(corpusDecisionTypeClause("other", "ESP")).not.toContain(
+    "corrección de errores",
+  );
+});
+
+test("Italian kind filters match the exact stored labels only in Italy", () => {
+  for (const [kind, spelling] of Object.entries({
+    judgment: ITALIAN_DECISION_TYPES.S,
+    order: ITALIAN_DECISION_TYPES.O,
+  })) {
+    const literal = `document_type:${quoteCorpusValue(spelling)}`;
+    for (const requested of [kind, "other"]) {
+      expect(corpusDecisionTypeClause(requested, "ITA")).toContain(literal);
+      for (const country of ["CZE", "SVK"]) {
+        expect(corpusDecisionTypeClause(requested, country)).toBe(
+          corpusDecisionTypeClause(requested),
+        );
+      }
+    }
+  }
 });
 
 test("French corpus type keys apply only to HUDOC jurisdiction", () => {
@@ -1106,6 +1143,22 @@ test("declared Slovak compatibility works even without an index jurisdiction cla
       }),
     ).toBe(`${baseline} AND jurisdiction:"SVK"`);
   }
+});
+
+test("Italian questions drop function words while retaining negation and legal terms", () => {
+  const { functionWords } = caseLawCorpusQueryFields({
+    generation: "case_law_v7",
+    jurisdiction: "ITA",
+    language: undefined,
+  });
+  expect(
+    corpusFreeTextClause(
+      "Perché il contratto di locazione non è valido senza la firma",
+      {
+        functionWords,
+      },
+    ),
+  ).toBe(corpusFreeTextClause("contratto locazione non valido senza firma"));
 });
 
 const PROVISION_VARIANT_OPTIONS = {

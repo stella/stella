@@ -4,12 +4,11 @@ import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { PlusIcon } from "@stll/ui/icons";
-import { Skeleton } from "@stll/ui/skeleton";
+import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 import { TRUNCATED_TEXT_LINES_CLASS } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
-import { SKELETON_ROW_KEYS } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import {
   buildGridTemplate,

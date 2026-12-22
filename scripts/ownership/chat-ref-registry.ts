@@ -25,6 +25,11 @@ export default {
           "Rebuilds the registry of a turn another task released from the bindings its thread stored, as the send that started the turn built it, so the adopted turn resolves and stores refs the same way.",
       },
       {
+        path: "apps/api/src/handlers/chat/subagent-runs.ts",
+        reason:
+          "Rebuilds a stored subagent run's bindings so its transcript's refs are rebound to the continuing turn's registry, as saved messages are.",
+      },
+      {
         path: "apps/api/src/handlers/chat/tools/chat-history-tools.ts",
         reason:
           "Rebuilds persisted bindings when expanding saved messages so refs from another turn are rebound or neutralized.",

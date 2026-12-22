@@ -1,5 +1,5 @@
 import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
-import type { Draft } from "immer";
+import type { StoreApi } from "zustand";
 
 import type { TaskStatus } from "@stll/api-contract";
 
@@ -154,6 +154,7 @@ export const parseSkillResourceSource = (
 };
 
 type SkillResourceTabFields = {
+  updatedAt?: string | undefined;
   type: "skill-resource";
   id: SkillResourceTabId;
   label: string;
@@ -161,6 +162,8 @@ type SkillResourceTabFields = {
   skillName: string;
   target: "body" | "resource";
   resourcePath: string;
+  /** Only a wholesale replacement should remount the Markdown editor. */
+  editorGeneration?: number | undefined;
   mimeType: string;
   content: string;
 };
@@ -312,6 +315,7 @@ type AnonymizationDetectionRegistration = {
 };
 
 type InspectorAnonymizationState = {
+  selectionActions: ReadonlyMap<string, (selection: string) => void>;
   anonymizationActiveMountCount: number;
   documentTextSelectionByFieldId: Record<string, DocumentTextSelection>;
   anonymizationMatchesByFieldId: Record<string, AnonymizationMatchSnapshot>;
@@ -434,6 +438,8 @@ type InspectorTabsActions = {
   updateSkillResourceTabContent: (
     tabId: SkillResourceTabId,
     content: string,
+    updatedAt?: string,
+    replacement?: { skillId: string },
   ) => void;
   openChat: (args: {
     id?: ChatThreadId;
@@ -534,6 +540,10 @@ type InspectorCommandActions = {
 };
 
 type InspectorAnonymizationActions = {
+  registerSelectionAction: (
+    fieldId: string,
+    action: (selection: string) => void,
+  ) => () => void;
   acquireAnonymizationActive: () => void;
   releaseAnonymizationActive: () => void;
   publishDocumentTextSelection: (fieldId: string, text: string) => void;
@@ -573,14 +583,9 @@ export type InspectorCommandStore = InspectorCommandState &
 export type InspectorAnonymizationStore = InspectorAnonymizationState &
   InspectorAnonymizationActions;
 
-export type InspectorTabsSet = (
-  update: (state: Draft<InspectorTabsStore>) => void,
-) => void;
+export type InspectorTabsSet = StoreApi<InspectorTabsStore>["setState"];
 
-export type InspectorCommandSet = (
-  update: (state: Draft<InspectorCommandStore>) => void,
-) => void;
+export type InspectorCommandSet = StoreApi<InspectorCommandStore>["setState"];
 
-export type InspectorAnonymizationSet = (
-  update: (state: Draft<InspectorAnonymizationStore>) => void,
-) => void;
+export type InspectorAnonymizationSet =
+  StoreApi<InspectorAnonymizationStore>["setState"];

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { asc, desc, eq, ilike, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -12,6 +12,7 @@ import type { LegislationListValidity } from "@stll/api-contract/legislation-sta
 import { STATUTE_TITLE_QUERY_MAX_BYTES } from "@stll/api-contract/limits";
 import { MAGYAR_KOZLONY_NUMBERED_WORK_PATTERN } from "@stll/api-contract/magyar-kozlony-designation";
 import { isPublicCountry } from "@stll/api-contract/public-country-capability";
+import { statuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
 import { STATUTE_ELI_IDENTITY_PATTERN } from "@stll/api-contract/statute-identity";
 import {
   STATUTE_LIST_SORT_KEY_KINDS,
@@ -25,7 +26,9 @@ import type {
   StatuteListSort,
   StatuteListSortKey,
 } from "@stll/api-contract/statute-list-sort";
+import { maxOf } from "@stll/collections";
 
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawStatuteCitationCountState,
   LEGISLATION_TITLE_SORT_KEY_CHARS,
@@ -69,6 +72,7 @@ import {
   opensBefore,
   opensOnOrBefore,
   versionSortKey,
+  windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readPublicLawCountry,
@@ -110,7 +114,7 @@ const CURSOR_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000";
  * at most six JSON characters (`\u0000`); the other kinds carry a date or a
  * safe integer.
  */
-const LIST_CURSOR_MAX_CHARS = Math.max(
+const LIST_CURSOR_MAX_CHARS = maxOf([
   encodePaginationCursor([
     LEGISLATION_LIST_CURSOR_KIND.search,
     "1",
@@ -131,7 +135,7 @@ const LIST_CURSOR_MAX_CHARS = Math.max(
     "0000-00-00",
     CURSOR_ID_PLACEHOLDER,
   ]).length,
-);
+]);
 
 export const listStatutesQuerySchema = v.object({
   country: tPublicLawCountry,
@@ -376,12 +380,15 @@ const workNeverInForce = sql`coalesce((
 /**
  * Whether the listed wording still applies on `asOf`; see
  * `LEGISLATION_LIST_VALIDITIES`. Without a day nothing is known to apply or to
- * have ended.
+ * have ended. A wording whose window covers the day but whose publisher
+ * states no window status (`inForceOn` fails, `windowAppliesOn` holds) is not
+ * known to apply, and has not ended either.
  */
 export const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
   sql<LegislationListValidity>`(CASE
     WHEN ${asOf} IS NULL THEN 'unknown'
     WHEN ${inForceOn(listedRef, asOf)} THEN 'in-force'
+    WHEN ${windowAppliesOn(listedRef, asOf)} THEN 'unknown'
     WHEN ${eligibleExpression(listedRef)} THEN 'ended'
     WHEN ${workNeverInForce} THEN 'never-in-force'
     ELSE 'unknown'
@@ -628,8 +635,13 @@ export const listStatutesHandler = async (
         sortKey: _sortKey,
         titleSortKey: _titleSortKey,
         validFromKey: _validFromKey,
+        citationCaseCount,
         ...item
-      }) => projectStatuteListItem(item),
+      }) =>
+        projectStatuteListItem({
+          ...item,
+          citedBy: statuteCitedBy(item.country, citationCaseCount),
+        }),
     ),
   };
 };
@@ -797,7 +809,7 @@ export const buildListStatutesQuery = (
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
     .leftJoin(caseLawStatuteCitationCountState, statuteCitationCountStateJoin)
-    .where(and(...conditions))
-    .orderBy(...ordering.orderBy)
+    .where(allOf(conditions))
+    .orderBy(() => [...ordering.orderBy])
     .limit(limit + 1);
 };

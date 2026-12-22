@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { AUTH_LOGIN } from "@/api/db-url";
 import {
   apiSourceRoot,
   collectApiModuleGraph,
@@ -64,9 +65,64 @@ describe("document-processing worker environment", () => {
     expect(validateWorkerEnv().exitCode).toBe(0);
   });
 
-  test("leased claims require an explicit runtime login", () => {
-    const leased = { ...baseEnv, DOCUMENT_PROCESSING_CLAIM_MODE: "leased" };
+  test("leased readers boot with only their own database and assignment settings", () => {
+    const { CONTENT_ENCRYPTION_KEY: _content, ...shared } = baseEnv;
+    const leased = {
+      ...shared,
+      REDIS_URL: undefined,
+      DOCUMENT_PROCESSING_ASSIGNMENT_KEY: "b".repeat(64),
+      DOCUMENT_PROCESSING_CLAIM_MODE: "leased",
+    };
     const login = { ...leased, DATABASE_RUNTIME_LOGIN: "fixture" };
+    const isolated = { ...login, S3_CREDENTIALS_PROVIDER: "none" };
+    const auth = {
+      AUTH_DATABASE_LOGIN: AUTH_LOGIN,
+      AUTH_DATABASE_PASSWORD: "fixture",
+      DATABASE_ROOT_POOL_MAX: "12",
+    };
+    expect(validateWorkerEnv({ ...baseEnv, ...auth }).exitCode).toBe(0);
+    for (const extra of [
+      auth,
+      { AUTH_DATABASE_LOGIN: AUTH_LOGIN },
+      { AUTH_DATABASE_PASSWORD: auth.AUTH_DATABASE_PASSWORD },
+      { AI_CONFIG_ENCRYPTION_KEY: "c".repeat(64) },
+      { API_FEATURE_ACCESS_GRANTS: "{}" },
+      { API_FEATURE_ACCESS_GRANTS_SSM_PARAMETER_NAME: "/grants" },
+      { POSTHOG_KEY: "fixture" },
+      { LOGS_OTLP_TOKEN: "fixture" },
+      { LOGS_OTLP_TOKEN: "" },
+      { LOGS_OTLP_TOKEN: " " },
+      {
+        PUBLIC_LAW_DATABASE_URL: baseEnv.DATABASE_URL,
+        LEGAL_SEARCH_PROVIDER: "corpus-index",
+        CORPUS_INDEX_Q09_SEARCH_ENDPOINT: "http://localhost:9001",
+      },
+      { REDIS_URL: baseEnv.REDIS_URL },
+      { REDIS_USERNAME: "fixture" },
+      { REDIS_PASSWORD: "fixture" },
+    ]) {
+      expect(validateWorkerEnv({ ...isolated, ...extra }).exitCode).not.toBe(0);
+    }
+    expect(
+      validateWorkerEnv({
+        ...isolated,
+        CONTENT_ENCRYPTION_KEY: baseEnv.CONTENT_ENCRYPTION_KEY,
+      }).exitCode,
+    ).not.toBe(0);
+    for (const key of [undefined, "0".repeat(64), "invalid"]) {
+      expect(
+        validateWorkerEnv({
+          ...isolated,
+          DOCUMENT_PROCESSING_ASSIGNMENT_KEY: key,
+        }).exitCode,
+      ).not.toBe(0);
+    }
+    expect(
+      validateWorkerEnv({
+        ...baseEnv,
+        DOCUMENT_PROCESSING_ASSIGNMENT_KEY: "A".repeat(64),
+      }).exitCode,
+    ).not.toBe(0);
     expect(validateWorkerEnv(login).exitCode).not.toBe(0);
     expect(
       validateWorkerEnv({
@@ -78,9 +134,7 @@ describe("document-processing worker environment", () => {
     const missing = validateWorkerEnv(leased);
     expect(missing.exitCode).not.toBe(0);
     expect(missing.stderr.toString()).toContain("DATABASE_RUNTIME_LOGIN");
-    expect(
-      validateWorkerEnv({ ...login, S3_CREDENTIALS_PROVIDER: "none" }).exitCode,
-    ).toBe(0);
+    expect(validateWorkerEnv(isolated).exitCode).toBe(0);
     expect(
       validateWorkerEnv({ ...leased, DOCUMENT_PROCESSING_CLAIM_MODE: "other" })
         .exitCode,

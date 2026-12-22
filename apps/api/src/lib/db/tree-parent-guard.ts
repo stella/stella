@@ -29,6 +29,7 @@ import { sql } from "drizzle-orm";
 
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { LIBRARY_COLLECTION_TREE_LOCK_NAMESPACE } from "@/api/lib/db/aggregate-lock";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isPgConstraintError } from "@/api/lib/pg-error";
@@ -41,9 +42,6 @@ export const TREE_PARENT_CYCLE_ERROR_CODE = "tree_parent_cycle";
 
 /** Second key of the clause-category tree lock; the organization hash is the first. */
 const CLAUSE_CATEGORY_TREE_LOCK_NAMESPACE = 0x43_4c_43_54;
-
-/** Second key of the library-collection tree lock; the organization hash is the first. */
-const LIBRARY_COLLECTION_TREE_LOCK_NAMESPACE = 0x4c_42_43_4c;
 
 type TreeLock =
   /** The matter row `FOR UPDATE`, as `lockWorkspacesForEntityCap` takes it. */
@@ -118,6 +116,10 @@ export const SELF_REFERENCE_EXEMPTIONS: ReadonlyMap<string, string> = new Map([
   [
     "invoice_lines.credited_line_id",
     "Written once, when a credit note is created, to a line of its original, which is a finalized invoice that is not itself a credit note (lib/billing/invoice-create-operation.ts, under the original's lock); no writer changes it later, so the link is one level deep.",
+  ],
+  [
+    "invoice_lines.amount_credited_line_id",
+    "A partial credit references a finalized original line at creation under the same lock as a full credit. The original cannot be a credit note and the reference is immutable.",
   ],
   [
     "invoices.corrects_invoice_id",

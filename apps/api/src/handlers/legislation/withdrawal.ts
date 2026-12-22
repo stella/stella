@@ -55,6 +55,17 @@ export type LegislationWithdrawal = {
   observedSourceHash: string | null;
 };
 
+/** What a withdrawal is checked against, whichever key found its row. */
+type WithdrawalCheck = Pick<
+  LegislationWithdrawal,
+  "sourceId" | "basis" | "observedPayloadRevision" | "observedSourceHash"
+>;
+
+/** One stored row to withdraw by its own id, as a census of the source read it. */
+export type LegislationDocumentWithdrawal = WithdrawalCheck & {
+  id: SafeId<"legislationDocument">;
+};
+
 type LegislationWithdrawalOutcome =
   /** Withdrawn now; its search projection is erased with it. */
   | { type: "withdrawn"; id: SafeId<"legislationDocument"> }
@@ -105,7 +116,7 @@ export const withdrawalTargetQuery = (
 const withdrawTarget = async (
   tx: Transaction,
   id: SafeId<"legislationDocument">,
-  withdrawal: LegislationWithdrawal & { order: bigint },
+  withdrawal: WithdrawalCheck & { order: bigint },
 ): Promise<LegislationWithdrawalOutcome> => {
   await declareWriterContract(tx);
   const subject = { family: "legislation", entityId: id } as const;
@@ -177,17 +188,33 @@ const withdrawTarget = async (
   return { type: replayed ? "unchanged" : "withdrawn", id };
 };
 
+/** The stored row a withdrawal names, and its Work. */
+type FoundVersion = {
+  id: SafeId<"legislationDocument">;
+  eli: string;
+  language: string;
+};
+
+type WithdrawFoundOptions<W extends WithdrawalCheck> = {
+  withdrawals: readonly W[];
+  scopedDb: ScopedDb;
+  observation: LegislationObservation;
+  /** The row the withdrawal names, or undefined when none is stored. */
+  find: (tx: Transaction, withdrawal: W) => Promise<FoundVersion | undefined>;
+};
+
 /**
- * Withdraw stored versions by the publisher's id, each under a
- * compare-and-set on what the census read. Idempotent: a replayed withdrawal
- * is `unchanged`, and a stale one writes nothing. One short transaction per
- * version, so one version's outcome never depends on another's.
+ * Withdraw each row `find` names, each under a compare-and-set on what the
+ * census read. Idempotent: a replayed withdrawal is `unchanged`, and a stale
+ * one writes nothing. One short transaction per row, so one row's outcome
+ * never depends on another's.
  */
-export const withdrawLegislationVersions = async (
-  withdrawals: readonly LegislationWithdrawal[],
-  scopedDb: ScopedDb,
-  observation: LegislationObservation,
-): Promise<LegislationWithdrawalOutcome[]> => {
+const withdrawFound = async <W extends WithdrawalCheck>({
+  withdrawals,
+  scopedDb,
+  observation,
+  find,
+}: WithdrawFoundOptions<W>): Promise<LegislationWithdrawalOutcome[]> => {
   if (withdrawals.length > LEGISLATION_WITHDRAWAL_BATCH_LIMIT) {
     return panic("too many legislation withdrawals in one batch", {
       count: withdrawals.length,
@@ -199,38 +226,38 @@ export const withdrawLegislationVersions = async (
   }
   const outcomes: LegislationWithdrawalOutcome[] = [];
   const affectedWorks = new Map<string, LegislationVersionWork>();
-  for (const raw of withdrawals) {
-    const withdrawal = {
-      ...raw,
-      order: observation.order,
-      eli: stripDangerousChars(raw.eli),
-      publisherId: stripDangerousChars(raw.publisherId),
-    };
+  for (const withdrawal of withdrawals) {
     // Found before the transaction that locks it, so a version removed in
     // between is a `missing` outcome rather than a failed batch.
     // db-await-in-loop: one lookup per version, bounded by the batch limit
-    const found = await scopedDb(
-      async (tx) => await withdrawalTargetQuery(tx, withdrawal),
-    );
-    const target = found.at(0);
+    const target = await scopedDb(async (tx) => await find(tx, withdrawal));
     if (target === undefined) {
       outcomes.push({ type: "missing" });
       continue;
     }
     // db-await-in-loop: one short transaction per version, bounded by the batch limit
     const outcome = await scopedDb(
-      async (tx) => await withdrawTarget(tx, target.id, withdrawal),
+      async (tx) =>
+        await withdrawTarget(tx, target.id, {
+          sourceId: withdrawal.sourceId,
+          basis: withdrawal.basis,
+          observedPayloadRevision: withdrawal.observedPayloadRevision,
+          observedSourceHash: withdrawal.observedSourceHash,
+          order: observation.order,
+        }),
     );
     outcomes.push(outcome);
     switch (outcome.type) {
       case "withdrawn":
-      case "unchanged":
-        affectedWorks.set(versionChangeWorkKey(withdrawal), {
+      case "unchanged": {
+        const work = {
           sourceId: withdrawal.sourceId,
-          eli: withdrawal.eli,
-          language: withdrawal.language,
-        });
+          eli: target.eli,
+          language: target.language,
+        };
+        affectedWorks.set(versionChangeWorkKey(work), work);
         break;
+      }
       case "stale":
       case "missing":
         break;
@@ -247,3 +274,61 @@ export const withdrawLegislationVersions = async (
   }
   return outcomes;
 };
+
+/** Withdraw stored versions by the publisher's id (`withdrawFound`). */
+export const withdrawLegislationVersions = async (
+  withdrawals: readonly LegislationWithdrawal[],
+  scopedDb: ScopedDb,
+  observation: LegislationObservation,
+): Promise<LegislationWithdrawalOutcome[]> =>
+  await withdrawFound({
+    withdrawals: withdrawals.map((raw) => ({
+      ...raw,
+      eli: stripDangerousChars(raw.eli),
+      publisherId: stripDangerousChars(raw.publisherId),
+    })),
+    scopedDb,
+    observation,
+    find: async (tx, withdrawal) =>
+      (await withdrawalTargetQuery(tx, withdrawal))
+        .map(({ id }) => ({
+          id,
+          eli: withdrawal.eli,
+          language: withdrawal.language,
+        }))
+        .at(0),
+  });
+
+/**
+ * Withdraw stored rows by their own id (`withdrawFound`): the way to reach a
+ * row that carries no publisher id, as every row of a legacy-window source
+ * does, which `withdrawLegislationVersions` cannot name. A row of another
+ * source is `missing`.
+ */
+export const withdrawLegislationDocuments = async (
+  withdrawals: readonly LegislationDocumentWithdrawal[],
+  scopedDb: ScopedDb,
+  observation: LegislationObservation,
+): Promise<LegislationWithdrawalOutcome[]> =>
+  await withdrawFound({
+    withdrawals,
+    scopedDb,
+    observation,
+    find: async (tx, { id, sourceId }) =>
+      (
+        await tx
+          .select({
+            id: legislationDocuments.id,
+            eli: legislationDocuments.eli,
+            language: legislationDocuments.language,
+          })
+          .from(legislationDocuments)
+          .where(
+            and(
+              eq(legislationDocuments.id, id),
+              eq(legislationDocuments.sourceId, sourceId),
+            ),
+          )
+          .limit(1)
+      ).at(0),
+  });

@@ -14,16 +14,19 @@
     "./event-loop": "./src/event-loop.ts",
     "./backoff-delay": "./src/backoff-delay.ts",
     "./chunk": "./src/chunk.ts",
+    "./ttl-cache": "./src/ttl-cache.ts",
     "./ttl-flight-cache": "./src/ttl-flight-cache.ts",
+    "./load-once": "./src/load-once.ts",
     "./coalesced-drain": "./src/coalesced-drain.ts",
-    "./hedged-attempts": "./src/hedged-attempts.ts"
+    "./hedged-attempts": "./src/hedged-attempts.ts",
+    "./turn-batched-read": "./src/turn-batched-read.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun run test:bun && bun run test:tear",
     "test:bun": "bun test src",
     "test:tear": "bun ../../scripts/run-tear.ts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/concurrency",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/concurrency",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')"
@@ -34,7 +37,7 @@
   "devDependencies": {
     "@anomaly/tear": "catalog:",
     "@stll/property-testing": "workspace:*",
-    "@stll/test-kit": "0.6.1",
+    "@stll/test-kit": "0.8.0",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
     "fast-check": "catalog:"

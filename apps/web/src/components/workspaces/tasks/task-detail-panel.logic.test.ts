@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { toSafeId } from "@/lib/safe-id";
 
 import {
+  acknowledgeReasonDraft,
+  captureReasonDraft,
   getTaskDetailInstanceKey,
   getTaskStatusUpdate,
   taskUpdateBody,
@@ -84,4 +86,29 @@ describe("task detail local state scope", () => {
       getTaskDetailInstanceKey({ workspaceId: "workspace-1", taskId: "b" }),
     );
   });
+});
+
+test("only the exact submitted reason is consumed when a task update finishes", () => {
+  const reason = "Court order";
+  const draft = { text: "  Court order  " };
+  for (const update of [
+    getTaskStatusUpdate("task-1", "cancelled", reason),
+    { type: "owner", value: { ownerUserId: null, reason } },
+    { type: "hardDeadline", value: { hardDeadlineDate: "2026-08-20", reason } },
+  ] as const) {
+    const apply = acknowledgeReasonDraft(captureReasonDraft(update, draft));
+    expect(apply(draft).text).toBe("");
+    for (const text of [draft.text, "New filing deadline", ""]) {
+      const newer = { text };
+      expect(apply(newer)).toBe(newer);
+    }
+  }
+  for (const update of [
+    getTaskStatusUpdate("task-1", "in_review", reason),
+    { type: "owner", value: { ownerUserId: null } },
+  ] as const) {
+    expect(
+      acknowledgeReasonDraft(captureReasonDraft(update, draft))(draft),
+    ).toBe(draft);
+  }
 });

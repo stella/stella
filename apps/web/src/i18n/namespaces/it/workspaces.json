@@ -222,8 +222,12 @@
     "noFileInVersion": "Nessun file in questa versione",
     "noFullScreenPreview": "Questo tipo di file non ha un’anteprima a schermo intero.",
     "noLabel": "Nessuna etichetta",
+    "recoveryDraftExpiry": "Scarica una copia entro il {expiresAt}.",
+    "recoveryDrafts": "Bozze salvate",
+    "recoveryDraftsFailed": "Impossibile caricare le bozze salvate.",
     "redlinePreview": "Revisioni",
     "removeLabel": "Rimuovi etichetta",
+    "restoredFromVersion": "Ripristinata dalla versione {version}",
     "saveComparison": "Salva il confronto",
     "savingComparison": "Salvataggio del confronto…",
     "selectVersion": "Seleziona una versione",
@@ -263,6 +267,12 @@
     "filter": {
       "mine": "Assegnati a me"
     },
+    "lawChange": {
+      "affected": "Riguarda {count, plural, one {# passaggio} many {# passaggi} other {# passaggi}} di «<bdi>{skillName}</bdi>»",
+      "openProposal": "Apri proposta",
+      "openSkill": "Apri skill",
+      "transitional": "Disposizioni transitorie"
+    },
     "origin": {
       "manual": "Collega",
       "model": "AI",
@@ -272,6 +282,7 @@
     "scout": {
       "documentDeadlines": "Scadenze dei documenti",
       "documentReview": "Revisione con playbook",
+      "lawChange": "Modifica legislativa",
       "manualRequest": "Richiesta",
       "workAttention": "Monitoraggio del lavoro"
     },
@@ -679,7 +690,7 @@
     "deleteFromMatter": "Elimina dalla pratica…",
     "deleteItem": "Elimina elemento",
     "deleteItems": "Elimina {count, plural, one {# elemento} many {# elementi} other {# elementi}}",
-    "deleteItemsDescription": "Vuoi davvero eliminare {count, plural, one {# elemento} many {# elementi} other {# elementi}}? Questa azione non può essere annullata.",
+    "deleteUndoHint": "Puoi annullare l’eliminazione finché la notifica è visibile. Quando si chiude, l’eliminazione diventa definitiva.",
     "deleteWorkspace": "Elimina pratica",
     "deleteWorkspaceConfirmDescription": "Vuoi davvero eliminare questa pratica? Questa azione non può essere annullata.",
     "deletedItem": "Eliminato: {name}",
@@ -743,6 +754,7 @@
         "action": "Modifica nell’app desktop",
         "authRequiredDescription": "Aggiorna stella e accedi di nuovo prima di usare la modifica desktop.",
         "authRequiredTitle": "La tua sessione è scaduta",
+        "draftConflict": "Scarica la bozza e verifica che la copia si apra prima di eliminare la bozza.",
         "editInApplication": "Modifica in <bdi>{application}</bdi>",
         "editLocallyPrompt": "Modifica questo file in locale e sincronizza le modifiche con stella.",
         "notOpenedDescription": "stella desktop non ha confermato l’apertura di <bdi>{application}</bdi>. Avvia stella desktop e riprova.",
@@ -752,6 +764,7 @@
         "releaseLock": "Rilascia blocco",
         "sentDescription": "In attesa che <bdi>{application}</bdi> apra la copia locale.",
         "sentTitle": "Inviato a stella desktop",
+        "takeoverRequested": "{name} vuole modificare {file}. Salvare le modifiche e rilasciare il blocco?",
         "takeoverWaiting": "In attesa di risposta",
         "takeoverWaitingDescription": "Richiesta a {name} di rilasciare il blocco…",
         "unavailableDescription": "Avvia stella desktop e tienilo in esecuzione prima di usare la modifica desktop.",
@@ -1520,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Includi i riepiloghi AI",
         "completed": "Report pronto",
-        "customize": "Personalizza",
         "customized": "Copiato nei tuoi modelli",
         "deliveryLabel": "Consegna",
         "description": "Genera un documento di report da questa vista usando un modello di report.",

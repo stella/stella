@@ -13,7 +13,6 @@
 // CLI wrappers, the stand-ins' logs and the `offline` switch.
 
 import { Result } from "better-result";
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -22,6 +21,7 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -37,6 +37,7 @@ import {
   LOCAL_RUNNER_SWITCHES,
   localRunnerDir,
 } from "./agent-local-runner-files";
+import { startupWatch } from "./dev-readiness";
 import { devStatePath } from "./dev-runtime";
 
 export const LOCAL_RUNNER_FLAG = "--local-runner";
@@ -52,8 +53,6 @@ const DATA_FOLDER_PARENT = "runner-stand-in";
 const CODEX_STAND_IN = "packages/agent-engine/scripts/fake-codex-by-model.ts";
 const CLAUDE_CODE_STAND_IN =
   "packages/agent-engine/scripts/fake-claude-code-by-model.ts";
-// The holder starts from source and probes both CLIs before reporting.
-const READY_TIMEOUT_MS = 120_000;
 const STOP_TIMEOUT_MS = 20_000;
 const POLL_MS = 1000;
 const LOG_TAIL_LINES = 30;
@@ -361,30 +360,36 @@ export const startLocalRunner = async ({
     }
     const logPath = devStatePath(root, LOG_FILE);
     const log = openSync(logPath, "a");
-    const child = spawn(built.value, [], {
-      cwd: root,
-      detached: true,
-      stdio: ["ignore", log, log],
-      env: {
-        ...process.env,
-        STELLA_STAND_IN_API: apiUrl,
-        STELLA_STAND_IN_WEB: webUrl,
-        STELLA_STAND_IN_COOKIE: cookie,
-        STELLA_STAND_IN_USER_ID: identity.output.user.id,
-        STELLA_STAND_IN_ORGANIZATION_ID:
-          identity.output.session.activeOrganizationId,
-        STELLA_STAND_IN_STATE: state,
-        STELLA_STAND_IN_BUN: process.execPath,
-        STELLA_STAND_IN_CODEX: codex,
-        STELLA_STAND_IN_CLAUDE_CODE: claudeCode,
-      },
-    });
+    const started = Result.try(() =>
+      Bun.spawn([built.value], {
+        cwd: root,
+        detached: true,
+        stdin: "ignore",
+        stdout: log,
+        stderr: log,
+        env: {
+          ...process.env,
+          STELLA_STAND_IN_API: apiUrl,
+          STELLA_STAND_IN_WEB: webUrl,
+          STELLA_STAND_IN_COOKIE: cookie,
+          STELLA_STAND_IN_USER_ID: identity.output.user.id,
+          STELLA_STAND_IN_ORGANIZATION_ID:
+            identity.output.session.activeOrganizationId,
+          STELLA_STAND_IN_STATE: state,
+          STELLA_STAND_IN_BUN: process.execPath,
+          STELLA_STAND_IN_CODEX: codex,
+          STELLA_STAND_IN_CLAUDE_CODE: claudeCode,
+        },
+      }),
+    );
     closeSync(log);
-    const pid = child.pid;
-    if (pid === undefined) {
-      return Result.err("The stand-in computer did not start");
+    if (started.isErr()) {
+      return Result.err(
+        `The stand-in computer did not start: ${started.error.message}`,
+      );
     }
-    child.unref();
+    const { pid } = started.value;
+    started.value.unref();
     writeFileSync(
       devStatePath(root, RECORD_FILE),
       `${JSON.stringify({ pid, executable: built.value, startedAt: Temporal.Now.instant().toString() })}\n`,
@@ -394,10 +399,9 @@ export const startLocalRunner = async ({
   const startedAt = Temporal.Now.instant().epochMilliseconds;
   console.log("==> Waiting for the stand-in computer to report its CLIs...");
   let lastError = "";
-  while (
-    Temporal.Now.instant().epochMilliseconds - startedAt <
-    READY_TIMEOUT_MS
-  ) {
+  const watch = startupWatch(() => performance.now());
+  const log = devStatePath(root, LOG_FILE);
+  while (true) {
     if (record === null || !isStandIn(record)) {
       return Result.err(
         `The stand-in computer exited:\n${tail(devStatePath(root, LOG_FILE))}`,
@@ -427,11 +431,17 @@ export const startLocalRunner = async ({
       });
       return Result.ok(undefined);
     }
+    const error = watch({
+      step: "Stand-in computer",
+      state: link?.success ? "waiting for CLIs" : "waiting for link",
+      output: statSync(log, { throwIfNoEntry: false })?.size,
+      lastLine: lastError,
+    });
+    if (error) {
+      return Result.err(`${error}\n${tail(log)}`);
+    }
     await Bun.sleep(POLL_MS);
   }
-  return Result.err(
-    `The stand-in computer was not ready after ${String(READY_TIMEOUT_MS / 1000)} s${lastError === "" ? "" : ` (last check: ${lastError})`}:\n${tail(devStatePath(root, LOG_FILE))}`,
-  );
 };
 
 export const printLocalRunner = (

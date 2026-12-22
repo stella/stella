@@ -1,7 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../../../..");
 
@@ -15,19 +16,19 @@ describe("PDF worker runtime artifact", () => {
     try {
       mkdirSync(workerDir);
       mkdirSync(parentDir);
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       pdf.addPage({ size: "a4" }).drawText("isolated PDF text", {
         x: 50,
         y: 700,
         size: 12,
       });
       const pdfPath = path.join(testDir, "source.pdf");
-      await Bun.write(pdfPath, await pdf.save());
+      await Bun.write(pdfPath, pdf.bytes());
 
       writeFileSync(
         entrypoint,
         `import { isEncryptedPdf } from ${JSON.stringify(path.join(import.meta.dir, "pdf-utils.ts"))};
-import { readPdfTextLines } from ${JSON.stringify(path.join(import.meta.dir, "pdf-text-lines.ts"))};
+import { readPdfPages, readPdfTextLines } from ${JSON.stringify(path.join(import.meta.dir, "pdf-text-lines.ts"))};
 import { PDF_WORKER_OPERATION, pdfWorkerPath } from ${JSON.stringify(path.join(import.meta.dir, "pdf-worker-protocol.ts"))};
 import { spawnBinaryWorker } from ${JSON.stringify(path.join(import.meta.dir, "../subprocess.ts"))};
 import { FULL_PDF_RENDER_BUDGET } from ${JSON.stringify(path.join(import.meta.dir, "pdf-render-budget.ts"))};
@@ -48,6 +49,14 @@ if (text.isErr()) {
 }
 if (JSON.stringify(text.value) !== JSON.stringify(["isolated PDF text"])) {
   throw new Error("Bundled PDF worker did not return its text lines");
+}
+const printed = await readPdfPages(await Bun.file(${JSON.stringify(pdfPath)}).bytes(), 30_000);
+if (printed.isErr()) {
+  throw printed.error;
+}
+const page = printed.value.at(0);
+if (printed.value.length !== 1 || page?.lines.join("") !== "isolated PDF text" || page.imagePixels !== 0 || page.lacksFilledInText) {
+  throw new Error("Bundled PDF worker did not return the printed page");
 }
 // Rendering loads the fonts and the shaper as assets of the bundle.
 const rendered = await spawnBinaryWorker({

@@ -30,6 +30,15 @@ afterEach(() => {
   testFetchState.restore();
 });
 
+/** After every reaction queued now, timers due at once included. */
+const nextTurn = async (): Promise<void> => {
+  const turned = Promise.withResolvers<undefined>();
+  setImmediate(() => {
+    turned.resolve(undefined);
+  });
+  await turned.promise;
+};
+
 /** A wait limit no test reaches. */
 const unbounded = (): AbortSignal => new AbortController().signal;
 
@@ -523,17 +532,22 @@ test("an unmeasured queue never refuses for its estimate", async () => {
 });
 
 test("a patient run counts the reads admitted and those that left the queue unadmitted", async () => {
-  const admission = createCorpusSearchAdmission({ slots: 1 });
+  let clock = 0;
+  const admission = createCorpusSearchAdmission({ slots: 1, now: () => clock });
   const held = await admitted(admission);
   const reads = noPatientCorpusReads();
-  const expired = await runWithPatientCorpusReads(
-    async () => await admission.acquire({ waitLimit: AbortSignal.timeout(5) }),
+  const limit = new AbortController();
+  const waiting = runWithPatientCorpusReads(
+    async () => await admission.acquire({ waitLimit: limit.signal }),
     reads,
   );
+  expect(reads.waiting).toBe(1);
+  clock += 5;
+  limit.abort();
+  const expired = await waiting;
   expect(expired).toMatchObject({ type: "refused", reason: "expired" });
   expect(reads).toMatchObject({ admitted: 0, leftQueued: 1 });
-  // The time a read was waiting: at least its limit.
-  expect(reads.queuedMs).toBeGreaterThanOrEqual(4);
+  expect(reads.queuedMs).toBe(5);
   expect(reads.waiting).toBe(0);
   held();
   const later = await runWithPatientCorpusReads(
@@ -612,6 +626,37 @@ test("a patient read waits out a full queue where another is refused", async () 
   expect(admittedPatient.type).toBe("admitted");
   if (admittedPatient.type === "admitted") {
     admittedPatient.release();
+  }
+});
+
+test("a patient read cancelled while it waits out a full queue leaves at once", async () => {
+  const admission = createCorpusSearchAdmission({ slots: 1, maxWaiters: 1 });
+  const held = await admitted(admission);
+  const queued = admission.acquire({ waitLimit: unbounded() });
+  const cancel = new AbortController();
+  let settled = false;
+  const patient = runWithPatientCorpusReads(
+    async () =>
+      await admission.acquire({
+        waitLimit: unbounded(),
+        signal: cancel.signal,
+      }),
+  ).then((result) => {
+    settled = true;
+    return result;
+  });
+  // Refused as busy, it now waits to look at the queue again.
+  await nextTurn();
+  expect(settled).toBe(false);
+
+  cancel.abort();
+  await nextTurn();
+  expect(settled).toBe(true);
+  expect(await patient).toMatchObject({ type: "refused" });
+  held();
+  const first = await queued;
+  if (first.type === "admitted") {
+    first.release();
   }
 });
 

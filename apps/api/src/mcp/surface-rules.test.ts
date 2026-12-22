@@ -281,7 +281,6 @@ describe("paging names", () => {
         cursor: text,
         text_cursor: text,
         approval_token: text,
-        continuation_token: text,
         token_count: { type: "integer" },
       }),
     };

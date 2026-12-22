@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+
 /**
  * The one writer of a projection state's work outside a reservation, through
  * the status-transition owner, and the one quarantine of a state whose
@@ -6,9 +9,7 @@
  * bootstrap, the canonical writers, settlement and the operator's requeue
  * all move a state's work through here.
  */
-import { panic } from "better-result";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
-
+import { anyOf } from "@/api/db/predicates";
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
@@ -166,8 +167,8 @@ export const moveCorpusProjectionStatesWorkTx = async (
           : and(
               // Each refused state alone: a generation that derives the row
               // is never blocked over another generation's refusal.
-              or(
-                ...quarantine.map(({ generation, entityId }) =>
+              anyOf(
+                quarantine.map(({ generation, entityId }) =>
                   and(
                     eq(states.generation, generation),
                     eq(states.entityId, entityId),

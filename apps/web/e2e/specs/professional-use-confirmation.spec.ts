@@ -4,9 +4,14 @@ import * as v from "valibot";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { organizationCreateOutputSchema } from "@stll/api-contract/organization-create";
-import { PROFESSIONAL_USE_STATEMENT_VERSION } from "@stll/api-contract/professional-use";
+import {
+  PROFESSIONAL_USE_STATEMENT_VERSION,
+  PROFESSIONAL_USE_STATUS,
+  PROFESSIONAL_USE_TERMS_VERSION,
+} from "@stll/api-contract/professional-use";
 
-import { E2E_API_ORIGIN } from "../helpers/api";
+import { CORE_WORKFLOW } from "../core/workflows";
+import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
 import {
   signInWithEmailOtp,
   signInWithEmailOtpWithoutProfessionalUse,
@@ -45,35 +50,59 @@ const createSignedInAccount = async (
   return api;
 };
 
-test("an account awaiting confirmation sees the statement and enters the product after accepting", async ({
-  page,
-}) => {
-  const api = await createSignedInAccount(
-    signInWithEmailOtpWithoutProfessionalUse,
-  );
-  try {
-    await page.context().addCookies((await api.storageState()).cookies);
+test(
+  "an account awaiting confirmation sees the statement and enters the product after accepting",
+  { tag: CORE_WORKFLOW.professionalUse },
+  async ({ page }) => {
+    const api = await createSignedInAccount(
+      signInWithEmailOtpWithoutProfessionalUse,
+    );
+    try {
+      const statusPath = "/me/professional-use";
+      expect(await apiGet(api, statusPath)).toMatchObject({
+        status: PROFESSIONAL_USE_STATUS.required,
+      });
+      await page.context().clearCookies();
+      await page.context().addCookies((await api.storageState()).cookies);
 
-    await page.goto("/workspaces", { waitUntil: "commit" });
-    await expect(
-      page.getByText("Confirm professional use", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        "By creating an account, you confirm that you use stella for professional purposes and understand that stella is a tool for legal professionals and not a substitute for legal advice.",
-      ),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-    await page.getByRole("button", { name: "I agree" }).click();
-    await expect(page).toHaveURL(/\/workspaces\/?$/u);
-    await expect(page).toHaveTitle(MATTERS_TITLE);
-    await expect(
-      page.getByText("Confirm professional use", { exact: true }),
-    ).not.toBeVisible();
-  } finally {
-    await api.dispose();
-  }
-});
+      await page.goto("/workspaces", { waitUntil: "commit" });
+      await expect(
+        page.getByText("Confirm professional use", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          "By creating an account, you confirm that you use stella for professional purposes and understand that stella is a tool for legal professionals and not a substitute for legal advice.",
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Sign out" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "I agree" }).click();
+      await expect(page).toHaveURL(/\/workspaces\/?$/u);
+      await expect(page).toHaveTitle(MATTERS_TITLE);
+      await expect(
+        page.getByText("Confirm professional use", { exact: true }),
+      ).not.toBeVisible();
+      expect(await apiGet(api, statusPath)).toMatchObject({
+        status: PROFESSIONAL_USE_STATUS.accepted,
+        statementVersion: PROFESSIONAL_USE_STATEMENT_VERSION,
+        termsVersion: PROFESSIONAL_USE_TERMS_VERSION,
+      });
+      await page.reload({ waitUntil: "commit" });
+      await expect(
+        page
+          .getByRole("main")
+          .getByRole("button", { exact: true, name: "New matter" }),
+      ).toBeEnabled();
+      await expect(page).toHaveTitle(MATTERS_TITLE);
+      await expect(
+        page.getByText("Confirm professional use", { exact: true }),
+      ).not.toBeVisible();
+    } finally {
+      await api.dispose();
+    }
+  },
+);
 
 test("an account with a recorded acceptance enters the product without the card", async ({
   page,

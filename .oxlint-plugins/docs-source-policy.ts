@@ -9,7 +9,7 @@
 // expiry, failing only changes that touch this policy, and the scheduled
 // dated-waiver-healing run rechecks it before the date.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -334,7 +334,7 @@ const repositoryRootForPolicy = (filename: string): string => {
   return root;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -402,4 +402,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

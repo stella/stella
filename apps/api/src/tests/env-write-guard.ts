@@ -29,6 +29,13 @@ const replayTick = {
   file: "src/env-replay.ts",
   symbol: "readReplayTickEnvironment",
 } as const;
+const openAIClient = {
+  type: "dependency",
+  package: "@tanstack/openai-base",
+  version: "1.2.1",
+  file: "dist/esm/client/client.js",
+  symbol: "createOpenAIClient",
+} as const;
 const BUSINESS_REGISTRY_DISPATCH = "src/lib/business-registries/dispatch.ts";
 const RUNTIME_WORKER_PATH = "src/lib/runtime-worker-path.ts";
 
@@ -82,14 +89,17 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     symbol: "requireDenueApiToken",
   },
   // @tanstack/openai-base@1.2.1 dist/esm/client/client.js:createOpenAIClient,
+  // which reads it whenever a client is built without an apiKey
+  OPENAI_API_KEY: openAIClient,
+  // @tanstack/openai-base@1.2.1 dist/esm/client/client.js:createOpenAIClient,
   // which reads it whenever a client is built without a baseURL
-  OPENAI_BASE_URL: {
-    type: "dependency",
-    package: "@tanstack/openai-base",
-    version: "1.2.1",
-    file: "dist/esm/client/client.js",
-    symbol: "createOpenAIClient",
-  },
+  OPENAI_BASE_URL: openAIClient,
+  // @tanstack/openai-base@1.2.1 dist/esm/client/client.js:createOpenAIClient,
+  // which reads these whenever a client is built without the matching option
+  OPENAI_CUSTOM_HEADERS: openAIClient,
+  OPENAI_LOG: openAIClient,
+  OPENAI_ORG_ID: openAIClient,
+  OPENAI_PROJECT_ID: openAIClient,
   // @tanstack/ai-openrouter@1.2.0 dist/esm/client/http.js:createCaller, whose
   // caller picks its debug logger on every request
   OPENROUTER_DEBUG: {
@@ -111,23 +121,11 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     file: "src/env-soft-law.ts",
     symbol: "readSoftLawFullTextPermittedSources",
   },
-  // src/lib/runtime-worker-path.ts:runtimeOcrPdfFontPath
-  STELLA_OCR_PDF_FONT_PATH: {
-    type: "source",
-    file: RUNTIME_WORKER_PATH,
-    symbol: "runtimeOcrPdfFontPath",
-  },
   // src/lib/runtime-worker-path.ts:runtimeWorkerDir
   STELLA_WORKER_DIR: {
     type: "source",
     file: RUNTIME_WORKER_PATH,
     symbol: "runtimeWorkerDir",
-  },
-  // src/lib/runtime-worker-path.ts:runtimeYaraRulesDir
-  STELLA_YARA_RULES_DIR: {
-    type: "source",
-    file: RUNTIME_WORKER_PATH,
-    symbol: "runtimeYaraRulesDir",
   },
   // Bun: assigning `process.env.TZ` resets the local time zone at once.
   TZ: { type: "observed", reader: "Bun local-time Date methods" },

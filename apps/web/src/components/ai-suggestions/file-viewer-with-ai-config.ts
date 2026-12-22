@@ -1,3 +1,5 @@
+import { createContext } from "react";
+
 /**
  * How much of the chat the viewer floats over the document:
  *
@@ -15,3 +17,7 @@ export const FILE_CHAT_OVERLAY_ACTIVATION = {
 
 export type FileChatOverlayActivation =
   (typeof FILE_CHAT_OVERLAY_ACTIVATION)[keyof typeof FILE_CHAT_OVERLAY_ACTIVATION];
+
+// Scoped to one viewer. The first suggestion creates the bar's contents,
+// so looking for its DOM node at queue time would miss that first batch.
+export const FileReviewBarEntity = createContext<string | null>(null);

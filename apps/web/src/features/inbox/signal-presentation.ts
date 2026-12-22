@@ -49,6 +49,7 @@ export const SUGGESTION_LABEL_KEY = {
  * map.
  */
 const SCOUT_LABEL_KEY = {
+  [SCOUT_KEY.LAW_CHANGE]: "inbox.scout.lawChange",
   [SCOUT_KEY.MANUAL_REQUEST]: "inbox.scout.manualRequest",
   [SCOUT_KEY.INFOSOUD_HEARINGS]: "workspaces.infosoud.title",
   [SCOUT_KEY.DOCUMENT_DEADLINES]: "inbox.scout.documentDeadlines",

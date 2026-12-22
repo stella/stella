@@ -227,6 +227,35 @@
       "newApiKeyDescription": "See asendab salvestatud võtme muudatuste salvestamisel.",
       "noModelResults": "Sobivaid pakutud mudeleid ei leitud",
       "noProviders": "Teenusepakkujate võtmeid pole veel lisatud.",
+      "openAICompatible": {
+        "addModel": "Lisa mudel",
+        "checkFailed": "Server ei läbinud kontrolli. Kontrollige selle põhi-URL-i, võtit ja mudeleid.",
+        "contextWindowFor": "Mudeli {model} kontekstiaken tokenites",
+        "contextWindowInvalid": "Sisestage mudeli {model} kontekstiaken vahemikus {min} kuni {max} tokenit.",
+        "endpointHint": "Serveri API juur, mis lõpeb osaga /v1. Privaatvõrgus olev server on kättesaadav ainult isehostitud instantsil, mille haldaja selle aadressi lubab.",
+        "keyOptional": "API-võti on valikuline. Jätke see tühjaks, kui server võtit ei nõua.",
+        "keyRemovedOnSave": "Tühja võtmeväljaga salvestamine eemaldab salvestatud võtme.",
+        "modelDuplicate": "{model} on juba loendis.",
+        "modelIdPlaceholder": "Mudeli ID",
+        "modelInvalid": "Mudeli ID algab tähe või numbriga ja sisaldab ainult tähti, numbreid ning märke . _ : / @ + -, kuni 256 märki.",
+        "modelLimit": "Loend on täis. Uue lisamiseks eemaldage mõni mudel.",
+        "models": "Selle serveri mudelid",
+        "modelsHint": "Sisestage iga mudeli ID täpselt nii, nagu server selle loetleb.",
+        "needsValidation": "Selle serveri aadress pole enam lubatud. Sisestage lubatud põhi-URL ja salvestage, et seda kontrollida. Seni tehisintellekti päringud sellele serverile ebaõnnestuvad.",
+        "noModels": "Mudeleid pole veel lisatud.",
+        "provider": "OpenAI-ühilduv server",
+        "replyStart": {
+          "answer": "Alustab vastusega",
+          "reasoning": "Alustab arutlusega"
+        },
+        "replyStartFor": "Kust mudel {model} vastust alustab",
+        "replyStartHint": "Mõned arutlevad mudelid avavad arutlusploki juba viibas endas, nii et nende vastused algavad arutlusega.",
+        "toolCalling": {
+          "supported": "Kutsub tööriistu",
+          "unsupported": "Tööriistakutseid pole"
+        },
+        "toolCallingFor": "Mudeli {model} tööriistakutsed"
+      },
       "openaiInsufficientQuota": "Kontrollige oma OpenAI projekti eelarvet ja API arveldust. Lisage krediiti või suurendage vastavat limiiti ja proovige uuesti.",
       "openaiProjectOrganizationMismatch": "Kasutage soovitud OpenAI projekti ja organisatsiooni API-võtit. Kontrollige nende juurdepääsuseadeid ja proovige uuesti.",
       "openrouterNoCredits": "Lisage OpenRouteri arveldusjaotises krediiti ja proovige uuesti.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Ainult privaatne mandaat",
       "searchPlaceholder": "Otsi ühendusi",
       "title": "Ühendused",
-      "turnedOff": "Välja lülitatud"
+      "turnedOff": "Välja lülitatud",
+      "writePolicyAllowWrites": "Luba kirjutamine",
+      "writePolicyAskBeforeWriting": "Küsi enne kirjutamist",
+      "writePolicyLabel": "Kirjutamisõigus teenusele {name}",
+      "writePolicyReadOnly": "Ainult lugemiseks",
+      "writePolicyUpdateError": "Kirjutamisõiguse värskendamine ebaõnnestus"
     },
     "organization": {
       "activeMembers": "Aktiivsed liikmed",
@@ -822,6 +856,9 @@
         "ledes": "Elektrooniline arveldamine (LEDES)",
         "title": "Tehisintellekti arveldusmustandid"
       },
+      "connections": {
+        "noneOffered": "SharePoint ja OneDrive ei ole selles paigalduses seadistatud. Paluge paigalduse haldajal need seadistada."
+      },
       "dataBoxes": {
         "description": "Nendest postkastidest saadetud sõnumid registreeritakse väljaminevatena, neile saadetud sõnumid sissetulevatena. Muudatused kehtivad ka juba registreeritud sõnumitele.",
         "invalid": "Andmepostkasti ID koosneb seitsmest tähest või numbrist.",
@@ -887,6 +924,9 @@
         "title": "Dokumendiliigid"
       },
       "enterSlug": "Sisestage organisatsiooni URL-i lühinimi.",
+      "knowhowGroupNameTaken": "Selle nimega rühm on juba olemas.",
+      "knowhowGroups": "Teadmiste jagamise rühmad",
+      "knowhowGroupsEmpty": "Rühmi veel pole.",
       "localRuns": {
         "description": "Kõige rohkem, mida vestlus tohib küsimata teha: programmeerimisagent, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
         "title": "Vestluse õigused",
@@ -995,6 +1035,7 @@
           "idpCertLabel": "X.509 allkirjastamissertifikaat (PEM)",
           "idpEntityIdLabel": "Identiteedipakkuja Entity ID",
           "idpSignInUrlLabel": "Identiteedipakkuja sisselogimise URL",
+          "importPhotos": "Impordi profiilipildid esimesel sisselogimisel (User.Read)",
           "issuerLabel": "Väljaandja URL",
           "keepPrevious": "Jäta varasemad andmed alles",
           "load": "Laadi",

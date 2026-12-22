@@ -25,6 +25,7 @@ import {
 import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
 import { DECLARED_SCHEDULER_JOBS } from "@/api/lib/scheduler/jobs";
 import { BACKFILL_CASE_LAW_PROVISION_STATE_TASK } from "@/api/lib/scheduler/tasks/case-law-provision-state-backfill";
+import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import { DATA_EXPORT_HANDOFF_PAGE_SIZE } from "@/api/lib/scheduler/tasks/data-export-maintenance";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
@@ -41,6 +42,7 @@ import {
   LEGISLATION_CANDIDATE_COUNT,
   PROVISION_BACKFILL_SIZES,
   readCoverageRefreshState,
+  seedCourtCatalogPopulation,
   seedExpressionIdBackfillRows,
   seedProvisionBackfillRows,
   serveCaseLaw,
@@ -140,11 +142,19 @@ const profileBudgets = (
     .map(([id]) => id)
     .toSorted();
 
+type ScheduledJobs = readonly (typeof DECLARED_SCHEDULER_JOBS)[number][];
+
+// Six redaction reseeds consume about 160 seconds. Run them in their own
+// clone on the statement shard so neither group spends the other's deadline.
+const scheduledGroups = Object.groupBy(DECLARED_SCHEDULER_JOBS, (job) =>
+  job.id === REDACTION_TOMBSTONE_BACKFILL_JOB_ID ? "redaction" : "remaining",
+);
+
 /** The budgets the scheduled-job measurements own: each budgeted job's own. */
-const scheduledJobBudgets = () =>
+const scheduledJobBudgets = (jobs: ScheduledJobs) =>
   [
     ...new Set(
-      DECLARED_SCHEDULER_JOBS.flatMap((job) =>
+      jobs.flatMap((job) =>
         typeof job.reads === "object" ? [job.reads.budget] : [],
       ),
     ),
@@ -296,9 +306,21 @@ test("over-budget markers use hysteresis while unmarked budgets retain their edg
 // The corpus profile's statements and scheduled jobs are measured in separate
 // tests, each judging its own part; together they own every corpus budget.
 test("corpus statement and scheduled-job measurements own every corpus budget", () => {
+  const { remaining, redaction } = scheduledGroups;
+  expect(redaction?.map((job) => job.id)).toEqual([
+    REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
+  ]);
+  expect(
+    [...(remaining ?? []), ...(redaction ?? [])]
+      .map((job) => job.id)
+      .toSorted(),
+  ).toEqual(DECLARED_SCHEDULER_JOBS.map((job) => job.id).toSorted());
   expect(
     [
-      ...new Set([...CORPUS_STATEMENT_BUDGET_IDS, ...scheduledJobBudgets()]),
+      ...new Set([
+        ...CORPUS_STATEMENT_BUDGET_IDS,
+        ...scheduledJobBudgets(DECLARED_SCHEDULER_JOBS),
+      ]),
     ].toSorted(),
   ).toEqual(profileBudgets("corpus"));
 });
@@ -527,6 +549,12 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
         databaseUrl,
         timeoutMs: CORPUS_PROFILE_TIMEOUT_MS,
         run: async ({ db, deadline, seed }) => {
+          // Only the statement clone reads the catalog. The coverage job reads
+          // all sources and would have to delete these fixtures before measuring.
+          await deadline.run(
+            "seed court catalog population",
+            async () => await seedCourtCatalogPopulation(db),
+          );
           for (const entry of corpusStatementRegistry(seed)) {
             const { budgetId } = entry;
             const id = budgetId;
@@ -773,8 +801,8 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
     }, 420_000); // timeout: the clone and its measurements run inside the test's own deadline; the seed runs before the test.
   }
 
-  if (runsOnShard("1")) {
-    test("scheduled jobs stay within their budgets at production shape", async () => {
+  describe("scheduled jobs at production shape", () => {
+    const measureJobs = async (jobs: ScheduledJobs) => {
       const databaseUrl =
         process.env["DATABASE_URL"] ??
         panic("DATABASE_URL required for query perf");
@@ -789,8 +817,8 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
       };
       await withSeededCorpus({
         databaseUrl,
-        // The scheduled jobs own the only corpus on shard 1. An unsharded
-        // run still needs the untouched seed for the other measurements.
+        // Shard 1 owns a single measurement group. Shard 2 and unsharded
+        // runs share the template with the statement measurements.
         mode: runsOnShard("2") ? "clone" : "consume",
         timeoutMs: SCHEDULED_JOB_PROFILE_TIMEOUT_MS,
         run: async ({ db, deadline, openClient }) => {
@@ -948,7 +976,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
           };
           // Every job that declares a budget, judged against the budget its own
           // registration names; the census makes each one have a measurement.
-          for (const job of DECLARED_SCHEDULER_JOBS) {
+          for (const job of jobs) {
             if (typeof job.reads !== "object") {
               continue;
             }
@@ -1126,9 +1154,24 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
         },
       });
       expect(problems).toEqual([]);
-      expect([...measured].toSorted()).toEqual(scheduledJobBudgets());
-    }, 420_000); // timeout: the clone and its measurements run inside the test's own deadline; the seed runs before the test.
-  }
+      expect([...measured].toSorted()).toEqual(scheduledJobBudgets(jobs));
+    };
+
+    if (runsOnShard("1")) {
+      test("scheduled jobs stay within their budgets at production shape", async () => {
+        await measureJobs(
+          scheduledGroups.remaining ?? panic("Missing scheduled jobs"),
+        );
+      }, 420_000); // timeout: the profile has a 400-second deadline plus teardown.
+    }
+    if (runsOnShard("2")) {
+      test("redaction stays within its scheduled budget at production shape", async () => {
+        await measureJobs(
+          scheduledGroups.redaction ?? panic("Missing redaction job"),
+        );
+      }, 420_000); // timeout: the profile has a 400-second deadline plus teardown.
+    }
+  });
 
   if (runsOnShard("2")) {
     test("the coverage refresh measured in place leaves its fixture as found", async () => {

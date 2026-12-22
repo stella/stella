@@ -16,7 +16,12 @@
 import { Result } from "better-result";
 
 import type { Normalized } from "./normalized";
-import { askForFix, readValue, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValue,
+  readValueAs,
+} from "./normalized";
 
 const NUMBER_EXPECTED = "a number";
 const NUMBER_HINT =
@@ -62,14 +67,6 @@ const localeDecimalMark = (locale: string): string | null => {
   return parts.value.find((part) => part.type === "decimal")?.value ?? null;
 };
 
-/** Which of `,` and `.` marks the fraction, given both appear: whichever comes
- *  last, because the other one has to be grouping. */
-const lastSeparator = (body: string): string => {
-  const comma = body.lastIndexOf(",");
-  const dot = body.lastIndexOf(".");
-  return comma > dot ? "," : ".";
-};
-
 const toNumber = (body: string, decimalMark: string | null): number =>
   Number(
     decimalMark === null
@@ -93,6 +90,7 @@ const ambiguousAsk = (input: unknown, body: string, separator: string) => {
       `"${body}" reads as ${grouped} with "${separator}" grouping the ` +
       `thousands, or as ${fractional} with "${separator}" as the decimal ` +
       `mark. Send ${grouped} or ${fractional} as a JSON number.`,
+    reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
   });
 };
 
@@ -131,10 +129,20 @@ export const normalizeNumber = (
   if (typeof input === "number") {
     return Number.isFinite(input)
       ? readValue(input)
-      : askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+      : askForFix({
+          input,
+          expected: NUMBER_EXPECTED,
+          hint: NUMBER_HINT,
+          reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+        });
   }
   if (typeof input !== "string") {
-    return askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+    return askForFix({
+      input,
+      expected: NUMBER_EXPECTED,
+      hint: NUMBER_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.wrongType,
+    });
   }
 
   const trimmed = input.trim();
@@ -146,37 +154,51 @@ export const normalizeNumber = (
     // is not a number a field can carry.
     return Number.isFinite(exponential)
       ? readValueAs(input, exponential)
-      : askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+      : askForFix({
+          input,
+          expected: NUMBER_EXPECTED,
+          hint: NUMBER_HINT,
+          reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+        });
   }
 
   const withoutCurrency = withoutCurrencyAffix(trimmed);
   if (withoutCurrency === null) {
-    return askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+    return askForFix({
+      input,
+      expected: NUMBER_EXPECTED,
+      hint: NUMBER_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
   const stripped = withoutCurrency
     .trim()
     .replace(ACCOUNTING_DASH_RE, "")
     .replace(GROUPING_SPACE_RE, "");
   if (!DIGITS_AND_SEPARATORS_RE.test(stripped)) {
-    return askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+    return askForFix({
+      input,
+      expected: NUMBER_EXPECTED,
+      hint: NUMBER_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
 
   const sign = stripped.startsWith("-") ? -1 : 1;
   const body = stripped.replace(/^[+-]/u, "");
-  const commas = body.split(",").length - 1;
-  const dots = body.split(".").length - 1;
+  const comma = body.lastIndexOf(",");
+  const dot = body.lastIndexOf(".");
+  const separator = comma > dot ? "," : ".";
 
   const decimalMark = ((): string | null | typeof AMBIGUOUS => {
-    if (commas > 0 && dots > 0) {
-      return lastSeparator(body);
+    // When both appear, the last separator marks the fraction.
+    if (comma !== -1 && dot !== -1) {
+      return separator;
     }
-    if (commas + dots === 0) {
+    const last = Math.max(comma, dot);
+    if (last === -1 || body.indexOf(separator) !== last) {
       return null;
     }
-    if (commas > 1 || dots > 1) {
-      return null;
-    }
-    const separator = commas === 1 ? "," : ".";
     if (!THREE_DIGIT_TAIL_RE.test(body)) {
       return separator;
     }
@@ -189,12 +211,17 @@ export const normalizeNumber = (
   })();
 
   if (decimalMark === AMBIGUOUS) {
-    return ambiguousAsk(input, body, commas === 1 ? "," : ".");
+    return ambiguousAsk(input, body, separator);
   }
 
   const magnitude = toNumber(body, decimalMark);
   if (!Number.isFinite(magnitude)) {
-    return askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+    return askForFix({
+      input,
+      expected: NUMBER_EXPECTED,
+      hint: NUMBER_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+    });
   }
   return readValueAs(input, sign * magnitude);
 };
@@ -238,6 +265,7 @@ export const normalizeNumberInRange = (
       input,
       expected: "a whole number",
       hint: `Send a whole number${rangeClause(options)} as a JSON number.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
     });
   }
   const clampTo = (value: number, why: string): Normalized<number> => {

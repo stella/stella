@@ -901,6 +901,13 @@ export const flowDetailOptions = (organizationId: string, flowId: string) =>
 
 // ── Skills queries ───────────────────────────────────
 
+type SkillListResponse = Awaited<ReturnType<typeof api.skills.get>>;
+
+export type InstalledSkillListRow = Exclude<
+  NonNullable<Extract<SkillListResponse, { data: unknown }>["data"]>,
+  Response
+>["installed"][number];
+
 export const skillsOptions = (organizationId: string, userId: string) =>
   resourceQueryOptions(
     infiniteQueryOptions({
@@ -1154,14 +1161,20 @@ export type McpConnectorsResponse = Awaited<
 >;
 
 export const mcpConnectionsOptions = (organizationId: string, userId: string) =>
-  queryOptions({
-    queryKey: knowledgeKeys.mcp.connections(organizationId, userId),
-    queryFn: async ({ signal }) => {
-      const response = await api.mcp.connections.get({ fetch: { signal } });
-      return unwrapApiResponse(response);
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.mcp.connections(organizationId, userId),
+      queryFn: async ({ signal }) => {
+        const response = await api.mcp.connections.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.MCP_CONNECTOR],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export type McpConnectionsResponse = Awaited<
   ReturnType<NonNullable<ReturnType<typeof mcpConnectionsOptions>["queryFn"]>>

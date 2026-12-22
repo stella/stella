@@ -10,20 +10,20 @@
 import {
   loadPageFixtures,
   PAGE_FIXTURE_MAX_AGE_DAYS,
-  stalePageFixtures,
+  pageFixtureAlerts,
 } from "@/api/tests/case-law/page-fixtures";
 
-const stale = stalePageFixtures(await loadPageFixtures(), new Date());
+const alerts = pageFixtureAlerts(await loadPageFixtures(), new Date());
 
-if (stale.length === 0) {
-  console.log(
-    `Every page fixture is younger than ${PAGE_FIXTURE_MAX_AGE_DAYS} days.`,
-  );
+if (alerts.length === 0) {
+  console.log(`No publisher page is due for refresh.`);
 } else {
-  for (const { filename, adapter, ageDays } of stale) {
+  for (const { filename, adapter, ageDays, level } of alerts) {
     console.log(
-      `::error file=apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/${filename}::${adapter}: recorded ${ageDays} days ago (limit ${PAGE_FIXTURE_MAX_AGE_DAYS}). Re-record with bun apps/api/src/tests/case-law/update-adapter-fixtures.ts`,
+      `::${level} file=apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/${filename}::${adapter}: recorded ${ageDays} days ago (limit ${PAGE_FIXTURE_MAX_AGE_DAYS}). Re-record with bun apps/api/src/tests/case-law/update-adapter-fixtures.ts --adapter ${adapter}`,
     );
+    if (level === "error") {
+      process.exitCode = 1;
+    }
   }
-  process.exitCode = 1;
 }

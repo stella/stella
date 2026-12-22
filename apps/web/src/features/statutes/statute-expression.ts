@@ -8,6 +8,7 @@ import type {
   LegislationInconsistentVersion,
   LegislationWindowDisposition,
 } from "@stll/api-contract/legislation-expression";
+import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 
 import type { TranslationKey } from "@/i18n/types";
 
@@ -41,6 +42,22 @@ export const ineligibleExpressionLabelKey = (
   isEligibleLegislationExpression(version)
     ? null
     : INELIGIBLE_EXPRESSION_LABEL_KEYS[version.windowDisposition];
+
+type VersionStanding = LegislationExpressionEligibility & {
+  /** The API's pick for the act's page, which may be a version not in force. */
+  isDefault: boolean;
+  status: LegislationDocumentStatus;
+};
+
+/**
+ * Whether a version list marks this version as the one in force. The default
+ * alone does not say so: an act with no version in force still has one, and a
+ * publisher may state another status for it.
+ */
+export const isVersionInForce = (version: VersionStanding): boolean =>
+  version.isDefault &&
+  version.status === "current" &&
+  isEligibleLegislationExpression(version);
 
 /**
  * A date the publisher's own inconsistent dates leave without an in-force

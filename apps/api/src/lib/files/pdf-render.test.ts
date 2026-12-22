@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { readImageHeader } from "@/api/lib/files/image-header";
 import { previewText, renderPdf } from "@/api/lib/files/pdf-render";
 import {
@@ -8,7 +9,6 @@ import {
   pdfRenderBudget,
 } from "@/api/lib/files/pdf-render-budget";
 import { loadStampFonts } from "@/api/lib/files/pdf-signing/stamp-font";
-import { openPdfiumDocument } from "@/api/lib/files/pdfium";
 import {
   csvToPdf,
   plainTextToPdf,
@@ -48,7 +48,7 @@ type RenderedPage = {
 
 /** Every page of `pdf`, rendered at one pixel per point. */
 const renderPages = async (pdf: Uint8Array): Promise<RenderedPage[]> => {
-  const document = (await openPdfiumDocument(pdf)).unwrap();
+  const document = (await openDarklineDocument(pdf)).unwrap();
   const pages: RenderedPage[] = [];
   for (let index = 0; index < document.pageCount; index += 1) {
     const { pointHeight, pointWidth } = document.pageSize(index).unwrap();
@@ -270,37 +270,38 @@ type TextItem = {
   page: number;
 };
 
-/** The text pdf.js reads from each page, with where each item starts. */
+/** Read the rendered layout independently of the PDF writer. */
 const textItems = async (pdf: Uint8Array) => {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const loading = pdfjs.getDocument({ data: pdf.slice(), verbosity: 0 });
-  const document = await loading.promise;
+  const document = (await openDarklineDocument(pdf)).unwrap();
   const items: TextItem[] = [];
   const pageWidths: number[] = [];
-  for (let index = 1; index <= document.numPages; index += 1) {
-    const page = await document.getPage(index);
-    pageWidths.push(page.view[2] ?? 0);
-    for (const item of (await page.getTextContent()).items) {
-      if ("str" in item && item.str.trim() !== "") {
-        items.push({
-          page: index,
-          text: item.str,
-          width: item.width,
-          x: Number(item.transform[4]),
-          y: Number(item.transform[5]),
-        });
+  try {
+    for (let index = 0; index < document.pageCount; index += 1) {
+      const size = document.pageSize(index).unwrap();
+      pageWidths.push(size.pointWidth);
+      for (const line of document.lines(index).unwrap()) {
+        if (line.text.trim() !== "") {
+          items.push({
+            page: index + 1,
+            text: line.text,
+            width: line.width,
+            x: line.x,
+            y: size.pointHeight - line.y,
+          });
+        }
       }
     }
+    return { items, pageCount: document.pageCount, pageWidths };
+  } finally {
+    document.close();
   }
-  await loading.destroy();
-  return { items, pageCount: document.numPages, pageWidths };
 };
 
 const CZECH = "Příliš žluťoučký kůň úpěl ďábelské ódy.";
 const ARABIC = "هذا نص عربي للتجربة";
 const CHINESE = "这是用于测试的中文文本";
 
-/** Whether `items` read back `expected`, ignoring how pdf.js splits them. */
+/** Whether `items` read back `expected`, ignoring how Darkline splits them. */
 const readsBack = (items: readonly TextItem[], expected: string) =>
   items
     .map(({ text }) => text)
@@ -317,10 +318,29 @@ describe("plain text rendered in-process", () => {
     expect(pageCount).toBe(1);
     expect(readsBack(items, CZECH)).toBe(true);
     expect(readsBack(items, CHINESE)).toBe(true);
-    // Arabic is drawn right to left: whatever order pdf.js reports the
+    // Arabic is drawn right to left: whatever order Darkline reports the
     // words in, every word is there.
     for (const word of ARABIC.split(" ")) {
       expect(items.some(({ text: item }) => item.includes(word))).toBe(true);
+    }
+  });
+
+  test("reused font names retain each page's own subset across runs", async () => {
+    const lines = [CZECH, CHINESE, "Final page"];
+    const bytes = await plainTextToPdf(
+      { text: lines.join("\f"), shortened: false },
+      await loadStampFonts(),
+      { pagesMax: 3, pagesPerFontRun: 1 },
+    );
+    const { items, pageCount } = await textItems(bytes);
+    expect(pageCount).toBe(lines.length);
+    for (const [index, line] of lines.entries()) {
+      expect(
+        readsBack(
+          items.filter(({ page }) => page === index + 1),
+          line,
+        ),
+      ).toBe(true);
     }
   });
 
@@ -810,7 +830,15 @@ describe("what a text preview lays out is bounded", () => {
       LIMITS.pdfRenderTextSourceBytesMax,
     );
     expect(cut.shortened).toBe(true);
-    expect(cut.text.split('"').length % 2).toBe(0);
+    let quoted = false;
+    for (
+      let quote = cut.text.indexOf('"');
+      quote !== -1;
+      quote = cut.text.indexOf('"', quote + 1)
+    ) {
+      quoted = !quoted;
+    }
+    expect(quoted).toBe(true);
 
     const { items } = await textItems(await rendered("text/csv", bytes));
     expect(items.some(({ text }) => text === "Poznámka")).toBe(true);
@@ -821,7 +849,7 @@ describe("what a text preview lays out is bounded", () => {
 
 /** Every page's size in pixels, at the 96 px per inch a page is sized by. */
 const pagePixels = async (pdf: Uint8Array) => {
-  const document = (await openPdfiumDocument(pdf)).unwrap();
+  const document = (await openDarklineDocument(pdf)).unwrap();
   const sizes = Array.from({ length: document.pageCount }, (_, index) => {
     const { pointHeight, pointWidth } = document.pageSize(index).unwrap();
     return {

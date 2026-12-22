@@ -4,10 +4,13 @@ import { isDeepStrictEqual } from "node:util";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
-import { taskNameSchema } from "@stll/api-contract/domain-schemas";
+import {
+  taskNameSchema,
+  workflowReasonInputSchema,
+} from "@stll/api-contract/domain-schemas";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -82,9 +85,7 @@ export const updateTaskBodySchema = v.object({
   listItemType: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
   ...agendaFieldsBodySchema.entries,
   sortOrder: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(64)))),
-  workflowReason: v.optional(
-    v.pipe(v.string(), v.minLength(1), v.maxLength(1000)),
-  ),
+  workflowReason: v.optional(workflowReasonInputSchema),
 });
 type UpdateTaskBody = v.InferOutput<typeof updateTaskBodySchema>;
 
@@ -468,19 +469,21 @@ const assertWorkflowStatusPolicy = ({
   action,
   userId,
   workflow,
-}: WorkflowStatusPolicyOptions): void => {
+}: WorkflowStatusPolicyOptions) => {
   switch (action) {
     case WORK_OBLIGATION_TRANSITION_ACTION.COMPLETE:
       if (workflow.ownerUserId !== userId) {
-        throw new HandlerError({
-          status: 409,
-          message: "Only the accountable owner can complete this work",
-        });
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            message: "Only the accountable owner can complete this work",
+          }),
+        );
       }
-      return;
+      return Result.ok();
     case WORK_OBLIGATION_TRANSITION_ACTION.CANCEL:
     case WORK_OBLIGATION_TRANSITION_ACTION.REOPEN:
-      return;
+      return Result.ok();
     default: {
       action satisfies never;
       return panic(`Unhandled action: ${String(action)}`);
@@ -505,33 +508,38 @@ const resolveWorkflowStatusTransition = ({
     requestedTaskStatus: requestedStatus,
   });
   if (intent.type === "none") {
-    return { type: "none" as const };
+    return Result.ok({ type: "none" as const });
   }
   const { action } = intent;
 
   if (!governedWorkflow) {
-    return {
+    return Result.ok({
       type: "transition" as const,
       action,
       eventType: WORK_OBLIGATION_TRANSITIONS[action].eventType,
       nextStatus: nextWorkObligationStatus(action, workflow),
-    };
+    });
   }
 
   const resolution = resolveWorkObligationTransition(action, workflow);
   if (resolution.type === "invalid_status") {
-    throw new HandlerError({
-      status: 409,
-      message: blockedTransitionMessage(action, workflow.status),
-    });
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        message: blockedTransitionMessage(action, workflow.status),
+      }),
+    );
   }
-  assertWorkflowStatusPolicy({ action, userId, workflow });
-  return {
+  const policy = assertWorkflowStatusPolicy({ action, userId, workflow });
+  if (policy.isErr()) {
+    return Result.err(policy.error);
+  }
+  return Result.ok({
     type: "transition" as const,
     action,
     eventType: resolution.eventType,
     nextStatus: resolution.nextStatus,
-  };
+  });
 };
 
 export type UpdateTaskHandlerProps = {
@@ -585,10 +593,10 @@ const applyTaskUpdate = async function* ({
   }
 
   const txResult = yield* Result.await(
-    abortableTx(safeDb, async (tx) => {
+    resultTx(safeDb, async (tx) => {
       const admission = await rejectUnavailableTaskListInput(tx, body);
       if (admission !== null) {
-        return { type: "refused" as const, error: admission };
+        return Result.err(admission);
       }
       // A closing status on the task a workflow review gate raised is the
       // gate's decision, whichever surface asks for it. Nothing is written
@@ -600,10 +608,13 @@ const applyTaskUpdate = async function* ({
         requestedStatus: body.status,
       });
       if (gateDecision.isErr()) {
-        return { type: "refused" as const, error: gateDecision.error };
+        return Result.err(gateDecision.error);
       }
       if (gateDecision.value !== null) {
-        return { type: "gate" as const, decision: gateDecision.value };
+        return Result.ok({
+          type: "gate" as const,
+          decision: gateDecision.value,
+        });
       }
 
       const workflowRelevant =
@@ -639,11 +650,13 @@ const applyTaskUpdate = async function* ({
       }
       if (features.governedWorkflow && workflowRelevant && !workflow) {
         // The backfill above may have written the obligation row this branch
-        // then declares missing; returning would commit it behind the 409.
-        throw new HandlerError({
-          status: 409,
-          message: "Task workflow is not initialized",
-        });
+        // then declares missing; the err rolls it back with the 409.
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            message: "Task workflow is not initialized",
+          }),
+        );
       }
 
       const eligibility = await listItemTypeTransition({
@@ -658,11 +671,13 @@ const applyTaskUpdate = async function* ({
         eligibility.type === "removes_obligation" &&
         !isUnclaimedWorkObligation(eligibility.workflow)
       ) {
-        throw new HandlerError({
-          status: 409,
-          message:
-            "Governed work must be unassigned and removed before this row can become reference material",
-        });
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            message:
+              "Governed work must be unassigned and removed before this row can become reference material",
+          }),
+        );
       }
 
       const workflowSet: Partial<typeof workObligations.$inferInsert> = {};
@@ -686,9 +701,12 @@ const applyTaskUpdate = async function* ({
           userId,
           workflow,
         });
+        if (statusTransition.isErr()) {
+          return Result.err(statusTransition.error);
+        }
 
-        if (statusTransition.type === "transition") {
-          const { action, eventType, nextStatus } = statusTransition;
+        if (statusTransition.value.type === "transition") {
+          const { action, eventType, nextStatus } = statusTransition.value;
           workflowAuditAction = WORK_OBLIGATION_TRANSITION_AUDIT_ACTION[action];
           workflowSet.status = nextStatus;
           if (nextStatus === WORK_OBLIGATION_STATUS.UNASSIGNED) {
@@ -725,10 +743,12 @@ const applyTaskUpdate = async function* ({
             !updatesLegacyDeadline &&
             body.dueDate > workflow.hardDeadlineDate
           ) {
-            throw new HandlerError({
-              status: 400,
-              message: "Working target cannot be after the hard deadline",
-            });
+            return Result.err(
+              new HandlerError({
+                status: 400,
+                message: "Working target cannot be after the hard deadline",
+              }),
+            );
           }
           workflowSet.workingTargetDate = body.dueDate;
           workflowChanges["workingTargetDate"] = {
@@ -896,13 +916,10 @@ const applyTaskUpdate = async function* ({
         });
       }
 
-      return { type: "updated" as const, rows, searchNameChanged };
+      return Result.ok({ type: "updated" as const, rows, searchNameChanged });
     }),
   );
 
-  if (txResult.type === "refused") {
-    return Result.err(txResult.error);
-  }
   if (txResult.type === "gate") {
     return Result.ok<ApplyTaskUpdateOutcome>({
       type: "gate",

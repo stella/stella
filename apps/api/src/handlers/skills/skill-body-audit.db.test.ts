@@ -14,6 +14,7 @@ import { auditEventChanges } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { proposalBase, skillBase } from "@/api/tests/helpers/agent-skill-db";
 import {
   createTestHandlerContext,
   NO_DB,
@@ -139,7 +140,10 @@ describe("skill body audit rows", () => {
         safeDb: managerSafeDb(),
         audit: recordAuditEvent,
         params: { skillId },
-        body: { body: NEW_BODY },
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          body: NEW_BODY,
+        },
       }),
     );
 
@@ -154,7 +158,8 @@ describe("skill body audit rows", () => {
     const proposalId = await insertProposal(skillId);
     await testDb
       .update(agentSkillProposals)
-      .set({ body: NEW_BODY, status: "proposed" })
+      // Its author cannot accept it, so a member wrote it.
+      .set({ body: NEW_BODY, status: "proposed", authorId: ids.userA1 })
       .where(eq(agentSkillProposals.id, proposalId));
     const { events, recordAuditEvent } = recordingAudit();
 
@@ -195,7 +200,10 @@ describe("skill body audit rows", () => {
         safeDb: managerSafeDb(),
         audit: recordAuditEvent,
         params: { skillId, proposalId },
-        body: { body: NEW_BODY },
+        body: {
+          expectedUpdatedAt: await proposalBase(testDb, proposalId),
+          body: NEW_BODY,
+        },
       }),
     );
 

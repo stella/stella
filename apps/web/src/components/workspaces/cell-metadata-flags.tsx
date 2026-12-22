@@ -1,14 +1,12 @@
-import { useRef } from "react";
-
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useDebouncedCallback } from "use-debounce";
+import { useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isReviewFlag, REVIEW_FLAG } from "@stll/api-contract";
 import type { ReviewFlag } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 import {
   CheckCircle2Icon,
   LockIcon,
@@ -22,7 +20,6 @@ import {
   MenuSeparator,
 } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { useLatest } from "@stll/ui/use-latest";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -33,12 +30,18 @@ import {
 import Tooltip from "@/components/tooltip";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import {
+  type CellChange,
+  type CellEdit,
   cellOverrideKey,
+  type CellTarget,
+  cellValues,
+  requestedLock,
   useCellMetadataOverridesStore,
 } from "@/components/workspaces/cell-metadata-overrides-store";
+import { retainUntilCellRead } from "@/components/workspaces/cell-metadata-refresh";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -83,11 +86,11 @@ export const getCellFlagById = (
 // several flags coexist. Verified wins (the desired final state),
 // then the most pressing review/issue flags.
 const TINT_PRIORITY = [
-  "verified",
-  "contradiction",
-  "follow-up",
-  "needs-review",
-  "important",
+  REVIEW_FLAG.VERIFIED,
+  REVIEW_FLAG.CONTRADICTION,
+  REVIEW_FLAG.FOLLOW_UP,
+  REVIEW_FLAG.NEEDS_REVIEW,
+  REVIEW_FLAG.IMPORTANT,
 ] as const satisfies readonly CellFlagId[];
 
 type MissingTintPriority = Exclude<CellFlagId, (typeof TINT_PRIORITY)[number]>;
@@ -102,26 +105,38 @@ type LockProvenance = NonNullable<WorkspaceCellMetadata["lockProvenance"]>;
 
 export const useFlagLabel = useReviewFlagLabel;
 
-const normalizeManualFlags = (flags: readonly ReviewFlag[]): ReviewFlag[] =>
-  [...new Set(flags)].toSorted();
-
-const haveSameFlags = (
-  a: readonly ReviewFlag[],
-  b: readonly ReviewFlag[],
-): boolean =>
-  a.length === b.length && a.every((flag, index) => flag === b[index]);
-
-type UpdateCellMetadataVariables = {
-  baseManualFlags: ReviewFlag[];
-  manualFlags: ReviewFlag[];
-  locked?: boolean;
+type CellMetadataFlagsProps = CellTarget & {
+  metadata: WorkspaceCellMetadata | undefined;
 };
 
-type CellMetadataFlagsProps = {
-  workspaceId: string;
-  entityId: string;
-  propertyId: string;
-  metadata: WorkspaceCellMetadata | undefined;
+type CellWrite = { target: CellTarget; edit: CellEdit };
+
+const writeCell = async ({ target: cell, edit }: CellWrite) => {
+  // A paused write may resume after an account switch reset the store.
+  if (
+    useCellMetadataOverridesStore.getState().overrides[cellOverrideKey(cell)]
+      ?.pending !== edit
+  ) {
+    return;
+  }
+  // The API applies requested minus base as additions, and base minus
+  // requested as removals. Never replay a stale snapshot of other flags.
+  const baseManualFlags: ReviewFlag[] = [];
+  const manualFlags: ReviewFlag[] = [];
+  for (const [flag, { active }] of edit.flags) {
+    (active ? manualFlags : baseManualFlags).push(flag);
+  }
+  const locked = requestedLock(edit);
+  const response = await api
+    .fields({ workspaceId: toSafeId<"workspace">(cell.workspaceId) })
+    .metadata.patch({
+      entityId: toSafeId<"entity">(cell.entityId),
+      propertyId: toSafeId<"property">(cell.propertyId),
+      baseManualFlags,
+      manualFlags,
+      ...(locked !== undefined && { locked }),
+    });
+  unwrapApiResponse(response);
 };
 
 export const CellMetadataFlags = ({
@@ -467,44 +482,18 @@ export const useCellMetadataFlags = ({
 }: CellMetadataFlagsProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const key = cellOverrideKey(entityId, propertyId);
+  const target = { workspaceId, entityId, propertyId };
+  const key = cellOverrideKey(target);
   const override = useCellMetadataOverridesStore(
     (state) => state.overrides[key],
   );
-  const setOverride = useCellMetadataOverridesStore(
-    (state) => state.setOverride,
-  );
-  const clearOverride = useCellMetadataOverridesStore(
-    (state) => state.clearOverride,
-  );
-
-  const serverManualFlags = metadata?.manualFlags;
-  const metadataManualFlags = normalizeManualFlags(
-    serverManualFlags ?? NO_MANUAL_FLAGS,
-  );
+  const manualFlags = metadata?.manualFlags ?? NO_MANUAL_FLAGS;
   const serverLocked = metadata?.locked === true;
-
-  const currentManualFlags = override?.manualFlags ?? metadataManualFlags;
-  const isLocked = override?.locked ?? serverLocked;
-
-  useLayoutSyncEffect(() => {
-    const store = useCellMetadataOverridesStore.getState();
-    const latestOverride = store.overrides[key];
-    if (latestOverride === undefined) {
-      return;
-    }
-    const flagsMatch = haveSameFlags(
-      latestOverride.manualFlags,
-      metadataManualFlags,
-    );
-    const lockedMatch =
-      latestOverride.locked === undefined ||
-      latestOverride.locked === serverLocked;
-    if (flagsMatch && lockedMatch) {
-      store.clearOverride(key);
-    }
-  }, [key, metadataManualFlags, override, serverLocked]);
-
+  const server = { manualFlags, locked: serverLocked };
+  const { manualFlags: currentManualFlags, locked: isLocked } = cellValues(
+    override,
+    server,
+  );
   const activeFlags = currentManualFlags.flatMap((flagId) => {
     const flag = getCellFlagById(flagId);
     return flag === undefined ? [] : [flag];
@@ -519,144 +508,104 @@ export const useCellMetadataFlags = ({
       return flag === undefined ? [] : [flag];
     }).at(0) ?? null;
 
-  // Refs let the debounced flush read the latest server snapshot
-  // without re-creating the callback on every prop change.
-  const serverBaseRef = useLatest(metadataManualFlags);
-  // Tracks the flag set most recently sent to the server. Used as
-  // the merge base for the next flush so a rapid add-then-remove
-  // diffs against the in-flight value rather than the now-stale
-  // server snapshot.
-  const lastSentRef = useRef<ReviewFlag[] | null>(null);
-
-  // Once the server-side metadata catches up with what we last sent,
-  // drop the in-flight base so the next flush diffs against the
-  // server again.
-  useLayoutSyncEffect(() => {
-    if (
-      lastSentRef.current !== null &&
-      haveSameFlags(lastSentRef.current, metadataManualFlags)
-    ) {
-      lastSentRef.current = null;
-    }
-  }, [metadataManualFlags]);
-
-  const updateMetadata = useMutation({
-    mutationFn: async ({
-      baseManualFlags,
-      manualFlags,
-      locked,
-    }: UpdateCellMetadataVariables) => {
-      const response = await api
-        .fields({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .metadata.patch({
-          entityId: toSafeId<"entity">(entityId),
-          propertyId: toSafeId<"property">(propertyId),
-          baseManualFlags,
-          manualFlags,
-          ...(locked !== undefined && { locked }),
-        });
-
-      return unwrapApiResponse(response);
-    },
-    scope: { id: `cell-metadata:${workspaceId}:${entityId}:${propertyId}` },
-    onSuccess: () => {
-      detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
-        }),
-        "cell-metadata-flags.invalidate",
-      );
-    },
-    onError: (error) => {
-      lastSentRef.current = null;
-      clearOverride(key);
-      notifyUserError(error, t("errors.actionFailed"), {
-        description: userErrorFromThrown(error, t("common.unexpectedError")),
-      });
-    },
-  });
-
-  // Coalesce rapid clicks (e.g. dropping two flags) into a single
-  // request — the user sees both flags vanish immediately from the
-  // optimistic store, then one mutation hits the server with the
-  // final state.
-  const flush = useDebouncedCallback(() => {
-    const latest = useCellMetadataOverridesStore.getState().overrides[key];
-    if (!latest) {
+  const drain = async ({ target: cell, edit }: CellWrite) => {
+    const store = useCellMetadataOverridesStore.getState();
+    const scope = cellOverrideKey(cell);
+    if (!store.claim(scope, edit)) {
       return;
     }
-    const baseManualFlags = lastSentRef.current ?? serverBaseRef.current;
-    lastSentRef.current = latest.manualFlags;
-    updateMetadata.mutate({
-      baseManualFlags,
-      manualFlags: latest.manualFlags,
-      ...(latest.locked !== undefined && { locked: latest.locked }),
-    });
-  }, 200);
-
-  // Read the latest store state inside handlers (not render-scope
-  // closures) so rapid clicks compose against the most recent
-  // optimistic value rather than a stale React snapshot.
-  const readLatest = () => {
-    const stored = useCellMetadataOverridesStore.getState().overrides[key];
-    return {
-      manualFlags: stored?.manualFlags ?? metadataManualFlags,
-      locked: stored?.locked ?? serverLocked,
-      storedLocked: stored?.locked,
-    };
+    let next: CellEdit | undefined = edit;
+    while (next) {
+      // Capture the scope at dispatch. A recycled table cell may already be
+      // rendering another target when its previous timer flushes.
+      const mutation = queryClient.getMutationCache().build(queryClient, {
+        scope: { id: scope },
+        mutationFn: writeCell,
+      });
+      const sent = next;
+      // await-in-loop: each change depends on whether the previous one landed.
+      const result = await Result.tryPromise({
+        try: async () => await mutation.execute({ target: cell, edit: sent }),
+        catch: (cause) => cause,
+      });
+      if (
+        useCellMetadataOverridesStore.getState().overrides[scope]?.pending !==
+        sent
+      ) {
+        return;
+      }
+      if (result.isErr()) {
+        const { error } = result;
+        const refused =
+          APIError.is(error) && error.status >= 400 && error.status < 500;
+        notifyUserError(error, t("errors.actionFailed"), {
+          description: userErrorFromThrown(error, t("common.unexpectedError")),
+        });
+        if (refused) {
+          next = store.settle(scope, sent, "refused");
+          continue;
+        }
+      }
+      // A gateway timeout can follow a committed PATCH. Neither an offline
+      // read nor a slow sibling may block dispatching the next edit.
+      retainUntilCellRead(queryClient, cell, sent);
+      detached(
+        queryClient
+          .invalidateQueries(
+            { queryKey: entitiesKeys.all(cell.workspaceId) },
+            { throwOnError: true },
+          )
+          .catch((error: unknown) => {
+            notifyUserError(error, t("errors.actionFailed"));
+          }),
+        "cell-metadata-flags.refresh",
+      );
+      next = store.settle(scope, sent, result.isOk() ? "saved" : "uncertain");
+    }
   };
 
+  const flush = useDebouncedCallback((write: CellWrite) => {
+    detached(drain(write), "cell-metadata-flags.save");
+  }, 200);
+  useLayoutSyncEffect(() => () => flush.flush(), [key, flush]);
+
+  const readLatest = () =>
+    cellValues(useCellMetadataOverridesStore.getState().overrides[key], server);
   const writeOverride = (
-    next: { manualFlags: ReviewFlag[]; locked?: boolean | undefined },
-    options?: { immediate?: boolean },
+    edit: CellChange,
+    timing: "immediate" | "debounced",
   ) => {
-    const { storedLocked } = readLatest();
-    setOverride(key, {
-      manualFlags: next.manualFlags,
-      locked: next.locked ?? storedLocked,
-    });
-    flush();
-    if (options?.immediate === true) {
-      // Discrete actions (lock toggle, clear flags) close the menu
-      // and may unmount before the 200ms debounce fires, so commit
-      // the patch immediately.
+    const queued = useCellMetadataOverridesStore
+      .getState()
+      .queue(key, edit, server);
+    if (!queued) {
+      return;
+    }
+    flush({ target, edit: queued });
+    if (timing === "immediate") {
       flush.flush();
     }
   };
 
   const toggleFlag = (flagId: CellFlagId) => {
-    const { manualFlags: latestFlags, locked: latestLocked } = readLatest();
-    const wasActive = latestFlags.includes(flagId);
-    const nextFlags = normalizeManualFlags(
-      wasActive
-        ? latestFlags.filter((id) => id !== flagId)
-        : [...latestFlags, flagId],
-    );
-    // Adding Verified locks the cell so the curated answer can't be
-    // overwritten by a later AI sweep or a stray keystroke. Removing
-    // Verified does not auto-unlock (user may still want it locked).
-    const shouldAutoLock =
-      !wasActive && flagId === VERIFIED_FLAG_ID && !latestLocked;
-    writeOverride({
-      manualFlags: nextFlags,
-      ...(shouldAutoLock && { locked: true }),
-    });
+    const active = !readLatest().manualFlags.includes(flagId);
+    writeOverride({ flags: new Map([[flagId, active]]) }, "debounced");
   };
 
   const clearFlags = () => {
-    writeOverride({ manualFlags: [] }, { immediate: true });
+    // Clearing also covers a removal still waiting for its acknowledgement.
+    const all = new Set([...manualFlags, ...readLatest().manualFlags]);
+    writeOverride(
+      {
+        flags: new Map([...all].map((flag) => [flag, false])),
+      },
+      "immediate",
+    );
   };
 
   const setLocked = (locked: boolean) => {
-    const { manualFlags: latestFlags } = readLatest();
-    writeOverride({ manualFlags: latestFlags, locked }, { immediate: true });
+    writeOverride({ flags: new Map(), locked }, "immediate");
   };
-
-  // Safety net — if the component unmounts with a pending change,
-  // commit it instead of dropping the request. `flush` is a stable
-  // `useDebouncedCallback` reference, so a mount-scoped cleanup
-  // captures the same instance the handlers call.
-  useMountEffect(() => () => flush.flush());
 
   const lockProvenance = metadata?.lockProvenance;
 

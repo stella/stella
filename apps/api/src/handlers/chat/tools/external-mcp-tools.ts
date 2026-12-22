@@ -7,6 +7,7 @@ import { LIST_CONNECTABLE_CONNECTORS_TOOL_NAME } from "@stll/api-contract/chat-c
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import type { McpConnectionWritePolicy } from "@/api/db/schema";
 import { auditChatToolExecutions } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
 import type {
   ChatToolExecutionAuditContext,
@@ -22,18 +23,25 @@ import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import { registeredChatTool } from "@/api/lib/chat/chat-tool-types";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { normalizeDiscoveredMcpTools } from "@/api/lib/mcp-upstream/cached-tools";
 import {
   createMcpClientForConnection,
   loadActiveMcpConnectionsForUser,
   MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS,
+  persistCachedMcpToolsForConnection,
 } from "@/api/lib/mcp-upstream/connections";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
-import { namespaceMcpToolName } from "@/api/lib/mcp-upstream/namespace";
+import {
+  isExternalMcpToolName,
+  namespaceMcpToolName,
+} from "@/api/lib/mcp-upstream/namespace";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { sanitizePromptLine } from "@/api/lib/prompt-safety";
 import type { NullUnionStrategy } from "@/api/lib/provider-safe-json-schema";
+import { isRecord } from "@/api/lib/type-guards";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 // The client remains open after discovery so chat can execute its tools, which
@@ -61,6 +69,10 @@ export type LoadedExternalMcpConnector = {
   toolNames: string[];
   /** The namespaced names these tools are exposed under in chat. */
   exposedToolNames: string[];
+  /** Exposed tool names that explicitly declared `readOnlyHint: true`. */
+  readOnlyExposedToolNames?: readonly string[];
+  /** Per-connection write policy controlling tool exposure and standing grants. */
+  writePolicy?: McpConnectionWritePolicy;
 };
 
 export type ExternalMcpDiscoveryDependencies = {
@@ -254,6 +266,34 @@ export const createStellaMcpToolSource = ({
   },
 });
 
+// The SDK appends discovered tools to direct tools. Partition the authorized
+// turn once, keeping the complete map for validation and settlement.
+export const partitionConnectorTools = async (
+  tools: ChatToolMap,
+  source: StellaMcpToolSource | undefined,
+) => {
+  if (!source) {
+    return { direct: tools, source };
+  }
+  const discovered = await source.tools({ lazy: true });
+  const allowed = new Map<string, AnyServerTool>();
+  for (const tool of discovered) {
+    const admitted = registeredChatTool(tools, tool.name);
+    if (isExternalMcpToolName(tool.name) && isServerTool(admitted)) {
+      allowed.set(tool.name, admitted);
+    }
+  }
+  return {
+    direct: Object.fromEntries(
+      Object.entries(tools).filter(([name]) => !allowed.has(name)),
+    ),
+    source: createStellaMcpToolSource({
+      sourceTools: Object.fromEntries(allowed),
+      closeClients: source.close,
+    }),
+  };
+};
+
 const copyServerTools = ({
   sourceTools,
   tools,
@@ -335,6 +375,18 @@ const loadConnectorTools = async ({
         connectorSlug: row.slug,
         nullUnionStrategy,
         tools,
+        writePolicy: row.writePolicy,
+      });
+
+      // Keep cachedTools fresh from live discovery so out-of-turn grant
+      // coverage and UI read-only classification match the server's latest
+      // annotations. Best-effort and detached so it never slows or fails chat.
+      syncCachedToolsFromDiscovery({
+        organizationId,
+        row,
+        safeDb,
+        tools,
+        userId,
       });
 
       return {
@@ -346,6 +398,8 @@ const loadConnectorTools = async ({
           slug: row.slug,
           toolNames: normalized.toolNames,
           exposedToolNames: Object.keys(normalized.tools),
+          readOnlyExposedToolNames: normalized.readOnlyExposedToolNames,
+          writePolicy: row.writePolicy,
         },
         tools:
           executionAudit === undefined
@@ -449,6 +503,49 @@ const closeAbandonedClient = async ({
       }),
     );
   }
+};
+
+const syncCachedToolsFromDiscovery = ({
+  organizationId,
+  row,
+  safeDb,
+  tools,
+  userId,
+}: {
+  organizationId: SafeId<"organization">;
+  row: LoadedMcpConnection;
+  safeDb: SafeDb;
+  tools: readonly AnyServerTool[];
+  userId: SafeId<"user">;
+}): void => {
+  const cachedTools = normalizeDiscoveredMcpTools({
+    connectorSlug: row.slug,
+    tools: tools.map((discovered) => {
+      const metadata = isRecord(discovered.metadata)
+        ? discovered.metadata
+        : undefined;
+      const mcp =
+        metadata && isRecord(metadata["mcp"]) ? metadata["mcp"] : undefined;
+      return {
+        annotations: mcp?.["annotations"],
+        description: discovered.description,
+        inputSchema: isRecord(discovered.inputSchema)
+          ? discovered.inputSchema
+          : undefined,
+        name: discovered.name,
+        title: mcp?.["title"],
+      };
+    }),
+  });
+  detached(async () => {
+    await persistCachedMcpToolsForConnection({
+      cachedTools,
+      organizationId,
+      safeDb,
+      userConnectionId: row.userConnectionId,
+      userId,
+    });
+  }, "external-mcp-tools.sync-cached-tools");
 };
 
 const loadMcpConnectorTools = async ({

@@ -1,8 +1,8 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, jest, spyOn, test } from "bun:test";
 
 import { ParameterStoreError } from "@stll/parameter-store";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
-import { createFakeTimers } from "@stll/test-kit";
+import { useFakeTimers } from "@stll/test-kit";
 
 import {
   createFeatureAccessGrantsOwner,
@@ -185,7 +185,7 @@ describe("feature access grant refresh", () => {
   });
 
   test("a stalled initial read releases startup within five seconds and cannot publish late grants", async () => {
-    const timers = createFakeTimers();
+    using _timers = useFakeTimers();
     const started = Promise.withResolvers<undefined>();
     const previous = readFeatureAccessGrants();
     envFeatureAccess.API_FEATURE_ACCESS_GRANTS = updatedGrants;
@@ -197,10 +197,6 @@ describe("feature access grant refresh", () => {
     let stop: (() => Promise<void>) | null | undefined;
     const pending = startFeatureAccessGrantsRefresh({
       parameterName: "test-grants",
-      scheduleTimeout: (callback, delayMs) => {
-        const timer = timers.setTimeout(callback, delayMs);
-        return () => timers.clearTimeout(timer);
-      },
       source: {
         readVersion: async () => 1,
         readValue: async (signal) => {
@@ -219,14 +215,15 @@ describe("feature access grant refresh", () => {
     });
     try {
       await started.promise;
-      await timers.advance(4999);
+      await jest.advanceTimersByTimeAsync(4999);
       expect(stop).toBeUndefined();
       expect(requestSignal?.aborted).toBe(false);
-      expect(timers.pendingTimers()).toBe(1);
-      await timers.advance(1);
+      expect(jest.getTimerCount()).toBe(1);
+      await jest.advanceTimersByTimeAsync(1);
       expect(requestSignal?.aborted).toBe(true);
       await pending;
-      expect(timers.pendingTimers()).toBe(0);
+      // Startup has handed off to the periodic refresh.
+      expect(jest.getTimerCount()).toBe(1);
       expect(readFeatureAccessGrants()).toEqual({
         grants: updatedGrants,
         version: null,
@@ -256,6 +253,7 @@ describe("feature access grant refresh", () => {
       warnings.mockRestore();
       envFeatureAccess.API_FEATURE_ACCESS_GRANTS = previous.grants;
     }
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   test("an unreachable parameter store grades as a transient upstream failure", async () => {

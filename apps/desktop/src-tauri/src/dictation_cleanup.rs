@@ -25,20 +25,29 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
+use tokio::sync::oneshot;
 
 use crate::{
   account::{self, AccountRequest, AccountState},
+  dictation,
+  dictation_cleanup_skip::{CleanupId, SkipKeyReport, Skipped, Waited, wait_for},
   dictation_context::CleanupContext,
   dictation_format::{self, AppClass, Segment, Stroke},
-  dictation_trace::Cleanup,
+  dictation_gesture::CleanupClaim,
+  dictation_local_cleanup::{
+    self, End, HEAD_START, LocalMiss, LocalSkip, Missed, Race, Run,
+  },
+  dictation_preview,
+  dictation_trace::{Cleanup, CleanupSides, CloudEnd, CloudRun},
   feature_gate::{DesktopFeature, FeatureGates},
   http_client::{DesktopHttpClient, HttpClientOptions},
   logging::request_cause_logged,
 };
 
-/// The whole round trip, account read included. Past it the raw transcript
-/// is typed instead.
-pub const TIMEOUT: Duration = Duration::from_secs(5);
+/// The list of models for the Settings window.
+const MODELS_TIMEOUT: Duration = Duration::from_secs(5);
+/// The longest refusal read for its code.
+const MAX_REFUSAL_BYTES: usize = 16 * 1024;
 const FAILURE: &str = "dictation cleanup request failed";
 const UNAVAILABLE: &str = "dictation cleanup has no linked account";
 const INVALID: &str = "dictation cleanup answer is invalid";
@@ -61,6 +70,7 @@ struct Contract {
   models_path: String,
   max_models: usize,
   max_model_display_name_length: usize,
+  time_limit: TimeLimit,
   /// `dictation_context::AppKind` names the same kinds; a test binds them.
   #[cfg(test)]
   app_kinds: Vec<String>,
@@ -82,6 +92,44 @@ struct Contract {
   /// Characters that join a number to the next three digits of a thousands
   /// group ("2 000").
   digit_group_separators: String,
+}
+
+/// How long one cleanup may take, as `dictationCleanupTimeLimitMs` in the API
+/// contract says.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TimeLimit {
+  base_ms: u64,
+  per_character_ms: u64,
+  max_ms: u64,
+  /// The code the API answers when its own, earlier deadline passed.
+  timed_out_code: String,
+}
+
+/// Why a cleanup gave no text.
+#[derive(Debug, PartialEq, Eq)]
+enum Failure {
+  /// Out of time, whichever timer said so: the whole wait's, the request's or
+  /// the API's.
+  TimedOut,
+  Failed(String),
+}
+
+impl From<String> for Failure {
+  fn from(reason: String) -> Self {
+    Self::Failed(reason)
+  }
+}
+
+/// Logs a request error, and keeps apart the one that ran out of time.
+fn request_failure(error: reqwest::Error) -> Failure {
+  let timed_out = error.is_timeout();
+  let reason = request_cause_logged(FAILURE)(error);
+  if timed_out {
+    Failure::TimedOut
+  } else {
+    Failure::Failed(reason)
+  }
 }
 
 /// A language's negation words, and the prefixes that negate the word they
@@ -350,11 +398,13 @@ pub fn parse_models(body: &[u8]) -> Result<CleanupModels, String> {
 pub async fn models(app: &AppHandle) -> Result<CleanupModels, String> {
   let account = dictation_account(app).await?;
   let response = crate::http_client::device_proof_request(
-    client()?.get(format!(
-      "{}{}",
-      account.api_base_url,
-      contract().models_path
-    )),
+    client()?
+      .get(format!(
+        "{}{}",
+        account.api_base_url,
+        contract().models_path
+      ))
+      .timeout(MODELS_TIMEOUT),
     &account.device_key,
     Some(&account.credential.key),
     None,
@@ -388,6 +438,20 @@ pub async fn models(app: &AppHandle) -> Result<CleanupModels, String> {
   parse_models(&body)
 }
 
+/// The whole round trip for `transcript`, account read included; past it the
+/// raw transcript is typed. The answer is the whole text again, so a longer
+/// dictation gets longer, up to a cap.
+fn time_limit(transcript: &str) -> Duration {
+  let limit = &contract().time_limit;
+  let characters = u64::try_from(transcript.chars().count()).unwrap_or(u64::MAX);
+  Duration::from_millis(
+    limit
+      .base_ms
+      .saturating_add(limit.per_character_ms.saturating_mul(characters))
+      .min(limit.max_ms),
+  )
+}
+
 /// Every segment's text is at most a transcript long, and JSON spends at
 /// most six bytes on a character; the field names fit in the rest.
 fn max_response_bytes() -> usize {
@@ -395,6 +459,8 @@ fn max_response_bytes() -> usize {
   contract.max_transcript_length * 6 * 2 + contract.max_segments * 64
 }
 
+/// What either side is sent: the API as JSON, and Claude Code on this
+/// computer with no model.
 #[derive(Serialize)]
 struct CleanupRequest<'a> {
   transcript: &'a str,
@@ -627,9 +693,9 @@ struct Dictation {
 /// correction after it holds. A formatting command, another marker or a
 /// sentence end closes the words a marker reaches. The marker consumes
 /// itself and the words before it back to the previous punctuation, unless
-/// it is a negation word that neither punctuation sets off nor numbers
-/// surround ("no later than"), which is dictated, not a correction. `cleanup-model.ts` measures the
-/// same way.
+/// it is a negation word that no punctuation sets off ("42 ne 24", "no later
+/// than"), which is dictated, not a correction.
+/// `dictation-cleanup-model.ts` measures the same way.
 fn dictated_content(transcript: &str) -> Dictation {
   let phrases = phrases();
   let (chunks, tokens) = transcript_tokens(transcript);
@@ -683,14 +749,6 @@ fn dictated_content(transcript: &str) -> Dictation {
       .last()
       .is_some_and(|&chunk| chunks[chunk].closes)
   };
-  let is_number = |said: &Said| {
-    said.kind == Kind::Content
-      && said.words.iter().all(|word| {
-        word
-          .chars()
-          .all(|character| digit_value(Some(character)).is_some())
-      })
-  };
   let mut dictated = 0;
   let mut discardable = 0;
   let mut consumed = BTreeSet::new();
@@ -706,14 +764,10 @@ fn dictated_content(transcript: &str) -> Dictation {
       continue;
     }
     discardable += said.length() + before.min(after);
-    let previous = spoken[at - 1].as_ref();
-    // "42, ne, 24" and "42 ne 24" correct a number; "no later than" is
+    // "42, ne, 24" corrects a number; "42 ne 24" and "no later than" are
     // dictated.
-    let explicit = opens(said)
-      || closes(said)
-      || previous.is_some_and(closes)
-      || (previous.is_some_and(is_number)
-        && spoken[at + 1].as_ref().is_some_and(is_number));
+    let explicit =
+      opens(said) || closes(said) || spoken[at - 1].as_ref().is_some_and(closes);
     if !explicit
       && said
         .words
@@ -761,7 +815,7 @@ fn digit_value(character: Option<char>) -> Option<u32> {
 /// The numbers of a text as their digits, each with the byte offset it
 /// starts at. A group separator followed by exactly three digits joins them
 /// to the number ("2 000" is 2000); any other character ends it, so "20:24"
-/// is two numbers. `cleanup-model.ts` reads numbers the same way.
+/// is two numbers. `dictation-cleanup-model.ts` reads numbers the same way.
 fn digit_runs(text: &str) -> Vec<(String, usize)> {
   let separators = &contract().digit_group_separators;
   let characters: Vec<(usize, char)> = text.char_indices().collect();
@@ -961,7 +1015,7 @@ fn client() -> Result<&'static DesktopHttpClient, String> {
   }
   let client = DesktopHttpClient::new(HttpClientOptions {
     redirect: reqwest::redirect::Policy::none(),
-    timeout: Some(TIMEOUT),
+    timeout: Some(Duration::from_millis(contract().time_limit.max_ms)),
   })
   .map_err(request_cause_logged(FAILURE))?;
   Ok(CLIENT.get_or_init(|| client))
@@ -979,34 +1033,36 @@ struct Asked<'a> {
   model: Option<&'a str>,
 }
 
+fn cleanup_request<'a>(transcript: &'a str, asked: &Asked<'a>) -> CleanupRequest<'a> {
+  CleanupRequest {
+    transcript,
+    locale: asked.locale,
+    languages: &asked.languages[..asked.languages.len().min(contract().max_languages)],
+    context: asked.context,
+    vocabulary: asked.vocabulary,
+    style: asked.form.style,
+    translate_to: asked.form.translate_to,
+    custom_instructions: asked.custom_instructions,
+    model: asked.model,
+  }
+}
+
 async fn post(
   account: &AccountRequest,
   transcript: &str,
   asked: &Asked<'_>,
-) -> Result<reqwest::Response, String> {
-  let languages =
-    &asked.languages[..asked.languages.len().min(contract().max_languages)];
+) -> Result<reqwest::Response, Failure> {
   crate::http_client::device_proof_request(
     client()?
       .post(format!("{}{}", account.api_base_url, contract().path))
-      .json(&CleanupRequest {
-        transcript,
-        locale: asked.locale,
-        languages,
-        context: asked.context,
-        vocabulary: asked.vocabulary,
-        style: asked.form.style,
-        translate_to: asked.form.translate_to,
-        custom_instructions: asked.custom_instructions,
-        model: asked.model,
-      }),
+      .json(&cleanup_request(transcript, asked)),
     &account.device_key,
     Some(&account.credential.key),
     None,
   )?
   .send()
   .await
-  .map_err(request_cause_logged(FAILURE))
+  .map_err(request_failure)
 }
 
 /// What to ask again after `status`: an API from before instructions and a
@@ -1043,31 +1099,51 @@ async fn send<'a>(
   account: &AccountRequest,
   transcript: &str,
   asked: &Asked<'a>,
-) -> Result<(Vec<Segment>, Asked<'a>), String> {
+) -> Result<(Vec<Segment>, Asked<'a>), Failure> {
   let mut asked = *asked;
   let mut response = post(account, transcript, &asked).await?;
   while let Some(next) = fallback(response.status(), &asked) {
     asked = next;
     response = post(account, transcript, &asked).await?;
   }
-  if !response.status().is_success() {
-    return Err(format!(
-      "dictation cleanup was refused: {}",
-      response.status()
-    ));
+  let status = response.status();
+  if !status.is_success() {
+    return Err(match read_body(response, MAX_REFUSAL_BYTES).await {
+      Ok(body) => refusal(status, &body),
+      Err(Failure::TimedOut) => Failure::TimedOut,
+      Err(Failure::Failed(_)) => refusal(status, &[]),
+    });
   }
+  let body = read_body(response, max_response_bytes()).await?;
+  Ok((parse_segments(&body)?, asked))
+}
+
+async fn read_body(
+  mut response: reqwest::Response,
+  limit: usize,
+) -> Result<Vec<u8>, Failure> {
   let mut body = Vec::new();
-  while let Some(chunk) = response
-    .chunk()
-    .await
-    .map_err(request_cause_logged(FAILURE))?
-  {
-    if body.len() + chunk.len() > max_response_bytes() {
-      return Err(INVALID.to_string());
+  while let Some(chunk) = response.chunk().await.map_err(request_failure)? {
+    if body.len() + chunk.len() > limit {
+      return Err(Failure::Failed(INVALID.to_string()));
     }
     body.extend_from_slice(&chunk);
   }
-  parse_segments(&body).map(|segments| (segments, asked))
+  Ok(body)
+}
+
+/// What a refusal means: the API names its own deadline by code.
+fn refusal(status: reqwest::StatusCode, body: &[u8]) -> Failure {
+  #[derive(Deserialize)]
+  struct Refusal {
+    code: String,
+  }
+  if serde_json::from_slice::<Refusal>(body)
+    .is_ok_and(|refusal| refusal.code == contract().time_limit.timed_out_code)
+  {
+    return Failure::TimedOut;
+  }
+  Failure::Failed(format!("dictation cleanup was refused: {status}"))
 }
 
 /// The linked account the server enabled dictation for, and no other: what
@@ -1096,10 +1172,7 @@ pub(crate) async fn send_recording_cleanup(
 pub(crate) async fn dictation_account(
   app: &AppHandle,
 ) -> Result<AccountRequest, String> {
-  let (_, namespace) = app
-    .try_state::<FeatureGates>()
-    .and_then(|gates| gates.account_binding(DesktopFeature::Dictation))
-    .ok_or(UNAVAILABLE)?;
+  let namespace = enabled_account(app).ok_or(UNAVAILABLE)?;
   let accounts = app.try_state::<AccountState>().ok_or(UNAVAILABLE)?;
   let account = account::request_account(&accounts)
     .await?
@@ -1110,44 +1183,98 @@ pub(crate) async fn dictation_account(
   Ok(account)
 }
 
+/// The account the server enabled dictation for, as last read; none means
+/// that no request can start.
+fn enabled_account(app: &AppHandle) -> Option<String> {
+  app
+    .try_state::<FeatureGates>()
+    .and_then(|gates| gates.account_binding(DesktopFeature::Dictation))
+    .map(|(_, namespace)| namespace)
+}
+
 async fn request(
   app: &AppHandle,
   transcript: &str,
-  languages: &[&str],
-  vocabulary: &[String],
-  context: &CleanupContext,
-  form: CleanupForm,
-  preferences: &CleanupPreferences,
-) -> Result<(Vec<Segment>, Cleanup), String> {
+  asked: &Asked<'_>,
+) -> Result<(Vec<Segment>, Cleanup), Failure> {
   let account = dictation_account(app).await?;
-  let segments = send(
-    &account,
-    transcript,
-    &Asked {
-      locale: locale_hint(crate::i18n::active_locale()),
-      languages,
-      vocabulary,
-      context,
-      form,
-      custom_instructions: preferences.custom_instructions.as_deref(),
-      model: preferences.model.as_deref(),
-    },
-  )
-  .await;
+  let segments = send(&account, transcript, asked).await;
   drop(account);
   let (segments, answered) = segments?;
-  let cleanup = if preferences.custom_instructions.is_some()
-    && answered.custom_instructions.is_none()
-  {
-    Cleanup::AppliedWithoutInstructions
-  } else {
-    Cleanup::Applied
-  };
+  let cleanup =
+    if asked.custom_instructions.is_some() && answered.custom_instructions.is_none() {
+      Cleanup::AppliedWithoutInstructions
+    } else {
+      Cleanup::Applied
+    };
   if plausible(transcript, &segments, answered.form) {
     Ok((segments, cleanup))
   } else {
-    Err(IMPLAUSIBLE.to_string())
+    Err(Failure::Failed(IMPLAUSIBLE.to_string()))
   }
+}
+
+/// While this lives, the panel says that cleanup runs, and Escape skips it
+/// where it can be taken. Dropping it ends both, so neither outlives the
+/// request, however that ends.
+struct Waiting<'a> {
+  app: &'a AppHandle,
+  claim: Option<CleanupClaim>,
+}
+
+impl<'a> Waiting<'a> {
+  fn begin(app: &'a AppHandle) -> (Self, Skipped) {
+    let id = CleanupId::next();
+    dictation_preview::clean_up(app, id);
+    let panel = app.clone();
+    let report =
+      SkipKeyReport::new(move |key| dictation_preview::skip_key(&panel, id, key));
+    // With no listener to take Escape the receiver's other end is gone, and
+    // the wait is for the answer alone.
+    let (claim, skipped) = dictation::claim_escape_for_cleanup(app, report)
+      .map_or_else(
+        || (None, oneshot::channel().1),
+        |(claim, skipped)| (Some(claim), skipped),
+      );
+    (Self { app, claim }, skipped)
+  }
+}
+
+impl Drop for Waiting<'_> {
+  fn drop(&mut self) {
+    drop(self.claim.take());
+    dictation_preview::cleaned_up(self.app);
+  }
+}
+
+/// The same request in the speaker's own Claude Code, with its answer held to
+/// the same check.
+async fn request_here(
+  app: &AppHandle,
+  transcript: &str,
+  asked: &Asked<'_>,
+) -> Result<(Vec<Segment>, Cleanup), LocalSkip> {
+  let here = Asked {
+    model: None,
+    ..*asked
+  };
+  let request = serde_json::to_value(cleanup_request(transcript, &here))
+    .map_err(|_error| LocalSkip::Missed(Missed::cold(LocalMiss::Failed)))?;
+  let segments = dictation_local_cleanup::clean_up(app, request).await?;
+  accepted_here(transcript, segments, asked.form)
+    .map(|segments| (segments, Cleanup::Applied))
+    .ok_or(LocalSkip::Missed(Missed::warm(LocalMiss::AnswerRefused)))
+}
+
+fn accepted_here(
+  transcript: &str,
+  segments: serde_json::Value,
+  form: CleanupForm,
+) -> Option<Vec<Segment>> {
+  let body = serde_json::to_vec(&serde_json::json!({ "segments": segments })).ok()?;
+  parse_segments(&body)
+    .ok()
+    .filter(|segments| plausible(transcript, segments, form))
 }
 
 /// Runs `future` on the shared runtime from a plain thread, for at most
@@ -1163,12 +1290,31 @@ pub(crate) fn bounded<T>(
   .ok()
 }
 
-/// The cleaned segments, or `None` whenever the raw transcript should be
-/// typed instead. Blocks the dictation thread for at most [`TIMEOUT`]. The
-/// plausibility check measures the answer against the transcript alone, so
-/// nothing from `context` can be typed; `form` says how to write it.
-///
-/// Returns how it went, for the local log, with the segments.
+/// What one cleanup came to.
+pub struct CleanedUp {
+  /// `None` whenever the raw transcript should be typed instead.
+  pub segments: Option<Vec<Segment>>,
+  /// How it went, and what each side did, for the local log.
+  pub cleanup: Cleanup,
+  pub sides: Option<CleanupSides>,
+}
+
+impl CleanedUp {
+  pub const fn none(cleanup: Cleanup) -> Self {
+    Self {
+      segments: None,
+      cleanup,
+      sides: None,
+    }
+  }
+}
+
+/// Cleans up on this computer, with the cloud beside it, or in the cloud
+/// alone: see `dictation_local_cleanup`. Blocks the dictation thread for at
+/// most [`time_limit`], and until the speaker presses Escape to have the
+/// transcript at once. The plausibility check measures the answer against the
+/// transcript alone, so nothing from `context` can be typed; `form` says how
+/// to write it.
 pub fn clean_up(
   app: &AppHandle,
   transcript: &str,
@@ -1177,30 +1323,81 @@ pub fn clean_up(
   context: &CleanupContext,
   form: CleanupForm,
   preferences: &CleanupPreferences,
-) -> (Option<Vec<Segment>>, Cleanup) {
+) -> CleanedUp {
   if transcript.chars().count() > contract().max_transcript_length {
-    return (None, Cleanup::TooLong);
+    return CleanedUp::none(Cleanup::TooLong);
   }
-  match bounded(
-    TIMEOUT,
-    request(
-      app,
-      transcript,
-      languages,
-      vocabulary,
-      context,
-      form,
-      preferences,
+  // Reading the account may wait for another request, so the panel shows
+  // before it, but never for a request that cannot start.
+  if enabled_account(app).is_none() {
+    tracing::info!("dictation cleanup has no account; typing the transcript");
+    return CleanedUp::none(Cleanup::Skipped);
+  }
+  let asked = Asked {
+    locale: locale_hint(crate::i18n::active_locale()),
+    languages,
+    vocabulary,
+    context,
+    form,
+    custom_instructions: preferences.custom_instructions.as_deref(),
+    model: preferences.model.as_deref(),
+  };
+  let place = dictation::local_cleanup_settings(app).place;
+  let (_waiting, skipped) = Waiting::begin(app);
+  let mut race = Race::start();
+  let waited = tauri::async_runtime::block_on(wait_for(
+    time_limit(transcript),
+    skipped,
+    race.run(
+      HEAD_START,
+      request_here(app, transcript, &asked),
+      request(app, transcript, &asked),
     ),
-  ) {
-    Some(Ok((segments, cleanup))) => (Some(segments), cleanup),
-    Some(Err(error)) => {
-      tracing::info!(%error, "dictation cleanup skipped; typing the transcript");
-      (None, Cleanup::Skipped)
+  ));
+  let (computer, cloud) = race.over();
+  let cloud = cloud.map(cloud_run);
+  let (answered, segments, cleanup) = match waited {
+    Waited::Answered(Some((side, (segments, cleanup)))) => {
+      (Some(side), Some(segments), cleanup)
     }
-    None => {
-      tracing::info!("dictation cleanup timed out; typing the transcript");
-      (None, Cleanup::TimedOut)
+    Waited::Answered(None) => (None, None, refused_by_both(cloud)),
+    Waited::Skipped => (None, None, Cleanup::SkippedBySpeaker),
+    Waited::TimedOut => (None, None, Cleanup::TimedOut),
+  };
+  dictation::note_cleanup(app, place, answered, &computer.end);
+  CleanedUp {
+    segments,
+    cleanup,
+    sides: Some(CleanupSides {
+      answered,
+      computer,
+      cloud,
+    }),
+  }
+}
+
+fn cloud_run(run: Run<Failure>) -> CloudRun {
+  CloudRun {
+    took: run.took,
+    end: match run.end {
+      End::Answered => CloudEnd::Answered,
+      End::Failed(Failure::TimedOut) => CloudEnd::TimedOut,
+      End::Failed(Failure::Failed(error)) => {
+        tracing::info!(%error, "stella AI did not clean the dictation up");
+        CloudEnd::Failed
+      }
+      End::Stopped => CloudEnd::Stopped,
+    },
+  }
+}
+
+/// Why the transcript is typed when neither side had an answer: the API ran
+/// out of time, or refused it.
+fn refused_by_both(cloud: Option<CloudRun>) -> Cleanup {
+  match cloud.map(|run| run.end) {
+    Some(CloudEnd::TimedOut) => Cleanup::TimedOut,
+    Some(CloudEnd::Failed | CloudEnd::Stopped | CloudEnd::Answered) | None => {
+      Cleanup::Skipped
     }
   }
 }
@@ -1320,8 +1517,8 @@ mod tests {
     translate_to: Option<String>,
   }
 
-  /// The server runs the same cases (cleanup-model.test.ts), so both sides
-  /// refuse the same answers.
+  /// The shared rules run the same cases (dictation-cleanup-model.test.ts),
+  /// so both sides refuse the same answers.
   #[test]
   fn the_shared_plausibility_cases_hold() {
     let cases: Vec<PlausibilityCase> =
@@ -1396,6 +1593,61 @@ mod tests {
       &broken(&long, 13),
       CleanupForm::default()
     ));
+  }
+
+  #[test]
+  fn the_time_limit_grows_with_the_transcript_up_to_its_cap() {
+    let lengths = [0, 1, 99, 100, 1_199, 1_200, 5_000, 20_000];
+    let limits = lengths.map(|length| time_limit(&"š".repeat(length)));
+    assert!(limits.is_sorted(), "{limits:?}");
+    // `desktop-dictation-cleanup.test.ts` asserts the same values.
+    assert_eq!(time_limit(""), Duration::from_secs(8));
+    assert_eq!(time_limit(&"š😀".repeat(50)), Duration::from_secs(9));
+    assert_eq!(time_limit(&"a".repeat(5_000)), Duration::from_secs(20));
+  }
+
+  #[test]
+  fn the_apis_own_deadline_reads_as_a_timeout_and_other_refusals_do_not() {
+    let status = reqwest::StatusCode::BAD_GATEWAY;
+    assert_eq!(
+      refusal(status, br#"{"code":"ai_deadline_exceeded","message":"x"}"#),
+      Failure::TimedOut
+    );
+    for body in [
+      br#"{"code":"ai_output_invalid","message":"x"}"#.as_slice(),
+      b"<html>",
+      b"",
+    ] {
+      assert!(matches!(refusal(status, body), Failure::Failed(_)));
+    }
+  }
+
+  #[tokio::test]
+  async fn a_request_that_runs_out_of_time_is_told_apart_from_one_that_fails() {
+    // Accepts the connection and never answers.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = |timeout| {
+      DesktopHttpClient::new_direct(HttpClientOptions {
+        redirect: reqwest::redirect::Policy::none(),
+        timeout: Some(timeout),
+      })
+      .unwrap()
+    };
+    let waited = client(Duration::from_millis(50))
+      .get(format!("http://{}", silent.local_addr().unwrap()))
+      .send()
+      .await
+      .expect_err("nothing answers");
+    assert_eq!(request_failure(waited), Failure::TimedOut);
+    let gone = silent.local_addr().unwrap();
+    drop(silent);
+    // Windows takes a second or two to refuse a closed port.
+    let refused = client(Duration::from_secs(30))
+      .get(format!("http://{gone}"))
+      .send()
+      .await
+      .expect_err("nothing listens");
+    assert!(matches!(request_failure(refused), Failure::Failed(_)));
   }
 
   #[test]

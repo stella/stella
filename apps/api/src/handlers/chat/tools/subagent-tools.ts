@@ -8,6 +8,10 @@ import {
 } from "@stll/api-contract/chat-secret";
 
 import {
+  attributeSubagentToolCalls,
+  type SubagentReadSink,
+} from "@/api/handlers/chat/tools/subagent-read-attribution";
+import {
   createSubagentProposalBuffer,
   SPAWN_SUBAGENTS_TOOL_NAME,
   type SubagentProposalSink,
@@ -22,7 +26,7 @@ import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 // (`spawn-subagents-tool.ts`, tests); the canonical definitions live in
 // `subagent-tool-shared.ts` so this module and `spawn-subagents-tool.ts`
 // don't have to import each other.
-export { createSubagentProposalBuffer, type SubagentProposalSink };
+export { createSubagentProposalBuffer };
 
 const hasServerExecute = (tool: ChatTool): boolean =>
   typeof tool.execute === "function";
@@ -72,6 +76,13 @@ const buildProposalWrapper = (
   return wrapper;
 };
 
+type ProjectToolMapForSubagentSinks = {
+  /** Records each approval-gated call as a proposal. */
+  proposalSink: SubagentProposalSink;
+  /** Records what each executed call showed the run's model. */
+  reads: SubagentReadSink;
+};
+
 /**
  * Projects the full chat tool map down to the subset a subagent's
  * nested `chat()` loop (see `runSubagent` in `subagent-runner.ts`)
@@ -98,7 +109,8 @@ const buildProposalWrapper = (
  *  - policy `needsApproval === false` (internal reads):
  *    cloned as-is (approval was never required for these), with the
  *    policy preserved so anonymization still treats a public tool as
- *    public.
+ *    public, and its reads attributed to the run
+ *    (`attributeSubagentToolCalls`).
  *  - policy `needsApproval === true`: replaced by a non-executing
  *    proposal wrapper with the SAME name/description/inputSchema. Its
  *    `execute` performs no side effect; it records the proposed
@@ -114,7 +126,7 @@ const buildProposalWrapper = (
  */
 export const projectToolMapForSubagent = (
   tools: ChatToolMap,
-  proposalSink: SubagentProposalSink,
+  { proposalSink, reads }: ProjectToolMapForSubagentSinks,
 ): ChatToolMap => {
   const projected: [string, ChatTool][] = [];
   for (const [name, tool] of Object.entries(tools)) {
@@ -150,7 +162,10 @@ export const projectToolMapForSubagent = (
       projected.push([name, buildProposalWrapper(tool, proposalSink)]);
       continue;
     }
-    projected.push([name, cloneWithoutApprovalGate(tool)]);
+    projected.push([
+      name,
+      attributeSubagentToolCalls(cloneWithoutApprovalGate(tool), reads),
+    ]);
   }
   return Object.fromEntries(projected);
 };

@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
-import { deferred, withFakeTimers } from "@stll/test-kit";
+import { deferred, useFakeTimers } from "@stll/test-kit";
 
 import { rootDb } from "@/api/db/root";
 import { auditLogs } from "@/api/db/schema";
@@ -58,7 +58,7 @@ describe.skipIf(!enabled)("folder downloads bound each stored body", () => {
         FILE_SIZE_LIMIT_BYTES.document + 1024 * 1024,
       );
       const requestAbort = new AbortController();
-      let bodyCancelled = false;
+      const bodyCancelled = deferred<undefined>();
       let refusalBodyPulls = 0;
       const refusalBytes = new TextEncoder().encode("storage refused");
       const requested: string[] = [];
@@ -95,7 +95,7 @@ describe.skipIf(!enabled)("folder downloads bound each stored body", () => {
                         refusalBodyPulls += 1;
                       },
                       async cancel() {
-                        bodyCancelled = true;
+                        bodyCancelled.resolve(undefined);
                         if (fault === "http-error-cancel-rejected") {
                           await Promise.reject(
                             new Error("Cancellation rejected"),
@@ -126,7 +126,7 @@ describe.skipIf(!enabled)("folder downloads bound each stored body", () => {
                       bodyStarted.resolve(controller);
                     },
                     cancel() {
-                      bodyCancelled = true;
+                      bodyCancelled.resolve(undefined);
                     },
                   }),
                 );
@@ -139,7 +139,9 @@ describe.skipIf(!enabled)("folder downloads bound each stored body", () => {
         ),
       );
       try {
-        const archiveBytes = await withFakeTimers(async (timers) => {
+        let archiveBytes: ArrayBuffer;
+        {
+          using _timers = useFakeTimers();
           const response = await downloadZip.handler(
             createTestHandlerContext<Parameters<typeof downloadZip.handler>[0]>(
               {
@@ -164,22 +166,22 @@ describe.skipIf(!enabled)("folder downloads bound each stored body", () => {
           if (fault === "trickling-deadline" || fault === "caller-abort") {
             const controller = await bodyStarted.promise;
             if (fault === "caller-abort") {
-              await timers.advance(1);
+              await jest.advanceTimersByTimeAsync(1);
               requestAbort.abort(new Error("Download caller left"));
-              await timers.advance(1);
+              await jest.advanceTimersByTimeAsync(1);
             } else {
-              await timers.advance(20_000);
+              await jest.advanceTimersByTimeAsync(20_000);
               controller.enqueue(new Uint8Array([2]));
-              await timers.advance(10_000);
+              await jest.advanceTimersByTimeAsync(10_000);
             }
             // End a mutant that ignored cancellation; its entry and missing
             // cancellation then fail the owner assertions rather than hanging.
-            if (!bodyCancelled) {
+            if (!bodyCancelled.settled()) {
               controller.close();
             }
           }
-          return await consumed;
-        });
+          archiveBytes = await consumed;
+        }
         // Only the small valid neighbors and the error manifest belong here.
         expect(archiveBytes.byteLength).toBeLessThan(
           FILE_SIZE_LIMIT_BYTES.document,
@@ -219,10 +221,10 @@ describe.skipIf(!enabled)("folder downloads bound each stored body", () => {
           expect(overflow.wasCancelled()).toBe(true);
         }
         if (fault === "trickling-deadline" || fault === "caller-abort") {
-          expect(bodyCancelled).toBe(true);
+          expect(bodyCancelled.settled()).toBe(true);
         }
         if (fault === "http-error" || fault === "http-error-cancel-rejected") {
-          expect(bodyCancelled).toBe(true);
+          expect(bodyCancelled.settled()).toBe(true);
           expect(refusalBodyPulls).toBe(0);
         }
       } finally {

@@ -108,7 +108,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "AI_MODEL_PDF",
   "AI_MODEL_REASONING",
   "TYPESAFE_MODEL",
-  "AI_PROVIDER_BASE_URL",
+  "OPENAI_COMPATIBLE_PRIVATE_ORIGINS",
   "APPLE_AUTH_CLIENT_ID",
   "APPLE_AUTH_KEY_ID",
   "APPLE_AUTH_TEAM_ID",
@@ -118,6 +118,9 @@ const INTERNAL_SERVER_KEYS = new Set([
   "OPENROUTER_WIF_STS_REGION",
   "BETTER_AUTH_COOKIE_PREFIX",
   "BETTER_AUTH_URL",
+  "SESSION_LIFETIME_SECONDS",
+  "SESSION_UPDATE_AGE_SECONDS",
+  "CASE_LAW_PRIOR_ROWS_PREFIX",
   "CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH",
   "CASE_LAW_EU_COMPLETION_ENABLED",
   "CASE_LAW_EU_COMPLETION_KILL_SWITCH",
@@ -162,6 +165,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DEV_PUBLIC_LAW_CONNECT_COMMAND",
   "DOCUMENT_OCR_BATCH_INTERVAL_MINUTES",
   "DOCUMENT_OCR_MODEL_DIR",
+  "DOCUMENT_PROCESSING_ASSIGNMENT_KEY",
   "DOCUMENT_PROCESSING_CLAIM_MODE",
   "DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES",
   "E2E_DISABLE_AUTH_RATE_LIMIT",
@@ -242,12 +246,10 @@ const INTERNAL_SERVER_KEYS = new Set([
   "STELLA_CLIENT_ADDRESS_HEADER",
   "STELLA_COLLAB_PORT",
   "STELLA_COMMIT_SHA",
-  "STELLA_OCR_PDF_FONT_PATH",
   "STELLA_TRUSTED_PROXY_CIDRS",
   "STELLA_USAGE_POLICY_SEEDS",
   "STELLA_VERSION",
   "STELLA_WORKER_DIR",
-  "STELLA_YARA_RULES_DIR",
   "TEMPLATE_PACKS_CONTENT_DIR",
   "USAGE_ENFORCEMENT_ENABLED",
   "USE_MOCK_AI",
@@ -383,6 +385,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Completion mode: dry-run by default; apply requires durable supervised approval.",
   CASE_LAW_EU_COMPLETION_MAX_ROWS:
     "Maximum completion documents per invocation, from 1 to 100. Defaults to 25.",
+  CASE_LAW_PRIOR_ROWS_PREFIX:
+    "Legal corpus bucket prefix, with a trailing slash, under which the bulk case-law loader saves the decisions it replaces and reads them back to restore them. Unset refuses both.",
   CASE_LAW_REPLAY_ENABLED:
     "Enable bounded background case-law replay. Defaults to false.",
   CASE_LAW_REPLAY_KILL_SWITCH:
@@ -426,6 +430,10 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Enable explicit agent-mode chat requests for this deployment.",
   DEPLOY_ENVIRONMENT:
     "Runtime deployment environment: production, staging, or development. Independent of NODE_ENV; unset events are excluded from production release health.",
+  SESSION_LIFETIME_SECONDS:
+    "Web session duration after sign-in or renewal, in whole seconds. Defaults to 604800 (7 days). Maximum 7776000 (90 days).",
+  SESSION_UPDATE_AGE_SECONDS:
+    "Minimum age before a request can renew a web session, in positive whole seconds. Defaults to 86400 (1 day). Must be shorter than SESSION_LIFETIME_SECONDS.",
   BETTER_AUTH_SECRET:
     "HMAC secret used to sign Better Auth sessions. Use at least 32 characters; rotation logs everyone out.",
   BETTER_AUTH_URL:
@@ -434,6 +442,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "UK Companies House API key. Unset disables the adapter.",
   AI_CONFIG_ENCRYPTION_KEY:
     "Independent random 64-character hex key for organization provider settings. Install on all readers before changing AI_CONFIG_WRITE_KEY. Retain for reads and restores. After a provider write, roll back only to versions that read both formats.",
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS:
+    "Self-hosted deployments only. Comma-separated origins of model servers on the deployment's own network that organizations may configure as their OpenAI-compatible provider (http://ollama:11434). A listed origin may use HTTP and a private or loopback address; link-local addresses stay refused. Unset admits no private destination. Refused where HOSTED_USAGE_PROVIDER bills hosted usage.",
   AI_CONFIG_WRITE_KEY:
     "Key for new organization provider settings. Use content during reader rollout, then provider with AI_CONFIG_ENCRYPTION_KEY set. Existing settings migrate on save.",
   CONTENT_ENCRYPTION_KEY:
@@ -525,6 +535,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Interval for releasing queued OCR requests, in minutes.",
   DOCUMENT_OCR_MODEL_DIR:
     "Directory holding the local OCR models; populate it with `bun run ocr:fetch-models`.",
+  DOCUMENT_PROCESSING_ASSIGNMENT_KEY:
+    "Independent 32-byte hex key for encrypted handoffs between a leased reader and its dispatcher.",
   DOCUMENT_PROCESSING_CLAIM_MODE:
     "Document processing dispatch locks. Use direct (default) or leased with DATABASE_RUNTIME_LOGIN and the database assignment function.",
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES:
@@ -786,7 +798,10 @@ const CONDITIONAL_REQUIREMENT_NOTES: Record<string, string> = {
   AGENT_SANDBOX_HARNESS_MODEL: "AGENT_SANDBOX_RUNS_ENABLED is true",
   AGENT_SANDBOX_IMAGE: "AGENT_SANDBOX_RUNS_ENABLED is true",
   AGENT_SANDBOX_MCP_URL: "AGENT_SANDBOX_RUNS_ENABLED is true",
-  CONTENT_ENCRYPTION_KEY: "the process runs without local development access",
+  CONTENT_ENCRYPTION_KEY:
+    "a direct process runs without local development access",
+  DOCUMENT_PROCESSING_ASSIGNMENT_KEY:
+    "the process handles assigned document inputs or results",
   DB_LOAD_GATE_EBS_SIGNAL: "DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER is unset",
   DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER:
     "the database is RDS and DB_LOAD_GATE_EBS_SIGNAL is unset",
@@ -883,7 +898,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   AI_MODEL_PDF: ENV_CREDENTIAL_KIND.notCredential,
   AI_MODEL_REASONING: ENV_CREDENTIAL_KIND.notCredential,
   AI_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
-  AI_PROVIDER_BASE_URL: ENV_CREDENTIAL_KIND.notCredential,
   ANTHROPIC_API_KEY: ENV_CREDENTIAL_KIND.credential,
   APP_REVIEW_ACCOUNT_EMAIL: ENV_CREDENTIAL_KIND.notCredential,
   APP_REVIEW_ORGANIZATION_ID: ENV_CREDENTIAL_KIND.notCredential,
@@ -892,10 +906,13 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DEPLOY_ENVIRONMENT: ENV_CREDENTIAL_KIND.notCredential,
   BETTER_AUTH_SECRET: ENV_CREDENTIAL_KIND.credential,
   BETTER_AUTH_URL: ENV_CREDENTIAL_KIND.notCredential,
+  SESSION_LIFETIME_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
+  SESSION_UPDATE_AGE_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_CANDIDATE_ADMISSION: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_DERIVED_AI: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
     ENV_CREDENTIAL_KIND.notCredential,
+  CASE_LAW_PRIOR_ROWS_PREFIX: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_KILL_SWITCH: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_DISABLED_SOURCES: ENV_CREDENTIAL_KIND.notCredential,
@@ -947,6 +964,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DEV_PUBLIC_LAW_CONNECT_COMMAND: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_OCR_BATCH_INTERVAL_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_OCR_MODEL_DIR: ENV_CREDENTIAL_KIND.notCredential,
+  DOCUMENT_PROCESSING_ASSIGNMENT_KEY: ENV_CREDENTIAL_KIND.credential,
   DOCUMENT_PROCESSING_CLAIM_MODE: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   E2E_DISABLE_AUTH_RATE_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
@@ -1055,6 +1073,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   ONLINE_INDEX_POLL_MS: ENV_CREDENTIAL_KIND.notCredential,
   ONLINE_INDEX_RETRY_MS: ENV_CREDENTIAL_KIND.notCredential,
   OPENAI_API_KEY: ENV_CREDENTIAL_KIND.credential,
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS: ENV_CREDENTIAL_KIND.notCredential,
   OPENAI_APPS_CHALLENGE_TOKEN: ENV_CREDENTIAL_KIND.credential,
   OPENROUTER_API_KEY: ENV_CREDENTIAL_KIND.credential,
   OPENROUTER_FAST_TIER_API_KEY: ENV_CREDENTIAL_KIND.credential,
@@ -1139,7 +1158,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   APNS_TEAM_ID: ENV_CREDENTIAL_KIND.notCredential,
   APNS_PRIVATE_KEY: ENV_CREDENTIAL_KIND.credential,
   STELLA_COMMIT_SHA: ENV_CREDENTIAL_KIND.notCredential,
-  STELLA_OCR_PDF_FONT_PATH: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_ORIGIN_VERIFY_SECRET: ENV_CREDENTIAL_KIND.credential,
   STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS: ENV_CREDENTIAL_KIND.credential,
   STELLA_SIGNUP_RATE_LIMIT_IP_SOURCE: ENV_CREDENTIAL_KIND.notCredential,
@@ -1147,7 +1165,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   STELLA_USAGE_POLICY_SEEDS: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_VERSION: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_WORKER_DIR: ENV_CREDENTIAL_KIND.notCredential,
-  STELLA_YARA_RULES_DIR: ENV_CREDENTIAL_KIND.notCredential,
   TAVILY_API_KEY: ENV_CREDENTIAL_KIND.credential,
   TEMPLATE_PACKS_CONTENT_DIR: ENV_CREDENTIAL_KIND.notCredential,
   SECURITY_EMAIL_FROM: ENV_CREDENTIAL_KIND.notCredential,
@@ -1649,6 +1666,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "RUST_LOG",
   // The fixture page the fake harness CLIs' `browse` scenario opens first.
   "FAKE_BROWSER_START",
+  // The fake agent reads the browser turn expiry shared with the holder.
+  "FAKE_BROWSER_DEADLINE_FILE",
   // `read` makes the `browse` scenario only open and read pages, for a
   // browser that cannot click or type.
   "FAKE_BROWSER_SCENARIO",
@@ -2050,11 +2069,15 @@ export const TOOLING_ENV_KEYS = new Set([
   // Route tests append the declared reads they proved read only to this file.
   "ROUTE_EFFECT_PROOF_FILE",
   "RETRY_ATTEMPTS",
+  // scripts/retry.sh: seconds after which a running attempt is stopped.
+  "RETRY_ATTEMPT_TIMEOUT_SECONDS",
   "RETRY_DELAYS_SECONDS",
   // scripts/retry.sh: `warning` for callers that tolerate the failure.
   "RETRY_FAILURE_LEVEL",
   // scripts/retry.sh: the only exit codes that repeat (runtime crashes).
   "RETRY_ONLY_EXIT_CODES",
+  // scripts/retry.sh: how many bounded attempts this one runs inside.
+  "RETRY_NESTING",
   // scripts/retry.sh: exit codes that are an answer, not a failure to retry.
   "RETRY_PASSTHROUGH_EXIT_CODES",
   // Credential used only by the restricted account canary.
@@ -2239,6 +2262,11 @@ export const AMBIENT_ENV_KEYS = new Set([
   "AWS_ACCESS_KEY_ID",
   "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
   "AWS_EXECUTION_ENV",
+  // Provided by the Lambda host and its per-invocation trace header.
+  "AWS_LAMBDA_RUNTIME_API",
+  "_X_AMZN_TRACE_ID",
+  // The Amazon Linux image supplies the loader path for Chromium.
+  "LD_LIBRARY_PATH",
   "AWS_REGION",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",

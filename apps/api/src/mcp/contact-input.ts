@@ -84,18 +84,24 @@ const billingAddressInput = v.pipe(
 
 const { dataBoxes, customFields, ...metadataEntries } =
   contactMetadataSchema.entries;
-const [, ...dataBoxConstraints] = dataBoxes.wrapped.pipe;
-const [, ...customFieldConstraints] = customFields.wrapped.pipe;
+const [, dataBoxConstraint] = dataBoxes.wrapped.pipe satisfies readonly [
+  unknown,
+  unknown,
+];
+const [, customFieldConstraint] = customFields.wrapped.pipe satisfies readonly [
+  unknown,
+  unknown,
+];
 const metadataInput = v.pipe(
   v.strictObject({
     ...metadataEntries,
     data_boxes: v.exactOptional(
-      v.pipe(v.array(dataBoxInput), ...dataBoxConstraints),
+      v.pipe(v.array(dataBoxInput), dataBoxConstraint),
     ),
     custom_fields: v.exactOptional(
       v.pipe(
         v.array(v.strictObject(customFields.wrapped.pipe[0].item.entries)),
-        ...customFieldConstraints,
+        customFieldConstraint,
       ),
     ),
   }),
@@ -106,29 +112,25 @@ const metadataInput = v.pipe(
   })),
 );
 
-const [, ...emailConstraints] =
-  updateContactBodySchema.entries.emails.wrapped.wrapped.pipe;
-const [, ...phoneConstraints] =
-  updateContactBodySchema.entries.phones.wrapped.wrapped.pipe;
-const [, ...addressConstraints] =
-  updateContactBodySchema.entries.addresses.wrapped.wrapped.pipe;
-const [, ...bankConstraints] =
-  updateContactBodySchema.entries.bankAccounts.wrapped.wrapped.pipe;
+const [, emailConstraint] = updateContactBodySchema.entries.emails.wrapped
+  .wrapped.pipe satisfies readonly [unknown, unknown];
+const [, phoneConstraint] = updateContactBodySchema.entries.phones.wrapped
+  .wrapped.pipe satisfies readonly [unknown, unknown];
+const [, addressConstraint] = updateContactBodySchema.entries.addresses.wrapped
+  .wrapped.pipe satisfies readonly [unknown, unknown];
+const [, bankConstraint] = updateContactBodySchema.entries.bankAccounts.wrapped
+  .wrapped.pipe satisfies readonly [unknown, unknown];
 
 /** Native input names map to the shared contact model only at this boundary. */
 export const CONTACT_NESTED_INPUT_SCHEMAS = {
-  emails: v.optional(
-    v.nullable(v.pipe(v.array(emailInput), ...emailConstraints)),
-  ),
-  phones: v.optional(
-    v.nullable(v.pipe(v.array(phoneInput), ...phoneConstraints)),
-  ),
+  emails: v.optional(v.nullable(v.pipe(v.array(emailInput), emailConstraint))),
+  phones: v.optional(v.nullable(v.pipe(v.array(phoneInput), phoneConstraint))),
   addresses: v.optional(
-    v.nullable(v.pipe(v.array(addressInput), ...addressConstraints)),
+    v.nullable(v.pipe(v.array(addressInput), addressConstraint)),
   ),
   metadata: v.optional(v.nullable(metadataInput)),
   bank_accounts: v.optional(
-    v.nullable(v.pipe(v.array(bankInput), ...bankConstraints)),
+    v.nullable(v.pipe(v.array(bankInput), bankConstraint)),
   ),
   billing_address: v.optional(v.nullable(billingAddressInput)),
 } as const;

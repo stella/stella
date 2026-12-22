@@ -7,7 +7,7 @@
  * about the keys it holds, so a key format drifting between writer and
  * eraser is what these tests catch rather than what they assume away.
  */
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -19,6 +19,7 @@ import {
 } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import * as v from "valibot";
 
 import {
   absentDecisionTextFields,
@@ -32,15 +33,19 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { createSha256 } from "@stll/sha256/node";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCorpusPackRefs,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawHeldDecisionAttachments,
   caseLawIndexJobs,
   caseLawRawSweeps,
   caseLawSources,
@@ -54,10 +59,13 @@ import {
   type SourceContractResolver,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { reconcilePublisherRemovals } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
+import { REMOVAL_RECONCILIATION_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/source-controls";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
 import {
   censusCaseLawRawObjectsPage,
   RAW_CENSUS_MODE,
@@ -75,8 +83,13 @@ import {
   enqueueCaseLawRawSweepTx,
   reconcileCaseLawRawSweeps,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
+import {
+  type CollectionDocumentPart,
+  collectionDocumentPartSchema,
+} from "@/api/lib/legal-search/collection-document-part";
 import { lockActiveCorpusProjectionSourceTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
   RAW_SOURCE_FAMILY,
   rawDocumentPrefix,
@@ -87,6 +100,7 @@ import {
 } from "@/api/scripts/link-republished-decisions-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import {
   testTransaction,
   transactionScopedDb,
@@ -371,19 +385,11 @@ const seedLinkedPair = async () => {
     async (tx) =>
       await applyRepublishedDecisionBatch(
         tx,
+        { type: "republished" },
         [
           {
-            canonical: {
-              adapterKey: ADAPTER_KEYS.PL_TK,
-              createdAt: new Date("2026-01-01"),
-              id: canonicalId,
-            },
-            duplicate: {
-              adapterKey: ADAPTER_KEYS.PL_COURTS,
-              createdAt: new Date("2026-01-02"),
-              id: retiredId,
-            },
-            disposition: "link",
+            canonical: { id: canonicalId },
+            duplicate: { id: retiredId },
           },
         ],
         async () => undefined,
@@ -420,7 +426,12 @@ test("erasing a canonical decision removes raw objects under both original owner
   const reverseOutcome = await runExclusiveCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      await reverseRepublishedDecisionBatch(tx, 10, async () => undefined),
+      await reverseRepublishedDecisionBatch(
+        tx,
+        CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+        { type: "page", limit: 10 },
+        async () => undefined,
+      ),
   );
   expect(reverseOutcome).toEqual([{ type: "refused_erased", retiredId }]);
   expect(await db.select().from(caseLawDecisionAliases)).toEqual([
@@ -517,6 +528,7 @@ test("erasing a canonical decision skips an alias whose retired row is gone", as
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: goneId,
     canonicalDecisionId: canonicalId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, goneId));
 
@@ -1540,5 +1552,179 @@ describe("the older layout's sweep", () => {
         [],
       );
     }
+  });
+});
+
+describe("an attachment its publisher removed", () => {
+  test("keeps its objects under the host's prefix, reuses them unchanged, and leaves with the host's erasure", async () => {
+    const court =
+      legacyTrustedUsaCourts().at(0) ?? panic("USA fixture court is absent");
+    const hostSource = await createSource();
+    const hostAdapterKey =
+      (
+        await db
+          .select({ adapterKey: caseLawSources.adapterKey })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, hostSource))
+      ).at(0)?.adapterKey ?? panic("Host source is absent");
+    const collection = createSafeId<"caseLawSource">();
+    const collectionAdapterKey = `raw-erasure-collection-${collection}`;
+    await db.insert(caseLawSources).values({
+      id: collection,
+      adapterKey: collectionAdapterKey,
+      name: "raw erasure collection fixture",
+      config: { [REMOVAL_RECONCILIATION_CONFIG_KEY]: { status: "enabled" } },
+    });
+    const metadataSchema = v.object({ part: collectionDocumentPartSchema });
+    const collectionContract = {
+      ...sourceContractForAdapter(collectionAdapterKey),
+      heldDecisionAttachment: {
+        hostAdapterKeys: [hostAdapterKey],
+        metadataKey: "collectionFixture",
+        metadataSchema,
+        documentPartSchema: v.pipe(
+          metadataSchema,
+          v.transform(({ part }) => part),
+        ),
+        declaredIdentifierTypes: [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION],
+        docketHeldUnderOtherDate: "park-for-review",
+      } as const satisfies HeldDecisionAttachment<string>,
+    };
+    const part = {
+      extent: "section",
+      sectionNumber: 1,
+      firstBlock: 1,
+      afterLastBlock: 2,
+      collectionLabel: "No. 7",
+      legalSentence: null,
+      keywords: ["Subject"],
+    } as const satisfies CollectionDocumentPart;
+    // The host and the collection's post print one ruling: its court,
+    // docket and date name the host.
+    const ruling = (post: string, withPart: boolean) => {
+      const blocks = ["Report prefix", "The ruling", "Report suffix"].map(
+        (plainText, n) =>
+          ({
+            type: "paragraph",
+            id: `p${String(n)}`,
+            anchorId: `a${String(n)}`,
+            number: n + 1,
+            plainText,
+            inlines: [{ type: "text", text: plainText }],
+          }) satisfies Block,
+      );
+      return plainTextIngestionResult({
+        country: "USA",
+        language: "en",
+        court: court.name,
+        courtId: court.courtId,
+        caseNumber: "24-77",
+        decisionDate: "2024-01-01",
+        sourceDocumentId: post,
+        sourceUrl: `https://example.test/${post}`,
+        documentAst: {
+          version: 1,
+          source: {
+            system: "raw-erasure",
+            documentId: post,
+            webUrl: `https://example.test/${post}`,
+            printUrl: `https://example.test/${post}`,
+          },
+          metadata: {
+            caseNumber: "24-77",
+            ecli: null,
+            court: court.name,
+            decisionDate: "2024-01-01",
+            decisionType: "Judgment",
+            keywords: [],
+            statutes: [],
+          },
+          blocks,
+        } satisfies DocumentAst,
+        fulltext: blocks.map(({ plainText }) => plainText).join("\n"),
+        rawHash: sha256(post),
+        metadata: withPart ? { collectionFixture: { part } } : {},
+        textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+        sourceRaw: encodeSourceRawEnvelope({ listing: `{"post":"${post}"}` }),
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      });
+    };
+    let order = 0n;
+    const ingest = async (
+      sourceId: SafeId<"caseLawSource">,
+      post: string,
+      resolveSourceContract?: SourceContractResolver,
+    ) => {
+      order += 1n;
+      return (
+        await processDecision(
+          {
+            input: ruling(post, resolveSourceContract !== undefined),
+            sourceId,
+            scopedDb,
+            observedAt: new Date(Date.UTC(2026, 11, 17, 10, 0, Number(order))),
+            observationOrder: order,
+          },
+          resolveSourceContract,
+        )
+      ).unwrap();
+    };
+    const asCollection: SourceContractResolver = async () =>
+      await Promise.resolve(collectionContract);
+    await ingest(hostSource, "host-77");
+    const hostId = await decisionIdOf(hostSource, "24-77");
+    const prefix = prefixOf(hostSource, hostId);
+    await ingest(collection, "post-7", asCollection);
+    const attached = async () =>
+      await db
+        .select({
+          hostId: caseLawHeldDecisionAttachments.hostDecisionId,
+          raw: caseLawHeldDecisionAttachments.sourceRawS3Key,
+          body: caseLawHeldDecisionAttachments.documentBodyS3Key,
+        })
+        .from(caseLawHeldDecisionAttachments)
+        .where(eq(caseLawHeldDecisionAttachments.sourceId, collection));
+    const first =
+      (await attached()).at(0) ?? panic("The post was not attached");
+    const raw = first.raw ?? panic("The post stored no raw payload");
+    const body = first.body ?? panic("The post stored no document body");
+    expect(first.hostId).toBe(hostId);
+    expect([raw, body].filter((key) => !key.startsWith(prefix))).toEqual([]);
+    expect([stored(raw), stored(body)]).toEqual([true, true]);
+
+    // Observed again unchanged, the post writes nothing and keeps its keys.
+    const writesUnder = () =>
+      fake.requests.filter(
+        ({ method, key }) => method === "PUT" && key.startsWith(prefix),
+      ).length;
+    const writesBefore = writesUnder();
+    expect(writesBefore).toBeGreaterThan(0);
+    await ingest(collection, "post-7", asCollection);
+    expect(await attached()).toEqual([first]);
+    expect(writesUnder()).toBe(writesBefore);
+
+    // The publisher stops serving it: the row goes, no object is deleted.
+    const removal = await reconcilePublisherRemovals({
+      scopedDb,
+      sourceId: collection,
+      signal: signal(),
+      probe: publisherRemovalProbe(async (identity) => {
+        await Promise.resolve();
+        return identity === "post-7"
+          ? { type: "absent", evidence: "http-404" }
+          : { type: "present", value: null };
+      }),
+    });
+    expect(removal.isOk()).toBe(true);
+    expect(await attached()).toEqual([]);
+    expect(fake.requests.filter(({ method }) => method === "DELETE")).toEqual(
+      [],
+    );
+    expect([stored(raw), stored(body)]).toEqual([true, true]);
+
+    // The host's erasure deletes its whole prefix, these objects with it.
+    await redact(hostId);
+    await drainSweeps();
+    expect(keysUnder(prefix)).toEqual([]);
   });
 });

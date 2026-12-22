@@ -113,6 +113,27 @@ describe("registry input ref dehydration", () => {
     expect(dehydrated.args["contact_id"]).toBe(CONTACT_UUID);
   });
 
+  test("run_playbook resolves the offered matter and preserves the library handle", () => {
+    const registry = createChatRefRegistry();
+    const ref = registry.toMatterRef(toSafeId<"workspace">(WS_UUID));
+    const inputRefs = WRITE_TOOL_REF_FIELD_MAP.run_playbook.inputRefs;
+    const run = (matterId: string) =>
+      dehydrateRefs({
+        inputRefs,
+        refRegistry: registry,
+        args: {
+          matter_id: matterId,
+          playbook_id: "aa23edbb-08c4-420f-b252-5345873ab7b4",
+        },
+      });
+    expect(run(ref).unwrap().args).toEqual({
+      matter_id: WS_UUID,
+      playbook_id: "aa23edbb-08c4-420f-b252-5345873ab7b4",
+    });
+    const invented = run(WS_UUID);
+    expect(invented.isErr() && invented.error.message).toContain("mat_N");
+  });
+
   test("a property ref arg dehydrates via the shared write core", () => {
     const registry = createChatRefRegistry();
     const propertyRef = registry.toPropertyRef(
@@ -121,7 +142,7 @@ describe("registry input ref dehydration", () => {
 
     const dehydrated = dehydrateRefs({
       args: { property_id: propertyRef },
-      inputRefs: [{ kind: "property", param: "property_id" }],
+      inputRefs: WRITE_TOOL_REF_FIELD_MAP.set_field_value.inputRefs,
       refRegistry: registry,
     }).unwrap();
 
@@ -204,5 +225,6 @@ describe("registry input ref dehydration", () => {
     }
     expect(nested.error._tag).toBe(topLevel.error._tag);
     expect(nested.error.message).toBe(topLevel.error.message);
+    expect(nested.error.message).toContain("ent_N");
   });
 });

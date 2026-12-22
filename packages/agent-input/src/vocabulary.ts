@@ -20,7 +20,12 @@ import { foldToAscii } from "@stll/text-normalize";
 
 import { isAbsentPlaceholder } from "./absent";
 import type { NormalizedOptional } from "./normalized";
-import { askForFix, readAsAbsent, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readAsAbsent,
+  readValueAs,
+} from "./normalized";
 
 /** One allowed value, plus the other names it goes by in the data. */
 export type VocabularyEntry = { value: string; aliases?: readonly string[] };
@@ -99,12 +104,19 @@ export const normalizeVocabularyValue = (
     allValues.length === 0
       ? "No values are known for this filter; omit the property."
       : `${options.label ?? "The values"} include ${quoteBounded(allValues, maxListed)}.`;
-  const askListing = () => askForFix({ input, expected, hint: listed });
+  const askListing = () =>
+    askForFix({
+      input,
+      expected,
+      hint: listed,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   const askAmong = (candidates: readonly VocabularyEntry[]) =>
     askForFix({
       input,
       expected,
       hint: `Did you mean one of ${quoteBounded(distinctValues(candidates), maxListed)}?`,
+      reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
     });
 
   if (typeof input !== "string") {
@@ -154,17 +166,20 @@ export const normalizeVocabularyValue = (
   // a court's name, a seat, a chamber. The entry naming the most of the
   // input's words is the one meant; a tie is two readings.
   const contained = entries
-    .map((entry) => ({
-      entry,
-      size: Math.max(
-        0,
-        ...formsOf(entry)
-          .filter((tokens) => isSubset(tokens, inputTokens))
-          .map((tokens) => tokens.size),
-      ),
-    }))
+    .map((entry) => {
+      let size = 0;
+      for (const tokens of formsOf(entry)) {
+        if (isSubset(tokens, inputTokens)) {
+          size = Math.max(size, tokens.size);
+        }
+      }
+      return { entry, size };
+    })
     .filter(({ size }) => size > 0);
-  const largest = Math.max(0, ...contained.map(({ size }) => size));
+  let largest = 0;
+  for (const { size } of contained) {
+    largest = Math.max(largest, size);
+  }
   const containedBest = contained
     .filter(({ size }) => size === largest)
     .map(({ entry }) => entry);

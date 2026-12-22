@@ -15,13 +15,15 @@ const CHANGED_EVENT = "dictation-preview-changed";
 const SNAPSHOT_GLOBAL = "__dictationPreviewSnapshot";
 
 type Snapshot = {
-  stage: "hidden" | "listening" | "locked" | "finishing";
+  stage: "hidden" | "listening" | "locked" | "finishing" | "cleaningUp";
   text: string;
   anchor: "top" | "bottom";
   /** Absent: none, as outside a locked dictation. */
   finishKey?: string;
   /** Absent: hidden, as before a long dictation's first cancel. */
   cancel?: "hidden" | "pressAgain";
+  /** Absent: not taken, as outside cleanup. */
+  skipKey?: "notTaken" | "taken";
 };
 
 const HIDDEN: Snapshot = { stage: "hidden", text: "", anchor: "top" };
@@ -30,6 +32,7 @@ const HIDDEN: Snapshot = { stage: "hidden", text: "", anchor: "top" };
 const answered = (snapshot: Snapshot) => ({
   finishKey: null,
   cancel: "hidden",
+  skipKey: "notTaken",
   ...snapshot,
 });
 
@@ -178,6 +181,33 @@ test("a hands-free dictation says how to finish before any text", async ({
   await expect(card(page)).not.toContainText("Esc to cancel");
 });
 
+for (const text of ["", "The hearing is on Thursday."]) {
+  test(`cleanup says how to skip it ${text === "" ? "without" : "under"} a preview`, async ({
+    page,
+  }) => {
+    await openPanel(page, "light", {
+      stage: "cleaningUp",
+      text,
+      anchor: "top",
+      skipKey: "taken",
+    });
+    await expect(card(page)).toBeVisible();
+    await expect(card(page)).toContainText("Cleaning up…");
+    await expect(card(page)).toContainText(
+      "Press Esc to type the text as heard.",
+    );
+    await expect(card(page)).toContainText(text);
+
+    // Nothing takes Escape any more; cleanup still runs.
+    await answer(page, { stage: "cleaningUp", text, anchor: "top" });
+    await expect(card(page)).not.toContainText("Press Esc");
+    await expect(card(page)).toContainText("Cleaning up…");
+
+    await answer(page, HIDDEN);
+    await expect(card(page)).toHaveCount(0);
+  });
+}
+
 test("a long dictation's first Escape asks for a second", async ({ page }) => {
   await openPanel(page, "light", {
     stage: "listening",
@@ -216,7 +246,29 @@ test("nothing shows before the first text or for a hidden dictation", async ({
     anchor: "top",
   });
   await expect(page.locator("main.dictation-preview-window")).toBeAttached();
+  // An empty shell can mount before the panel subscribes and reads its snapshot.
+  await expect
+    .poll(async () => {
+      const calls = await tauriInvocations(page);
+      return {
+        listening: calls.some(
+          ({ command, args }) =>
+            command === "plugin:event|listen" &&
+            args["event"] === CHANGED_EVENT,
+        ),
+        read: calls.some(
+          ({ command }) => command === "dictation_preview_get_snapshot",
+        ),
+      };
+    })
+    .toEqual({ listening: true, read: true });
   await expect(card(page)).toHaveCount(0);
+
+  const text = "The parties agree.";
+  await answer(page, { stage: "listening", text, anchor: "top" });
+  await expect(card(page)).toBeVisible();
+  await expect(card(page)).toContainText(text);
+
   await answer(page, { stage: "hidden", text: "stale", anchor: "top" });
   await expect(card(page)).toHaveCount(0);
 });

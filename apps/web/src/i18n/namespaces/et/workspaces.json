@@ -222,8 +222,12 @@
     "noFileInVersion": "Selles versioonis pole faili",
     "noFullScreenPreview": "Sellel failitüübil pole täisekraani eelvaadet.",
     "noLabel": "Silt puudub",
+    "recoveryDraftExpiry": "Koopia saab alla laadida kuni {expiresAt}.",
+    "recoveryDrafts": "Salvestatud mustandid",
+    "recoveryDraftsFailed": "Salvestatud mustandeid ei saanud laadida.",
     "redlinePreview": "Jälitatud muudatused",
     "removeLabel": "Eemalda silt",
+    "restoredFromVersion": "Taastatud versioonist {version}",
     "saveComparison": "Salvesta võrdlus",
     "savingComparison": "Võrdluse salvestamine…",
     "selectVersion": "Vali versioon",
@@ -263,6 +267,12 @@
     "filter": {
       "mine": "Mulle määratud"
     },
+    "lawChange": {
+      "affected": "Muudatus puudutab oskuse „<bdi>{skillName}</bdi>“ {count, plural, one {# tekstilõiku} other {# tekstilõiku}}",
+      "openProposal": "Ava ettepanek",
+      "openSkill": "Ava oskus",
+      "transitional": "Üleminekusätted"
+    },
     "origin": {
       "manual": "Kolleeg",
       "model": "AI",
@@ -272,6 +282,7 @@
     "scout": {
       "documentDeadlines": "Dokumendi tähtajad",
       "documentReview": "Playbooki ülevaatus",
+      "lawChange": "Seadusemuudatus",
       "manualRequest": "Taotlus",
       "workAttention": "Töö jälgimine"
     },
@@ -679,7 +690,7 @@
     "deleteFromMatter": "Kustuta toimikust…",
     "deleteItem": "Kustuta element",
     "deleteItems": "Kustuta {count, plural, one {# element} other {# elementi}}",
-    "deleteItemsDescription": "Kas soovite kindlasti kustutada {count, plural, one {# elemendi} other {# elementi}}? Seda toimingut ei saa tagasi võtta.",
+    "deleteUndoHint": "Kustutamise saab tagasi võtta, kuni teade on nähtav. Pärast teate sulgemist on kustutamine lõplik.",
     "deleteWorkspace": "Kustuta toimik",
     "deleteWorkspaceConfirmDescription": "Kas olete kindel, et soovite selle toimiku kustutada? Seda toimingut ei saa tagasi võtta.",
     "deletedItem": "Kustutatud: {name}",
@@ -743,6 +754,7 @@
         "action": "Muuda töölauarakenduses",
         "authRequiredDescription": "Värskenda stella ja logi enne töölaual redigeerimise kasutamist uuesti sisse.",
         "authRequiredTitle": "Seanss on aegunud",
+        "draftConflict": "Enne mustandi kustutamist laadige see alla ja kontrollige, et koopia avaneb.",
         "editInApplication": "Muuda rakenduses <bdi>{application}</bdi>",
         "editLocallyPrompt": "Muutke faili kohalikult ja sünkroonige muudatused rakendusega stella.",
         "notOpenedDescription": "stella desktop ei kinnitanud, et <bdi>{application}</bdi> avanes. Käivita stella desktop ja proovi uuesti.",
@@ -752,6 +764,7 @@
         "releaseLock": "Vabasta lukk",
         "sentDescription": "Ootame, kuni <bdi>{application}</bdi> avab kohaliku koopia.",
         "sentTitle": "Saadetud stella desktopisse",
+        "takeoverRequested": "{name} soovib faili {file} muuta. Kas salvestada muudatused ja vabastada lukustus?",
         "takeoverWaiting": "Ootan vastust",
         "takeoverWaitingDescription": "Palume {name} lukku vabastada…",
         "unavailableDescription": "Käivita stella desktop ja hoia see töös enne töölaual redigeerimise kasutamist.",
@@ -1520,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Kaasa AI kokkuvõtted",
         "completed": "Aruanne on valmis",
-        "customize": "Kohanda",
         "customized": "Kopeeritud teie mallidesse",
         "deliveryLabel": "Väljastus",
         "description": "Loo sellest vaatest aruandedokument aruandemalli abil.",

@@ -430,6 +430,7 @@ describe("write ref mediation (via the WRITE_TOOL_REF_FIELD_MAP)", () => {
         dehydratedEntityRefs: new Map(),
         resolvedEntityParams: {},
         resolvedMatterParams: {},
+        inputTargets: [],
       },
       payload: { matterNumberPattern: OTHER_WS_UUID },
       refRegistry: createChatRefRegistry(),

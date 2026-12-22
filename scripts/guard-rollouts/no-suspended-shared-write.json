@@ -1,0 +1,19 @@
+{
+  "id": "no-suspended-shared-write",
+  "rules": ["no-suspended-shared-write/no-suspended-shared-write"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-27T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-suspended-shared-write/no-suspended-shared-write",
+    "."
+  ]
+}

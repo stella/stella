@@ -13,10 +13,13 @@ import { classifyFailure } from "@stll/errors";
 import { createSha256 } from "@stll/sha256/bun";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   BUFFER_INTENT_DELETE_TIMEOUT_MS,
   cleanupObjectAfterWriter,
+  lockObjectCleanupIntentsForWriter,
+  lockOrganizationObjectIntentsForWriter,
   reserveObjectCleanupIntentsForKey,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -345,6 +348,17 @@ export const storeLibraryEditionSource = async ({
     scanState: written.value.object.scanState,
     writeState,
   });
+};
+
+// Publication and removal acquire the organization fence before any row locks.
+// Uploads and parsing happen outside this short commit transaction.
+export const lockLibrarySourcePublication = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  intentIds: SafeId<"pendingUpload">[],
+) => {
+  await lockOrganizationObjectIntentsForWriter(tx, organizationId);
+  await lockObjectCleanupIntentsForWriter(tx, intentIds);
 };
 
 export const cleanupLibrarySourceObject = async ({

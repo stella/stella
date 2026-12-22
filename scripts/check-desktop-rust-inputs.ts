@@ -52,6 +52,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import { matchesRootInput } from "./check-test-input-coverage.ts";
@@ -72,6 +73,7 @@ import {
   parseLockfile,
   WORKSPACE_DEPENDENCY_FIELDS,
 } from "./landing-deploy-scope.ts";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -172,7 +174,8 @@ type IncludeMacroCall =
       readonly line: number;
     };
 
-const countNewlines = (text: string): number => text.split("\n").length - 1;
+const countNewlines = (text: string): number =>
+  sourceLineNumber(text, text.length) - 1;
 
 /**
  * Every `include_str!`/`include_bytes!` call in a Rust source file. Comments
@@ -1207,7 +1210,7 @@ export const checkDesktopRustInputs = (
     }
   }
 
-  errors.push(...checkDesktopRustWorkflow(root, planner));
+  pushEach(errors, checkDesktopRustWorkflow(root, planner));
   return errors;
 };
 

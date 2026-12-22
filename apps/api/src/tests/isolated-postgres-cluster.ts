@@ -3,13 +3,17 @@ import {
   chownSync,
   existsSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { waitForExternalState } from "@stll/property-testing/external-state";
+import {
+  orderedPostgresLogs,
+  waitForTestPostgres,
+} from "@stll/scripts/src/postgres-readiness";
 
 /**
  * The image a container fixture starts when the environment names none: the
@@ -32,14 +36,6 @@ const NO_DURABILITY = [
   "synchronous_commit=off",
 ] as const;
 
-/**
- * Budget for a started server to accept connections. Startup waits on no disk
- * flush and a container that exits ends the wait at once with its log, so
- * only a hung server spends it; it stays under the 30 s budget of the tests
- * that start a cluster.
- */
-const READY_TIMEOUT_MS = 25_000;
-
 type IsolatedPostgresOptions = {
   prefix: string;
   database: string;
@@ -47,13 +43,25 @@ type IsolatedPostgresOptions = {
   password: string;
 };
 
+export const publishedPostgresPort = (binding: string) => {
+  const port = /^127\.0\.0\.1:([1-9]\d{0,4})$/u.exec(binding)?.[1];
+  if (port === undefined || Number(port) > 65_535) {
+    return panic(`Unexpected PostgreSQL port binding: ${binding}`);
+  }
+  return port;
+};
+
+/** The callback receives a Bun SQL URL, including a socket path for native clusters. */
 export const withIsolatedPostgresCluster = async <T>(
   { prefix, database, user, password }: IsolatedPostgresOptions,
   run: (databaseUrl: string) => Promise<T>,
 ): Promise<T> => {
-  const root = mkdtempSync(path.join(tmpdir(), `${prefix}-`));
-  const dataDir = path.join(root, "data");
   const native = Bun.which("initdb");
+  // Keep the socket name within Darwin's sockaddr_un limit even with long TMPDIRs.
+  const root = mkdtempSync(
+    native === null ? path.join(tmpdir(), `${prefix}-`) : "/tmp/stella-pg-",
+  );
+  const dataDir = path.join(root, "data");
   const fixture =
     native === null
       ? ({
@@ -96,16 +104,14 @@ export const withIsolatedPostgresCluster = async <T>(
         `PostgreSQL fixture command failed: ${new TextDecoder().decode(result.stderr)}`,
       );
     }
+    return result.stdout.toString().trim();
   };
+  const url = new URL("postgres://127.0.0.1");
+  url.username = user;
+  url.password = password;
+  url.pathname = database;
   let started = false;
   try {
-    const listener = Bun.listen({
-      hostname: "127.0.0.1",
-      port: 0,
-      socket: { data: () => undefined },
-    });
-    const port = String(listener.port);
-    listener.stop(true);
     const passwordFile = path.join(root, "password");
     writeFileSync(passwordFile, `${password}\n`, { mode: 0o600 });
     if (runNativeAsPostgres) {
@@ -123,7 +129,7 @@ export const withIsolatedPostgresCluster = async <T>(
           dataDir,
           "-U",
           user,
-          "--auth-local=trust",
+          "--auth-local=scram-sha-256",
           "--auth-host=scram-sha-256",
           `--pwfile=${passwordFile}`,
           "-E",
@@ -141,7 +147,9 @@ export const withIsolatedPostgresCluster = async <T>(
           path.join(root, "postgres.log"),
           "-o",
           [
-            `-c listen_addresses=127.0.0.1 -c port=${port} -c unix_socket_directories=''`,
+            // The postmaster runs in dataDir. Its private socket directory
+            // lets every native fixture use 5432 without a TCP listener.
+            "-c listen_addresses='' -c port=5432 -c unix_socket_directories=.",
             ...NO_DURABILITY,
           ].join(" "),
           "start",
@@ -149,13 +157,14 @@ export const withIsolatedPostgresCluster = async <T>(
         checked([
           "createdb",
           "-h",
-          "127.0.0.1",
+          dataDir,
           "-p",
-          port,
+          "5432",
           "-U",
           user,
           database,
         ]);
+        url.searchParams.set("path", dataDir);
         break;
       case "container":
         started = true;
@@ -176,7 +185,7 @@ export const withIsolatedPostgresCluster = async <T>(
           "--tmpfs",
           "/var/lib/postgresql",
           "-p",
-          `127.0.0.1:${port}:5432`,
+          "127.0.0.1::5432",
           "-d",
           process.env["STELLA_ISOLATED_POSTGRES_IMAGE"] ??
             DEFAULT_CONTAINER_IMAGE,
@@ -191,9 +200,9 @@ export const withIsolatedPostgresCluster = async <T>(
         ? [
             "pg_isready",
             "-h",
-            "127.0.0.1",
+            dataDir,
             "-p",
-            port,
+            "5432",
             "-U",
             user,
             "-d",
@@ -211,35 +220,64 @@ export const withIsolatedPostgresCluster = async <T>(
             "-d",
             database,
           ];
-    const containerStopped = (name: string) =>
-      new TextDecoder()
-        .decode(
-          command(["docker", "inspect", "--format", "{{.State.Running}}", name])
-            .stdout,
-        )
-        .trim() === "false";
-    await waitForExternalState({
-      description: "the isolated PostgreSQL fixture accepts connections",
-      intervalMs: 100,
-      timeoutMs: READY_TIMEOUT_MS,
-      read: () => {
-        if (command(readiness).exitCode === 0) {
-          return true;
+    const failure = await waitForTestPostgres({
+      step: `Isolated PostgreSQL fixture ${prefix}`,
+      now: () => performance.now(),
+      sleep: async (ms) => Bun.sleep(ms),
+      intervalMs: fixture.type === "container" ? 500 : 100,
+      ready: () => command(readiness).exitCode === 0,
+      status: () => {
+        if (fixture.type === "native") {
+          return existsSync(path.join(dataDir, "postmaster.pid"))
+            ? "running"
+            : "exited";
         }
-        // A container whose entrypoint failed never becomes ready: report it
-        // now, with what the server said.
-        if (fixture.type === "container" && containerStopped(fixture.name)) {
-          const log = command(["docker", "logs", "--tail", "50", fixture.name]);
-          return panic(
-            `The isolated PostgreSQL container stopped before it accepted connections:\n${new TextDecoder().decode(log.stdout)}${new TextDecoder().decode(log.stderr)}`,
-          );
+        const inspected = command([
+          "docker",
+          "inspect",
+          "--format",
+          "{{.State.Status}}",
+          fixture.name,
+        ]);
+        return inspected.exitCode === 0
+          ? inspected.stdout.toString().trim()
+          : {
+              error:
+                inspected.stderr.toString().trim() || "Docker inspect failed",
+            };
+      },
+      logTail: () => {
+        if (fixture.type === "native") {
+          const log = path.join(root, "postgres.log");
+          return existsSync(log)
+            ? readFileSync(log, "utf-8")
+                .trimEnd()
+                .split("\n")
+                .slice(-20)
+                .join("\n")
+            : "";
         }
-        return false;
+        const log = command([
+          "docker",
+          "logs",
+          "--timestamps",
+          "--tail",
+          "20",
+          fixture.name,
+        ]);
+        return log.exitCode === 0
+          ? orderedPostgresLogs(log.stdout.toString(), log.stderr.toString())
+          : "";
       },
     });
-    return await run(
-      `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`,
-    );
+    if (failure) {
+      panic(failure);
+    }
+    if (fixture.type === "container") {
+      const binding = checked(["docker", "port", fixture.name, "5432/tcp"]);
+      url.port = publishedPostgresPort(binding);
+    }
+    return await run(url.href);
   } finally {
     try {
       if (started) {

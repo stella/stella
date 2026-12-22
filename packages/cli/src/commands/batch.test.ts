@@ -172,7 +172,11 @@ describe("batch command", () => {
         }),
         "write",
       ),
-    ).toEqual({ status: "rate_limited", retryAfter: "60" });
+    ).toEqual({
+      status: "retry_later",
+      code: "rate_limited",
+      retryAfter: "60",
+    });
     expect(
       batchToolResponse(
         Result.err(
@@ -185,7 +189,25 @@ describe("batch command", () => {
         ),
         "write",
       ),
-    ).toEqual({ status: "rate_limited", retryAfter: "3" });
+    ).toEqual({ status: "retry_later", code: "rate_limited", retryAfter: "3" });
+    expect(
+      batchToolResponse(
+        Result.ok({
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: '{"error":{"code":"action_concurrency_busy","retryable":true,"retryAfterMs":5000}}',
+            },
+          ],
+        }),
+        "write",
+      ),
+    ).toEqual({
+      status: "retry_later",
+      code: "action_concurrency_busy",
+      retryAfter: "5",
+    });
     expect(
       batchToolResponse(
         Result.err(

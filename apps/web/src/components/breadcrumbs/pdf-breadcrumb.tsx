@@ -2,6 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useMatch } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import {
+  resolveFileRenameSubmission,
+  splitFileName,
+} from "@stll/api-contract/file-name-edit";
 import { BidiText } from "@stll/ui/bidi-text";
 import {
   BreadcrumbItem,
@@ -24,10 +28,6 @@ import { useInlineRename } from "@/hooks/use-inline-rename";
 import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
 import { fileMetadataOptions } from "@/lib/files/file-metadata-query";
-import {
-  resolveFileRenameSubmission,
-  splitFileName,
-} from "@/lib/files/file-name-edit";
 import { queryView } from "@/lib/query-view.logic";
 import { useRenameEntity } from "@/lib/workspaces/mutations/entities";
 

@@ -1,3 +1,5 @@
+import { maxOf } from "@stll/collections";
+
 import { RENDER_CAUSES, type RenderSnapshot } from "./probe";
 
 /**
@@ -11,7 +13,7 @@ export const formatRenderReport = (
   const rows = Object.entries(snapshot.components)
     .toSorted(([, left], [, right]) => right.renders - left.renders)
     .slice(0, top);
-  const nameWidth = Math.max(9, ...rows.map(([name]) => name.length));
+  const nameWidth = maxOf([9, ...rows.map(([name]) => name.length)]);
   const header = [
     "component".padEnd(nameWidth),
     "renders".padStart(8),

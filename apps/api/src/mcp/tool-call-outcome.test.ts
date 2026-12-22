@@ -28,11 +28,8 @@ import { listMcpResources, readMcpResource } from "@/api/mcp/resources";
 import { createMcpHttpRequestHandler } from "@/api/mcp/server-core";
 import { scopeToolResultToSurface } from "@/api/mcp/surface-tool-mentions";
 import {
-  getMcpToolCallAnalyticsOutcome,
   getMcpToolCallOutcome,
-  markMcpToolCallStillRunning,
   MCP_INTERNAL_TOOL_FAILURE,
-  MCP_TOOL_CALL_STILL_RUNNING,
   type McpToolCallOutcome,
 } from "@/api/mcp/tool-call-outcome";
 import type { InternalToolStructuredError } from "@/api/mcp/tool-types";
@@ -118,6 +115,7 @@ const expectOutcome = (expected: {
   const {
     "error.code": errorCode,
     refused_fields: refusedFields,
+    refused_reasons: refusedReasons,
     ...attributes
   } = calls.at(0)?.attributes ?? {};
   expect({ ...calls.at(0), attributes }).toEqual({
@@ -131,12 +129,18 @@ const expectOutcome = (expected: {
       duration_ms: expect.any(Number),
     },
   });
-  // A refusal adds only its known code and declared argument names.
+  // A refusal adds only its known code, declared argument names and closed
+  // reasons.
   if (errorCode !== undefined) {
     expect(errorCode === "unknown" || isMcpErrorCode(errorCode)).toBe(true);
   }
   if (refusedFields !== undefined) {
     expect(refusedFields).toMatch(/^[a-z][a-z0-9_]*(?:,[a-z][a-z0-9_]*)*$/u);
+  }
+  if (refusedReasons !== undefined) {
+    expect(refusedReasons).toMatch(
+      /^(?:[a-z][a-zA-Z0-9_]*(?:\.(?:[a-z][a-zA-Z0-9_]*|\(undeclared\)))*|\(root\)|\(undeclared\))\/[a-z_]+(?:,(?:[a-z][a-zA-Z0-9_]*(?:\.(?:[a-z][a-zA-Z0-9_]*|\(undeclared\)))*|\(root\)|\(undeclared\))\/[a-z_]+)*$/u,
+    );
   }
   expect(calls.at(0)?.attributes?.["duration_ms"]).toBeGreaterThanOrEqual(0);
   const logged = JSON.stringify(calls);
@@ -554,47 +558,6 @@ describe("MCP calls emit one private-data-free outcome across dispatch paths", (
     );
     expect(getMcpToolCallOutcome(business)).toBe("tool_error");
     expect(MCP_INTERNAL_TOOL_FAILURE in business).toBe(false);
-  });
-
-  test("an answer marked as still running is its own outcome, through serialization", () => {
-    const running = { status: "running", continuationToken: "token" };
-    const marked = serializeToolResult(
-      markMcpToolCallStillRunning(untypedToolDataResult(running)),
-    );
-    expect(getMcpToolCallOutcome(marked)).toBe("still_running");
-    expect(getMcpToolCallAnalyticsOutcome(marked)).toEqual({
-      outcome: "still_running",
-    });
-    // The payload alone says nothing: only the server's mark does.
-    const unmarked = serializeToolResult(untypedToolDataResult(running));
-    expect(getMcpToolCallOutcome(unmarked)).toBe("ok");
-    // Nor does the mark reach the wire: the JSON sent is the same.
-    expect(JSON.stringify(marked)).toBe(JSON.stringify(unmarked));
-    // An error is never the work still running, whatever it carries.
-    expect(
-      getMcpToolCallOutcome({
-        ...marked,
-        isError: true,
-        [MCP_TOOL_CALL_STILL_RUNNING]: true,
-      }),
-    ).toBe("tool_error");
-  });
-
-  test("an observed call answered as still running logs that outcome", async () => {
-    await observeMcpToolCall({
-      context: contextFor(),
-      mode: "default",
-      toolName: "search_case_law",
-      run: async () =>
-        await Promise.resolve(
-          serializeToolResult(
-            markMcpToolCallStillRunning(
-              untypedToolDataResult({ status: "running" }),
-            ),
-          ),
-        ),
-    });
-    expectOutcome({ tool: "search_case_law", outcome: "still_running" });
   });
 
   for (const path of [

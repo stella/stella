@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { SKELETON_ROW_KEYS } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
+import { SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
+
 import {
   getGroupSkeletonLayout,
   GROUP_TABLE_PAGE_SIZE,

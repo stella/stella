@@ -13,6 +13,7 @@
     "heldAsOtherKind": "Az ítélkezési adatbázisban {citation} jelzettel csak ez szerepel:",
     "noPassage": "A határozat egyetlen szövegrésze sem hordozza ezt a megállapítást.",
     "notFound": "Nincs {citation} jelzetű határozat az ítélkezési adatbázisban",
+    "notFullyChecked": "A(z) {citation} hivatkozás ellenőrzése az ítélkezési adatbázisban nem volt teljes.",
     "probability": "{probability, number, percent} valószínűség",
     "showPassage": "Szövegrész megjelenítése",
     "supports": "Alátámasztja",

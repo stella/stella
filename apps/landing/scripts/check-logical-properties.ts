@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { hasPhysicalProperty } from "../../../.oxlint-plugins/physical-properties";
+import { sourceLineNumber } from "../../../scripts/source-line-number.ts";
 
 // oxlint cannot parse `.astro` template class attributes, and the
 // no-physical-properties oxlint rule is scoped to apps/web / packages/ui /
@@ -89,7 +90,7 @@ export const physicalPropertyFindings = (source: string): Finding[] => {
       0,
     );
     byLine.set(
-      source.slice(0, start).split("\n").length + offset,
+      sourceLineNumber(source, start) + offset,
       valueLines[offset] ?? value,
     );
   }

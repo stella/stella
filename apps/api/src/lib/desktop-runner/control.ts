@@ -269,9 +269,10 @@ export type DesktopRunnerEventPage = {
  * with it fits a frame with any token.
  */
 const TOKEN_SHAPE = "t".repeat(DESKTOP_RUNNER_MAX_TOKEN_LENGTH);
-const ATTACHMENT_LINK_SHAPE = `https://${"l".repeat(
-  DESKTOP_RUNNER_ATTACHMENT_LINK_MAX_LENGTH - "https://".length,
-)}`;
+const ATTACHMENT_LINK_SHAPE = "https://".padEnd(
+  DESKTOP_RUNNER_ATTACHMENT_LINK_MAX_LENGTH,
+  "l",
+);
 
 /** Whether `message`, as sent, fits one frame. */
 const fitsOneFrame = (message: unknown) =>

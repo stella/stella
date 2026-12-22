@@ -74,8 +74,6 @@ export const docxEditorHostKey = ({
 export type DocxEditorSlotBindings = {
   onBlockedUnlock?: (() => void) | undefined;
   onClose: () => void;
-  onCollaborationPublishableChange?:
-    ((publishable: boolean) => void) | undefined;
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;
   onError?: ((error: Error) => void) | undefined;
@@ -117,6 +115,8 @@ export type DocxEditorClaim =
     });
 
 export type DocxEditorHostEntry = {
+  /** The route ref can already point at the next document during a release. */
+  hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   /** At most one claim per slot. */
   claims: readonly DocxEditorClaim[];
   /** The claim that last drove the instance. Kept after the final release so
@@ -124,8 +124,8 @@ export type DocxEditorHostEntry = {
    *  slot before the other mounts, and a teardown in between is the rebuild
    *  this exists to avoid. */
   lastClaim: DocxEditorClaim;
-  /** When the last claim went away; `null` while any slot still holds it. */
-  releasedAt: number | null;
+  /** A failed leave stays mounted for recovery until a slot reclaims it. */
+  releasedAt: number | null | "finishing" | "failed";
 };
 
 export type DocxEditorHostRegistry = Readonly<
@@ -244,7 +244,12 @@ export const claimDocxEditorSlot = (
 
   return {
     ...registry,
-    [hostKey]: { claims, lastClaim: claim, releasedAt: null },
+    [hostKey]: {
+      hostActionsRef: entry?.hostActionsRef ?? { current: null },
+      claims,
+      lastClaim: claim,
+      releasedAt: null,
+    },
   };
 };
 
@@ -277,6 +282,7 @@ export const releaseDocxEditorSlot = (
   return {
     ...registry,
     [hostKey]: {
+      hostActionsRef: entry.hostActionsRef,
       claims,
       // The instance keeps the claim it was last shown under until something
       // claims it again, so releasing never blanks the editor.
@@ -291,19 +297,43 @@ type SweepOptions = {
   graceMs: number;
 };
 
-/** Drop the instances whose grace window has run out. */
+/** Freeze only overdue releases. Their editors must stay mounted until serialization succeeds. */
 export const sweepDocxEditorRegistry = (
   registry: DocxEditorHostRegistry,
   { now, graceMs }: SweepOptions,
 ): DocxEditorHostRegistry => {
-  const survivors = Object.entries(registry).filter(
-    ([, entry]) =>
-      entry.releasedAt === null || entry.releasedAt + graceMs > now,
-  );
-  if (survivors.length === Object.keys(registry).length) {
+  let next: Record<string, DocxEditorHostEntry> | undefined;
+  for (const [key, entry] of Object.entries(registry)) {
+    if (
+      typeof entry.releasedAt === "number" &&
+      entry.releasedAt + graceMs <= now
+    ) {
+      next ??= { ...registry };
+      next[key] = { ...entry, releasedAt: "finishing" };
+    }
+  }
+  return next ?? registry;
+};
+
+type FinishReleaseOptions = {
+  hostKey: string;
+  entry: DocxEditorHostEntry;
+  saved: boolean;
+};
+
+export const finishDocxEditorRelease = (
+  registry: DocxEditorHostRegistry,
+  { hostKey, entry, saved }: FinishReleaseOptions,
+): DocxEditorHostRegistry => {
+  // A slot can reclaim the editor while the last upload is in flight.
+  if (registry[hostKey] !== entry || entry.releasedAt !== "finishing") {
     return registry;
   }
-  return Object.fromEntries(survivors);
+  if (!saved) {
+    return { ...registry, [hostKey]: { ...entry, releasedAt: "failed" } };
+  }
+  const { [hostKey]: _released, ...rest } = registry;
+  return rest;
 };
 
 /** When the next sweep is due, so the host arms one timer instead of polling. */
@@ -313,7 +343,7 @@ export const nextDocxEditorSweepAt = (
 ): number | null => {
   let earliest: number | null = null;
   for (const entry of Object.values(registry)) {
-    if (entry.releasedAt === null) {
+    if (typeof entry.releasedAt !== "number") {
       continue;
     }
     const due = entry.releasedAt + graceMs;

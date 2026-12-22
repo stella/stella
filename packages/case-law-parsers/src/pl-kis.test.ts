@@ -1,19 +1,19 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import { parsePlKisDocumentPdf } from "@stll/case-law-parsers/pl-kis";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 type Drawn = { text: string; x: number; y: number; size: number };
 
 const buildPdf = async (pages: readonly (readonly Drawn[])[]) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (const drawn of pages) {
     const page = pdf.addPage({ size: "letter" });
     for (const { text, x, y, size } of drawn) {
       page.drawText(text, { x, y, size });
     }
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 describe("parsePlKisDocumentPdf", () => {

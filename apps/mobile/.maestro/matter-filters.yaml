@@ -1,0 +1,24 @@
+appId: app.stll.mobile.dev
+name: Filter a matter and return to all entries
+---
+- openLink: "app.stll.dev:///matter/${MATTER}"
+- tapOn:
+    id: "matter-filter-folders"
+- assertVisible:
+    id: "matter-filter-folders"
+    selected: true
+- tapOn:
+    id: "matter-filter-tasks"
+- assertVisible:
+    id: "matter-filter-tasks"
+    selected: true
+- tapOn:
+    id: "matter-filter-documents"
+- assertVisible:
+    id: "matter-filter-documents"
+    selected: true
+- tapOn:
+    id: "matter-filter-all"
+- assertVisible:
+    id: "matter-filter-all"
+    selected: true

@@ -235,6 +235,7 @@ describe("MCP tool registry", () => {
       "search",
       "fetch",
       "search_case_law",
+      "preview_case_law_results",
       "case_law_coverage",
       "read_case_law_decision",
       "read_case_law_citations",

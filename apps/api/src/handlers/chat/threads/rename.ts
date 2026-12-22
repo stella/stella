@@ -1,14 +1,12 @@
 import { Result } from "better-result";
-import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { defaultDatabaseRetry } from "@/api/db/safe-db";
-import { CHAT_TITLE_SOURCE, chatThreads } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
+import { writeThreadSettings } from "@/api/handlers/chat/threads/write-settings";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -70,54 +68,24 @@ const renameThread = createSafeRootHandler(
     });
 
     const result = yield* Result.await(
-      safeDb(async (tx) => {
-        const threadPredicate = () =>
-          and(
-            eq(chatThreads.id, params.threadId),
-            eq(chatThreads.organizationId, session.activeOrganizationId),
-            eq(chatThreads.userId, user.id),
-            scope.scope === "workspace"
-              ? eq(chatThreads.workspaceId, scope.workspaceId)
-              : isNull(chatThreads.workspaceId),
-          );
-
-        const [existing] = await tx
-          .select({ id: chatThreads.id, titleSource: chatThreads.titleSource })
-          .from(chatThreads)
-          .where(threadPredicate())
-          .limit(1);
-
-        if (!existing) {
-          return [];
-        }
-
-        // Stamp titleSource="user" so the fire-and-forget AI title generator
-        // (which only replaces "default") can never overwrite this rename,
-        // even when it lands after a just-created thread's rename.
-        await tx
-          .update(chatThreads)
-          .set({ title, titleSource: CHAT_TITLE_SOURCE.USER })
-          .where(threadPredicate());
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-          resourceId: existing.id,
-          workspaceId: scope.scope === "workspace" ? scope.workspaceId : null,
-          changes: {
-            titleChanged: { old: false, new: true },
-            titleSource: {
-              old: existing.titleSource,
-              new: CHAT_TITLE_SOURCE.USER,
+      safeDb(
+        async (tx) =>
+          await writeThreadSettings(
+            tx,
+            {
+              recordAuditEvent,
+              organizationId: session.activeOrganizationId,
+              userId: user.id,
+              threadId: params.threadId,
+              scope,
             },
-          },
-        });
-
-        return [{ id: existing.id }];
-      }, defaultDatabaseRetry),
+            { type: "rename", title },
+          ),
+        defaultDatabaseRetry,
+      ),
     );
 
-    if (result.length === 0) {
+    if (!result) {
       yield* Result.err(
         new HandlerError({
           status: 404,

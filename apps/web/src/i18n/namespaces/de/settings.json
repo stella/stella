@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Er ersetzt den gespeicherten Schlüssel beim Speichern.",
       "noModelResults": "Keine passenden angebotenen Modelle",
       "noProviders": "Noch keine Anbieter-Schlüssel hinzugefügt.",
+      "openAICompatible": {
+        "addModel": "Modell hinzufügen",
+        "checkFailed": "Der Server hat die Prüfung nicht bestanden. Prüfen Sie Basis-URL, Schlüssel und Modelle.",
+        "contextWindowFor": "Kontextfenster von {model} in Tokens",
+        "contextWindowInvalid": "Geben Sie das Kontextfenster von {model} ein, von {min} bis {max} Tokens.",
+        "endpointHint": "Der API-Stamm des Servers, endet auf /v1. Ein Server in einem privaten Netzwerk ist nur auf einer selbst gehosteten Instanz erreichbar, deren Betreiber seine Adresse zulässt.",
+        "keyOptional": "Der API-Schlüssel ist optional. Lassen Sie ihn bei einem Server leer, der keinen verlangt.",
+        "keyRemovedOnSave": "Speichern mit leerem Schlüsselfeld entfernt den gespeicherten Schlüssel.",
+        "modelDuplicate": "{model} ist bereits eingetragen.",
+        "modelIdPlaceholder": "Modell-ID",
+        "modelInvalid": "Eine Modell-ID beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern und die Zeichen . _ : / @ + -, höchstens 256 Zeichen.",
+        "modelLimit": "Die Liste ist voll. Entfernen Sie ein Modell, um ein weiteres hinzuzufügen.",
+        "models": "Modelle auf diesem Server",
+        "modelsHint": "Geben Sie jede Modell-ID genau so ein, wie der Server sie auflistet.",
+        "needsValidation": "Die Adresse dieses Servers ist nicht mehr zulässig. Geben Sie eine zulässige Basis-URL ein und speichern Sie, um sie zu prüfen. Bis dahin schlagen KI-Anfragen an diesen Server fehl.",
+        "noModels": "Noch keine Modelle eingetragen.",
+        "provider": "OpenAI-kompatibler Server",
+        "replyStart": {
+          "answer": "Beginnt mit der Antwort",
+          "reasoning": "Beginnt mit Argumentation"
+        },
+        "replyStartFor": "Womit {model} seine Antwort beginnt",
+        "replyStartHint": "Manche Modelle mit Argumentation öffnen den Argumentationsblock bereits im Prompt selbst, sodass ihre Antworten mit Argumentation beginnen.",
+        "toolCalling": {
+          "supported": "Ruft Tools auf",
+          "unsupported": "Keine Tool-Aufrufe"
+        },
+        "toolCallingFor": "Tool-Aufrufe von {model}"
+      },
       "openaiInsufficientQuota": "Prüfen Sie das Budget Ihres OpenAI-Projekts und die API-Abrechnung. Laden Sie Guthaben auf oder erhöhen Sie das betreffende Limit und versuchen Sie es erneut.",
       "openaiProjectOrganizationMismatch": "Verwenden Sie einen API-Schlüssel aus dem vorgesehenen OpenAI-Projekt und der vorgesehenen Organisation. Prüfen Sie deren Zugriffseinstellungen und versuchen Sie es erneut.",
       "openrouterNoCredits": "Laden Sie in der OpenRouter-Abrechnung Guthaben auf und versuchen Sie es erneut.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Nur private Zugangsdaten",
       "searchPlaceholder": "Verbindungen durchsuchen",
       "title": "Verbindungen",
-      "turnedOff": "Ausgeschaltet"
+      "turnedOff": "Ausgeschaltet",
+      "writePolicyAllowWrites": "Schreibzugriff erlauben",
+      "writePolicyAskBeforeWriting": "Vor dem Schreiben fragen",
+      "writePolicyLabel": "Schreibzugriff für {name}",
+      "writePolicyReadOnly": "Nur Lesen",
+      "writePolicyUpdateError": "Schreibzugriff konnte nicht aktualisiert werden"
     },
     "organization": {
       "activeMembers": "Aktive Mitglieder",
@@ -822,6 +856,9 @@
         "ledes": "Elektronische Abrechnung (LEDES)",
         "title": "KI-Abrechnungsentwürfe"
       },
+      "connections": {
+        "noneOffered": "SharePoint und OneDrive sind für diese Installation nicht eingerichtet. Bitten Sie die Person, die sie betreibt, sie einzurichten."
+      },
       "dataBoxes": {
         "description": "Nachrichten, die von diesen Databoxen gesendet werden, werden als ausgehend abgelegt, Nachrichten an sie als eingehend. Änderungen gelten auch für bereits abgelegte Nachrichten.",
         "invalid": "Eine Databox-ID besteht aus sieben Buchstaben oder Ziffern.",
@@ -887,6 +924,9 @@
         "title": "Dokumentarten"
       },
       "enterSlug": "Geben Sie den URL-Kurznamen der Organisation ein.",
+      "knowhowGroupNameTaken": "Eine Gruppe mit diesem Namen ist bereits vorhanden.",
+      "knowhowGroups": "Know-how-Gruppen",
+      "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
       "localRuns": {
         "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
         "title": "Chat-Berechtigungen",
@@ -995,6 +1035,7 @@
           "idpCertLabel": "X.509-Signaturzertifikat (PEM)",
           "idpEntityIdLabel": "Entity ID des Identitätsanbieters",
           "idpSignInUrlLabel": "Anmelde-URL des Identitätsanbieters",
+          "importPhotos": "Profilbilder bei der ersten Anmeldung importieren (User.Read)",
           "issuerLabel": "Issuer-URL",
           "keepPrevious": "Bisherige Angaben behalten",
           "load": "Laden",

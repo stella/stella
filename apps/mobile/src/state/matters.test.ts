@@ -7,7 +7,7 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
-import { needsConsent } from "./api-request";
+import { createPutIntent, needsConsent } from "./api-request";
 import {
   createMatter,
   listMatters,
@@ -158,7 +158,7 @@ describe("opening a matter", () => {
       fetch: recording,
       memberUserIds: ["user-2"],
       name: "Harbor lease renewal",
-      requestId: "request-9",
+      intent: createPutIntent(() => "request-9"),
       source: sourceFor(recording),
     });
     expect(created.isOk() ? created.value : created.error).toBe("matter-9");
@@ -186,7 +186,7 @@ describe("opening a matter", () => {
         fetch: recording,
         memberUserIds,
         name: "Harbor lease renewal",
-        requestId: "request-9",
+        intent: createPutIntent(() => "request-9"),
         source: sourceFor(recording),
       });
     await open(["user-2", "user-3"]);
@@ -217,7 +217,7 @@ describe("opening a matter", () => {
       fetch,
       memberUserIds: [],
       name: "Harbor lease renewal",
-      requestId: "request-9",
+      intent: createPutIntent(() => "request-9"),
       source: sourceFor(fetch),
     });
     expect(created.isErr() && needsConsent(created.error)).toBe(true);
@@ -270,4 +270,27 @@ describe("the people a matter can be shared with", () => {
       "https://stella.example.com/v1/workspaces/member-candidates Bearer access-0",
     ]);
   });
+});
+
+test("member selection order cannot turn a matter retry into another create", async () => {
+  let sequence = 0;
+  const intent = createPutIntent(() => String(++sequence));
+  const keys: (string | null)[] = [];
+  const bodies: unknown[] = [];
+  const fetch: Fetch = async (_url, init) => {
+    keys.push(new Headers(init?.headers).get("Idempotency-Key"));
+    bodies.push(init?.body);
+    return new Response(null, { status: 503 });
+  };
+  const input = {
+    intent,
+    fetch,
+    source: sourceFor(fetch),
+    name: "Appeal",
+    clientId: "client",
+  };
+  await createMatter({ ...input, memberUserIds: ["a", "b"] });
+  await createMatter({ ...input, memberUserIds: ["b", "a"] });
+  expect(keys).toEqual(["1", "1"]);
+  expect(bodies.at(1)).toEqual(bodies.at(0));
 });

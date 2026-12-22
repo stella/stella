@@ -1,6 +1,14 @@
 import { useId, useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import type {
+  InfiniteData,
+  UseInfiniteQueryResult,
+} from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -65,6 +73,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { BlockingForm } from "@/components/blocking-form";
 import {
   COLLECTION_SEARCH_FIELD_CLASS,
   CollectionMenuTriggerContent,
@@ -107,6 +116,10 @@ import {
   libraryKeys,
   libraryWorksOptions,
 } from "@/features/library/library-queries";
+import {
+  type EditionUploadInput,
+  useEditionUpload,
+} from "@/features/library/use-edition-upload";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -117,7 +130,18 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { LIBRARY_KINDS } from "@/lib/knowledge/intelligence-library.logic";
+import {
+  LIBRARY_KINDS,
+  type LibraryKind,
+} from "@/lib/knowledge/intelligence-library.logic";
+import {
+  type LibraryBatch,
+  libraryClausesOptions,
+  libraryPlaybooksOptions,
+  librarySkillsOptions,
+  libraryStyleSetsOptions,
+  libraryTemplatesOptions,
+} from "@/lib/knowledge/library-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
@@ -225,7 +249,7 @@ const CreateWorkDialog = ({
     authorsInput.trim().length > 0 ||
     primaryActEli.trim().length > 0;
 
-  const submit = () => {
+  const submit = async () => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0 || createWorkMutation.isPending) {
       return;
@@ -234,7 +258,7 @@ const CreateWorkDialog = ({
       .split(",")
       .map((author) => author.trim())
       .filter((author) => author.length > 0);
-    createWorkMutation.mutate({
+    await createWorkMutation.mutateAsync({
       trimmedTitle,
       authors,
       trimmedJurisdiction: jurisdiction.trim(),
@@ -251,15 +275,12 @@ const CreateWorkDialog = ({
             {t("internalLibrary.createWorkManuallyHint")}
           </DialogDescription>
         </DialogHeader>
-        <Form
+        <BlockingForm
           density="compact"
           layout="stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
+          dirty={dirty}
+          onSubmit={submit}
         >
-          <DialogFormState dirty={dirty} />
           <DialogPanel>
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
@@ -327,34 +348,25 @@ const CreateWorkDialog = ({
               {t("common.save")}
             </Button>
           </DialogFooter>
-        </Form>
+        </BlockingForm>
       </DialogPopup>
     </Dialog>
   );
 };
 
 const UploadEditionDialog = ({
-  work,
-  onClose,
+  upload,
   onUploaded,
 }: {
-  work: LibraryInspectorWork | null;
-  onClose: () => void;
+  upload: ReturnType<typeof useEditionUpload>;
   onUploaded: () => Promise<void>;
 }) => {
   const t = useTranslations();
-  const [editionLabel, setEditionLabel] = useState("");
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const { work, editionLabel = "", sourceFile = null } = upload.draft ?? {};
   const editionLabelInputId = useId();
   const fileLabelId = useId();
 
   const dirty = editionLabel.trim().length > 0 || sourceFile !== null;
-
-  const handleClose = () => {
-    setEditionLabel("");
-    setSourceFile(null);
-    onClose();
-  };
 
   const uploadEditionMutation = useResourceMutation({
     resource: {
@@ -362,15 +374,7 @@ const UploadEditionDialog = ({
       reason:
         "Uploads a library edition source file and invalidates organization-scoped libraryKeys in onSuccess.",
     },
-    mutationFn: async ({
-      workId,
-      trimmedLabel,
-      file,
-    }: {
-      workId: string;
-      trimmedLabel: string;
-      file: File;
-    }) => {
+    mutationFn: async ({ workId, trimmedLabel, file }: EditionUploadInput) => {
       await invokeCapability("library.editions.create", async (request) =>
         unwrapApiResponse(
           await api.library
@@ -387,7 +391,6 @@ const UploadEditionDialog = ({
       return trimmedLabel;
     },
     onSuccess: async (uploadedLabel) => {
-      handleClose();
       await onUploaded();
       stellaToast.success(uploadedLabel);
     },
@@ -396,29 +399,14 @@ const UploadEditionDialog = ({
     },
   });
 
-  const submit = () => {
-    if (!work || !sourceFile || uploadEditionMutation.isPending) {
-      return;
-    }
-    const trimmedLabel = editionLabel.trim();
-    if (trimmedLabel.length === 0) {
-      return;
-    }
-    uploadEditionMutation.mutate({
-      workId: work.id,
-      trimmedLabel,
-      file: sourceFile,
-    });
-  };
-
   return (
     <Dialog
       onOpenChange={(open) => {
         if (!open) {
-          handleClose();
+          upload.close();
         }
       }}
-      open={work !== null}
+      open={upload.draft !== null}
     >
       <DialogPopup>
         <DialogHeader>
@@ -430,7 +418,10 @@ const UploadEditionDialog = ({
           layout="stack"
           onSubmit={(event) => {
             event.preventDefault();
-            submit();
+            detached(
+              upload.submit(uploadEditionMutation.mutate),
+              "library.upload-edition",
+            );
           }}
         >
           <DialogFormState dirty={dirty} />
@@ -443,7 +434,9 @@ const UploadEditionDialog = ({
                 <Input
                   id={editionLabelInputId}
                   maxLength={LIBRARY_EDITION_LABEL_MAX_LENGTH}
-                  onChange={(event) => setEditionLabel(event.target.value)}
+                  onChange={(event) =>
+                    upload.edit({ editionLabel: event.target.value })
+                  }
                   placeholder={t("internalLibrary.editionLabelPlaceholder")}
                   required
                   value={editionLabel}
@@ -459,7 +452,7 @@ const UploadEditionDialog = ({
                   chooseLabel={t("common.chooseFile")}
                   emptyLabel={t("common.noFileChosen")}
                   file={sourceFile}
-                  onFileChange={setSourceFile}
+                  onFileChange={(file) => upload.edit({ sourceFile: file })}
                 />
               </div>
             </div>
@@ -470,7 +463,7 @@ const UploadEditionDialog = ({
             </DialogClose>
             <Button
               disabled={
-                uploadEditionMutation.isPending ||
+                upload.pending ||
                 editionLabel.trim().length === 0 ||
                 sourceFile === null
               }
@@ -908,8 +901,62 @@ const LIBRARY_SORT_OPTIONS = [
   { key: "year", labelKey: "internalLibrary.sortYear" },
 ] as const;
 
+type KnowledgeTabCounts = Readonly<Record<"all" | LibraryKind, number | null>>;
+
+const countCompleteBatch = <TItem,>(
+  query: UseInfiniteQueryResult<InfiniteData<LibraryBatch<TItem>>>,
+): number | null => {
+  if (!query.data || query.isError || query.hasNextPage) {
+    return null;
+  }
+  return query.data.pages.reduce((sum, page) => sum + page.items.length, 0);
+};
+
+const useKnowledgeTabCounts = ({
+  organizationId,
+  userId,
+  styleSetsGranted,
+}: {
+  organizationId: string;
+  userId: string;
+  styleSetsGranted: boolean;
+}): KnowledgeTabCounts => {
+  const skillsQuery = useInfiniteQuery(
+    librarySkillsOptions(organizationId, userId),
+  );
+  const templatesQuery = useInfiniteQuery(
+    libraryTemplatesOptions(organizationId),
+  );
+  const styleSetsQuery = useInfiniteQuery({
+    ...libraryStyleSetsOptions(organizationId),
+    enabled: styleSetsGranted,
+  });
+  const clausesQuery = useInfiniteQuery(libraryClausesOptions(organizationId));
+  const playbooksQuery = useInfiniteQuery(
+    libraryPlaybooksOptions(organizationId),
+  );
+
+  const byKind: Record<LibraryKind, number | null> = {
+    skills: countCompleteBatch(skillsQuery),
+    templates: countCompleteBatch(templatesQuery),
+    styles: styleSetsGranted ? countCompleteBatch(styleSetsQuery) : 0,
+    clauses: countCompleteBatch(clausesQuery),
+    playbooks: countCompleteBatch(playbooksQuery),
+  };
+  const values = Object.values(byKind);
+  const allCount = values.every((v) => v !== null)
+    ? values.reduce((sum, v) => sum + v, 0)
+    : null;
+
+  return {
+    all: allCount,
+    ...byKind,
+  };
+};
+
 const LibraryCatalogueHeader = ({
   allWorksCount,
+  knowledgeCounts,
   canCreate,
   isInspecting,
   searchQuery,
@@ -920,6 +967,7 @@ const LibraryCatalogueHeader = ({
   onSortChange,
 }: {
   allWorksCount: number;
+  knowledgeCounts: KnowledgeTabCounts;
   canCreate: boolean;
   isInspecting: boolean;
   searchQuery: string;
@@ -936,17 +984,26 @@ const LibraryCatalogueHeader = ({
     LIBRARY_SORT_OPTIONS.find((option) => option.key === sortBy) ??
     LIBRARY_SORT_OPTIONS[0];
   const booksCountLabel = format.number(allWorksCount);
+  const countLabel = (key: "all" | LibraryKind): string | null => {
+    const count = knowledgeCounts[key];
+    return count === null ? null : format.number(count);
+  };
   const measureTabs = [
     {
       key: "all",
-      label: <LibraryTabLabel label={t("common.all")} quietLabel={null} />,
+      label: (
+        <LibraryTabLabel
+          label={t("common.all")}
+          quietLabel={countLabel("all")}
+        />
+      ),
     },
     ...LIBRARY_KINDS.map((kind) => ({
       key: kind,
       label: (
         <LibraryTabLabel
           label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
-          quietLabel={null}
+          quietLabel={countLabel(kind)}
         />
       ),
     })),
@@ -1011,7 +1068,10 @@ const LibraryCatalogueHeader = ({
           </MenuTrigger>
           <MenuPopup className="w-44">
             <MenuLinkItem render={<Link to="/knowledge" />}>
-              <LibraryTabLabel label={t("common.all")} quietLabel={null} />
+              <LibraryTabLabel
+                label={t("common.all")}
+                quietLabel={countLabel("all")}
+              />
             </MenuLinkItem>
             {LIBRARY_KINDS.map((kind) => (
               <MenuLinkItem
@@ -1020,7 +1080,7 @@ const LibraryCatalogueHeader = ({
               >
                 <LibraryTabLabel
                   label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
-                  quietLabel={null}
+                  quietLabel={countLabel(kind)}
                 />
               </MenuLinkItem>
             ))}
@@ -1054,7 +1114,10 @@ const LibraryCatalogueHeader = ({
               render={<Link to="/knowledge" />}
               value="all"
             >
-              <LibraryTabLabel label={t("common.all")} quietLabel={null} />
+              <LibraryTabLabel
+                label={t("common.all")}
+                quietLabel={countLabel("all")}
+              />
             </TabsTab>
             {LIBRARY_KINDS.map((kind) => (
               <TabsTab
@@ -1065,7 +1128,7 @@ const LibraryCatalogueHeader = ({
               >
                 <LibraryTabLabel
                   label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
-                  quietLabel={null}
+                  quietLabel={countLabel(kind)}
                 />
               </TabsTab>
             ))}
@@ -1515,7 +1578,8 @@ const useLibraryCatalogMutations = ({
 const MemberLibraryPage = () => {
   const t = useTranslations();
   const navigate = useNavigate();
-  const organizationId = useAuthenticatedUser().activeOrganizationId;
+  const user = useAuthenticatedUser();
+  const organizationId = user.activeOrganizationId;
   const queryClient = useQueryClient();
 
   const worksQuery = useQuery(libraryWorksOptions(organizationId));
@@ -1524,6 +1588,12 @@ const MemberLibraryPage = () => {
   const collectionsView = queryView(collectionsQuery);
   const canCreate = usePermissions({ libraryWork: ["create"] });
   const canDelete = usePermissions({ libraryWork: ["delete"] });
+  const styleSetsGranted = usePermissions({ styleSet: ["use"] });
+  const knowledgeCounts = useKnowledgeTabCounts({
+    organizationId,
+    userId: user.id,
+    styleSetsGranted,
+  });
 
   const [collectionScope, setCollectionScope] =
     useState<LibraryCollectionScope>({ kind: "all" });
@@ -1534,9 +1604,7 @@ const MemberLibraryPage = () => {
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [uploadTarget, setUploadTarget] = useState<LibraryInspectorWork | null>(
-    null,
-  );
+  const editionUpload = useEditionUpload();
   const [deleteTarget, setDeleteTarget] = useState<LibraryInspectorWork | null>(
     null,
   );
@@ -1661,6 +1729,7 @@ const MemberLibraryPage = () => {
         allWorksCount={allWorks.length}
         canCreate={canCreate}
         isInspecting={inspectDropMutation.isPending}
+        knowledgeCounts={knowledgeCounts}
         onOpenCreate={() => setCreateOpen(true)}
         onPickFiles={handlePickFiles}
         onSearchChange={setSearchQuery}
@@ -1743,7 +1812,7 @@ const MemberLibraryPage = () => {
               }}
               onSelectInspect={(workId) => setSelectedWorkId(workId)}
               onToggleCollection={handleToggleWorkCollection}
-              onUploadEdition={(work) => setUploadTarget(work)}
+              onUploadEdition={editionUpload.open}
               selectedWorkId={selectedWorkId}
               showJurisdiction={jurisdictions.length > 1}
               worksView={worksView}
@@ -1758,7 +1827,7 @@ const MemberLibraryPage = () => {
             isUpdatingCollections={isUpdatingCollections}
             onClose={() => setSelectedWorkId(null)}
             onToggleCollection={handleToggleWorkCollection}
-            onUploadEdition={(work) => setUploadTarget(work)}
+            onUploadEdition={editionUpload.open}
             showJurisdiction={jurisdictions.length > 1}
             work={selectedWork}
           />
@@ -1790,11 +1859,7 @@ const MemberLibraryPage = () => {
         open={createOpen}
       />
 
-      <UploadEditionDialog
-        onClose={() => setUploadTarget(null)}
-        onUploaded={invalidate}
-        work={uploadTarget}
-      />
+      <UploadEditionDialog onUploaded={invalidate} upload={editionUpload} />
 
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}

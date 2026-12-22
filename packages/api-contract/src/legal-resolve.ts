@@ -2,7 +2,9 @@ import * as v from "valibot";
 
 import { isDecisionTypeKind } from "./case-law-decision-types";
 import { decisionReviewsSchema } from "./case-law-reviews";
+import { DECISION_IDENTITY_MATCHES } from "./decision-query-intent";
 import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
+import { LEGISLATION_DOCUMENT_STATUSES } from "./legislation-status";
 
 export const WORDING_MISS = {
   beforeFirst: "before_first_wording",
@@ -42,6 +44,18 @@ export const legalAnswerBasisSchema = v.strictObject({
   sourceDocument: v.optional(v.pipe(v.string(), v.maxLength(64))),
 });
 export type LegalAnswerBasis = v.InferOutput<typeof legalAnswerBasisSchema>;
+
+/**
+ * How far a served "not found" was read. The API and its clients roll out
+ * separately, so an answer may come from another release: one that does not
+ * state its basis was not shown to be complete.
+ */
+export const servedCompleteness = (
+  served: unknown,
+): LegalAnswerBasis["completeness"] => {
+  const read = v.safeParse(legalAnswerBasisSchema, served);
+  return read.success ? read.output.completeness : "unchecked";
+};
 
 const legalResolveCandidateSchema = v.strictObject({
   decisionId: v.string(),
@@ -103,6 +117,16 @@ const legalResolveDecisionAlternateSchema = v.strictObject({
   language: v.string(),
 });
 
+/** One of several provisions a statute citation may mean. */
+const legalResolveProvisionCandidateSchema = v.strictObject({
+  /** The consolidated version, as `consolidation_id` takes it. */
+  consolidationId: v.string(),
+  eli: v.string(),
+  title: v.string(),
+  section: v.string(),
+  readerUrl: v.string(),
+});
+
 const legalResolveDocumentSchema = v.variant("kind", [
   v.strictObject({
     kind: v.literal("decision"),
@@ -115,6 +139,10 @@ const legalResolveDocumentSchema = v.variant("kind", [
     decisionDate: v.nullable(v.string()),
     language: v.string(),
     languageAlternates: v.array(legalResolveDecisionAlternateSchema),
+    identityMatch: v.pipe(
+      v.picklist(DECISION_IDENTITY_MATCHES),
+      v.description("only_of_kind: others held"),
+    ),
     readerUrl: v.string(),
     text: legalResolveDecisionTextSchema,
     appealReviews: decisionReviewsSchema,
@@ -127,16 +155,28 @@ const legalResolveDocumentSchema = v.variant("kind", [
     title: v.string(),
     section: v.string(),
     readerUrl: v.string(),
+    /**
+     * The recorded window `[from, to)` of the wording read. It is no claim
+     * that the act was in force: `documentStatus` is the publisher's.
+     */
+    versionValidFrom: v.nullable(v.string()),
+    versionValidTo: v.nullable(v.string()),
+    /**
+     * The same window under its published name, for clients that list tools
+     * from an earlier release. Remove it once output fields can be retired.
+     */
     inForce: v.strictObject({
       from: v.nullable(v.string()),
       to: v.nullable(v.string()),
     }),
+    documentStatus: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
     wordingCheck: wordingCheckSchema,
     versionStatus: v.picklist([
       "current",
       "not_yet_in_force",
       "outdated",
       "date_unchecked",
+      "status_unknown",
     ]),
     blocks: v.array(v.unknown()),
   }),
@@ -226,21 +266,19 @@ export const legalResolveResponseSchema = v.variant("status", [
     otherCourtCandidates: otherCourtCandidatesSchema,
     /** Set on `other_kind_held`: what the number holds instead. */
     heldDecisions: v.optional(v.array(heldDecisionSchema)),
-    /** Set on a decision's `no_exact_identity`. */
+    /** Set on every decision that was not found. */
     coverage: v.optional(decisionAbsenceCoverageSchema),
   }),
   v.strictObject({
     status: v.literal("ambiguous"),
+    /** The decisions an identifier may mean; none for a statute citation. */
     candidates: v.array(legalResolveCandidateSchema),
-    /** More candidates exist than this bounded response can enumerate. */
-    candidateSet: v.optional(
-      v.pipe(
-        v.literal("truncated"),
-        v.description(
-          "More candidates exist. Refine the identifier with a court, ECLI or full published reference.",
-        ),
-      ),
+    /** Set for a statute citation: the provisions it may mean. */
+    provisionCandidates: v.optional(
+      v.array(legalResolveProvisionCandidateSchema),
     ),
+    /** More candidates exist than this bounded response can enumerate. */
+    candidateSet: v.optional(v.literal("truncated")),
     otherCourtCandidates: otherCourtCandidatesSchema,
   }),
   v.strictObject({

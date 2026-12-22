@@ -1,3 +1,4 @@
+import type { MODEL_REASONING_EFFORTS } from "./capabilities.gen";
 import type {
   AIProvider,
   BYOKModelIdByProvider,
@@ -27,6 +28,19 @@ export const MODEL_OVERRIDE_GROUPS = [
   "browse",
 ] as const;
 export type ModelOverrideGroup = (typeof MODEL_OVERRIDE_GROUPS)[number];
+
+/**
+ * Roles an organization may leave without a model; their features then say
+ * they are unavailable. Reading PDFs needs a model that takes PDF input,
+ * which an organization's own server may not offer.
+ */
+const OPTIONAL_MODEL_OVERRIDE_GROUPS = [
+  "pdf",
+] as const satisfies readonly ModelOverrideGroup[];
+
+export const isOptionalModelOverrideGroup = (
+  role: ModelOverrideGroup,
+): boolean => OPTIONAL_MODEL_OVERRIDE_GROUPS.some((group) => group === role);
 
 export const MODEL_TASK_OVERRIDE_GROUP = {
   chat: "chat",
@@ -64,12 +78,16 @@ export const inheritedOverrideGroup = (
   return owner === group ? null : owner;
 };
 
+type GoogleEffort = NonNullable<
+  (typeof MODEL_REASONING_EFFORTS)[BYOKModelIdByProvider["google"]]
+>[number];
+
 /** A reasoning request is capability-clamped before it reaches the provider. */
 export type ModelMode =
   | {
       type: "google-thinking";
       requestedEffort: ReasoningEffort;
-      thinkingLevel: "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
+      thinkingLevel: Uppercase<GoogleEffort>;
       temperaturePolicy: TemperaturePolicy;
     }
   | { type: "provider-default"; temperaturePolicy: TemperaturePolicy }
@@ -264,15 +282,7 @@ const CHAT_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.chat,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.chat,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -352,15 +362,7 @@ const REASONING_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.reasoning,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.reasoning,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -422,15 +424,7 @@ const PDF_DEFAULTS = {
     rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
   },
   mistral: { kind: "unsupported", reason: "document-input-unsupported" },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -502,15 +496,7 @@ const FAST_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.fast,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.fast,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {

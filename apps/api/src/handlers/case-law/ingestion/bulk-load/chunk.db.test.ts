@@ -156,6 +156,7 @@ beforeEach(async () => {
       async (tx) =>
         await openBulkLoadShardTx(tx, {
           key,
+          writes: "insert",
           extract: TEST_EXTRACT,
           part: TEST_PART,
           shard,

@@ -173,7 +173,7 @@ beforeAll(async () => {
   pdf = await largeScannedPdf({ minBytes: 2048, text: "Judgment 42" });
   const handler = createFileLocalRunBrowserDownload({
     verifyToken: async (token) => {
-      const claims = token === undefined ? undefined : tokens.get(token);
+      const claims = tokens.get(token);
       if (claims === undefined) {
         throw Object.assign(new Error("Invalid token"), {
           name: "APIError",

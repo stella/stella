@@ -11,6 +11,7 @@ import {
   decodeMessagePageCursor,
   loadChatMessagePage,
 } from "@/api/handlers/chat/message-page";
+import { refreshSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
 import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
@@ -50,6 +51,8 @@ const getOlderMessages = createSafeRootHandler(
   config,
   async function* ({
     getWorkspaceAccess,
+    memberRole,
+    scopedDb,
     params: { threadId },
     query: { before, workspaceId },
     safeDb,
@@ -144,11 +147,14 @@ const getOlderMessages = createSafeRootHandler(
     return Result.ok({
       /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */
       authorship,
-      messages: callerVisibleMessages({
-        authorship,
-        callerId: user.id,
-        messages: page.messages,
-      }),
+      messages: await refreshSkillLawNotices(
+        { scopedDb, memberRole, organizationId: session.activeOrganizationId },
+        callerVisibleMessages({
+          authorship,
+          callerId: user.id,
+          messages: page.messages,
+        }),
+      ),
       olderCursor: page.olderCursor,
     });
   },

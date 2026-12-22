@@ -1,10 +1,10 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CONTACT_BULK_DELETE_LIMIT, RESOURCE_TYPE } from "@stll/api-contract";
 
-import { contacts, workspaceContacts, workspaces } from "@/api/db/schema";
+import { contacts, workspaceContacts } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { lockContactCapacity } from "@/api/handlers/contacts/contact-capacity";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
@@ -22,7 +22,7 @@ import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime"
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
-  holdsBlocking,
+  heldContactIds,
   lockLegalHoldOrganization,
 } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -40,7 +40,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts used as matter clients are skipped.",
+    "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts that are clients of matters or invoices are skipped.",
   permissions: { contact: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "write",
@@ -89,16 +89,22 @@ export const bulkDeleteContactsInTransaction = async ({
       ? owned.rows
       : panic("Bulk contact delete read more rows than it requested");
   const ownedIds = ownedContacts.map(({ id }) => id);
+  // A matter or an invoice keeps its client, also one closed to this member,
+  // whom row policies would show no reason for the refused deletion. The
+  // database function names the contacts only.
   const clientContacts =
     ownedIds.length === 0
       ? []
       : await tx
-          .select({ id: workspaces.clientId })
-          .from(workspaces)
+          .select({ id: contacts.id })
+          .from(contacts)
           .where(
             and(
-              eq(workspaces.organizationId, organizationId),
-              inArray(workspaces.clientId, ownedIds),
+              eq(contacts.organizationId, organizationId),
+              sql`${contacts.id} = ANY(public.stella_client_contacts(ARRAY[${sql.join(
+                ownedIds.map((id) => sql`${id}`),
+                sql`, `,
+              )}]::uuid[]))`,
             ),
           );
   const blockedIdSet = new Set(clientContacts.map(({ id }) => id));
@@ -118,22 +124,16 @@ export const bulkDeleteContactsInTransaction = async ({
               inArray(workspaceContacts.contactId, unblockedIds),
             ),
           );
-  // A contact linked to a held matter stays, reported as blocked like a
-  // matter client; the others are deleted.
-  const holds =
-    unblockedIds.length === 0
-      ? ({ type: "clear" } as const)
-      : await holdsBlocking({
-          tx,
-          organizationId,
-          target: { type: "contactIds", ids: unblockedIds },
-        });
-  const heldWorkspaceIds = new Set<string>(
-    holds.type === "held" ? holds.holds.map((hold) => hold.workspaceId) : [],
-  );
-  for (const { contactId, workspaceId } of linkedWorkspaces) {
-    if (heldWorkspaceIds.has(workspaceId)) {
-      blockedIdSet.add(contactId);
+  // A contact of a held matter stays, reported as blocked like a matter
+  // client; the others are deleted.
+  const heldIds = await heldContactIds({
+    tx,
+    organizationId,
+    contactIds: unblockedIds,
+  });
+  for (const id of unblockedIds) {
+    if (heldIds.has(id)) {
+      blockedIdSet.add(id);
     }
   }
   const deletableIds = unblockedIds.filter((id) => !blockedIdSet.has(id));

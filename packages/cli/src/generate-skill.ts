@@ -215,7 +215,9 @@ const commandFlagsBlock = (spec: LeafCommandSpec): string => {
   if (spec.inputOnly.length > 0) {
     lines.push(`  - via \`--input\` only: ${spec.inputOnly.join(", ")}`);
   }
-  lines.push(...unionHints);
+  for (const hint of unionHints) {
+    lines.push(hint);
+  }
   return lines.join("\n");
 };
 

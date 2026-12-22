@@ -1,7 +1,7 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { parseArgs } from "node:util";
 
 import type { ScopedDb } from "@/api/db/safe-db";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   type GatedTestClientScope,
@@ -89,7 +89,9 @@ const round = (value: number, places = 2) =>
 
 const measure = async (concurrency: number) => {
   const traces: TransactionTrace[] = [];
-  const context = new AsyncLocalStorage<TransactionTrace>();
+  const context = contextStore<TransactionTrace>(
+    "tests.ingest-transaction-trace",
+  );
   const measureInSchema = async (
     db: ReturnType<GatedTestClientScope["openClient"]>["db"],
     schemaName: string,

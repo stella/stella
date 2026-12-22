@@ -11,12 +11,16 @@ retry_script="${NETWORK_RETRY_SCRIPT:-$script_dir/../../../scripts/retry.sh}"
 purpose=${NETWORK_BASELINE_PURPOSE:-comparison}
 case "$purpose" in comparison|recording) ;; *) exit 1 ;; esac
 [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+export RETRY_ATTEMPT_TIMEOUT_SECONDS=60
 "$BASH" "$retry_script" git fetch --no-tags origin "$BASE_SHA"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+"$BASH" "$retry_script" "$BASH" "$here/../../../scripts/prefetch-comparison-objects.sh" "$BASE_SHA"
 # Default to the common ancestor for head checkouts and merge queues.
 base=$(git merge-base HEAD "$BASE_SHA")
 # GitHub's PR merge ref includes newer main commits than the event's recorded
 # base. Its first parent is the main tree actually under test.
-read -r -a parents <<< "$(git show -s --format=%P HEAD)"
+head_parents=$(git show -s --format=%P HEAD)
+read -r -a parents <<< "$head_parents"
 if [[ "${GITHUB_EVENT_NAME:-}" == pull_request && ${#parents[@]} == 2 ]] &&
   git merge-base --is-ancestor "$BASE_SHA" "${parents[0]}"; then
   base=${parents[0]}
@@ -68,6 +72,9 @@ if [[ "$purpose" == recording ]]; then
   # Each reviewed main commit can replace a route's declaration. Replay only
   # commits after the seed, in order, so inherited files cannot reset later peaks.
   declaration_base=${recorded_source:-$(git log -1 --format=%H "$base" -- apps/web/e2e/network-baseline.json)}
+  # A process substitution would drop a failed listing and skip every commit.
+  declaration_commits="$RUNNER_TEMP/network-baseline-declaration-commits"
+  git log --reverse --format=%H "$declaration_base..HEAD" -- apps/web/e2e/network-budgets > "$declaration_commits"
   while read -r commit; do
     git diff-tree --no-commit-id --name-only -r "$commit" -- apps/web/e2e/network-budgets > apps/web/e2e/.network-baseline-declarations
     bun scripts/network-baseline-scope.ts prepare \
@@ -78,7 +85,7 @@ if [[ "$purpose" == recording ]]; then
       --output apps/web/e2e/network-baseline.json \
       --context apps/web/e2e/.network-baseline-context.json >> "$GITHUB_STEP_SUMMARY"
     cp apps/web/e2e/network-baseline.json apps/web/e2e/.network-baseline-base.json
-  done < <(git log --reverse --format=%H "$declaration_base..HEAD" -- apps/web/e2e/network-budgets)
+  done < "$declaration_commits"
 fi
 bun scripts/network-baseline-scope.ts prepare \
   --base apps/web/e2e/.network-baseline-base.json \

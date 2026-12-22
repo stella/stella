@@ -35,6 +35,7 @@ import {
   useDocxWheelZoom,
 } from "@/components/docx-preview-zoom";
 import { useDocxBlockScroll } from "@/components/docx/use-docx-block-scroll";
+import { useDocxSelectionMenu } from "@/components/docx/use-docx-selection-menu";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FilePreviewUnavailable } from "@/components/inspector/inspector-pdf-error-fallback";
 import { PdfSignPlacementLayer } from "@/components/inspector/pdf-sign-placement-viewer";
@@ -580,7 +581,13 @@ const PeekDocxViewer = ({
   // Stable ref callback so React doesn't detach/re-attach the fit-zoom
   // ResizeObserver every render.
   const composedContainerRef = useComposedRefs(containerRef, fitZoomRef);
-  useDocxBlockScroll({ editorRef, fieldId });
+  const menu = useDocxSelectionMenu({
+    fieldId,
+    getDocument: () =>
+      editorRef.current?.getEditorRef()?.getActiveView()?.state.doc,
+  });
+  const scroll = useDocxBlockScroll(fieldId);
+  const editorHandle = useComposedRefs(editorRef, scroll.attach);
   const searchTextKey =
     searchText === undefined ? undefined : searchTextQueryKey(searchText);
 
@@ -672,6 +679,7 @@ const PeekDocxViewer = ({
   }, [scheduleSearchHighlight]);
 
   const handleDocumentReady = () => {
+    scroll.ready();
     searchResultCacheRef.current = null;
     // Folio paints a read-only document before it builds the editor view, and
     // host plugins only see the document through that view.
@@ -682,6 +690,7 @@ const PeekDocxViewer = ({
   };
 
   const handleEditorViewReady = () => {
+    scroll.ready();
     searchResultCacheRef.current = null;
     scheduleSearchHighlight();
   };
@@ -726,7 +735,8 @@ const PeekDocxViewer = ({
   return (
     <div ref={composedContainerRef} className="h-full overflow-auto">
       <DocxEditor
-        ref={editorRef}
+        ref={editorHandle}
+        {...menu}
         accessibleName={fileName}
         autoOpenReviewSidebar={false}
         className="folio-docx-preview folio-peek h-full"

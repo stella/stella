@@ -18,8 +18,8 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { createSha256 } from "@stll/sha256/bun";
-import type { Sha256Hasher } from "@stll/sha256/types";
+import { pushEach } from "@stll/collections";
+import { createSha256, sha256Hex } from "@stll/sha256/bun";
 
 import { planArchivePaths } from "@/api/handlers/data-exports/archive-path-plan";
 import {
@@ -50,6 +50,7 @@ import {
   ZIP_COMPRESSION,
 } from "@/api/handlers/data-exports/zip-writer";
 import type {
+  WrittenZipEntry,
   ZipCompression,
   ZipEntryInput,
 } from "@/api/handlers/data-exports/zip-writer";
@@ -62,6 +63,7 @@ import type {
   DataExportPlanRecord,
   DataExportRecordPaths,
 } from "@/api/lib/data-export/archive-plan";
+import { dataExportChecksumsPath } from "@/api/lib/data-export/archive-plan";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 type RecordRow = Record<string, unknown>;
@@ -227,6 +229,8 @@ export type ExportPlan = DataExportPlanRecord;
 export type CompletedPart = ExportManifest["parts"][number] & {
   totals: ExportManifest["totals"];
   problems: ManifestProblem[];
+  /** SHA-256 of the part's SHA256SUMS file, also in the audit log. */
+  checksumsSha256: string;
 };
 
 export type ExportProgress = {
@@ -280,6 +284,10 @@ const readme = ({
     `("${DATA_EXPORT_FORMAT}", version ${DATA_EXPORT_FORMAT_VERSION}) is described by the JSON Schema at`,
     DATA_EXPORT_SCHEMA_ID,
     "",
+    `${dataExportChecksumsPath(manifestPath)} holds the SHA-256 of every other file in this part.`,
+    "Check them from the folder this archive was extracted into with",
+    `"sha256sum -c ${dataExportChecksumsPath(manifestPath)}" (macOS: "shasum -a 256 -c ...").`,
+    "",
     "matters/<matter>/documents   current version of every document",
     'matters/<matter>/versions    earlier versions, named "<name> (v<n>)"',
     "matters/<matter>/*.json      matter, tasks, time entries, expenses and invoices",
@@ -296,6 +304,8 @@ const readme = ({
 type PartContext = {
   problems: ManifestProblem[];
   fileCount: number;
+  /** Every entry the ZIP writer has finished, in archive order. */
+  written: Map<string, WrittenZipEntry>;
   createdAt: Date;
   source: ExportSource;
   pace: () => Promise<void>;
@@ -336,17 +346,30 @@ const recordEntries = ({
   ],
 });
 
-const hashing = async function* (
+const abortable = async function* (
   chunks: AsyncIterable<Uint8Array>,
-  hasher: Sha256Hasher,
   signal: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
   for await (const chunk of chunks) {
     signal.throwIfAborted();
-    hasher.update(chunk);
     yield chunk;
   }
 };
+
+/**
+ * `sha256sum` output (GNU coreutils) for `entries`: one `<hex>  <path>` line
+ * each, sorted by the path's UTF-8 bytes as `LC_ALL=C sort` orders them. The
+ * writer refuses names with a backslash or a control character, so no line
+ * needs escaping.
+ */
+const sha256Sums = (entries: Iterable<WrittenZipEntry>): Uint8Array =>
+  encoder.encode(
+    [...entries]
+      .map(({ name, sha256 }) => ({ key: encoder.encode(name), sha256, name }))
+      .toSorted((left, right) => Buffer.compare(left.key, right.key))
+      .map(({ sha256, name }) => `${sha256}  ${name}\n`)
+      .join(""),
+  );
 
 const collect = async (
   chunks: AsyncIterable<Uint8Array>,
@@ -400,30 +423,29 @@ const fileEntry = async function* ({
       read satisfies never;
       return panic("Unhandled file read");
   }
-  const hasher = createSha256();
-  let sizeBytes = read.sizeBytes;
   const compression = compressionForMimeType(mimeType);
   if (
     compression === ZIP_COMPRESSION.DEFLATE &&
     read.sizeBytes <= DEFLATE_IN_MEMORY_MAX_BYTES
   ) {
-    const data = await collect(hashing(read.chunks, hasher, context.signal));
-    sizeBytes = data.byteLength;
+    const data = await collect(abortable(read.chunks, context.signal));
     yield bytesEntry(path, data, modifiedAt, compression);
   } else {
-    // The writer drains the stream before asking for the next entry, so
-    // the hash is complete once this yield resumes.
     yield {
       name: path,
       modifiedAt,
       source: {
         type: "stream",
-        chunks: hashing(read.chunks, hasher, context.signal),
+        chunks: abortable(read.chunks, context.signal),
         sizeBytes: read.sizeBytes,
       },
     };
   }
-  const sha256 = hasher.digest("hex");
+  // The writer reports an entry before asking for the next one, so the
+  // entry's digest is recorded once this yield resumes.
+  const { sha256, uncompressedSize: sizeBytes } =
+    context.written.get(path) ??
+    panic(`ZIP entry ${path} resumed before the writer reported it`);
   if (recordedSha256 !== null && sha256 !== recordedSha256.toLowerCase()) {
     context.problems.push({
       reason: "checksum_mismatch",
@@ -896,13 +918,19 @@ const completeExportManifest = (
     totals.versions += part.totals.versions;
     totals.files += part.totals.files;
     totals.fileBytes += part.totals.fileBytes;
-    problems.push(...part.problems);
+    pushEach(problems, part.problems);
   }
   const manifest: ExportManifest = {
     ...common,
     // The manifest entry is the checkpoint without what it sums up.
+    // The checksums digest stays out: format version 1 has no field for it.
     parts: parts.map(
-      ({ totals: _partTotals, problems: _partProblems, ...entry }) => entry,
+      ({
+        totals: _partTotals,
+        problems: _partProblems,
+        checksumsSha256: _checksumsSha256,
+        ...entry
+      }) => entry,
     ),
     totals,
     problems,
@@ -976,6 +1004,7 @@ export const buildDataExport = async ({
     const context: PartContext = {
       problems: [],
       fileCount: 0,
+      written: new Map(),
       createdAt,
       source,
       pace,
@@ -984,8 +1013,9 @@ export const buildDataExport = async ({
     const manifestMatters: ManifestMatter[] = [];
     let manifestOrganization: OrganizationRecords | null = null;
     let partBytesDone = 0;
+    // The SHA-256 of the part's SHA256SUMS file, once it is written.
     const validation: {
-      result: Result<PartManifest, DataExportManifestInvalidError> | null;
+      result: Result<string, DataExportManifestInvalidError> | null;
     } = { result: null };
 
     const entries = async function* (): AsyncGenerator<ZipEntryInput> {
@@ -1055,10 +1085,17 @@ export const buildDataExport = async ({
         );
         return;
       }
-      validation.result = Result.ok(partManifest);
       yield bytesEntry(
         planned.paths.manifest,
         jsonBytes(partManifest),
+        createdAt,
+      );
+      // Last, so it covers every other entry, the manifest included.
+      const checksums = sha256Sums(context.written.values());
+      validation.result = Result.ok(sha256Hex(checksums));
+      yield bytesEntry(
+        dataExportChecksumsPath(planned.paths.manifest),
+        checksums,
         createdAt,
       );
     };
@@ -1067,7 +1104,12 @@ export const buildDataExport = async ({
     const partSink = sink.openPart(fileName, planned.estimatedBytes);
     const hasher = createSha256();
     let sizeBytes = 0;
-    for await (const chunk of writeZip(entries())) {
+    const archive = writeZip(entries(), {
+      onEntry: (entry) => {
+        context.written.set(entry.name, entry);
+      },
+    });
+    for await (const chunk of archive) {
       hasher.update(chunk);
       sizeBytes += chunk.byteLength;
       await partSink.write(chunk);
@@ -1085,6 +1127,7 @@ export const buildDataExport = async ({
       fileName,
       sizeBytes,
       sha256: hasher.digest("hex"),
+      checksumsSha256: validation.result.value,
       matterIds: manifestMatters.map((matter) => matter.id),
       fileCount: context.fileCount,
       totals: sumTotals(manifestMatters),

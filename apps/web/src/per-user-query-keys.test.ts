@@ -48,6 +48,7 @@ import {
   recentPlaybooksOptions,
   skillDetailOptions,
   skillMonitorOptions,
+  skillProposalOptions,
   skillsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
@@ -67,6 +68,7 @@ import {
   workspacesNavigationOptions,
 } from "@/lib/workspaces/queries";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
+import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
 import {
   entityViewKeys,
   entityViewsOptions,
@@ -207,6 +209,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "data-exports/list.ts": { kind: "no-web-caller", calls: [] },
   // The phone and the desktop sync learned dictation fixes; the web does not dictate.
   "dictation/learned-fixes/list.ts": { kind: "no-web-caller", calls: [] },
+  "pin-sync/read.ts": { kind: "no-web-caller", calls: [] },
   "dictation/preferences/read.ts": { kind: "no-web-caller", calls: [] },
   "organizations/audit-export/get.ts": {
     kind: "keyed",
@@ -532,6 +535,19 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     reason: OWN_EDIT_SESSION,
   },
   "entities/list.ts": { kind: "caller-marker", reason: OWN_EDIT_SESSION },
+  "entities/recovery-drafts/list.ts": {
+    kind: "keyed",
+    calls: ['api.entities().entity()["recovery-drafts"].get'],
+    files: ["lib/workspaces/queries/entity-versions.ts"],
+    keys: () => [
+      recoveryDraftsOptions({
+        organizationId: ORG,
+        userId: USER,
+        workspaceId: WORKSPACE,
+        entityId: "entity-probe",
+      }).queryKey,
+    ],
+  },
   "entities/read-kanban-group.ts": {
     kind: "caller-marker",
     reason: OWN_EDIT_SESSION,
@@ -690,6 +706,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/account/queries.ts"],
     keys: () => [pendingDeletionTasksOptions(USER).queryKey],
   },
+  "me/role/get.ts": { kind: "no-web-caller", calls: [] },
   "memories/get.ts": {
     kind: "keyed",
     calls: ["fetchMemoryById"],
@@ -884,6 +901,12 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     calls: ["api.skills().monitor.get"],
     files: ["lib/knowledge/queries.ts"],
     keys: () => [skillMonitorOptions(ORG, USER, "skill", 7).queryKey],
+  },
+  "skills/proposals/get.ts": {
+    kind: "keyed",
+    calls: ["api.skills().proposals().get"],
+    files: ["lib/knowledge/queries.ts"],
+    keys: () => [skillProposalOptions(ORG, USER, "skill", "proposal").queryKey],
   },
   "tasks/list.ts": { kind: "no-web-caller", calls: ["api.tasks.get"] },
   "templates/condition-decisions/get.ts": {

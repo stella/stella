@@ -63,6 +63,17 @@ const declarations: Record<string, Declaration> = {
       disposition: "bounded",
       reason: "insertedRowValues carries decisionDocketColumns",
     },
+  "src/handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts:replaceRowsTx:orm-set-caseLawDecisions:1":
+    {
+      disposition: "bounded",
+      reason:
+        "replaceRowsTx reads back the decisionDocketColumns replacementValues derives",
+    },
+  "src/handlers/case-law/ingestion/pipeline/settled-decision-restorer.ts:restoreRowsTx:orm-set-caseLawDecisions:1":
+    {
+      disposition: "copy",
+      reason: "the saved docket columns return as the row stored them",
+    },
   "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts:placeSettledRowsTx:orm-values-caseLawDecisions:1":
     {
       disposition: "bounded",
@@ -805,6 +816,9 @@ const boundedPayloadProblems = (members: readonly Writer[]): string[] =>
     } else if (writer.id.includes(":placeSettledRowsTx:")) {
       expected =
         /^pending\.map\(\(settled\)\s*=>\s*settledRowValues\(settled,\s*mode,\s*projected,\s*attempt\),?\s*\)$/u;
+    } else if (writer.id.includes(":replaceRowsTx:")) {
+      expected =
+        /^\{\s*\.\.\.incomingDocketColumns\(column\),(?![\s\S]*\bcitationKey\b)/u;
     } else if (writer.id.includes(":refreshDecisionRowTx:")) {
       expected = /^set$/u;
     } else if (writer.id.includes(":writeDecisionCitations:")) {
@@ -1094,6 +1108,16 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
     "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts",
     "settledRowValues",
     [/\.\.\.decisionDocketColumns\(row\)/u],
+  );
+  requireProducer(
+    "src/handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts",
+    "replacementValues",
+    [/\.\.\.decisionDocketColumns\(row\)/u],
+  );
+  requireProducer(
+    "src/handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts",
+    "replaceRowsTx",
+    [/rows: replacements\.map\(\(replacement\)\s*=>\s*replacementValues\(/u],
   );
   // The write reaches the docket columns through the projection replay
   // reads too: both links are held, so neither can drop the bounded key.

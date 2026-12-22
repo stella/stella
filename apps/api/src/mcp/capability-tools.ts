@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
@@ -11,11 +12,14 @@ import {
   MCP_CAPABILITY_EXECUTORS,
   type McpCapabilityExecutor,
 } from "@stll/api-contract/mcp-capability-executors";
+import { pushEach } from "@stll/collections";
+import { loadOnce } from "@stll/concurrency/load-once";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { RouteAccess } from "@/api/http/route";
 import { HttpStatusResponse } from "@/api/http/status";
 import { captureError } from "@/api/lib/analytics/capture";
+import { observeMatterMiss } from "@/api/lib/auth/access-observation";
 import {
   admitsWorkspaceStatus,
   type WorkspaceStatusAccess,
@@ -58,7 +62,10 @@ import {
   HANDLER_KINDS,
   type HandlerKind,
 } from "@/api/lib/safe-handler-factories";
-import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedWorkspaceId,
+  brandValidatedWorkspaceId,
+} from "@/api/lib/safe-id-boundaries";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { advertisedSchemas } from "@/api/mcp/advertised-schema";
 import { capabilityHandlerContext } from "@/api/mcp/capability-context";
@@ -75,6 +82,7 @@ import type { McpRequestContext } from "@/api/mcp/context";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import {
   classifyHandlerRefusal,
+  hasIssues,
   projectMcpRefusal,
 } from "@/api/mcp/error-codes";
 import type { McpValidationIssue } from "@/api/mcp/error-codes";
@@ -121,6 +129,7 @@ import {
   featureDisabledHint,
   getWorkspaceStatus,
   invalidCursorResult,
+  mapValibotIssues,
   MAX_LIST_LIMIT,
   MAX_TOOL_NAME_CHARS,
   MCP_INTERNAL_ERROR_HINT,
@@ -354,35 +363,22 @@ export const parseCatalog = (raw: unknown): readonly CatalogEntry[] => {
   );
 };
 
-let catalog: readonly CatalogEntry[] | undefined;
-let catalogById: Map<string, CatalogEntry> | undefined;
-// Tool definitions are also imported by the exporter before shards exist.
-// Defer the generated runtime data until a capability is actually used.
-const getCatalog = async () => {
-  if (catalog !== undefined) {
-    return catalog;
-  }
+// The exporter imports tool definitions before the generated shards exist.
+const getCatalog = loadOnce(async () => {
   const generated = await import("./generated/capability-catalog");
-  catalog = parseCatalog(generated.default);
-  return catalog;
-};
+  return parseCatalog(generated.default);
+});
 /** The parsed capability catalog, for checks over every capability. */
-export const loadCapabilityCatalog = async (): Promise<
-  readonly CatalogEntry[]
-> => await getCatalog();
-const getCatalogById = async () =>
-  (catalogById ??= new Map(
-    (await getCatalog()).map((entry) => [entry.id, entry]),
-  ));
-let dispatchById: Map<string, CapabilityDispatchEntry> | undefined;
-const getDispatchById = async () => {
-  if (dispatchById !== undefined) {
-    return dispatchById;
-  }
+export const loadCapabilityCatalog = getCatalog;
+const getCatalogById = loadOnce(
+  async () => new Map((await getCatalog()).map((entry) => [entry.id, entry])),
+);
+const getDispatchById = loadOnce(async () => {
   const generated = await import("./generated/capability-dispatch");
-  dispatchById = new Map(Object.entries(generated.CAPABILITY_DISPATCH));
-  return dispatchById;
-};
+  return new Map<string, CapabilityDispatchEntry>(
+    Object.entries(generated.CAPABILITY_DISPATCH),
+  );
+});
 
 const capabilityDomain = (id: string): string => id.split(".").at(0) ?? id;
 const capabilityLeaf = (id: string): string => id.split(".").at(-1) ?? id;
@@ -655,11 +651,15 @@ const issuesAt = async (
           {
             path: issuePath,
             message: `Unknown parameter: ${String(issue.input)}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
           },
         ];
       }
       if (issue.type !== "union" || issue.issues === undefined) {
-        return [{ path: issuePath, message: issue.message }];
+        return mapValibotIssues([issue]).map((entry) => ({
+          ...entry,
+          path: issuePath,
+        }));
       }
       const union = schemaAtIssuePath(schema, issue);
       const discriminator = unionDiscriminator(union);
@@ -680,12 +680,16 @@ const issuesAt = async (
           {
             path: joinDot(issuePath, discriminator.key),
             message: `Invalid type: Expected one of ${allowed} but received ${receivedValue(provided)}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
           },
         ];
       }
       const decoded = await v.safeParseAsync(matched.schema, issue.input);
       return decoded.success
-        ? [{ path: issuePath, message: issue.message }]
+        ? mapValibotIssues([issue]).map((entry) => ({
+            ...entry,
+            path: issuePath,
+          }))
         : await issuesAt(issuePath, decoded.issues, matched.schema);
     }),
   );
@@ -1666,9 +1670,9 @@ export const isLocalCliRequest = (request: Request | undefined): boolean =>
 
 /**
  * Refuse a capability call built from a catalog this caller no longer has.
- * A client that sends a digest is held to it; the command-line client always
- * sends one, so a call from it without one comes from a release that built its
- * commands from a catalog it carried.
+ * A client that sends a digest is held to it. Every CLI the support floor
+ * admits sends one, so a CLI call without one was not built from the catalog
+ * this server serves.
  */
 const capabilityCatalogRefusal = async (
   context: McpRequestContext,
@@ -1681,7 +1685,7 @@ const capabilityCatalogRefusal = async (
       ? structuredErrorResult({
           code: "client_too_old",
           message:
-            "This version of the stella CLI builds capability commands from a list it carries. The server now serves that list, and the CLI must read it first.",
+            "This stella CLI call carries no capability list digest, so it was not built from the list the server serves.",
           hint: `Update the CLI with ${LOCAL_CLIENT_SUPPORT.cli.update.command}, then run the command again.`,
         })
       : null;
@@ -1834,10 +1838,18 @@ const filelessFieldRefusal = (
   if (field === undefined || !isRecord(input.body) || !(field in input.body)) {
     return null;
   }
+  const message = `Capability "${id}" cannot take \`${field}\` through capability executors: that field carries file bytes, which JSON cannot express`;
   return structuredErrorResult({
     code: "validation_error",
-    message: `Capability "${id}" cannot take \`${field}\` through capability executors: that field carries file bytes, which JSON cannot express`,
+    message,
     hint: `Omit \`${field}\` and call again using this capability's other input modes; the file mode is only available through its REST route or the stella app.`,
+    issues: [
+      {
+        path: `body.${field}`,
+        message,
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   });
 };
 
@@ -1957,6 +1969,7 @@ const internalNameRefusal = (
 ): McpValidationIssue => ({
   path: joinDot(path, publicName),
   message: `${internal} is the internal name for ${publicName}; send ${publicName}`,
+  reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
 });
 
 /** The schema node describing one property of `schemaNode`, if it names one. */
@@ -2024,7 +2037,7 @@ const withInternalFieldNames = ({
         value: entry,
       });
       if (!result.ok) {
-        issues.push(...result.issues);
+        pushEach(issues, result.issues);
         return entry;
       }
       return result.value;
@@ -2057,7 +2070,7 @@ const withInternalFieldNames = ({
       value: entry,
     });
     if (!child.ok) {
-      issues.push(...child.issues);
+      pushEach(issues, child.issues);
       continue;
     }
     projected.set(internalName, child.value);
@@ -2069,7 +2082,7 @@ const withInternalFieldNames = ({
 };
 
 /** Resolve the workspace id for a workspace-kind capability from `input.params.matterId`. */
-const resolveCapabilityWorkspace = ({
+const resolveCapabilityWorkspace = async ({
   context,
   params,
   workspaceStatus,
@@ -2077,9 +2090,10 @@ const resolveCapabilityWorkspace = ({
   context: AuthorizedMcpRequestContext;
   params: unknown;
   workspaceStatus: WorkspaceStatusAccess;
-}):
+}): Promise<
   | { ok: true; workspaceId: SafeId<"workspace"> }
-  | { ok: false; result: InternalToolErrorResult } => {
+  | { ok: false; result: InternalToolErrorResult }
+> => {
   const rawId = isRecord(params) ? params["workspaceId"] : undefined;
   if (typeof rawId !== "string" || rawId.length === 0) {
     return {
@@ -2092,6 +2106,7 @@ const resolveCapabilityWorkspace = ({
           {
             path: "params.matterId",
             message: "Provide the target matter id as a non-empty string",
+            reason: AGENT_INPUT_REFUSAL_REASON.missing,
           },
         ],
       }),
@@ -2101,6 +2116,18 @@ const resolveCapabilityWorkspace = ({
     ? brandPersistedWorkspaceId(rawId)
     : null;
   if (!branded) {
+    const workspaceId = brandValidatedWorkspaceId(rawId);
+    if (workspaceId) {
+      await observeMatterMiss(
+        {
+          userId: context.userId,
+          organizationId: context.organizationId,
+          workspaceId,
+          surface: "mcp",
+        },
+        context.scopedDb,
+      );
+    }
     return {
       ok: false,
       result: notFoundResult("Matter not found or not accessible"),
@@ -2149,7 +2176,7 @@ type CapabilityTarget =
  * inaccessible or archived matter fails here with the same envelope it would
  * at execution, so `validateOnly` never reports a spurious `{ valid: true }`.
  */
-const resolveCapabilityTarget = ({
+const resolveCapabilityTarget = async ({
   config,
   context,
   isWorkspace,
@@ -2161,11 +2188,11 @@ const resolveCapabilityTarget = ({
   isWorkspace: boolean;
   rawParams: unknown;
   validatedParams: unknown;
-}): CapabilityTarget => {
+}): Promise<CapabilityTarget> => {
   if (!isWorkspace) {
     return { ok: true, workspaceId: undefined, params: validatedParams };
   }
-  const resolved = resolveCapabilityWorkspace({
+  const resolved = await resolveCapabilityWorkspace({
     context,
     params: rawParams,
     workspaceStatus: config.workspaceStatus ?? "active",
@@ -2287,10 +2314,18 @@ const invokeCapabilityHandler = async ({
   }
 
   if (entry.access !== access) {
+    const message = `Capability "${id}" requires the ${entry.access} executor`;
     return structuredErrorResult({
       code: "validation_error",
-      message: `Capability "${id}" requires the ${entry.access} executor`,
+      message,
       hint: `Call ${MCP_CAPABILITY_EXECUTORS[entry.access]} with the same capability and input.`,
+      issues: [
+        {
+          path: "capability",
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
     });
   }
 
@@ -2477,7 +2512,7 @@ const validateInvokeInput = async ({
   const projectionIssues = projections.flatMap((projection) =>
     projection.ok ? [] : projection.issues,
   );
-  if (projectionIssues.length > 0) {
+  if (hasIssues(projectionIssues)) {
     return {
       status: "invalid" as const,
       result: structuredErrorResult({
@@ -2505,6 +2540,7 @@ const validateInvokeInput = async ({
           {
             path: prefixPartPath("body", filelessField),
             message: `Unknown parameter: ${filelessField}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
           },
         ]
       : [];
@@ -2536,7 +2572,7 @@ const validateInvokeInput = async ({
   const issues = validations.flatMap((result) =>
     result.ok ? [] : result.issues.map(toPublicIssue),
   );
-  if (issues.length > 0) {
+  if (hasIssues(issues)) {
     const clarificationHints = validations.flatMap((result) =>
       !result.ok && result.hint !== undefined ? [result.hint] : [],
     );
@@ -2712,7 +2748,7 @@ const executeInvoke = async ({
 
   // 7. Workspace resolution (workspace kind only). Runs BEFORE the
   // validateOnly return so `validateOnly: true` mirrors a real invoke.
-  const target = resolveCapabilityTarget({
+  const target = await resolveCapabilityTarget({
     config: endpoint.config,
     context,
     isWorkspace,

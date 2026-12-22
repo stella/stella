@@ -44,7 +44,7 @@ test("a configured publicLawReadDb in one file never satisfies another file", as
 
 test("search implementations in one file never satisfy another file", async () => {
   const implemented =
-    '// one\nimport { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";\nfunction searchPostgresDecisions() { return readPublicDecisionLanguageAlternatesByGroup(); }\nconst searchCorpusIndexDecisions = () => readPublicDecisionLanguageAlternatesByGroup();\nconst listCaseLawProvisionDecisions = () => readPublicDecisionLanguageAlternatesByGroup();';
+    '// one\nimport { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";\nfunction searchPostgresDecisions() { return readPublicDecisionLanguageAlternatesByGroup(); }\nconst answerCorpusIndexSearch = () => readPublicDecisionLanguageAlternatesByGroup();\nconst listCaseLawProvisionDecisions = () => readPublicDecisionLanguageAlternatesByGroup();';
   const missing = MISSING;
   const cases = orders(implemented, missing);
   const results = await Promise.all(

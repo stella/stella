@@ -1,6 +1,6 @@
 {
   "name": "@stll/fetch",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Fetch with mandatory total or header timeouts, idle-bounded body reads, connection-failure classification, and a robots-aware polite publisher fetch",
   "keywords": [
     "abort",
@@ -26,6 +26,16 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "esnext",
+      "dom",
+      "dom.iterable"
+    ]
+  },
   "exports": {
     ".": "./src/index.ts",
     "./publisher": "./src/publisher.ts",
@@ -36,10 +46,10 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun build src/index.ts src/publisher.ts src/body-reader.ts --outdir=dist --target=node --packages=external --dts --splitting",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/fetch",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/fetch",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
@@ -52,7 +62,6 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
-    "fast-check": "catalog:",
-    "tsdown": "catalog:"
+    "fast-check": "catalog:"
   }
 }

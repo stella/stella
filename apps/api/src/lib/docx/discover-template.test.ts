@@ -5,6 +5,7 @@ import { evaluateCondition } from "@stll/template-conditions";
 
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { wireTemplateStories } from "@/api/tests/helpers/template-stories";
 
 import { deriveManifest } from "./derived-manifest";
 import { discoverTemplate } from "./discover-template";
@@ -871,6 +872,7 @@ test("derived manifests cache every distinct clause slot target from template co
       '{{ clause("Header", "latest") }}',
     )}</w:hdr>`,
   );
+  await wireTemplateStories(zip);
   const file = testDocxFile(await zip.generate({ compression: "store" }));
   const manifest = deriveManifest(await discoverTemplate(file));
   expect(manifest.clauseSlots).toEqual([

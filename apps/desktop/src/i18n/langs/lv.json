@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Sagatavos laika ierakstu aprakstus, tiklīdz to atļausiet.",
     "billingDraftsTitle": "stella AI melnraksti",
     "billingDraftsUnavailable": "stella AI melnrakstu iestatījumus pašlaik nevar ielādēt.",
-    "billingDraftsWithdraw": "Atsaukt piekrišanu",
     "billingDraftsWithdrawPending": "stella AI šajā datorā ir izslēgts. Atsaukums tiks nosūtīts lietotnei stella, tiklīdz tā būs sasniedzama.",
     "briefTouches": "Īsi skatītas lietas",
     "briefTouchesHint": "Lietas, kas ierakstītas īsāk par {duration}, netiek ieteiktas. Pievienojiet lietu tikai tad, ja šajā laikā strādājāt pie tās.",
@@ -595,6 +594,24 @@
     "originalFormatting": "Sākotnējais formatējums",
     "pasteTextAs": "Ielīmēt tekstu kā",
     "pause": "Apturēt tveršanu",
+    "pinSync": {
+      "accountFailed": "Neizdevās pārbaudīt saistīto stella kontu. Lai mēģinātu vēlreiz, atkārtoti atveriet šo dialoglodziņu.",
+      "accountRequired": "Vispirms pievienojiet kontu stella iestatījumos.",
+      "checking": "Pārbauda saistīto kontu…",
+      "choose": "Atlasiet vismaz vienu grupu.",
+      "failed": "Neizdevās nosūtīt šīs grupas. Pārbaudiet, vai tajās ir vienkāršs teksts, pēc tam atkārtoti atveriet šo dialoglodziņu un mēģiniet vēlreiz.",
+      "nativeConfirm": "Vai nosūtīt vienkāršo tekstu no atlasītajām grupām uz šo stella kontu?",
+      "publish": "Kopīgot piesprausto vienumu grupas",
+      "receive": "Sinhronizētie piespraustie vienumi",
+      "remove": "Noņemt sinhronizētos piespraustos vienumus",
+      "removeDescription": "Vai dzēst jūsu sinhronizētos piespraustos vienumus šajā organizācijā? Vietējie klipi paliks datorā.",
+      "removeFailed": "Neizdevās noņemt sinhronizētos piespraustos vienumus. Mēģiniet vēlreiz.",
+      "removed": "Sinhronizētie piespraustie vienumi ir noņemti.",
+      "scope": "Ar ierīcēm, kurās esat pierakstījies šajā stella kontā un organizācijā, tiek kopīgots tikai atlasīto grupu vienkāršais teksts. Faili, attēli un formatētais teksts paliek šeit.",
+      "snapshot": "Tiks aizstātas visas iepriekš sinhronizētās grupas. Turpmākās izmaiņas netiks sinhronizētas automātiski.",
+      "unavailable": "Neviena grupa nav sinhronizēta.",
+      "unlockFailed": "Neizdevās ielādēt sinhronizētos piespraustos vienumus. Mēģiniet vēlreiz kopīgot grupas no datora lietotnes."
+    },
     "plainText": "Vienkāršs teksts",
     "plainTextPreview": "Vienkārša teksta priekšskatījums",
     "registryActiveTradeLicences": "Spēkā esošās darbības atļaujas",
@@ -814,11 +831,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Čehiski vai slovakiski diktētas atsauces tiek rakstītas kā tiesību aktos: “paragraf dva odstavec jedna písmeno a” kļūst par “§ 2 odst. 1 písm. a)”.",
+      "description": "Diktētas atsauces tiek rakstītas kā tiesību aktos: “divdesmit piektā panta otrās daļas pirmais punkts” kļūst par “25. panta otrās daļas 1. punkts”.",
       "title": "Formatēt atsauces uz tiesību aktiem"
     },
     "cleanup": {
-      "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam. Caur stella jūsu organizācijas AI pakalpojumu sniedzējam tiek nosūtīts tikai teksts, ne audio; stella to nesaglabā.",
+      "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "descriptionCloud": "stella AI arī izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "title": "Labot ar AI"
     },
@@ -831,9 +848,29 @@
     "cleanupModel": {
       "automatic": "Automātiski",
       "automaticDescription": "Izmanto jūsu organizācijas ātro modeli.",
-      "chosenDescription": "Ja šim modelim vajag vairāk par dažām sekundēm, teksts tiek ievadīts bez labošanas.",
+      "automaticDescriptionPlaced": "Mākonī izmanto jūsu organizācijas ātro modeli. Ja šeit izvēlaties modeli, opcija Automātiski vienmēr darbojas mākonī.",
+      "chosenDescription": "Ja šim modelim vajag pārāk daudz laika, teksts tiek ievadīts bez labošanas.",
       "title": "AI modelis",
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
+    },
+    "cleanupPlace": {
+      "cloud": "Mākonis",
+      "cloudDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
+      "computer": "Jūsu dators",
+      "computerDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur Claude Code šajā datorā tiek nosūtīts jūsu Claude kontam. Ja Claude Code nevar izmantot vai tas aizņem pārāk ilgu laiku, tas viss caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
+      "lastInCloud": "Pēdējā labošana notika mākonī.",
+      "nowInCloud": "Pagaidām labošana notiek mākonī.",
+      "reason": {
+        "answerRefused": "Claude Code atbildi nevarēja izmantot.",
+        "failed": "Claude Code neatbildēja.",
+        "notConnected": "Claude Code šajā datorā nav instalēts vai nav pierakstījies.",
+        "notOffered": "Claude Code jūsu kontam nav pieejams.",
+        "notPermitted": "Jūsu loma organizācijā neietver AI, tāpēc diktētais teksts tiek ievadīts tāds, kāds tas tika atpazīts.",
+        "notReady": "Claude Code nebija laikus gatavs.",
+        "slower": "Mākonis atbildēja pirmais.",
+        "usageLimit": "Jūsu Claude plāns ir sasniedzis lietojuma limitu."
+      },
+      "title": "Darbojas"
     },
     "cleanupStyle": {
       "casual": {
@@ -981,7 +1018,9 @@
     },
     "holdKey": {
       "description": "Turiet tikai to, lai diktētu. Īss pieskāriens vai īsinājumtaustiņš, kas to izmanto, neko nedara.",
+      "openKeyboardSettings": "Atvērt tastatūras iestatījumus",
       "right": "Labais {key}",
+      "systemResponds": "Arī macOS reaģē uz {shortcut}, piemēram, atver emocijzīmju atlasītāju. Tastatūras iestatījumos (Keyboard) šim taustiņam izvēlieties “Do Nothing”.",
       "title": "Turamais taustiņš",
       "unavailable": "stella šajā datorā nevar sekot {shortcut}. Izvēlieties citu taustiņu.",
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
@@ -1098,6 +1137,7 @@
     },
     "preview": {
       "cancelAgain": "Vēlreiz nospiediet Esc, lai atmestu šo diktātu.",
+      "cleaningUpHint": "Nospiediet Esc, lai ievadītu tekstu tādu, kāds tas tika atpazīts.",
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",
@@ -1623,6 +1663,8 @@
       "offerStart": "Sakārtot",
       "offerTitle": "Sakārtot transkripciju ar AI",
       "partFailed": "Šo daļu neizdevās sakārtot, tāpēc tā parādīta, kā transkribēta.",
+      "rememberFailed": "Labojumu neizdevās saglabāt.",
+      "rememberFix": "Vai atcerēties “{from}” → “{to}” turpmākajām diktēšanām?",
       "running": "Kārto…",
       "saveMarkdown": "Formatēts teksts (.md)",
       "saveText": "Vienkāršs teksts (.txt)",

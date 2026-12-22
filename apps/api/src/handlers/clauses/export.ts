@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses, clauseVariants } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -40,7 +41,7 @@ const exportBodySchema = v.object({
     v.pipe(
       v.array(resourceIdSchema("clause")),
       v.minLength(1),
-      v.maxLength(LIMITS.clauseExportLimit),
+      v.maxLength(LIMITS.clausesPerOrganization),
       uniqueItems(),
     ),
   ),
@@ -80,8 +81,8 @@ export const exportHandler = async function* ({
           categoryId: clauses.categoryId,
         })
         .from(clauses)
-        .where(and(...conditions))
-        .limit(LIMITS.clauseExportLimit),
+        .where(allOf(conditions))
+        .limit(LIMITS.clausesPerOrganization),
     ),
   );
 
@@ -210,7 +211,7 @@ export const exportHandler = async function* ({
 
   return Result.ok(
     secureDocumentResponse({
-      body: JSON.stringify(payload, null, 2),
+      body: config.encodeJsonFile(payload),
       contentType: "application/json",
       disposition: "attachment",
       fileName: sanitizeFilename("clauses-export.json"),
@@ -237,9 +238,11 @@ const config = {
     consumesServices: false,
   },
   access: "read",
+  encodeJsonFile: (payload: ClauseExportPayload) =>
+    JSON.stringify(payload, null, 2),
   transport: {
     type: "file-response",
-    response: { mediaTypes: ["text/csv", "application/json"] },
+    response: { mediaTypes: ["text/csv", "application/json"] as const },
     alternative: {
       type: "partial",
       via: ["clauses.list", "clauses.get"],

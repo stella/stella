@@ -165,6 +165,10 @@ const decisionId = (index: number) =>
   toSafeId<"caseLawDecision">(
     `01990000-0e01-7000-8000-${index.toString(16).padStart(12, "0")}`,
   );
+export const requestWorkListableDecisionId = (index: number) =>
+  toSafeId<"caseLawDecision">(
+    `01990000-0e04-7000-8000-${index.toString(16).padStart(12, "0")}`,
+  );
 const intentId = (index: number) =>
   toSafeId<"corpusIndexProjectionIntent">(
     `01990000-0e02-7000-8000-${index.toString(16).padStart(12, "0")}`,
@@ -241,7 +245,7 @@ const foldPopulation = async (database: GatedTestDb) => {
  * at every size, so the planner picks production's plans and picks them
  * alike at N and 2N; a page that differs is then work, not a plan flip.
  */
-const settle = async (database: GatedTestDb) => {
+export const settleRequestWorkCorpus = async (database: GatedTestDb) => {
   await database.execute(
     sql`CLUSTER case_law_population_counts USING case_law_population_counts_pkey`,
   );
@@ -423,9 +427,10 @@ export const seedRequestWorkCorpus = async (
   await growRejectedPopulations(database, 1);
   if (broadTopic) {
     await seedBroadTopic(database);
-    // Its rows are folded, clustered and vacuumed like every other step's,
-    // so the other shapes read the same steady state.
+    // Its rows are folded, clustered, vacuumed and analyzed like every other
+    // step's, so the other shapes read the same steady state.
     await foldPopulation(database);
+    await settleRequestWorkCorpus(database);
   }
 };
 
@@ -733,9 +738,7 @@ export const growRejectedPopulations = async (
     (_unused, offset) => {
       const index = firstListable + offset;
       return {
-        id: toSafeId<"caseLawDecision">(
-          `01990000-0e04-7000-8000-${index.toString(16).padStart(12, "0")}`,
-        ),
+        id: requestWorkListableDecisionId(index),
         sourceId: SOURCES.open,
         ...decisionDocketColumns({
           caseNumber: `${String(index % 97)} Cdo ${String(index)}/2024`,
@@ -770,7 +773,7 @@ export const growRejectedPopulations = async (
     }
   }
   await foldPopulation(database);
-  await settle(database);
+  await settleRequestWorkCorpus(database);
 };
 
 /** Rows of each growing population, to prove a size step grew every one. */

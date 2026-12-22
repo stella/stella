@@ -13,6 +13,7 @@
     "heldAsOtherKind": "A base de jurisprudência contém {citation} apenas como:",
     "noPassage": "Nenhum trecho isolado da decisão sustenta essa leitura.",
     "notFound": "Nenhuma decisão correspondente a {citation} na base de jurisprudência",
+    "notFullyChecked": "A referência {citation} não foi totalmente verificada na base de jurisprudência.",
     "probability": "{probability, number, percent} de probabilidade",
     "showPassage": "Mostrar o trecho",
     "supports": "Confirma",

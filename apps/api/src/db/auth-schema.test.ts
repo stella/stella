@@ -293,6 +293,10 @@ const HOST_USER_FIELDS = {
       },
     },
   ),
+  accessPauseId: hostField("accessPauseId", "string", {
+    input: "server-managed",
+    returned: false,
+  }),
   deletedAt: hostField("deletedAt", "date", {
     input: "server-managed",
     returned: false,

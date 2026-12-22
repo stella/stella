@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -14,6 +13,10 @@ import {
   skillBindingBodyFields,
 } from "@/api/handlers/skills/skill-binding";
 import { tSkillInvocation } from "@/api/handlers/skills/skill-invocation-schema";
+import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -22,6 +25,7 @@ import { displayNameSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { PG_ERROR } from "@/api/lib/pg-error";
+import { checkSkillCapacityForInsert } from "@/api/lib/skills/install";
 import { includes } from "@/api/lib/type-guards";
 
 import { uniqueSlug } from "./slug";
@@ -115,52 +119,6 @@ const createSkill = createSafeRootHandler(
       }
     }
 
-    const userCount = yield* Result.await(
-      safeDb((tx) =>
-        tx.$count(
-          agentSkills,
-          and(
-            eq(agentSkills.organizationId, session.activeOrganizationId),
-            eq(agentSkills.userId, user.id),
-          ),
-        ),
-      ),
-    );
-    if (userCount >= LIMITS.agentSkillsPerUser) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Skill limit reached for this user",
-        }),
-      );
-    }
-
-    // Team skills are org-wide visible in the chat skill catalogue but are only
-    // capped per-user above, so cap them per-org too: otherwise enough members
-    // each authoring team skills can push the catalogue past
-    // agentSkillsChatMetadataMax and silently hide the overflow from the model.
-    if (body.scope === "team") {
-      const teamCount = yield* Result.await(
-        safeDb((tx) =>
-          tx.$count(
-            agentSkills,
-            and(
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-              eq(agentSkills.scope, "team"),
-            ),
-          ),
-        ),
-      );
-      if (teamCount >= LIMITS.agentSkillsTeamPerOrganization) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "Team skill limit reached for this organization",
-          }),
-        );
-      }
-    }
-
     const slug = uniqueSlug(body.name);
 
     const contentHash = hashSkillContent({
@@ -174,7 +132,16 @@ const createSkill = createSafeRootHandler(
       version: null,
     });
 
+    const prepared = await prepareSkillCitations(body.body);
     const insertResult = await safeDb(async (tx) => {
+      const refusal = await checkSkillCapacityForInsert(tx, {
+        scope: body.scope,
+        session,
+        user,
+      });
+      if (refusal) {
+        return refusal;
+      }
       const rows = await tx
         .insert(agentSkills)
         .values({
@@ -198,6 +165,12 @@ const createSkill = createSafeRootHandler(
 
       const row = rows.at(0);
       if (row) {
+        await rewriteSkillCitations(tx, {
+          organizationId: session.activeOrganizationId,
+          skillId: row.id,
+          prepared,
+          operation: "create",
+        });
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.CREATE,
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
@@ -225,7 +198,7 @@ const createSkill = createSafeRootHandler(
         });
       }
 
-      return rows;
+      return { type: "created" as const, row };
     });
 
     if (Result.isError(insertResult)) {
@@ -251,7 +224,23 @@ const createSkill = createSafeRootHandler(
       return Result.err(insertResult.error);
     }
 
-    const row = insertResult.value.at(0);
+    if (insertResult.value.type === "limit-reached") {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          message: "Skill limit reached for this user",
+        }),
+      );
+    }
+    if (insertResult.value.type === "team-limit-reached") {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          message: "Team skill limit reached for this organization",
+        }),
+      );
+    }
+    const { row } = insertResult.value;
     if (!row) {
       panic("Failed to create authored skill");
     }

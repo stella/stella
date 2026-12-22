@@ -9,6 +9,44 @@ import {
 } from "./invoice-document";
 
 describe("invoice document totals", () => {
+  test("checks measured lines before signing and snapshots their pricing", () => {
+    const measurement = {
+      quantity: "1.50",
+      unit: "h",
+      unitPriceMinor: cents(101),
+    };
+    const line = {
+      description: "Consultation",
+      measurement,
+      netAmountMinor: cents(152),
+      vatRateBps: 2100,
+      vatTreatment: "domestic_vat",
+    } as const;
+    const input = {
+      documentType: "credit_note",
+      advanceDeductions: [],
+      lines: [line],
+    } as const;
+    const credit = calculateDocumentTotals(input).unwrap();
+    expect(credit.lines.at(0)?.netAmountMinor).toBe(cents(-152));
+    const original = { ...measurement };
+    measurement.quantity = "2";
+    expect(credit.lines.at(0)?.measurement).toEqual(original);
+    expect(calculateDocumentTotals(input).isErr()).toBe(true);
+    for (const invalid of [
+      { ...original, unit: "  " },
+      { ...original, quantity: "1,5" },
+      { ...original, unitPriceMinor: cents(100) },
+    ]) {
+      expect(
+        calculateDocumentTotals({
+          ...input,
+          lines: [{ ...line, measurement: invalid }],
+        }).isErr(),
+      ).toBe(true);
+    }
+  });
+
   test("calculates Czech 21%, 12%, and 0% VAT rates", () => {
     const result = calculateDocumentTotals({
       documentType: "invoice",
@@ -188,5 +226,108 @@ describe("invoice document totals", () => {
         ],
       }),
     ).toThrow("safe integer minor units");
+  });
+});
+
+describe("final invoices with paid advances", () => {
+  const invoice = {
+    documentType: "invoice",
+    number: "INV-1",
+    issueDate: "2026-04-30",
+    currency: "CZK",
+    seller: { name: "Seller" },
+    buyer: { name: "Buyer" },
+    description: "Service",
+    netAmountMinor: cents(10_000),
+    vatRateBps: 2100,
+  } as const;
+  const paid = {
+    advanceNumber: "ADV-1",
+    advanceIssueDate: "2026-04-01",
+    vatRateBps: 2100,
+    vatTreatment: "domestic_vat",
+    netAmountMinor: cents(5000),
+    vatAmountMinor: cents(1050),
+    grossAmountMinor: cents(6050),
+  } as const;
+
+  test("keeps the original lines and takes each advance bucket off its own rate", () => {
+    const reduced = {
+      ...paid,
+      vatRateBps: 1200,
+      vatAmountMinor: cents(600),
+      grossAmountMinor: cents(5600),
+    };
+    const advanceDeductions = [paid, reduced];
+    const document = createInvoiceDocument({
+      ...invoice,
+      lines: [
+        {
+          description: "A",
+          netAmountMinor: cents(10_000),
+          vatRateBps: 2100,
+          vatTreatment: "domestic_vat",
+        },
+        {
+          description: "B",
+          netAmountMinor: cents(5000),
+          vatRateBps: 1200,
+          vatTreatment: "domestic_vat",
+        },
+      ],
+      advanceDeductions,
+    }).unwrap();
+    advanceDeductions.pop();
+    expect(document.advanceDeductions).toEqual([paid, reduced]);
+    expect(document.lines.map((line) => line.grossAmountMinor)).toEqual([
+      cents(12_100),
+      cents(5600),
+    ]);
+    expect(document.totals).toMatchObject({
+      netAmountMinor: cents(5000),
+      vatAmountMinor: cents(1050),
+      grossAmountMinor: cents(6050),
+    });
+    expect(
+      document.totals.vatBreakdown.map((row) => row.grossAmountMinor),
+    ).toEqual([cents(6050), cents(0)]);
+  });
+
+  test("two paid advances settle a single line without changing the original charge", () => {
+    const ordinary = createSingleLineDocument(invoice).unwrap();
+    expect(ordinary).not.toHaveProperty("advanceDeductions");
+    const advanceDeductions = [paid, { ...paid, advanceNumber: "ADV-2" }];
+    const settled = createSingleLineDocument({
+      ...invoice,
+      advanceDeductions,
+    }).unwrap();
+    expect(settled.lines).toEqual(ordinary.lines);
+    expect(settled.advanceDeductions).toEqual(advanceDeductions);
+    expect(settled.totals.grossAmountMinor).toBe(cents(0));
+  });
+
+  test("rejects deductions on other documents and outside the available VAT bucket", () => {
+    for (const documentType of ["advance", "credit_note"] as const) {
+      expect(
+        createSingleLineDocument({
+          ...invoice,
+          documentType,
+          advanceDeductions: [paid],
+        }).isErr(),
+      ).toBe(true);
+    }
+    for (const advanceDeductions of [
+      [{ ...paid, vatRateBps: 1200 }],
+      [{ ...paid, grossAmountMinor: cents(6051) }],
+      [
+        paid,
+        { ...paid, advanceNumber: "ADV-2" },
+        { ...paid, advanceNumber: "ADV-3" },
+      ],
+    ]) {
+      expect(
+        createSingleLineDocument({ ...invoice, advanceDeductions }).isErr(),
+      ).toBe(true);
+    }
   });
 });

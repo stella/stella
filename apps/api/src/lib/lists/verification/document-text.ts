@@ -8,23 +8,29 @@
  */
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
+import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
 
 import { envBase } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
-import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
 import type { PdfLineBox } from "@/api/lib/files/pdf-page-text";
+import { readVerificationPages } from "@/api/lib/files/pdf-text-lines";
 import { createFileKey } from "@/api/lib/files/utils";
-import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { DOCUMENT_BYTES_ADMISSION } from "@/api/lib/load/document-bytes-admission";
 import { readS3ObjectBounded } from "@/api/lib/s3";
 
 /** Where a block sits in the source, which a claim's anchor extends. */
 type VerificationBlockSource =
   | { type: "docx-block"; blockId: string }
-  | { type: "pdf-page"; pageNumber: number };
+  | {
+      type: "pdf-page";
+      pageNumber: number;
+      pdfOffsetVersion?: PdfOffsetVersion | undefined;
+    };
 
 /**
  * What the reader saw of a block's shape, which paragraph scoping reads
@@ -83,18 +89,29 @@ export const verificationBlockId = (source: VerificationBlockSource): string =>
 /** A PDF's blocks: one per page with text, in page order. */
 export const pdfVerificationBlocks = async (
   bytes: Uint8Array,
+  signal?: AbortSignal,
 ): Promise<VerificationBlock[]> => {
   const blocks: VerificationBlock[] = [];
-  for (const { pageNumber, text, lineBoxes } of await readPdfPageTexts({
-    bytes,
-  })) {
+  const pages = (
+    await readVerificationPages(
+      bytes,
+      LIMITS.extractionTimeoutMs,
+      signal ? { signal } : {},
+    )
+  ).unwrap("The PDF worker could not read the verification pages.");
+  for (const [index, { text, lineBoxes }] of pages.entries()) {
+    const pageNumber = index + 1;
     if (text.trim().length === 0) {
       continue;
     }
     blocks.push({
       id: pdfPageId(pageNumber),
       text,
-      source: { type: "pdf-page", pageNumber },
+      source: {
+        type: "pdf-page",
+        pageNumber,
+        pdfOffsetVersion: DARKLINE_OFFSET_VERSION,
+      },
       structure: { type: "pdf-lines", boxes: lineBoxes },
     });
   }
@@ -187,6 +204,7 @@ const readAdmittedDocument = async ({
       maxBytes: FILE_SIZE_LIMIT_BYTES.document,
       signal,
     }),
+    signal,
   );
   // A scan without a text layer reads as nothing; saying so beats verifying
   // an empty document and reporting that no claims were found.

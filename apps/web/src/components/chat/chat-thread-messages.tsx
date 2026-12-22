@@ -220,6 +220,7 @@ import { NeedsMatterCard } from "@/components/chat/needs-matter-card";
 import type { CreateDocumentDestination } from "@/components/chat/needs-matter-card";
 import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
 import { RequestSecretCard } from "@/components/chat/request-secret-card";
+import { SkillLawNotices } from "@/components/chat/skill-law-notices";
 import { collectSourceChipEntries } from "@/components/chat/source-chips.logic";
 import { SpawnSubagentsCard } from "@/components/chat/spawn-subagents-card";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
@@ -237,6 +238,10 @@ import {
   type ToolCallTitle,
   toolCallTitleText,
 } from "@/components/chat/tool-call-title.logic";
+import {
+  TurnSkillActions,
+  TurnSkills,
+} from "@/components/chat/turn-skill-actions";
 import { uiResourceRenderer } from "@/components/chat/ui-resource-renderer";
 import { useSteadyValue } from "@/components/chat/use-steady-value";
 import { useToolCallTiming } from "@/components/chat/use-tool-call-timing";
@@ -560,6 +565,7 @@ const placeLiveTurnStatus = ({
 const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
 
 type ChatMessageNodeProps = {
+  turnConsult: ChatActivityPartProps["part"] | undefined;
   activeFileName: ChatThreadMessagesProps["activeFileName"];
   activeOrganizationId: string;
   askUserEditAndRerun: ChatThreadMessagesProps["onAskUserEditAndRerun"];
@@ -600,6 +606,7 @@ type ChatMessageNodeProps = {
 };
 
 const ChatMessageNodeImpl = ({
+  turnConsult,
   activeFileName,
   activeOrganizationId,
   askUserEditAndRerun,
@@ -677,6 +684,7 @@ const ChatMessageNodeImpl = ({
                         isAwaitingUser={isAwaitingUser}
                       >
                         <AssistantMessageParts
+                          turnConsult={turnConsult}
                           activeFileName={activeFileName}
                           activeOrganizationId={activeOrganizationId}
                           textDensity={textDensity}
@@ -766,6 +774,7 @@ const areAssistantStatePropsEqual = (
   prev: ChatMessageNodeProps,
   next: ChatMessageNodeProps,
 ): boolean =>
+  prev.turnConsult === next.turnConsult &&
   prev.activeFileName === next.activeFileName &&
   prev.activeOrganizationId === next.activeOrganizationId &&
   prev.textDensity === next.textDensity &&
@@ -834,6 +843,7 @@ const areChatMessageNodePropsEqual = (
 const ChatMessageNode = memo(ChatMessageNodeImpl, areChatMessageNodePropsEqual);
 
 export const ChatThreadMessages = ({
+  activeSkill,
   activitySession,
   activeFileName,
   textDensity = "default",
@@ -922,7 +932,11 @@ export const ChatThreadMessages = ({
   // Rendered per message in both the flat and sticky layouts, so the message
   // body markup stays identical across surfaces; only the surrounding turn
   // grouping differs when `stickyUserMessages` is on.
-  const renderMessageNode = (message: ChatUIMessage, index: number) => {
+  const renderMessageNode = (
+    message: ChatUIMessage,
+    index: number,
+    turnConsult?: ChatActivityPartProps["part"],
+  ) => {
     if (showsNothing(message, index === messages.length - 1)) {
       return null;
     }
@@ -936,6 +950,7 @@ export const ChatThreadMessages = ({
     const isTextMessage = CHAT_MESSAGE_RENDER_POLICY[message.role] === "text";
     return (
       <ChatMessageNode
+        turnConsult={turnConsult}
         activeFileName={activeFileName}
         activeOrganizationId={activeOrganizationId}
         askUserEditAndRerun={turnAction(onAskUserEditAndRerun)}
@@ -1026,10 +1041,51 @@ export const ChatThreadMessages = ({
             latestAssistantId: retryableAssistantMessageId,
             sentAt: turnSentAt,
           });
+          // A consult starts as a standalone message and becomes the first
+          // part of the stored answer. Keep its DOM target through pointer-up.
+          const first = turn.body.at(0)?.message;
+          const part = first?.parts.at(0);
+          const turnConsult =
+            part?.type === "activity" &&
+            part.activityType === CHAT_CONSULT_ACTIVITY_TYPE &&
+            (first?.role === "assistant" ||
+              (first?.role === "activity" && first.parts.length === 1))
+              ? part
+              : undefined;
           const body = live.body(
-            turn.body.map((item) =>
-              renderMessageNode(item.message, item.index),
-            ),
+            <TurnSkills
+              activeSkillId={activeSkill?.skillId}
+              header={turn.type === "user" ? turn.header : undefined}
+              body={turn.body}
+            >
+              {turnConsult && first && (
+                <ChatRenderErrorBoundary
+                  fallback={<MessageRenderFallback message={first} />}
+                  resetOn={turnConsult}
+                  surface="chat-message"
+                >
+                  <Message from="activity" data-chat-message-id={first.id}>
+                    <MessageContent className="w-full">
+                      <ChatActivityPart part={turnConsult} />
+                    </MessageContent>
+                  </Message>
+                </ChatRenderErrorBoundary>
+              )}
+              {turn.body.map(({ message, index }) => {
+                if (
+                  turnConsult &&
+                  message === first &&
+                  message.role === "activity"
+                ) {
+                  return null;
+                }
+                return renderMessageNode(
+                  message,
+                  index,
+                  message === first ? turnConsult : undefined,
+                );
+              })}
+            </TurnSkills>,
           );
           if (turn.type === "orphan") {
             return (
@@ -2152,6 +2208,7 @@ const PausedTurnNotice = ({
 };
 
 const AssistantMessageActions = ({
+  turnRunning,
   canFork: forkOffered,
   canRetry: retryOffered,
   endedUnfinished,
@@ -2159,6 +2216,7 @@ const AssistantMessageActions = ({
   onResend,
   threadRef,
 }: {
+  turnRunning: boolean;
   /** `canForkAssistantMessage`: also whether the answer may be exported. */
   canFork: boolean;
   /** `canRetryAssistantMessage`. */
@@ -2213,6 +2271,9 @@ const AssistantMessageActions = ({
           {t("common.retry")}
         </ActionRowButton>
       )}
+      {text && !turnRunning && !unfinished && !stoppedByUser && (
+        <TurnSkillActions />
+      )}
       {canFork && <ChatMessageActionsButton />}
     </ActionRowGroup>
   );
@@ -2230,6 +2291,7 @@ const getRetryableAssistantMessageId = (
 };
 
 type ChatThreadMessagesProps = {
+  activeSkill?: { skillId?: string | undefined } | undefined;
   activitySession: ChatActivitySession;
   /**
    * The active file's display name, when one is open (the DOCX/PDF file
@@ -2695,6 +2757,7 @@ type AssistantMessagePartsProps = Pick<
   | "workspaceId"
 > & {
   activeOrganizationId: string;
+  turnConsult?: ChatActivityPartProps["part"] | undefined;
   /** See `ChatThreadMessagesProps.readOnly`. */
   readOnly: boolean;
   textDensity: "compact" | "default";
@@ -2835,6 +2898,7 @@ const AnswerFooterMeta = ({
 }) => (
   <>
     <AssistantMessageActions
+      turnRunning={turnRunning}
       canFork={canFork}
       canRetry={canRetry}
       endedUnfinished={!turnRunning && endedAtFailedStep(message.parts)}
@@ -3151,6 +3215,7 @@ const isProcessRenderEntry = (entry: AssistantPartRenderEntry): boolean => {
 /** A message without metadata carries no notice of its own. */
 const carriesAnswerNotice = (message: ChatUIMessage): boolean =>
   message.metadata?.contextNotice !== undefined ||
+  (message.metadata?.skillLawNotices?.length ?? 0) > 0 ||
   message.metadata?.localRunFilesNotShared !== undefined ||
   // Only an earlier answer is asked, whose turn no longer runs.
   shownLocalRunNotices(message.metadata, false).length > 0;
@@ -3506,7 +3571,6 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     onAskUserSubmit,
     onCreateDocumentResolve,
     onOpenCreateDocumentDraft,
-    onOpenCreatedDocument,
     onOpenPlaybook,
     readOnly,
     shouldShowToolCalls,
@@ -3574,7 +3638,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
 
     const { part } = entry;
     if (part.type === "activity") {
-      return (
+      return part === props.turnConsult ? null : (
         <ChatActivityPart key={`${message.id}-activity-${index}`} part={part} />
       );
     }
@@ -3697,7 +3761,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       return (
         <NeedsMatterCard
           key={part.id}
-          onOpenCreated={onOpenCreatedDocument}
+          onOpenCreated={props.onOpenCreatedDocument}
           onOpenDraft={readOnly ? undefined : onOpenCreateDocumentDraft}
           onResolve={readOnly ? undefined : onCreateDocumentResolve}
           part={part}
@@ -3735,6 +3799,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
   return (
     <>
       <ContextNotice metadata={message.metadata} />
+      <SkillLawNotices notices={message.metadata?.skillLawNotices} />
       {renderGroups.map((group) => {
         if (group.kind === "standard") {
           return renderEntry(group.item, group.index);

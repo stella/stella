@@ -1,6 +1,9 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+import { readPrintedCourt } from "@stll/api-contract/court-identity";
 import {
   EXTRA_COURTS,
   InfoSoudAPIError,
@@ -11,6 +14,7 @@ import {
   resolveCourtCodeAlias,
   SPIS_ZN_WITHOUT_COURT_PATTERN,
 } from "@stll/infosoud";
+import type { CourtMap } from "@stll/infosoud";
 
 import { mapInfoSoudResult } from "./result";
 
@@ -47,23 +51,32 @@ export const infoSoudFileNumberSchema = v.pipe(
     "Enter a spisová značka such as 21 C 123/2024. Put the court in its own field.",
   ),
   v.description(
-    "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix.",
+    "Spisová značka, such as '21 C 123/2024', without a court suffix.",
   ),
 );
 
+/** The longest court input read: a full court name with its branch. */
+export const COURT_INPUT_MAX_CHARS = 160;
+
 export const infoSoudCourtSchema = v.pipe(
   v.string(),
-  v.maxLength(160),
+  v.maxLength(COURT_INPUT_MAX_CHARS),
   v.regex(/\S/u, "Enter a court code or the full Czech court name."),
   v.description(
-    "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'.",
+    "Court code ('NS') or full Czech court name ('Nejvyšší soud').",
   ),
 );
 
 const LOOKUP_TIMEOUT_MS = 30_000;
 
 type LookupFailure =
-  | { code: "validation_error"; message: string; hint: string }
+  | {
+      code: "validation_error";
+      message: string;
+      hint: string;
+      /** Why the court was refused; the court is the only input checked. */
+      reason: AgentInputRefusalReason;
+    }
   | { code: "not_found"; message: string; hint: string }
   | {
       code: "upstream_unavailable";
@@ -71,6 +84,64 @@ type LookupFailure =
       hint: string;
       retryable: true;
     };
+
+type InfoSoudCourtReading =
+  | { type: "court"; code: string }
+  /** No court InfoSoud lists answers to the input. */
+  | { type: "unknown" }
+  /** The input answers to more than one court. */
+  | { type: "ambiguous" };
+
+/**
+ * The InfoSoud code of the one court a code or a printed name identifies.
+ *
+ * InfoSoud labels a court with its seat in the nominative ("Městský soud
+ * Praha"), while the court's official name, which documents print, declines
+ * it ("Městský soud v Praze"). Both spellings are read onto the court
+ * directory and compared there. A court the directory does not list, such as
+ * a closed one, is matched against InfoSoud's own label.
+ */
+export const readInfoSoudCourt = (
+  court: string,
+  courts: CourtMap,
+): InfoSoudCourtReading => {
+  const code = resolveCourtCodeAlias(court);
+  if (Object.hasOwn(courts, code)) {
+    return { type: "court", code };
+  }
+
+  const named = readPrintedCourt("CZE", court);
+  switch (named.type) {
+    case "ambiguous":
+      return { type: "ambiguous" };
+    case "unknown": {
+      const labelled = resolveCourtCode(court, courts, { match: "exact" });
+      return labelled === null
+        ? { type: "unknown" }
+        : { type: "court", code: labelled };
+    }
+    case "court":
+      break;
+    default:
+      named satisfies never;
+      return panic("Unhandled printed court reading");
+  }
+
+  const codes = new Set<string>();
+  for (const [labelCode, label] of Object.entries(courts)) {
+    const labelled = readPrintedCourt("CZE", label);
+    if (labelled.type === "court" && labelled.court.id === named.court.id) {
+      codes.add(resolveCourtCodeAlias(labelCode));
+    }
+  }
+  const [only, ...others] = codes;
+  if (only === undefined) {
+    return { type: "unknown" };
+  }
+  return others.length === 0
+    ? { type: "court", code: only }
+    : { type: "ambiguous" };
+};
 
 export const lookupInfoSoudCase = async (
   {
@@ -88,16 +159,22 @@ export const lookupInfoSoudCase = async (
   const result = await Result.tryPromise({
     try: async () => {
       const courts = await client.buildCourtMap({ signal: lookupSignal });
-      const courtCode = resolveCourtCode(resolveCourtCodeAlias(court), courts, {
-        match: "exact",
-      });
-      if (courtCode === null || isPragueDistrictCourtsGroup(courtCode)) {
+      const reading = readInfoSoudCourt(court, courts);
+      if (
+        reading.type !== "court" ||
+        isPragueDistrictCourtsGroup(reading.code)
+      ) {
         return Result.err({
           code: "validation_error",
           message: "InfoSoud could not identify a single court",
-          hint: "Repeat the lookup using the official court code or the full Czech court name, including its branch or district.",
+          hint: "Repeat the lookup using the official court code or the full Czech court name, including its branch or district. If InfoSoud does not list the branch, use its main court.",
+          reason:
+            reading.type === "unknown"
+              ? AGENT_INPUT_REFUSAL_REASON.unrecognized
+              : AGENT_INPUT_REFUSAL_REASON.ambiguous,
         } satisfies LookupFailure);
       }
+      const courtCode = reading.code;
       const lookupResult = await client.searchCaseWithHearings({
         courtCode,
         signal: lookupSignal,

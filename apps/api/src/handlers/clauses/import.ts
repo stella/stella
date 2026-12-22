@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -23,6 +22,7 @@ import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 
+import { lockClauseCapacity } from "./capacity";
 import { deriveClauseSlug, parseClauseTags } from "./clause-csv";
 import { isClauseExportPayload } from "./import-export-schema";
 import { normalizeClauseMetadata } from "./metadata";
@@ -67,11 +67,11 @@ export const importHandler = async function* ({
       );
     }
 
-    if (parsed.clauses.length > LIMITS.clauseImportBatchLimit) {
+    if (parsed.clauses.length > LIMITS.clausesPerOrganization) {
       return Result.err(
         new HandlerError({
           status: 400,
-          message: `Too many clauses. Maximum ${LIMITS.clauseImportBatchLimit} per import.`,
+          message: `Too many clauses. Maximum ${LIMITS.clausesPerOrganization} per import.`,
         }),
       );
     }
@@ -102,141 +102,128 @@ export const importHandler = async function* ({
       }
     }
 
-    // Check org limit
-    const existingCount = yield* Result.await(
-      safeDb((tx) =>
-        tx.$count(clauses, eq(clauses.organizationId, organizationId)),
-      ),
-    );
-
-    const available = LIMITS.clausesPerOrganization - existingCount;
-    if (available <= 0) {
-      return Result.err(
-        new HandlerError({ status: 400, message: "Clause limit reached" }),
-      );
-    }
-
-    // Load existing categories for matching
-    const allCategories = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.clauseCategories.findMany({
+    const result = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
+        const capacity = await lockClauseCapacity(tx, organizationId);
+        if (capacity.isErr()) {
+          return capacity;
+        }
+        const allCategories = await tx.query.clauseCategories.findMany({
           where: { organizationId: { eq: organizationId } },
           columns: { id: true, name: true, parentId: true },
           limit: LIMITS.clauseCategoriesCount,
-        }),
-      ),
-    );
+        });
 
-    const categoryByName = new Map(
-      allCategories.map((c) => [c.name.toLowerCase(), c]),
-    );
-
-    const toProcess = parsed.clauses.slice(0, available);
-    const skipped = parsed.clauses.length - toProcess.length;
-    const categoriesToInsert: {
-      id: SafeId<"clauseCategory">;
-      name: string;
-      organizationId: SafeId<"organization">;
-    }[] = [];
-    const categoryAuditEvents: AuditEvent[] = [];
-
-    for (const { categoryName } of toProcess) {
-      if (!categoryName) {
-        continue;
-      }
-
-      const key = categoryName.toLowerCase();
-      if (
-        categoryByName.has(key) ||
-        categoryByName.size >= LIMITS.clauseCategoriesCount
-      ) {
-        continue;
-      }
-
-      const id = createSafeId<"clauseCategory">();
-      categoriesToInsert.push({ id, name: categoryName, organizationId });
-      categoryByName.set(key, { id, name: categoryName, parentId: null });
-      categoryAuditEvents.push({
-        action: AUDIT_ACTION.CREATE,
-        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
-        resourceId: id,
-        changes: {
-          created: {
-            old: null,
-            new: { name: categoryName, parentId: null },
-          },
-        },
-        metadata: { source: "import" },
-      });
-    }
-
-    const prepared = toProcess.map((item) => {
-      const clauseId = createSafeId<"clause">();
-      const categoryId = item.categoryName
-        ? (categoryByName.get(item.categoryName.toLowerCase())?.id ?? null)
-        : null;
-      const allVariants = arrayOrEmpty(item.variants);
-      const variants = allVariants.slice(0, LIMITS.clauseVariantsPerClause);
-      if (allVariants.length > variants.length) {
-        errors.push(
-          `Clause "${item.title}": kept ${variants.length} of ${allVariants.length} variants (max ${LIMITS.clauseVariantsPerClause} per clause).`,
+        const categoryByName = new Map(
+          allCategories.map((c) => [c.name.toLowerCase(), c]),
         );
-      }
 
-      return {
-        auditEvent: {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.CLAUSE,
-          resourceId: clauseId,
-          changes: {
-            created: {
-              old: null,
-              new: {
-                title: item.title,
-                categoryId,
-                language: item.language ?? null,
-                currentVersion: 1,
+        const toProcess = parsed.clauses.slice(0, capacity.value);
+        const skipped = parsed.clauses.length - toProcess.length;
+        const categoriesToInsert: {
+          id: SafeId<"clauseCategory">;
+          name: string;
+          organizationId: SafeId<"organization">;
+        }[] = [];
+        const categoryAuditEvents: AuditEvent[] = [];
+
+        for (const { categoryName } of toProcess) {
+          if (!categoryName) {
+            continue;
+          }
+
+          const key = categoryName.toLowerCase();
+          if (
+            categoryByName.has(key) ||
+            allCategories.length + categoriesToInsert.length >=
+              LIMITS.clauseCategoriesCount
+          ) {
+            continue;
+          }
+
+          const id = createSafeId<"clauseCategory">();
+          categoriesToInsert.push({ id, name: categoryName, organizationId });
+          categoryByName.set(key, { id, name: categoryName, parentId: null });
+          categoryAuditEvents.push({
+            action: AUDIT_ACTION.CREATE,
+            resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
+            resourceId: id,
+            changes: {
+              created: {
+                old: null,
+                new: { name: categoryName, parentId: null },
               },
             },
-          },
-          metadata: { source: "import" },
-        } satisfies AuditEvent,
-        clause: {
-          id: clauseId,
-          organizationId,
-          categoryId,
-          title: item.title,
-          description: item.description ?? null,
-          usageNotes: item.usageNotes ?? null,
-          language: item.language ?? null,
-          body: item.body,
-          metadata: normalizeClauseMetadata(item.metadata) ?? null,
-          searchVector: buildClauseSearchVector(
-            item.title,
-            item.description,
-            item.body,
-          ),
-          currentVersion: 1,
-          createdBy: userId,
-        },
-        variants: variants.map((variant, sortOrder) => ({
-          clauseId,
-          label: variant.label,
-          body: variant.body,
-          sortOrder,
-        })),
-        version: {
-          id: createSafeId<"clauseVersion">(),
-          organizationId,
-          clauseId,
-          version: 1,
-          body: item.body,
-        },
-      };
-    });
+            metadata: { source: "import" },
+          });
+        }
 
-    const result = yield* Result.await(
-      resultTx(safeDb, async (tx) => {
+        const variantErrors: string[] = [];
+        const prepared = toProcess.map((item) => {
+          const clauseId = createSafeId<"clause">();
+          const categoryId = item.categoryName
+            ? (categoryByName.get(item.categoryName.toLowerCase())?.id ?? null)
+            : null;
+          const allVariants = arrayOrEmpty(item.variants);
+          const variants = allVariants.slice(0, LIMITS.clauseVariantsPerClause);
+          if (allVariants.length > variants.length) {
+            variantErrors.push(
+              `Clause "${item.title}": kept ${variants.length} of ${allVariants.length} variants (max ${LIMITS.clauseVariantsPerClause} per clause).`,
+            );
+          }
+
+          return {
+            auditEvent: {
+              action: AUDIT_ACTION.CREATE,
+              resourceType: AUDIT_RESOURCE_TYPE.CLAUSE,
+              resourceId: clauseId,
+              changes: {
+                created: {
+                  old: null,
+                  new: {
+                    title: item.title,
+                    categoryId,
+                    language: item.language ?? null,
+                    currentVersion: 1,
+                  },
+                },
+              },
+              metadata: { source: "import" },
+            } satisfies AuditEvent,
+            clause: {
+              id: clauseId,
+              organizationId,
+              categoryId,
+              title: item.title,
+              description: item.description ?? null,
+              usageNotes: item.usageNotes ?? null,
+              language: item.language ?? null,
+              body: item.body,
+              metadata: normalizeClauseMetadata(item.metadata) ?? null,
+              searchVector: buildClauseSearchVector(
+                item.title,
+                item.description,
+                item.body,
+              ),
+              currentVersion: 1,
+              createdBy: userId,
+            },
+            variants: variants.map((variant, sortOrder) => ({
+              clauseId,
+              label: variant.label,
+              body: variant.body,
+              sortOrder,
+            })),
+            version: {
+              id: createSafeId<"clauseVersion">(),
+              organizationId,
+              clauseId,
+              version: 1,
+              body: item.body,
+            },
+          };
+        });
+
         if (categoriesToInsert.length > 0) {
           await tx.insert(clauseCategories).values(categoriesToInsert);
         }
@@ -265,19 +252,22 @@ export const importHandler = async function* ({
           ...prepared.map(({ auditEvent }) => auditEvent),
         ]);
 
-        return Result.ok({ count: prepared.length });
+        return Result.ok({
+          created: prepared.length,
+          skipped,
+          errors: variantErrors,
+          clauseWarnings,
+        });
       }),
     );
 
-    return Result.ok({
-      created: result.count,
-      skipped,
-      errors,
-      clauseWarnings,
-    });
+    return Result.ok(result);
   }
 
-  const csvResult = parseCSV(text);
+  const csvResult = parseCSV(text, {
+    // The CSV parser counts the header as a record.
+    maxRows: LIMITS.clausesPerOrganization + 1,
+  });
   if (csvResult.status === CSV_PARSE_STATUS.INVALID) {
     return Result.err(
       new HandlerError({ status: 400, message: "Invalid CSV file" }),
@@ -317,31 +307,17 @@ export const importHandler = async function* ({
   }
 
   const dataRows = parsedRows.slice(1);
-  if (dataRows.length > LIMITS.clauseImportBatchLimit) {
+  if (csvResult.status === CSV_PARSE_STATUS.ROW_LIMIT_EXCEEDED) {
     return Result.err(
       new HandlerError({
         status: 400,
-        message: `Too many clauses. Maximum ${LIMITS.clauseImportBatchLimit} per import.`,
+        message: `Too many clauses. Maximum ${LIMITS.clausesPerOrganization} per import.`,
       }),
     );
   }
 
   if (dataRows.length === 0) {
     return Result.ok({ created: 0, skipped: 0, errors, clauseWarnings });
-  }
-
-  // Check org limit
-  const existingCount = yield* Result.await(
-    safeDb((tx) =>
-      tx.$count(clauses, eq(clauses.organizationId, organizationId)),
-    ),
-  );
-
-  const available = LIMITS.clausesPerOrganization - existingCount;
-  if (available <= 0) {
-    return Result.err(
-      new HandlerError({ status: 400, message: "Clause limit reached" }),
-    );
   }
 
   // Validate all rows prior to initiating database transactions
@@ -392,9 +368,7 @@ export const importHandler = async function* ({
     }
   }
 
-  const toProcess = dataRows.slice(0, available);
-  const skipped = dataRows.length - toProcess.length;
-  const prepared = toProcess.map((row) => {
+  const candidates = dataRows.map((row) => {
     const title = (row[titleIndex] ?? "").trim();
     const body = (row[bodyIndex] ?? "").trim();
     const providedSlug = (row[slugIndex] ?? "").trim();
@@ -454,7 +428,12 @@ export const importHandler = async function* ({
   });
 
   const result = yield* Result.await(
-    safeDb(async (tx) => {
+    resultTx(safeDb, async (tx) => {
+      const capacity = await lockClauseCapacity(tx, organizationId);
+      if (capacity.isErr()) {
+        return capacity;
+      }
+      const prepared = candidates.slice(0, capacity.value);
       await tx
         .insert(clauses)
         .values(
@@ -468,11 +447,16 @@ export const importHandler = async function* ({
         prepared.map(({ auditEvent }) => auditEvent),
       );
 
-      return { count: prepared.length };
+      return Result.ok(prepared.length);
     }),
   );
 
-  return Result.ok({ created: result.count, skipped, errors, clauseWarnings });
+  return Result.ok({
+    created: result,
+    skipped: candidates.length - result,
+    errors,
+    clauseWarnings,
+  });
 };
 
 const config = {

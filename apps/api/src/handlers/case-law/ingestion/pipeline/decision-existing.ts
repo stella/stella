@@ -1,3 +1,4 @@
+// parser-output-unchanged: Drizzle omits undefined conditions.
 import { Result } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
@@ -51,6 +52,7 @@ import {
 import { caseLawPayloadOwnerFromRow } from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
@@ -78,6 +80,7 @@ const synchronizeSettledProjection = async (
     if (projectionLock === null) {
       return;
     }
+    await lockCaseLawDecisionRows({ tx, decisionIds: [existing.id] });
     const current = (
       await tx
         .select({
@@ -86,13 +89,11 @@ const synchronizeSettledProjection = async (
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, existing.id))
-        .for("update")
         .limit(1)
     ).at(0);
     if (
-      current === undefined ||
-      current.redactedAt !== null ||
-      current.corpusMirrorStatus !== CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED
+      current?.corpusMirrorStatus !== CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED ||
+      current.redactedAt !== null
     ) {
       return;
     }
@@ -425,11 +426,9 @@ const advanceUnchangedObservationWatermark = async ({
             sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`,
             // Only a declared policy planned against this canonical date.
             // Without a policy, retain the previous predicate and bind order.
-            ...(datePolicyBasis === undefined
-              ? []
-              : [
-                  sql`${caseLawDecisions.decisionDate} IS NOT DISTINCT FROM ${datePolicyBasis.storedDate}::date`,
-                ]),
+            datePolicyBasis === undefined
+              ? undefined
+              : sql`${caseLawDecisions.decisionDate} IS NOT DISTINCT FROM ${datePolicyBasis.storedDate}::date`,
           ),
         )
         .returning(watermarkAdvance)

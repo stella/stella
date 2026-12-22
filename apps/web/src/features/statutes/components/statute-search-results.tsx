@@ -96,7 +96,21 @@ export const StatuteSearchResults = ({
   if (isLoading) {
     return <StatuteSearchResultsPending label={t("common.loading")} />;
   }
+  const loadMore = hasNextPage && (
+    <Button
+      disabled={isFetchingNextPage}
+      disabledReason={t("common.loading")}
+      onClick={onLoadMore}
+      variant="ghost"
+    >
+      {isFetchingNextPage ? t("common.loading") : t("common.loadMore")}
+    </Button>
+  );
   if (hits.length === 0) {
+    // An empty page with another behind it has not answered the search yet.
+    if (hasNextPage) {
+      return loadMore;
+    }
     return (
       <p role="status" className="text-muted-foreground p-4 text-sm">
         {t("common.noResults")}
@@ -120,18 +134,7 @@ export const StatuteSearchResults = ({
           )}
         </li>
       ))}
-      trailing={
-        hasNextPage && (
-          <Button
-            disabled={isFetchingNextPage}
-            disabledReason={t("common.loading")}
-            onClick={onLoadMore}
-            variant="ghost"
-          >
-            {isFetchingNextPage ? t("common.loading") : t("common.loadMore")}
-          </Button>
-        )
-      }
+      trailing={loadMore}
     />
   );
 };

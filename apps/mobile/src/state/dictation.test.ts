@@ -433,7 +433,7 @@ describe("cleaning up a dictation", () => {
     });
   });
 
-  test("citations stay as dictated when the person chose so, and in a language without rules", async () => {
+  test("citations stay as dictated when the person chose so, and in a language the speaker does not dictate in", async () => {
     const { fetch, sent } = server(() => Response.json({ segments: [] }));
     const asDictated = {
       fetch,
@@ -517,6 +517,16 @@ describe("putting dictated text where the cursor is", () => {
     expect(
       insert("Pošli návrh klientovi.", "Smlouvu", { at: 6, to: 11 }).text,
     ).toBe("Pošli smlouvu klientovi.");
+  });
+
+  test("a selection of the whole text is kept, with the text after it", () => {
+    expect(
+      insert("Pošli návrh klientovi.", "Děkuji.", { at: 0, to: 22 }),
+    ).toEqual({
+      text: "Pošli návrh klientovi. Děkuji.",
+      start: 23,
+      caret: 30,
+    });
   });
 
   test("before a new sentence the full stop stays", () => {

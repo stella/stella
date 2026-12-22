@@ -148,6 +148,7 @@ const CONSUMERS = {
   "apps/api/src/mcp/case-law-search-guidance.ts": "mcp",
   "apps/api/src/mcp/case-law-search-input.ts": "mcp",
   "apps/api/src/mcp/case-law-court-catalog-input.ts": "mcp",
+  "apps/api/src/mcp/compat-contract.ts": "mcp",
   "apps/api/src/mcp/compat-corpus.ts": "mcp",
   "apps/api/src/mcp/compat-shared.ts": "mcp",
   "packages/mcp-apps/src/case-law-results/view.tsx": "mcp",
@@ -179,6 +180,7 @@ const SQL_HELPER_CALLERS = {
     "search",
   "apps/api/src/lib/legal-search/statute-sitemap-shard-sql.ts": "pages",
   // Search, listing, facets, agent and reader surfaces.
+  "apps/api/src/lib/agent-skills/law-history.ts": "search",
   "apps/api/src/handlers/legislation/search.ts": "search",
   "apps/api/src/handlers/legislation/list.ts": "search",
   "apps/api/src/handlers/legislation/shelf.ts": "search",

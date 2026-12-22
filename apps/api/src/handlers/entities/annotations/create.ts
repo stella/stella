@@ -13,6 +13,10 @@ import {
   READER_ANNOTATION_QUOTE_MAX_LENGTH,
   READER_PDF_PAGE_NUMBER_MAX,
 } from "@stll/api-contract/legal-reader-annotations";
+import {
+  DARKLINE_OFFSET_VERSION,
+  PDF_OFFSET_VERSION,
+} from "@stll/api-contract/pdf-page-lines";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -42,6 +46,9 @@ const documentSpanSchema = v.pipe(
       v.minValue(1),
       v.maxValue(READER_PDF_PAGE_NUMBER_MAX),
     ),
+    pdfOffsetVersion: v.optional(
+      v.picklist([PDF_OFFSET_VERSION, DARKLINE_OFFSET_VERSION]),
+    ),
     startOffset: v.pipe(v.number(), v.integer(), v.minValue(0)),
     endOffset: v.pipe(v.number(), v.integer(), v.minValue(1)),
     quote: v.pipe(
@@ -60,6 +67,15 @@ const spansSchema = v.pipe(
   v.array(documentSpanSchema),
   v.minLength(1),
   v.maxLength(READER_ANNOTATION_MAX_SPANS),
+  v.check(
+    (spans) =>
+      spans.every(
+        (span) =>
+          (span.pdfOffsetVersion ?? PDF_OFFSET_VERSION) ===
+          (spans[0]?.pdfOffsetVersion ?? PDF_OFFSET_VERSION),
+      ),
+    "One mark must use one PDF text version",
+  ),
 );
 
 const sharedFields = {
@@ -148,6 +164,8 @@ const createDocumentAnnotation = createSafeHandler(
     if (field === undefined) {
       return Result.err(documentFileNotFound());
     }
+    const pdfOffsetVersion =
+      body.spans[0]?.pdfOffsetVersion ?? PDF_OFFSET_VERSION;
     const placed = yield* Result.await(
       placeMatterDocumentSpans({
         field,
@@ -175,6 +193,7 @@ const createDocumentAnnotation = createSafeHandler(
         entityId,
         fieldId,
         workspaceId,
+        pdfOffsetVersion,
         pageTextSha256ByAnchorId: placed.pageTextSha256ByAnchorId,
       },
       recordAuditEvent,

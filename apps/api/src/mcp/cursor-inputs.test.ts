@@ -1,24 +1,23 @@
 /**
- * Census: a cursor a client made up reads as no cursor.
+ * Census: a cursor a client made up is refused, with its fix.
  *
- * A client that must fill every declared property has nothing to put in
- * `cursor` on a first call, so it puts a placeholder there: a space, a dot,
- * `0`, `start`. Answering `Invalid cursor` tells a caller holding no cursor to
- * fix one, so it invents another placeholder and the tool never returns a
- * first page. `cursorInput` therefore reads a value outside the issued class
- * as absence, and this walks the registry to require that of every cursor
+ * A client that must fill every declared property and has no cursor sends
+ * `null` or `""`, and both read as no cursor. Any other value says the caller
+ * means to continue: reading `"none"` or `"start"` as absent would hand a
+ * paging caller page one as if it were the next. `cursorInput` therefore
+ * refuses a value outside the issued class as `malformed_cursor` and says to
+ * omit it, and this walks the registry to require that of every cursor
  * property rather than of the ones that remembered to opt in.
  *
- * The opposite direction matters as much and is asserted below: a real cursor
- * that arrives damaged is inside the class, so it still reaches the tool's
- * decoder and still fails there. Silently restarting that caller at page one
- * would repeat a page it had already read.
+ * A real cursor that arrives damaged is inside the class, so it reaches the
+ * tool's own decoder, which refuses it there.
  */
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
 
 import {
@@ -34,6 +33,7 @@ import {
   listStaticMcpToolDefinitions,
 } from "@/api/mcp/static-tool-definitions";
 import { toExportedMcpTools } from "@/api/mcp/surface-export";
+import { mapValibotIssues } from "@/api/mcp/tool-utils";
 
 /**
  * Cursor values observed from a client filling every declared property. Kept
@@ -66,9 +66,8 @@ const MADE_UP_CURSORS = [
 ] as const;
 
 /**
- * Invented values a tool keeps because they name the first page anyway. The
- * BOE numbers its pages from zero, so offset `0` answers exactly what omitting
- * the cursor answers.
+ * Invented values a tool keeps because it issues them. The BOE numbers its
+ * pages from zero, so offset `0` is its first page.
  */
 const MADE_UP_CURSOR_NAMES_FIRST_PAGE = new Set([
   'search_boe_legislation.cursor <- "0"',
@@ -176,19 +175,34 @@ const TRUNCATED_REAL_CURSOR = encodePaginationCursor([
   "6f1c3a52-0000-4000-8000-000000000001",
 ]).slice(0, 16);
 
-describe("MCP cursor inputs read a made-up cursor as no cursor", () => {
-  test("no tool reads an invented cursor as a page boundary", () => {
+/** The reason a tool gives for refusing one cursor value, or how it read it. */
+const cursorRefusal = (
+  schema: v.GenericSchema,
+  property: string,
+  value: unknown,
+): string => {
+  const [refused] =
+    v
+      .safeParse(schema, { [property]: value })
+      .issues?.filter((issue) => v.getDotPath(issue) === property) ?? [];
+  return refused === undefined
+    ? cursorReading(schema, property, value)
+    : mapValibotIssues([refused])[0].reason;
+};
+
+describe("MCP cursor inputs refuse a made-up cursor", () => {
+  test("every tool refuses an invented cursor as malformed", () => {
     const accepted: string[] = [];
     for (const { definition, property } of cursorSites) {
       for (const madeUp of MADE_UP_CURSORS) {
         const site = `${definition.name}.${property} <- ${JSON.stringify(madeUp)}`;
-        const reading = cursorReading(
+        const reading = cursorRefusal(
           definition.inputSchemaSource,
           property,
           madeUp,
         );
         if (
-          reading !== CURSOR_READING.absent &&
+          reading !== AGENT_INPUT_REFUSAL_REASON.malformedCursor &&
           !MADE_UP_CURSOR_NAMES_FIRST_PAGE.has(site)
         ) {
           accepted.push(`${site} (${reading})`);
@@ -198,7 +212,7 @@ describe("MCP cursor inputs read a made-up cursor as no cursor", () => {
 
     expect(
       accepted,
-      `These cursor properties read an invented value as a cursor, so a client that fills every declared property is refused instead of answered with a first page: ${accepted.join(", ")}. Declare each with cursorInput from tool-utils.`,
+      `These cursor properties do not refuse an invented value as malformed_cursor, so a paging caller is handed page one as if it were the next: ${accepted.join(", ")}. Declare each with cursorInput.`,
     ).toEqual([]);
   });
 
@@ -275,7 +289,7 @@ describe("MCP cursor inputs read a made-up cursor as no cursor", () => {
       'value:"20"',
     );
     expect(cursorReading(definition.inputSchemaSource, "cursor", "start")).toBe(
-      CURSOR_READING.absent,
+      CURSOR_READING.refused,
     );
   });
 

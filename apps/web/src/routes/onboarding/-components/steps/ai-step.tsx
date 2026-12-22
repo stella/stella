@@ -9,24 +9,28 @@ import {
   useMountLayoutEffect,
 } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
+import { InfoIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
 import { AIConfigProvidersEditor } from "@/components/ai-config-providers-editor";
 import type { ProviderRowStatus } from "@/components/ai-config-providers-editor";
-import {
-  getProviderValues,
-  PROVIDER_LABELS,
-} from "@/components/ai-config-role-models.logic";
+import { getProviderValues } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
   ProviderPreview,
 } from "@/components/ai-config-role-models.logic";
+import { useProviderLabel } from "@/components/use-provider-label";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import {
   canContinueWithProviderConfiguration,
   createProviderPreview,
+  fingerprintProviderDraft,
+  isProviderRowConfirmed,
+  isProviderRowKnown,
+  providerValidationBody,
   type RowStateMap,
+  unservedOptionalRoles,
 } from "@/routes/onboarding/-components/steps/ai-step.logic";
 
 type AIStepProps = {
@@ -37,20 +41,6 @@ type AIStepProps = {
   onSkip: () => void;
 };
 
-const PROVIDER_KEY_PREVIEW_LEN = 8;
-
-const fingerprintKey = (key: string) =>
-  `${key.length}:${key.slice(-PROVIDER_KEY_PREVIEW_LEN)}`;
-
-const fingerprintDraft = (draft: ProviderCredentialDraft): string | null => {
-  const apiKey = draft.apiKey.trim();
-  if (!apiKey) {
-    return null;
-  }
-  const keyFingerprint = fingerprintKey(apiKey);
-  return keyFingerprint;
-};
-
 const INITIAL_ROW_STATES: RowStateMap = {
   google: { status: "idle" },
   anthropic: { status: "idle" },
@@ -59,6 +49,7 @@ const INITIAL_ROW_STATES: RowStateMap = {
   mistral: { status: "idle" },
   bedrock: { status: "idle" },
   azure_foundry: { status: "idle" },
+  openai_compatible: { status: "idle" },
 };
 
 export const AIStep = ({
@@ -70,6 +61,7 @@ export const AIStep = ({
 }: AIStepProps) => {
   const t = useTranslations();
   const tOrganization = useTranslations("organization");
+  const providerLabel = useProviderLabel();
 
   const [rowStates, setRowStates] = useState<RowStateMap>(INITIAL_ROW_STATES);
   const rowStatesRef = useRef(rowStates);
@@ -99,33 +91,34 @@ export const AIStep = ({
     onPreviewChange?.(createProviderPreview(providers, rowStates));
   });
 
-  // Every provider in the list is either explicitly saved (valid)
-  // or carries a previously-stored masked key.
-  const allProvidersConfirmed = providers.every((draft) => {
-    const fp = fingerprintDraft(draft);
-    const state = rowStates[draft.provider];
-    if (state.status === "valid" && state.savedKey === fp) {
-      return true;
-    }
-    if (!fp && draft.apiKeyMasked !== undefined) {
-      return true;
-    }
-    return false;
-  });
-  const hasAnyConfirmed = providers.some((draft) => {
-    const state = rowStates[draft.provider];
-    return state.status === "valid" || draft.apiKeyMasked !== undefined;
-  });
+  const allProvidersConfirmed = providers.every((draft) =>
+    isProviderRowConfirmed(draft, rowStates[draft.provider]),
+  );
+  const hasAnyConfirmed = providers.some((draft) =>
+    isProviderRowKnown(draft, rowStates[draft.provider]),
+  );
+  const providerValues = getProviderValues(providers);
   const canContinue = canContinueWithProviderConfiguration({
-    providers: getProviderValues(providers),
+    providers: providerValues,
     hasAnyConfirmed,
     allProvidersConfirmed,
   });
+  const showsPdfUnavailable =
+    canContinue && unservedOptionalRoles(providerValues).includes("pdf");
 
   // Created once and mutated in place (never reassigned), so a stable
   // useState value works without the rebuild-every-render cost of
   // `useRef(new Set())`.
   const [toasted] = useState(() => new Set<string>());
+
+  // An OpenAI-compatible server is checked on its address and models as
+  // well as its key, so its failure does not blame the key alone.
+  const checkFailedTitle = (draft: ProviderCredentialDraft) =>
+    draft.provider === "openai_compatible"
+      ? tOrganization("aiConfig.openAICompatible.checkFailed")
+      : tOrganization("aiConfig.providerKeyInvalid", {
+          provider: providerLabel(draft.provider),
+        });
 
   // Whenever a key changes against its saved fingerprint, reset
   // that row to idle so the user must save again.
@@ -134,12 +127,9 @@ export const AIStep = ({
     if (!draft) {
       return;
     }
-    const apiKey = draft.apiKey.trim();
-    if (!apiKey) {
-      return;
-    }
-    const fp = fingerprintDraft(draft);
-    if (!fp) {
+    const fp = fingerprintProviderDraft(draft);
+    const body = providerValidationBody(draft);
+    if (!fp || body === null) {
       return;
     }
     commitRowStates({
@@ -147,11 +137,7 @@ export const AIStep = ({
       [draft.provider]: { status: "checking", savedKey: fp },
     });
 
-    const response = await api["ai-config"]["validate-provider"].post({
-      provider: draft.provider,
-      apiKey,
-      ...(draft.provider === "google" ? { region: draft.region } : {}),
-    });
+    const response = await api["ai-config"]["validate-provider"].post(body);
 
     if (response.error) {
       // Provider unreachable (502) — treat as soft pass so the
@@ -167,12 +153,7 @@ export const AIStep = ({
         ...rowStatesRef.current,
         [draft.provider]: { status: "invalid", savedKey: fp },
       });
-      stellaToast.add({
-        title: tOrganization("aiConfig.providerKeyInvalid", {
-          provider: PROVIDER_LABELS[draft.provider],
-        }),
-        type: "warning",
-      });
+      stellaToast.add({ title: checkFailedTitle(draft), type: "warning" });
       return;
     }
 
@@ -185,9 +166,7 @@ export const AIStep = ({
       if (!toasted.has(toastKey)) {
         toasted.add(toastKey);
         stellaToast.add({
-          title: tOrganization("aiConfig.providerKeyInvalid", {
-            provider: PROVIDER_LABELS[draft.provider],
-          }),
+          title: checkFailedTitle(draft),
           description: response.data.error,
           type: "warning",
         });
@@ -224,13 +203,16 @@ export const AIStep = ({
       azure_foundry: stillPresent.has("azure_foundry")
         ? current.azure_foundry
         : { status: "idle" },
+      openai_compatible: stillPresent.has("openai_compatible")
+        ? current.openai_compatible
+        : { status: "idle" },
     };
     const resetProviders = new Map<
       keyof RowStateMap,
       RowStateMap[keyof RowStateMap]
     >();
     for (const draft of next) {
-      const fingerprint = fingerprintDraft(draft);
+      const fingerprint = fingerprintProviderDraft(draft);
       const state = nextRowStates[draft.provider];
       const changedSavedKey =
         state.status !== "idle" &&
@@ -288,6 +270,17 @@ export const AIStep = ({
             providers={providers}
             rowStatuses={rowStatusList}
           />
+          {showsPdfUnavailable && (
+            <p
+              className="text-muted-foreground flex items-start gap-2 text-sm"
+              role="status"
+            >
+              <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                {t("onboarding.aiPdfUnavailable")}
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="mt-auto flex items-center justify-between gap-3 pt-6">

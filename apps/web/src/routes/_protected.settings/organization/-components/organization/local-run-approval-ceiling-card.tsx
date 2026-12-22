@@ -27,6 +27,7 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   organizationSettingsKeys,
   organizationSettingsOptions,
@@ -61,12 +62,10 @@ export const LocalRunApprovalCeilingCard = () => {
       }),
     ),
   );
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "LocalRunApprovalCeilingCard.mutation.useSettingsMutation",
-    },
-    // An agent must not raise its own limit, so this write has no capability.
+  const saveCeiling = resourceMutation({
+    mutation: "updateLocalRunApprovalCeiling",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (maxApprovals: ChatLocalRunApprovalCeiling) =>
       await invokeAppOnlyWrite(
         "organization-settings.local-runs.update",
@@ -77,6 +76,14 @@ export const LocalRunApprovalCeilingCard = () => {
             }),
           ),
       ),
+  });
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "LocalRunApprovalCeilingCard.mutation.useSettingsMutation",
+    },
+    // An agent must not raise its own limit, so this write has no capability.
+    mutationFn: saveCeiling,
     invalidate: organizationSettingsKeys.all,
     // A save another administrator beat is refused; the stored ceiling is
     // read again so the selector shows it before the next choice.

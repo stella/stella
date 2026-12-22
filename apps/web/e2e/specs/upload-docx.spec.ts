@@ -4,6 +4,7 @@ import path from "node:path";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { verifyDocumentSave } from "../agent/document-save.flow";
+import { CORE_WORKFLOW } from "../core/workflows";
 import { apiStatus, apiUploadDocx } from "../helpers/api";
 import { installContentSecurityPolicyCollector } from "../helpers/content-security-policy";
 import { openSavedView } from "../helpers/saved-views";
@@ -125,7 +126,9 @@ test.describe("DOCX upload + inspector", () => {
     // would pass if its local error boundary had silently removed the overlay.
     await expect(
       page.getByRole("toolbar", { name: "AI message composer" }),
-    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
+    ).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+    });
 
     // Positive proof the viewer actually rendered: the fixture's first
     // paragraph appears in the painted layout. This catches render crashes
@@ -155,7 +158,9 @@ test.describe("DOCX upload + inspector", () => {
       if (errors.length > 0) {
         throw new Error(
           `viewer text never appeared; collected errors:\n${errors.join("\n\n")}`,
-          { cause: error },
+          {
+            cause: error,
+          },
         );
       }
       throw error;
@@ -163,15 +168,38 @@ test.describe("DOCX upload + inspector", () => {
     await policy.assertClean();
   });
 
-  test("leaving browser edit creates a persisted DOCX version with the typed text", async ({
-    page,
-    request,
-  }) => {
-    const testWorkspace = workspace;
-    if (testWorkspace === null) {
-      throw new Error("Test workspace was not created");
-    }
+  test(
+    "leaving browser edit creates a persisted DOCX version with the typed text",
+    { tag: CORE_WORKFLOW.fullscreen },
+    async ({ page, request }) => {
+      const testWorkspace = workspace;
+      if (testWorkspace === null) {
+        throw new Error("Test workspace was not created");
+      }
 
-    await verifyDocumentSave({ page, request, workspace: testWorkspace });
-  });
+      await verifyDocumentSave({
+        page,
+        request,
+        workspace: testWorkspace,
+        surface: "document",
+      });
+    },
+  );
+
+  test(
+    "closing a DOCX side panel persists the typed text in a new version",
+    { tag: CORE_WORKFLOW.close },
+    async ({ page, request }) => {
+      if (workspace === null) {
+        throw new Error("Test workspace was not created");
+      }
+
+      await verifyDocumentSave({
+        page,
+        request,
+        workspace,
+        surface: "inspector",
+      });
+    },
+  );
 });

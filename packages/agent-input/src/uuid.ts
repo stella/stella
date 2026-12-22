@@ -15,7 +15,12 @@
 
 import { isAbsentPlaceholder } from "./absent";
 import type { NormalizedOptional } from "./normalized";
-import { askForFix, readAsAbsent, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readAsAbsent,
+  readValueAs,
+} from "./normalized";
 
 /** Documentation uuids a model reproduces when it has no real id: RFC 4122
  *  and RFC 9562 examples, and the ones tutorials and SDK docs print. */
@@ -89,6 +94,7 @@ export const normalizeUuid = (
       input,
       expected: options.expected ?? UUID_EXPECTED,
       hint: options.hint ?? UUID_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
     });
   }
   if (isSentinelUuid(canonical)) {

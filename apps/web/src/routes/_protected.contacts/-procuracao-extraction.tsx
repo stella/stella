@@ -86,20 +86,21 @@ const toImportCandidate = (
       return value ? [{ id: customFieldId(label, index), label, value }] : [];
     },
   );
+  const taxId = trimmedOrUndefined(outorgante.taxId);
   const email = trimmedOrUndefined(outorgante.email);
   const address = trimmedOrUndefined(outorgante.endereco);
 
   return {
     type: outorgante.contactType ?? "person",
     displayName: outorgante.nome?.trim() ?? "",
-    taxId: trimmedOrUndefined(outorgante.taxId),
-    emails: email
-      ? [{ type: "work", address: email, isPrimary: true }]
-      : undefined,
-    addresses: address
-      ? [{ type: "office", line1: address, isPrimary: true }]
-      : undefined,
-    metadata: customFields.length > 0 ? { customFields } : undefined,
+    ...(taxId && { taxId }),
+    ...(email && {
+      emails: [{ type: "work", address: email, isPrimary: true }],
+    }),
+    ...(address && {
+      addresses: [{ type: "office", line1: address, isPrimary: true }],
+    }),
+    ...(customFields.length > 0 && { metadata: { customFields } }),
   };
 };
 

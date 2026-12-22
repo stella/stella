@@ -1,6 +1,7 @@
 export const networkRequestLabel = (method: string, rawUrl: string): string => {
   const url = new URL(rawUrl);
-  return `${method} ${url.origin}${url.pathname}`;
+  const path = url.pathname.replace(/(\/file-content)\/.*$/u, "$1");
+  return `${method} ${url.origin}${path}`;
 };
 
 export const isNon2xxStatus = (status: number): boolean =>

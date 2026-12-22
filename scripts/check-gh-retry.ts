@@ -7,6 +7,7 @@ import {
   parseSource,
   walk,
 } from "../packages/scripts/src/syntax-tree";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 // The API process boundary needs the raw executable. This list only shrinks.
 export const GITHUB_COMMAND_OWNERS = {
@@ -217,7 +218,7 @@ export const rawGithubCommands = (file: string, source: string): number[] => {
           candidate.offset +
           match.index +
           (/^\s*/u.exec(match[0])?.[0].length ?? 0);
-        lines.add(source.slice(0, position).split("\n").length);
+        lines.add(sourceLineNumber(source, position));
       }
     }
     return [...lines];

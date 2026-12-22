@@ -1,10 +1,12 @@
-import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
+import { inArray, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import {
   corpusIndexJurisdictionServing,
   corpusIndexProjectionStates,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { caseLawIndexIdSql } from "@/api/lib/legal-search/case-law-index-groups";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -107,6 +109,53 @@ export const servedCaseLawCorpusProjection = (generation: string): SQL =>
 /** As `servedCaseLawCorpusProjection`, but only while no upsert is queued. */
 export const currentCaseLawCorpusProjection = (generation: string): SQL =>
   caseLawCorpusCopyExists(generation, "current");
+
+type RoutedCaseLawCopiesOptions = {
+  /** The generation of the index the request's route resolved. */
+  generation: string;
+  ids: readonly SafeId<"caseLawDecision">[];
+};
+
+type RoutedCaseLawCopies =
+  | {
+      type: "copies";
+      copies: {
+        id: SafeId<"caseLawDecision">;
+        revision: CorpusProjectionRevision;
+      }[];
+    }
+  | { type: "route_changed" };
+
+/**
+ * The copy each decision is served from, for a question put to the index the
+ * request's route resolved. One statement reads the copies and the generation
+ * that serves them now: where the pointer has moved since the route was read,
+ * these copies are another index's, and asking this one about them would make
+ * a decision that answers look like one that does not.
+ */
+export const readRoutedCaseLawCopies = async (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  { generation, ids }: RoutedCaseLawCopiesOptions,
+): Promise<RoutedCaseLawCopies> => {
+  const rows = await tx
+    .select({
+      id: publishedCaseLawDecisions.id,
+      revision: caseLawCorpusAppliedRevision(generation),
+      served: sql<boolean>`${servedCaseLawCorpusProjection(generation)}`,
+      servingGeneration: caseLawCorpusServingGeneration(generation),
+    })
+    .from(publishedCaseLawDecisions)
+    .where(inArray(publishedCaseLawDecisions.id, [...ids]))
+    .limit(ids.length);
+  return rows.some(({ servingGeneration }) => servingGeneration !== generation)
+    ? { type: "route_changed" }
+    : {
+        type: "copies",
+        copies: rows.flatMap(({ id, revision, served }) =>
+          served && revision !== null ? [{ id, revision }] : [],
+        ),
+      };
+};
 
 /** Derive each accepted decision's retrieval contract from SQL's effective generation. */
 export const caseLawAppliedProjections = (

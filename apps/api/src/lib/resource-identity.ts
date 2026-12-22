@@ -114,6 +114,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   chatMessageRevision: { type: "non_resource", reason: "subresource" },
   chatMessageRewrite: { type: "non_resource", reason: "subresource" },
   chatTurn: { type: "non_resource", reason: "workflow" },
+  chatSubagentRun: { type: "non_resource", reason: "workflow" },
+  chatSubagentRunLease: { type: "non_resource", reason: "workflow" },
   chatThreadCompaction: { type: "non_resource", reason: "projection" },
   chatThread: {
     type: "resource",
@@ -299,6 +301,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "resource",
     resourceType: RESOURCE_TYPE.ORGANIZATION,
   },
+  organizationGroup: { type: "non_resource", reason: "subresource" },
   organizationSettings: { type: "non_resource", reason: "singleton" },
   outboundAction: { type: "non_resource", reason: "workflow" },
   fileComparisonUpload: { type: "non_resource", reason: "workflow" },

@@ -455,8 +455,27 @@ const git = (args: readonly string[]): string | undefined => {
   return result.exitCode === 0 ? result.stdout.toString() : undefined;
 };
 
-const showFile = (revision: string, file: string): string | undefined =>
-  git(["show", `${revision}:${file}`]);
+type ShowFile = (revision: string, file: string) => string | undefined;
+
+/**
+ * Reads files as revisions hold them, undefined when one holds none. A file a
+ * revision lists (or whose tree cannot be listed) but Git cannot read goes in
+ * `unreadable`, so it is never taken for a missing one.
+ */
+const createFileReader = () => {
+  const unreadable: string[] = [];
+  const showFile: ShowFile = (revision, file) => {
+    const text = git(["show", `${revision}:${file}`]);
+    if (
+      text === undefined &&
+      git(["ls-tree", "--name-only", revision, "--", file])?.trim() !== ""
+    ) {
+      unreadable.push(`${revision}:${file}`);
+    }
+    return text;
+  };
+  return { showFile, unreadable };
+};
 
 const parseJsonc = (text: string | undefined): unknown =>
   text === undefined ? undefined : Bun.JSONC.parse(text);
@@ -497,7 +516,7 @@ export const parseLockfile = (value: unknown): Lockfile | undefined => {
   };
 };
 
-const readRevision = (revision: string): Revision => {
+const readRevision = (showFile: ShowFile, revision: string): Revision => {
   const manifest = parseJsonc(showFile(revision, ROOT_MANIFEST));
   return {
     lock: parseLockfile(parseJsonc(showFile(revision, LOCKFILE))),
@@ -540,16 +559,21 @@ const resolveDecision = ({
   if (changed === undefined) {
     return { affected: true, reason: `cannot compare ${base} with ${head}` };
   }
-  return decide({
+  const { showFile, unreadable } = createFileReader();
+  const decision = decide({
     packageName,
     changedFiles: changed.split("\0").filter((file) => file !== ""),
     rootInputs: buildRootInputs(
       parseJsonc(showFile(head, TURBO_CONFIG)),
       packageName,
     ),
-    base: readRevision(base),
-    head: readRevision(head),
+    base: readRevision(showFile, base),
+    head: readRevision(showFile, head),
   });
+  const missed = unreadable.at(0);
+  return missed === undefined
+    ? decision
+    : { affected: true, reason: `cannot read ${missed}` };
 };
 
 export const deployAffected = (scope: DeployScope): boolean => {

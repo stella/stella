@@ -1,87 +1,87 @@
 {
   "pins": {
-    "codex": "0.177.0",
-    "claudeAgentSdk": "0.3.341",
+    "codex": "0.179.0",
+    "claudeAgentSdk": "0.3.353",
     "bun": "1.4.5"
   },
   "harnesses": {
     "codex": {
-      "version": "0.177.0",
+      "version": "0.179.0",
       "assets": {
         "darwin-arm64": {
-          "url": "https://github.com/openai/codex/releases/download/rust-v0.177.0/codex-package-aarch64-apple-darwin.tar.gz",
+          "url": "https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-package-aarch64-apple-darwin.tar.gz",
           "digest": {
-            "sha256": "6b3b461bb5f22ed40491b25ff20c5b46c7b9d51d78e53f018efcf235cdc193a1"
+            "sha256": "f5ddaf7d46079c0129c96a7f338aaa45720dc01ff0c27354c211e7beeecc9333"
           },
-          "archiveBytes": 170600887,
+          "archiveBytes": 175895402,
           "target": "aarch64-apple-darwin",
           "executable": "bin/codex"
         },
         "darwin-x64": {
-          "url": "https://github.com/openai/codex/releases/download/rust-v0.177.0/codex-package-x86_64-apple-darwin.tar.gz",
+          "url": "https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-package-x86_64-apple-darwin.tar.gz",
           "digest": {
-            "sha256": "9004701f47007574f09eafc9cb1fc042c060a8d5dd4af2f951ac1dd5e0088cb2"
+            "sha256": "5010d99ff76640592280ef1a9af4b784ea7dd035baddca03894bc32892c03f61"
           },
-          "archiveBytes": 184748191,
+          "archiveBytes": 190376738,
           "target": "x86_64-apple-darwin",
           "executable": "bin/codex"
         },
         "win32-arm64": {
-          "url": "https://github.com/openai/codex/releases/download/rust-v0.177.0/codex-package-aarch64-pc-windows-msvc.tar.gz",
+          "url": "https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-package-aarch64-pc-windows-msvc.tar.gz",
           "digest": {
-            "sha256": "6221f390eb9971d33b9c6ce54c0bea022285419cc04ae74bc50b03aaf822491f"
+            "sha256": "0e5247554fdec87255c6c3d660e9f73ed5ed2d5728480d93fc808a7c3778ce6c"
           },
-          "archiveBytes": 186379833,
+          "archiveBytes": 191446397,
           "target": "aarch64-pc-windows-msvc",
           "executable": "bin/codex.exe"
         },
         "win32-x64": {
-          "url": "https://github.com/openai/codex/releases/download/rust-v0.177.0/codex-package-x86_64-pc-windows-msvc.tar.gz",
+          "url": "https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-package-x86_64-pc-windows-msvc.tar.gz",
           "digest": {
-            "sha256": "3df6357fd386ac8426ae8ada2e4749b0fea33f0ef23b0ea56dcd8af949f82f08"
+            "sha256": "8de841b1c6a3615a95f573ea20825d8b1f7f3c545a8dc6ebc5c1e0fcb0c1cf16"
           },
-          "archiveBytes": 201689264,
+          "archiveBytes": 207424517,
           "target": "x86_64-pc-windows-msvc",
           "executable": "bin/codex.exe"
         }
       }
     },
     "claude-code": {
-      "version": "2.1.341",
+      "version": "2.1.353",
       "assets": {
         "darwin-arm64": {
-          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.341.tgz",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.353.tgz",
           "digest": {
-            "sha512": "c737678f3dbd5a3275094da2ed10be08f0f56dcda7013026d67875852b7e9d12420055657ff2fd76676a79c0dcb80be77b42b68c48b57c2a03d5a74a74f65b7c"
+            "sha512": "3eb66826f75a591c200daffd6f102e5f37ae61670ae29f37dcae6af6af444860fa317120127c3337380b773412ea7644fadebb0e1f22e868b61990ddf7e0e50a"
           },
-          "archiveBytes": 147104526,
+          "archiveBytes": 159367733,
           "target": "aarch64-apple-darwin",
           "executable": "package/claude"
         },
         "darwin-x64": {
-          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.341.tgz",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.353.tgz",
           "digest": {
-            "sha512": "b9a301c0f60522244261e8886a8941ce14f949ab13964c98f07abecc6a5204003f95dc16987cdf8068e60e9401f8a77c4b29396910fa04470bfacc986fa603e4"
+            "sha512": "1c08a41e4672d208c39feef48afb81d4f8a98943af75b206de7459e729faf5f7229c6d9bfbef94385b3a0c4f4170b7d22d11d15082cfd641605708a254c0f1e7"
           },
-          "archiveBytes": 146392607,
+          "archiveBytes": 158530583,
           "target": "x86_64-apple-darwin",
           "executable": "package/claude"
         },
         "win32-arm64": {
-          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.341.tgz",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.353.tgz",
           "digest": {
-            "sha512": "cf738dbef59f838b9a48f7b909c28d0a7887995166d0d192abca8752753bf45fd3b5a8be8b1f1495ffdc3a45dcfdefc38f3dc2f541ec70149dedaf4aa4a37488"
+            "sha512": "197d08acb97bf0ba3de2d4eef5f9a86f8acb6b654c2acbf5ebf440149d82ba4c1c54f02180c629e0574179a166cfa54c8901a642b9e14fea5b338055fd81084f"
           },
-          "archiveBytes": 158693663,
+          "archiveBytes": 168558697,
           "target": "aarch64-pc-windows-msvc",
           "executable": "package/claude.exe"
         },
         "win32-x64": {
-          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.341.tgz",
+          "url": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.353.tgz",
           "digest": {
-            "sha512": "2c673a0aa015e3d2e1995d0157f49ec62b8bf02434a7ebd2832b509c7b109b55be8426ed2bf9fa5275b747da1cfb8f21d75b60dacb19120898f7862f81cc3217"
+            "sha512": "efe8bf28caf5d3c213be677333ffa54aac24be4a2b71760fb0bd34d550316649081fabfeef1d87dde1c9dcee665209bbbc63cab7c0c1eb801197e4e9f317aff1"
           },
-          "archiveBytes": 155718608,
+          "archiveBytes": 167572196,
           "target": "x86_64-pc-windows-msvc",
           "executable": "package/claude.exe"
         }

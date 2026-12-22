@@ -2,14 +2,17 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import {
-  TIMER_ACTIVITY_ACTIONS,
+  timerActionSchemaFor,
   timerActivityDeviceParamsSchema,
 } from "@stll/api-contract/timer-activity";
 
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
 import { createAuditRecorder } from "@/api/lib/audit-log";
-import { timerStateTransition } from "@/api/lib/billing/time-timers";
+import {
+  quickOwnedTimer,
+  timerStateTransition,
+} from "@/api/lib/billing/time-timers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { authorizeTimerActivityKey } from "@/api/lib/push/timer-activity-actions";
@@ -22,14 +25,11 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "native_device" },
   params: timerActivityDeviceParamsSchema,
-  body: v.strictObject({
-    timerId: resourceIdSchema("timeTimer"),
-    action: v.picklist(TIMER_ACTIVITY_ACTIONS),
-  }),
+  body: timerActionSchemaFor(resourceIdSchema("timeTimer")),
   aggregateMutation: {
     type: "independent",
     reason:
-      "Pauses or resumes one of the key holder's own timers under their timer owner lock, as the timer routes do; no aggregate spans other rows.",
+      "Starts, pauses or resumes one of the key holder's own timers under their timer owner lock, as the timer routes do; no aggregate spans other rows.",
   },
 } satisfies TokenHandlerConfig;
 
@@ -58,8 +58,8 @@ const verifyTimerKey: VerifyCaller<TimerActivityActor> = async ({
 };
 
 /**
- * `POST /v1/me/timer-activity-devices/:deviceId/actions`: a Lock Screen
- * button pausing or resuming the person's own timer, sent by the phone's
+ * `POST /v1/me/timer-activity-devices/:deviceId/actions`: a phone
+ * button starting, pausing or resuming the person's own timer, sent by the phone's
  * native side without a session. The change is the one the timer's own
  * pause and resume make, on the person's own membership-scoped connection,
  * audited as theirs.
@@ -68,13 +68,10 @@ const actOnTimer = createSafeTokenHandler(
   config,
   verifyTimerKey,
   async function* ({ body, caller, request }) {
-    return yield* timerStateTransition(
-      body.action === "pause" ? "paused" : "running",
-    )({
+    const context = {
       safeDb: createRootMembershipSafeDb(caller),
       session: { activeOrganizationId: caller.organizationId },
       user: { id: caller.userId },
-      params: { id: body.timerId },
       recordAuditEvent: createAuditRecorder({
         organizationId: caller.organizationId,
         userId: caller.userId,
@@ -82,7 +79,23 @@ const actOnTimer = createSafeTokenHandler(
         request,
         server: null,
       }),
-    });
+    };
+    if (
+      body.action === "quick" ||
+      body.action === "quickPause" ||
+      body.action === "quickResume"
+    ) {
+      return yield* quickOwnedTimer({
+        ...context,
+        body,
+        canStart: caller.canStart,
+      });
+    }
+    const result = yield* timerStateTransition(
+      body.action === "pause" ? "paused" : "running",
+    )({ ...context, params: { id: body.timerId } });
+    const { id, state } = yield* result;
+    return Result.ok({ id, state, action: body.action });
   },
 );
 

@@ -5,8 +5,9 @@
  * ones and generate new IDs above the max.
  */
 
-import type * as slimdom from "slimdom";
+import * as slimdom from "slimdom";
 
+import type { ZipArchive } from "@stll/docx-core/zip";
 import { OOXML_NS } from "@stll/docx-utils";
 
 export const W_NS = OOXML_NS.w;
@@ -66,29 +67,107 @@ export const collectExistingIds = (doc: slimdom.Document): Set<number> => {
 /** Word uses 32-bit signed integers for w:id. */
 const INT32_MAX = 2_147_483_647;
 
-/**
- * Create a monotonically increasing ID generator that starts
- * above the highest existing ID in the document.
- *
- * When IDs approach INT32_MAX, wraps around to find unused
- * values starting from 1, avoiding collisions with existing IDs.
- */
-/** Regex matching header and footer XML entry paths. */
-const HEADER_FOOTER_RE = /^word\/(?:header|footer)\d+\.xml$/u;
-
 export const MAIN_DOCUMENT_PART_PATH = "word/document.xml";
+const DOCUMENT_RELS_PATH = "word/_rels/document.xml.rels";
 
-/** Every WordprocessingML part whose authored template content is visible. */
-const isTemplateContentPartPath = (path: string): boolean =>
-  path === MAIN_DOCUMENT_PART_PATH || HEADER_FOOTER_RE.test(path);
+// Resolve against word/document.xml inside the archive only. Never let a URI
+// or a path climbing above the package root name a template part.
+const storyPath = (target: string) => {
+  if (
+    !target.endsWith(".xml") ||
+    /[:?#\\]/u.test(target) ||
+    target.startsWith("//")
+  ) {
+    return undefined;
+  }
+  const parts: string[] = target.startsWith("/") ? [] : ["word"];
+  for (const part of target.split("/")) {
+    if (part === "." || part === "") {
+      continue;
+    }
+    if (part === "..") {
+      if (parts.pop() === undefined) {
+        return undefined;
+      }
+    } else {
+      parts.push(part);
+    }
+  }
+  return parts.join("/");
+};
 
 /**
- * Deterministic shared traversal scope for discovery, directive processing,
- * value replacement, and AI adaptation. Keeping the scope in one function
- * prevents one pipeline phase from silently supporting fewer document parts.
+ * Discovery, directives, AI adaptation and replacement must operate on the
+ * same stories. Only sections and their internal relationships establish
+ * membership. An unused header may still be present after editing in Word.
  */
-export const templateContentPartPaths = (paths: Iterable<string>): string[] =>
-  [...paths].filter(isTemplateContentPartPath).toSorted();
+export const templateContentPartPaths = async (
+  zip: Pick<ZipArchive, "entry">,
+  mainDocument?: slimdom.Document,
+): Promise<string[]> => {
+  const main = zip.entry(MAIN_DOCUMENT_PART_PATH);
+  if (!main) {
+    return [];
+  }
+  const body = [MAIN_DOCUMENT_PART_PATH];
+  const rels = zip.entry(DOCUMENT_RELS_PATH);
+  if (!rels) {
+    return body;
+  }
+  const relationships = slimdom.parseXmlDocument(await rels.text());
+  const targets = new Map<string, { path: string; reference: string }>();
+  for (const rel of relationships.getElementsByTagNameNS(
+    OOXML_NS.pr,
+    "Relationship",
+  )) {
+    const mode = rel.getAttribute("TargetMode");
+    if (mode !== null && mode !== "Internal") {
+      continue;
+    }
+    const type = rel.getAttribute("Type");
+    if (type !== `${OOXML_NS.r}/header` && type !== `${OOXML_NS.r}/footer`) {
+      continue;
+    }
+    const id = rel.getAttribute("Id");
+    const target = rel.getAttribute("Target");
+    const path = target && storyPath(target);
+    if (!id || !path || path === MAIN_DOCUMENT_PART_PATH || !zip.entry(path)) {
+      continue;
+    }
+    targets.set(id, {
+      path,
+      reference:
+        type === `${OOXML_NS.r}/header` ? "headerReference" : "footerReference",
+    });
+  }
+  if (!targets.size) {
+    return body;
+  }
+
+  const paths = new Set<string>();
+  const document = mainDocument ?? slimdom.parseXmlDocument(await main.text());
+  for (const section of document.getElementsByTagNameNS(W_NS, "sectPr")) {
+    const parent = section.parentElement;
+    if (
+      parent?.namespaceURI !== W_NS ||
+      (parent.localName !== "body" && parent.localName !== "pPr")
+    ) {
+      continue;
+    }
+    for (const ref of section.children) {
+      const id = ref.getAttributeNS(OOXML_NS.r, "id");
+      const target = id ? targets.get(id) : undefined;
+      if (
+        target &&
+        ref.namespaceURI === W_NS &&
+        ref.localName === target.reference
+      ) {
+        paths.add(target.path);
+      }
+    }
+  }
+  return [...body, ...[...paths].toSorted()];
+};
 
 // ── Text helpers ─────────────────────────────────────────
 
@@ -142,6 +221,13 @@ export const paragraphOwnText = (paragraph: slimdom.Element): string => {
 
 // ── ID helpers ────────────────────────────────────────────
 
+/**
+ * Create a monotonically increasing ID generator that starts
+ * above the highest existing ID in the document.
+ *
+ * When IDs approach INT32_MAX, wraps around to find unused
+ * values starting from 1, avoiding collisions with existing IDs.
+ */
 export const createIdGenerator = (existingIds: Set<number>): (() => number) => {
   let maxId = 0;
   for (const id of existingIds) {

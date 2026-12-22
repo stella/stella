@@ -190,7 +190,7 @@ export const DECISION_TEXT_BOUNDED_DELAYS = [
     surface: "search-results",
     boundMs: 30 * 1000,
     holds:
-      "Each finished engine search answer, per API process (CASE_LAW_SEARCH_COALESCER_TTL_MS in decisions/search.ts).",
+      "Each finished engine search answer, per API process (CASE_LAW_SEARCH_ANSWERS_TTL_MS in decisions/search.ts).",
   },
 ] as const satisfies readonly BoundedDelay[];
 
@@ -257,9 +257,12 @@ export const DECISION_TEXT_PROCESSING_MODULES = [
   "handlers/case-law/decision-removal.ts",
   "handlers/case-law/erasure.ts",
   "handlers/case-law/withdraw-document.ts",
+  "handlers/case-law/ingestion/bulk-load/replace-precheck.ts",
+  "handlers/case-law/ingestion/bulk-load/stored-document.ts",
   "handlers/case-law/ingestion/pipeline/decision-plan.ts",
   "handlers/case-law/ingestion/pipeline/decision-row-update.ts",
   "handlers/case-law/ingestion/pipeline/document-canary.ts",
+  "handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts",
   "handlers/case-law/ingestion/reconciliation-engine.ts",
   "handlers/case-law/ingestion/replay.ts",
   "handlers/case-law/ingestion/shared-text-rule-replay.ts",

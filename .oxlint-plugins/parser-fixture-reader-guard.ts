@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import path from "node:path";
 
 import { PARSER_FIXTURE_OWNERS } from "../apps/api/src/tests/helpers/parser-fixture-owners.ts";
@@ -48,7 +48,7 @@ const importsParserModule = (source: string, filename: string): boolean =>
       : source,
   );
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "parser-fixture-reader-guard" },
   rules: {
     "parser-fixture-reader-guard": {
@@ -192,4 +192,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -16,6 +16,7 @@ import {
   VIEW_SORTS_MAX,
   WORKSPACES_PER_ORGANIZATION_MAX,
 } from "@stll/api-contract";
+import { SKILL_PROPOSAL_SUMMARY_MAX_CHARS } from "@stll/api-contract/agent-skills";
 import { TIME_MINIMUM_UNIT_MINUTES } from "@stll/api-contract/billing";
 import {
   CASE_LAW_BROWSE_COURTS_MAX,
@@ -224,6 +225,7 @@ export const LIMITS = {
   reformatRoleBlockIdMaxLength: 64,
   /** Role decisions one reformat call may carry. */
   reformatRoleDecisionsMax: 500,
+  /** One export or import may carry an entire organization’s library. */
   clausesPerOrganization: 500,
   clausesPageSizeDefault: 50,
   clausesPageSizeMax: 200,
@@ -264,7 +266,7 @@ export const LIMITS = {
   agentSkillResourceModelContextMaxChars:
     SKILL_PACKAGE_LIMITS.resourceModelContextMaxChars,
   /** Prose a proposal author writes to explain the change. */
-  agentSkillProposalSummaryMaxChars: 2000,
+  agentSkillProposalSummaryMaxChars: SKILL_PROPOSAL_SUMMARY_MAX_CHARS,
   /** Quoted source a comment anchors to, kept so the comment can be
    *  re-anchored once the text moves on. */
   agentSkillCommentAnchorTextMaxChars: 2000,
@@ -457,8 +459,7 @@ export const LIMITS = {
   contactsCount: 10_000,
   contactsPageSizeDefault: 50,
   contactsPageSizeMax: 100,
-  /** Max rows in one reviewed contact import batch (mirrors
-   *  clauseImportBatchLimit's role for clause JSON import). */
+  /** Max rows in one reviewed contact import batch. */
   contactsImportRowsMax: 500,
   /** Max characters in one imported contact's notes cell. */
   contactsImportNotesMaxChars: 50_000,
@@ -736,8 +737,6 @@ export const LIMITS = {
   mcpWindowAnonymizationCacheMaxBytes: 64 * 1024 * 1024,
   /** Wall-clock ceiling for writing one generated chat export to object storage. */
   chatExportObjectIoTimeoutMs: 30_000,
-  clauseExportLimit: 500,
-  clauseImportBatchLimit: 200,
   templateFillsRetentionDays: 365,
   caseLawMatterLinksPerWorkspace: 1000,
   legislationMatterLinksPerWorkspace: 1000,

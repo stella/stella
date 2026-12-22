@@ -420,9 +420,11 @@ const publicationOutcome = (
     case "workspace-not-active":
       return { status: "unavailable" } as const;
     case "replayed":
-      return panic(
-        "Collaboration publication cannot replay a derived comparison",
-      );
+      return {
+        status: "idempotent",
+        versionId: versionWrite.entityVersionId,
+        versionNumber: versionWrite.versionNumber,
+      } as const;
     default: {
       versionWrite satisfies never;
       return panic(`Unhandled version write: ${String(versionWrite)}`);

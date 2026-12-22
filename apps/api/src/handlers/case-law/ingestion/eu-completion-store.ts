@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 import { panic, Result, TaggedError } from "better-result";
 import {
   and,
@@ -33,6 +34,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
   caseLawIndexJobs,
+  caseLawSources,
   databaseBackfillStates,
   EU_COMPLETION_PAYLOAD_MAX_BYTES,
   EU_COMPLETION_REQUESTS_PER_HOUR,
@@ -60,6 +62,7 @@ import {
   transitionLifecycle,
   transitionLifecycleBatch,
 } from "@/api/lib/db/transitions";
+import { openPublisherHoldUntilMs } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -339,6 +342,7 @@ const verifyWrittenTx = async (
   if (receipt.writtenAt === null) {
     return "retryable";
   }
+  await lockCaseLawDecisionRows({ tx, decisionIds: [receipt.decisionId] });
   const row = (
     await tx
       .select({
@@ -355,7 +359,6 @@ const verifyWrittenTx = async (
           euCompletionDecisionNotWithdrawn(),
         ),
       )
-      .for("update")
       .limit(1)
   ).at(0);
   if (
@@ -650,6 +653,7 @@ const createWriteMarkerOperations = ({ now }: StoreContext) => {
     if (!(await assertApprovalTx(tx, receipt))) {
       panic("Completion canonical write lacks enabled supervised approval");
     }
+    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
     const row = (
       await tx
         .select({
@@ -659,7 +663,6 @@ const createWriteMarkerOperations = ({ now }: StoreContext) => {
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, decisionId))
-        .for("update")
         .limit(1)
     ).at(0);
     if (
@@ -1198,7 +1201,7 @@ const createReservationOperations = ({ transaction, now }: StoreContext) => {
             ),
           ),
         )
-        .orderBy(
+        .orderBy(() => [
           ...(cursor
             ? [
                 sql`CASE WHEN ${euCompletionReceipts.decisionId} > ${cursor}::uuid THEN 0 ELSE 1 END`,
@@ -1206,7 +1209,7 @@ const createReservationOperations = ({ transaction, now }: StoreContext) => {
             : []),
           asc(euCompletionReceipts.decisionId),
           asc(euCompletionReceipts.id),
-        )
+        ])
         .limit(limit);
       if (due.some((receipt) => receipt.status !== "publisher-refused")) {
         return due;
@@ -1362,12 +1365,12 @@ const createPayloadOperations = ({ transaction, now }: StoreContext) => {
       if (!receiptIsActive(receipt) && receipt.status !== "failed") {
         return "waiting";
       }
+      await lockCaseLawDecisionRows({ tx, decisionIds: [receipt.decisionId] });
       const document = (
         await tx
           .select({ notWithdrawn: euCompletionDecisionNotWithdrawn() })
           .from(caseLawDecisions)
           .where(eq(caseLawDecisions.id, receipt.decisionId))
-          .for("update")
           .limit(1)
       ).at(0);
       const withdrawn = document?.notWithdrawn === false;
@@ -1796,6 +1799,21 @@ const createGateOperations = ({ transaction, cleanup }: StoreContext) => {
         ? decodeCheckpoint({ cursor: row.cursor, batch: row.batch }).batch
         : initialBatchState();
     });
+  /** The hold that a loop of the source stored after a refusal. */
+  const loadPublisherHold = async (
+    sourceId: EuCompletionReceipt["sourceId"],
+  ): Promise<number | undefined> => {
+    const source = await transaction(async (tx) =>
+      (
+        await tx
+          .select({ untilMs: openPublisherHoldUntilMs })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, sourceId))
+          .limit(1)
+      ).at(0),
+    );
+    return source?.untilMs ?? undefined;
+  };
   const savePreflightGateState = async (batch: BatchState) =>
     await cleanup(async (tx) => {
       const write = replayWrite(euCompletionControls, { batch });
@@ -1894,6 +1912,7 @@ const createGateOperations = ({ transaction, cleanup }: StoreContext) => {
   return {
     loadPreflightGateState,
     loadSourceGateState,
+    loadPublisherHold,
     savePreflightGateState,
     recordTick,
     readSweepCursor,

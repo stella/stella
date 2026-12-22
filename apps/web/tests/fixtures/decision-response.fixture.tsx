@@ -12,6 +12,7 @@ import {
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
 import { DecisionText } from "@stll/decision-reader/decision-text";
 import type { ReaderDecision } from "@stll/decision-reader/reader-types";
@@ -49,6 +50,7 @@ const reader = v.object({
   fulltext: v.nullable(v.string()),
   language: v.string(),
   sourceAttributionUrl: v.nullable(v.string()),
+  sourceAttribution: v.exactOptional(sourceAttributionSchema),
   bodySource: v.exactOptional(decisionBodySourceSchema),
   judges: v.array(
     v.object({

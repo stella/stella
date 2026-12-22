@@ -63,11 +63,7 @@ if (!databaseUrl || !runPostgresTests) {
           );
           locked.resolve(undefined);
           await finish.promise;
-          await deletePersonalAiMemories({
-            tx,
-            currentUserId: userId,
-            retainedWorkspaceIds: [],
-          });
+          await deletePersonalAiMemories(tx, userId);
           await tx
             .update(user)
             .set({ deletedAt: new Date() })

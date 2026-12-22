@@ -50,7 +50,7 @@
 // are left alone, which is also what keeps `loadRows(1)` / `loadRows(2)` out
 // of scope.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName } from "./utils.ts";
 
@@ -193,7 +193,7 @@ const isBuilderChainUnion = (chains) =>
     ),
   );
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-awaited-builder-union" },
   rules: {
     "no-awaited-builder-union": {
@@ -279,4 +279,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -29,11 +29,7 @@
 //   if ((log?.closedAt ?? null) !== null) {}
 //   if (log?.closedAt === null) {}
 
-import {
-  type CreateOnceRule,
-  eslintCompatPlugin,
-  type ESTree,
-} from "@oxlint/plugins";
+import type { CreateOnceRule, ESTree, Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 export type ChainComparisonOperator = "===" | "!==" | "==" | "!=";
@@ -155,7 +151,7 @@ const ownedComparisonRule = (rule: OwnedRule): CreateOnceRule => ({
   },
 });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-optional-chain-null-compare" },
   rules: {
     "no-optional-chain-null-compare": ownedComparisonRule(
@@ -165,4 +161,4 @@ export default eslintCompatPlugin({
       "no-optional-chain-absent-match",
     ),
   },
-});
+} satisfies Plugin;

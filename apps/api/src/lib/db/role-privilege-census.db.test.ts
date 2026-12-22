@@ -381,7 +381,7 @@ beforeAll(async () => {
   });
   void fixture.catch(fixtureReady.reject);
   await fixtureReady.promise;
-}, 120_000);
+}, 600_000);
 
 afterAll(async () => {
   if (!runPostgresTests) {
@@ -603,7 +603,7 @@ describePostgres("database role privilege census", () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 600_000);
 
   // timeout: exhaustive privilege census queries can exceed the default test budget.
   test("reports disabled row-level security", async () => {

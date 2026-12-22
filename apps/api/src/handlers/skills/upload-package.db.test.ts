@@ -14,6 +14,7 @@ import { SKILL_PACKAGE_SIZE_CONSTRAINT } from "@/api/lib/db/constraint-refusals"
 import { escapeLike } from "@/api/lib/escape-like";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { skillBase } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
@@ -218,7 +219,11 @@ describe("skill package size", () => {
         Parameters<typeof createSkillResource.handler>[0]
       >({
         ...memberContext(),
-        body: { content: "abc", path: "references/over.md" },
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, asTestRaw(skillId)),
+          content: "abc",
+          path: "references/over.md",
+        },
         params: { skillId },
       }),
     );

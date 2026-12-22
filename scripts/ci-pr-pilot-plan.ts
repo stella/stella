@@ -28,6 +28,8 @@ export const PILOT_DEFERRED = [
   "ci-quick-checks",
   "docker-checks",
   "ci-browser",
+  "ci-browser-cancel",
+  "ci-checks-generated-cancel",
   "service-suites",
   "postgres-service-suites",
   "migration-upgrade-rehearsal",

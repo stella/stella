@@ -38,6 +38,33 @@ const astFor = (texts: string[]): DocumentAst => ({
   })),
 });
 
+test("absent and empty sections keep their shape without reading blocks", async () => {
+  const read = createDecisionSectionCache({ maxBytes: 1024 });
+  const ast = astFor(["Reasoning"]);
+  for (const sections of [null, []]) {
+    let visits = 0;
+    let loads = 0;
+    const options = {
+      key: JSON.stringify(sections),
+      ast: {
+        ...ast,
+        get blocks() {
+          visits += 1;
+          return ast.blocks;
+        },
+      },
+      readSections: async () => {
+        loads += 1;
+        return sections;
+      },
+    };
+    expect(await read(options)).toEqual(sections);
+    expect(await read(options)).toEqual(sections);
+    expect(visits).toBe(0);
+    expect(loads).toBe(1);
+  }
+});
+
 test("section block references preserve every classified citation choice", async () => {
   await assertProperty(
     "section block references preserve every classified citation choice",

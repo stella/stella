@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Forbid `JSON.parse()` directly on a localStorage/sessionStorage-sourced
 // string. Persisted-storage shapes drift across releases (a renamed
 // field, a stale key format, a value written by an older build); a raw
@@ -100,7 +100,7 @@ const isJsonParseCallee = (callee: unknown): boolean =>
   isIdentifier(callee.object, "JSON") &&
   isIdentifier(callee.property, "parse");
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-stored-json" },
   rules: {
     "no-raw-stored-json": {
@@ -249,4 +249,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

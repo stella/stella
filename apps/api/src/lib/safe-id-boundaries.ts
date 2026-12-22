@@ -1,5 +1,6 @@
 // parser-output-unchanged: shared SHA-256 ownership preserves derived ID bytes and UUID layout (sha256-storage-parity.test.ts compares each migrated boundary with the Node digest); search-history ID branding serves cursor pagination only; reader answer ID branding serves stored answers only.
 // parser-output-unchanged: conflict check ID branding serves cursor pagination only.
+// parser-output-unchanged: chat subagent run ID branding serves chat continuations only.
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { isUuid } from "@stll/uuid-codec";
@@ -255,6 +256,14 @@ export const brandPersistedChatThreadCompactionId = (
 export const brandPersistedChatMessageId = (
   chatMessageId: string,
 ): SafeId<"chatMessage"> => toSafeId<"chatMessage">(chatMessageId);
+
+/**
+ * A run a `spawn_subagents` continuation names: its input schema admits only
+ * a UUID, and claiming the run checks that the caller owns it in this chat.
+ */
+export const brandRequestedChatSubagentRunId = (
+  chatSubagentRunId: string,
+): SafeId<"chatSubagentRun"> => toSafeId<"chatSubagentRun">(chatSubagentRunId);
 
 export const brandPersistedCaseLawDecisionId = (
   caseLawDecisionId: string,

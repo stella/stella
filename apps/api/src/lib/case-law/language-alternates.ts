@@ -2,6 +2,10 @@ import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { pickCaseLawLanguageVersion } from "@stll/api-contract/case-law-reading-languages";
+import {
+  readUnbatched,
+  type TurnBatchedRead,
+} from "@stll/concurrency/turn-batched-read";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
@@ -191,6 +195,13 @@ const groupPublicDecisionLanguageAlternates = (
 type ReadPublicDecisionLanguageAlternatesOptions = {
   caseLawDb: CaseLawPublicReadDb;
   languageGroupKeys: readonly string[];
+  /**
+   * Joins the reads other pages of one call make in the same turn, so they
+   * cost one statement together. Absent: this page reads alone.
+   */
+  readTogether?:
+    | TurnBatchedRead<string, PublicDecisionLanguageAlternatesByGroup>
+    | undefined;
 };
 
 /**
@@ -278,19 +289,32 @@ export const readPreferredLanguageVersionIds = async ({
   return versions;
 };
 
+/** Every page's groups are read the same way: one scope for the whole call. */
+const ALTERNATES_BATCH_SCOPE = "language-alternates";
+
 /** Alternates for a page of hits, keyed by language group. */
 export const readPublicDecisionLanguageAlternatesByGroup = async ({
   caseLawDb,
   languageGroupKeys,
+  readTogether = readUnbatched,
 }: ReadPublicDecisionLanguageAlternatesOptions): Promise<PublicDecisionLanguageAlternatesByGroup> => {
   if (languageGroupKeys.length === 0) {
     return groupPublicDecisionLanguageAlternates([]);
   }
-  const rows = await caseLawDb(
-    async (tx) =>
-      await readPublicDecisionLanguageAlternatesQuery(tx, languageGroupKeys),
-  );
-  return groupPublicDecisionLanguageAlternates(rows);
+  // A batch's answer holds other pages' groups too; a page asks only for its own.
+  return await readTogether({
+    scope: ALTERNATES_BATCH_SCOPE,
+    items: new Map(languageGroupKeys.map((key) => [key, key])),
+    read: async (keys) =>
+      groupPublicDecisionLanguageAlternates(
+        await caseLawDb(
+          async (tx) =>
+            await readPublicDecisionLanguageAlternatesQuery(tx, [
+              ...keys.values(),
+            ]),
+        ),
+      ),
+  });
 };
 
 /**

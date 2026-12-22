@@ -165,7 +165,7 @@ const currentRegistry = (deploymentEnabled: boolean): CurrentRegistry => ({
 });
 
 describe("deployment command census", () => {
-  test("case-law coverage advertises the Council of Europe on its generated command", () => {
+  test("case-law coverage accepts jurisdictions in preparation on its generated command", () => {
     const coverage = leaves(catalogTree).find(
       (leaf) =>
         leaf.kind === "leaf" && leaf.spec.toolName === "case_law_coverage",
@@ -174,7 +174,7 @@ describe("deployment command census", () => {
       properties: {
         country: {
           "x-stella-agent-input": {
-            country: { admitted: expect.arrayContaining(["COE"]) },
+            country: { admitted: expect.arrayContaining(["COE", "ITA"]) },
           },
         },
       },

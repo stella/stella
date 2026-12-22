@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 /**
  * pl-uokik against rows and pages the register actually served.
  *
@@ -57,6 +56,7 @@ import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { PL_UOKIK_RULING_UNREAD } from "@stll/case-law-parsers/pl-uokik";
 import { load } from "@stll/html";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
 
 import {
@@ -590,9 +590,9 @@ describe("a decision", () => {
 describe("a decision with no text to read", () => {
   /** A PDF of one blank page: a text layer that states nothing, as a scan's. */
   const blankPdf = async (): Promise<Uint8Array> => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf.addPage();
-    return await pdf.save();
+    return pdf.bytes();
   };
 
   /** DOK-9/2011's row and page, with its decision file answered as given. */

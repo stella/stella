@@ -10,6 +10,8 @@ import { panic } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { sourceLineNumber } from "../../../scripts/source-line-number.ts";
+
 // Computed filesystem reads retain these repository Markdown inputs.
 export const CI_MARKDOWN_READER_INPUTS = [
   "apps/landing/src/content/blog/**/*.md",
@@ -588,7 +590,7 @@ const main = (): void => {
       if (hasExplicitAlt(tag) || tag.includes("{...")) {
         continue;
       }
-      const line = source.slice(0, offset).split("\n").length;
+      const line = sourceLineNumber(source, offset);
       failures.push(
         `${file.slice(SRC_ROOT.length + 1)}:${line}: <img> without an alt attribute`,
       );

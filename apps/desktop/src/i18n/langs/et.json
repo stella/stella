@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Koostab ajakannete selgitused, kui olete selle lubanud.",
     "billingDraftsTitle": "stella AI kavandid",
     "billingDraftsUnavailable": "stella AI kavandite seadeid ei saa praegu laadida.",
-    "billingDraftsWithdraw": "Võta nõusolek tagasi",
     "billingDraftsWithdrawPending": "stella AI on selles arvutis välja lülitatud. Tagasivõtmine saadetakse rakendusele stella kohe, kui see on kättesaadav.",
     "briefTouches": "Lühidalt avatud toimikud",
     "briefTouchesHint": "Toimikuid, mida salvestati vähem kui {duration}, ei soovitata. Lisage toimik ainult siis, kui tegite sel ajal selle kallal tööd.",
@@ -595,6 +594,24 @@
     "originalFormatting": "Algne vorming",
     "pasteTextAs": "Kleebi tekst kujul",
     "pause": "Peata salvestamine",
+    "pinSync": {
+      "accountFailed": "Seotud stella kontot ei saanud kinnitada. Uuesti proovimiseks ava see dialoogiaken uuesti.",
+      "accountRequired": "Ühenda esmalt oma konto stella seadetes.",
+      "checking": "Seotud konto kontrollimine…",
+      "choose": "Vali vähemalt üks rühm.",
+      "failed": "Neid rühmi ei saanud saata. Kontrolli, kas need sisaldavad lihtteksti, seejärel ava see dialoogiaken uuesti ja proovi veel kord.",
+      "nativeConfirm": "Kas saata valitud rühmade lihttekst sellele stella kontole?",
+      "publish": "Jaga kinnitatud üksuste rühmi",
+      "receive": "Sünkroonitud kinnitused",
+      "remove": "Eemalda sünkroonitud kinnitused",
+      "removeDescription": "Kas kustutada selle organisatsiooni sünkroonitud kinnitused? Kohalikud klipid jäävad arvutisse.",
+      "removeFailed": "Sünkroonitud kinnitusi ei saanud eemaldada. Proovi uuesti.",
+      "removed": "Sünkroonitud kinnitused eemaldati.",
+      "scope": "Seadmetega, kus oled sisse logitud samale stella kontole ja samasse organisatsiooni, jagatakse ainult valitud rühmade lihtteksti. Failid, pildid ja vormindatud tekst jäävad siia.",
+      "snapshot": "See asendab kõik varem sünkroonitud rühmad. Hilisemaid muudatusi ei sünkroonita automaatselt.",
+      "unavailable": "Ühtegi rühma pole sünkroonitud.",
+      "unlockFailed": "Sünkroonitud kinnitusi ei saanud laadida. Proovi rühmi töölauarakenduses uuesti jagada."
+    },
     "plainText": "Lihttekst",
     "plainTextPreview": "Lihtteksti eelvaade",
     "registryActiveTradeLicences": "Kehtivad tegevusload",
@@ -814,11 +831,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Tšehhi või slovaki keeles dikteeritud viited kirjutatakse nagu õigusaktides: „paragraf dva odstavec jedna písmeno a“ asemel tuleb „§ 2 odst. 1 písm. a)“.",
+      "description": "Dikteeritud viited kirjutatakse nagu õigusaktides: „paragrahvi kaks lõike üks punkt kolm“ asemel tuleb „§ 2 lõike 1 punkt 3“.",
       "title": "Õigusviidete vormindamine"
     },
     "cleanup": {
-      "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga. stella kaudu saadetakse teie organisatsiooni tehisintellekti teenusepakkujale ainult tekst, mitte heli; stella seda ei salvesta.",
+      "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "descriptionCloud": "stella AI parandab ka tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "title": "Paranda tehisintellektiga"
     },
@@ -831,9 +848,29 @@
     "cleanupModel": {
       "automatic": "Automaatne",
       "automaticDescription": "Kasutab teie organisatsiooni kiiret mudelit.",
-      "chosenDescription": "Kui see mudel vajab rohkem kui paar sekundit, sisestatakse tekst parandamata.",
+      "automaticDescriptionPlaced": "Pilves kasutab teie organisatsiooni kiiret mudelit. Kui valite siin mudeli, töötab valik Automaatne alati pilves.",
+      "chosenDescription": "Kui see mudel vajab liiga palju aega, sisestatakse tekst parandamata.",
       "title": "Tehisintellekti mudel",
       "withdrawn": "Valitud mudel pole enam saadaval, seega kasutab parandamine automaatset valikut."
+    },
+    "cleanupPlace": {
+      "cloud": "Pilv",
+      "cloudDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
+      "computer": "Teie arvuti",
+      "computerDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, selles arvutis oleva Claude Code’i kaudu teie enda Claude’i kontole. Kui Claude Code’i ei saa kasutada või see võtab liiga kaua aega, saadetakse sama stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
+      "lastInCloud": "Viimane parandamine toimus pilves.",
+      "nowInCloud": "Praegu toimub parandamine pilves.",
+      "reason": {
+        "answerRefused": "Claude Code’i vastust ei saanud kasutada.",
+        "failed": "Claude Code ei vastanud.",
+        "notConnected": "Claude Code ei ole sellesse arvutisse installitud või pole sisse logitud.",
+        "notOffered": "Claude Code ei ole teie kontol saadaval.",
+        "notPermitted": "Teie roll organisatsioonis ei hõlma tehisintellekti, seega sisestatakse dikteeritu tuvastatud kujul.",
+        "notReady": "Claude Code ei olnud õigeks ajaks valmis.",
+        "slower": "Pilv vastas esimesena.",
+        "usageLimit": "Teie Claude’i pakett on jõudnud kasutuslimiidini."
+      },
+      "title": "Töötab"
     },
     "cleanupStyle": {
       "casual": {
@@ -981,7 +1018,9 @@
     },
     "holdKey": {
       "description": "Hoidke ainult seda all, et dikteerida. Lühike vajutus või seda kasutav otsetee ei tee midagi.",
+      "openKeyboardSettings": "Ava klaviatuuriseaded",
       "right": "Parem {key}",
+      "systemResponds": "Ka macOS reageerib klahvile {shortcut}, näiteks avab emotikonide valija. Valige klaviatuuriseadetes (Keyboard) selle klahvi jaoks „Do Nothing“.",
       "title": "Allhoitav klahv",
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
@@ -1098,6 +1137,7 @@
     },
     "preview": {
       "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti Esc.",
+      "cleaningUpHint": "Teksti sisestamiseks tuvastatud kujul vajutage Esc.",
       "finishing": "Lõpetan…",
       "label": "Seni dikteeritud tekst",
       "listening": "Kuulan…",
@@ -1623,6 +1663,8 @@
       "offerStart": "Puhasta",
       "offerTitle": "Puhasta transkriptsioon tehisintellektiga",
       "partFailed": "Seda osa ei õnnestunud puhastada, seega kuvatakse see transkribeeritud kujul.",
+      "rememberFailed": "Parandust ei õnnestunud salvestada.",
+      "rememberFix": "Kas jätta „{from}“ → „{to}“ tulevasteks dikteerimisteks meelde?",
       "running": "Puhastan…",
       "saveMarkdown": "Vormindatud tekst (.md)",
       "saveText": "Lihttekst (.txt)",

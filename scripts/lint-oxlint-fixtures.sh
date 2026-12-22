@@ -44,18 +44,17 @@ bun scripts/refusal-code-ledger.ts --self-test
 bun scripts/refusal-code-ledger.ts --base "$base_ref"
 
 bash scripts/check-oxlint-node-loader.test.sh
-bash scripts/check-oxlint-node-loader.sh oxlint.design.config.ts
-# Oxlint RuleTester requires Node; Bun does not support its raw AST transfer.
-node scripts/check-oxlint-design-system.ts
+bash scripts/check-oxlint-node-loader.sh lint/design/oxlint.config.ts
+bun scripts/check-oxlint-design-system.ts
 
 # The rule sources sit outside every Turbo workspace, so no workspace `lint`
 # reaches them. The fixtures are excluded: they violate rules on purpose and
 # are linted on their own below. The file list comes from git for the reason
 # `lint-root-scripts.sh` gives: a directory target can silently match nothing.
 plugin_sources=()
-while IFS= read -r file; do
+while IFS= read -r -d '' file; do
   plugin_sources+=("${file}")
-done < <(git ls-files '.oxlint-plugins/*.ts' \
+done < <(bun scripts/git-path-list.ts tracked . '.oxlint-plugins/*.ts' \
   ':(exclude).oxlint-plugins/__fixtures__/**')
 
 if [[ ${#plugin_sources[@]} -eq 0 ]]; then

@@ -87,6 +87,7 @@
       "passed": "Zkontrolováno podle podkladů",
       "revised": "Zkontrolováno podle podkladů. Opravená verze následuje."
     },
+    "draftStorageFailed": "Obnovení konceptu není na tomto zařízení dostupné.",
     "edit": {
       "action": "Upravit",
       "cancel": "Zrušit",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Tento krok běží ve vašem prohlížeči na počítači, přes rozšíření stella. Dokončete ho tam, v aplikaci stella otevřete tuto konverzaci.",
     "elsewhereConnector": "Tento krok připojuje aplikaci. Z bezpečnostních důvodů se aplikace připojují v aplikaci stella na počítači, ne v mobilní aplikaci.",
-    "elsewhereOther": "Na tento krok nelze v této verzi aplikace odpovědět. Dokončete ho v aplikaci stella na počítači.",
+    "elsewhereReview": "Zkontrolujte navržené změny v editoru dokumentů. Pak se sem vraťte a obnovte chat.",
     "elsewhereSecret": "Tento krok potřebuje klíč. Z bezpečnostních důvodů se klíče přidávají v aplikaci stella na počítači, ne v mobilní aplikaci.",
+    "elsewhereUnreadable": "Aplikaci se nepodařilo načíst další krok. Obnovte chat nebo ho otevřete na webu.",
     "emptyDescription": "Zde se zobrazí nové konverzace a nedávná vlákna.",
     "emptyTitle": "Zatím žádné konverzace",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Nová konverzace",
     "noMatchesDescription": "Žádný název konverzace ani spisu neobsahuje „{search}“.",
     "noMatchesTitle": "Žádné odpovídající konverzace",
+    "openChatWeb": "Otevřít chat na webu",
     "pickDescription": "Vyberte vlákno ze seznamu nebo začněte nové tlačítkem +.",
     "pickFailed": "Výběr souborů se nepodařilo otevřít. Zkuste to znovu.",
     "pickTitle": "Vyberte konverzaci",
@@ -302,6 +305,7 @@
       "sendNow": "Odeslat hned"
     },
     "reasoning": "Uvažování",
+    "refreshChat": "Obnovit chat",
     "removeAttachment": "Odebrat {name}",
     "resend": "Odeslat znovu",
     "retry": "Zkusit znovu",
@@ -485,6 +489,7 @@
       "resolve_comment": "Řešení komentáře",
       "review_folder_consistency": "Kontrola konzistence složky",
       "run-stella-query": "Čtu data spisu",
+      "run_document_review": "Spustit kontrolu dokumentu",
       "run_playbook": "Spustit playbook",
       "save_clause": "Uložit ustanovení",
       "save_contact": "Uložit kontakt",
@@ -556,27 +561,43 @@
     },
     "details": "Podrobnosti",
     "edit": {
+      "cancel": "Ponechat stávající režim",
+      "closeUnconfirmed": "Není co uložit. Ukončení úprav se nepodařilo potvrdit.",
       "done": "Hotovo",
-      "finishFailed": "Změny jsou uložené, ale zatím z nich nevznikla nová verze. Klepněte znovu na Hotovo, nebo odejděte: příští úprava na ně naváže.",
+      "finishFailed": "Změny jsou uložené. Nepodařilo se ověřit, zda vznikla nová verze. Zkuste to znovu klepnutím na Hotovo nebo dokument znovu otevřete a zkontrolujte.",
+      "leaseLost": "Úpravy byly zastaveny. Pokud chcete pokračovat, dokument znovu otevřete. Když odejdete, přijdete o neuložené změny.",
       "leave": "Odejít",
+      "mode": "Režim úprav",
       "newerVersion": "Mezitím byla uložena novější verze tohoto dokumentu, úprava proto pokračuje z ní. To, co jste právě napsali, se nezachovalo.",
       "notSaved": "Zatím neuloženo",
       "notStored": "Poslední změny se nepodařilo uložit. Zůstaňte a zkuste to znovu, nebo odejděte bez nich.",
       "openFailed": "Tento dokument teď nelze upravit",
+      "read": "Pouze čtení",
+      "releaseRequest": "Tento dokument chce upravit někdo další. Chcete dokončit úpravy a uvolnit dokument?",
       "resumed": "Tento dokument máte rozpracovaný, úprava proto pokračuje odtamtud. To, co jste právě napsali, se nezachovalo.",
       "saved": "Uloženo",
       "saving": "Ukládání…",
+      "start": "Přímé úpravy",
       "stay": "Zůstat",
-      "takenOver": "Tento dokument teď upravuje někdo jiný. Změny od posledního uložení se nezachovaly."
+      "takenOver": "Tento dokument teď upravuje někdo jiný. Pokud odejdete, přijdete o neuložené změny.",
+      "track": "Sledovat změny"
     },
     "failedTitle": "Dokument nelze otevřít",
     "failure": {
-      "android": "V aplikaci pro Android zatím dokumenty otevřít nelze.",
+      "android": "Tento soubor nelze zobrazit v náhledu na Androidu.",
       "dataBoxUnreadable": "Soubor se nepodařilo přečíst jako datovou zprávu ani jako doručenku.",
       "failed": "Při otevírání se něco pokazilo. Zkuste to za chvíli znovu.",
       "noFile": "Tento dokument zatím nemá soubor.",
       "offline": "Jste offline. Připojte se k internetu a zkuste to znovu.",
-      "unsupported": "Pro otevírání dokumentů aktualizujte aplikaci."
+      "unsupported": "Chcete-li na tomto zařízení otevírat soubory, aktualizujte aplikaci stella."
+    },
+    "find": {
+      "close": "Zavřít hledání",
+      "failed": "Hledání se nezdařilo",
+      "next": "Další výskyt",
+      "noMatches": "Žádné shody",
+      "previous": "Předchozí výskyt",
+      "title": "Najít v dokumentu"
     },
     "fit": "Šířka",
     "openOriginal": "Otevřít originál",
@@ -585,7 +606,7 @@
     "previewDescription": "Tento soubor se otevře v systémovém náhledu.",
     "retry": "Zkusit znovu",
     "title": "Dokument",
-    "unrendered": "Tento dokument zde nelze zobrazit, systémový náhled ho ale možná otevře.",
+    "unrendered": "Dokument se nepodařilo zobrazit. Zkuste ho otevřít znovu.",
     "unscannedContent": {
       "encrypted": "Některé soubory uvnitř jsou chráněné heslem, a proto nebyly zkontrolovány na hrozby.",
       "unsupportedCompression": "Některé soubory uvnitř jsou komprimované ve formátu, který stella neumí přečíst, a proto nebyly zkontrolovány na hrozby."
@@ -705,13 +726,19 @@
     "languageAuto": "Automaticky",
     "languageAutoShort": "Auto",
     "letters": "Písmena",
+    "model": "Model diktování",
+    "modelDefault": "Výchozí server",
     "moreSymbols": "Další symboly",
     "newLine": "Nový řádek",
     "nextKeyboard": "Další klávesnice",
-    "openToDictate": "Klepnutím začnete diktovat. Otevře se aplikace stella a zapne mikrofon.",
+    "noEmoji": "Žádné odpovídající emoji",
+    "openToDictate": "Diktovat v aplikaci stella",
     "paste": "Vložit diktát",
+    "pins": "Synchronizované připnuté položky",
+    "pinsExpired": "stella → Další → Synchronizované připnuté položky → Zpřístupnit na klávesnici na 5 minut",
     "ready": "Klepněte a diktujte, nebo podržte a mluvte",
     "recording": "Poslouchám… klepnutím zastavíte",
+    "searchEmoji": "Hledat emoji",
     "shift": "Shift",
     "silent": "Nic nebylo slyšet.",
     "space": "mezera",
@@ -719,17 +746,34 @@
     "starting": "Spouštím…",
     "stop": "Zastavit",
     "symbols": "Čísla a symboly",
-    "transcribing": "Přepisuji…"
+    "timerChoose": "Vyberte časovač v aplikaci stella",
+    "timerDenied": "Přístup k časovačům byl odepřen",
+    "timerFailed": "Akce s časovačem se nezdařila",
+    "timerOffline": "Zkontrolujte připojení",
+    "timerPaused": "Časovač pozastaven",
+    "timerResumed": "Časovač znovu běží",
+    "timerSetup": "Časovače povolíte otevřením aplikace stella",
+    "timerStarted": "Časovač spuštěn",
+    "timerUnknown": "Před dalším pokusem zkontrolujte časovače",
+    "transcribing": "Přepisuji…",
+    "undo": "Zpět"
   },
   "keyboardDictation": {
     "androidSetupEnable": "Klepněte na Otevřít nastavení klávesnice a zapněte stella.",
     "androidSetupMic": "Povolte přístup k mikrofonu, aby klávesnice mohla přímo nahrávat.",
     "androidSetupSwitch": "Klepněte na Přepnout klávesnici nebo na ikonu klávesnice v libovolné aplikaci a vyberte stella.",
-    "fullAccessBody": "Klávesnice nesmí používat mikrofon, proto za ni nahrává a přepisuje aplikace stella, stejně jako v konverzaci. Plný přístup umožní klávesnici a aplikaci v tomto iPhonu předávat si začátek a konec diktátu i jeho text. Klávesnice si nic z toho, co píšete, neukládá a sama se k síti nepřipojuje.",
+    "fullAccessBody": "Díky plnému přístupu může klávesnice posílat aplikaci stella pokyny pro časovače, používat připnuté položky, které zpřístupníte, a komunikovat s aplikací při diktování. Při udržování mikrofonu v pohotovosti a při diktování v aplikaci se zvuk posílá k přepisu na server. Když je mikrofon vypnutý, zvolte „Diktovat v aplikaci stella“ a začněte diktovat v aplikaci. Klávesnice neukládá, co píšete.",
     "fullAccessNotSeen": "Klávesnice zatím neběžela s plným přístupem.",
     "fullAccessOn": "Klávesnice běží s plným přístupem.",
     "fullAccessTitle": "Proč plný přístup",
-    "layoutHint": "Písmena, která klávesnice stella píše. Podržením písmene vyberete diakritiku: ě š č ř ž ý á í é ú ů ď ť ň a slovenské ä ô ľ ĺ ŕ. Bez plného přístupu písmena píšou dál; potřebuje ho jen diktování a klávesnice pak použije rozložení podle jazyka iPhonu.",
+    "handoffFailed": "Otevřete klávesnici a znovu klepněte na mikrofon.",
+    "hapticsHint": "Vibrace kláves a diktování. Vypnuto zakáže veškerou haptickou odezvu.",
+    "hapticsLight": "Slabá",
+    "hapticsMedium": "Střední",
+    "hapticsOff": "Vypnuto",
+    "hapticsStrong": "Silná",
+    "hapticsTitle": "Haptická odezva",
+    "layoutHint": "Podržením písmene vyberete diakritiku. I bez plného přístupu můžete psát s rozložením podle jazyka iPhonu.",
     "layoutQwerty": "Anglická (QWERTY)",
     "layoutQwertz": "Česká (QWERTZ)",
     "layoutTitle": "Rozložení klávesnice",
@@ -747,7 +791,7 @@
     "switchKeyboard": "Přepnout klávesnici",
     "title": "Klávesnice stella",
     "warmActive": "Mikrofon zůstane zapnutý do {time}.",
-    "warmHint": "Po zvolenou dobu nechá stella po diktátu mikrofon zapnutý na pozadí, takže další diktát začne rovnou z klávesnice. iOS mezitím ukazuje indikátor mikrofonu. Nic se nenahrává ani neodesílá, dokud neklepnete na mikrofon na klávesnici. Při volbě Vypnuto otevře klávesnice pro každý diktát aplikaci stella.",
+    "warmHint": "Po zvolenou dobu nechá stella po diktátu mikrofon zapnutý na pozadí, takže další diktát začne rovnou z klávesnice. iOS mezitím ukazuje indikátor mikrofonu. Nic se nenahrává ani neodesílá, dokud neklepnete na mikrofon na klávesnici. Když je mikrofon vypnutý, zvolte „Diktovat v aplikaci stella“ a začněte diktovat v aplikaci.",
     "warmHours": "{hours, plural, one {# hodina} few {# hodiny} many {# hodiny} other {# hodin}}",
     "warmMinutes": "{minutes, plural, one {# minuta} few {# minuty} many {# minuty} other {# minut}}",
     "warmOff": "Vypnuto",
@@ -804,6 +848,20 @@
     "documents": "Dokumenty",
     "emptyDescription": "Zde se zobrazí dokumenty a úkoly tohoto spisu.",
     "emptyTitle": "Zatím tu nic není",
+    "fileActions": {
+      "current": "Aktuální umístění",
+      "loadFailed": "Složky se nepodařilo načíst.",
+      "move": "Přesunout…",
+      "moveHere": "Přesunout sem",
+      "name": "Název souboru",
+      "rename": "Přejmenovat",
+      "root": "Nejvyšší úroveň"
+    },
+    "filters": {
+      "all": "Vše",
+      "empty": "Žádné odpovídající položky",
+      "reset": "Zobrazit vše"
+    },
     "kind": {
       "document": "Dokument",
       "folder": "Složka",
@@ -933,6 +991,9 @@
   "more": {
     "timers": "Časovače"
   },
+  "network": {
+    "offline": "Offline · změny se synchronizují po připojení"
+  },
   "palette": {
     "noResults": "Nic neodpovídá „{query}“",
     "placeholder": "Hledejte spisy a konverzace, nebo spusťte příkaz"
@@ -941,18 +1002,37 @@
     "hideList": "Skrýt seznam",
     "showList": "Zobrazit seznam"
   },
+  "pinSync": {
+    "disable": "Odebrat z klávesnice",
+    "enable": "Zpřístupnit na klávesnici na 5 minut",
+    "enabled": "Tyto připnuté položky jsou na klávesnici stella dostupné až 5 minut.",
+    "failed": "Synchronizované připnuté položky se nepodařilo načíst. Zkuste skupiny znovu nasdílet z počítačové aplikace.",
+    "keyboardFailed": "Přístup klávesnice se nepodařilo změnit.",
+    "unavailable": "Zatím se nesynchronizovaly žádné skupiny."
+  },
   "quickDictation": {
     "activityReady": "Diktát je připraven",
     "activityReadyDetail": "Klepnutím zkontrolujete text v aplikaci stella",
     "activityRecording": "Diktujete",
     "activityRecordingDetail": "Klepněte na Hotovo a zkontrolujte text",
+    "cleanupFailed": "Text se nepodařilo upravit. Koncept zůstal beze změny.",
     "copied": "Zkopírováno",
     "copy": "Kopírovat",
+    "copyFailed": "Text se nepodařilo zkopírovat.",
+    "discardFailed": "Nahrávku se nepodařilo smazat. Zkuste to znovu.",
     "documentName": "Diktát {when}",
+    "export": "Uložit",
+    "exportMarkdown": "Soubor Markdown (.md)",
+    "exportText": "Textový soubor (.txt)",
     "none": "Žádný diktát nečeká. Začněte tlačítkem Akce, Siri nebo v Ovládacím centru.",
     "noneTitle": "Není co zkontrolovat",
+    "openFailed": "Nahrávku se nepodařilo otevřít. Zkuste to znovu.",
+    "raw": "Původní",
+    "record": "Nahrát diktát",
+    "saveDocx": "Dokument Word (.docx)",
     "saveFailed": "Text se nepodařilo připravit k uložení. Zkuste to znovu.",
     "sendToChat": "Poslat do chatu",
+    "shareFailed": "Text se nepodařilo sdílet.",
     "text": "Nadiktovaný text"
   },
   "role": {
@@ -1020,7 +1100,7 @@
     "dictationBuiltInMicrophone": "Vždy používat mikrofon iPhonu",
     "dictationBuiltInMicrophoneHint": "Nahrává mikrofonem iPhonu, i když jsou připojená sluchátka AirPods nebo auto, takže hrají dál v plné kvalitě a nepřepnou se do režimu hovoru.",
     "dictationCitations": "Formátovat právní citace",
-    "dictationCitationsHint": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
+    "dictationCitationsHint": "Nadiktované citace se zapíšou jako v právních předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
     "dictationCleanup": "Upravit pomocí AI",
     "dictationCleanupHint": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“. Jen text, ne zvuk, jde přes aplikaci stella k poskytovateli AI vaší organizace; stella ho neukládá.",
     "dictationEnabled": "Diktování na tomto zařízení",
@@ -1173,6 +1253,7 @@
     "loadMoreFailed": "Další úkoly se nepodařilo načíst.",
     "loadOneFailed": "Úkol se nepodařilo načíst.",
     "markDone": "Označit jako hotové",
+    "markedDone": "Úkol dokončen",
     "matterTitle": "Spis",
     "mattersFailed": "Vaše spisy se nepodařilo načíst.",
     "membersFailed": "Členy spisu se nepodařilo načíst.",
@@ -1192,6 +1273,7 @@
     "priorityTitle": "Priorita",
     "readOnly": "Tento úkol pochází z propojeného kalendáře a zde jej nelze měnit.",
     "reopen": "Znovu otevřít",
+    "reopened": "Úkol znovu otevřen",
     "retry": "Zkusit znovu",
     "saveFailed": "Změnu se nepodařilo uložit. Zkuste to znovu.",
     "show": {
@@ -1228,6 +1310,10 @@
     "startTimer": "Spustit časovač",
     "title": "Časovače",
     "unavailable": "Vaše organizace nemá zapnuté vykazování času."
+  },
+  "updates": {
+    "ready": "Aktualizace je připravena",
+    "restart": "Restartovat"
   },
   "writes": {
     "consentNeeded": "Aby aplikace mohla provádět změny, potřebuje stella vaše svolení. Přihlaste se znovu a udělte ho.",

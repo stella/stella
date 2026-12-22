@@ -9,6 +9,7 @@ import type { UiLocale } from "@stll/locales";
 import { account, member, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/types";
+import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   withAggregateRowQuery,
@@ -185,17 +186,20 @@ export const hasCredentialAccount = async (
   userId: SafeId<"user">,
 ): Promise<boolean> => await hasAccountForProvider(userId, "credential");
 
-/** The id of the account registered under `email`, if one exists. */
-export const findAccountIdByEmail = async (
-  email: string,
-): Promise<string | undefined> => {
+/** Sign-in policy and email delivery share one pre-session account read. */
+export const findSignInAccountByEmail = async (email: string) => {
   const rows = await rootDb
-    .select({ id: user.id })
+    .select({ id: user.id, locale: user.locale })
     .from(user)
     .where(eq(user.email, email))
     .limit(1);
-  return rows.at(0)?.id;
+  return rows.at(0);
 };
+
+/** The id of the account registered under `email`, if one exists. */
+export const findAccountIdByEmail = async (
+  email: string,
+): Promise<string | undefined> => (await findSignInAccountByEmail(email))?.id;
 
 /**
  * The account an address names and whether it confirmed that address,
@@ -263,6 +267,59 @@ export const shareAccountRow = async (
   });
 };
 
+export const readAccountAccess = async (
+  db: Pick<Transaction, "select">,
+  userId: SafeId<"user">,
+) => {
+  const [row] = await db
+    .select({ pauseId: user.accessPauseId })
+    .from(user)
+    .where(and(eq(user.id, userId), isNull(user.deletedAt)))
+    .limit(1);
+  return row;
+};
+
+type AccountAccessChange = {
+  userId: SafeId<"user">;
+  caseId: string;
+} & ({ action: "pause" } | { action: "resume"; pauseId: string });
+
+/** The case reference joins the account receipt to the operator's private decision. */
+export const changeAccountAccess = async (
+  tx: Transaction,
+  change: AccountAccessChange,
+) => {
+  const { userId, caseId } = change;
+  await lockAccountRow(tx, userId);
+  const current = await readAccountAccess(tx, userId);
+  if (!current) {
+    return { status: "missing" } as const;
+  }
+  if (change.action === "pause" && current.pauseId !== null) {
+    return { status: "already-paused", pauseId: current.pauseId } as const;
+  }
+  if (change.action === "resume" && change.pauseId !== current.pauseId) {
+    return { status: "stale" } as const;
+  }
+  const pauseId =
+    change.action === "pause" ? Bun.randomUUIDv7() : change.pauseId;
+  await tx
+    .update(user)
+    .set({ accessPauseId: change.action === "pause" ? pauseId : null })
+    .where(eq(user.id, userId));
+  await createBackgroundAuditRecorder({ account: { userId } })(tx, {
+    type:
+      change.action === "pause"
+        ? "account.access.paused"
+        : "account.access.resumed",
+    resourceId: [pauseId, caseId].join(":"),
+  });
+  return {
+    status: change.action === "pause" ? "paused" : "resumed",
+    pauseId,
+  } as const;
+};
+
 /** Share the erasure lock before starting or completing account-owned work. */
 export const lockActiveAccountRow = async (
   tx: Transaction,
@@ -274,10 +331,17 @@ export const lockActiveAccountRow = async (
     id: userId,
     mode: "no key update",
     select: (lockedTx) =>
-      lockedTx.select({ id: user.id, deletedAt: user.deletedAt }).from(user),
+      lockedTx
+        .select({
+          id: user.id,
+          deletedAt: user.deletedAt,
+          accessPauseId: user.accessPauseId,
+        })
+        .from(user),
   });
   const row = result.rows.at(0);
-  if (row === undefined || row.deletedAt !== null) {
+  const isActive = row?.deletedAt === null && row.accessPauseId === null;
+  if (!isActive) {
     abortTransaction(
       new HandlerError({
         status: 404,
@@ -316,6 +380,7 @@ const ACCOUNT_ROW_ERASURE = {
   emailUndeliverableAddress: "written",
   emailUndeliverableReason: "written",
   emailUndeliverableAt: "written",
+  accessPauseId: "written",
   deletedAt: "written",
   createdAt: "kept",
   updatedAt: "kept",
@@ -350,6 +415,7 @@ export const anonymizeDeletedAccountRow = async (
       emailUndeliverableAddress: null,
       emailUndeliverableReason: null,
       emailUndeliverableAt: null,
+      accessPauseId: null,
       deletedAt: new Date(),
     } satisfies Record<WrittenAccountRowField, unknown>)
     .where(eq(user.id, userId));
@@ -544,7 +610,8 @@ export const writeNotificationOverrides = async (
           .from(user),
     });
     const row = locked.rows.at(0);
-    if (row === undefined || row.deletedAt !== null) {
+    const isActive = row?.deletedAt === null;
+    if (!isActive) {
       return null;
     }
     const next = change(parseNotificationOverrides(row.notificationOverrides));

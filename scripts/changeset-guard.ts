@@ -23,7 +23,11 @@
 // CI runs that same relevance check; empty entries remain valid no-release
 // intent.
 //
-//   bun scripts/changeset-guard.ts [--base origin/main] [--packages-only]
+//   bun scripts/changeset-guard.ts [--base <ref>] [--packages-only]
+//
+// A base named with --base must be readable, or the guard fails. Without one
+// it compares with origin/main, and says so when a clone lacks that and the
+// check is skipped.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -148,6 +152,22 @@ const releaseFileMatcher = (
   return (file) => matchers.some((matcher) => matchesRelease(matcher, file));
 };
 
+/**
+ * Whether the guard has nothing to decide: no gated file, no root manifest
+ * (whose catalogs packages ship) and no changeset entry changed. Every later
+ * read only refines one of those three.
+ */
+export const hasNoReleaseInput = (
+  changedFiles: readonly string[],
+  { releasePaths }: ChangesetPolicy,
+): boolean => {
+  const isRelease = releaseFileMatcher(releasePaths);
+  return !changedFiles.some(
+    (file) =>
+      file === ROOT_MANIFEST || isChangesetEntry(file) || isRelease(file),
+  );
+};
+
 export const isChangesetEntry = (file: string): boolean =>
   file.startsWith(CHANGESET_DIRECTORY) &&
   file.endsWith(CHANGESET_EXTENSION) &&
@@ -244,12 +264,14 @@ export const parseWorkspaceCatalogs = (
   const versions: [string, string][] = [];
   for (const source of sources) {
     const named = source["catalogs"];
-    versions.push(
+    for (const item of [
       ...catalogVersions(source["catalog"], DEFAULT_CATALOG),
       ...Object.entries(isJsonObject(named) ? named : {}).flatMap(
         ([name, catalog]) => catalogVersions(catalog, name),
       ),
-    );
+    ]) {
+      versions.push(item);
+    }
   }
   return new Map(versions);
 };
@@ -574,7 +596,11 @@ export const report = (verdict: ChangesetVerdict): number => {
   }
 };
 
-type GitRun = { readonly ok: boolean; readonly stdout: string };
+type GitRun = {
+  readonly ok: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+};
 
 const git = (args: readonly string[], cwd = REPO_ROOT): GitRun => {
   const result = Bun.spawnSync(["git", ...args], {
@@ -582,7 +608,11 @@ const git = (args: readonly string[], cwd = REPO_ROOT): GitRun => {
     stdout: "pipe",
     stderr: "pipe",
   });
-  return { ok: result.exitCode === 0, stdout: result.stdout.toString() };
+  return {
+    ok: result.exitCode === 0,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  };
 };
 
 const gitPaths = (args: readonly string[], cwd = REPO_ROOT): string[] => {
@@ -640,23 +670,77 @@ const commitOf = (ref: string): string | null => {
   return result.ok ? result.stdout.trim() : null;
 };
 
-const hasCommit = (ref: string): boolean => commitOf(ref) !== null;
+const listedFiles = new Map<string, ReadonlySet<string>>();
 
-/** A file as committed at `ref`, or null when it is not there. */
+/** Every path in `ref`'s tree, listed once per ref. */
+const filesAt = (ref: string): ReadonlySet<string> => {
+  const listed =
+    listedFiles.get(ref) ??
+    new Set(gitPaths(["ls-tree", "-r", "-z", "--name-only", ref]));
+  listedFiles.set(ref, listed);
+  return listed;
+};
+
+const readFiles = new Map<string, string>();
+
+/**
+ * Read many files at `ref` in one batch. When it fails, `readAt` reads each
+ * file alone and names the one it cannot read. Loaded on use, like the derived
+ * inputs, to stay out of the sources the no-install runner verifies.
+ */
+const prefetchFiles = async (
+  ref: string,
+  files: readonly string[],
+): Promise<void> => {
+  const { readRevisionFiles } =
+    await import("../packages/scripts/src/git-objects");
+  const read = readRevisionFiles({
+    repository: REPO_ROOT,
+    revision: ref,
+    files,
+    missingObjects: "fetch",
+  });
+  if (read.type === "failed") {
+    return;
+  }
+  const decoder = new TextDecoder();
+  for (const [file, bytes] of read.contents) {
+    readFiles.set(`${ref}:${file}`, decoder.decode(bytes));
+  }
+};
+
+/**
+ * A file as committed at `ref`, or null when the commit holds no such file. A
+ * failed read is not a missing file: it would drop the package from the check.
+ * (The no-install runner loads this module, so it cannot use the reader in
+ * ledger-membership.ts.)
+ */
 const readAt = (ref: string, file: string): string | null => {
+  if (!filesAt(ref).has(file)) {
+    return null;
+  }
+  const prefetched = readFiles.get(`${ref}:${file}`);
+  if (prefetched !== undefined) {
+    return prefetched;
+  }
   const result = git(["show", `${ref}:${file}`]);
-  return result.ok ? result.stdout : null;
+  return result.ok
+    ? result.stdout
+    : panic(
+        `Could not read ${file} at ${ref}. Make the commit's files local with \`bash scripts/prefetch-comparison-objects.sh ${ref} -- ${file}\`, then run the guard again.`,
+      );
 };
 
 const manifestVersion = (text: string | null, file: string): unknown =>
   text === null ? undefined : parseJsonObject(text, file)["version"];
 
 /** Packages whose own version changed between the ref and HEAD. */
-const releasedSince = (
+const releasedSince = async (
   policy: ChangesetPolicy,
   ref: string,
-): ReadonlySet<string> =>
-  new Set(
+): Promise<ReadonlySet<string>> => {
+  await prefetchFiles(ref, policy.packageFiles);
+  return new Set(
     [...packageDirectories(policy)].flatMap(([name, directory]) => {
       const file = `${directory}package.json`;
       return manifestVersion(readAt(ref, file), file) ===
@@ -665,15 +749,20 @@ const releasedSince = (
         : [name];
     }),
   );
+};
 
 /** Release-gated manifests at HEAD, keyed by path. */
-const readManifests = (policy: ChangesetPolicy): ReadonlyMap<string, string> =>
-  new Map(
+const readManifests = async (
+  policy: ChangesetPolicy,
+): Promise<ReadonlyMap<string, string>> => {
+  await prefetchFiles("HEAD", [ROOT_MANIFEST, ...policy.packageFiles]);
+  return new Map(
     policy.packageFiles.flatMap((file): [string, string][] => {
       const text = readAt("HEAD", file);
       return text === null ? [] : [[file, text]];
     }),
   );
+};
 
 /**
  * The commit a package's current version was published from. The publish
@@ -695,7 +784,7 @@ const resolvePublishedReference = (
   if (tagged !== null) {
     return { reference: tag, commit: tagged };
   }
-  const versionCommit = git([
+  const versionHistory = git([
     "log",
     "-1",
     "--format=%H",
@@ -703,7 +792,13 @@ const resolvePublishedReference = (
     "HEAD",
     "--",
     manifestFile,
-  ]).stdout.trim();
+  ]);
+  if (!versionHistory.ok) {
+    return panic(
+      `Could not read the history of ${manifestFile} at HEAD. Make it local with \`bash scripts/prefetch-comparison-objects.sh --history -- ${manifestFile}\`, then run the guard again.`,
+    );
+  }
+  const versionCommit = versionHistory.stdout.trim();
   return versionCommit === ""
     ? null
     : {
@@ -790,7 +885,7 @@ const readPublishedChanges = (
  * failing in CI. Fetching one branch without tags keeps it under a second;
  * offline, the local ref is used as it is.
  */
-const resolveBase = (base: string): string | null => {
+const refreshBase = (base: string): void => {
   const separator = base.indexOf("/");
   if (separator > 0) {
     git([
@@ -801,11 +896,28 @@ const resolveBase = (base: string): string | null => {
       base.slice(separator + 1),
     ]);
   }
-  return hasCommit(base) ? base : null;
+};
+
+type Comparison =
+  | { readonly ok: true; readonly mergeBase: string }
+  | { readonly ok: false; readonly reason: string };
+
+const resolveComparison = (base: string): Comparison => {
+  refreshBase(base);
+  if (commitOf(base) === null) {
+    return { ok: false, reason: "it is not a commit in this checkout" };
+  }
+  const result = git(["merge-base", base, "HEAD"]);
+  return result.ok
+    ? { ok: true, mergeBase: result.stdout.trim() }
+    : {
+        ok: false,
+        reason: result.stderr.trim() || "it shares no history with HEAD here",
+      };
 };
 
 const parseArgs = (args: readonly string[]) => {
-  let base = DEFAULT_BASE;
+  let named: string | undefined;
   let check: "all" | "packages" = "all";
   const argv = args.values();
   for (const argument of argv) {
@@ -820,9 +932,44 @@ const parseArgs = (args: readonly string[]) => {
     if (value === undefined) {
       return panic("--base requires a git ref");
     }
-    base = value;
+    named = value;
   }
-  return { base, check };
+  return { named, check };
+};
+
+export const sharedBuildInputs = (
+  policy: ChangesetPolicy,
+  manifests: ReadonlyMap<string, string>,
+): DerivedReleaseInputs[] => {
+  const scripts = policy.releasePaths.filter((file) =>
+    file.startsWith("scripts/"),
+  );
+  return [...packageDirectories(policy)].flatMap(([packageName, directory]) => {
+    const file = `${directory}package.json`;
+    const text = manifests.get(file);
+    if (text === undefined) {
+      return [];
+    }
+    const commands = parseJsonObject(text, file)["scripts"];
+    if (!isJsonObject(commands) || typeof commands["build"] !== "string") {
+      return [];
+    }
+    const args = commands["build"].split(/\s+/u);
+    const inputs = scripts.filter((script) =>
+      args.some((arg) => path.posix.join(directory, arg) === script),
+    );
+    if (inputs.length === 0) {
+      return [];
+    }
+    return [
+      {
+        packageName,
+        label: "shared build scripts",
+        sources: (files: readonly string[]) =>
+          files.filter((input) => inputs.includes(input)),
+      },
+    ];
+  });
 };
 
 /**
@@ -830,34 +977,55 @@ const parseArgs = (args: readonly string[]) => {
  * this module and verifies every source it loads against the pull request's
  * base; this keeps the often-edited generator manifest out of that set.
  */
-const loadDerivedInputs = async (): Promise<
-  readonly DerivedReleaseInputs[]
-> => {
+const loadDerivedInputs = async (
+  policy: ChangesetPolicy,
+  manifests: ReadonlyMap<string, string>,
+): Promise<readonly DerivedReleaseInputs[]> => {
   const { CAPABILITY_CATALOG_RELEASE_INPUTS } =
     await import("./capability-catalog-sources");
-  return [CAPABILITY_CATALOG_RELEASE_INPUTS];
+  return [
+    CAPABILITY_CATALOG_RELEASE_INPUTS,
+    ...sharedBuildInputs(policy, manifests),
+  ];
+};
+
+/** What HEAD changed since `base` as this clone knows it, or null. */
+const changedSinceLocal = (base: string): readonly string[] | null => {
+  const result = git([
+    "diff",
+    "--no-renames",
+    "--name-only",
+    "-z",
+    `${base}...HEAD`,
+  ]);
+  return result.ok ? result.stdout.split("\0").filter(Boolean) : null;
 };
 
 const main = async (args: readonly string[]): Promise<number> => {
-  const { base, check } = parseArgs(args);
-  const resolved = resolveBase(base);
-  if (resolved === null) {
-    process.stderr.write(
-      `changeset-guard: skipped, ${base} is not available locally.\n`,
-    );
-    return 0;
-  }
-
-  const mergeBase = git(["merge-base", resolved, "HEAD"]).stdout.trim();
-  if (mergeBase === "") {
-    process.stderr.write(
-      `changeset-guard: skipped, no merge base with ${resolved}.\n`,
-    );
-    return 0;
-  }
-
+  const { named, check } = parseArgs(args);
+  const base = named ?? DEFAULT_BASE;
   const policy = loadChangesetPolicy();
-  const derivedInputs = await loadDerivedInputs();
+  // Most pushes touch nothing released, which one local diff shows. A stale
+  // base can hide only a branch that undoes a newer release change; CI compares
+  // with the current base, so that case does not cost every push a fetch.
+  const local = named === undefined ? changedSinceLocal(base) : null;
+  if (local !== null && hasNoReleaseInput(local, policy)) {
+    return check === "packages" ? 0 : report({ status: "not-required" });
+  }
+  const comparison = resolveComparison(base);
+  if (!comparison.ok) {
+    if (named !== undefined) {
+      return panic(
+        `Cannot compare with --base "${named}": ${comparison.reason}. Fetch it with its full history (\`git fetch origin ${named === "" ? "<base>" : named.replace(/^origin\//u, "")}\`, and \`git fetch --unshallow\` in a shallow clone), then run the guard again.`,
+      );
+    }
+    process.stderr.write(
+      `changeset-guard: skipped, cannot compare with ${base}: ${comparison.reason}. Run \`git fetch origin main\` to check before CI does.\n`,
+    );
+    return 0;
+  }
+  const { mergeBase } = comparison;
+
   const diff = readChangesetDiff({ mergeBase, root: REPO_ROOT });
   const entries = gitPaths([
     "diff",
@@ -879,7 +1047,8 @@ const main = async (args: readonly string[]): Promise<number> => {
       }
       return { file, contents: result.stdout };
     });
-  const manifests = readManifests(policy);
+  const manifests = await readManifests(policy);
+  const derivedInputs = await loadDerivedInputs(policy, manifests);
   // A tree without a root manifest has no catalogs to compare.
   const headRoot = readAt("HEAD", ROOT_MANIFEST) ?? NO_CATALOGS;
   const catalogInputs = diff.changedFiles.includes(ROOT_MANIFEST)
@@ -890,7 +1059,7 @@ const main = async (args: readonly string[]): Promise<number> => {
           before: readAt(mergeBase, ROOT_MANIFEST) ?? NO_CATALOGS,
           after: headRoot,
         }),
-        releasedSince(policy, mergeBase),
+        await releasedSince(policy, mergeBase),
       )
     : [];
   const notes = checkChangesetPackages({

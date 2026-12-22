@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Drafts time entry descriptions once you allow it.",
     "billingDraftsTitle": "stella AI drafts",
     "billingDraftsUnavailable": "stella AI draft settings cannot be loaded right now.",
-    "billingDraftsWithdraw": "Withdraw consent",
     "billingDraftsWithdrawPending": "stella AI is off on this computer. Your withdrawal is sent to stella as soon as it can be reached.",
     "briefTouches": "Brief touches",
     "briefTouchesHint": "Matters recorded for less than {duration} are not suggested. Add one only if that time was work on it.",
@@ -595,6 +594,24 @@
     "originalFormatting": "Original formatting",
     "pasteTextAs": "Paste text as",
     "pause": "Pause capture",
+    "pinSync": {
+      "accountFailed": "Couldn’t verify your linked stella account. Reopen this dialog to try again.",
+      "accountRequired": "Connect your account in stella settings first.",
+      "checking": "Checking the linked account…",
+      "choose": "Select at least one group.",
+      "failed": "Couldn’t send these groups. Check that they contain plain text, then reopen this dialog and try again.",
+      "nativeConfirm": "Send plain text from the selected groups to this stella account?",
+      "publish": "Share pin groups",
+      "receive": "Synced pins",
+      "remove": "Remove synced pins",
+      "removeDescription": "Delete your synced pins for this organization? Your local clips will stay on this computer.",
+      "removeFailed": "Couldn’t remove synced pins. Try again.",
+      "removed": "Synced pins removed.",
+      "scope": "Only plain text from selected groups is shared with devices signed into this stella account and organization. Files, images and rich text stay here.",
+      "snapshot": "This replaces all previously synced groups. Later changes won’t sync automatically.",
+      "unavailable": "No groups have been synced.",
+      "unlockFailed": "Couldn’t load your synced pins. Try sharing the groups again from desktop."
+    },
     "plainText": "Plain text",
     "plainTextPreview": "Plain text preview",
     "registryActiveTradeLicences": "Active trade licences",
@@ -814,11 +831,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citations dictated in Czech or Slovak are written as in legislation: “paragraf dva odstavec jedna písmeno a” becomes “§ 2 odst. 1 písm. a)”.",
+      "description": "Citations you dictate are written the way legal texts write them: “section two subsection one paragraph a” becomes “section 2(1)(a)”.",
       "title": "Format legal citations"
     },
     "cleanup": {
-      "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email. Only the text, not the audio, is sent through stella to your organization’s AI provider; stella does not store it.",
+      "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "descriptionCloud": "stella AI also fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "title": "Clean up with AI"
     },
@@ -831,9 +848,29 @@
     "cleanupModel": {
       "automatic": "Automatic",
       "automaticDescription": "Uses your organization’s fast model.",
-      "chosenDescription": "If this model takes more than a few seconds, the text is typed without cleanup.",
+      "automaticDescriptionPlaced": "In the cloud, uses your organization’s fast model. If you choose a model here, Automatic always runs in the cloud.",
+      "chosenDescription": "If this model takes too long, the text is typed without cleanup.",
       "title": "AI model",
       "withdrawn": "The model you chose is no longer available, so cleanup uses Automatic."
+    },
+    "cleanupPlace": {
+      "cloud": "Cloud",
+      "cloudDescription": "The text, not the audio, is sent through stella to your organization’s AI provider, with your custom words, your instructions and what you share below; stella does not store it.",
+      "computer": "Your computer",
+      "computerDescription": "The text, not the audio, goes to your own Claude account through Claude Code on this computer, with your custom words, your instructions and what you share below. If Claude Code cannot be used or takes too long, the same is sent through stella to your organization’s AI provider; stella does not store it.",
+      "lastInCloud": "The last cleanup ran in the cloud.",
+      "nowInCloud": "Cleanup runs in the cloud for now.",
+      "reason": {
+        "answerRefused": "The answer from Claude Code could not be used.",
+        "failed": "Claude Code did not respond.",
+        "notConnected": "Claude Code is not installed or not signed in on this computer.",
+        "notOffered": "Claude Code is not available for your account.",
+        "notPermitted": "Your role in the organization does not include AI, so dictations are typed as heard.",
+        "notReady": "Claude Code was not ready in time.",
+        "slower": "The cloud answered first.",
+        "usageLimit": "Your Claude plan has reached its usage limit."
+      },
+      "title": "Runs on"
     },
     "cleanupStyle": {
       "casual": {
@@ -981,7 +1018,9 @@
     },
     "holdKey": {
       "description": "Hold it on its own to dictate. A quick tap, or a shortcut that uses it, does nothing.",
+      "openKeyboardSettings": "Open Keyboard settings",
       "right": "Right {key}",
+      "systemResponds": "macOS also responds to {shortcut}, for example by opening the emoji picker. In Keyboard settings, choose “Do Nothing” for this key.",
       "title": "Key to hold",
       "unavailable": "stella cannot watch {shortcut} on this computer. Choose another key.",
       "waiting": "stella notices {shortcut} once it has Accessibility access."
@@ -1098,6 +1137,7 @@
     },
     "preview": {
       "cancelAgain": "Press Esc again to discard this dictation.",
+      "cleaningUpHint": "Press Esc to type the text as heard.",
       "finishing": "Finishing…",
       "label": "What you have said so far",
       "listening": "Listening…",
@@ -1623,6 +1663,8 @@
       "offerStart": "Clean up",
       "offerTitle": "Clean up the transcript with AI",
       "partFailed": "This part could not be cleaned up, so it is shown as transcribed.",
+      "rememberFailed": "The fix could not be saved.",
+      "rememberFix": "Remember “{from}” → “{to}” for future dictations?",
       "running": "Cleaning up…",
       "saveMarkdown": "Formatted text (.md)",
       "saveText": "Plain text (.txt)",

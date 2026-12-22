@@ -1,22 +1,36 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic } from "better-result";
 
-import type { AgentInputPlaceholderPolicy } from "@stll/agent-input";
+import type {
+  AgentInputNormalizationIssue,
+  AgentInputPlaceholderPolicy,
+} from "@stll/agent-input";
 import {
+  AGENT_INPUT_REFUSAL_REASON,
   normalizeAgentInput,
   withNullOptionalsOmitted,
 } from "@stll/agent-input";
+import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
+import { pushEach } from "@stll/collections";
 import { MCP_AGENT_INPUT_READERS } from "@stll/legal-atlas/agent-input-readers";
 
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
-import type { McpValidationIssue } from "@/api/mcp/error-codes";
+import { refusalIssues } from "@/api/mcp/error-codes";
+import type {
+  McpValidationIssue,
+  McpValidationIssues,
+} from "@/api/mcp/error-codes";
+import {
+  boundaryInputSchema,
+  type BoundaryTool,
+} from "@/api/mcp/opaque-cursor-markers";
 import { MCP_NOTE_AUDIENCE } from "@/api/mcp/tool-note-audience";
 import type { InternalToolErrorResult } from "@/api/mcp/tool-types";
 import { structuredErrorResult } from "@/api/mcp/tool-utils";
 
 type BoundaryNormalizationResult<TValue> =
   | { ok: true; value: TValue; notes: readonly string[] }
-  | { ok: false; issues: readonly McpValidationIssue[]; hint: string };
+  | { ok: false; issues: McpValidationIssues; hint: string };
 
 export { withNullOptionalsOmitted };
 
@@ -25,19 +39,17 @@ export type BoundaryNormalizationFailure = Extract<
   { ok: false }
 >;
 
-const toBoundaryNormalizationFailure = (
-  issues: readonly {
-    path: string;
-    received: string;
-    expected: string;
-    hint: string;
-  }[],
+export const toBoundaryNormalizationFailure = (
+  issues: readonly AgentInputNormalizationIssue[],
 ): BoundaryNormalizationFailure => ({
   ok: false,
-  issues: issues.map(({ path, received, expected }): McpValidationIssue => ({
-    path,
-    message: `${received} is not ${expected}.`,
-  })),
+  issues: refusalIssues(
+    issues.map(({ path, reason, received, expected }): McpValidationIssue => ({
+      path,
+      message: `${received} is not ${expected}.`,
+      reason,
+    })),
+  ),
   hint: issues
     .map(({ path, hint }) => (path.length === 0 ? hint : `${path}: ${hint}`))
     .join(" "),
@@ -53,7 +65,7 @@ export const agentInputValidationError = ({
   structuredErrorResult({
     code: "validation_error",
     message: `${subject} need clarification`,
-    issues: [...failure.issues],
+    issues: failure.issues,
     hint: failure.hint,
   });
 
@@ -94,11 +106,16 @@ export const findRemovedInputIssues = ({
       if (allowedRemovedPaths.includes(fieldPath)) {
         continue;
       }
-      issues.push({ path: fieldPath, message: `Unknown parameter: ${key}` });
+      issues.push({
+        path: fieldPath,
+        message: `Unknown parameter: ${key}`,
+        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+      });
       continue;
     }
-    issues.push(
-      ...findRemovedInputIssues({
+    pushEach(
+      issues,
+      findRemovedInputIssues({
         allowedRemovedPaths,
         before: value,
         after: after[key],
@@ -135,6 +152,7 @@ export const normalizeInputAtBoundary = ({
 }): BoundaryNormalizationResult<unknown> => {
   const withoutNullOptionals = withNullOptionalsOmitted(schema, value);
   const normalized = normalizeAgentInput({
+    cursorKeyword: OPAQUE_CURSOR_KEYWORD,
     path,
     placeholders: PLACEHOLDER_POLICY[access],
     readers: MCP_AGENT_INPUT_READERS,
@@ -150,18 +168,21 @@ export const normalizeInputAtBoundary = ({
 export const normalizeObjectInputAtBoundary = ({
   access,
   exactProperties = [],
-  schema,
+  tool,
   value,
 }: {
   access: BoundaryAccess;
   /** Boundary-control booleans must retain literal JSON semantics. */
   exactProperties?: readonly string[];
-  schema: unknown;
+  /** The tool rather than its listed schema, which leaves out what the
+   *  boundary reads: the cursors, and what leaving a property out means. */
+  tool: BoundaryTool;
   value: Record<string, unknown>;
 }): BoundaryNormalizationResult<Record<string, unknown>> => {
-  const properties = isRecord(schema) ? schema["properties"] : undefined;
+  const schema = boundaryInputSchema(tool);
+  const { properties } = schema;
   const normalizationSchema =
-    isRecord(schema) && isRecord(properties) && exactProperties.length > 0
+    properties !== undefined && exactProperties.length > 0
       ? {
           ...schema,
           properties: Object.fromEntries(
@@ -174,6 +195,7 @@ export const normalizeObjectInputAtBoundary = ({
       : schema;
   const withoutNullOptionals = withNullOptionalsOmitted(schema, value);
   const normalized = normalizeAgentInput({
+    cursorKeyword: OPAQUE_CURSOR_KEYWORD,
     placeholders: PLACEHOLDER_POLICY[access],
     readers: MCP_AGENT_INPUT_READERS,
     schema: normalizationSchema,
@@ -202,7 +224,10 @@ export const withInputNotes = (
   notes: readonly string[],
 ): CallToolResult => {
   const distinct = [...new Set(notes)];
-  if (distinct.length === 0) {
+  // An error result stays one typed envelope: a second block would hide its
+  // code and refused fields from every reader of the envelope, the tool call
+  // log among them.
+  if (distinct.length === 0 || result.isError === true) {
     return result;
   }
   return {

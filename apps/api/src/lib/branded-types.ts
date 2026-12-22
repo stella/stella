@@ -1,7 +1,10 @@
 import * as v from "valibot";
 
 import type { SafeId as PortableSafeId, SafeIdType } from "@stll/api-contract";
-import { safeIdSchema } from "@stll/api-contract/safe-id";
+import {
+  type AUTH_PROVIDER_ID_TYPES,
+  safeIdSchema,
+} from "@stll/api-contract/safe-id";
 
 export type { SafeIdType } from "@stll/api-contract";
 
@@ -16,11 +19,6 @@ export type SafeId<T extends SafeIdType> = PortableSafeId<T>;
  * real row ever carries. Parse one with `parseAuthProviderId`; tests mint
  * them with `mintAuthProviderId`.
  */
-const AUTH_PROVIDER_ID_TYPES = [
-  "organization",
-  "user",
-] as const satisfies readonly SafeIdType[];
-
 export type AuthProviderIdType = (typeof AUTH_PROVIDER_ID_TYPES)[number];
 
 /** Id types this codebase mints itself, as UUIDv7. */

@@ -2,8 +2,14 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { askForFix, askSentence } from "@stll/agent-input";
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  askSentence,
+} from "@stll/agent-input";
 import { resolveLegalCitationLinks } from "@stll/api-contract/legal-citation-links";
+import { isIssuedCursorCheck } from "@stll/api-contract/opaque-cursor";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { declareFailureClass } from "@stll/errors";
 import {
@@ -74,6 +80,7 @@ import type {
   McpErrorAttachment,
   McpErrorCode,
   McpValidationIssue,
+  McpValidationIssues,
 } from "@/api/mcp/error-codes";
 import {
   classifyHandlerRefusal,
@@ -81,10 +88,7 @@ import {
 } from "@/api/mcp/error-codes";
 import { uuidInputSchema } from "@/api/mcp/input-schemas";
 import type { CheckedOutput } from "@/api/mcp/output-excess-keys";
-import {
-  MCP_INTERNAL_TOOL_FAILURE,
-  MCP_TOOL_CALL_STILL_RUNNING,
-} from "@/api/mcp/tool-call-outcome";
+import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import type {
@@ -323,9 +327,6 @@ export const serializeToolResult = (
     return {
       content: [{ type: "text", text }],
       ...(structuredContent === undefined ? {} : { structuredContent }),
-      ...(result[MCP_TOOL_CALL_STILL_RUNNING] === true
-        ? { [MCP_TOOL_CALL_STILL_RUNNING]: true }
-        : {}),
     };
   }
 
@@ -426,38 +427,44 @@ export const oauthScopeRecoveryHint = ({
  * `hint`/`issues`/`retryable` are omitted so the serialized shape stays minimal
  * (an empty `issues` array is treated as absent). Agents branch on `code`;
  * `hint` tells them the next step; `issues` pinpoints the failing fields on a
- * `validation_error`. `requestId` is the receipt of the active request (when one
- * is scoped) so a caller can quote the failing server-side action back to an
- * operator. The companion CLI keys its exit codes off `error.code` and renders
- * the receipt dimly.
+ * `validation_error`, which always carries at least one. `requestId` is the
+ * receipt of the active request (when one is scoped) so a caller can quote the
+ * failing server-side action back to an operator. The companion CLI keys its
+ * exit codes off `error.code` and renders the receipt dimly.
  */
-export const structuredErrorResult = ({
-  legalAnswer,
-  code,
-  hint,
-  issues,
-  attachments,
-  message,
-  retryable,
-  retryAfterMs,
-  contactUrl,
-}: {
-  code: McpErrorCode;
+type StructuredErrorInput = {
   hint?: string | undefined;
-  issues?: readonly McpValidationIssue[] | undefined;
   legalAnswer?: InternalToolStructuredError["legalAnswer"];
   attachments?: readonly McpErrorAttachment[] | undefined;
   message: string;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
   contactUrl?: string | undefined;
-}): InternalToolErrorResult => {
+} & (
+  | { code: "validation_error"; issues: McpValidationIssues }
+  | {
+      code: Exclude<McpErrorCode, "validation_error">;
+      issues?: readonly McpValidationIssue[] | undefined;
+    }
+);
+
+export const structuredErrorResult = (
+  input: StructuredErrorInput,
+): InternalToolErrorResult => {
+  const {
+    legalAnswer,
+    hint,
+    attachments,
+    message,
+    retryable,
+    retryAfterMs,
+    contactUrl,
+  } = input;
   const requestId = getRequestId();
   const fields = {
     type: "structured",
     message,
     ...(hint === undefined ? {} : { hint }),
-    ...(issues === undefined || issues.length === 0 ? {} : { issues }),
     ...(legalAnswer === undefined ? {} : { legalAnswer }),
     ...(attachments === undefined ? {} : { attachments }),
     ...(retryable === undefined ? {} : { retryable }),
@@ -465,34 +472,139 @@ export const structuredErrorResult = ({
     ...(contactUrl === undefined ? {} : { contactUrl }),
     ...(requestId === undefined ? {} : { requestId }),
   } as const;
+  if (input.code === "validation_error") {
+    return {
+      status: "error",
+      error: { code: input.code, ...fields, issues: input.issues },
+    };
+  }
+  const issues =
+    input.issues === undefined || input.issues.length === 0
+      ? {}
+      : { issues: input.issues };
   return {
     status: "error",
     error:
-      code === "internal_error"
-        ? { code, ...fields, [MCP_INTERNAL_TOOL_FAILURE]: true }
-        : { code, ...fields },
+      input.code === "internal_error"
+        ? {
+            code: input.code,
+            ...fields,
+            ...issues,
+            [MCP_INTERNAL_TOOL_FAILURE]: true,
+          }
+        : { code: input.code, ...fields, ...issues },
   };
 };
 
+/** Valibot validations whose failure is a value past a length bound. */
+const TOO_LONG_ISSUE_TYPES: ReadonlySet<string> = new Set([
+  "max_bytes",
+  "max_entries",
+  "max_graphemes",
+  "max_length",
+  "max_size",
+  "max_words",
+]);
+
+/** Valibot validations whose failure is a value outside the allowed range. */
+const OUT_OF_RANGE_ISSUE_TYPES: ReadonlySet<string> = new Set([
+  "finite",
+  "gt_value",
+  "integer",
+  "lt_value",
+  "max_value",
+  "min_bytes",
+  "min_entries",
+  "min_graphemes",
+  "min_length",
+  "min_size",
+  "min_value",
+  "min_words",
+  "multiple_of",
+  "not_value",
+  "safe_integer",
+  "value",
+]);
+
+/** Valibot schemas that refuse a value of another JSON type. */
+const TYPE_ISSUE_TYPES: ReadonlySet<string> = new Set([
+  "array",
+  "boolean",
+  "loose_object",
+  "loose_tuple",
+  "null",
+  "number",
+  "object",
+  "record",
+  "strict_object",
+  "strict_tuple",
+  "string",
+  "tuple",
+]);
+
+const OBJECT_ISSUE_TYPES: ReadonlySet<string> = new Set([
+  "loose_object",
+  "object",
+  "strict_object",
+]);
+
 /**
- * Map Valibot issues to the envelope's `{ path, message }` shape. `path` is the
- * issue's dot-path (`v.getDotPath`), falling back to "" for a root/whole-object
- * issue with no path (e.g. a `strictObject` unknown-key or cross-field
- * `partialCheck` forwarded to the root).
+ * The closed reason for one Valibot issue, from its kind and type alone, so
+ * no part of the value decides it. A format the value fails (a regex, a uuid,
+ * a picklist, a custom check) is `unrecognized`: that is what those schemas
+ * refuse.
+ */
+const valibotIssueReason = (
+  issue: v.BaseIssue<unknown>,
+): AgentInputRefusalReason => {
+  if (issue.kind === "schema" && issue.received === "undefined") {
+    return AGENT_INPUT_REFUSAL_REASON.missing;
+  }
+  if (OBJECT_ISSUE_TYPES.has(issue.type) && issue.expected === "never") {
+    return AGENT_INPUT_REFUSAL_REASON.unknownParameter;
+  }
+  if (isIssuedCursorCheck(issue)) {
+    return AGENT_INPUT_REFUSAL_REASON.malformedCursor;
+  }
+  if (issue.type === "partial_check") {
+    return AGENT_INPUT_REFUSAL_REASON.conflict;
+  }
+  if (TOO_LONG_ISSUE_TYPES.has(issue.type)) {
+    return AGENT_INPUT_REFUSAL_REASON.tooLong;
+  }
+  if (OUT_OF_RANGE_ISSUE_TYPES.has(issue.type)) {
+    return AGENT_INPUT_REFUSAL_REASON.outOfRange;
+  }
+  return TYPE_ISSUE_TYPES.has(issue.type)
+    ? AGENT_INPUT_REFUSAL_REASON.wrongType
+    : AGENT_INPUT_REFUSAL_REASON.unrecognized;
+};
+
+/** What a failed Valibot parse reports: at least one issue. */
+type ValibotIssues = readonly [v.BaseIssue<unknown>, ...v.BaseIssue<unknown>[]];
+
+/**
+ * Map Valibot issues to the envelope's `{ path, message, reason }` shape.
+ * `path` is the issue's dot-path (`v.getDotPath`), falling back to "" for a
+ * root/whole-object issue with no path (e.g. a `strictObject` unknown-key or
+ * cross-field `partialCheck` forwarded to the root).
  */
 export const mapValibotIssues = (
-  issues: readonly v.BaseIssue<unknown>[],
+  [first, ...rest]: ValibotIssues,
   pathAliases: Readonly<Record<string, string>> = {},
-): McpValidationIssue[] =>
-  issues.map((issue) => {
+): McpValidationIssues => {
+  const toIssue = (issue: v.BaseIssue<unknown>): McpValidationIssue => {
     const path = v.getDotPath(issue) ?? "";
-    const [root, ...rest] = path.split(".");
+    const [root, ...segments] = path.split(".");
     const aliasedRoot = pathAliases[root ?? ""] ?? root;
     return {
-      path: [aliasedRoot, ...rest].filter(Boolean).join("."),
+      path: [aliasedRoot, ...segments].filter(Boolean).join("."),
       message: issue.message,
+      reason: valibotIssueReason(issue),
     };
-  });
+  };
+  return [toIssue(first), ...rest.map(toIssue)];
+};
 
 /**
  * Build the shared validation envelope. Prefer an actionable cross-field issue
@@ -501,7 +613,7 @@ export const mapValibotIssues = (
  * handwritten fallback messages that can drift from the contract.
  */
 export const validationErrorResult = (
-  issues: readonly v.BaseIssue<unknown>[],
+  issues: ValibotIssues,
   hint?: string,
   pathAliases?: Readonly<Record<string, string>>,
 ): InternalToolErrorResult =>
@@ -511,8 +623,7 @@ export const validationErrorResult = (
     issues: mapValibotIssues(issues, pathAliases),
     message:
       issues.find((issue) => issue.type === "partial_check")?.message ??
-      issues.at(0)?.message ??
-      "Invalid tool input",
+      issues[0].message,
   });
 
 /**
@@ -649,6 +760,31 @@ export const searchToolCallOutcome = <TData>(
   return answerOutcome(response.data);
 };
 
+/** The public searches, which answer inside their call. */
+export type PublicSearchToolName =
+  "search" | "search_case_law" | "search_legislation";
+
+/** How each search's caller narrows a read that ran out of time. */
+const NARROWING_BY_TOOL = {
+  search: "narrow the query",
+  search_case_law:
+    "use fewer queries or a narrower court, date range or provision filter",
+  search_legislation: "narrow the query or its filters",
+} as const satisfies Record<PublicSearchToolName, string>;
+
+/**
+ * A search that ran and did not finish in its call's time. Repeating it
+ * unchanged meets the same cost, so the hint narrows it; a search that could
+ * not start for capacity answers `busy` with `retryAfterMs` instead.
+ */
+export const publicSearchTimedOutResult = (toolName: PublicSearchToolName) =>
+  structuredErrorResult({
+    code: "public_read_timeout",
+    message: `This ${toolName} call ran out of time before it finished. Nothing was returned, so do not treat it as an empty result.`,
+    hint: `Do not repeat it unchanged: it would run out of time again. Instead, ${NARROWING_BY_TOOL[toolName]}.`,
+    retryable: false,
+  });
+
 export const caseLawSearchTimeoutResult = (
   error: unknown,
 ): InternalToolErrorResult | null => {
@@ -662,12 +798,7 @@ export const caseLawSearchTimeoutResult = (
     sink: CASE_LAW_SEARCH_TIMEOUT_SINK,
     ctx: { source: "mcp" },
   });
-  return structuredErrorResult({
-    code: "public_read_timeout",
-    message: "Case-law search exceeded its time budget.",
-    hint: "Repeat the identical search_case_law call once before changing it. If it times out again, use fewer queries or a narrower court, date range or provision filter.",
-    retryable: true,
-  });
+  return publicSearchTimedOutResult("search_case_law");
 };
 
 const SEARCH_INDEX_UNAVAILABLE_SINK = failureSink({
@@ -862,11 +993,12 @@ export const invalidCursorResult = ({
       `This cursor does not decode, so the position it held is lost. Call ` +
       `${tool ?? "the tool"} again without cursor to start from the first ` +
       "page, or pass nextCursor exactly as the previous response returned it.",
+    reason: AGENT_INPUT_REFUSAL_REASON.malformedCursor,
   });
   return structuredErrorResult({
     code: "validation_error",
     message: "Invalid cursor",
-    issues: [{ path: "cursor", message: askSentence(ask) }],
+    issues: [{ path: "cursor", message: askSentence(ask), reason: ask.reason }],
     hint: ask.hint,
   });
 };

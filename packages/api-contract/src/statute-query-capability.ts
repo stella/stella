@@ -26,6 +26,7 @@ export const STATUTE_QUERY_CAPABILITIES = {
   aut: NO_QUERY_GRAMMAR,
   bra: NO_QUERY_GRAMMAR,
   coe: NO_QUERY_GRAMMAR,
+  esp: NO_QUERY_GRAMMAR,
   cze: {
     type: "supported",
     grammar: "gazette_number",
@@ -34,6 +35,7 @@ export const STATUTE_QUERY_CAPABILITIES = {
   eu: NO_QUERY_GRAMMAR,
   gbr: NO_QUERY_GRAMMAR,
   hun: { type: "supported", grammar: "magyar_kozlony" },
+  ita: NO_QUERY_GRAMMAR,
   pol: NO_QUERY_GRAMMAR,
   svk: {
     type: "supported",

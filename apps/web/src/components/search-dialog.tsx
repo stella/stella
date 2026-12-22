@@ -18,7 +18,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
 import type { VirtualItem } from "@tanstack/react-virtual";
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { GLOBAL_SEARCH_RESULT_TYPES } from "@stll/api-contract";
@@ -42,6 +41,7 @@ import {
 import { DIALOG_MOBILE_LAYOUT } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
+  useDebouncedCallback,
   useExternalSyncEffect,
   useKeyedState,
   useLatestCallback,
@@ -1718,7 +1718,8 @@ export const SearchDialog = ({
   const resultsStatus = resolveSearchResultsStatus({
     hasActiveSearch,
     hasQuery,
-    hasResults,
+    // An empty page with another behind it is loaded on, not answered.
+    hasResults: hasResults || (hasActiveSearch && hasNextPage),
     hasUnavailableSelectedType,
     hasVisibleSearch: scopeVisibility.visibleSearch,
     isBlockingSearchError,

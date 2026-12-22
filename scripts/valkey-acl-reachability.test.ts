@@ -94,6 +94,7 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/src/scripts/eu-completion-control.ts",
   "apps/api/src/scripts/image-smoke-model-ingress.ts",
   "apps/api/src/scripts/image-smoke.ts",
+  "apps/api/src/scripts/link-source-twins.ts",
   "apps/api/src/scripts/load-bulk-case-law-part.ts",
   "apps/api/src/scripts/partner-oauth-client.ts",
   "apps/api/src/scripts/plan-decision-body-restoration.ts",
@@ -400,6 +401,7 @@ const ENV_ASSIGNMENT = /^[A-Za-z_]\w*=/u;
 // `bun build` flags that take the next word as their value; any other flag
 // written without `=` is a switch.
 const BUILD_VALUE_FLAGS = new Set([
+  "--asset",
   "--asset-naming",
   "--chunk-naming",
   "--define",
@@ -737,7 +739,7 @@ test("each process's entrypoints are the ones its image builds", () => {
 test("each bun build form yields its sources or fails", () => {
   expect(
     dockerfileBundleEntrypoints(`FROM oven/bun
-RUN --mount=type=cache,target=/root/.bun bun build --target bun ./apps/api/a.ts
+RUN --mount=type=cache,target=/root/.bun bun build --aot --asset apps/api/example.json --asset assets --target bun ./apps/api/a.ts
 RUN NODE_ENV=production bun build "apps/api/b.ts"; env A=1 bun build 'packages/p/c.tsx'
 RUN mkdir -p /out && \\
     bun build \\

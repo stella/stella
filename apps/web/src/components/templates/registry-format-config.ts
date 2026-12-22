@@ -1,3 +1,4 @@
+import { REGISTRY_BASE_RETURN_FIELDS } from "@stll/api-contract";
 import {
   ARES_COURT_GENITIVE_TOKEN,
   ARES_COURT_INSTRUMENTAL_TOKEN,
@@ -22,17 +23,6 @@ import {
 } from "@stll/business-registries/recherche-entreprises/identifier-format";
 
 import type { LookupRegistry } from "@/components/templates/template-field-manifest";
-
-/** Cross-registry fields accepted by the lookup template renderer. */
-const REGISTRY_BASE_RETURN_FIELDS = [
-  "company name",
-  "legal form",
-  "seat",
-  "address",
-  "registry number",
-  "postal code",
-  "country",
-] as const;
 
 /** Token names offered by the format editor, kept total over every registry. */
 export const REGISTRY_RETURN_FIELDS: Record<LookupRegistry, readonly string[]> =

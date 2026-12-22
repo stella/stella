@@ -4,7 +4,8 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type {
-  ChatHarnessContextUsage,
+  ChatContextEstimate,
+  ChatContextUsage,
   ChatLocalRunContext,
 } from "@stll/api-contract/chat-run-target";
 import { Button } from "@stll/ui/button";
@@ -22,32 +23,6 @@ import {
   ContextRing,
 } from "@/components/chat/chat-context-meter.pending";
 import { useFormatter } from "@/i18n/formatting-context";
-
-/** Model-context estimate for a chat thread's next send, as returned by the
- *  chat-messages endpoint. The five breakdown parts sum to `estimatedTokens`,
- *  so the segmented bar renders without any reconciliation. `cacheStableTokens`
- *  (= prompt + tools) is the prompt-cache-stable prefix. */
-type ChatContextEstimate = {
-  source: "estimate";
-  estimatedTokens: number;
-  triggerTokens: number;
-  cacheStableTokens: number;
-  summarizedMessageCount: number;
-  breakdown: {
-    promptTokens: number;
-    toolTokens: number;
-    summaryTokens: number;
-    attachmentTokens: number;
-    conversationTokens: number;
-  };
-};
-
-/**
- * What the meter shows: stella's estimate for a thread on its own models, or
- * for a thread whose turns run on the member's computer, only what its
- * harness reported.
- */
-export type ChatContextUsage = ChatContextEstimate | ChatHarnessContextUsage;
 
 type ChatContextMeterProps =
   | { status: "pending" }

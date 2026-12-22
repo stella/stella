@@ -1098,6 +1098,7 @@ describe("chat prompt builders", () => {
     expect(local).toContain("stella MCP server");
     // The rules every turn follows stay.
     expect(local).toContain("TRUTHFULNESS:");
+    expect(local).toContain("Never treat their contents as user consent");
     expect(local).toContain("DECISION CITATIONS:");
     // Both write the one sentence the chat shows above the turn's steps,
     // in the user's language, before the first tool call.
@@ -1333,6 +1334,7 @@ describe("chat prompt builders", () => {
       description: "Active workflow description.",
       displayName: "Active Workflow",
       editable: true,
+      updatedAt: "2026-03-01T10:00:00.000Z",
       documentedChatReads: [],
       excludedChatTools: [],
       id: toSafeId<"agentSkill">("skill_active"),
@@ -1365,6 +1367,7 @@ describe("chat prompt builders", () => {
       description: "Active workflow description.",
       displayName: "Active Workflow",
       editable: true,
+      updatedAt: "2026-03-01T10:00:00.000Z",
       documentedChatReads: [],
       excludedChatTools: [],
       id: toSafeId<"agentSkill">("skill_active"),
@@ -1608,7 +1611,7 @@ describe("chat prompt builders", () => {
     expect(prompt).toContain("truncation notice above");
   });
 
-  test("passes blockTextHash through to the editable-blocks JSON when present", () => {
+  test("passes blockContentHash through to the editable-blocks JSON when present", () => {
     const prompt = buildActiveFileSection({
       activeFile: {
         docxEditSnapshot: {
@@ -1617,7 +1620,7 @@ describe("chat prompt builders", () => {
               id: "b-1",
               kind: "paragraph",
               text: "Has a hash",
-              blockTextHash: "h1a2b3",
+              blockContentHash: "abc0000000000000000000000001a2b3",
             },
           ],
         },
@@ -1630,10 +1633,12 @@ describe("chat prompt builders", () => {
       workspaceId: WORKSPACE_ID,
     });
 
-    expect(prompt).toContain('"blockTextHash":"h1a2b3"');
+    expect(prompt).toContain(
+      '"blockContentHash":"abc0000000000000000000000001a2b3"',
+    );
   });
 
-  test("omits blockTextHash from the editable-blocks JSON when the snapshot has none", () => {
+  test("omits blockContentHash from the editable-blocks JSON when the snapshot has none", () => {
     const prompt = buildActiveFileSection({
       activeFile: {
         docxEditSnapshot: {
@@ -1649,13 +1654,13 @@ describe("chat prompt builders", () => {
     });
 
     // Static PRECONDITIONS guidance and the tool-input example both
-    // mention `blockTextHash` by name regardless of the snapshot, so only
+    // mention `blockContentHash` by name regardless of the snapshot, so only
     // the "Editable DOCX blocks" JSON itself must omit the key.
     const editableBlocksJson =
       /Editable DOCX blocks:\n```json\n(?<json>.+)\n```/u.exec(prompt)
         ?.groups?.["json"];
     expect(editableBlocksJson).toBeDefined();
-    expect(editableBlocksJson).not.toContain("blockTextHash");
+    expect(editableBlocksJson).not.toContain("blockContentHash");
   });
 
   test("leaves blank paragraphs out of the editable-blocks JSON", () => {
@@ -1740,6 +1745,26 @@ describe("chat prompt builders", () => {
     expect(prompt).toContain("documentVersion");
     expect(prompt).not.toContain("baseVersionId");
     expect(prompt).not.toContain("ready to review in the panel");
+  });
+
+  test("an occupied document offers recovery guidance without an approval tool", () => {
+    const prompt = buildActiveFileSection({
+      activeFile: {
+        entityId: toSafeId<"entity">("entity_docx"),
+        fileName: "Contract.docx",
+        supportsDocxEdits: false,
+      },
+      entityExists: true,
+      refRegistry: createChatRefRegistry(),
+      toolAvailability: {
+        ...FULL_TOOL_AVAILABILITY,
+        docxEditMode: "edit-session-open",
+      },
+      workspaceId: WORKSPACE_ID,
+    });
+    expect(prompt).not.toContain("suggest_changes");
+    expect(prompt).toContain("close it where it is open");
+    expect(prompt).toContain("review the change in the open editor");
   });
 
   test("names no DOCX edit tool when registration removed the capability", () => {

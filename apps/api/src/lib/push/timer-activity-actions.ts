@@ -21,10 +21,12 @@ import {
 import { verifyTimerActivityActionKey } from "@/api/lib/push/timer-activity-devices";
 
 /** Who a Lock Screen button acts for, once its key and membership check out. */
-export type TimerActivityActor = {
+type TimerOwner = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
 };
+
+export type TimerActivityActor = TimerOwner & { canStart: boolean };
 
 const refused = () =>
   new HandlerError({
@@ -44,7 +46,7 @@ type TimerActivityKeyDependencies = {
   verifyKey?: (key: {
     deviceId: string;
     key: string;
-  }) => Promise<TimerActivityActor | null>;
+  }) => Promise<TimerOwner | null>;
   resolveMember?: typeof resolveCredentialMemberAdmission;
   recordRefusal?: typeof recordTwoFactorRefusal;
 };
@@ -109,5 +111,10 @@ export const authorizeTimerActivityKey = async (
       }),
     );
   }
-  return Result.ok(actor);
+  return Result.ok({
+    ...actor,
+    canStart: hasMemberPermission(sessionMemberRole(member.role), {
+      timeEntry: ["create"],
+    }),
+  });
 };

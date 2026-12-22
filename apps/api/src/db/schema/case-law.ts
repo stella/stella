@@ -60,6 +60,7 @@ import {
   storedDecisionSharedTextRuleEpoch,
 } from "@/api/db/case-law-parsed-input-state";
 import {
+  SITEMAP_CONTENT_MONTH_INDEX,
   SITEMAP_LANGUAGE_GROUP_INDEX,
   SITEMAP_MONTH_INDEX,
 } from "@/api/db/case-law-sitemap-indexes";
@@ -524,6 +525,13 @@ export const caseLawSources = p.pgTable(
     syncCursor: p.text("sync_cursor"),
     /** Weekly publisher-removal checkpoint; null begins the next bounded cycle. */
     removalCheckpoint: jsonb("removal_checkpoint").$type<RemovalCheckpoint>(),
+    /**
+     * The transaction of the latest removal that discarded this source's
+     * weekly arrivals. A recount whose start snapshot cannot see it may have
+     * counted the removed decisions, so it stores no count for the source;
+     * null when no removal ever discarded one.
+     */
+    arrivalsRemovedIn: xid8("arrivals_removed_in"),
     lastSyncAt: timestamptz("last_sync_at"),
     /** An unused recovery proof from a committed complete listing checkpoint. */
     lastCompleteListingAt: timestamptz("last_complete_listing_at"),
@@ -853,11 +861,27 @@ const sitemapPublishedIndexes = (
   t: PublishedCourtDateColumns & {
     id: PgColumn;
     language: PgColumn;
+    contentChangedAt: PgColumn;
     languageGroupKey: PgColumn;
+    published: PgColumn;
     sourceId: PgColumn;
     updatedAt: PgColumn;
   },
 ) => [
+  // The same month for a count on `published` that dates a decision by its
+  // content; see the index's declaration.
+  p
+    .index(SITEMAP_CONTENT_MONTH_INDEX.name)
+    .on(
+      t.country,
+      t.decisionDate,
+      t.sourceId,
+      t.contentChangedAt,
+      t.id,
+      t.languageGroupKey,
+      t.language,
+    )
+    .where(sql`${t.published}`),
   // What the sitemap read before it carried the language group. Kept until the
   // promoted release no longer requires it, then retired for the one below.
   p
@@ -2167,6 +2191,27 @@ export const caseLawDecisionFallbackIdentities = p.pgTable(
   ],
 );
 
+/**
+ * Which kind of pair an alias joins: the same ruling from two publishers, a
+ * collection's post folded into the decision that holds it as a part, or one
+ * ruling a single source publishes as two documents. Each kind is applied and
+ * reversed only as itself.
+ */
+export const CASE_LAW_DECISION_ALIAS_PAIR_KIND = {
+  republished: "republished",
+  collectionPart: "collection-part",
+  sourceTwin: "source-twin",
+} as const;
+
+export const CASE_LAW_DECISION_ALIAS_PAIR_KINDS = [
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+] as const satisfies readonly (typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND)[keyof typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND][];
+
+export type CaseLawDecisionAliasPairKind =
+  (typeof CASE_LAW_DECISION_ALIAS_PAIR_KINDS)[number];
+
 /** Retired UUIDs outlive their rows; targets remain live and chains are flattened. */
 export const caseLawDecisionAliases = p.pgTable(
   "case_law_decision_aliases",
@@ -2177,9 +2222,20 @@ export const caseLawDecisionAliases = p.pgTable(
     canonicalDecisionId: safeUuid<"caseLawDecision">(
       "canonical_decision_id",
     ).notNull(),
+    pairKind: p
+      .text("pair_kind", { enum: CASE_LAW_DECISION_ALIAS_PAIR_KINDS })
+      .notNull(),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [
+    p.check(
+      "case_law_decision_aliases_pair_kind_check",
+      sql`${t.pairKind} IN (${sql.raw(
+        CASE_LAW_DECISION_ALIAS_PAIR_KINDS.map((kind) => `'${kind}'`).join(
+          ", ",
+        ),
+      )})`,
+    ),
     p
       .index("case_law_decision_aliases_canonical_idx")
       .on(t.canonicalDecisionId),
@@ -2618,6 +2674,13 @@ export const caseLawCorpusUploadIntents = p.pgTable(
      * {@link caseLawCorpusPackRefs}.
      */
     packKey: p.varchar("pack_key", { length: 512 }),
+    /**
+     * The bulk load shard this was reserved for, or null for every other
+     * writer. A load stopped without releasing its reservations resumes the
+     * shard under the same name and takes them over, where any other writer
+     * waits for their lease to end.
+     */
+    reservedFor: p.varchar("reserved_for", { length: 256 }),
     status: p
       .varchar({
         length: 16,
@@ -6425,4 +6488,30 @@ export const caseLawIsirAttachmentRawScans = p.pgTable(
     revision: p.bigint("revision", { mode: "bigint" }).default(0n).notNull(),
   },
   () => caseLawIngestionOnlyPolicies(),
+);
+
+/** Publisher headnotes linked by the court to a judgment, never part of its text. */
+export const caseLawDecisionMassime = p.pgTable(
+  "case_law_decision_massime",
+  {
+    decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
+    /** The publisher's massima number within the parent decision. */
+    massimaId: p.text("massima_id").notNull(),
+    /** Complete structured massima, including field presence and citations. */
+    payload: jsonb().$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      columns: [t.decisionId, t.massimaId],
+      name: "case_law_decision_massime_pk",
+    }),
+    p
+      .foreignKey({
+        name: "case_law_decision_massime_decision_fk",
+        columns: [t.decisionId],
+        foreignColumns: [caseLawDecisions.id],
+      })
+      .onDelete("cascade"),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
 );

@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { API } from "tsrs/async";
 
 import { BYOK_MODEL_OPTIONS, TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
 
@@ -323,7 +322,7 @@ describe("image-input evidence", () => {
     );
   });
 
-  test("the generated type guard rejects an offered ID without image evidence", async () => {
+  test("the generated type guard rejects an offered ID without image evidence", () => {
     const rows = buildCapabilityRows({
       openRouterDefaults: new Map(),
       upstream: upstreamWithToolCall(() => true),
@@ -337,12 +336,11 @@ describe("image-input evidence", () => {
       export type ReasoningEffort = string;
       export type TemperaturePolicy = "emit" | "omit";
     `;
-    const diagnostics = async (extraId: string) => {
+    const check = (extraId: string) => {
       const directory = mkdtempSync(
         path.join(tmpdir(), "catalog-capabilities-"),
       );
       const config = path.join(directory, "tsconfig.json");
-      const api = new API({ cwd: directory });
       try {
         writeFileSync(path.join(directory, "capabilities.gen.ts"), source);
         writeFileSync(path.join(directory, "index.ts"), declarations(extraId));
@@ -359,20 +357,30 @@ describe("image-input evidence", () => {
             },
           }),
         );
-        const snapshot = await api.createSnapshot({ openProjects: [config] });
-        const project =
-          snapshot.getConfiguredProject(config) ??
-          panic("The generated capability fixture was not loaded");
-        return await project.program.getSemanticDiagnostics();
+        return Bun.spawnSync(
+          [
+            process.execPath,
+            "check",
+            "--no-pretty",
+            "--all",
+            "--project=tsconfig.json",
+          ],
+          { cwd: directory },
+        );
       } finally {
-        await api.close();
         rmSync(directory, { recursive: true, force: true });
       }
     };
-    expect(await diagnostics("")).toEqual([]);
-    const missing = await diagnostics(' | "additional-model"');
-    expect(missing).toHaveLength(1);
-    expect(missing.at(0)?.text ?? "").toContain("additional-model");
+    const valid = check("");
+    expect(
+      valid.exitCode,
+      valid.stdout.toString() + valid.stderr.toString(),
+    ).toBe(0);
+    const missing = check(' | "additional-model"');
+    const output = missing.stdout.toString() + missing.stderr.toString();
+    expect(missing.exitCode, output).toBeGreaterThan(0);
+    expect(output.match(/error TS\d+:/gu), output).toHaveLength(1);
+    expect(output).toContain("additional-model");
   });
 });
 

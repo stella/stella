@@ -1,5 +1,6 @@
-import { createEnv } from "@t3-oss/env-core";
 import { panic } from "better-result";
+
+import { createServerEnv } from "@stll/env";
 
 import { envBase } from "@/api/env-base";
 import {
@@ -17,7 +18,7 @@ if (workerRuntimeEnv.violation !== null) {
   panic(workerRuntimeEnv.violation);
 }
 
-const specific = createEnv({
+const specific = createServerEnv({
   server: envFileDerivativeWorkerServerSchema,
   emptyStringAsUndefined: true,
   runtimeEnv: workerRuntimeEnv.runtimeEnv,

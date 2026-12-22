@@ -37,8 +37,8 @@ import {
   DECISION_TYPE_KIND_KEY_BUDGET,
   decisionTypeKeysOf,
   decisionTypeKind,
-  HUDOC_DECISION_TYPE_JURISDICTION,
-  HUDOC_STATED_DECISION_TYPE_KINDS,
+  decisionTypeKindsByKey,
+  JURISDICTION_DECISION_TYPE_KINDS,
   readDecisionType,
   STATED_DECISION_TYPE_KINDS,
 } from "@/api/lib/case-law/decision-type-kind";
@@ -88,13 +88,6 @@ const census = ({
   const keys = new Set(
     entries.flatMap(([, values]) => values.map(decisionTypeKey)),
   );
-  const hudocKeys = new Set(
-    entries.flatMap(([country, values]) =>
-      country === HUDOC_DECISION_TYPE_JURISDICTION
-        ? values.map(decisionTypeKey)
-        : [],
-    ),
-  );
   return {
     unmapped: byReading("unmapped"),
     docketNumbers: byReading("docket"),
@@ -103,8 +96,15 @@ const census = ({
       ...Object.keys(STATED_DECISION_TYPE_KINDS).filter(
         (key) => !keys.has(key),
       ),
-      ...Object.keys(HUDOC_STATED_DECISION_TYPE_KINDS).filter(
-        (key) => !hudocKeys.has(key),
+      ...Object.entries(JURISDICTION_DECISION_TYPE_KINDS).flatMap(
+        ([country, kinds]) => {
+          const stated = new Set(
+            entries.flatMap(([scope, values]) =>
+              scope === country ? values.map(decisionTypeKey) : [],
+            ),
+          );
+          return Object.keys(kinds).filter((key) => !stated.has(key));
+        },
       ),
     ],
     uncounted: registered.filter(
@@ -251,8 +251,24 @@ test("every title the competition authority prints is a stated type with a kind"
   expect(decisionTypeKind("PŘÍKAZ")).toBe("decision");
 });
 
+test("jurisdiction spellings never expand the shared decision type keys", () => {
+  const shared = decisionTypeKindsByKey();
+  for (const [country, kinds] of Object.entries(
+    JURISDICTION_DECISION_TYPE_KINDS,
+  )) {
+    const scoped = decisionTypeKindsByKey(country);
+    for (const [key, kind] of Object.entries(kinds)) {
+      expect(shared.has(key)).toBe(false);
+      expect(scoped.get(key)).toBe(kind);
+    }
+  }
+});
+
 test("every kind holds no more keys than the listing opens ranges for", () => {
-  for (const country of [undefined, HUDOC_DECISION_TYPE_JURISDICTION]) {
+  for (const country of [
+    undefined,
+    ...Object.keys(JURISDICTION_DECISION_TYPE_KINDS),
+  ]) {
     const overBudget = DECISION_TYPE_KINDS.filter(
       (kind) =>
         kind !== DECISION_TYPE_KIND_OTHER &&

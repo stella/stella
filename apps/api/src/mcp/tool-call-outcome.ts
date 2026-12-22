@@ -4,41 +4,17 @@ import { Result } from "better-result";
 import { isRecord } from "@/api/lib/type-guards";
 import { isMcpErrorCode, type McpErrorCode } from "@/api/mcp/error-codes";
 
-/**
- * How a tool call ended. `still_running` is an answer that is not the result
- * yet: the work goes on and the caller is told to ask again, so a minute of
- * them is a slow minute, never a healthy one.
- */
-export type McpToolCallOutcome =
-  "ok" | "still_running" | "tool_error" | "internal_error";
+/** How a tool call ended. */
+export type McpToolCallOutcome = "ok" | "tool_error" | "internal_error";
 
 export type McpToolCallAnalyticsOutcome =
-  | { outcome: "ok" | "still_running" | "tool_error" }
+  | { outcome: "ok" | "tool_error" }
   | { outcome: "refused"; errorCode: McpErrorCode | "unknown" }
   | { outcome: "internal_error" };
 
 // Server-owned provenance survives result spreads but never JSON serialization.
 // Upstream content, including an error named internal_error, cannot set it.
 export const MCP_INTERNAL_TOOL_FAILURE = Symbol("mcp.internal-tool-failure");
-
-// The same provenance for an answer that says the work is still running:
-// only the server marks it, so no payload that merely reads `running` can.
-export const MCP_TOOL_CALL_STILL_RUNNING = Symbol(
-  "mcp.tool-call-still-running",
-);
-
-/** A successful answer marked as the work still running, not its result. */
-export const markMcpToolCallStillRunning = <Answer extends object>(
-  answer: Answer,
-): Answer & { readonly [MCP_TOOL_CALL_STILL_RUNNING]: true } => ({
-  ...answer,
-  [MCP_TOOL_CALL_STILL_RUNNING]: true,
-});
-
-const isStillRunning = (result: CallToolResult): boolean =>
-  result.isError !== true &&
-  MCP_TOOL_CALL_STILL_RUNNING in result &&
-  result[MCP_TOOL_CALL_STILL_RUNNING] === true;
 
 export const getMcpToolCallOutcome = (
   result: CallToolResult,
@@ -49,16 +25,19 @@ export const getMcpToolCallOutcome = (
   ) {
     return "internal_error";
   }
-  if (isStillRunning(result)) {
-    return "still_running";
-  }
   return result.isError === true ? "tool_error" : "ok";
 };
 
-/** The typed error envelope's code and the input paths it refused. */
+/**
+ * One refused input as the envelope states it. `reason` is read off the wire,
+ * so it stays `unknown` until a consumer checks it against the closed set.
+ */
+export type ToolErrorEnvelopeIssue = { path: string; reason: unknown };
+
+/** The typed error envelope's code and the inputs it refused. */
 export const readToolErrorEnvelope = (
   result: CallToolResult,
-): { code: string; issuePaths: string[] } | undefined => {
+): { code: string; issues: ToolErrorEnvelopeIssue[] } | undefined => {
   if (result.isError !== true || result.content.length !== 1) {
     return undefined;
   }
@@ -84,9 +63,9 @@ export const readToolErrorEnvelope = (
   const issues = Array.isArray(error["issues"]) ? error["issues"] : [];
   return {
     code: error["code"],
-    issuePaths: issues.flatMap((issue: unknown) =>
+    issues: issues.flatMap((issue: unknown) =>
       isRecord(issue) && typeof issue["path"] === "string"
-        ? [issue["path"]]
+        ? [{ path: issue["path"], reason: issue["reason"] }]
         : [],
     ),
   };
@@ -107,9 +86,6 @@ export const getMcpToolCallAnalyticsOutcome = (
       outcome: "refused",
       errorCode: isMcpErrorCode(errorCode) ? errorCode : "unknown",
     };
-  }
-  if (isStillRunning(result)) {
-    return { outcome: "still_running" };
   }
   return { outcome: result.isError === true ? "tool_error" : "ok" };
 };

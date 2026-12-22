@@ -9,17 +9,21 @@ state.beforeAll(() => {
 });
 
 const BOOLEAN_VALUES = [false, true] as const;
-const INSTANCE_SOURCES = ["preserve", "explicit"] as const;
+const instanceTransitions = (instanceProvisioned: boolean) =>
+  [
+    { current: instanceProvisioned, patch: {} },
+    { current: !instanceProvisioned, patch: { instanceProvisioned } },
+  ] as const;
 const AVAILABILITY_TRANSITIONS = BOOLEAN_VALUES.flatMap((orgConfigured) =>
   BOOLEAN_VALUES.flatMap((instanceProvisioned) =>
     BOOLEAN_VALUES.flatMap((deferredServiceTierAvailable) =>
-      INSTANCE_SOURCES.map(
-        (instanceSource) =>
+      instanceTransitions(instanceProvisioned).map(
+        (transition) =>
           [
             orgConfigured,
             instanceProvisioned,
             deferredServiceTierAvailable,
-            instanceSource,
+            transition,
           ] as const,
       ),
     ),
@@ -28,19 +32,15 @@ const AVAILABILITY_TRANSITIONS = BOOLEAN_VALUES.flatMap((orgConfigured) =>
 
 describe("cached AI availability after config mutations", () => {
   test.each(AVAILABILITY_TRANSITIONS)(
-    "sets org=%p and instance=%p, preserves deferred=%p, using %s instance state",
+    "sets org=%p and instance=%p, preserves deferred=%p, with transition %p",
     async (
       orgConfigured,
       instanceProvisioned,
       deferredServiceTierAvailable,
-      instanceSource,
+      { current: currentInstanceProvisioned, patch },
     ) => {
       const { updateCachedAIAvailability } =
         await import("./ai-config-queries");
-      const currentInstanceProvisioned =
-        instanceSource === "preserve"
-          ? instanceProvisioned
-          : !instanceProvisioned;
       const current = {
         available: !(currentInstanceProvisioned || orgConfigured),
         deferredServiceTierAvailable,
@@ -57,7 +57,7 @@ describe("cached AI availability after config mutations", () => {
       expect(
         updateCachedAIAvailability({
           current,
-          ...(instanceSource === "explicit" ? { instanceProvisioned } : {}),
+          ...patch,
           orgConfigured,
         }),
       ).toEqual({

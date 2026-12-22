@@ -222,8 +222,12 @@
     "noFileInVersion": "Brak pliku w tej wersji",
     "noFullScreenPreview": "Ten typ pliku nie ma podglądu pełnoekranowego.",
     "noLabel": "Brak oznaczenia",
+    "recoveryDraftExpiry": "Kopię można pobrać do {expiresAt}.",
+    "recoveryDrafts": "Zapisane wersje robocze",
+    "recoveryDraftsFailed": "Nie udało się wczytać zapisanych wersji roboczych.",
     "redlinePreview": "Śledzone zmiany",
     "removeLabel": "Usuń oznaczenie",
+    "restoredFromVersion": "Przywrócono z wersji {version}",
     "saveComparison": "Zapisz porównanie",
     "savingComparison": "Zapisywanie porównania…",
     "selectVersion": "Wybierz wersję",
@@ -263,6 +267,12 @@
     "filter": {
       "mine": "Przypisane mnie"
     },
+    "lawChange": {
+      "affected": "Zmiana dotyczy {count, plural, one {# fragmentu} few {# fragmentów} many {# fragmentów} other {# fragmentu}} w umiejętności „<bdi>{skillName}</bdi>”",
+      "openProposal": "Otwórz propozycję",
+      "openSkill": "Otwórz umiejętność",
+      "transitional": "Przepisy przejściowe"
+    },
     "origin": {
       "manual": "Współpracownik",
       "model": "AI",
@@ -272,6 +282,7 @@
     "scout": {
       "documentDeadlines": "Terminy z dokumentu",
       "documentReview": "Przegląd wg playbooka",
+      "lawChange": "Zmiana prawa",
       "manualRequest": "Zgłoszenie",
       "workAttention": "Monitorowanie pracy"
     },
@@ -679,7 +690,7 @@
     "deleteFromMatter": "Usuń ze sprawy…",
     "deleteItem": "Usuń element",
     "deleteItems": "Usuń {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementów}}",
-    "deleteItemsDescription": "Czy na pewno chcesz usunąć {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementów}}? Tej operacji nie można cofnąć.",
+    "deleteUndoHint": "Możesz cofnąć usunięcie, dopóki powiadomienie jest widoczne. Po jego zamknięciu usunięcie jest trwałe.",
     "deleteWorkspace": "Usuń sprawę",
     "deleteWorkspaceConfirmDescription": "Czy na pewno chcesz usunąć tę sprawę? Tej operacji nie można cofnąć.",
     "deletedItem": "Usunięto: {name}",
@@ -743,6 +754,7 @@
         "action": "Edytuj w aplikacji desktopowej",
         "authRequiredDescription": "Odśwież stella i zaloguj się ponownie przed użyciem edycji na komputerze.",
         "authRequiredTitle": "Sesja wygasła",
+        "draftConflict": "Zanim odrzucisz wersję roboczą, pobierz ją i sprawdź, czy kopia się otwiera.",
         "editInApplication": "Edytuj w aplikacji <bdi>{application}</bdi>",
         "editLocallyPrompt": "Edytuj ten plik lokalnie i synchronizuj zmiany ze stella.",
         "notOpenedDescription": "stella desktop nie potwierdził otwarcia aplikacji <bdi>{application}</bdi>. Uruchom stella desktop i spróbuj ponownie.",
@@ -752,6 +764,7 @@
         "releaseLock": "Zwolnij blokadę",
         "sentDescription": "Czekam, aż aplikacja <bdi>{application}</bdi> otworzy lokalną kopię.",
         "sentTitle": "Wysłano do stella desktop",
+        "takeoverRequested": "{name} chce edytować plik {file}. Zapisać zmiany i zwolnić blokadę?",
         "takeoverWaiting": "Oczekiwanie na odpowiedź",
         "takeoverWaitingDescription": "Proszenie {name} o zwolnienie blokady…",
         "unavailableDescription": "Przed użyciem edycji na komputerze uruchom stella desktop i pozostaw go włączonego.",
@@ -1520,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Uwzględnij podsumowania AI",
         "completed": "Raport gotowy",
-        "customize": "Dostosuj",
         "customized": "Skopiowano do Twoich szablonów",
         "deliveryLabel": "Dostarczenie",
         "description": "Wygeneruj dokument raportu z tego widoku przy użyciu szablonu raportu.",

@@ -16,7 +16,6 @@ import {
   parseSuggestChangesInput,
 } from "@stll/folio-agents";
 import type {
-  FolioAgentBridge,
   FolioAgentToolOptions,
   FolioSuggestChangesOptions,
 } from "@stll/folio-agents";
@@ -433,13 +432,13 @@ const versionWriteChatToolError = (
   });
 };
 
-/** How a failure to clear the write, other than a refusal, reaches the turn. */
-const SHAREPOINT_FAILURE_KINDS = {
-  400: "server-defect",
+/** Loading a pinned file can fail before the writer checks the same target. */
+const DOCUMENT_LOAD_FAILURE_KINDS = {
+  400: "invalid-input",
   401: "unavailable",
   402: "limit",
   403: "unavailable",
-  404: "unavailable",
+  404: "not-found",
   409: "invalid-input",
   413: "limit",
   422: "unavailable",
@@ -449,6 +448,14 @@ const SHAREPOINT_FAILURE_KINDS = {
   500: "server-defect",
   502: "transient",
   503: "transient",
+} as const satisfies Record<HandlerErrorStatusCode, ChatToolErrorKind>;
+
+// SharePoint clearance has its own refusal vocabulary. A missing remote
+// target means the link is unavailable, not that the local file is gone.
+const SHAREPOINT_FAILURE_KINDS = {
+  ...DOCUMENT_LOAD_FAILURE_KINDS,
+  400: "server-defect",
+  404: "unavailable",
 } as const satisfies Record<HandlerErrorStatusCode, ChatToolErrorKind>;
 
 /** A failure to clear the write that is no refusal: Graph, the deployment or the database. */
@@ -717,11 +724,12 @@ export const createAutoApplySuggestChangesTools = ({
           workspaceId,
           entityId,
           fileFieldId,
+          expectedCurrentVersionId,
         }).then((result) =>
           result.mapError(
             (error) =>
               new ChatToolError({
-                kind: "server-defect",
+                kind: DOCUMENT_LOAD_FAILURE_KINDS[error.status],
                 message: error.message,
                 cause: error,
               }),
@@ -735,15 +743,12 @@ export const createAutoApplySuggestChangesTools = ({
         const reviewer = await openScannedDocxReviewer(loaded.scanned, {
           author: authorName ?? "",
         });
-        // The reviewer bridge has no version notion of its own; the loaded
-        // entity version is the host's, and folio compares the model's
-        // `documentVersion` pin against it before applying anything.
-        // Set on the bridge itself: folio keys its comment handlers and
-        // operation session by the bridge's identity, which a copy would lose.
-        const bridge: FolioAgentBridge = createReviewerBridge(reviewer, {
+        // A fresh bridge owns one batch. Folio captures the version reader
+        // at construction and checks it again immediately before applying.
+        const bridge = createReviewerBridge(reviewer, {
           mode: docxEditRepresentation,
+          getDocumentVersion: () => loaded.entityVersionId,
         });
-        bridge.getDocumentVersion = () => loaded.entityVersionId;
         const executed = executeFolioToolCall(
           SUGGEST_CHANGES_TOOL_NAME,
           input,

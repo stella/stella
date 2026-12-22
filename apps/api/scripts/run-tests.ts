@@ -9,11 +9,13 @@ import {
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 
+import { maxOf, pushEach } from "@stll/collections";
 import { PROPERTY_TEST_TIMEOUT_BASE_MS_ENV } from "@stll/property-testing";
 import {
   matrixScenariosToCheck,
   verifyMatrixScenarios,
 } from "@stll/scripts/src/chat-matrix-scenarios";
+import { apiBatchFinish } from "@stll/scripts/src/test-batch-output-markers";
 
 import { API_TEST_TIMEOUT_MS } from "../src/tests/test-timeouts";
 import { buildApiTestCommand } from "./api-test-command";
@@ -396,8 +398,8 @@ const testLanes =
         env: process.env,
         // At most one heavy batch runs at a time, so sizing every lane for the
         // heavy budget over-reserves; that slack covers the runner's own processes.
-        laneMemoryBudgetMb: Math.max(
-          ...composedBatches.map(({ maxPeakRssMb }) => maxPeakRssMb),
+        laneMemoryBudgetMb: maxOf(
+          composedBatches.map(({ maxPeakRssMb }) => maxPeakRssMb),
         ),
         totalMemoryBytes: totalmem(),
       });
@@ -495,7 +497,7 @@ const runTests = async ({
   if (isolate) {
     testArguments.push("--isolate");
   }
-  testArguments.push(...bunArguments);
+  pushEach(testArguments, bunArguments);
   const startedAt = performance.now();
   const { exitCode, junitPath, usage, output } = await processSupervisor.run({
     command: (reportPath) =>
@@ -515,7 +517,7 @@ const runTests = async ({
     log.out(output);
   }
   const elapsedSeconds = ((performance.now() - startedAt) / 1000).toFixed(1);
-  log.out(`${label} finished in ${elapsedSeconds}s with exit code ${exitCode}`);
+  log.out(apiBatchFinish({ label, elapsedSeconds, exitCode }));
 
   if (usage) {
     // Bun exposes Subprocess.resourceUsage().maxRSS in bytes on every

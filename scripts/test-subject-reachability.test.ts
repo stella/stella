@@ -725,6 +725,76 @@ describe("test subject reachability", () => {
     ).toEqual([]);
   });
 
+  test("only credits a verified write workflow's resolved handler", async () => {
+    const { root } = fixture("");
+    const directory = "apps/api/src/tests/workflows";
+    const handlers = "apps/api/src/handlers/tasks";
+    mkdirSync(path.join(root, directory), { recursive: true });
+    mkdirSync(path.join(root, handlers), { recursive: true });
+    writeFileSync(
+      path.join(root, "apps/api/src/seed.ts"),
+      "export const seed = () => ({});",
+    );
+    const standard = `
+      import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+      testWriteWorkflow(subject, "write", async verify => { await verify(seed()); });
+    `;
+    const postgres = `
+      import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
+      import { withClients } from "@/api/tests/helpers/client";
+      testPostgresWriteWorkflow(subject, "write", async (verify, url) => {
+        await withClients(url, async fixture => { await verify(fixture); });
+      }, "STELLA_RUN_POSTGRES_TESTS");
+    `;
+    const cases = {
+      create: standard,
+      "update.postgres": postgres,
+      "detached.postgres": postgres.replace(
+        "withClients(url,",
+        "withClients(otherUrl,",
+      ),
+      "archive.postgres": postgres.replace(
+        "STELLA_RUN_POSTGRES_TESTS",
+        "OTHER",
+      ),
+      stub: standard.replace("helpers/write-workflow", "helpers/double"),
+      replace: `mock.module("@/api/handlers/tasks/replace", () => ({}));\n${standard}`,
+      empty: standard.replace("await verify(seed());", ""),
+      missing: standard,
+    };
+    const files = Object.entries(cases).map(([name, registration]) => {
+      const action = name.replace(/\.postgres$/u, "");
+      if (action !== "missing") {
+        writeFileSync(
+          path.join(root, handlers, `${action}.ts`),
+          "export default { handler: async () => ({}) };",
+        );
+      }
+      const file = `${directory}/tasks.${name}.test.ts`;
+      writeFileSync(
+        path.join(root, file),
+        `
+        import subject from "@/api/handlers/tasks/${action}";
+        import { seed } from "@/api/seed";
+        ${registration}
+      `,
+      );
+      return file;
+    });
+    const findings = await analyzeTestSubjectReachability({
+      repoRoot: root,
+      files,
+    });
+    expect(findings.map(({ file }) => path.basename(file))).toEqual([
+      "tasks.archive.postgres.test.ts",
+      "tasks.detached.postgres.test.ts",
+      "tasks.empty.test.ts",
+      "tasks.missing.test.ts",
+      "tasks.replace.test.ts",
+      "tasks.stub.test.ts",
+    ]);
+  });
+
   test("follows a subject passed through an awaited registered test harness", async () => {
     const input = fixture(
       "import { reduceWidgetState } from './widget';\nconst registerCases = async (options: { run: () => string }) => { await Promise.resolve(); test('case', options.run); };\nawait registerCases({ run: () => reduceWidgetState() });\n",

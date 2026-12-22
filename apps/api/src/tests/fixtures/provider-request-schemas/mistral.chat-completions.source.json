@@ -7,8 +7,8 @@
     "path": "/v1/chat/completions"
   },
   "source": {
-    "retrievedAt": "2026-12-10",
-    "sha256": "f78847fc5a6312f85051a4e30f749559eb222d66ea2b48f2d3f14231d1927a3f",
+    "retrievedAt": "2026-12-19",
+    "sha256": "d395ccfe422feea8919d9eeb92630c515b7afb2bea80b129c7c783116faf5de4",
     "url": "https://docs.mistral.ai/openapi.yaml"
   }
 }

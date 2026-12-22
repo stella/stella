@@ -1,13 +1,14 @@
 import { Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
-import { styleSets } from "@/api/db/schema";
+import { resultTx } from "@/api/db/safe-db";
+import { organizationSettings, styleSets } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockStyleSetForEdit } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
@@ -32,10 +33,8 @@ export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, params, recordAuditEvent }) {
     yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtext(${params.styleSetId}))`,
-        );
+      resultTx(safeDb, async (tx) => {
+        await lockStyleSetForEdit(tx, params.styleSetId);
         const existing = await tx.query.styleSets.findFirst({
           where: {
             id: { eq: params.styleSetId },
@@ -48,14 +47,42 @@ export default createSafeRootHandler(
           },
         });
         if (!existing) {
-          throw new HandlerError({
-            status: 404,
-            message: "Style set not found",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              message: "Style set not found",
+            }),
+          );
         }
 
         if (existing.deletedAt) {
-          return;
+          return Result.ok();
+        }
+
+        // Saving a design takes the same style lock. Read its committed
+        // references after acquiring that lock, before writing the tombstone.
+        const [settings] = await tx
+          .select({ designs: organizationSettings.savedDesigns })
+          .from(organizationSettings)
+          .where(
+            eq(
+              organizationSettings.organizationId,
+              session.activeOrganizationId,
+            ),
+          )
+          .limit(1);
+        if (
+          settings?.designs.some(
+            ({ options }) => options.styleSetId === existing.id,
+          )
+        ) {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: "conflict",
+              message: "A saved design still uses this style set.",
+            }),
+          );
         }
 
         // The row is the durable cleanup request: it retains the exact current
@@ -81,6 +108,8 @@ export default createSafeRootHandler(
             deleted: { old: { name: existing.name }, new: null },
           },
         });
+
+        return Result.ok();
       }),
     );
     return Result.ok({});

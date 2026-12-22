@@ -6,11 +6,7 @@ import {
   LIBRARY_WORK_NOT_FOUND_CODE,
 } from "@stll/api-contract/library";
 
-import {
-  libraryCollections,
-  libraryCollectionWorks,
-  libraryWorks,
-} from "@/api/db/schema";
+import { libraryCollections, libraryCollectionWorks } from "@/api/db/schema";
 import {
   libraryWorkParamsSchema,
   setWorkCollectionsBodySchema,
@@ -18,6 +14,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { lockLibraryWorkForCollectionChange } from "@/api/lib/db/aggregate-lock";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -57,17 +54,10 @@ const setLibraryWorkCollections = createSafeRootHandler(
 
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
-        const [work] = await tx
-          .select({ id: libraryWorks.id })
-          .from(libraryWorks)
-          .where(
-            and(
-              eq(libraryWorks.id, workId),
-              eq(libraryWorks.organizationId, organizationId),
-            ),
-          )
-          .limit(1);
-
+        const work = await lockLibraryWorkForCollectionChange(tx, {
+          organizationId,
+          workId,
+        });
         if (!work) {
           return { type: "work_not_found" as const };
         }
@@ -90,27 +80,15 @@ const setLibraryWorkCollections = createSafeRootHandler(
           }
         }
 
-        const { rows: previous } = await readCapped(
-          tx
-            .select({ collectionId: libraryCollectionWorks.collectionId })
-            .from(libraryCollectionWorks)
-            .where(
-              and(
-                eq(libraryCollectionWorks.organizationId, organizationId),
-                eq(libraryCollectionWorks.workId, workId),
-              ),
-            ),
-          MAX_COLLECTIONS_PER_WORK,
-        );
-
-        await tx
+        const previous = await tx
           .delete(libraryCollectionWorks)
           .where(
             and(
               eq(libraryCollectionWorks.organizationId, organizationId),
               eq(libraryCollectionWorks.workId, workId),
             ),
-          );
+          )
+          .returning({ collectionId: libraryCollectionWorks.collectionId });
 
         if (uniqueCollectionIds.length > 0) {
           await tx.insert(libraryCollectionWorks).values(

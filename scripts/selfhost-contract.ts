@@ -14,7 +14,7 @@ export const SELFHOST_COMPOSE_ENV = {
 
 export const SELFHOST_APPLICATION_IMAGE_EXPRESSION = `\${${SELFHOST_COMPOSE_ENV.applicationImage}:?set ${SELFHOST_COMPOSE_ENV.applicationImage} to a digest-qualified image}`;
 export const SELFHOST_GOTENBERG_IMAGE =
-  "gotenberg/gotenberg:8.40.0@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996";
+  "gotenberg/gotenberg:9.16.0@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d";
 
 export const SELFHOST_SERVICE = {
   api: "api",
@@ -173,6 +173,13 @@ ${WORKER_READINESS_COMPOSE}
     image: ${SELFHOST_GOTENBERG_IMAGE}
     environment:
       API_ENABLE_BASIC_AUTH: "true"
+      API_DISABLE_DOWNLOAD_FROM: "true"
+      WEBHOOK_DISABLE: "true"
+      CHROMIUM_DENY_PRIVATE_IPS: "true"
+      CHROMIUM_DENY_PUBLIC_IPS: "true"
+      LIBREOFFICE_DENY_PRIVATE_IPS: "true"
+      LIBREOFFICE_DENY_PUBLIC_IPS: "true"
+      LIBREOFFICE_DENY_LIST: "(?i)^https?://"
       GOTENBERG_API_BASIC_AUTH_USERNAME: \${${SELFHOST_COMPOSE_ENV.gotenbergUsername}:?set ${SELFHOST_COMPOSE_ENV.gotenbergUsername} in ${SELFHOST_ENV_PATH}}
       GOTENBERG_API_BASIC_AUTH_PASSWORD: \${${SELFHOST_COMPOSE_ENV.gotenbergPassword}:?set ${SELFHOST_COMPOSE_ENV.gotenbergPassword} in ${SELFHOST_ENV_PATH}}
     healthcheck:

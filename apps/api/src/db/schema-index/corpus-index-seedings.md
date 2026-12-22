@@ -24,18 +24,39 @@ corpus_index_generation_seeding_passes.created_at           timestamptz  default
 corpus_index_generation_seeding_passes.updated_at           timestamptz  default,not null  corpus-index-seedings.ts:84
 ```
 
-## corpus_index_route_seedings · `corpusIndexRouteSeedings` · corpus-index-seedings.ts:137 · rls
+## corpus_index_route_date_walks · `corpusIndexRouteDateWalks` · corpus-index-seedings.ts:140 · rls
+
+The decision-date walk of one route a generation declares walked by date (`corpusIndexDateWalkedJurisdictions`): one pass over the route's decisions by `coales…
+
+```text
+corpus_index_route_date_walks.family           text         fk,not null       corpus-index-seedings.ts:143
+corpus_index_route_date_walks.generation       varchar      fk,not null       corpus-index-seedings.ts:144
+corpus_index_route_date_walks.index_id         varchar      not null          corpus-index-seedings.ts:147
+corpus_index_route_date_walks.started_at       timestamptz  not null          corpus-index-seedings.ts:151  When the walk began, on the database clock.
+corpus_index_route_date_walks.after_date       date         null              corpus-index-seedings.ts:156  The order date of the last decision the walk accounted for: `-infinity` for an undated one.
+corpus_index_route_date_walks.after_entity_id  uuid         null              corpus-index-seedings.ts:158  The id of that decision; null before the first page.
+corpus_index_route_date_walks.walked_count     bigint       default,not null  corpus-index-seedings.ts:160  Decisions the walk has walked.
+corpus_index_route_date_walks.seeded_count     bigint       default,not null  corpus-index-seedings.ts:165  Desired states the walk has written.
+corpus_index_route_date_walks.deferred_count   bigint       default,not null  corpus-index-seedings.ts:170  Decisions passed over as not projectable and held by no generation.
+corpus_index_route_date_walks.first_seq        bigint       null              corpus-index-seedings.ts:175  The lowest `created_seq` of a state the walk wrote; null before one.
+corpus_index_route_date_walks.last_seq         bigint       null              corpus-index-seedings.ts:177  The highest `created_seq` of a state the walk wrote; null before one.
+corpus_index_route_date_walks.completed_at     timestamptz  null              corpus-index-seedings.ts:179  When the walk walked its last page; null while it is under way.
+corpus_index_route_date_walks.created_at       timestamptz  default,not null  corpus-index-seedings.ts:180
+corpus_index_route_date_walks.updated_at       timestamptz  default,not null  corpus-index-seedings.ts:181
+```
+
+## corpus_index_route_seedings · `corpusIndexRouteSeedings` · corpus-index-seedings.ts:246 · rls
 
 One route (physical index) of a generation that a completed seeding pass covered: every canonical row the route held when that pass began was given a desired s…
 
 ```text
-corpus_index_route_seedings.family           text         fk,not null       corpus-index-seedings.ts:140
-corpus_index_route_seedings.generation       varchar      fk,not null       corpus-index-seedings.ts:141
-corpus_index_route_seedings.index_id         varchar      not null          corpus-index-seedings.ts:144
-corpus_index_route_seedings.jurisdictions    varchar      array,not null    corpus-index-seedings.ts:148  The jurisdictions routed when the covering pass began.
-corpus_index_route_seedings.pass_number      bigint       not null          corpus-index-seedings.ts:150  The pass that covered the route.
-corpus_index_route_seedings.pass_started_at  timestamptz  not null          corpus-index-seedings.ts:152  When that pass began.
-corpus_index_route_seedings.seeded_at        timestamptz  not null          corpus-index-seedings.ts:154  When that pass completed.
-corpus_index_route_seedings.created_at       timestamptz  default,not null  corpus-index-seedings.ts:155
-corpus_index_route_seedings.updated_at       timestamptz  default,not null  corpus-index-seedings.ts:156
+corpus_index_route_seedings.family           text         fk,not null       corpus-index-seedings.ts:249
+corpus_index_route_seedings.generation       varchar      fk,not null       corpus-index-seedings.ts:250
+corpus_index_route_seedings.index_id         varchar      not null          corpus-index-seedings.ts:253
+corpus_index_route_seedings.jurisdictions    varchar      array,not null    corpus-index-seedings.ts:257  The jurisdictions routed when the covering pass began.
+corpus_index_route_seedings.pass_number      bigint       not null          corpus-index-seedings.ts:259  The pass that covered the route.
+corpus_index_route_seedings.pass_started_at  timestamptz  not null          corpus-index-seedings.ts:261  When that pass began.
+corpus_index_route_seedings.seeded_at        timestamptz  not null          corpus-index-seedings.ts:263  When that pass completed.
+corpus_index_route_seedings.created_at       timestamptz  default,not null  corpus-index-seedings.ts:264
+corpus_index_route_seedings.updated_at       timestamptz  default,not null  corpus-index-seedings.ts:265
 ```

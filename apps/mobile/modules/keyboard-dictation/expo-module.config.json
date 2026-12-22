@@ -1,9 +1,12 @@
 {
   "platforms": ["apple", "android"],
   "apple": {
-    "modules": ["KeyboardDictationModule"]
+    "modules": ["KeyboardDictationModule", "DictationMeterModule"]
   },
   "android": {
-    "modules": ["app.stll.keyboarddictation.KeyboardDictationModule"]
+    "modules": [
+      "app.stll.keyboarddictation.KeyboardDictationModule",
+      "app.stll.keyboarddictation.DictationMeterModule"
+    ]
   }
 }

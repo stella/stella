@@ -203,6 +203,7 @@ describe.skipIf(!enabled)(
           await client.unsafe(
             `CREATE TABLE user_files (id uuid, thread_id uuid); ALTER TABLE user_files OWNER TO ${ownerRole};
             CREATE TABLE organization (id text PRIMARY KEY); ALTER TABLE organization OWNER TO ${ownerRole};
+            CREATE TABLE organization_settings (LIKE public.organization_settings); ALTER TABLE organization_settings OWNER TO ${ownerRole};
             CREATE TABLE legal_holds (LIKE public.legal_holds INCLUDING ALL); ALTER TABLE legal_holds OWNER TO ${ownerRole}`,
           );
           await client`INSERT INTO organization (id) VALUES (${organizationId})`;

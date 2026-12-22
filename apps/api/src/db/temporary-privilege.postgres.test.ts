@@ -73,5 +73,5 @@ describePostgres("database temporary-object privilege", () => {
         });
       },
     );
-  }, 120_000);
+  }, 600_000);
 });

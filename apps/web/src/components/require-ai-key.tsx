@@ -53,6 +53,7 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { invalidateAIConfigurationCaches } from "@/lib/organization/ai-config-cache";
 import {
@@ -667,6 +668,7 @@ export const AIKeyRequiredDialog = ({
             })
           }
           onDiscard={() => {
+            saveMutation.reset();
             setProviders(initialProviders);
             setRoleModels(initialRoleModels);
           }}
@@ -688,7 +690,10 @@ export const AIKeyRequiredDialog = ({
               <AIConfigProvidersEditor
                 compact
                 disabled={saveMutation.isPending}
-                onProvidersChange={updateProviders}
+                onProvidersChange={(next) => {
+                  saveMutation.reset();
+                  updateProviders(next);
+                }}
                 providers={providers}
               />
 
@@ -698,7 +703,10 @@ export const AIKeyRequiredDialog = ({
                 <AIConfigRoleModelPicker
                   compact
                   disabled={saveMutation.isPending}
-                  onModelChange={setRoleModel}
+                  onModelChange={(role, model) => {
+                    saveMutation.reset();
+                    setRoleModel(role, model);
+                  }}
                   providers={providers}
                   providerDefaultModels={providerDefaultModels}
                   roleModels={roleModelsFromOverrideModels({
@@ -709,6 +717,14 @@ export const AIKeyRequiredDialog = ({
                 />
               )}
 
+              {saveMutation.isError && (
+                <p className="text-destructive-foreground text-sm" role="alert">
+                  {userErrorFromThrown(
+                    saveMutation.error,
+                    tErrors("actionFailed"),
+                  )}
+                </p>
+              )}
               {!canSave && (
                 <p className="text-destructive-foreground text-xs">
                   {tOrganization("aiConfig.selectModelForEachRole")}

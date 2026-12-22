@@ -72,6 +72,11 @@ fix at one layer is incomplete if another layer can discard the same state.
 
 ## Required tests
 
+Apply “Preserve intent across boundaries” in the testing conventions to
+tool discovery, model requests and results. Include a realistic request
+that omits the internal tool name and distinguish the nearest wrong scope.
+Check the actual provider payload even when the response is scripted. [review]
+
 - Add a regression test for every fixed AI bug. [review]
 - When Stella compensates for an SDK lifecycle or event-shape mismatch, add a
   canary through the real SDK runtime at that boundary. Assert the user-visible

@@ -192,7 +192,7 @@ const datePolicyBasisMoved = (
  * and a declared alias only where this observation derives it too. A declared
  * alias it does not derive is kept by the write and is no change of it.
  */
-const observedIdentifiers = <
+export const observedIdentifiers = <
   T extends {
     type: string;
     normalizedValue: string;

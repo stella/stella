@@ -3,7 +3,7 @@
  * SignedData sealed by a throwaway certificate. Every name, box ID and number
  * is invented.
  */
-import { PDF } from "@libpdf/core";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 
@@ -47,7 +47,7 @@ export type FixtureMessage = {
   files: FixtureFile[];
 };
 
-const decisionPdf = PDF.create();
+const decisionPdf = new PdfFixture();
 decisionPdf.addPage();
 
 export const FIXTURE_MESSAGE: FixtureMessage = {
@@ -72,7 +72,7 @@ export const FIXTURE_MESSAGE: FixtureMessage = {
     {
       name: "usneseni.pdf",
       mimeType: "application/pdf",
-      content: await decisionPdf.save(),
+      content: decisionPdf.bytes(),
     },
     {
       name: "pouceni.txt",

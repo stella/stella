@@ -3,7 +3,7 @@ import { lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { isSafeZipPath, ZipArchive } from "@stll/docx-core/zip";
-import { sha256Hex } from "@stll/sha256/node";
+import { sha256Hex } from "@stll/sha256/bun";
 
 export class SkillRunnerArchiveError extends TaggedError(
   "SkillRunnerArchiveError",

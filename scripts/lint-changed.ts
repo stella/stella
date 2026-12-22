@@ -13,7 +13,7 @@ import { $ } from "bun";
 import { existsSync } from "node:fs";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
-import { lintCommand } from "./lint-command";
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { isChangedLintPath } from "./lint-paths";
 
 const mergeBase = (
@@ -23,17 +23,28 @@ const mergeBase = (
   .trim();
 const base = mergeBase || "origin/main";
 
-const [committed, worktree, untracked] = await Promise.all([
+const [committed, worktree] = await Promise.all([
   $`git diff --name-only --diff-filter=ACMR ${base}...HEAD`.quiet().nothrow(),
   $`git diff --name-only --diff-filter=ACMR HEAD`.quiet().nothrow(),
-  $`git ls-files --others --exclude-standard`.quiet().nothrow(),
 ]);
+
+for (const { exitCode, stderr } of [committed, worktree]) {
+  if (exitCode !== 0) {
+    console.error(
+      `lint:changed: cannot list the files changed since ${base}: ${stderr.toString().trim()}\nRun \`git fetch origin main\`, then lint again.`,
+    );
+    process.exit(1);
+  }
+}
 
 const files = [
   ...new Set(
-    [committed, worktree, untracked]
-      .flatMap((r) => r.stdout.toString().split("\n"))
-      .map((f) => f.trim())
+    [
+      ...[committed, worktree]
+        .flatMap((r) => r.stdout.toString().split("\n"))
+        .map((f) => f.trim()),
+      ...untrackedPaths(process.cwd()),
+    ]
       .filter((f) => f !== "" && isChangedLintPath(f))
       .filter((f) => existsSync(f)),
   ),
@@ -54,6 +65,6 @@ if (generated.exitCode !== 0) {
   process.exit(childExitStatus(generated));
 }
 
-const result = await $`${lintCommand({ typeCheck: false }, files)}`.nothrow();
+const result = await $`bun scripts/lint.ts --no-type-check ${files}`.nothrow();
 
 process.exit(childExitStatus(result));

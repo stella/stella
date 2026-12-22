@@ -680,6 +680,102 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     });
   });
 
+  test("records an organization's own deployment model unpriced", async () => {
+    const { createTanStackAIAnalyticsCallbacks } =
+      await loadTanStackAIAnalytics();
+    const { installRecordingAnalytics } =
+      await import("@/api/tests/helpers/recording-telemetry");
+    const insertedRows: unknown[] = [];
+    const { safeDb } = createScopedDbMock({
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [
+              {
+                currentPeriodEnd: new Date("2026-07-01T00:00:00.000Z"),
+                currentPeriodStart: new Date("2026-06-01T00:00:00.000Z"),
+                status: "active",
+              },
+            ],
+            for: async () => [{ id: workspaceId }],
+          }),
+        }),
+      }),
+      // No update: a lane counter write would fail the settlement.
+      insert: () => ({
+        values: (values: unknown) => {
+          insertedRows.push(values);
+          return {
+            onConflictDoNothing: () => ({
+              returning: async () => [{ id: "usage_event_1" }],
+            }),
+          };
+        },
+      }),
+    });
+    const callbacks = createTanStackAIAnalyticsCallbacks({
+      modelTier: MANAGED_MODEL_TIER.standard,
+      dataClass: "public_corpus",
+      analytics: {
+        capture: () => undefined,
+        flush: async () => undefined,
+        identifyOrganizationGroup: () => undefined,
+      },
+      feature: "chat.stream",
+      modelTask: "chat",
+      orgAIConfig: {
+        providers: [
+          {
+            provider: "openai_compatible",
+            baseURL: "https://models.example.test/v1",
+            models: [
+              {
+                id: "org-llama-70b",
+                toolCalling: "supported",
+                replyStart: "answer",
+                contextWindowTokens: 32_768,
+              },
+            ],
+          },
+        ],
+        overrideModels: {
+          chat: { provider: "openai_compatible", modelId: "org-llama-70b" },
+        },
+        decision: null,
+      },
+      traceId: "trace_deployment_model",
+      usageMetering: {
+        actionType: "chat",
+        lane: "allowance",
+        organizationId: orgId,
+        safeDb,
+        serviceTier: "standard",
+        userId,
+        workspaceId,
+      },
+    });
+    const deferred: Promise<unknown>[] = [];
+    const recording = installRecordingAnalytics();
+
+    try {
+      await callbacks
+        .middlewareFor(openTestSend().attempt)
+        .onUsage?.(createMiddlewareContext({ deferred }), usage);
+      await Promise.all(deferred);
+
+      expect(insertedRows).toEqual([
+        expect.objectContaining({
+          isByok: true,
+          rawUsageMicroUnits: null,
+          unitsConsumed: 0,
+        }),
+      ]);
+      expect(recording.exceptions()).toEqual([]);
+    } finally {
+      recording.restore();
+    }
+  });
+
   test("rates interleaved requests against their bound models without changing shared callbacks", async () => {
     const { createTanStackAIAnalyticsCallbacks } =
       await loadTanStackAIAnalytics();
@@ -2049,6 +2145,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     const { classifyAIError } = await import("@/api/lib/ai-error");
     const { logger } = await import("@/api/lib/observability/logger");
     const { HandlerError } = await import("@/api/lib/errors/tagged-errors");
+    const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
     // What the model resolver raises when the role has no key configured.
     const error = new HandlerError({
       status: 403,
@@ -2067,7 +2164,9 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
-          capture: () => undefined,
+          capture: (event) => {
+            events.push(event);
+          },
           flush: async () => undefined,
           identifyOrganizationGroup: () => undefined,
         },
@@ -2075,6 +2174,15 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         traceId: "trace_byok_role",
       }).captureError(error);
 
+      expect(events).toMatchObject([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          properties: {
+            failure_reason: "validation",
+            failure_origin: "outside_run",
+          },
+        },
+      ]);
       expect(errorSpy).not.toHaveBeenCalledWith(
         "tanstack_ai.generation.failed",
         expect.anything(),

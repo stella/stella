@@ -2,12 +2,13 @@ import type { ESTree } from "@oxlint/plugins";
 
 import { resolveApiClientReceiverRoot } from "./api-client-chain.ts";
 import {
-  getPropertyName,
+  canonicalModuleId,
   type ImportedFromOptions,
   isAstNode,
   isIdentifier,
   isIdentifierReference,
   memberPropertyName,
+  repoRelativeFilename,
   resolveChainRootName,
   resolveImportedExpressionForEnforcement,
   resolveVariable,
@@ -18,18 +19,33 @@ type RuleContext = ImportedFromOptions["context"];
 
 const FETCH_MODULES = new Set([
   "@stll/fetch",
-  "@/api/lib/auth/authorized-outbound-fetch",
-  "@/api/lib/observability/operator-endpoint-fetch",
-  "@/api/lib/redirect-fetch",
+  "packages/fetch/src",
+  "apps/api/src/lib/auth/authorized-outbound-fetch",
+  "apps/api/src/lib/observability/operator-endpoint-fetch",
+  "apps/api/src/lib/redirect-fetch",
+  "apps/api/src/handlers/case-law/ingestion/adapters/retry",
+  "packages/case-law-adapters/src/retry",
+  "@stll/case-law-adapters/retry",
+  "apps/api/src/handlers/case-law/ingestion/adapters/publisher-read",
+  "packages/case-law-adapters/src/publisher-read",
+  "@stll/case-law-adapters/publisher-read",
 ]);
+
+const UNDICI_FETCH_EXPORTS = new Set(["fetch", "request", "stream"]);
+const NODE_HTTP_MODULES = new Set(["http", "https", "node:http", "node:https"]);
+const NODE_HTTP_METHODS = new Set(["get", "request"]);
 
 const REMOTE_IO_MODULES = new Set([
-  "@/api/lib/s3",
-  "@/api/lib/s3-presign",
-  "@/api/lib/tanstack-ai-generate",
+  "apps/api/src/lib/s3",
+  "apps/api/src/lib/s3-presign",
+  "apps/api/src/lib/tanstack-ai-generate",
 ]);
 
-const CLIENT_MODULES = new Set(["@stll/api-client", "@/lib/api"]);
+const CLIENT_MODULES = new Set([
+  "@stll/api-client",
+  "@/lib/api",
+  "apps/web/src/lib/api",
+]);
 
 const CLIENT_MODULE_PREFIX = "@aws-sdk/";
 const GLOBAL_FETCH_OBJECTS = new Set(["globalThis", "window", "self"]);
@@ -60,11 +76,10 @@ const chainRootReference = (
 };
 
 const isAwsCommandSend = (node: unknown): boolean => {
-  const callee = getField(node, "callee");
+  const callee = unwrapExpression(getField(node, "callee"));
   if (
     getType(callee) !== "MemberExpression" ||
-    getField(callee, "computed") === true ||
-    getPropertyName(getField(callee, "property")) !== "send"
+    memberPropertyName(callee) !== "send"
   ) {
     return false;
   }
@@ -127,6 +142,43 @@ export const createNetworkCallDetector = (
     ) {
       return true;
     }
+    const filename = repoRelativeFilename(context);
+    const canonicalSource = (source: string): string =>
+      canonicalModuleId(source, filename);
+    const matchesClientModule = (source: string): boolean =>
+      CLIENT_MODULES.has(source) || CLIENT_MODULES.has(canonicalSource(source));
+    const matchesNetworkImport = (
+      source: string,
+      calleeNode: unknown,
+    ): boolean => {
+      const canonical = canonicalSource(source);
+      if (
+        FETCH_MODULES.has(canonical) ||
+        matchesClientModule(source) ||
+        canonical.startsWith(CLIENT_MODULE_PREFIX) ||
+        (includeRemoteIoModules && REMOTE_IO_MODULES.has(canonical))
+      ) {
+        return true;
+      }
+      if (canonical === "undici" || NODE_HTTP_MODULES.has(canonical)) {
+        const directBinding = resolveImportedExpressionForEnforcement(
+          context,
+          calleeNode,
+        );
+        const unwrappedCallee = unwrapExpression(calleeNode);
+        const methodName =
+          directBinding?.imported && directBinding.imported !== "*"
+            ? directBinding.imported
+            : unwrappedCallee?.type === "MemberExpression"
+              ? memberPropertyName(unwrappedCallee)
+              : null;
+        if (canonical === "undici") {
+          return methodName !== null && UNDICI_FETCH_EXPORTS.has(methodName);
+        }
+        return methodName !== null && NODE_HTTP_METHODS.has(methodName);
+      }
+      return false;
+    };
     const root = chainRootReference(node);
     const imported =
       root === null
@@ -134,10 +186,7 @@ export const createNetworkCallDetector = (
         : resolveImportedExpressionForEnforcement(context, root);
     if (
       imported !== null &&
-      (FETCH_MODULES.has(imported.source) ||
-        CLIENT_MODULES.has(imported.source) ||
-        imported.source.startsWith(CLIENT_MODULE_PREFIX) ||
-        (includeRemoteIoModules && REMOTE_IO_MODULES.has(imported.source)))
+      matchesNetworkImport(imported.source, getField(node, "callee"))
     ) {
       return true;
     }
@@ -146,6 +195,8 @@ export const createNetworkCallDetector = (
       receiverRoot === null
         ? null
         : resolveImportedExpressionForEnforcement(context, receiverRoot);
-    return receiverImport !== null && CLIENT_MODULES.has(receiverImport.source);
+    return (
+      receiverImport !== null && matchesClientModule(receiverImport.source)
+    );
   };
 };

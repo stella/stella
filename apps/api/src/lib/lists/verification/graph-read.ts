@@ -15,9 +15,10 @@
  */
 
 import { panic } from "better-result";
-import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   legalListClaims,
   legalListItems,
@@ -459,7 +460,7 @@ const readPageClaims = async ({
         .where(
           and(
             eq(legalListClaims.workspaceId, workspaceId),
-            or(...ranges.map(rangeCondition)),
+            anyOf(ranges.map(rangeCondition)),
           ),
         )
         .orderBy(asc(legalListClaims.runId), asc(legalListClaims.position))

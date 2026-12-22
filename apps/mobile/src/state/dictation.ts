@@ -6,6 +6,7 @@ import {
   DESKTOP_DICTATION_CLEANUP_LIMITS,
   DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE,
   desktopDictationCleanupResponseSchema,
+  dictationCleanupTimeLimitMs,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import type {
   DesktopDictationAppKind,
@@ -24,8 +25,11 @@ import {
 import type { TRANSCRIPTION_AUDIO_MEDIA_TYPES } from "@stll/api-contract/transcription";
 import { writeDictationCitations } from "@stll/transcript/citations";
 import type { DictationCitationForm } from "@stll/transcript/citations";
+import { applyLearnedFixes } from "@stll/transcript/corrections";
+import type { LearnedFix } from "@stll/transcript/corrections";
 import { joinDictation } from "@stll/transcript/join";
 import { stripTrailingSubtitleCredits } from "@stll/transcript/post-process";
+import { respell } from "@stll/transcript/spelling";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -33,6 +37,7 @@ import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import { sameClassFallback } from "@/state/dictation-fallback";
 import type { ModelClass } from "@/state/dictation-fallback";
+import type { DictationPreferences } from "@/state/dictation-preferences";
 import { partOfType } from "@/state/form-part";
 import type { FormPart } from "@/state/form-part";
 
@@ -224,9 +229,6 @@ export const vocabularyTerms = (
 /** How a server from before a request field refuses it. */
 const UNPROCESSABLE_STATUS = 422;
 
-/** The phone gives up on cleanup sooner than on transcription: the raw text is there. */
-const CLEANUP_TIMEOUT_MS = 10_000;
-
 /**
  * Has stella AI fix recognition mistakes and turn spoken punctuation and
  * line breaks into typed ones, for a chat message. Only the text goes, never
@@ -280,7 +282,7 @@ export const cleanUpDictation = async ({
       path: "/v1/dictation/cleanup",
       body: { transcript, locale, context: { appKind }, ...asked },
       schema: desktopDictationCleanupResponseSchema,
-      timeoutMs: CLEANUP_TIMEOUT_MS,
+      timeoutMs: dictationCleanupTimeLimitMs(transcript),
     });
   const first = await request(writing);
   const cleaned =
@@ -374,9 +376,57 @@ export type TextSelection = { readonly start: number; readonly end: number };
 
 /** A dictation's text and the names it was transcribed with. */
 export type Dictated = {
+  /** Available during transcription. Saved offers retain only the finished text. */
+  readonly raw?: string;
   readonly text: string;
   /** The matter's names: a first word that is one of them keeps its capital. */
   readonly names: readonly string[];
+};
+
+type FinishDictationOptions = {
+  fetch: Fetch;
+  source: AccessTokenSource;
+  preferences: DictationPreferences;
+  locale: string;
+  joined: string;
+  learned: readonly LearnedFix[];
+  names?: readonly string[];
+  spoken?: readonly string[];
+  appKind?: DesktopDictationAppKind;
+};
+
+/** Keep the joined words available for review without storing a second transcript. */
+export const finishDictation = async ({
+  fetch,
+  source,
+  preferences,
+  locale,
+  joined,
+  learned,
+  names = [],
+  spoken = [locale],
+  appKind = "chat",
+}: FinishDictationOptions) => {
+  const text = await finalText({
+    fetch,
+    source,
+    cleanup: preferences.cleanup,
+    style: preferences.style,
+    translateTo: preferences.translateTo,
+    citations: preferences.citations,
+    customInstructions: preferences.cleanupInstructions,
+    cleanupModel: preferences.cleanupModel,
+    spoken,
+    joined,
+    locale,
+    appKind,
+  });
+  const corrected = applyLearnedFixes(text, learned);
+  return {
+    raw: joined,
+    text: names.length === 0 ? corrected : respell(corrected, names),
+    names,
+  };
 };
 
 type InsertDictationOptions = {
@@ -393,8 +443,10 @@ type InsertDictationOptions = {
  * to what precedes it as `joinDictation` joins it (a comma or a full stop
  * takes back the spaces before it), with a space after it where a word
  * follows. A full stop before the sentence goes on after the cursor is
- * dropped. Also where the dictated text starts, and where the cursor ends
- * up: after it.
+ * dropped. A selection of the whole text is kept, with the dictated text
+ * after it: it is as often left from copying as meant to be replaced, and a
+ * replaced draft is gone. Also where the dictated text starts, and where the
+ * cursor ends up: after it.
  */
 export const insertDictation = ({
   draft,
@@ -402,8 +454,12 @@ export const insertDictation = ({
   dictated,
   locale,
 }: InsertDictationOptions): { text: string; start: number; caret: number } => {
-  const start = clampOffset(selection?.start ?? draft.length, draft);
-  const end = Math.max(start, clampOffset(selection?.end ?? start, draft));
+  const selected = clampOffset(selection?.start ?? draft.length, draft);
+  const end = Math.max(
+    selected,
+    clampOffset(selection?.end ?? selected, draft),
+  );
+  const start = selected === 0 && end === draft.length ? end : selected;
   const before = draft.slice(0, start);
   const after = draft.slice(end);
   const joined = joinDictation({

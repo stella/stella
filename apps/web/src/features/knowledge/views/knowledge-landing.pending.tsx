@@ -66,7 +66,7 @@ const SECTION_DESCRIPTION_KEYS = {
   clauses: "knowledge.sections.clauses.description",
   library: "internalLibrary.description",
   playbooks: "knowledge.sections.playbooks.description",
-  styles: "styleSets.description",
+  styles: "styleSets.compose.description",
   templates: "knowledge.sections.templates.description",
   tools: "knowledge.sections.tools.description",
   workflows: "knowledge.sections.workflows.description",

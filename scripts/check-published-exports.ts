@@ -131,7 +131,7 @@ const loadInNode = async (file: string): Promise<NodeLoad> => {
 };
 
 // `bun pm pack --dry-run` lists the tarball contents as "packed <size> <path>",
-// one per line, among the build output the pack's own prepack step produces.
+// one per line.
 // Split on whitespace rather than matching a pattern: the path is everything
 // after the size, and a file name may contain spaces.
 const packedFiles = (output: string): string[] =>
@@ -166,7 +166,12 @@ try {
   );
   const packed = new Set(
     packedFiles(
-      await run([process.execPath, "pm", "pack", "--dry-run"], pkgDir),
+      // Match pack-reproducibly.sh. Rebuilding after prepare-publish would
+      // feed dist conditions to builders that read the source export map.
+      await run(
+        [process.execPath, "pm", "pack", "--ignore-scripts", "--dry-run"],
+        pkgDir,
+      ),
     ),
   );
   const embeddedDependencyFiles = [...packed].filter((file) =>
@@ -366,11 +371,66 @@ try {
     }),
   );
 
-  // A grouped subpath is a deprecated alias of the flat one, so the two have
-  // to land on the same module. Nothing else keeps them from drifting into two
-  // components with one name once the flat map is the one people edit.
+  // Static imports exercise the consumer's compiler. An ordinary JS fallback
+  // can load successfully while hiding a missing or misordered AOT condition.
+  const probes = Object.entries(published.exports).flatMap(
+    ([subpath, entry], index) => {
+      if (!isDistModuleEntry(entry) || entry.aot === undefined) {
+        return [];
+      }
+      const specifier = published.name + subpath.slice(1);
+      const quoted = JSON.stringify(specifier);
+      return [
+        {
+          specifier,
+          expected: pathToFileURL(path.join(pkgDir, entry.aot)).href,
+          source: `import * as module${index} from ${quoted};
+          console.log("entry-${index}", import.meta.resolve(${quoted}), Object.keys(module${index}).length > 0);`,
+          marker: `entry-${index}`,
+        },
+      ];
+    },
+  );
+  if (probes.length > 0 && failures.length === 0) {
+    await Bun.write(
+      path.join(consumerDir, "consumer.ts"),
+      probes.map(({ source }) => source).join("\n"),
+    );
+    await Bun.write(
+      path.join(consumerDir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          module: "Preserve",
+          moduleResolution: "Bundler",
+          target: "ESNext",
+          skipLibCheck: true,
+        },
+      }),
+    );
+    await run(
+      [process.execPath, "check", "--aot", "--all", "./consumer.ts"],
+      consumerDir,
+    );
+    const output = await run(
+      [process.execPath, "run", "--aot", "./consumer.ts"],
+      consumerDir,
+    );
+    const lines = new Set(output.split(/\r?\n/u));
+    for (const { marker, expected, specifier } of probes) {
+      if (!lines.has(`${marker} ${expected} true`)) {
+        failures.push(
+          `${specifier}: expected a nonempty AOT module at ${expected}`,
+        );
+      }
+    }
+  }
+
+  // UI groups are deprecated aliases of flat component names. Other packages
+  // can own different modules with the same leaf name in different groups.
   for (const [subpath, entry] of Object.entries(published.exports)) {
-    if (isShippedAssetPatternEntry(entry)) {
+    if (published.name !== "@stll/ui" || isShippedAssetPatternEntry(entry)) {
       continue;
     }
     const segments = subpath.split("/");

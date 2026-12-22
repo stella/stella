@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -990,7 +990,7 @@ const reportQueryViolations = (
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "query-data-requires-state" },
   rules: {
     "query-data-requires-state": {
@@ -1058,4 +1058,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

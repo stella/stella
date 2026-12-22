@@ -19,7 +19,12 @@ import {
   isDocumentProcessingReconciliationInFlight,
   processDocumentProcessingRun,
 } from "@/api/lib/document-processing-queue";
-import { nextAssignedReading } from "@/api/lib/document-understanding/assigned-reading";
+import { assignedReadingStatus } from "@/api/lib/document-understanding/assigned-reading";
+import { assignedSourceRun } from "@/api/lib/document-understanding/assigned-source";
+import {
+  assignmentDispatch,
+  waitForAssignedReading,
+} from "@/api/lib/document-understanding/assignment-dispatch";
 import { prepareAssignedSource } from "@/api/lib/document-understanding/prepare-source";
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
@@ -78,35 +83,66 @@ const idleExitFields = (reason: IdleExitReason): LoggerAttributes => {
   }
 };
 
+const dispatch = assignmentDispatch({
+  argv: process.argv.slice(2),
+  claimMode: envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE,
+  assignmentKey: envDocumentProcessingWorker.DOCUMENT_PROCESSING_ASSIGNMENT_KEY,
+});
+const PUBLICATION_TIMEOUT_MS = 15 * 60_000;
+const READER_TIMEOUT_MS = 5 * 60_000;
 await assertDatabaseLoginPosture(rootDb);
-if (process.argv.includes("--prepare-assigned")) {
-  if (
-    envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE !== "direct" ||
-    process.argv.includes("--publish-assigned")
-  ) {
-    panic("Source preparation requires a separate dispatcher");
+if (dispatch) {
+  let exitCode = 0;
+  try {
+    switch (dispatch.operation) {
+      case "read": {
+        const next = await assignedSourceRun(rootDb, dispatch.generation);
+        if (!next) {
+          exitCode = 1;
+          break;
+        }
+        await processDocumentProcessingRun(
+          rootDb,
+          next.runId,
+          AbortSignal.timeout(READER_TIMEOUT_MS),
+          { assignment: dispatch },
+        );
+        break;
+      }
+      case "prepare":
+        if (
+          (await prepareAssignedSource(rootDb, dispatch.target)) !== "prepared"
+        ) {
+          exitCode = 1;
+        }
+        break;
+      case "publish": {
+        const reading = await waitForAssignedReading(
+          async () => await assignedReadingStatus(rootDb, dispatch.target),
+          async (ms) => await Bun.sleep(ms),
+        );
+        if (reading.status === "ready") {
+          await processDocumentProcessingRun(
+            rootDb,
+            reading.runId,
+            AbortSignal.timeout(PUBLICATION_TIMEOUT_MS),
+            {
+              assignment: {
+                operation: dispatch.operation,
+                generation: dispatch.target.generation,
+              },
+            },
+          );
+        } else {
+          exitCode = 1;
+        }
+        break;
+      }
+    }
+  } finally {
+    await rootDb.$client.close();
   }
-  await prepareAssignedSource(rootDb);
-  await rootDb.$client.close();
-  process.exit(0);
-}
-// A separate dispatcher invocation consumes one reading without starting
-// queue consumers or the reconciliation loop.
-if (process.argv.includes("--publish-assigned")) {
-  if (envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE !== "direct") {
-    panic("Publication requires a separate dispatcher");
-  }
-  const next = await nextAssignedReading(rootDb);
-  if (next) {
-    await processDocumentProcessingRun(
-      rootDb,
-      next.runId,
-      new AbortController().signal,
-      { publishGeneration: next.generation },
-    );
-  }
-  await rootDb.$client.close();
-  process.exit(0);
+  process.exit(exitCode);
 }
 // The host owns the root connection and hands it to its worker.
 const documentProcessingWorkers = createBullMqWorkerHost(

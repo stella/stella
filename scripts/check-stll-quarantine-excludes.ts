@@ -217,7 +217,14 @@ const readDuplicateExcludeErrors = (bunfig: string): string[] => {
     return [];
   }
 
-  const firstBlockLine = bunfig.slice(0, range.start).split("\n").length;
+  let firstBlockLine = 1;
+  for (
+    let lf = bunfig.indexOf("\n");
+    lf !== -1 && lf < range.start;
+    lf = bunfig.indexOf("\n", lf + 1)
+  ) {
+    firstBlockLine += 1;
+  }
   const declarationLines = new Map<string, number[]>();
   for (const [index, line] of bunfig
     .slice(range.start, range.end)
@@ -279,49 +286,47 @@ const readExcludeAnnotationErrors = (bunfig: string, now: Date): string[] => {
           `${BUNFIG} minimumReleaseAgeExcludes must declare one annotated package per line; unrecognized entries: ${unrecognizedEntries.join(", ")}`,
         ];
 
-  errors.push(
-    ...lines.flatMap((line) => {
-      const name = excludeDeclaration(line);
-      if (name === undefined) {
-        return [];
-      }
+  for (const item of lines.flatMap((line) => {
+    const name = excludeDeclaration(line);
+    if (name === undefined) {
+      return [];
+    }
 
-      if (!name.startsWith("@stll/")) {
-        if (!line.includes(EXPIRY_MARKER)) {
-          return [
-            `${BUNFIG} third-party quarantine exclude "${name}" is missing an exact UTC expiry`,
-          ];
-        }
-        return [];
-      }
-
-      if (!line.includes(EXCLUDED_SINCE_MARKER)) {
+    if (!name.startsWith("@stll/")) {
+      if (!line.includes(EXPIRY_MARKER)) {
         return [
-          `${BUNFIG} first-party quarantine exclude "${name}" is missing an exact UTC exclusion date`,
-        ];
-      }
-
-      const excludedSince = line
-        .slice(
-          line.indexOf(EXCLUDED_SINCE_MARKER) + EXCLUDED_SINCE_MARKER.length,
-        )
-        .trim();
-      const invalid = exactUtcTimestampError({
-        marker: "exclusion-date",
-        name,
-        timestamp: excludedSince,
-      });
-      if (invalid !== undefined) {
-        return [invalid];
-      }
-      if (Date.parse(excludedSince) > now.getTime()) {
-        return [
-          `${BUNFIG} first-party quarantine exclude "${name}" has a future exclusion date: ${excludedSince}`,
+          `${BUNFIG} third-party quarantine exclude "${name}" is missing an exact UTC expiry`,
         ];
       }
       return [];
-    }),
-  );
+    }
+
+    if (!line.includes(EXCLUDED_SINCE_MARKER)) {
+      return [
+        `${BUNFIG} first-party quarantine exclude "${name}" is missing an exact UTC exclusion date`,
+      ];
+    }
+
+    const excludedSince = line
+      .slice(line.indexOf(EXCLUDED_SINCE_MARKER) + EXCLUDED_SINCE_MARKER.length)
+      .trim();
+    const invalid = exactUtcTimestampError({
+      marker: "exclusion-date",
+      name,
+      timestamp: excludedSince,
+    });
+    if (invalid !== undefined) {
+      return [invalid];
+    }
+    if (Date.parse(excludedSince) > now.getTime()) {
+      return [
+        `${BUNFIG} first-party quarantine exclude "${name}" has a future exclusion date: ${excludedSince}`,
+      ];
+    }
+    return [];
+  })) {
+    errors.push(item);
+  }
   return errors;
 };
 

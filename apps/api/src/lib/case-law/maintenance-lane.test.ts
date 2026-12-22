@@ -20,6 +20,22 @@ import {
 import { CASE_LAW_MAINTENANCE_LANE_CHANNEL } from "@/api/lib/db/aggregate-lock";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
+/** What a lane-line statement does, by the one thing only it contains. */
+const lineStatementKind = (statement: string): string => {
+  const kinds = [
+    ["same_backend", "try from the line"],
+    ["next.ticket", "draw a ticket"],
+    ["pg_try_advisory_lock_shared", "join the line"],
+    ["pg_advisory_unlock_shared", "leave the line"],
+    ["<< 32) | $2::bigint)", "return the ticket"],
+    ["CASE WHEN EXISTS", "try behind the line"],
+  ] as const;
+  return (
+    kinds.find(([marker]) => statement.includes(marker))?.[1] ??
+    panic(`Unexpected lane statement: ${statement}`)
+  );
+};
+
 const API_SRC = path.resolve(import.meta.dir, "../..");
 const SCRIPTS_DIR = path.join(API_SRC, "scripts");
 
@@ -149,6 +165,34 @@ const importSpecifiers = (source: string): string[] => {
   return found;
 };
 
+type ScannedModule = {
+  imports: readonly { specifier: string; resolved: string | null }[];
+  doors: readonly string[];
+};
+
+const scannedModules = new Map<string, ScannedModule>();
+
+/**
+ * One file's imports and doors, read and parsed once. The scripts share most
+ * of their import graphs, so reading per script costs scripts times files.
+ */
+const scanModule = (file: string): ScannedModule => {
+  const known = scannedModules.get(file);
+  if (known !== undefined) {
+    return known;
+  }
+  const source = readFileSync(file, "utf-8");
+  const scanned = {
+    imports: importSpecifiers(source).map((specifier) => ({
+      specifier,
+      resolved: resolveImport(file, specifier),
+    })),
+    doors: doorsImported(source),
+  };
+  scannedModules.set(file, scanned);
+  return scanned;
+};
+
 type ImportGraph = {
   /** Every file reachable from the entry, the entry itself included. */
   files: readonly string[];
@@ -164,9 +208,8 @@ const importGraph = (entry: string): ImportGraph => {
       return;
     }
     files.add(file);
-    for (const specifier of importSpecifiers(readFileSync(file, "utf-8"))) {
+    for (const { specifier, resolved } of scanModule(file).imports) {
       specifiers.add(specifier);
-      const resolved = resolveImport(file, specifier);
       if (resolved !== null) {
         walk(resolved, depth + 1);
       }
@@ -208,9 +251,9 @@ const doorsImported = (source: string): string[] =>
  * census would read that one entry as no entry at all.
  */
 const doorsOpened = (name: string): string[] =>
-  importGraph(path.join(SCRIPTS_DIR, name)).files.flatMap((file) =>
-    doorsImported(readFileSync(file, "utf-8")),
-  );
+  importGraph(path.join(SCRIPTS_DIR, name)).files.flatMap((file) => [
+    ...scanModule(file).doors,
+  ]);
 
 describe("case-law maintenance lane", () => {
   test("an aborted bounded door refuses work before database initialization", async () => {
@@ -461,11 +504,12 @@ describe("case-law maintenance lane", () => {
     const hold = await holdCaseLawMaintenanceLane({ sql: fake, now: () => 0 });
     expect(hold.waitedMs).toBe(0);
     expect(calls).toHaveLength(1);
+    // The first try, behind the line: refused while anyone stands in it.
     expect(calls[0]).toContain(
-      "pg_try_advisory_lock(hashtext($1), hashtext($2))",
+      "pg_try_advisory_lock(hashtext($3::text), hashtext($4::text))",
     );
     expect(calls[0]).toEndWith(
-      '["case_law","maintenance","case_law","maintenance_line"]',
+      '["case_law","maintenance_line","case_law","maintenance"]',
     );
     expect(calls.join("\n")).not.toMatch(/pg_advisory_lock\(/u);
     await hold.release();
@@ -572,6 +616,50 @@ describe("case-law maintenance lane", () => {
     expect(closed).toBe(1);
   });
 
+  // The line retires a session that cannot join or leave it, and the failed
+  // hold retires its session too: one ending, and the line's own failure.
+  for (const failing of [
+    "join the line",
+    "draw a ticket",
+    "return the ticket",
+    "leave the line",
+  ]) {
+    test(`a hold that fails to ${failing} ends its session once and raises that failure`, async () => {
+      const failure = new TypeError(`Failed to ${failing}`);
+      const replies: Record<string, Record<string, unknown>> = {
+        "try behind the line": { granted: false },
+        "join the line": { granted: true, pid: 7 },
+        "draw a ticket": { ticket: 1, granted: true },
+        "try from the line": { same_backend: true, granted: true },
+      };
+      let ended = 0;
+      const rejected = await rejectionOf(
+        holdCaseLawMaintenanceLane({
+          sql: {
+            unsafe: async (statement) => {
+              const kind = lineStatementKind(statement);
+              if (kind === failing) {
+                throw failure;
+              }
+              return await Promise.resolve([replies[kind] ?? {}]);
+            },
+            end: async () => {
+              ended += 1;
+              if (ended > 1) {
+                panic("The lane session was ended twice");
+              }
+              await Promise.resolve();
+            },
+          },
+          sleep: async () => {},
+          listen: null,
+        }),
+      );
+      expect(rejected).toBe(failure);
+      expect(ended).toBe(1);
+    });
+  }
+
   // A refused script waits in line, sleeping in the process between tries,
   // and leaves the line once the lane is its own. No statement blocks.
   test("a refused hold waits in line between non-blocking tries", async () => {
@@ -580,9 +668,12 @@ describe("case-law maintenance lane", () => {
     let clock = 0;
     const replies = [
       [{ granted: false }],
-      [{ granted: true }],
-      [{ granted: false }],
-      [{ granted: true }],
+      // Joined the line on backend 7, then drew ticket 1.
+      [{ granted: true, pid: 7 }],
+      [{ ticket: 1, granted: true }],
+      [{ same_backend: true, granted: false }],
+      [{ same_backend: true, granted: true }],
+      [{}],
       [{}],
     ];
     const hold = await holdCaseLawMaintenanceLane({
@@ -603,12 +694,14 @@ describe("case-law maintenance lane", () => {
     });
     expect(sleeps).toEqual([1000, 1000]);
     expect(hold.waitedMs).toBe(2000);
-    expect(statements.map((statement) => statement.split("(")[0])).toEqual([
-      "SELECT CASE WHEN EXISTS ",
-      "SELECT pg_try_advisory_lock_shared",
-      "SELECT pg_try_advisory_lock",
-      "SELECT pg_try_advisory_lock",
-      "SELECT pg_advisory_unlock_shared",
+    expect(statements.map(lineStatementKind)).toEqual([
+      "try behind the line",
+      "join the line",
+      "draw a ticket",
+      "try from the line",
+      "try from the line",
+      "return the ticket",
+      "leave the line",
     ]);
     expect(statements.join("\n")).not.toMatch(/pg_advisory_lock\(/u);
     await hold.release();

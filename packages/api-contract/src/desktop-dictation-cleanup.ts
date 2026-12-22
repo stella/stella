@@ -1,7 +1,8 @@
 import * as v from "valibot";
 
+import { AI_FAILURE_CODES } from "./ai-errors";
+import { STELLA_API_VERSION_PREFIX } from "./api-version";
 import contract from "./desktop-dictation-cleanup.json";
-import { STELLA_API_VERSION_PREFIX } from "./index";
 import {
   MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
   MAX_TRANSCRIPTION_VOCABULARY_TERMS,
@@ -94,6 +95,33 @@ export const countDictationCodePoints = (text: string): number => {
   return count;
 };
 
+/** How long one cleanup may take. The model writes the whole text again, so
+ *  the time it needs grows with the text: `baseMs`, plus `perCharacterMs` for
+ *  each code point of the transcript, up to `maxMs`. Well above the usual
+ *  time, so it ends a request that is stuck rather than a slow one. The API
+ *  ends `apiMarginMs` earlier and answers `timedOutCode`, so a client gets
+ *  that answer instead of cutting the connection. */
+export const DESKTOP_DICTATION_CLEANUP_TIME_LIMIT = {
+  ...contract.timeLimit,
+  timedOutCode: AI_FAILURE_CODES.deadline_exceeded,
+} as const;
+
+/** The longest a client waits for `transcript` to be cleaned, everything
+ *  included; past it the raw transcript is used. */
+export const dictationCleanupTimeLimitMs = (transcript: string): number => {
+  const { baseMs, perCharacterMs, maxMs } =
+    DESKTOP_DICTATION_CLEANUP_TIME_LIMIT;
+  return Math.min(
+    baseMs + perCharacterMs * countDictationCodePoints(transcript),
+    maxMs,
+  );
+};
+
+/** When the API gives up on the model for `transcript`. */
+export const dictationCleanupApiDeadlineMs = (transcript: string): number =>
+  dictationCleanupTimeLimitMs(transcript) -
+  DESKTOP_DICTATION_CLEANUP_TIME_LIMIT.apiMarginMs;
+
 const maxCodePoints = (limit: number) =>
   v.check(
     (text: string) => countDictationCodePoints(text) <= limit,
@@ -150,8 +178,8 @@ const cleanupModelSchema = v.pipe(
  *  ("souhlasí"). Words an explicit correction consumes are exempt: its
  *  marker and the words before it back to the previous punctuation. A
  *  marker that is itself a negation word ("ne", "no") is a correction only
- *  when punctuation sets it off ("42, ne, 24") or numbers surround it
- *  ("42 ne 24"); "no later than" is none. */
+ *  when punctuation sets it off ("42, ne, 24"); "42 ne 24" and "no later
+ *  than" are dictated. */
 export const DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY = {
   minAnswerTextPercent: contract.minAnswerTextPercent,
   condensedMinAnswerTextPercent: contract.condensedMinAnswerTextPercent,
@@ -388,6 +416,8 @@ export const desktopDictationRecordingCleanupRequestSchema = v.strictObject({
   locale: localeSchema,
   languages: languagesSchema,
   vocabulary: vocabularySchema,
+  style: v.optional(v.picklist(DESKTOP_DICTATION_CLEANUP_STYLES)),
+  translateTo: v.optional(v.picklist(DESKTOP_DICTATION_TRANSLATION_LANGUAGES)),
   customInstructions: customInstructionsSchema,
 });
 export type DesktopDictationRecordingCleanupRequest = v.InferOutput<

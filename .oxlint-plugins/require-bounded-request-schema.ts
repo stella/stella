@@ -65,7 +65,7 @@
 // runtime, and request schemas whose const name does not follow the naming
 // above and that are imported from another file.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -307,7 +307,7 @@ const hasBound = (
 
 const NO_STEPS: ReadonlySet<string> = new Set();
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-bounded-request-schema" },
   rules: {
     "require-bounded-request-schema": {
@@ -679,4 +679,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

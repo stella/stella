@@ -1,39 +1,45 @@
 import entry0 from "./agentSkills.cleanOriginalObjects.oneMinute";
-import entry1 from "./caseLaw.backfillProvisionState.minutely";
-import entry2 from "./caseLaw.backfillRedactionTombstones.v3";
-import entry3 from "./caseLaw.refreshCoverage.fiveMinute";
-import entry4 from "./caseLaw.refreshSitemapShards.hourly";
-import entry5 from "./caseLaw.reportFreshness.fiveMinute";
-import entry6 from "./chat.sendLimitReminders.minute";
-import entry7 from "./chat.sweepCommandReceipts.tenMinute";
-import entry8 from "./dataExports.maintain.fiveMinute";
-import entry9 from "./dictation.deleteKeptTranscripts.minute";
-import entry10 from "./legislation.backfillExpressionIds.fiveMinute";
-import entry11 from "./library.recountUsage.minute";
-import entry12 from "./referenceRates.refresh.sixHourly";
-import entry13 from "./requests.sweepReceipts.hourly";
-import entry14 from "./sharepoint.syncPoll.everyFiveMinutes";
-import entry15 from "./softLaw.sync.daily";
-import entry16 from "./usage.eraseHostedCustomers.minute";
-import entry17 from "./usage.reconcilePolicySeeds.hourly";
+import entry1 from "./agentSkills.watchLawChanges.minutely";
+import entry2 from "./caseLaw.backfillProvisionState.minutely";
+import entry3 from "./caseLaw.backfillRedactionTombstones.v3";
+import entry4 from "./caseLaw.refreshCoverage.fiveMinute";
+import entry5 from "./caseLaw.refreshSitemapShards.hourly";
+import entry6 from "./caseLaw.reportFreshness.fiveMinute";
+import entry7 from "./chat.sendLimitReminders.minute";
+import entry8 from "./chat.sweepCommandReceipts.tenMinute";
+import entry9 from "./chat.sweepSubagentRuns.tenMinute";
+import entry10 from "./dataExports.maintain.fiveMinute";
+import entry11 from "./dictation.deleteKeptTranscripts.minute";
+import entry12 from "./legalHolds.finishMatterDeletions.hourly";
+import entry13 from "./legislation.backfillExpressionIds.fiveMinute";
+import entry14 from "./library.recountUsage.minute";
+import entry15 from "./referenceRates.refresh.sixHourly";
+import entry16 from "./requests.sweepReceipts.hourly";
+import entry17 from "./sharepoint.syncPoll.everyFiveMinutes";
+import entry18 from "./softLaw.sync.daily";
+import entry19 from "./usage.eraseHostedCustomers.minute";
+import entry20 from "./usage.reconcilePolicySeeds.hourly";
 
 export default {
   "agentSkills.cleanOriginalObjects.oneMinute": entry0,
-  "caseLaw.backfillProvisionState.minutely": entry1,
-  "caseLaw.backfillRedactionTombstones.v3": entry2,
-  "caseLaw.refreshCoverage.fiveMinute": entry3,
-  "caseLaw.refreshSitemapShards.hourly": entry4,
-  "caseLaw.reportFreshness.fiveMinute": entry5,
-  "chat.sendLimitReminders.minute": entry6,
-  "chat.sweepCommandReceipts.tenMinute": entry7,
-  "dataExports.maintain.fiveMinute": entry8,
-  "dictation.deleteKeptTranscripts.minute": entry9,
-  "legislation.backfillExpressionIds.fiveMinute": entry10,
-  "library.recountUsage.minute": entry11,
-  "referenceRates.refresh.sixHourly": entry12,
-  "requests.sweepReceipts.hourly": entry13,
-  "sharepoint.syncPoll.everyFiveMinutes": entry14,
-  "softLaw.sync.daily": entry15,
-  "usage.eraseHostedCustomers.minute": entry16,
-  "usage.reconcilePolicySeeds.hourly": entry17,
+  "agentSkills.watchLawChanges.minutely": entry1,
+  "caseLaw.backfillProvisionState.minutely": entry2,
+  "caseLaw.backfillRedactionTombstones.v3": entry3,
+  "caseLaw.refreshCoverage.fiveMinute": entry4,
+  "caseLaw.refreshSitemapShards.hourly": entry5,
+  "caseLaw.reportFreshness.fiveMinute": entry6,
+  "chat.sendLimitReminders.minute": entry7,
+  "chat.sweepCommandReceipts.tenMinute": entry8,
+  "chat.sweepSubagentRuns.tenMinute": entry9,
+  "dataExports.maintain.fiveMinute": entry10,
+  "dictation.deleteKeptTranscripts.minute": entry11,
+  "legalHolds.finishMatterDeletions.hourly": entry12,
+  "legislation.backfillExpressionIds.fiveMinute": entry13,
+  "library.recountUsage.minute": entry14,
+  "referenceRates.refresh.sixHourly": entry15,
+  "requests.sweepReceipts.hourly": entry16,
+  "sharepoint.syncPoll.everyFiveMinutes": entry17,
+  "softLaw.sync.daily": entry18,
+  "usage.eraseHostedCustomers.minute": entry19,
+  "usage.reconcilePolicySeeds.hourly": entry20,
 } as const;

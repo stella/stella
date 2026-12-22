@@ -24,10 +24,6 @@
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
-    "id": "seed:analysis:openai_compatible",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
     "id": "seed:analysis:openrouter",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
@@ -53,10 +49,6 @@
   },
   {
     "id": "seed:chat:openai",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
-    "id": "seed:chat:openai_compatible",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
@@ -88,10 +80,6 @@
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
-    "id": "seed:classify:openai_compatible",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
     "id": "seed:classify:openrouter",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
@@ -113,10 +101,6 @@
   },
   {
     "id": "seed:pdf:openai",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
-    "id": "seed:pdf:openai_compatible",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
@@ -148,10 +132,6 @@
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
-    "id": "seed:reasoning:openai_compatible",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
     "id": "seed:reasoning:openrouter",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
@@ -180,10 +160,6 @@
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {
-    "id": "seed:search-expand:openai_compatible",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
     "id": "seed:search-expand:openrouter",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
@@ -209,10 +185,6 @@
   },
   {
     "id": "seed:short-text:openai",
-    "reason": "Seed default awaits matching local evaluation or same-weights evidence."
-  },
-  {
-    "id": "seed:short-text:openai_compatible",
     "reason": "Seed default awaits matching local evaluation or same-weights evidence."
   },
   {

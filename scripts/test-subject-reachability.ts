@@ -5,9 +5,11 @@ import * as ts from "tsrs/ast";
 import { API, type Checker, type Symbol as CompilerSymbol } from "tsrs/async";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { createProgram } from "../packages/scripts/src/typescript-program";
 
 export const REACHABILITY_CATEGORIES = [
@@ -62,16 +64,8 @@ const visitChildren = async (
   }
 };
 
-const trackedTests = (repoRoot: string): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: repoRoot,
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    return panic(`Could not enumerate tests: ${result.stderr.toString()}`);
-  }
-  return result.stdout.toString().split("\0").filter(isReachabilityTest);
-};
+const trackedTests = (repoRoot: string): string[] =>
+  trackedPaths(repoRoot).filter(isReachabilityTest);
 
 const exportTarget = (entry: unknown): string | undefined => {
   if (typeof entry === "string") {
@@ -599,6 +593,26 @@ const runtimeText = (
     parts.push(source.text.slice(cursor, end));
   }
   return parts.join("\n");
+};
+
+// The write harness invokes its first argument. Root only that binding so a
+// fixture's own production imports cannot stand in for a missing handler.
+const workflowSubject = async (file: string, source: ts.SourceFile) => {
+  const id =
+    /^apps\/api\/src\/tests\/workflows\/([^/]+?)(?:\.postgres)?\.test\.ts$/u
+      .exec(file)
+      ?.at(1);
+  if (!id) {
+    return undefined;
+  }
+  const { registeredWorkflow } = await import("./workflow-evidence");
+  if (!registeredWorkflow(id, file, source.text)) {
+    return undefined;
+  }
+  const registration = source.statements.find(ts.isExpressionStatement);
+  return registration && ts.isCallExpression(registration.expression)
+    ? registration.expression.arguments.at(0)
+    : undefined;
 };
 
 const runtimeSymbols = (
@@ -1419,6 +1433,10 @@ const analyzeReachabilityBatch = async ({
       const text = source.text;
       const { roots: reachableRuntime, symbolsByIdentifier } =
         await runtimeRoots(source, checker);
+      const subject = await workflowSubject(file, source);
+      if (subject) {
+        reachableRuntime.push(subject);
+      }
       const usedSymbols = runtimeSymbols(reachableRuntime, symbolsByIdentifier);
       const invokedSymbols = invokedRuntimeSymbols(
         reachableRuntime,
@@ -1448,15 +1466,16 @@ const analyzeReachabilityBatch = async ({
       }
       const { reachedSiblingExports } = imports;
 
-      findings.push(
-        ...(await localCollisionFindings({
+      pushEach(
+        findings,
+        await localCollisionFindings({
           repoRoot,
           file,
           source,
           reachedSiblingExports,
           sourceFor,
           parser,
-        })),
+        }),
       );
     };
     const CONCURRENCY = 8;

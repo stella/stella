@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -6,6 +7,10 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createDecisionRowAstCache } from "@/api/lib/case-law/decision-row-ast-cache";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
+import {
+  remainingRequestBudgetMs,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
 import {
   currentReadWork,
   recordDbResult,
@@ -74,7 +79,7 @@ test("database document windows transfer and parse no AST after their live versi
   }
 });
 
-test("concurrent pages share one row payload query and a rejected query is retried", async () => {
+test("a rejected row payload query is retried", async () => {
   const cache = createDecisionRowAstCache({ maxBytes: 1024 * 1024 });
   let reads = 0;
   const read = async () => {
@@ -82,12 +87,6 @@ test("concurrent pages share one row payload query and a rejected query is retri
     await Promise.resolve();
     return astFor("body");
   };
-  const [first, second] = await Promise.all([
-    cache({ documentId: decisionId, key: "v1", read }),
-    cache({ documentId: decisionId, key: "v1", read }),
-  ]);
-  expect(first).toBe(second);
-  expect(reads).toBe(1);
   const rejection = await rejectionOf(
     cache({
       documentId: decisionId,
@@ -102,7 +101,7 @@ test("concurrent pages share one row payload query and a rejected query is retri
   expect(
     await cache({ documentId: decisionId, key: "v2", read }),
   ).not.toBeNull();
-  expect(reads).toBe(2);
+  expect(reads).toBe(1);
 });
 
 test("a row AST larger than the budget is never retained", async () => {
@@ -115,4 +114,48 @@ test("a row AST larger than the budget is never retained", async () => {
   await cache({ documentId: decisionId, key: "oversized", read });
   await cache({ documentId: decisionId, key: "oversized", read });
   expect(reads).toBe(2);
+});
+
+/** One request's call, with its own budget. */
+const inScope = async <T>(budgetMs: number, fn: () => Promise<T>) =>
+  await runWithinRequestLatencyBudget(
+    { label: "read_case_law_decision", budgetMs },
+    fn,
+  );
+
+test("concurrent misses of one row each read it within their own deadline, and it is held once", async () => {
+  const cache = createDecisionRowAstCache({ maxBytes: 8 * 1024 * 1024 });
+  const document = astFor("reasoning");
+  const gate = Promise.withResolvers<undefined>();
+  const budgets: number[] = [];
+  const read = async () => {
+    budgets.push(
+      remainingRequestBudgetMs() ?? panic("read ran outside a request"),
+    );
+    await gate.promise;
+    return document;
+  };
+  const options = { documentId: decisionId, key: "decision/update-1", read };
+
+  const first = inScope(60_000, async () => await cache(options));
+  const second = inScope(30_000, async () => await cache(options));
+  gate.resolve(undefined);
+
+  expect(await first).toEqual(document);
+  expect(await second).toEqual(document);
+  expect(budgets).toHaveLength(2);
+  expect(budgets[0]).toBeGreaterThan(30_000);
+  expect(budgets[1]).toBeLessThanOrEqual(30_000);
+  // The second store replaced the first: one row's bytes, as a single store
+  // holds.
+  const single = createDecisionRowAstCache({ maxBytes: 8 * 1024 * 1024 });
+  await single({
+    ...options,
+    read: async () => await Promise.resolve(document),
+  });
+  expect(cache.heldBytes()).toBe(single.heldBytes());
+  expect(cache.heldBytes()).toBeGreaterThan(0);
+  // A hit reads nothing.
+  await cache(options);
+  expect(budgets).toHaveLength(2);
 });

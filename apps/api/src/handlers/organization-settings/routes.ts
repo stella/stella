@@ -31,12 +31,26 @@ import checkDictationVocabulary from "@/api/handlers/organization-settings/dicta
 import deleteDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/delete";
 import exportDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/export";
 import listDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/list";
+import getDesigns from "@/api/handlers/organization-settings/document-designs/get";
+import removeDesign from "@/api/handlers/organization-settings/document-designs/remove";
+import saveDesign from "@/api/handlers/organization-settings/document-designs/save";
+import uploadDesignLetterhead from "@/api/handlers/organization-settings/document-designs/upload";
 import getDocumentOcrAvailability from "@/api/handlers/organization-settings/document-ocr-availability/get";
 import getFeatureAccess from "@/api/handlers/organization-settings/feature-access/get";
 import enrolFeature from "@/api/handlers/organization-settings/feature-enrolments/enrol";
 import getFeatureEnrolments from "@/api/handlers/organization-settings/feature-enrolments/get";
 import unenrolFeature from "@/api/handlers/organization-settings/feature-enrolments/unenrol";
 import readOrganizationSettings from "@/api/handlers/organization-settings/get";
+import createGroup from "@/api/handlers/organization-settings/groups/create";
+import deleteGroup from "@/api/handlers/organization-settings/groups/delete";
+import listGroups from "@/api/handlers/organization-settings/groups/list";
+import addGroupMember from "@/api/handlers/organization-settings/groups/members/add";
+import removeGroupMember from "@/api/handlers/organization-settings/groups/members/remove";
+import updateGroup from "@/api/handlers/organization-settings/groups/update";
+import getLetterheadContent from "@/api/handlers/organization-settings/letterhead/content/get";
+import deleteLetterhead from "@/api/handlers/organization-settings/letterhead/delete";
+import getLetterhead from "@/api/handlers/organization-settings/letterhead/get";
+import updateLetterhead from "@/api/handlers/organization-settings/letterhead/update";
 import updateLocalRunNetworkPolicy from "@/api/handlers/organization-settings/local-runs/network/update";
 import updateLocalRunApprovalCeiling from "@/api/handlers/organization-settings/local-runs/update";
 import updateMemberBillingAccess from "@/api/handlers/organization-settings/members/billing-access/update";
@@ -210,6 +224,24 @@ export const organizationSettingsRoute = mount(
       "/anonymization-blacklist": {
         GET: readAnonymizationBlacklist,
         PUT: updateAnonymizationBlacklist,
+      },
+      "/document-designs": {
+        GET: getDesigns,
+        POST: saveDesign,
+        DELETE: removeDesign,
+      },
+      "/document-designs/letterheads": { POST: uploadDesignLetterhead },
+      "/letterhead": {
+        GET: getLetterhead,
+        POST: updateLetterhead,
+        DELETE: deleteLetterhead,
+      },
+      "/letterhead/content": { GET: getLetterheadContent },
+      "/groups": { GET: listGroups, POST: createGroup },
+      "/groups/:groupId": { PATCH: updateGroup, DELETE: deleteGroup },
+      "/groups/:groupId/members/:userId": {
+        PUT: addGroupMember,
+        DELETE: removeGroupMember,
       },
       "/dictation-vocabulary": {
         GET: listDictationVocabulary,

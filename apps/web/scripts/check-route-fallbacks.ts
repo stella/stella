@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 import {
   type ArrowFunctionExpression,
@@ -275,7 +276,7 @@ class FallbackSymbols {
     for (const specifier of module.exportStars) {
       const target = this.resolveModule(file, specifier);
       if (target) {
-        findings.push(...this.inspectSymbol(target, name, visited));
+        pushEach(findings, this.inspectSymbol(target, name, visited));
       }
     }
     return findings;
@@ -363,7 +364,7 @@ class FallbackSymbols {
     }
     const findings: string[] = [];
     visitChildren(node, (child) => {
-      findings.push(...this.inspectNode(file, child, visited, locals));
+      pushEach(findings, this.inspectNode(file, child, visited, locals));
     });
     return findings;
   }
@@ -459,8 +460,9 @@ class FallbackSymbols {
     visitChildren(body, declarations);
     const returns = (child: Node) => {
       if (child.type === "ReturnStatement" && child.argument) {
-        findings.push(
-          ...this.inspectNode(file, child.argument, visited, scopedLocals),
+        pushEach(
+          findings,
+          this.inspectNode(file, child.argument, visited, scopedLocals),
         );
         return;
       }
@@ -640,7 +642,7 @@ class FallbackSymbols {
         argument.type === "JSXElement" ||
         argument.type === "JSXFragment"
       ) {
-        findings.push(...this.inspectNode(file, argument, visited, locals));
+        pushEach(findings, this.inspectNode(file, argument, visited, locals));
       }
     }
     return findings;
@@ -671,7 +673,7 @@ class FallbackSymbols {
     }
     const findings: string[] = [];
     for (const argument of node.arguments) {
-      findings.push(...this.inspectNode(file, argument, visited, locals));
+      pushEach(findings, this.inspectNode(file, argument, visited, locals));
     }
     return findings;
   }
@@ -710,8 +712,9 @@ class FallbackSymbols {
               child.object.type === "Identifier" &&
               child.object.name === parameter.name
             ) {
-              findings.push(
-                ...this.inspectSymbol(target, nameOf(child.property), visited),
+              pushEach(
+                findings,
+                this.inspectSymbol(target, nameOf(child.property), visited),
               );
             }
             visitChildren(child, namedExports);

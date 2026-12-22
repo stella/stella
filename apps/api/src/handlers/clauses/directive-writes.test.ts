@@ -33,9 +33,7 @@ for (const operation of [
   "csv-import",
 ] as const) {
   test(`${operation} refuses an unbalanced clause before writing`, async () => {
-    const { safeDb, getCallCount } = createScopedDbMock({
-      $count: async () => 0,
-    });
+    const { safeDb, getCallCount } = createScopedDbMock({});
     const common = { safeDb, organizationId, recordAuditEvent };
     const result = await Result.gen(async function* () {
       switch (operation) {
@@ -95,14 +93,12 @@ for (const operation of [
         expect(result.error.message).toContain("Row 2 (Terms)");
       }
     }
-    expect(getCallCount()).toBe(operation === "csv-import" ? 1 : 0);
+    expect(getCallCount()).toBe(0);
   });
 }
 
 test("CSV import validates every row before any clause is written", async () => {
-  const { safeDb, getCallCount } = createScopedDbMock({
-    $count: async () => 0,
-  });
+  const { safeDb, getCallCount } = createScopedDbMock({});
   const result = await Result.gen(() =>
     importHandler({
       safeDb,
@@ -127,5 +123,5 @@ test("CSV import validates every row before any clause is written", async () => 
       message: expect.stringContaining("Row 3 (Legacy)"),
     });
   }
-  expect(getCallCount()).toBe(1);
+  expect(getCallCount()).toBe(0);
 });

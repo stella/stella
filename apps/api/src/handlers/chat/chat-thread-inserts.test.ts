@@ -25,8 +25,7 @@ const apiRoot = path.resolve(import.meta.dir, "../../..");
  */
 const CHAT_THREAD_INSERTS = {
   "src/handlers/chat/send-message-thread.ts#0": "first_send",
-  "src/handlers/chat/update-thread-model.ts#0": "before_first_message",
-  "src/handlers/chat/threads/update.ts#0": "before_first_message",
+  "src/handlers/chat/threads/write-settings.ts#0": "before_first_message",
   "src/handlers/chat/file-thread-shared.ts#0": "before_first_message",
   "src/handlers/chat/template-thread-shared.ts#0": "before_first_message",
   "src/handlers/chat/fork/create.ts#0": "with_history",

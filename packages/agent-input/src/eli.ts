@@ -15,7 +15,11 @@
  */
 
 import type { Normalized } from "./normalized";
-import { askForFix, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValueAs,
+} from "./normalized";
 
 export type EliOptions = {
   /** ELI jurisdiction segment (lowercase, `"cz"`) to the publisher origin
@@ -24,6 +28,9 @@ export type EliOptions = {
   /** The caller's gazette-citation reader, for an input that is not an ELI at
    *  all (`89/2012 Sb.`): the ELI that citation names, or undefined. */
   readCitation?: ((text: string) => string | undefined) | undefined;
+  /** The caller's reader of work addresses that are neither an ELI nor a URN
+   *  (`/us/usc/t42/s1983`): the stored address the text spells, or undefined. */
+  readAddress?: ((text: string) => string | undefined) | undefined;
   /** The corrective call when the input is not an ELI. */
   hint?: string | undefined;
   /** Prefixes of the URNs that name works of publishers without ELIs
@@ -151,11 +158,16 @@ export const normalizeEli = (
       input,
       expected: ELI_EXPECTED,
       hint: options.hint ?? ELI_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
     });
   if (typeof input !== "string") {
     return notAnEli();
   }
   const trimmed = input.trim();
+  const address = options.readAddress?.(trimmed);
+  if (address !== undefined) {
+    return readValueAs(input, address);
+  }
   const lowered = trimmed.toLowerCase();
   const urnPrefix = options.urnPrefixes?.find((prefix) =>
     lowered.startsWith(prefix.toLowerCase()),
@@ -167,6 +179,7 @@ export const normalizeEli = (
           input,
           expected: "the URN of a work",
           hint: options.hint ?? ELI_HINT,
+          reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
         });
   }
   const parsed = parseEli(trimmed);
@@ -191,6 +204,7 @@ export const normalizeEli = (
       hint: `No publisher is known for the jurisdiction "${parsed.jurisdiction}". ${
         options.hint ?? ELI_HINT
       }`,
+      reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
     });
   }
 
@@ -211,6 +225,7 @@ export const normalizeEli = (
       hint:
         `Both ${parsed.first} and ${parsed.second} read as a year, so this ` +
         `names "${asWritten}" or "${swapped}". Pass the one you mean.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
     });
   }
   // Neither segment reads as a year: nothing says the order is wrong, so the
@@ -229,6 +244,7 @@ export const normalizeEli = (
       hint: dated
         ? `Pass the work ELI "${work}" as eli; a date goes in as_of.`
         : `Pass the work ELI "${work}" as eli.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
     });
   }
   return readValueAs(input, work);

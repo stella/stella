@@ -24,11 +24,8 @@ import {
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 import { rankedCountsStartOf, startCountsBesideScan } from "./search";
-import {
-  planRankedSearch,
-  rankedCountsOutcome,
-  rankedSearchShape,
-} from "./search-ranked";
+import { planRankedSearch, rankedSearchShape } from "./search-ranked";
+import { relaxedTopUpOutcome } from "./search-relaxed";
 import {
   RANKED_COUNTS_START,
   recordCaseLawSearchCall,
@@ -346,7 +343,7 @@ describe("the room the early counts need in the engine queue", () => {
                       : await early.settle({ budgetMs: 1000 });
                   return {
                     path: early === null ? "after_page" : "plan",
-                    outcome: rankedCountsOutcome(step),
+                    outcome: relaxedTopUpOutcome(step),
                   };
                 },
               });

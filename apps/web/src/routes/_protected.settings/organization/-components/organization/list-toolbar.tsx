@@ -1,10 +1,11 @@
 import { useState } from "react";
+import type { RefObject } from "react";
 
 import { getRouteApi } from "@tanstack/react-router";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { SearchIcon } from "@stll/ui/icons";
 import {
   InputGroup,
@@ -39,7 +40,11 @@ type WrittenMarker = { value: string | undefined } | null;
 const normalizeQuery = (value: string): string | undefined =>
   v.parse(optionalSearchStringSchema(), value);
 
-export const OrganizationListToolbar = () => {
+export const OrganizationListToolbar = ({
+  searchField,
+}: {
+  searchField: RefObject<HTMLInputElement | null>;
+}) => {
   const t = useTranslations();
   // Search lives on the parent route so it survives sub-tab swaps;
   // Navigate to the members page so editing search stays on the list.
@@ -89,6 +94,7 @@ export const OrganizationListToolbar = () => {
       search={
         <InputGroup>
           <InputGroupInput
+            ref={searchField}
             onChange={(e) => {
               const val = e.target.value;
               setLocalQuery(val);

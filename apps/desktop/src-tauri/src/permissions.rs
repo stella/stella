@@ -334,6 +334,22 @@ fn settings_url(app: &AppHandle, permission: Permission) -> Option<String> {
 pub const ACCESSIBILITY_SETTINGS_URL: &str =
   "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
+/// Opens the first of `pages` this OS knows: a page has another address in
+/// older releases.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn open_first_page(pages: &[&str]) -> Result<(), String> {
+  let mut last = Err("no system settings address".to_string());
+  for page in pages {
+    last = opener::open(page).map_err(crate::logging::with_cause_logged(
+      "system settings could not be opened",
+    ));
+    if last.is_ok() {
+      break;
+    }
+  }
+  last
+}
+
 pub fn open_settings(app: &AppHandle, permission: Permission) -> Result<(), String> {
   let url = settings_url(app, permission)
     .ok_or_else(|| "this permission has no settings page here".to_string())?;

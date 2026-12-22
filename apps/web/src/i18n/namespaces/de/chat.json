@@ -934,6 +934,7 @@
     "signInToChat": "Melden Sie sich an, um über dieses Dokument zu chatten",
     "signInToChatAbout": "Anmelden und chatten über",
     "skills": {
+      "provisionChanged": "Eine im Skill zitierte Vorschrift hat sich geändert (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Ihre Skills",
         "team": "Team-Skills"
@@ -967,7 +968,6 @@
       "notRecorded": "Dieser Schritt lief, bevor stella festgehalten hat, was jeder Schritt nachschlägt.",
       "nothingFound": "Keine Treffer.",
       "passagesMatched": "{count, plural, one {# passende Passage} other {# passende Passagen}}",
-      "stillRunning": "Läuft noch. Die Ergebnisse holt eine spätere Abfrage ab.",
       "technicalDetails": "Technische Details",
       "usedInAnswer": "In der Antwort verwendet",
       "versionFrom": "Fassung ab {date}"
@@ -979,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Websites werden besucht",
       "generic": "Teilaufgabe wird bearbeitet"
+    },
+    "subagentTask": {
+      "continued": "Fortgesetzt",
+      "effort": {
+        "deep": "Gründlich",
+        "quick": "Schnell",
+        "standard": "Normal"
+      },
+      "question": "Frage an den Assistenten",
+      "status": {
+        "budgetExhausted": "Nicht abgeschlossen",
+        "needsInput": "Hat eine Frage"
+      }
     },
     "suggestTitle": "Titel vorschlagen",
     "suggestTitleUnavailableAnonymized": "Für anonymisierte Konversationen sind keine Titelvorschläge verfügbar.",
@@ -1111,6 +1124,7 @@
       "show_app": "Interaktive Ansicht wird angezeigt",
       "show_in_document": "Im Dokument anzeigen",
       "spawn_subagents": "Delegation an Subagenten",
+      "run_document_review": "Dokumentprüfung starten",
       "suggestChangesApplied": "{applied, plural, one {# Änderung angewendet} other {# Änderungen angewendet}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# Änderung angewendet} other {# Änderungen angewendet}} ({skipped, plural, one {# übersprungen} other {# übersprungen}})",
       "suggestChangesAuthorNameDialogDescription": "Automatische Dokumentänderungen werden Ihnen als Autor der nachverfolgten Änderungen zugeordnet. Legen Sie einen bevorzugten Namen fest, um fortzufahren.",
@@ -1259,38 +1273,47 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Annehmen und neuere Änderungen überschreiben",
     "backToCurrent": "Zurück zur aktuellen Fassung",
     "basedOnCurrent": "Basiert auf der aktuellen Fassung",
     "clearComparison": "Vergleich aufheben",
     "commentFromEarlierRevision": "Zu einer früheren Fassung verfasst",
     "comments": "Kommentare",
     "commentsEmpty": "Text markieren, um ihn zu kommentieren.",
+    "namesFound": "Gefundene Namen: {names}",
+    "noNames": "Namensprüfung abgeschlossen. Keine Namen gefunden.",
     "noRevisions": "Noch keine Fassungen",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Keine Zusammenfassung",
     "proposals": "Änderungsvorschläge",
     "proposalsEmpty": "Noch keine Vorschläge",
     "proposeChange": "Änderung vorschlagen",
+    "proposeFor": "Änderung für „{name}“ vorschlagen",
+    "publishNow": "Jetzt veröffentlichen",
+    "publishOn": "Am {date} veröffentlichen",
     "reject": "Ablehnen",
     "resolveComment": "Erledigen",
     "restoreRevision": "Diese Fassung wiederherstellen",
     "reviewAlreadyDecided": "Über diesen Änderungsvorschlag hat bereits jemand anderes entschieden",
     "reviewAlreadyDecidedDescription": "Sein aktueller Status wird jetzt angezeigt.",
     "reviewBaseChanged": "Der Skill wurde geändert, während Sie diesen Änderungsvorschlag geprüft haben",
-    "reviewBaseChangedDescription": "Prüfen Sie die neueren Änderungen und nehmen Sie den Vorschlag dann erneut an, um sie zu überschreiben.",
+    "reviewBaseChangedDescription": "Aktualisieren Sie den Vorschlag auf die aktuelle Fassung und prüfen Sie die neueren Änderungen, bevor Sie ihn annehmen.",
     "reviewNotSubmitted": "Der Autor hat diesen Änderungsvorschlag zur Bearbeitung zurückgenommen",
     "reviewNotSubmittedDescription": "Sie können ihn prüfen, sobald er erneut eingereicht wird.",
     "revisionLabel": "Fassung {number} · {author} · {date}",
+    "rulePlacement": "Die Regel wird am Ende der Anweisungen eingefügt und kann bei der Prüfung verschoben werden.",
+    "ruleToAppend": "Vorgeschlagener Wortlaut",
+    "sendForReview": "Zur Prüfung senden",
     "statusAccepted": "Angenommen",
     "statusDraft": "Entwurf",
     "statusProposed": "In Prüfung",
     "statusRejected": "Abgelehnt",
+    "statusScheduled": "Geplant",
     "submitForReview": "Zur Prüfung einreichen",
     "suggestImprovements": "Verbesserungen vorschlagen",
     "suggestingImprovements": "Vorschläge werden erstellt…",
     "summaryLabel": "Zusammenfassung",
-    "summaryPlaceholder": "Was ändert sich?"
+    "summaryPlaceholder": "Was ändert sich?",
+    "updateToCurrent": "Auf aktuelle Fassung aktualisieren"
   },
   "webSearch": {
     "settings": {

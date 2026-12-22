@@ -62,9 +62,32 @@ Agents drive the app on a simulator against the local stack with the
 `test-mobile` skill (`.ai/local-skills/test-mobile/SKILL.md`), through the
 pinned `agent-device` CLI.
 
-The app uses only modules that Expo Go ships, so Expo Go can run it for a quick
-look. `expo-dev-client` is installed for the native development client, which
-every native module beyond Expo Go's set requires.
+Use a native development client for the keyboard and document readers.
+Rebuild both clients after native changes. Expo Go lacks these modules.
+
+### Shared device journeys
+
+Run the same Maestro flows on the latest stable Android emulator and an
+iPhone simulator. Use English, a signed-in development build connected to
+the isolated seeded stack and synthetic fixtures. Use a disposable matter
+with a folder, a task and two four-page portrait files. Give both files
+selectable text with the word `orchard` exactly once on page two and once
+on page four. Use a writable DOCX with no active editing session. The Word
+flow starts and ends an edit. Run from `apps/mobile` with the IDs of these
+entities and the target device set in the shell.
+
+```sh
+maestro --device "$DEVICE" test -e MATTER="$MATTER" -e PDF="$PDF" -e WORD="$WORD" .maestro
+```
+
+Record OS, client fingerprint and the first failed step per device. A YAML
+parse or a passing JS test does not verify a device journey. Repeat with
+network off during download, reconnect and tap Retry. Check that the PDF
+stays in Darkline and the Word file stays in Folio. On page two check that
+content scrolls behind the floating controls all the way to the bottom
+edge. Scroll to the end and check that the final line clears the controls.
+Repeat in landscape, at higher zoom and while tracking changes. On both platforms,
+also try a malformed file and confirm the screen offers an exit.
 
 Run the native compatibility and repository checks with:
 
@@ -113,23 +136,75 @@ and theirs must grant it.
 
 ## stella keyboard
 
-`keyboard-extension/` is a custom keyboard for dictating into any app. It
-types too, with or without Full Access: Czech QWERTZ or English QWERTY
-(Settings › Dictation › stella keyboard; before a pick, by the phone's
-language), Czech and Slovak accents under a long press, shift and caps lock,
-and two symbol planes. A keyboard may not record, so the app does: `modules/keyboard-dictation` keeps
-an audio session open for as long as Settings › Dictation › stella keyboard
-says ("Keep microphone warm"), records what the keyboard asks for in pieces
-cut at pauses, and hands them to `src/components/keyboard-dictation-host.tsx`,
-which transcribes them through stella as the composer does. The two sides
-talk through the App Group's defaults and Darwin notifications
-(`modules/keyboard-dictation/ios/KeyboardDictationBridge.swift`, copied into
-the keyboard at prebuild); the keyboard needs Full Access to reach them.
-When the microphone is not warm, the keyboard opens the app on
-`keyboard/dictate`, which starts recording, and the person goes back to
-stop it. Text that arrives after the keyboard closed waits ten minutes
-behind its Paste dictation chip. The keyboard's messages are the catalogs'
-`keyboard` section, compiled into it at prebuild.
+`keyboard-extension/` types without Full Access. Full Access enables
+dictation, timer actions and temporary access to selected pins.
+
+With a warm session, the host app records and transcribes through stella.
+The keyboard and app exchange requests through the App Group and Darwin
+notifications. Settings › Dictation › stella keyboard controls how long
+the microphone stays warm.
+
+With a cold session, tapping the microphone reveals **Dictate in stella**.
+Only that explicit action opens the app. The keyboard extension never
+loads a speech model or requests microphone access.
+
+### Checking native flows
+
+Use a signed iPhone and a current Android phone for keyboard tests.
+On Android, enable the stella input method and use a separate host app.
+With the stella process stopped, the first Dictate tap must stay in the
+field and offer Open stella. Check denied and granted microphone access.
+With the signed-in listener connected, dictate, cancel, switch fields and
+check insertion and undo. Tap the timer twice while starting. Reopen
+Timers and confirm a single new entry after refresh. Sign out and confirm
+the keyboard requests a connection without starting a timer.
+
+On both platforms, use Czech QWERTZ and check that `ˇ` appears immediately,
+`ˇr` remains two characters and `rˇ`, `Rˇ`, `e´` and `uˇ` give `ř`, `Ř`, `é`
+and `ů`. Repeat after moving the cursor and waiting. On Slovak, `uˇ` stays
+literal. Hold `ˇ` for `˚` and check `u˚` gives `ů` in both languages.
+
+With a finger on a letter, roll slightly across its edge, then deliberately
+slide to the next key. Check that the first gesture keeps the letter and the
+second changes it. Drag down out of the accent picker to cancel. Change fields
+while holding delete and verify the new field stays intact. Check email
+(`@`, `.`), URL (`.`, `/`), numeric and decimal fields in Czech and English.
+
+While dictating, check that Cancel works before the first sound. Verify the
+meter follows speech, quiets during a pause and stops when the field closes.
+Repeat with Reduce Motion enabled. Interrupt capture before the first audio
+buffer, then retry and confirm the next recording inserts only once.
+
+On iPhone, use the following checks. Record the OS, locale, build
+and result for each path. Use synthetic text and test documents.
+
+- In light and dark mode, rapidly tap 123, 1, 2, #+=, 123 and ABC. Check
+  that each tap highlights the key and enters exactly `12`. Repeat along
+  both edges with Shift, letters, a slide and a cancelled long press.
+  Check that an earlier release never removes a newer key preview.
+- Open emoji on a narrow phone and a wide phone. Check that the first
+  and last columns are complete at rest, including after scrolling.
+  Tap a category, long-press a hand, search and cancel. Check the selected
+  category, the inserted skin tone and that search never types in the host.
+- With stella suspended and warming off, tap the microphone in another app.
+  Check the keyboard stays visible. Choose **Dictate in stella** and check
+  first permission, the waveform, stop, insertion once in the original
+  field and undo. Cancel a second recording and switch fields during a
+  third. Check for no insertion and a released microphone.
+- Repeat with a warm session, then with microphone access denied. Check
+  that opening stella requires an explicit action on the cold path.
+- Start a timer from another app while stella is suspended. Stay in the
+  field until confirmation. Reopen Timers and check that one timer runs,
+  and Close works from a direct link. On both platforms pause and resume
+  from the keyboard, checking the same matter and elapsed time after refresh.
+  With several paused timers and a fresh keyboard, check the shortcut offers
+  a choice. Switch running matters on another device and verify that tapping
+  a stale pause button leaves both timers unchanged.
+- Open a task with no due date. Tap Due once, choose today, reopen, clear
+  and reopen. Repeat offline and check that navigation stays accessible.
+- Open multi-page PDF and Word files. Verify a visible first page, scroll
+  to page two, search, and retry a failed preview. In Word, select text,
+  switch to tracked changes and verify an edit after reopening.
 
 ## Over-the-air updates
 

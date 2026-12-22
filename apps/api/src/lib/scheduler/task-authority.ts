@@ -207,6 +207,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "chat-command-receipt-retention.ts",
     "Retention sweep of chat command receipts; reads ids and times only.",
   ),
+  "chat.sweepSubagentRuns": platform(
+    "chat-subagent-run-retention.ts",
+    "Retention sweep of chat subagent runs; reads ids and times only.",
+  ),
   "chat.sweepRunLogs": platform(
     "chat-run-log-retention.ts",
     "Retention sweep of closed run logs.",
@@ -227,10 +231,16 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "corpus-projection-revision-sweep.ts",
     "Public legal corpus index bookkeeping retention.",
   ),
-  "desktopEditSessions.expire": platform(
-    "desktop-edit-session-expiry.ts",
-    "Expires sessions past their token lifetime, recorded as a service.",
-  ),
+  "desktopEditSessions.expire": {
+    authority: "member-run",
+    module: `${TASKS}/desktop-edit-session-expiry.ts`,
+    runActor: {
+      module: "apps/api/src/handlers/entities/finalize-desktop-edit-session.ts",
+      resolver: "holdMemberAccessOnTx",
+    },
+    reason:
+      "Expires stale sessions and holds the creator's current write access when publishing a browser draft.",
+  },
   "dictation.deleteKeptTranscripts": platform(
     "kept-transcript-deletion.ts",
     "Deletes transcripts a transcription provider kept; reads provider ids only.",
@@ -304,6 +314,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "legislation.refreshSitemapShards": platform(
     "statute-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",
+  ),
+  "legalHolds.finishMatterDeletions": platform(
+    "matter-deletion-finish.ts",
+    "Deletes the records of already deleted matters once no legal hold retains them; reads ids only.",
   ),
   "library.recountUsage": platform(
     "library-usage-recount.ts",
@@ -411,6 +425,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "styleSets.reconcilePackageCleanups": platform(
     "style-set-package-cleanup-reconcile.ts",
     "Hands pending replacement cleanups to their queue and consumes deletion tombstones.",
+  ),
+  "agentSkills.watchLawChanges": platform(
+    "skill-law-watch.ts",
+    "Consumes global legislation changes and records signals scoped to the citing skill's organization.",
   ),
   "agentSkills.cleanOriginalObjects": platform(
     "agent-skill-original-cleanup.ts",

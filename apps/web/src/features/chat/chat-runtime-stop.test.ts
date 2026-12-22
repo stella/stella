@@ -6,6 +6,12 @@ import { CHAT_TURN_NOT_OWNED_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
 import { requestTest as test } from "@stll/start-runtime/test-request";
+import {
+  type Deferred,
+  deferred,
+  settledWithin,
+  waitFor,
+} from "@stll/test-kit";
 
 import { isChatTurnGenerating } from "@/components/chat/chat-user-actions";
 import {
@@ -30,16 +36,6 @@ const TURN_B = toSafeId<"chatTurn">("018f0000-0000-7000-8000-00000000000b");
 const CANCEL_PATH =
   /\/v1\/chat\/threads\/[^/]+\/turns\/(?<turnId>[^/]+)\/cancel$/u;
 
-type Deferred = {
-  promise: Promise<Response>;
-  resolve: (response: Response) => void;
-};
-
-const deferred = (): Deferred => {
-  const { promise, resolve } = Promise.withResolvers<Response>();
-  return { promise, resolve };
-};
-
 /** A chat request the server keeps streaming until the page closes it or the
  *  server ends it. */
 type OpenChatRequest = {
@@ -49,11 +45,12 @@ type OpenChatRequest = {
 
 type Server = {
   /** Stop requests, in the order the page sent them. */
-  cancels: { answer: Deferred; turnId: string }[];
+  cancels: { answer: Deferred<Response>; turnId: string }[];
   /** Settles once the page has sent `count` stop requests. */
   cancelsReceived: (count: number) => Promise<void>;
   /** Chat requests past the planned turns, held until the test answers. */
-  held: Deferred[];
+  held: Deferred<Response>[];
+  firstHeld: Promise<Deferred<Response>>;
   /** Chat requests, in the order the page sent them. */
   chats: OpenChatRequest[];
   /** Everything the page asked for, in order. */
@@ -69,6 +66,8 @@ type Answer = "client-call" | "streaming";
 const CLIENT_CALL_ID = "call-draft";
 const DRAFT_INPUT = { name: "NDA", source: "@title NDA" };
 
+const STREAMED_TEXT = "Drafting";
+
 const answerEvents = (answer: Answer, turnId: string) => {
   const runId = `run-${turnId}`;
   const messageId = `answer-${turnId}`;
@@ -80,7 +79,7 @@ const answerEvents = (answer: Answer, turnId: string) => {
     case "streaming":
       return [
         ...start,
-        { delta: "Drafting", messageId, type: "TEXT_MESSAGE_CONTENT" },
+        { delta: STREAMED_TEXT, messageId, type: "TEXT_MESSAGE_CONTENT" },
       ];
     case "client-call":
       return [
@@ -180,7 +179,9 @@ const previousFetch = globalThis.fetch;
 const installServer = (
   turnIds: readonly string[],
   answer: Answer = "streaming",
+  beforeHold?: () => Promise<void>,
 ): Server => {
+  const firstHeld = deferred<Deferred<Response>>();
   const cancelWaiters: { count: number; resolve: () => void }[] = [];
   const server: Server = {
     cancels: [],
@@ -190,10 +191,13 @@ const installServer = (
       }
       const { promise, resolve } = Promise.withResolvers<undefined>();
       cancelWaiters.push({ count, resolve: () => resolve(undefined) });
-      await promise;
+      await settledWithin(promise, {
+        description: `the server to receive stop request ${String(count)}`,
+      });
     },
     chats: [],
     held: [],
+    firstHeld: firstHeld.promise,
     log: [],
   };
   globalThis.fetch = Object.assign(
@@ -203,7 +207,7 @@ const installServer = (
       const cancel = CANCEL_PATH.exec(url.pathname)?.groups?.["turnId"];
       if (cancel !== undefined) {
         server.log.push(`cancel ${cancel}`);
-        const stopAnswer = deferred();
+        const stopAnswer = deferred<Response>();
         server.cancels.push({ answer: stopAnswer, turnId: cancel });
         for (const waiter of cancelWaiters) {
           if (server.cancels.length >= waiter.count) {
@@ -214,9 +218,11 @@ const installServer = (
       }
       const turnId = turnIds[server.chats.length];
       if (turnId === undefined) {
+        await beforeHold?.();
         server.log.push("chat (held)");
-        const held = deferred();
+        const held = deferred<Response>();
         server.held.push(held);
+        firstHeld.resolve(held);
         return await held.promise;
       }
       server.log.push(`chat ${turnId}`);
@@ -234,6 +240,15 @@ const installServer = (
   return server;
 };
 
+/** The runtime may still be finishing a stream when the result is submitted. */
+const heldContinuation = async (server: Server) => {
+  const request = await settledWithin(server.firstHeld, {
+    description: "the server to receive the client result",
+  });
+  expect(server.held).toHaveLength(1);
+  return request;
+};
+
 const settled = (turnId: string, status: string) =>
   Response.json({ turn: { id: turnId, reason: "user-stop", status } });
 
@@ -244,6 +259,16 @@ const tick = async (times = 20) => {
 };
 
 type Page = { errors: Error[]; reloads: number; runtime: ChatRuntime };
+
+const waitForStopReload = async (page: Page) => {
+  await waitFor(
+    () =>
+      page.reloads > 0 && page.runtime.getSnapshot().stop.status === "idle"
+        ? true
+        : undefined,
+    { description: "the stop to settle and reload the thread" },
+  );
+};
 
 const openPage = (): Page => {
   const errors: Error[] = [];
@@ -484,7 +509,7 @@ describe("the composer's Stop", () => {
     const server = installServer([TURN_A], "client-call");
     const page = openPage();
     const sent = send(page, "018f0000-0000-7000-8000-000000000006");
-    await tick();
+    expect(await sent).toEqual(Result.ok(undefined));
     // The page posts the call's result, and the user stops before the
     // server answers it.
     const continuation = Result.tryPromise(
@@ -499,14 +524,12 @@ describe("the composer's Stop", () => {
           toolCallId: CLIENT_CALL_ID,
         }),
     );
-    await tick();
-    // The fixture must reach the fault: the continuation is in flight.
-    expect(server.held).toHaveLength(1);
+    const held = await heldContinuation(server);
     page.runtime.stop();
-    await tick();
+    await server.cancelsReceived(1);
     // The server settled the stop first, so it refuses the result, and says
     // so before the page has the stop's answer.
-    server.held[0]?.resolve(
+    held.resolve(
       Response.json(
         {
           code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
@@ -515,9 +538,9 @@ describe("the composer's Stop", () => {
         { status: 409 },
       ),
     );
-    await tick();
+    expect(await continuation).toEqual(Result.ok(undefined));
     server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
-    await tick();
+    await waitForStopReload(page);
 
     expect(page.errors).toEqual([]);
     expect(page.runtime.getSnapshot()).toMatchObject({
@@ -525,15 +548,20 @@ describe("the composer's Stop", () => {
       stop: { status: "idle" },
     });
     expect(page.reloads).toBe(1);
-    expect(await continuation).toEqual(Result.ok(undefined));
-    expect(await sent).toEqual(Result.ok(undefined));
   });
 
   test("takes a refused continuation of a turn the server settled quietly", async () => {
-    const server = installServer([TURN_A], "client-call");
+    // Hold the continuation at the transport boundary until the test has
+    // started listening. No number of event-loop turns can deliver it early.
+    const entered = deferred();
+    const release = deferred();
+    const server = installServer([TURN_A], "client-call", async () => {
+      entered.resolve();
+      await release.promise;
+    });
     const page = openPage();
     const sent = send(page, "018f0000-0000-7000-8000-000000000016");
-    await tick();
+    expect(await sent).toEqual(Result.ok(undefined));
     const messagesBeforeResult = page.runtime.getSnapshot().messages;
     const continuation = Result.tryPromise(
       async () =>
@@ -547,12 +575,16 @@ describe("the composer's Stop", () => {
           toolCallId: CLIENT_CALL_ID,
         }),
     );
-    await tick();
-    // The fixture must reach the fault: the continuation is in flight.
-    expect(server.held).toHaveLength(1);
+    await settledWithin(entered.promise, {
+      description: "the continuation to enter the transport",
+    });
+    expect(server.held).toHaveLength(0);
+    const arrival = heldContinuation(server);
+    release.resolve();
+    const held = await arrival;
     // Nobody stopped the turn: the server ended it on its own, so it refuses
     // the result.
-    server.held[0]?.resolve(
+    held.resolve(
       Response.json(
         {
           code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
@@ -561,7 +593,7 @@ describe("the composer's Stop", () => {
         { status: 409 },
       ),
     );
-    await tick();
+    expect(await continuation).toEqual(Result.ok(undefined));
 
     expect(page.errors).toEqual([]);
     expect(page.runtime.getSnapshot().error).toBeUndefined();
@@ -569,15 +601,23 @@ describe("the composer's Stop", () => {
     // The refused result never became durable, so the page drops it.
     expect(page.runtime.getSnapshot().messages).toEqual(messagesBeforeResult);
     expect(server.cancels).toHaveLength(0);
-    expect(await continuation).toEqual(Result.ok(undefined));
-    expect(await sent).toEqual(Result.ok(undefined));
   });
 
   test("leaving the thread closes the request and asks the server nothing", async () => {
     const server = installServer([TURN_A]);
     const page = openPage();
     const sent = send(page, "018f0000-0000-7000-8000-000000000007");
-    await tick();
+    // Let the client consume the queued chunks before detaching the open stream.
+    await waitFor(
+      () =>
+        page.runtime
+          .getSnapshot()
+          .messages.flatMap(({ parts }) => parts)
+          .find(
+            (part) => part.type === "text" && part.content === STREAMED_TEXT,
+          ),
+      { description: "the page to receive the streamed text" },
+    );
 
     page.runtime.leave();
     await tick();
@@ -724,7 +764,7 @@ describe("the composer's Stop", () => {
       }),
     };
     const sent = send(page, "018f0000-0000-7000-8000-00000000000a");
-    await tick();
+    expect(await sent).toEqual(Result.ok(undefined));
     expect(server.log).toEqual([`chat ${TURN_A}`]);
     // A launch is under way when the page posts the turn's client result.
     const connects = Promise.withResolvers<undefined>();
@@ -744,21 +784,19 @@ describe("the composer's Stop", () => {
           toolCallId: CLIENT_CALL_ID,
         }),
     );
-    await tick();
-
-    // Posted at once, not held: the server's turn owns the computer's wait.
-    expect(server.held).toHaveLength(1);
+    // The request reaches the server while desktop is still connecting.
+    const held = await heldContinuation(server);
     expect(page.runtime.getSnapshot().computerWait).toBeNull();
 
     page.runtime.stop();
-    await tick();
+    await server.cancelsReceived(1);
     expect(server.log).toEqual([
       `chat ${TURN_A}`,
       "chat (held)",
       `cancel ${TURN_A}`,
     ]);
 
-    server.held[0]?.resolve(
+    held.resolve(
       Response.json(
         {
           code: CHAT_TURN_NOT_OWNED_ERROR_CODE,
@@ -770,8 +808,7 @@ describe("the composer's Stop", () => {
     server.cancels[0]?.answer.resolve(settled(TURN_A, "cancelled"));
     connects.resolve(undefined);
     expect(await launched).toBe("connected");
-    await tick();
     expect(await continuation).toEqual(Result.ok(undefined));
-    expect(await sent).toEqual(Result.ok(undefined));
+    await waitForStopReload(page);
   });
 });

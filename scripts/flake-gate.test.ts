@@ -44,6 +44,7 @@ import {
   encodePlanFileList,
   encodePostgresTestSelection,
 } from "./plan-output-codec";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
 // Markdown reads consume temporary CLI output only.
 export const CI_MARKDOWN_READER_INPUTS = [] as const;
@@ -144,6 +145,7 @@ test("diff selection repeats changed tests only and preserves package runners an
     );
     write(root, "apps/api/src/unchanged.test.ts", "");
     write(root, "scripts/direct.spec.ts", "");
+    write(root, "scripts/service.postgres.test.ts", "");
     write(
       root,
       "apps/web/e2e/page.spec.ts",
@@ -156,6 +158,7 @@ test("diff selection repeats changed tests only and preserves package runners an
         "apps/api/src/unit.test.ts",
         "apps/api/src/db.test.ts",
         "scripts/direct.spec.ts",
+        "scripts/service.postgres.test.ts",
         "apps/web/e2e/page.spec.ts",
         "deleted.test.ts",
       ],
@@ -192,6 +195,10 @@ test("diff selection repeats changed tests only and preserves package runners an
       expect.arrayContaining([
         { file: "apps/api/src/db.test.ts", reason: "not gated (needs DB)" },
         {
+          file: "scripts/service.postgres.test.ts",
+          reason: "not gated (needs DB)",
+        },
+        {
           file: "apps/web/e2e/page.spec.ts",
           reason: "Playwright: not gated in v1",
         },
@@ -220,9 +227,15 @@ test("diff selection repeats changed tests only and preserves package runners an
   });
 });
 
-test("the real API manifest selects unit and Postgres files through their exact owning entries", () => {
+test("the real API manifest selects unit, embedded and Postgres files through their exact owning entries", () => {
   const root = path.resolve(import.meta.dir, "..");
   const unit = "apps/api/scripts/api-test-command.test.ts";
+  const local = [
+    unit,
+    "apps/api/src/handlers/templates/categories.db.test.ts",
+    "apps/api/src/handlers/templates/list-pagination.integration.test.ts",
+    "apps/api/src/handlers/sharepoint/set-capabilities.postgres.test.ts",
+  ];
   const postgres = "apps/api/src/db/prod-parity.postgres.test.ts";
   // The regression must reach the compound script and service wrapper from the repository.
   expect(apiManifest.scripts.test).toContain("bun run generate:runtime &&");
@@ -235,14 +248,14 @@ test("the real API manifest selects unit and Postgres files through their exact 
   );
   const options = {
     root,
-    changed: [unit, postgres],
+    changed: [...local, postgres],
     hasDb: true,
     apiImpact: allApiTests,
   };
   const selected = selectTargets(options);
   expect(selected.skipped).toEqual([]);
   expect(selected.targets.map(({ file }) => file).toSorted()).toEqual(
-    [unit, postgres].toSorted(),
+    [...local, postgres].toSorted(),
   );
   for (const target of selected.targets) {
     const relative = target.file.slice("apps/api/".length);
@@ -300,7 +313,9 @@ test("the real API manifest selects unit and Postgres files through their exact 
     }
   }
   const withoutDb = selectTargets({ ...options, hasDb: false });
-  expect(withoutDb.targets.map(({ file }) => file)).toEqual([unit]);
+  expect(withoutDb.targets).toEqual(
+    selected.targets.filter(({ file }) => file !== postgres),
+  );
   expect(withoutDb.skipped).toEqual([
     { file: postgres, reason: "not gated (needs DB)" },
   ]);
@@ -1084,6 +1099,27 @@ test("requires preparation", () => { expect(prepared).toBe(3); });
     ).toMatchObject({ type: "executed", passed: false });
   });
 }, 30_000);
+
+test("a repository script test repeats under the script runner's time limit", async () => {
+  await withFixture((root) => {
+    write(root, "scripts/slow.test.ts", "export {};\n");
+    const target = selectTargets({
+      root,
+      changed: ["scripts/slow.test.ts"],
+      hasDb: false,
+    }).targets.at(0);
+    if (!target || target.runner !== "bun") {
+      throw new TypeError("Expected Bun-only target");
+    }
+    expect(target.command).toEqual([
+      process.execPath,
+      "test",
+      "--timeout",
+      String(SCRIPT_TEST_TIMEOUT_MS),
+      "./scripts/slow.test.ts",
+    ]);
+  });
+});
 
 test("the order-dependence self-test keeps fixture failures out of parent output", async () => {
   const child = Bun.spawn(

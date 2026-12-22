@@ -14,7 +14,7 @@ const { IntlProvider } = await import("use-intl");
 const { useSkillHistoryActions } = await import("./use-skill-history-actions");
 const { toAPIError } = await import("@/lib/errors/api");
 const { knowledgeKeys } = await import("@/lib/knowledge/queries");
-const { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } =
+const { API_VERSION_CONFLICT_ERROR_CODE, SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } =
   await import("@stll/api-contract");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -57,22 +57,26 @@ test.each([403, 404, 409, 500])(
     const fetch = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
         async () => Response.json({ message: privateMessage }, { status }),
-        { preconnect: globalThis.fetch.preconnect },
+        {
+          preconnect: globalThis.fetch.preconnect,
+        },
       ),
     );
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     try {
       await act(async () => {
-        await result.current.addComment({
+        const comment = await result.current.addComment({
           revisionId: "revision",
           start: 0,
           end: 3,
           body: "Comment",
         });
+        expect(comment.isErr()).toBe(true);
         await result.current.deleteComment("comment");
         await result.current.createProposal();
         await result.current.reviewProposal({
           proposalId: "proposal",
+          lawSignalId: null,
           decision: "accepted",
         });
       });
@@ -97,6 +101,7 @@ test.each([403, 404, 409, 500])(
 test.each([
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
+    null,
     {
       title: messages.skillHistory.reviewAlreadyDecided,
       description: messages.skillHistory.reviewAlreadyDecidedDescription,
@@ -104,6 +109,15 @@ test.each([
   ],
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+    "law-signal",
+    {
+      title: messages.common.outOfDate,
+      description: messages.skillHistory.reviewAlreadyDecidedDescription,
+    },
+  ],
+  [
+    SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+    null,
     {
       title: messages.skillHistory.reviewBaseChanged,
       description: messages.skillHistory.reviewBaseChangedDescription,
@@ -111,14 +125,15 @@ test.each([
   ],
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted,
+    null,
     {
       title: messages.skillHistory.reviewNotSubmitted,
       description: messages.skillHistory.reviewNotSubmittedDescription,
     },
   ],
 ])(
-  "a review refused with %s refetches the proposal and says what changed",
-  async (code, notice) => {
+  "a review refused with %s for signal %s refetches the proposal and says what changed",
+  async (code, lawSignalId, notice) => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -144,7 +159,9 @@ test.each([
       Object.assign(
         async () =>
           Response.json({ code, message: "Refused" }, { status: 409 }),
-        { preconnect: globalThis.fetch.preconnect },
+        {
+          preconnect: globalThis.fetch.preconnect,
+        },
       ),
     );
     const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
@@ -154,7 +171,8 @@ test.each([
       await act(async () => {
         decided = await result.current.reviewProposal({
           proposalId: "proposal",
-          decision: "accepted",
+          lawSignalId,
+          decision: lawSignalId === null ? "accepted" : "scheduled",
         });
       });
       expect(decided).toBe(false);
@@ -174,3 +192,143 @@ test.each([
     }
   },
 );
+
+test("a queued submission uses the version acknowledged by a base update", async () => {
+  const initial = "2026-01-01T00:00:00.000Z";
+  const updatedAt = "2026-01-01T00:00:01.000Z";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  const { result } = renderHook(
+    () =>
+      useSkillHistoryActions({
+        organizationId: "organization",
+        skillId: "skill",
+        userId: "user",
+        proposal: { id: "proposal", updatedAt: initial },
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages}>
+            {children}
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        Response.json({
+          id: "proposal",
+          updatedAt,
+          baseRevisionId: "revision",
+        }),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  try {
+    await act(async () => {
+      await Promise.all([
+        result.current.updateProposalToCurrent("proposal"),
+        result.current.setProposalStatus("proposal", "proposed"),
+      ]);
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0]?.[1]?.body).toContain(initial);
+    expect(fetch.mock.calls[1]?.[1]?.body).toContain(updatedAt);
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+test("a base update recovers after a version conflict using the refreshed timestamp without advancing editor writes", async () => {
+  const initial = "2026-01-01T00:00:00.000Z";
+  const refreshed = "2026-01-01T00:00:05.000Z";
+  const applied = "2026-01-01T00:00:06.000Z";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  let currentUpdatedAt = initial;
+  const { result, rerender } = renderHook(
+    () =>
+      useSkillHistoryActions({
+        organizationId: "organization",
+        skillId: "skill",
+        userId: "user",
+        proposal: { id: "proposal", updatedAt: currentUpdatedAt },
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages}>
+            {children}
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+
+  let attempt = 0;
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () => {
+        attempt += 1;
+        if (attempt === 1) {
+          return Response.json(
+            { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Conflict" },
+            { status: 409 },
+          );
+        }
+        return Response.json({
+          id: "proposal",
+          updatedAt: applied,
+          baseRevisionId: "revision",
+        });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const toast = spyOn(stellaToast, "add").mockReturnValue("notice");
+  const invalidate = spyOn(client, "invalidateQueries");
+  try {
+    await act(async () => {
+      expect(await result.current.updateProposalToCurrent("proposal")).toBe(
+        false,
+      );
+    });
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: knowledgeKeys.skills.proposal(
+        "organization",
+        "user",
+        "skill",
+        "proposal",
+      ),
+    });
+
+    currentUpdatedAt = refreshed;
+    rerender();
+
+    await act(async () => {
+      expect(await result.current.updateProposalToCurrent("proposal")).toBe(
+        true,
+      );
+    });
+    expect(fetch.mock.calls[0]?.[1]?.body).toContain(initial);
+    expect(fetch.mock.calls[1]?.[1]?.body).toContain(refreshed);
+
+    // An ordinary editor write still uses the initial snapshot timestamp.
+    await act(async () => {
+      await result.current.setProposalStatus("proposal", "proposed");
+    });
+    expect(fetch.mock.calls[2]?.[1]?.body).toContain(initial);
+  } finally {
+    invalidate.mockRestore();
+    toast.mockRestore();
+    fetch.mockRestore();
+  }
+});

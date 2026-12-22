@@ -15,6 +15,8 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSearchDocuments,
@@ -30,6 +32,10 @@ import {
   searchCorpusIndexDecisions,
   searchPostgresDecisions,
 } from "@/api/handlers/case-law/decisions/search";
+import {
+  type CaseLawSearchCallScope,
+  createCaseLawSearchCallScope,
+} from "@/api/handlers/case-law/decisions/search-call-scope";
 import {
   citationKeyOf,
   normalizeDecisionIdentifierValueIn,
@@ -89,6 +95,8 @@ const DB_TEST_TIMEOUT_MS = 120_000;
 
 let client: PGlite;
 let caseLawDb: CaseLawPublicReadDb;
+/** Every transaction the reader has opened, so a test can count its own. */
+let transactionsOpened = 0;
 
 beforeAll(
   async () => {
@@ -99,8 +107,9 @@ beforeAll(
     );
     const readDb = async <T>(
       fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-    ) =>
-      await withPublicLawReaderRole(db, async (roleTx) => {
+    ) => {
+      transactionsOpened += 1;
+      return await withPublicLawReaderRole(db, async (roleTx) => {
         const adaptedTx = {
           select: roleTx.select.bind(roleTx),
           query: roleTx.query,
@@ -114,6 +123,7 @@ beforeAll(
         const tx = adaptedTx as unknown as CaseLawPublicReadTransaction;
         return await fn(tx);
       });
+    };
     // SAFETY: brand-only wrapper; the reads never inspect the marker.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
     caseLawDb = readDb as unknown as CaseLawPublicReadDb;
@@ -469,6 +479,111 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
   expect(await readDocket(original, undefined)).toEqual([decisionId]);
 });
 
+test("a listing-only copy's US docket rows name its published canonical decision, scoped or not", async () => {
+  const db = drizzle({ client });
+  const copyId = createSafeId<"caseLawDecision">();
+  const canonicalId = createSafeId<"caseLawDecision">();
+  const unrelatedId = createSafeId<"caseLawDecision">();
+  const legacy = "Tax Ct. Nos. 74-8652";
+  const normalized = "No. 74-8653";
+  const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+  const legacyKey =
+    citationKeyOf(legacy) ?? panic("Missing main-era docket key");
+  const legacyRow = (decisionId: SafeId<"caseLawDecision">) => ({
+    decisionId,
+    type,
+    value: legacy,
+    normalizedValue: legacyKey,
+  });
+  const normalizedRow = (decisionId: SafeId<"caseLawDecision">) => ({
+    decisionId,
+    type,
+    value: normalized,
+    normalizedValue: normalizeDecisionIdentifierValueIn(
+      "USA",
+      type,
+      normalized,
+    ),
+  });
+  // The one CourtListener source, with its rows still legacy-keyed.
+  const [legacySource] = await db
+    .insert(caseLawSources)
+    .values(
+      caseLawSourceRow({
+        adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
+        id: createSafeId<"caseLawSource">(),
+        name: "CourtListener",
+      }),
+    )
+    .onConflictDoUpdate({
+      target: caseLawSources.adapterKey,
+      set: { decisionIdentifierBackfillVersion: null },
+    })
+    .returning({ id: caseLawSources.id });
+  const legacySourceId = legacySource?.id ?? panic("No CourtListener source");
+  const decision = (id: SafeId<"caseLawDecision">, caseNumber: string) => ({
+    id,
+    sourceId: legacySourceId,
+    caseNumber,
+    caseNumberType: type,
+    court: "Supreme Court of the United States",
+    courtId: "scotus",
+    country: "USA",
+    language: "en",
+    languageGroupKey: `identity-retired-us-${String(id)}`,
+  });
+  await db.insert(caseLawDecisions).values([
+    {
+      ...decision(copyId, legacy),
+      metadata: {
+        _stellaPartialObservation: {
+          caseNumberIsPlaceholder: false,
+          isListingOnly: true,
+        },
+      },
+    },
+    decision(canonicalId, "No. 74-8659"),
+  ]);
+  await db
+    .insert(caseLawDecisionIdentifiers)
+    .values([legacyRow(copyId), normalizedRow(copyId)]);
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: copyId,
+    canonicalDecisionId: canonicalId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
+  const named = async () => ({
+    scopedLegacy: await findDecisionIdsByIdentity({
+      caseLawDb,
+      country: "USA",
+      identity: storedDecisionReferenceIntent(legacy),
+    }),
+    unscopedNormalized: await findDecisionIdsByIdentity({
+      caseLawDb,
+      country: undefined,
+      identity: storedDecisionReferenceIntent(normalized),
+    }),
+  });
+  expect(await named()).toEqual({
+    scopedLegacy: [canonicalId],
+    unscopedNormalized: [canonicalId],
+  });
+
+  // An unrelated published holder of both spellings keeps the answer two.
+  await db
+    .insert(caseLawDecisions)
+    .values(decision(unrelatedId, "No. 74-8660"));
+  await db
+    .insert(caseLawDecisionIdentifiers)
+    .values([legacyRow(unrelatedId), normalizedRow(unrelatedId)]);
+  const both = [canonicalId, unrelatedId].toSorted();
+  const withUnrelated = await named();
+  expect({
+    scopedLegacy: withUnrelated.scopedLegacy.toSorted(),
+    unscopedNormalized: withUnrelated.unscopedNormalized.toSorted(),
+  }).toEqual({ scopedLegacy: both, unscopedNormalized: both });
+});
+
 test("an ECLI resolves by equality regardless of the reader's case", async () => {
   const ids = await findDecisionIdsByIdentity({
     caseLawDb,
@@ -678,26 +793,14 @@ type CollectionSearchOptions = {
   query: string;
 };
 
-const searchCollection = async ({
-  provider,
-  query,
-}: CollectionSearchOptions) => {
-  const body = { country: "CZE", query, limit: 10 } as const;
-  if (provider === "postgres") {
-    return await searchPostgresDecisions(body, caseLawDb);
-  }
-  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
-  const resolution = corpusIndexReadTarget({
-    manifest,
-    jurisdiction: "CZE",
-    attestedGroups: new Set(),
-    enrolledGroups: new Set(),
-  });
-  if (resolution.type !== "ready") {
-    panic("Expected a ready Czech corpus target");
-  }
-  const engine = getCorpusIndexClient(manifest.cluster);
-  // These transports would offer a lexical lookalike if identity fell through.
+const CORPUS_MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v7;
+
+/**
+ * Runs `search` against an engine that would offer a lexical lookalike if
+ * identity fell through, and fails when anything reached it.
+ */
+const withIdentityOnlyEngine = async <T>(search: () => Promise<T>) => {
+  const engine = getCorpusIndexClient(CORPUS_MANIFEST.cluster);
   const fakeEngine = installFakeCorpusEngine(engine, {
     scoredSearch: async () =>
       Result.ok({
@@ -723,35 +826,108 @@ const searchCollection = async ({
     aggregate: async () => Result.ok({}),
   });
   try {
-    const page = await searchCorpusIndexDecisions({
-      body,
-      caseLawDb,
-      observer: "unobserved",
-      dependencies: {
-        configuredVariant: "off",
-        loadCourtWeights: async () => courtWeightMapFromSeed(),
-        readSourceRegistry: async () =>
-          Result.ok({ excludedSourceIds: [], nameById: new Map() }),
-        readServingTarget: async () =>
-          Result.ok({
-            ...resolution.target,
-            manifest,
-            serving: {
-              family: "case_law",
-              generation: manifest.generation,
-              cluster: manifest.cluster,
-            },
-          }),
-      },
-    });
+    const answer = await search();
     for (const spy of Object.values(fakeEngine.spies)) {
       expect(spy).not.toHaveBeenCalled();
     }
-    return page;
+    return answer;
   } finally {
     fakeEngine.restore();
   }
 };
+
+/** One phrasing of a Czech search on the corpus index, in `callScope` if given. */
+const searchCorpusIndex = async (
+  query: string,
+  callScope?: CaseLawSearchCallScope,
+) => {
+  const resolution = corpusIndexReadTarget({
+    manifest: CORPUS_MANIFEST,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    panic("Expected a ready Czech corpus target");
+  }
+  return await searchCorpusIndexDecisions({
+    body: { country: "CZE", query, limit: 10 },
+    caseLawDb,
+    observer: "unobserved",
+    callScope,
+    dependencies: {
+      configuredVariant: "off",
+      loadCourtWeights: async () => courtWeightMapFromSeed(),
+      readSourceRegistry: async () =>
+        Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+      readServingTarget: async () =>
+        Result.ok({
+          ...resolution.target,
+          manifest: CORPUS_MANIFEST,
+          serving: {
+            family: "case_law",
+            generation: CORPUS_MANIFEST.generation,
+            cluster: CORPUS_MANIFEST.cluster,
+          },
+        }),
+    },
+  });
+};
+
+const searchCollection = async ({
+  provider,
+  query,
+}: CollectionSearchOptions) =>
+  provider === "postgres"
+    ? await searchPostgresDecisions(
+        { country: "CZE", query, limit: 10 },
+        caseLawDb,
+      )
+    : await withIdentityOnlyEngine(async () => await searchCorpusIndex(query));
+
+/** One docket per seeded Czech decision, each naming it alone. */
+const CALL_DOCKETS = [
+  ["Pl.ÚS 24/10", plenaryId],
+  ["23 Cdo 1572/2012", supremeId],
+  ["1 Afs 183/2014-55", nssReportedId],
+  ["2 Cdo 2/2014", malformedReporterId],
+  ["1 Cdo 1/2020", tokenOnlyId],
+] as const;
+
+/** The transactions a call's phrasings open, and what each phrasing found. */
+const callNaming = async (
+  dockets: readonly (typeof CALL_DOCKETS)[number][],
+) => {
+  const callScope = createCaseLawSearchCallScope();
+  const before = transactionsOpened;
+  const pages = await withIdentityOnlyEngine(
+    async () =>
+      await Promise.all(
+        dockets.map(
+          async ([docket]) => await searchCorpusIndex(docket, callScope),
+        ),
+      ),
+  );
+  return {
+    transactions: transactionsOpened - before,
+    found: pages.map((page) =>
+      "hits" in page ? page.hits.map(({ decisionId }) => decisionId) : page,
+    ),
+  };
+};
+
+test("a call naming five decisions reads them as one naming one does", async () => {
+  const [first] = CALL_DOCKETS;
+  const alone = await callNaming([first]);
+  const together = await callNaming(CALL_DOCKETS);
+
+  expect(alone.found).toEqual([[first[1]]]);
+  expect(together.found).toEqual(CALL_DOCKETS.map(([, id]) => [id]));
+  // The identity read, the candidate rows, the page rows and the language
+  // versions: one transaction each, however many decisions the call names.
+  expect(alone.transactions).toBeGreaterThan(0);
+  expect(together.transactions).toBe(alone.transactions);
+});
 
 for (const provider of ["postgres", "corpus-index"] as const) {
   test(`${provider} returns a recognized NSS identity without a text search document`, async () => {

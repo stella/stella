@@ -7,12 +7,13 @@
  */
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -21,6 +22,7 @@ import {
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -30,8 +32,11 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
+  type CaseLawDecisionAliasPairKind,
+  caseLawDecisionMassime,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
@@ -41,6 +46,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { buildItalianDecision as uncheckedBuildItalianDecision } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
 import {
   processDecision,
   processRecoveredDecision,
@@ -52,6 +58,7 @@ import {
   observeDecision,
   resolveDecisionIdentityTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { writeDecisionMassime } from "@/api/handlers/case-law/ingestion/pipeline/decision-massime";
 import { planDecisionWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { writeDecisionRowWithSlug } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
@@ -89,6 +96,7 @@ import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identi
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import { italianConstitutionalFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -111,6 +119,8 @@ beforeAll(
 afterAll(async () => {
   await client.close();
 });
+
+const buildItalianDecision = guardParser(uncheckedBuildItalianDecision);
 
 const corpus = {
   mode: "off",
@@ -144,6 +154,7 @@ type ObservationOptions = {
   ecli?: string | undefined;
   metadata?: Record<string, unknown>;
   identifiers?: DecisionIdentifiers;
+  sourceDocumentIdAliases?: readonly string[];
 };
 
 const observation = ({
@@ -154,10 +165,14 @@ const observation = ({
   ecli,
   metadata = {},
   identifiers,
+  sourceDocumentIdAliases,
 }: ObservationOptions): IngestionResult =>
   plainTextIngestionResult({
     caseNumber,
     sourceDocumentId,
+    ...(sourceDocumentIdAliases === undefined
+      ? {}
+      : { sourceDocumentIdAliases }),
     ...(ecli === undefined ? {} : { ecli }),
     court: COURT,
     country: "CZE",
@@ -287,6 +302,7 @@ const identityOwner = async (
 const linkRepublished = async (
   retiredId: SafeId<"caseLawDecision">,
   canonicalId: SafeId<"caseLawDecision">,
+  pairKind: CaseLawDecisionAliasPairKind = CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
 ) => {
   await db.transaction(async (tx) => {
     const moved = await tx
@@ -301,6 +317,7 @@ const linkRepublished = async (
     await tx.insert(caseLawDecisionAliases).values({
       retiredDecisionId: retiredId,
       canonicalDecisionId: canonicalId,
+      pairKind,
     });
     await tx.insert(caseLawDecisionAliasMovedIdentities).values(
       moved.map((identity) => ({
@@ -762,6 +779,198 @@ test("a newer shared rule winner keeps its pending mirror retryable", async () =
     corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING,
     sharedTextRuleEpoch: newerEpoch,
     fulltext: before.fulltext,
+  });
+});
+
+describe("an observation of a document retired into its twin", () => {
+  const TWIN_DOCUMENT_ID = "court-1-again";
+
+  const OLDER_TWIN_DOCUMENT_ID = "court-1-again-before-rekey";
+
+  /**
+   * One source's two documents of one ruling, the second retired. With
+   * `rekeyed`, the second document was re-keyed before the link: its row is
+   * stored under its current id, and the publisher's earlier id still names
+   * it, so the link moves both identities.
+   */
+  const linkedTwins = async ({ rekeyed = false } = {}) => {
+    const source = await createSource("twins");
+    await store({
+      sourceId: source.id,
+      input: observation({ sourceDocumentId: HOST_DOCUMENT_ID }),
+      order: HOST_ORDER,
+    });
+    const canonical = await onlyRow(source.id);
+    await store({
+      sourceId: source.id,
+      input: observation({
+        sourceDocumentId: TWIN_DOCUMENT_ID,
+        caseNumber: "30 Cdo 2418/2025",
+      }),
+      order: HOST_ORDER,
+    });
+    const twin =
+      (await rowsOf(source.id)).find(({ id }) => id !== canonical.id) ??
+      panic("The second document must have its own decision");
+    if (rekeyed) {
+      await db.insert(caseLawDecisionSourceIdentities).values({
+        sourceId: source.id,
+        sourceDocumentId: OLDER_TWIN_DOCUMENT_ID,
+        decisionId: twin.id,
+      });
+    }
+    await linkRepublished(
+      twin.id,
+      canonical.id,
+      CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+    );
+    expect(await identityOwner(source.id, TWIN_DOCUMENT_ID)).toEqual([
+      canonical.id,
+    ]);
+    return { source, canonical, twin, linked: await rowsOf(source.id) };
+  };
+
+  const changedTwin = () =>
+    observation({
+      sourceDocumentId: TWIN_DOCUMENT_ID,
+      caseNumber: "30 Cdo 2418/2025",
+      text: "Pozdější znění druhého dokumentu, které první nesmí přepsat.",
+    });
+
+  test("leaves both decisions as they were, observed or parsed again", async () => {
+    const { canonical, linked, source, twin } = await linkedTwins();
+    expect(await resolutionOf(source.id, changedTwin())).toMatchObject({
+      type: DECISION_IDENTITY_OUTCOME.ABSORBED,
+    });
+    expect(
+      await store({
+        sourceId: source.id,
+        input: changedTwin(),
+        order: HOST_ORDER + 3,
+      }),
+    ).toMatchObject({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      inserted: false,
+    });
+    expect(await rowsOf(source.id)).toEqual(linked);
+
+    for (const decisionId of [canonical.id, twin.id]) {
+      const replayed = await processStoredDecision(
+        {
+          sourceId: source.id,
+          input: changedTwin(),
+          decisionId,
+          sourceRawS3Key: `raw/${TWIN_DOCUMENT_ID}`,
+          scopedDb,
+          corpus,
+          observedAt: new Date("2026-11-02T11:00:00Z"),
+          observationOrder: BigInt(HOST_ORDER + 4),
+        },
+        async () => await Promise.resolve(contractFor(null)),
+      );
+      expect(replayed.unwrap()).toMatchObject({ inserted: false });
+      expect(await rowsOf(source.id)).toEqual(linked);
+    }
+    expect(await failureKindsOf(source.id)).toEqual([]);
+  });
+
+  test("an older identity of the twin, moved by the link, writes nothing either", async () => {
+    const { canonical, linked, source } = await linkedTwins({ rekeyed: true });
+    expect(await identityOwner(source.id, OLDER_TWIN_DOCUMENT_ID)).toEqual([
+      canonical.id,
+    ]);
+
+    const olderTwin = observation({
+      sourceDocumentId: OLDER_TWIN_DOCUMENT_ID,
+      caseNumber: "30 Cdo 2418/2025",
+      text: "Znění pod dřívějším číslem, které první dokument nesmí přepsat.",
+    });
+    expect(await resolutionOf(source.id, olderTwin)).toMatchObject({
+      type: DECISION_IDENTITY_OUTCOME.ABSORBED,
+      decisionId: canonical.id,
+    });
+    expect(
+      await store({
+        sourceId: source.id,
+        input: olderTwin,
+        order: HOST_ORDER + 3,
+      }),
+    ).toMatchObject({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      inserted: false,
+    });
+    expect(await rowsOf(source.id)).toEqual(linked);
+    expect(await failureKindsOf(source.id)).toEqual([]);
+
+    // The decision that stays still takes its own document.
+    await store({
+      sourceId: source.id,
+      input: observation({
+        sourceDocumentId: HOST_DOCUMENT_ID,
+        text: "Opravené úřední znění rozsudku.",
+      }),
+      order: HOST_ORDER + 4,
+    });
+    expect(
+      (await rowsOf(source.id)).find(({ id }) => id === canonical.id)?.fulltext,
+    ).toContain("Opravené úřední znění");
+  });
+
+  test("the twin under a new id, listing its old one, writes nothing either", async () => {
+    const { canonical, linked, source } = await linkedTwins();
+    const renamedTwin = observation({
+      sourceDocumentId: "court-1-again-renamed",
+      sourceDocumentIdAliases: [TWIN_DOCUMENT_ID],
+      caseNumber: "30 Cdo 2418/2025",
+      text: "Znění pod novým číslem, které první dokument nesmí přepsat.",
+    });
+    expect(await resolutionOf(source.id, renamedTwin)).toMatchObject({
+      type: DECISION_IDENTITY_OUTCOME.ABSORBED,
+      decisionId: canonical.id,
+    });
+    await store({
+      sourceId: source.id,
+      input: renamedTwin,
+      order: HOST_ORDER + 3,
+    });
+    expect(await rowsOf(source.id)).toEqual(linked);
+    expect(await identityOwner(source.id, "court-1-again-renamed")).toEqual([]);
+
+    // The document that stays, under a new id listing its old one, is
+    // still its decision's.
+    const renamedHost = observation({
+      sourceDocumentId: "court-1-renamed",
+      sourceDocumentIdAliases: [HOST_DOCUMENT_ID],
+      text: "Opravené úřední znění pod novým číslem.",
+    });
+    expect(await resolutionOf(source.id, renamedHost)).not.toMatchObject({
+      type: DECISION_IDENTITY_OUTCOME.ABSORBED,
+    });
+    await store({
+      sourceId: source.id,
+      input: renamedHost,
+      order: HOST_ORDER + 4,
+    });
+    expect(
+      (await rowsOf(source.id)).find(({ id }) => id === canonical.id)?.fulltext,
+    ).toContain("pod novým číslem");
+  });
+
+  test("the document that stays is still refreshed", async () => {
+    const { canonical, source, twin } = await linkedTwins();
+    await store({
+      sourceId: source.id,
+      input: observation({
+        sourceDocumentId: HOST_DOCUMENT_ID,
+        text: "Opravené úřední znění rozsudku.",
+      }),
+      order: HOST_ORDER + 1,
+    });
+    const rows = await rowsOf(source.id);
+    expect(rows.find(({ id }) => id === canonical.id)?.fulltext).toContain(
+      "Opravené úřední znění",
+    );
+    expect(rows.find(({ id }) => id === twin.id)?.fulltext).toBe(twin.fulltext);
   });
 });
 
@@ -2011,4 +2220,92 @@ test("a stored input whose row is gone reserves no identity for it", async () =>
     existing: undefined,
   });
   expect(await identityOwner(sourceId, sourceDocumentId)).toEqual([]);
+});
+
+test("the owning Italian decision replaces only its linked massime under the observation fence", async () => {
+  const [source] = await db
+    .insert(caseLawSources)
+    .values({
+      adapterKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+      name: "Italian archive",
+      enabled: false,
+    })
+    .returning({ id: caseLawSources.id });
+  const sourceId = source?.id ?? panic("Expected the archive source");
+  const fixture = italianConstitutionalFixture();
+  const decisionXml = fixture.rawFieldValues?.["decisionXml"];
+  if (typeof decisionXml !== "string") {
+    panic("Expected the recorded decision XML");
+  }
+  const first = await fixture.buildDecision();
+  const cleared = buildItalianDecision({
+    decisionXml,
+    massimeXml: "",
+    period: "1956_1980",
+    asOf: "2026-12-19",
+  }).unwrap();
+  // This suite exercises the row transaction without an object store.
+  const apply = async (
+    {
+      sourceRaw: _raw,
+      sourceRawContentType: _contentType,
+      ...input
+    }: IngestionResult,
+    order: number,
+  ) =>
+    (
+      await processDecision({
+        input,
+        sourceId,
+        scopedDb,
+        corpus,
+        refresh: DECISION_REFRESH.ALWAYS,
+        observedAt: new Date(Date.UTC(2026, 11, 19, 9, 0, order)),
+        observationOrder: BigInt(order),
+      })
+    ).unwrap();
+
+  await apply(first, 1);
+  const host = await onlyRow(sourceId);
+  const rows = async () =>
+    await db
+      .select()
+      .from(caseLawDecisionMassime)
+      .where(eq(caseLawDecisionMassime.decisionId, host.id));
+  const stored = await rows();
+  expect(host.metadata).not.toHaveProperty("italianArchive.massime");
+  expect(stored).toMatchObject([
+    {
+      decisionId: host.id,
+      massimaId: "1",
+      payload: {
+        headerIndex: 0,
+        testo: { status: "present" },
+      },
+    },
+  ]);
+  expect(host.fulltext).toBe(
+    first.fulltext ?? panic("Missing recorded Italian decision text"),
+  );
+  await apply(first, 2);
+  expect(await rows()).toEqual(stored);
+  const children = Array.from({ length: 21_847 }, (_, position) => ({
+    headerIndex: 0,
+    massimaId: String(position + 1),
+    position,
+  }));
+  await scopedDb(
+    async (tx) => await writeDecisionMassime(tx, children, host.id),
+  );
+  expect(
+    await db
+      .select({ total: count() })
+      .from(caseLawDecisionMassime)
+      .where(eq(caseLawDecisionMassime.decisionId, host.id)),
+  ).toEqual([{ total: children.length }]);
+  await apply(cleared, 4);
+  expect(await rows()).toEqual([]);
+  await apply(first, 3);
+  expect(await rows()).toEqual([]);
+  expect((await onlyRow(sourceId)).fulltext).toBe(host.fulltext);
 });

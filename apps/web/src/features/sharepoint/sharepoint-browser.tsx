@@ -2,7 +2,6 @@ import { Fragment, type ReactNode, useRef, useState } from "react";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -15,6 +14,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { DialogPanel } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import {
   ChevronRightIcon,
   GlobeIcon,
@@ -257,16 +257,26 @@ const ListFailure = ({
   const t = useTranslations();
   const refusal = browseRefusal(error);
   const failureMessage = (
-    failure: Extract<SharepointBrowseRefusal, { type: "throttled" | "other" }>,
+    failure: Extract<
+      SharepointBrowseRefusal,
+      { type: "account-refused" | "throttled" | "other" }
+    >,
   ) => {
-    if (failure.type === "other") {
-      return t("common.loadFailed");
+    switch (failure.type) {
+      case "account-refused":
+        return t("errors.apiCodes.sharepointAccountRefused");
+      case "other":
+        return t("common.loadFailed");
+      case "throttled":
+        return failure.retryAfterSeconds === null
+          ? t("errors.apiCodes.sharepointThrottled")
+          : t("sharepoint.picker.throttledFor", {
+              seconds: failure.retryAfterSeconds,
+            });
+      default:
+        failure satisfies never;
+        return panic("Unknown SharePoint failure");
     }
-    return failure.retryAfterSeconds === null
-      ? t("errors.apiCodes.sharepointThrottled")
-      : t("sharepoint.picker.throttledFor", {
-          seconds: failure.retryAfterSeconds,
-        });
   };
   switch (refusal.type) {
     case "not-connected":
@@ -279,6 +289,7 @@ const ListFailure = ({
           refusal={refusal}
         />
       );
+    case "account-refused":
     case "throttled":
     case "other":
       return (

@@ -1,12 +1,13 @@
 import Foundation
+import Security
 
-// What the stella keyboard and the app say to each other. A keyboard may not
-// record, so the app records and transcribes; the two share the App Group's
+// What the stella keyboard and the app say to each other. For server
+// transcription the app records and transcribes; the two share the App Group's
 // defaults and wake each other with Darwin notifications, which carry no
-// data. Every key has one writer: the keyboard writes commands, the language
-// it dictates in, the results it inserted, when it last ran and the handoff
+// data. Every key has one writer: the keyboard writes commands,
+// the results it inserted, when it last ran and the handoff
 // it opens the app with (which the app removes once it takes it); the app
-// writes its state, with a heartbeat, and the results. The prebuild copies
+// writes the dictation language, its state, with a heartbeat, and the results. The prebuild copies
 // this file into the keyboard's target, so both sides compile the same one.
 //
 // Times are milliseconds since 1970: both processes read the same clock.
@@ -21,9 +22,12 @@ enum KeyboardDictationBridge {
   static let keepWarmKey = "keyboardDictation.keepWarmSeconds"
   /// The letter layout picked in the app's settings; the app writes it.
   static let layoutKey = "keyboardDictation.layout"
-  /// The dictation the keyboard opens the app to record. The app records
-  /// only a link that matches it, so no other app's link starts a recording.
-  static let handoffKey = "keyboardDictation.handoff"
+  /// Key and dictation haptic feedback strength; `off` disables all haptics.
+  static let hapticsKey = "keyboardDictation.haptics"
+  /// Available cloud dictation models synced from the signed-in stella account.
+  static let cloudModelsKey = "keyboardDictation.cloudModels"
+  /// Active cloud dictation model id (empty or absent means server default).
+  static let cloudModelIdKey = "keyboardDictation.cloudModelId"
 
   /// The languages the keyboard's language key offers, `auto` first: the
   /// transcription then hears which one is spoken. Pinned to the app's list
@@ -73,6 +77,50 @@ enum KeyboardDictationBridge {
 enum KeyboardLayoutChoice: String, Codable, CaseIterable {
   case qwertz
   case qwerty
+  case sk
+  case de
+  case fr
+  case es
+  case it
+  case pt
+  case pl
+  case tr
+  case sv
+  case da
+  case no
+  case fi
+  case nl
+  case ro
+  case hu
+  case el
+  case ru
+  case uk
+  case ar
+  case he
+
+  static var fallback: KeyboardLayoutChoice {
+    let code = Locale.preferredLanguages.first?.prefix { $0 != "-" } ?? ""
+    switch code {
+    case "cs": return .qwertz
+    case "nb", "nn": return .no
+    default: return KeyboardLayoutChoice(rawValue: String(code)) ?? .qwerty
+    }
+  }
+}
+
+/// Key and dictation haptic feedback strength; `off` disables every haptic
+/// generator across the keyboard. Pinned to `KEYBOARD_HAPTICS` by its test.
+enum KeyboardHapticsChoice: String, Codable, CaseIterable {
+  case off
+  case light
+  case medium
+  case strong
+}
+
+/// One cloud dictation model offered by the signed-in stella server.
+struct KeyboardCloudModel: Codable, Equatable {
+  let id: String
+  let label: String
 }
 
 enum KeyboardCommandKind: String, Codable {
@@ -85,26 +133,32 @@ enum KeyboardCommandKind: String, Codable {
 struct KeyboardHandoff: Codable, Equatable {
   let jobId: String
   let language: String
+  let modelId: String?
   let sentAt: Int64
 }
 
 struct KeyboardCommand: Codable, Equatable {
   let id: String
+  let sessionId: UUID?
   let kind: KeyboardCommandKind
   let jobId: String
   let language: String
+  let modelId: String?
   let sentAt: Int64
 }
 
 enum KeyboardPhase: String, Codable {
   case ready
+  case starting
   case recording
   case transcribing
 }
 
 /// The app's state as the keyboard reads it. While the microphone is warm
-/// the app rewrites it every second.
+/// the app rewrites it every second (and at ~12 Hz while recording with live
+/// audio level for the waveform).
 struct KeyboardSnapshot: Codable {
+  let sessionId: UUID
   let phase: KeyboardPhase
   let heartbeatAt: Int64
   /// When a session with nothing under way closes.
@@ -112,6 +166,8 @@ struct KeyboardSnapshot: Codable {
   /// The dictation recording or being transcribed.
   let jobId: String?
   let recordingStartedAt: Int64?
+  /// Normalized voice energy in `0...1` while recording; nil otherwise.
+  let audioLevel: Float?
 
   func isLive(at now: Int64) -> Bool {
     now - heartbeatAt < KeyboardDictationBridge.stalledAfterMs
@@ -125,6 +181,7 @@ struct KeyboardSnapshot: Codable {
 }
 
 enum KeyboardOutcome: String, Codable {
+  case cancelled
   case text
   case silent
   case failed
@@ -153,6 +210,33 @@ struct KeyboardDictationStore {
     }
     self.group = group
     self.defaults = defaults
+  }
+
+  // Defaults propagate asynchronously across processes. A launch or a
+  // Darwin notification must never overtake the request that caused it.
+  enum Request: String {
+    case microphone
+  }
+
+  private func file(_ request: Request) -> URL? {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+      .appendingPathComponent("keyboard-\(request.rawValue).json")
+  }
+
+  func submit<Value: Encodable>(_ value: Value, for request: Request) -> Bool {
+    guard let url = file(request), let data = try? JSONEncoder().encode(value) else { return false }
+    return (try? data.write(to: url, options: .atomic)) != nil
+  }
+
+  func pending<Value: Decodable>(_ type: Value.Type, for request: Request) -> Value? {
+    guard let url = file(request), let data = try? Data(contentsOf: url) else { return nil }
+    return try? JSONDecoder().decode(type, from: data)
+  }
+
+  @discardableResult
+  func consume(_ request: Request) -> Bool {
+    guard let url = file(request) else { return false }
+    return (try? FileManager.default.removeItem(at: url)) != nil
   }
 
   func read<Value: Decodable>(_ type: Value.Type, _ key: String) -> Value? {
@@ -189,11 +273,98 @@ struct KeyboardDictationStore {
     read([String].self, KeyboardDictationBridge.insertedKey) ?? []
   }
 
+  var haptics: KeyboardHapticsChoice {
+    read(String.self, KeyboardDictationBridge.hapticsKey)
+      .flatMap(KeyboardHapticsChoice.init(rawValue:)) ?? .off
+  }
+
+  var cloudModels: [KeyboardCloudModel] {
+    read([KeyboardCloudModel].self, KeyboardDictationBridge.cloudModelsKey) ?? []
+  }
+
+  var selectedCloudModelId: String? {
+    guard let id = read(String.self, KeyboardDictationBridge.cloudModelIdKey), !id.isEmpty else {
+      return nil
+    }
+    return id
+  }
+
   /// The results the keyboard has yet to insert, newest first.
   func offeredResults(at now: Int64) -> [KeyboardResult] {
     let taken = Set(inserted)
     return results
       .filter { $0.isOffered(at: now) && !taken.contains($0.jobId) }
       .sorted { $0.finishedAt > $1.finishedAt }
+  }
+}
+
+/// A short-lived, device-only copy explicitly offered to the keyboard.
+/// No session tokens or desktop pairing keys enter the shared access group.
+struct KeyboardPinLease: Codable {
+  static let duration: TimeInterval = 300
+
+  struct Group: Codable {
+    let name: String
+    let pins: [String]
+  }
+
+  let id: UUID
+  let created: Date
+  let uptime: TimeInterval
+  let groups: [Group]
+
+  func valid(at date: Date, uptime now: TimeInterval) -> Bool {
+    let lifetime = 0..<Self.duration
+    return lifetime.contains(date.timeIntervalSince(created)) && lifetime.contains(now - uptime)
+  }
+}
+
+extension KeyboardDictationStore {
+  private var pinQuery: [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrAccessGroup as String: group,
+      kSecAttrService as String: "app.stll.keyboard-pins",
+      kSecAttrAccount as String: "selection",
+    ]
+  }
+
+  func clearPins() -> Bool {
+    let status = SecItemDelete(pinQuery as CFDictionary)
+    return status == errSecSuccess || status == errSecItemNotFound
+  }
+
+  func offerPins(_ json: String?) -> Bool {
+    guard clearPins() else { return false }
+    guard let json else { return true }
+    guard json.utf8.count <= 65_536,
+      let groups = try? JSONDecoder().decode([KeyboardPinLease.Group].self, from: Data(json.utf8)),
+      (1...24).contains(groups.count), groups.allSatisfy({ !$0.pins.isEmpty })
+    else { return false }
+    let lease = KeyboardPinLease(id: UUID(), created: Date(), uptime: ProcessInfo.processInfo.systemUptime, groups: groups)
+    guard let data = try? JSONEncoder().encode(lease) else { return false }
+    var item = pinQuery
+    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+    item[kSecAttrGeneric as String] = Data(lease.id.uuidString.utf8)
+    item[kSecValueData as String] = data
+    return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+  }
+
+  func pins() -> KeyboardPinLease? {
+    var query = pinQuery
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+      let data = item as? Data,
+      let lease = try? JSONDecoder().decode(KeyboardPinLease.self, from: data)
+    else { return nil }
+    guard lease.valid(at: Date(), uptime: ProcessInfo.processInfo.systemUptime) else {
+      var expired = pinQuery
+      expired[kSecAttrGeneric as String] = Data(lease.id.uuidString.utf8)
+      SecItemDelete(expired as CFDictionary)
+      return nil
+    }
+    return lease
   }
 }

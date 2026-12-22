@@ -307,6 +307,62 @@ test("sequential gated and ungated calls execute in document order after approva
   );
 });
 
+test("resumes server input before asking for a later approval", async () => {
+  const inputs: unknown[] = [];
+  const chunks: PublicStreamChunk[] = [];
+  for await (const chunk of streamChatChunks({
+    threadId: "test-thread",
+    parentRunId: "first-run",
+    resume: [
+      {
+        interruptId: "mcp_input_lookup",
+        status: "resolved",
+        payload: { id: 7 },
+      },
+    ],
+    adapter: {
+      ...scriptedAdapterBase,
+      chatStream: () => panic("Approval must precede another model call"),
+      structuredOutput: () => panic("No structured output in this test"),
+    },
+    messages: [
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: ["lookup", "write"].map((name) => ({
+          id: name,
+          type: "function" as const,
+          function: { name, arguments: "{}" },
+        })),
+      },
+    ],
+    tools: [
+      toolDefinition({
+        name: "lookup",
+        description: "Look up a document",
+      }).server((_input, context) => {
+        inputs.push(context?.inputResponse);
+        return "found";
+      }),
+      toolDefinition({
+        name: "write",
+        description: "Write a document",
+        needsApproval: true,
+      }).server(() => panic("Write needs approval")),
+    ],
+  })) {
+    chunks.push(chunk);
+  }
+  expect(inputs).toEqual([{ status: "resolved", payload: { id: 7 } }]);
+  expect(chunks.at(-1)).toMatchObject({
+    type: EventType.RUN_FINISHED,
+    outcome: {
+      type: "interrupt",
+      interrupts: [{ toolCallId: "write", reason: "tool_call" }],
+    },
+  });
+});
+
 test("SDK-resolved MCP tools retain server ownership behind approval, including lazy discovery", async () => {
   for (const lazy of [false, true]) {
     let iteration = 0;
@@ -394,6 +450,45 @@ test("SDK-resolved MCP tools retain server ownership behind approval, including 
     });
     expect(executed).toBe(0);
   }
+});
+
+test("a continued answer retains stored thinking when a recovery stream numbers its steps from one", () => {
+  const prior = [
+    { type: "thinking", content: "First", signature: "first-signature" },
+    { type: "thinking", content: "Second" },
+  ] as const;
+  const { processor } = createStreamMessageCapture({
+    initialMessages: [
+      {
+        id: "answer",
+        role: "assistant",
+        parts: prior.map((part) => ({ ...part })),
+      },
+    ],
+    capture: (message) => message,
+  });
+  processor.processChunk({
+    type: EventType.TEXT_MESSAGE_START,
+    messageId: "answer",
+    role: "assistant",
+  });
+  const messageId = "answer-reasoning-1";
+  processor.processChunk({
+    type: EventType.REASONING_MESSAGE_START,
+    messageId,
+    role: "reasoning",
+  });
+  processor.processChunk({
+    type: EventType.REASONING_MESSAGE_CONTENT,
+    messageId,
+    delta: "Third",
+  });
+  processor.processChunk({ type: EventType.REASONING_MESSAGE_END, messageId });
+  const answer = processor.getMessages().find(({ id }) => id === "answer");
+  expect(answer?.parts.filter(({ type }) => type === "thinking")).toEqual([
+    ...prior,
+    { type: "thinking", content: "Third" },
+  ]);
 });
 
 test("a continuation snapshot preserves normalized legacy server ownership", async () => {

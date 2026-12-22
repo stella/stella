@@ -1,3 +1,10 @@
+import { panic } from "better-result";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import * as v from "valibot";
+
+import { compareCodeUnit } from "@stll/collation";
 // Write contracts of every mutation the API serves.
 //
 // The route table the API serves (`apiRoutes`) is read as data: every POST,
@@ -9,13 +16,7 @@
 // the handler export the route mounts. Deferred replacements sit in the
 // reasoned, shrink-only baseline and the owner's debt id list, which move
 // together.
-import { panic } from "better-result";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
-import * as v from "valibot";
-
-import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import { SAFE_HANDLER_FACTORIES } from "../apps/api/src/lib/safe-handler-factories";
 import { RAW_WRITE_CONTRACTS } from "../apps/api/src/lib/write-contract/raw-write-contracts";
@@ -48,6 +49,7 @@ export type WriteContractBaseline = v.InferOutput<
   typeof writeContractBaselineSchema
 >;
 type SourceLoader = (file: string) => string | undefined;
+type LockedProjection = "all" | ReadonlySet<string>;
 type LexicalScope = ReadonlyMap<string, Node | undefined>;
 type LocatedExpression = {
   file: string;
@@ -751,6 +753,19 @@ const soleReturn = (node: Node): Node | undefined => {
       : undefined;
   return only === undefined ? undefined : soleReturn(only);
 };
+
+const readsLockedColumn = (
+  stored: Node | undefined,
+  row: Node,
+  projection: ReadonlySet<string>,
+) =>
+  stored?.type === "MemberExpression" &&
+  !stored.optional &&
+  !stored.computed &&
+  stored.property.type === "Identifier" &&
+  projection.has(stored.property.name) &&
+  stored.object.type === "Identifier" &&
+  lexicalBinding(stored.object, stored.object.name) === row;
 
 class WriteSourceResolver {
   private readonly load: SourceLoader;
@@ -1540,33 +1555,52 @@ class WriteSourceResolver {
     file: string;
     node: Node;
     parameter: Node;
-  }): boolean => {
+  }): LockedProjection | undefined => {
     if (
       node.type !== "CallExpression" ||
       node.optional ||
-      node.callee.type !== "MemberExpression"
+      node.callee.type !== "MemberExpression" ||
+      memberName(node.callee) !== "from" ||
+      node.arguments.length !== 1
     ) {
-      return false;
+      return undefined;
     }
-    const receiver = node.callee.object;
-    const method = memberName(node.callee);
-    if (method === "select") {
-      return (
-        node.arguments.length === 0 &&
-        receiver.type === "Identifier" &&
-        lexicalBinding(receiver, receiver.name) === parameter
-      );
+    const table = node.arguments.at(0);
+    const tableBinding = table && this.schemaTableBinding(file, table);
+    const select = node.callee.object;
+    if (
+      tableBinding === undefined ||
+      select.type !== "CallExpression" ||
+      select.optional ||
+      select.callee.type !== "MemberExpression" ||
+      memberName(select.callee) !== "select" ||
+      select.callee.object.type !== "Identifier" ||
+      lexicalBinding(select.callee.object, select.callee.object.name) !==
+        parameter
+    ) {
+      return undefined;
     }
-    if (method === "from") {
-      const table = node.arguments.at(0);
-      return (
-        node.arguments.length === 1 &&
-        table !== undefined &&
-        this.schemaTableBinding(file, table) !== undefined &&
-        this.readSelection({ file, node: receiver, parameter })
-      );
+    if (select.arguments.length === 0) {
+      return "all";
     }
-    return false;
+    // Projected columns must be unaliased reads of the very same table.
+    const fields = literalFields(select.arguments.at(0));
+    if (select.arguments.length !== 1 || !fields || fields.size === 0) {
+      return undefined;
+    }
+    for (const [key, column] of fields) {
+      if (
+        column.type !== "MemberExpression" ||
+        column.optional ||
+        memberName(column) !== key ||
+        column.object.type !== "Identifier" ||
+        lexicalBinding(column.object, column.object.name) !== tableBinding ||
+        key === "__proto__"
+      ) {
+        return undefined;
+      }
+    }
+    return new Set(fields.keys());
   };
   missingRowRefusal = ({
     file,
@@ -1652,7 +1686,7 @@ class WriteSourceResolver {
     node: Node | undefined;
     tx: Node;
     bindings: ReadonlySet<Node>;
-  }): boolean => {
+  }): LockedProjection | undefined => {
     const fields = literalFields(node);
     const transaction = fields?.get("tx");
     const mode = fields?.get("mode");
@@ -1673,13 +1707,12 @@ class WriteSourceResolver {
       selection.async ||
       selection.params.length !== 1
     ) {
-      return false;
+      return undefined;
     }
     const parameter = selection.params.at(0);
-    return (
-      parameter?.type === "Identifier" &&
-      this.readSelection({ file, node: selection.body, parameter })
-    );
+    return parameter?.type === "Identifier"
+      ? this.readSelection({ file, node: selection.body, parameter })
+      : undefined;
   };
   lockedReadCall = ({
     file,
@@ -1691,7 +1724,7 @@ class WriteSourceResolver {
     node: Node;
     tx: Node;
     bindings: ReadonlySet<Node>;
-  }): boolean => {
+  }): LockedProjection | undefined => {
     const awaited = unwrap(node);
     if (
       awaited.type !== "AwaitExpression" ||
@@ -1705,7 +1738,7 @@ class WriteSourceResolver {
         imported: "withAggregateRowQuery",
       }) === undefined
     ) {
-      return false;
+      return undefined;
     }
     return this.canonicalReadOptions({
       file,
@@ -1748,7 +1781,7 @@ class WriteSourceResolver {
     file: string;
     callback: Node;
     bindings: ReadonlySet<Node>;
-  }): ReadonlySet<Node> | undefined => {
+  }) => {
     if (
       !isWrapperFunction(callback) ||
       callback.body?.type !== "BlockStatement"
@@ -1760,9 +1793,17 @@ class WriteSourceResolver {
     if (
       tx?.type !== "Identifier" ||
       callback.params.length !== 1 ||
-      acquisition === undefined ||
-      !this.lockedReadCall({ file, node: acquisition.init, tx, bindings })
+      acquisition === undefined
     ) {
+      return undefined;
+    }
+    const projection = this.lockedReadCall({
+      file,
+      node: acquisition.init,
+      tx,
+      bindings,
+    });
+    if (projection === undefined) {
       return undefined;
     }
     const row = this.lockedRowBinding(callback.body.body.at(1), acquisition.id);
@@ -1782,7 +1823,7 @@ class WriteSourceResolver {
     ) {
       return undefined;
     }
-    return new Set([...bindings, row]);
+    return { bindings: new Set([...bindings, row]), row, projection };
   };
   resultRefusalFields = ({
     file,
@@ -1804,14 +1845,15 @@ class WriteSourceResolver {
     if (program === undefined) {
       return result;
     }
-    const bindings = this.lockedReadPrefix({
+    const locked = this.lockedReadPrefix({
       file,
       callback,
       bindings: dataBindings,
     });
-    if (bindings === undefined) {
+    if (locked === undefined) {
       return result;
     }
+    const { bindings, row, projection } = locked;
     for (const [position, candidate] of body.body.entries()) {
       if (unconditionalExit(candidate)) {
         break;
@@ -1827,6 +1869,18 @@ class WriteSourceResolver {
         continue;
       }
       const comparison = conflict.init;
+      if (
+        projection !== "all" &&
+        !readsLockedColumn(
+          literalFields(comparison.arguments.at(0))?.get(
+            type === "revision" ? "storedRevision" : "storedUpdatedAt",
+          ),
+          row,
+          projection,
+        )
+      ) {
+        continue;
+      }
       if (
         comparison.arguments.length !== 1 ||
         !comparison.arguments.every((node) =>
@@ -2588,9 +2642,10 @@ export const checkWriteContracts = ({
 }: CheckWriteContractsOptions): string[] => {
   const errors = registrations.flatMap(writeRouteErrors);
   const { counts, deferred } = collectDeferredRegistrations(registrations);
-  errors.push(...writeDebtErrors({ baseline, debtIds }));
-  errors.push(
-    ...writeBaselineErrors({
+  pushEach(errors, writeDebtErrors({ baseline, debtIds }));
+  pushEach(
+    errors,
+    writeBaselineErrors({
       baseline,
       previous,
       registrations,

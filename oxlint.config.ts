@@ -1,6 +1,3 @@
-import { defineConfig } from "oxlint";
-import type { OxlintOverride } from "oxlint";
-
 import { libraryOverrides } from "@stll/oxlint-config";
 
 import concurrencyExceptions from "./.oxlint-plugins/no-hand-rolled-concurrency-exceptions.json" with { type: "json" };
@@ -35,9 +32,13 @@ import {
   SIZE_LINT_RULES,
   THIRD_PARTY_ARTWORK_FILES,
 } from "./scripts/design-lint-policy.ts";
+import type { LintConfig, LintScope } from "./scripts/lint-config.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
+import gitObjectOwnership from "./scripts/ownership/git-objects.ts";
+import gitPathOwnership from "./scripts/ownership/git-tracked-paths.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
 import { OXLINT_IGNORE_PATTERNS } from "./scripts/oxlint-ignore-patterns.ts";
+import { native } from "./scripts/oxlint-presets/bun-lint-decisions.ts";
 import core from "./scripts/oxlint-presets/core.mjs";
 import react from "./scripts/oxlint-presets/react.mjs";
 import shadcn from "./scripts/oxlint-presets/shadcn.mjs";
@@ -331,7 +332,7 @@ const publicSsrAmbientStateRules = {
     ...idleCallbackProperties,
     regExpEscapeRestriction,
   ],
-} satisfies NonNullable<OxlintOverride["rules"]>;
+} satisfies NonNullable<LintScope["rules"]>;
 
 // One override carries every registered derived attribute: an oxlint override
 // replaces a rule's whole configuration, so a second override for the same
@@ -369,7 +370,7 @@ const fixtureRuleOverrides = [
       "typescript/dot-notation": "off",
       "typescript/unbound-method": "off",
     },
-  } as const satisfies OxlintOverride,
+  } as const satisfies LintScope,
   {
     // The fixture's subject is un-awaited promise chains and the helper's
     // promise-returning work functions, which the type-aware promise rules
@@ -381,7 +382,7 @@ const fixtureRuleOverrides = [
       "typescript/no-floating-promises": "off",
       "typescript/promise-function-async": "off",
     },
-  } as const satisfies OxlintOverride,
+  } as const satisfies LintScope,
   fixtureRuleOverride("require-json-import-attribute.fixture.ts", [
     "require-json-import-attribute/require-json-import-attribute",
   ]),
@@ -428,6 +429,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-test-support-import.fixture.ts", [
     "no-test-support-import/no-test-support-import",
+  ]),
+  fixtureRuleOverride("no-retained-promise.fixture.ts", [
+    "no-retained-promise/no-retained-promise",
   ]),
   fixtureRuleOverride("no-eager-message-catalog.fixture.ts", [
     "no-eager-message-catalog/no-eager-message-catalog",
@@ -770,6 +774,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("plain-button-placement-only.fixture.tsx", [
     "plain-button-placement-only/plain-button-placement-only",
   ]),
+  fixtureRuleOverride("no-stale-form-reset.fixture.tsx", [
+    "no-stale-form-reset/no-stale-form-reset",
+  ]),
   fixtureRuleOverride("form-layout-owner.fixture.tsx", [
     "form-layout-owner/form-layout-owner",
   ]),
@@ -987,6 +994,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("exhaustive-union-map.fixture.ts", [
     "exhaustive-union-map/exhaustive-union-map",
+  ]),
+  fixtureRuleOverride("no-suspended-shared-write.fixture.ts", [
+    "no-suspended-shared-write/no-suspended-shared-write",
   ]),
   fixtureRuleOverride("no-identity-wrapper.fixture.ts", [
     "no-identity-wrapper/no-identity-wrapper",
@@ -1263,10 +1273,15 @@ const uiStandaloneImports = [
 ];
 
 // Workspace packages that exist only to help tests, each a devDependency of
-// @stll/ui. A ui test file may import them: tsdown builds no test file (see packages/ui/tsdown.config.ts), so the
-// dependency is a devDependency that never ships. Production src stays banned,
+// @stll/ui. scripts/build-ui-library.ts excludes tests from the published
+// entry points, so these imports stay in tests. Production src stays banned,
 // and so does every package not named here.
 const UI_TEST_HELPER_PACKAGES = ["@stll/property-testing"] as const;
+
+const BUN_TEST_FILES = [
+  "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs,cjs}",
+  "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
+];
 
 const UI_TEST_FILES = [
   "packages/ui/src/**/*.test.{ts,tsx}",
@@ -1463,7 +1478,7 @@ const reactCompilerRulesOff = {
   "react/unsupported-syntax": "off",
   "react/use-memo": "off",
   "react/void-use-memo": "off",
-} satisfies NonNullable<OxlintOverride["rules"]>;
+} satisfies NonNullable<LintScope["rules"]>;
 
 // oxlint-tailwindcss validates generated utilities. These classes are owned by
 // component CSS or inline <style> blocks instead, so list each spelling rather
@@ -1629,7 +1644,6 @@ const bunNativeFiles = [
   "apps/api/src/lib/files/pdf-signing/certificate-chain.ts",
   "apps/api/src/lib/files/pdf-signing/sign-pdf.test.ts",
   "apps/api/src/lib/files/pdf-signing/sign-pdf.ts",
-  "apps/api/src/lib/files/pdf-signing/stamp-glyphs.ts",
   "apps/api/src/lib/files/pdf-signing/timestamp-trust.test.ts",
   "apps/api/src/lib/folio-collab-rooms.test.ts",
   "apps/api/src/lib/folio-collab-rooms.ts",
@@ -1690,10 +1704,10 @@ const bunNativeFiles = [
   "scripts/verify.ts",
 ];
 
-const config = defineConfig({
+const config = {
   // Oxlint does not inherit `env` through `extends`.
   env: core.env,
-  extends: [core, react, shadcn],
+  extends: [core, react, shadcn, native],
   // `typeAware` and `reportUnusedDisableDirectives` stay CLI flags: the
   // pre-commit hook and the docs-source check run without type information,
   // where every suppression of a type-aware rule would read as unused.
@@ -1776,7 +1790,7 @@ const config = defineConfig({
       { allowConstantLoopConditions: "only-allowed-literals" },
     ],
     "typescript/consistent-type-definitions": ["error", "type"],
-    "no-redeclare": ["error", { ignoreDeclarationMerge: false }],
+    "no-redeclare": "error",
     // NonNullable<unknown> deliberately admits every defined handler payload;
     // Record<never, never> models empty adapter options and negative type tests.
     // This rule rejects both contracts, including unresolved Drizzle generics.
@@ -1784,12 +1798,11 @@ const config = defineConfig({
     "typescript/no-misused-promises": [
       "error",
       {
-        checksConditionals: { flagUnions: "strict" },
+        checksConditionals: true,
         checksVoidReturn: { attributes: false },
       },
     ],
     "typescript/no-unsafe-enum-assignment": "error",
-    "typescript/no-unsafe-class-instance-assignment": "error",
     "typescript/strict-boolean-expressions": [
       "error",
       { allowNullableString: true, allowNullableBoolean: true },
@@ -2094,6 +2107,7 @@ const config = defineConfig({
     "confine-server-reads/confine-server-reads": "error",
     "no-direct-matter-glyph/no-direct-matter-glyph": "error",
     "no-unowned-icon/no-unowned-icon": "error",
+    "no-stale-form-reset/no-stale-form-reset": "error",
     "form-layout-owner/form-layout-owner": "error",
     "no-direct-entity-glyph/no-direct-entity-glyph": "error",
     "no-direct-lucide-import/no-direct-lucide-import": "error",
@@ -2281,12 +2295,13 @@ const config = defineConfig({
     "@tanstack/eslint-plugin-query",
     "@tanstack/eslint-plugin-router",
     "./.oxlint-plugins/drizzle.ts",
-    "oxlint-tailwindcss",
+    { name: "tailwindcss", specifier: "./scripts/oxlint-presets/tailwind.ts" },
     "./scripts/oxlint-presets/no-raw-colors-plugin.mjs",
     "./.oxlint-plugins/no-raw-date-input.ts",
     "./.oxlint-plugins/no-native-ui.ts",
     "./.oxlint-plugins/no-nested-interactive.ts",
     "./.oxlint-plugins/plain-button-placement-only.ts",
+    "./.oxlint-plugins/no-stale-form-reset.ts",
     "./.oxlint-plugins/form-layout-owner.ts",
     "./.oxlint-plugins/disabled-switch-needs-reason.ts",
     "./.oxlint-plugins/no-checkbox-in-settings-row.ts",
@@ -2352,6 +2367,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-direct-lucide-import.ts",
     "./.oxlint-plugins/no-raw-property-assert.ts",
     "./.oxlint-plugins/no-test-support-import.ts",
+    "./.oxlint-plugins/no-retained-promise.ts",
     "./.oxlint-plugins/no-eager-message-catalog.ts",
     "./.oxlint-plugins/mutation-writes-type-only.ts",
     "./.oxlint-plugins/retention-source-independence.ts",
@@ -2534,6 +2550,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-unbounded-response-body.ts",
     "./.oxlint-plugins/no-computed-key-record-assignment.ts",
     "./.oxlint-plugins/exhaustive-union-map.ts",
+    "./.oxlint-plugins/no-suspended-shared-write.ts",
     "./.oxlint-plugins/no-identity-wrapper.ts",
     "./.oxlint-plugins/require-readonly-exported-collection.ts",
     "./.oxlint-plugins/no-dynamic-key-in-operator.ts",
@@ -2646,6 +2663,7 @@ const config = defineConfig({
     "./.oxlint-plugins/mcp-authorized-context-owner.ts",
     "./.oxlint-plugins/no-unanchored-footnotes.ts",
     "./.oxlint-plugins/no-template-block-anchor.ts",
+    "./.oxlint-plugins/no-spread-into-call.ts",
     "./.oxlint-plugins/no-parser-inline-flatten.ts",
     "./.oxlint-plugins/confine-aggregate-lock.ts",
     "./.oxlint-plugins/count-gated-completion.ts",
@@ -2862,29 +2880,34 @@ const config = defineConfig({
         "gdp-ts/no-any": "error",
       },
     },
-    // Tests compare structurally and type tests check forgery on purpose.
     {
-      files: [
-        "**/*.test.{ts,tsx}",
-        "**/*.type-test.ts",
-        "**/*.test-fixtures.ts",
-        ".oxlint-plugins/__fixtures__/**",
-        "apps/api/contracts/**",
-      ],
-      rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
-    },
-    {
-      files: ["apps/api/src/**/*.{ts,tsx}"],
+      // The API and the packages it runs in-process; test sources as
+      // `isTestFile` names them are out of scope.
+      files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
       excludeFiles: [
-        "**/*.test.ts",
-        "**/*.test.tsx",
+        "**/*.{test,spec}.{ts,tsx}",
         "**/*.type-test.ts",
-        "**/*.spec.ts",
         "**/__fixtures__/**",
         "**/__tests__/**",
-        "apps/api/src/tests/**",
+        "**/tests/**",
       ],
       rules: { "no-test-support-import/no-test-support-import": "error" },
+    },
+    // A promise kept beyond one call; see the rule's row in
+    // .oxlint-plugins/README.md. It runs where no-test-support-import does
+    // (Tear model tests, `*.tear.ts`, are tests too) and fails only in the
+    // public read path modules it names itself.
+    {
+      files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/*.type-test.ts",
+        "**/*.tear.ts",
+        "**/__fixtures__/**",
+        "**/__tests__/**",
+        "**/tests/**",
+      ],
+      rules: { "no-retained-promise/no-retained-promise": "error" },
     },
     // Web message catalogs load by domain; see the rule's row in
     // .oxlint-plugins/restricted-import.ts. Tests and their support modules
@@ -3065,6 +3088,11 @@ const config = defineConfig({
       files: ["**/*.{ts,tsx,mts,cts,js,mjs}"],
       rules: { "s3-object-boundary/no-etag-content-identity": "error" },
     },
+    {
+      files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs,astro}"],
+      excludeFiles: BUN_TEST_FILES,
+      rules: { "no-spread-into-call/no-spread-into-call": "error" },
+    },
     ...SHADCN_LINT_POLICY_OVERRIDES,
     ...SIZE_LINT_POLICY_OVERRIDES,
     ...(core.overrides ?? []),
@@ -3093,10 +3121,7 @@ const config = defineConfig({
     {
       // The built-in jest/vitest rules do not recognise `bun:test`; these
       // resolve test functions through their `bun:test` import.
-      files: [
-        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
-        "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs}",
-      ],
+      files: BUN_TEST_FILES,
       rules: {
         "bun-test-hygiene/no-focused-tests": "error",
         "bun-test-hygiene/no-disabled-tests": "error",
@@ -3187,10 +3212,7 @@ const config = defineConfig({
       // The Postgres-gated suites run in one process, so a client a test
       // leaves open holds its connections until the run ends. Tests open them
       // through the one module that closes every client it opens.
-      files: [
-        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
-        "**/{test,tests,__tests__}/**/*.{ts,tsx,mts,cts,js,mjs}",
-      ],
+      files: BUN_TEST_FILES,
       excludeFiles: ["apps/api/src/tests/gated-test-database.ts"],
       rules: {
         "bun-test-hygiene/no-unmanaged-database-client": "error",
@@ -4017,7 +4039,7 @@ const config = defineConfig({
       // Window-opening primitives are restricted to the isolated navigation
       // boundary and the validated OAuth compatibility path.
       files: [
-        ...browserSurfaceFiles,
+        ...browserBundleFiles,
         ".oxlint-plugins/__fixtures__/require-safe-window-open.fixture.ts",
       ],
       excludeFiles: [
@@ -4025,6 +4047,9 @@ const config = defineConfig({
         // OAuth intentionally preserves opener as a BroadcastChannel fallback;
         // this module owns origin/schema validation for that narrow exception.
         "apps/web/src/lib/mcp-oauth-channel.ts",
+        // Standalone publishable package; passes noopener,noreferrer directly
+        // on validated chat composer anchors without depending on apps/web.
+        "packages/chat/src/link-editor.ts",
       ],
       rules: {
         "require-safe-window-open/require-safe-window-open": "error",
@@ -4035,7 +4060,7 @@ const config = defineConfig({
       // cleanup and server-managed auth cookies. Navigation exceptions above
       // must not weaken these independent boundaries.
       files: [
-        ...browserSurfaceFiles,
+        ...browserBundleFiles,
         ".oxlint-plugins/__fixtures__/no-object-url-leak.fixture.ts",
         ".oxlint-plugins/__fixtures__/no-auth-token-in-web-storage.fixture.ts",
       ],
@@ -5653,6 +5678,19 @@ const config = defineConfig({
       },
     },
     {
+      files: [
+        "packages/ui/src/components/separator.tsx",
+        "packages/ui/src/inspector/dock.tsx",
+      ],
+      rules: {
+        // These window splitters handle arrow keys and must be focusable.
+        "jsx-a11y/no-noninteractive-tabindex": [
+          "error",
+          { roles: ["tabpanel", "separator"] },
+        ],
+      },
+    },
+    {
       files: ["packages/ui/src/**/*.{ts,tsx}"],
       rules: {
         "no-restricted-imports": [
@@ -5787,7 +5825,7 @@ const config = defineConfig({
     // value built in it is new on every render. Each file with a bailout gets
     // the check inside the functions the baseline lists.
     ...[...reactCompilerBailoutFunctions].map(
-      ([file, functions]): OxlintOverride => ({
+      ([file, functions]): LintScope => ({
         files: [file],
         rules: {
           "no-constructed-context-value/no-constructed-context-value": [
@@ -7346,17 +7384,44 @@ const config = defineConfig({
       },
     },
     {
-      files: ["apps/api/src/**/*.{ts,tsx}", "apps/api/scripts/**/*.ts"],
+      files: [
+        "apps/api/src/**/*.{ts,tsx}",
+        "apps/api/scripts/**/*.ts",
+        "apps/legal-atlas-runner/src/**/*.ts",
+      ],
       rules: {
         "drizzle/enforce-delete-with-where": [
           "error",
-          { drizzleObjectName: ["db", "tx"] },
+          {
+            drizzleObjectName: [
+              "db",
+              "tx",
+              "rootDb",
+              "scopedDb",
+              "innerTx",
+              "trx",
+            ],
+          },
         ],
         "drizzle/enforce-update-with-where": [
           "error",
-          { drizzleObjectName: ["db", "tx"] },
+          {
+            drizzleObjectName: [
+              "db",
+              "tx",
+              "rootDb",
+              "scopedDb",
+              "innerTx",
+              "trx",
+            ],
+          },
         ],
         "security-guards/no-raw-filename-write": "error",
+      },
+    },
+    {
+      files: ["apps/**/*.{ts,tsx}", "packages/**/*.{ts,tsx}"],
+      rules: {
         "no-direct-pdf-save/no-direct-pdf-save": "error",
       },
     },
@@ -7384,6 +7449,11 @@ const config = defineConfig({
                 file: "apps/api/src/lib/db/operator-registrations/read.ts",
                 reason:
                   "deployment-credential authorized operator directory, bounded by registration time and page size, with transactional access auditing",
+              },
+              {
+                file: "apps/api/src/lib/db/account-access-predicate.ts",
+                reason:
+                  "correlated existence check keyed by the acting session or membership userId, including sessions before organization selection; returns no user data",
               },
               {
                 file: "apps/api/src/lib/db/account-row.ts",
@@ -7728,16 +7798,32 @@ const config = defineConfig({
       },
     },
     {
-      // YARA's compile/scan returns loosely-typed RuleMatch; the local
-      // Scanner/Match types are strict but oxlint still infers `any`
-      // through the yara-x FFI boundary.
-      files: ["apps/api/src/lib/file-scan/yara.ts"],
+      // The OpenAI-compatible transport builds that one client, bound to safe
+      // outbound fetch, for the model factory: only its adapter package is
+      // open to it.
+      files: ["apps/api/src/lib/openai-compatible/transport.ts"],
       rules: {
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off",
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-call": "off",
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              noZodImport,
+              noFastXmlParserImport,
+              noCheerioImport,
+              noClassicTypeScriptImport,
+              ...noRetiredHttpFrameworkImports,
+              ...noRetiredZipImports,
+              ...noReactEmailImports,
+              apiValibotJsonSchemaImport,
+              apiSafeIdBrandingImport,
+              apiPortableSafeIdBrandingImport,
+              apiDetachedFactoryImport,
+              ...apiProviderAdapterImports.filter(
+                ({ name }) => name !== "@tanstack/ai-openai/compatible",
+              ),
+            ],
+          },
+        ],
       },
     },
     {
@@ -7850,6 +7936,14 @@ const config = defineConfig({
       },
     },
     {
+      files: [
+        "apps/**/*.{ts,tsx,js,jsx}",
+        "packages/**/*.{ts,tsx,js,jsx}",
+        "scripts/**/*.{ts,tsx,js,jsx}",
+      ],
+      rules: { "no-suspended-shared-write/no-suspended-shared-write": "error" },
+    },
+    {
       // Pass-through identity wrappers and exported mutable Map/Set singletons
       // belong out of product source.
       files: ["apps/web/src/**/*.{ts,tsx}", "apps/api/src/**/*.{ts,tsx}"],
@@ -7904,6 +7998,21 @@ const config = defineConfig({
       ],
       rules: {
         "queue-worker-error-sink/queue-worker-error-sink": "error",
+      },
+    },
+    {
+      // Every workspace file, tests included: a later ownership scope
+      // replaces this one only with entries that still hold both Git owners.
+      files: [
+        "apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "scripts/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+      ],
+      rules: {
+        "confine-owner/confine-owner": [
+          "error",
+          { entries: [gitPathOwnership, gitObjectOwnership] },
+        ],
       },
     },
     {
@@ -8856,6 +8965,7 @@ const config = defineConfig({
       // system's browser fixtures render primitives bare.
       files: [
         "apps/web/src/**/*.{ts,tsx}",
+        "apps/mobile/src/**/*.{ts,tsx}",
         "packages/decision-reader/src/**/*.{ts,tsx}",
         "packages/ui/src/**/*.{ts,tsx}",
         "packages/workspace-ui/src/**/*.{ts,tsx}",
@@ -9174,6 +9284,6 @@ const config = defineConfig({
     // a tracked rule after this point would hand it back to a backlog file.
     ...designLintBacklogOverrides(designLintBaseline),
   ],
-});
+} satisfies LintConfig;
 
 export default withCanonicalDisableRuleIds(config);

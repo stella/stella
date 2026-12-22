@@ -289,6 +289,7 @@
         "refundDue": "Reembolso devido",
         "summary": "Pago {paid}, em aberto {outstanding}",
         "title": "Pagamentos",
+        "unconfirmed": "Este pagamento pode já ter sido registrado. Confira os pagamentos desta fatura antes de tentar novamente.",
         "void": "Cancelar pagamento",
         "voided": "Cancelado"
       },
@@ -656,7 +657,7 @@
       "value": "Valor do campo"
     },
     "datePrecision": "Precisão da data",
-    "deleteBlockedByMattersCount": "Este contato ainda está atribuído como cliente em casos. Reatribua ou exclua esses casos antes de excluir o contato.",
+    "deleteBlockedByMattersCount": "Contatos que são clientes em casos ou faturas não podem ser excluídos. Primeiro, reatribua ou exclua esses casos e exclua essas faturas. Se uma fatura não puder ser excluída, o cliente dela também será mantido.",
     "deleteBlockedCount": "Contatos não removidos: {count}",
     "deleteContact": "Excluir contato",
     "deleteContactBlockedByMatters": "Este contato ainda está atribuído como cliente em casos. Reatribua ou exclua esses casos antes de excluir o contato.",

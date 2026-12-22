@@ -8,6 +8,7 @@ import {
   PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
   publicCountryUnavailable,
 } from "@stll/api-contract/public-country-capability";
+import type { StatuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
@@ -765,7 +766,7 @@ describe("legislation shelf", () => {
 type StatutePage = {
   items: {
     amendmentCount: number;
-    citationCaseCount: number | null;
+    citedBy: StatuteCitedBy;
     firstVersionValidFrom: string | null;
     id: string;
     lastAmendedOn: string | null;
@@ -887,7 +888,13 @@ describe("public statute list", () => {
 
     expect(longOfficialTitle.length).toBeGreaterThan(1024);
     expect(page.items.map((item) => item.id)).toEqual(recencyOrder);
-    expect(page.items.every((item) => item.citationCaseCount === 0)).toBe(true);
+    expect(page.items.map((item) => item.citedBy)).toEqual(
+      page.items.map(() => ({
+        status: "counted",
+        count: 0,
+        tracking: "partly_tracked",
+      })),
+    );
     expect(
       page.items.every(
         (item) =>
@@ -1645,7 +1652,11 @@ describe("public statute read", () => {
     ]);
     expect(publicRead).not.toHaveProperty("metadata");
     expect(publicRead).toHaveProperty("title", "Civil Code");
-    expect(publicRead).toHaveProperty("citationCaseCount", 0);
+    expect(publicRead).toHaveProperty("citedBy", {
+      status: "counted",
+      count: 0,
+      tracking: "partly_tracked",
+    });
   });
 
   test("returns full text only as the AST fallback", async () => {

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -15,6 +15,10 @@ import type { Transaction } from "@/api/db/types";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
 import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
+import {
   hashSkillPackageContent,
   skillContentHashAfter,
 } from "@/api/lib/agent-skills/content-hash";
@@ -29,7 +33,10 @@ import type { SkillResourceOriginalFile } from "@/api/lib/agent-skills/resource-
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  lockSkillCapacity,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import {
   DatabaseError,
   HandlerError,
@@ -47,12 +54,7 @@ import type {
 } from "@/api/lib/skills/skill-package";
 import { includes } from "@/api/lib/type-guards";
 
-// Advisory-lock namespaces are process-global. Dedicated first keys keep the
-// install caps independent from unrelated org/user locks elsewhere in the API.
 const UTF8_ENCODER = new TextEncoder();
-
-const SKILL_TEAM_CAP_LOCK_NAMESPACE = 0x53_4b_54_4d;
-const SKILL_USER_CAP_LOCK_NAMESPACE = 0x53_4b_55_53;
 
 // A URL install must come from a fetched package, which carries how a repeated
 // import of it replays; every other origin installs whatever it parsed.
@@ -108,13 +110,59 @@ export const SKILL_INSTALL_ERROR_CODE = {
   USER_LIMIT_REACHED: "skill_user_limit_reached",
 } as const;
 
+type SkillCapacityRefusal =
+  { type: "limit-reached" } | { type: "team-limit-reached" };
+
+/** The transaction must insert the new skill before releasing these locks. */
+export const checkSkillCapacityForInsert = async (
+  tx: Transaction,
+  {
+    scope,
+    session,
+    user,
+  }: Pick<InstallSkillProps, "scope" | "session" | "user">,
+): Promise<SkillCapacityRefusal | undefined> => {
+  await lockSkillCapacity(tx, {
+    organizationId: session.activeOrganizationId,
+    userId: user.id,
+    scope,
+  });
+  const userCount = await tx.$count(
+    agentSkills,
+    and(
+      eq(agentSkills.organizationId, session.activeOrganizationId),
+      eq(agentSkills.userId, user.id),
+    ),
+  );
+  if (userCount >= LIMITS.agentSkillsPerUser) {
+    return { type: "limit-reached" };
+  }
+
+  // Team skills are org-wide visible in the chat skill catalogue; cap
+  // them per-org too (not just per-user) so the catalogue cannot grow
+  // past agentSkillsChatMetadataMax and silently hide skills.
+  if (scope === "team") {
+    const teamCount = await tx.$count(
+      agentSkills,
+      and(
+        eq(agentSkills.organizationId, session.activeOrganizationId),
+        eq(agentSkills.scope, "team"),
+      ),
+    );
+    if (teamCount >= LIMITS.agentSkillsTeamPerOrganization) {
+      return { type: "team-limit-reached" };
+    }
+  }
+
+  return undefined;
+};
+
 type InstallSkillTransactionResult =
   | { id: SafeId<"agentSkill">; type: "installed" }
   | { id: SafeId<"agentSkill">; type: "unchanged" }
   | { type: "conflict" }
   | { type: "insert-failed" }
-  | { type: "limit-reached" }
-  | { type: "team-limit-reached" };
+  | SkillCapacityRefusal;
 
 type PreflightSkillInstallProps = {
   memberRole: AuthorizedMemberRole;
@@ -126,10 +174,7 @@ type PreflightSkillInstallProps = {
 };
 
 type SkillInstallPreflightResult =
-  | { type: "duplicate" }
-  | { type: "limit-reached" }
-  | { type: "ready" }
-  | { type: "team-limit-reached" };
+  { type: "duplicate" } | { type: "ready" } | SkillCapacityRefusal;
 
 /**
  * Reject installs that cannot succeed before a catalogue caller performs
@@ -327,6 +372,7 @@ export const installSkill = async (props: InstallSkillProps) => {
     return Result.err(authorization.error);
   }
 
+  const prepared = await prepareSkillCitations(parsed.body);
   const stored = await storeSkillResourceOriginals({
     files: binaryFiles,
     organizationId: session.activeOrganizationId,
@@ -393,51 +439,20 @@ export const installSkill = async (props: InstallSkillProps) => {
             return { id: unchangedBeforeInsert.id, type: "unchanged" };
           }
 
-          // Count-and-insert must be one serialized decision. Team installs
-          // take the org-wide team lock first, then every install takes its
-          // per-user lock. A private install never needs the team lock, so this
-          // order cannot form a cycle. The locks release with the surrounding
-          // safeDb transaction, after the inserted row is visible to the next
-          // waiter.
-          if (scope === "team") {
-            await innerTx.execute(
-              sql`select pg_advisory_xact_lock(${SKILL_TEAM_CAP_LOCK_NAMESPACE}, hashtext(${session.activeOrganizationId}))`,
-            );
-          }
-          await innerTx.execute(
-            sql`select pg_advisory_xact_lock(${SKILL_USER_CAP_LOCK_NAMESPACE}, hashtext(${`${session.activeOrganizationId}:${user.id}`}))`,
-          );
-
+          const refusal = await checkSkillCapacityForInsert(innerTx, {
+            scope,
+            session,
+            user,
+          });
+          // A concurrent URL install may have consumed the last slot and
+          // supplied this exact skill. Replaying it needs no further slot.
           const unchangedAfterLock = await unchangedSkill();
           if (unchangedAfterLock) {
             return { id: unchangedAfterLock.id, type: "unchanged" };
           }
 
-          const userCount = await innerTx.$count(
-            agentSkills,
-            and(
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-              eq(agentSkills.userId, user.id),
-            ),
-          );
-          if (userCount >= LIMITS.agentSkillsPerUser) {
-            return { type: "limit-reached" };
-          }
-
-          // Team skills are org-wide visible in the chat skill catalogue; cap
-          // them per-org too (not just per-user) so the catalogue cannot grow
-          // past agentSkillsChatMetadataMax and silently hide skills.
-          if (scope === "team") {
-            const teamCount = await innerTx.$count(
-              agentSkills,
-              and(
-                eq(agentSkills.organizationId, session.activeOrganizationId),
-                eq(agentSkills.scope, "team"),
-              ),
-            );
-            if (teamCount >= LIMITS.agentSkillsTeamPerOrganization) {
-              return { type: "team-limit-reached" };
-            }
+          if (refusal) {
+            return refusal;
           }
 
           const scopeRows = and(
@@ -502,6 +517,12 @@ export const installSkill = async (props: InstallSkillProps) => {
             return { type: "insert-failed" };
           }
 
+          await rewriteSkillCitations(innerTx, {
+            organizationId: session.activeOrganizationId,
+            skillId: row.id,
+            prepared,
+            operation: "create",
+          });
           await publishSkillResourceOriginals(innerTx, stored.value);
           const resourceRows = [
             ...parsed.resources.map(({ content, path, sizeBytes }) => ({

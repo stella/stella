@@ -167,17 +167,13 @@ export const updateClauseHandler = async function* ({
       ) {
         return { ok: false as const, reason: "conflict" as const };
       }
-      // The head working copy is always updated when a body is present
-      // (autosave). A version snapshot is computed under a row lock so
-      // concurrent snapshot requests serialize and can never compute the same
-      // next version → no duplicate clause_versions.
+      // Read history under the head lock so concurrent publications never
+      // compute the same next version.
       let newVersion: number | null = null;
       if (body.body !== undefined) {
         updates.body = body.body;
       }
       if (body.snapshotVersion === true && body.body !== undefined) {
-        // Snapshot decisions use history read under the head lock; autosaves
-        // move the working copy independently of the last saved version.
         const [latest] = await tx
           .select({ body: clauseVersions.body })
           .from(clauseVersions)
@@ -207,6 +203,32 @@ export const updateClauseHandler = async function* ({
         }
       }
 
+      // Publishing an autosaved body changes currentVersion even when the
+      // working copy already matches. Decide whether this is a replay only
+      // after planning the snapshot under the same lock.
+      const changes = new Map<string, FieldDiffs[string]>();
+      const current: Record<string, unknown> = locked;
+      for (const [field, next] of Object.entries(updates)) {
+        const previous = current[field];
+        if (!deepEquals(previous, next)) {
+          changes.set(field, { old: previous, new: next });
+        }
+      }
+      if (changes.size === 0) {
+        const { id, title, currentVersion, updatedAt } = locked;
+        return {
+          ok: true as const,
+          row: {
+            id,
+            title,
+            categoryId: locked.categoryId,
+            currentVersion,
+            updatedAt,
+          },
+          searchSource: null,
+        };
+      }
+
       const [row] = await tx
         .update(clauses)
         .set({ ...updates, ...libraryEdit(editorId) })
@@ -234,41 +256,11 @@ export const updateClauseHandler = async function* ({
         });
       }
 
-      const changes: FieldDiffs = {};
-      addFieldDiff(changes, "title", locked.title, updates.title);
-      addFieldDiff(
-        changes,
-        "categoryId",
-        locked.categoryId,
-        updates.categoryId,
-      );
-      addFieldDiff(changes, "language", locked.language, updates.language);
-      addFieldDiff(changes, "body", locked.body, updates.body);
-      addFieldDiff(
-        changes,
-        "description",
-        locked.description,
-        updates.description,
-      );
-      addFieldDiff(
-        changes,
-        "usageNotes",
-        locked.usageNotes,
-        updates.usageNotes,
-      );
-      addFieldDiff(changes, "metadata", locked.metadata, updates.metadata);
-      addFieldDiff(
-        changes,
-        "currentVersion",
-        locked.currentVersion,
-        updates.currentVersion,
-      );
-
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.CLAUSE,
         resourceId: clauseId,
-        changes,
+        changes: Object.fromEntries(changes),
       });
 
       return {
@@ -317,8 +309,7 @@ export const updateClauseHandler = async function* ({
     }
   }
 
-  // Re-index search vector when searchable fields change
-  const searchFieldsChanged =
+  const searchFieldsSupplied =
     body.title !== undefined ||
     body.description !== undefined ||
     body.body !== undefined;
@@ -326,7 +317,7 @@ export const updateClauseHandler = async function* ({
   // Best-effort: if the search vector update fails the clause
   // is still persisted; it will be unsearchable until the next
   // update re-indexes it.
-  if (searchFieldsChanged) {
+  if (updated.searchSource && searchFieldsSupplied) {
     const searchVectorResult = await updateSearchVector({
       safeDb,
       clauseId,
@@ -353,17 +344,6 @@ export const updateClauseHandler = async function* ({
   }
 
   return Result.ok(updated.row);
-};
-
-const addFieldDiff = (
-  changes: FieldDiffs,
-  key: string,
-  oldValue: unknown,
-  newValue: unknown,
-): void => {
-  if (newValue !== undefined && oldValue !== newValue) {
-    changes[key] = { old: oldValue ?? null, new: newValue };
-  }
 };
 
 const config = {

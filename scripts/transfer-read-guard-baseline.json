@@ -932,13 +932,6 @@
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
-    "function": "module/cancelMemberDesktopSessions",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Batch drain: each page reads memberRemovalCleanupBatchSize rows and the loop runs until the counted owned rows are processed, so the limit is a page size, not a result cap."
-  },
-  {
-    "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "function": "module/cancelMemberFlowRuns",
     "kind": "constant-limit",
     "count": 1,
@@ -1526,13 +1519,6 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
-    "file": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel.tsx",
-    "function": "module/ActivityExportMenu/exportActivity",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
     "file": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.tsx",
     "function": "module/TableExportMenu/handleExport",
     "kind": "numeric-timeout",
@@ -1605,13 +1591,6 @@
   {
     "file": "packages/scripts/src/dev-runner.ts",
     "function": "module/isHealthyApiPort",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "packages/scripts/src/dev-runner.ts",
-    "function": "module/waitForHttpReadiness/pollUntilReady",
     "kind": "total-timeout-body",
     "count": 1,
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."

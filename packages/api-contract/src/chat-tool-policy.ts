@@ -78,6 +78,7 @@ export const BUILT_IN_CHAT_TOOL_POLICY_KINDS = {
   list_stories: CHAT_TOOL_POLICY_KIND.internal,
   read_changes: CHAT_TOOL_POLICY_KIND.internal,
   read_comments: CHAT_TOOL_POLICY_KIND.internal,
+  read_template: CHAT_TOOL_POLICY_KIND.internal,
   read_document: CHAT_TOOL_POLICY_KIND.internal,
   read_section: CHAT_TOOL_POLICY_KIND.internal,
   read_story: CHAT_TOOL_POLICY_KIND.internal,

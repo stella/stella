@@ -4,12 +4,13 @@ export const DOCUMENT_PROCESSING_MAX_ATTEMPTS = 5;
 /**
  * Persisted-output contract: v2 adds page geometry and a searchable PDF,
  * v3 switches recognition to the local PP-OCR pipeline (line boxes are in
- * PDF point coordinates).
+ * PDF point coordinates). v4 uses the native renderer in the API image.
  */
-export const DOCUMENT_OCR_PROCESSOR_VERSION = 3;
+export const DOCUMENT_OCR_PROCESSOR_VERSION = 4;
 
 /** Both OCR providers refuse documents beyond this page count. */
 export const OCR_MAX_PAGES = 500;
+export const OCR_RENDER_MAX_SIDE = 3600;
 
 /**
  * File names the local OCR worker loads from the configured model

@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { prefetchSharepointAccess } from "@/features/sharepoint/sharepoint-queries";
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
 import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData } from "@/lib/react-query";
@@ -19,14 +18,6 @@ export const Route = createFileRoute("/_protected/settings/organization/tools")(
       }),
     },
     loader: async ({ context }) => {
-      prefetchSharepointAccess({
-        queryClient: context.queryClient,
-        viewer: {
-          organizationId: context.user.activeOrganizationId,
-          userId: context.user.id,
-        },
-        routeTemplate: "/_protected/settings/organization/tools",
-      });
       await ensureRouteQueryData(
         context.queryClient,
         mcpConnectorsOptions(context.user.activeOrganizationId),

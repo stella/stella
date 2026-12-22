@@ -8,6 +8,8 @@ import {
 
 import { buildMode, rawStellaOrigins } from "./env";
 
+export const STELLA_ORIGIN_QUERY = "stella-toolbar-origin";
+
 const STAGING_BUILD_MODE = "staging";
 
 /** Local stella dev servers; only development and e2e builds trust them. */

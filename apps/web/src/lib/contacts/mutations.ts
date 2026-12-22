@@ -13,6 +13,7 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
 import type { SafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -164,12 +165,45 @@ type UpdateContactVars = {
   contactId: SafeId<"contact">;
 } & ContactUpdate;
 
+const CONTACT_UPDATE_KEY = [...contactsKeys.all, "update"] as const;
+
+// A detail row may remount before the POST or its authoritative detail
+// refresh completes. Rates and their currency share the same edit boundary.
+export const useContactFieldPending = (
+  {
+    organizationId,
+    contactId,
+  }: Pick<UpdateContactVars, "organizationId" | "contactId">,
+  field: keyof ContactUpdateFields,
+) =>
+  useObservedMutationState({
+    filters: { mutationKey: CONTACT_UPDATE_KEY, status: "pending" },
+    select: ({ variables }) => {
+      if (
+        typeof variables !== "object" ||
+        variables === null ||
+        !("organizationId" in variables) ||
+        variables.organizationId !== organizationId ||
+        !("contactId" in variables) ||
+        variables.contactId !== contactId
+      ) {
+        return false;
+      }
+      return (
+        field in variables ||
+        (field === "currency" && "defaultHourlyRate" in variables) ||
+        (field === "defaultHourlyRate" && "currency" in variables)
+      );
+    },
+  }).some(Boolean);
+
 export const useUpdateContact = () => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: CONTACT_UPDATE_KEY,
     mutationFn: async ({
       contactId,
       organizationId: _organizationId,

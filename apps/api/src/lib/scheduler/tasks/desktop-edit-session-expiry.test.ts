@@ -11,7 +11,10 @@ import {
   buildExpiryAuditEvents,
   selectTransitionedExpirableSessions,
 } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-audit";
-import { buildDesktopEditCheckpointCleanupIntents } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
+import {
+  buildDesktopEditCheckpointCleanupIntents,
+  UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+} from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import {
   type ExpiredDesktopEditSessionNotification,
   publishDesktopEditSessionExpiryNotifications,
@@ -28,7 +31,7 @@ const session = (id: string, createdBy: string) => ({
 });
 
 describe("buildDesktopEditCheckpointCleanupIntents", () => {
-  test("queues only checkpoints that were written", () => {
+  test("queues only checkpoints that were written, after their retention", () => {
     const now = new Date("2026-10-23T12:00:00.000Z");
     const organizationId = toSafeId<"organization">(
       "019e0000-0000-7000-8000-0000000org1",
@@ -64,7 +67,9 @@ describe("buildDesktopEditCheckpointCleanupIntents", () => {
 
     expect(intents).toHaveLength(1);
     expect(intents.at(0)).toMatchObject({
-      nextAttemptAt: now,
+      nextAttemptAt: new Date(
+        now.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+      ),
       objectKey: `${organizationId}/${workspaceId}/${writtenFileId}.docx`,
       organizationId,
       status: "orphaned",

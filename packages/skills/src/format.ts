@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import { createSha256 } from "@stll/sha256/bun";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -671,8 +672,9 @@ export const validateSkillPackage = ({
     });
   }
   if (!entrypointOnly) {
-    diagnostics.push(
-      ...missingReferenceDiagnostics({
+    pushEach(
+      diagnostics,
+      missingReferenceDiagnostics({
         body,
         paths,
         skippedPaths: [...skipped.map(({ path }) => path), ...skippedPaths],

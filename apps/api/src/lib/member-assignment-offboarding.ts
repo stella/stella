@@ -30,6 +30,7 @@ import {
   chatThreadShares,
   chatToolGrants,
   chatTurns,
+  clipboardPinEnvelopes,
   contacts,
   correspondence,
   desktopEditHandoffs,
@@ -47,6 +48,7 @@ import {
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
+  organizationGroupMembers,
   outboundActions,
   pdfSigningSessions,
   requestIdempotencyReceipts,
@@ -90,6 +92,8 @@ import {
 } from "@/api/lib/chat/thread-stored-content-egress";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
+  desktopEditClosureColumns,
+  lockMemberDesktopEditPage,
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
   lockWorkspaceLifecycles,
@@ -103,10 +107,12 @@ import { MAX_FLOW_STEPS } from "@/api/lib/flows/flow-types";
 import { LIMITS } from "@/api/lib/limits";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { scheduleDesktopEditCheckpointCleanup } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
 type AssignmentScope =
   | { type: "workspace"; workspaceId: SafeId<"workspace"> }
@@ -502,6 +508,7 @@ const clearMemberTaskAssignments = async ({
 };
 
 type RecordMemberSessionTransitionsOptions = {
+  status: "revoked" | "cancelled";
   tx: Transaction;
   actor: MemberRemovalActor;
   resourceType:
@@ -516,6 +523,7 @@ type RecordMemberSessionTransitionsOptions = {
 };
 
 const recordMemberSessionTransitions = async ({
+  status,
   tx,
   actor,
   resourceType,
@@ -537,7 +545,7 @@ const recordMemberSessionTransitions = async ({
           resourceType,
           resourceId: row.id,
           workspaceId: row.workspaceId,
-          changes: { status: { old: "open", new: "cancelled" } },
+          changes: { status: { old: "open", new: status } },
           metadata: { cause: "membership_removed" },
         },
       ],
@@ -652,6 +660,7 @@ const closeMemberExchanges = async ({
             recordTransitionAuditEvent: async (auditTx, rows) => {
               const ids = new Set(rows.map(({ id }) => id));
               await recordMemberSessionTransitions({
+                status: "cancelled",
                 tx: auditTx,
                 actor,
                 resourceType: AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION,
@@ -1496,6 +1505,38 @@ type CancelMemberDesktopSessionsOptions = Pick<
   "tx" | "organizationId" | "userId" | "actor"
 >;
 
+type ClosedEdit = Pick<
+  typeof desktopEditSessions.$inferSelect,
+  keyof ReturnType<typeof desktopEditClosureColumns>
+>;
+
+// Only the remover can distinguish an involuntary revocation from leaving.
+// The checkpoint must come from the locked row or the UPDATE that closed it.
+export const memberEditClosure = ({
+  tx,
+  organizationId,
+  userId,
+  actor,
+  closedAt,
+}: CancelMemberDesktopSessionsOptions & { closedAt: Date }) => {
+  const status =
+    memberRemovalActorUserId(actor) === userId ? "cancelled" : "revoked";
+  return {
+    status,
+    closedAt,
+    columns: desktopEditClosureColumns(),
+    scheduleCleanup: async (sessions: readonly ClosedEdit[]) => {
+      if (status !== "revoked") {
+        return;
+      }
+      await scheduleDesktopEditCheckpointCleanup(tx, {
+        now: closedAt,
+        sessions: sessions.map((edit) => ({ ...edit, organizationId })),
+      });
+    },
+  } as const;
+};
+
 const cancelMemberDesktopSessions = async ({
   tx,
   organizationId,
@@ -1511,54 +1552,54 @@ const cancelMemberDesktopSessions = async ({
     eq(desktopEditSessions.createdBy, userId),
     eq(desktopEditSessions.status, "open"),
   );
-  const desktopCount = await tx.$count(desktopEditSessions, desktopScope);
-  for (
-    let remaining = desktopCount;
-    remaining > 0;
-    remaining -= LIMITS.memberRemovalCleanupBatchSize
-  ) {
-    // db-await-in-loop: lock a bounded desktop session page after assignment cleanup.
-    const sessions = await tx
-      .select({
-        id: desktopEditSessions.id,
-        workspaceId: desktopEditSessions.workspaceId,
-      })
-      .from(desktopEditSessions)
-      .where(desktopScope)
-      .orderBy(desktopEditSessions.id)
-      .limit(LIMITS.memberRemovalCleanupBatchSize)
-      .for("update");
+  const closure = memberEditClosure({
+    tx,
+    organizationId,
+    userId,
+    actor,
+    closedAt: new Date(),
+  });
+  for (;;) {
+    // db-await-in-loop: each transition removes the locked page from the open set.
+    const { rows: sessions, truncated } = await lockMemberDesktopEditPage(
+      tx,
+      desktopScope,
+    );
     if (sessions.length === 0) {
       break;
     }
-    // db-await-in-loop: transition and audit the held desktop page before consuming the next counted batch.
+    // db-await-in-loop: transition and audit the held desktop page before locking the next page.
     const changed = await transitionBatch({
       tx,
       spec: TRANSITIONS.desktopEditSessions,
       ids: sessions.map(({ id }) => id),
       options: {
         from: ["open"],
-        to: "cancelled",
-        set: { closedAt: new Date() },
+        to: closure.status,
+        set: { closedAt: closure.closedAt },
       },
       recordTransitionAuditEvent: async (auditTx, rows) => {
         const ids = new Set(rows.map(({ id }) => id));
+        const closed = sessions.filter(({ id }) => ids.has(id));
+        await closure.scheduleCleanup(closed);
         await recordMemberSessionTransitions({
+          status: closure.status,
           tx: auditTx,
           actor,
           resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
-          rows: sessions
-            .filter(({ id }) => ids.has(id))
-            .map((row) => ({
-              id: row.id,
-              workspaceId: row.workspaceId,
-              organizationId,
-            })),
+          rows: closed.map((row) => ({
+            id: row.id,
+            workspaceId: row.workspaceId,
+            organizationId,
+          })),
         });
       },
     });
     if (changed.length !== sessions.length) {
       panic("Locked desktop sessions changed during member removal");
+    }
+    if (!truncated) {
+      break;
     }
   }
 };
@@ -1616,15 +1657,19 @@ const clearMemberScopedData = async (options: ClearMemberScopedDataOptions) => {
     userId,
     workspaceScope: { type: WORKSPACE_ACCESS_MODE.explicit, workspaceIds: [] },
     fn: async (scopedTx) => {
+      const clearedPresence = scopedTx.$with("cleared_presence").as(
+        scopedTx
+          .delete(desktopPresence)
+          .where(
+            and(
+              eq(desktopPresence.organizationId, organizationId),
+              eq(desktopPresence.userId, userId),
+            ),
+          )
+          .returning({ userId: desktopPresence.userId }),
+      );
       await scopedTx
-        .delete(desktopPresence)
-        .where(
-          and(
-            eq(desktopPresence.organizationId, organizationId),
-            eq(desktopPresence.userId, userId),
-          ),
-        );
-      await scopedTx
+        .with(clearedPresence)
         .delete(billingDraftUserSettings)
         .where(
           and(
@@ -1642,22 +1687,24 @@ const clearMemberScopedData = async (options: ClearMemberScopedDataOptions) => {
             eq(timerActivityDevices.userId, userId),
           ),
         );
-      await recordAuditEvent(scopedTx, {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-        resourceId: organizationId,
-        metadata: {
-          change: "member-billing-draft-settings-cleared",
-          memberId,
-          userId,
+      await recordAuditEvent(scopedTx, [
+        {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+          resourceId: organizationId,
+          metadata: {
+            change: "member-billing-draft-settings-cleared",
+            memberId,
+            userId,
+          },
         },
-      });
-      await recordAuditEvent(scopedTx, {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
-        resourceId: organizationId,
-        metadata: { change: "member-presence-cleared", memberId, userId },
-      });
+        {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+          resourceId: organizationId,
+          metadata: { change: "member-presence-cleared", memberId, userId },
+        },
+      ]);
     },
   });
 };
@@ -1763,20 +1810,50 @@ const clearMemberConnectorAuthorization = async ({
   // another member's thread that names them, so rejoining the organization
   // restores none of it, with their own read markers and pins of such
   // threads; shares they made of their own threads stay with those threads.
+  // These deletes are independent. PostgreSQL runs each modifying CTE
+  // once even when the final delete matches no rows.
+  const clearedSettings = [];
   for (const table of [
     chatToolGrants,
     chatLimitReminders,
-    chatBrowserSiteGrants,
     chatBrowserSiteNotes,
     chatThreadShares,
     chatThreadReaderStates,
   ] as const) {
-    await tx
-      .delete(table)
-      .where(
-        and(eq(table.organizationId, organizationId), eq(table.userId, userId)),
-      );
+    clearedSettings.push(
+      tx.$with(`cleared_setting_${clearedSettings.length}`).as(
+        tx
+          .delete(table)
+          .where(
+            and(
+              eq(table.organizationId, organizationId),
+              eq(table.userId, userId),
+            ),
+          )
+          .returning({ userId: table.userId }),
+      ),
+    );
   }
+  const [tools, reminders, notes, shares, readers] = clearedSettings;
+  if (
+    !tools ||
+    !reminders ||
+    !notes ||
+    !shares ||
+    !readers ||
+    clearedSettings.length !== 5
+  ) {
+    panic("Every member setting must have a clearing CTE");
+  }
+  await tx
+    .with(tools, reminders, notes, shares, readers)
+    .delete(chatBrowserSiteGrants)
+    .where(
+      and(
+        eq(chatBrowserSiteGrants.organizationId, organizationId),
+        eq(chatBrowserSiteGrants.userId, userId),
+      ),
+    );
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
@@ -1815,6 +1892,40 @@ const validateOrganizationReassignment = async ({
   }
 };
 
+export const clearPersonalDesktopData = async (
+  tx: Transaction,
+  userId: SafeId<"user">,
+  scope: Exclude<AssignmentScope, { type: "workspace" }>,
+) => {
+  // Clear both private desktop datasets in one round trip. PostgreSQL runs
+  // a data-modifying CTE even when its output is not read.
+  // audit: skip - the enclosing member removal or account deletion records the erasure in this transaction.
+  const clearedPins = tx.$with("cleared_member_pins").as(
+    tx
+      .delete(clipboardPinEnvelopes)
+      .where(
+        and(
+          scope.type === "organization"
+            ? eq(clipboardPinEnvelopes.organizationId, scope.organizationId)
+            : undefined,
+          eq(clipboardPinEnvelopes.userId, userId),
+        ),
+      )
+      .returning({ userId: clipboardPinEnvelopes.userId }),
+  );
+  await tx
+    .with(clearedPins)
+    .delete(dictationLearnedFixes)
+    .where(
+      and(
+        scope.type === "organization"
+          ? eq(dictationLearnedFixes.organizationId, scope.organizationId)
+          : undefined,
+        eq(dictationLearnedFixes.userId, userId),
+      ),
+    );
+};
+
 /**
  * Better Auth's permission/owner checks precede this transactional operation.
  * The membership row, its credentials and every assignment leave in the
@@ -1830,6 +1941,8 @@ export const removeOrganizationMemberInTransaction = async (
     reassignTo,
   }: Omit<RemoveOrganizationMemberOptions, "tx">,
 ) => {
+  // Before the first row lock: the signing sessions a hold retains stay.
+  await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
   await lockChatOwnerStoredContentTransitionOnTx(tx, {
     organizationId,
     userId,
@@ -1924,15 +2037,10 @@ export const removeOrganizationMemberInTransaction = async (
         eq(searchHistoryEntries.userId, userId),
       ),
     );
-  // The spellings dictation learned from the member; they can name clients.
-  await tx
-    .delete(dictationLearnedFixes)
-    .where(
-      and(
-        eq(dictationLearnedFixes.organizationId, organizationId),
-        eq(dictationLearnedFixes.userId, userId),
-      ),
-    );
+  await clearPersonalDesktopData(tx, userId, {
+    type: "organization",
+    organizationId,
+  });
   await clearMemberConnectorAuthorization({
     tx,
     organizationId,
@@ -2002,6 +2110,9 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [billingDraftUserSettings.userId, "cleared"],
   [requestIdempotencyReceipts.userId, "cleared"],
   [requestIdempotencyReceipts.responseBody, "cleared"],
+  // The composite membership foreign key cascades on member deletion.
+  [organizationGroupMembers.organizationId, "cleared"],
+  [organizationGroupMembers.userId, "cleared"],
   [member.userId, "cleared"],
   [desktopPresence.userId, "cleared"],
   [timerActivityDevices.userId, "cleared"],
@@ -2014,6 +2125,7 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [searchHistoryEntries.userId, "cleared"],
   [searchHistoryCountryClears.userId, "cleared"],
   [searchHistoryOwners.userId, "cleared"],
+  [clipboardPinEnvelopes.userId, "cleared"],
   [dictationLearnedFixes.userId, "cleared"],
   [searchHistoryTombstones.userId, "cleared"],
   [workspaceMembers.userId, "cleared"],

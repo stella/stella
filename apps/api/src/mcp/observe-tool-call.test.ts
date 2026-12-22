@@ -1,6 +1,9 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
@@ -26,6 +29,10 @@ import {
   setMcpMetricProtocolPath,
   setMcpMetricToolName,
 } from "@/api/mcp/request-metrics";
+import {
+  ALL_MCP_TOOL_DEFINITIONS,
+  getStaticMcpToolDefinition,
+} from "@/api/mcp/static-tool-definitions";
 import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import {
   MCP_TOOL_CALL_PHASE,
@@ -365,7 +372,10 @@ test("a call's log line carries the phases its tool timed, whole, added up, fail
 });
 
 describe("MCP tool refusal logs", () => {
-  const completedRecord = async (callResult: CallToolResult) => {
+  const completedRecord = async (
+    callResult: CallToolResult,
+    toolName = "search_case_law",
+  ) => {
     const logRecords: LogRecord[] = [];
     setLogSinkForTesting((record) => {
       logRecords.push(record);
@@ -373,7 +383,7 @@ describe("MCP tool refusal logs", () => {
     await observeMcpToolCall({
       context: customerContext(),
       mode: "default",
-      toolName: "search_case_law",
+      toolName,
       run: async () => callResult,
     });
     return logRecords.find(
@@ -410,6 +420,194 @@ describe("MCP tool refusal logs", () => {
       refused_fields: "queries,courts",
     });
     expect(JSON.stringify(attributes)).not.toContain(marker);
+  });
+
+  test("a refusal names each refused field's closed reason, and a key the caller made up only as undeclared", async () => {
+    const marker = "PRIVATE_KEY_MARKER_9d2e";
+    const attributes = await completedRecord({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            error: {
+              code: "validation_error",
+              message: marker,
+              issues: [
+                { path: "queries.0", message: marker, reason: "too_long" },
+                { path: "courts", message: marker, reason: marker },
+                { path: marker, message: marker, reason: "unknown_parameter" },
+                { path: "", message: marker, reason: "conflict" },
+              ],
+            },
+          }),
+        },
+      ],
+      isError: true,
+    });
+    expect(attributes).toMatchObject({
+      refused_fields: "queries,courts",
+      refused_reasons:
+        "queries/too_long,courts/unclassified,(undeclared)/unknown_parameter,(root)/conflict",
+    });
+    expect(JSON.stringify(attributes)).not.toContain(marker);
+  });
+
+  const validationRefusal = (issues: unknown[]): CallToolResult => ({
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          error: { code: "validation_error", message: "Refused", issues },
+        }),
+      },
+    ],
+    isError: true,
+  });
+
+  test("an unknown parameter is logged by name when some tool declares it, under its parent", async () => {
+    const marker = "PRIVATE_KEY_MARKER_4b1a";
+    const unknown = "unknown_parameter";
+    const attributes = await completedRecord(
+      validationRefusal([
+        { path: "matter_id", message: marker, reason: unknown },
+        { path: marker, message: marker, reason: unknown },
+        { path: "source.query", message: marker, reason: unknown },
+        { path: `source.${marker}.query`, message: marker, reason: unknown },
+      ]),
+      "lookup_court_proceeding",
+    );
+    expect(attributes).toMatchObject({
+      refused_fields: "source",
+      refused_reasons:
+        "matter_id/unknown_parameter,(undeclared)/unknown_parameter,source.query/unknown_parameter,source.(undeclared)/unknown_parameter",
+    });
+    expect(JSON.stringify(attributes)).not.toContain(marker);
+  });
+
+  test("a refusal of any argument any tool declares reaches the log line as written", async () => {
+    // The log sanitizer drops whole values that read as query text; an
+    // argument such as `query` must not take its tool's reasons with it.
+    const mangled: string[] = [];
+    for (const { name, inputSchema } of ALL_MCP_TOOL_DEFINITIONS) {
+      for (const argument of Object.keys(inputSchema.properties ?? {})) {
+        const expected = `${argument}/${AGENT_INPUT_REFUSAL_REASON.notAdmitted}`;
+        const attributes = await completedRecord(
+          validationRefusal([
+            {
+              path: argument,
+              message: "Refused",
+              reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            },
+          ]),
+          name,
+        );
+        if (attributes?.["refused_reasons"] !== expected) {
+          mangled.push(`${name}.${argument}`);
+        }
+      }
+    }
+    expect(mangled).toEqual([]);
+  });
+
+  test("a validation refusal without a readable issue still logs a reason", async () => {
+    for (const issues of [[], [{ path: 7, message: "Refused" }]]) {
+      expect(await completedRecord(validationRefusal(issues))).toMatchObject({
+        "error.code": "validation_error",
+        refused_reasons: "(root)/unclassified",
+      });
+    }
+  });
+
+  test("no caller value reaches a refusal log line", async () => {
+    const marker = "Q7zvCALLER";
+    const callerText = fc.string({ maxLength: 12 }).map((s) => `${marker}${s}`);
+    const declaredNames = (tool: string) =>
+      Object.keys(
+        getStaticMcpToolDefinition(tool, "default")?.inputSchema.properties ??
+          {},
+      );
+    const declared = {
+      search_case_law: declaredNames("search_case_law"),
+      read_statute_provisions: declaredNames("read_statute_provisions"),
+    };
+    const tools = Object.keys(declared).filter(
+      (tool): tool is keyof typeof declared => Object.hasOwn(declared, tool),
+    );
+    const reasons = Object.values(AGENT_INPUT_REFUSAL_REASON);
+    await assertProperty(
+      "no caller value reaches a refusal log line",
+      fc.asyncProperty(
+        fc.constantFrom(...tools).chain((tool) => {
+          const names = declared[tool];
+          const path = fc.oneof(
+            fc.constantFrom("", "eli", "anchor", ...names),
+            fc
+              .tuple(fc.constantFrom(...names), callerText)
+              .map(([name, rest]) => `${name}.${rest}`),
+            callerText,
+          );
+          const issue = fc.record(
+            {
+              path,
+              message: callerText,
+              hint: callerText,
+              reason: fc.oneof(fc.constantFrom(...reasons), callerText),
+            },
+            { requiredKeys: ["path", "message"] },
+          );
+          return fc.tuple(
+            fc.constant(tool),
+            fc.array(issue, { maxLength: 6 }),
+            callerText,
+          );
+        }),
+        async ([tool, issues, message]) => {
+          const logRecords: LogRecord[] = [];
+          setLogSinkForTesting((record) => {
+            logRecords.push(record);
+          });
+          await observeMcpToolCall({
+            context: customerContext(),
+            mode: "default",
+            toolName: tool,
+            run: async () => ({
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    error: { code: "validation_error", message, issues },
+                  }),
+                },
+              ],
+              isError: true,
+            }),
+          });
+          const line = JSON.stringify(logRecords);
+          expect(line).not.toContain(marker);
+          const attributes = logRecords.find(
+            (record) => record.message === "mcp.tool_call.completed",
+          )?.attributes;
+          const pairs = attributes?.["refused_reasons"];
+          const fieldTokens = new Set([
+            "(root)",
+            "(undeclared)",
+            "eli",
+            "anchor",
+            ...declared[tool],
+          ]);
+          const reasonTokens = new Set<string>([...reasons, "unclassified"]);
+          for (const pair of typeof pairs === "string"
+            ? pairs.split(",")
+            : []) {
+            const [field = "", reason = ""] = pair.split("/");
+            for (const token of field.split(".")) {
+              expect(fieldTokens.has(token)).toBe(true);
+            }
+            expect(reasonTokens.has(reason)).toBe(true);
+          }
+        },
+      ),
+    );
   });
 
   test("a refusal without input issues names only its code", async () => {

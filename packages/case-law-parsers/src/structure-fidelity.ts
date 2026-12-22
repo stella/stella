@@ -1,4 +1,5 @@
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
+// parser-output-unchanged: note-link findings are appended through pushEach instead of spread into push; same findings, same order.
 /**
  * Printed-page structure that survived into a decision's blocks.
  *
@@ -25,6 +26,7 @@
  * parser can never read a signature or a reasons heading differently.
  */
 
+import { pushEach } from "@stll/collections";
 import {
   type DecisionRoleGrammar,
   decisionRoleGrammarOf,
@@ -466,7 +468,7 @@ export const structureFidelityIn = (
       excerpt: excerptOf(opening.plainText.trim()),
     });
   }
-  findings.push(...noteLinkFindings(blocks));
+  pushEach(findings, noteLinkFindings(blocks));
   return findings;
 };
 

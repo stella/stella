@@ -57,11 +57,19 @@ describe("web container platform boundary", () => {
   });
 
   test("copies only architecture-independent build output across platforms", () => {
+    const assemble = stagesByName.get("web-dist-assemble");
+    expect(assemble?.parent).toBe("runtime-base");
+    expect(assemble?.body).toContain(
+      "COPY --from=builder /app/apps/web/dist /assembled-dist",
+    );
+
     const runner = stagesByName.get("runner");
     expect(runner?.body).toContain(
-      "COPY --chown=stella:stella --from=builder /app/apps/web/dist ./apps/web/dist",
+      "COPY --chown=stella:stella --from=web-dist-assemble /assembled-dist ./apps/web/dist",
     );
     expect(runner?.body).not.toMatch(/--from=builder .*node_modules/u);
+    expect(runner?.body).not.toContain("--from=web-client-published");
+    expect(runner?.body).not.toContain("--from=previous-web-image");
 
     const crossPlatformCopies = stages.flatMap((stage) => {
       const destinationPlatform = resolvePlatform(stage.name);
@@ -80,10 +88,10 @@ describe("web container platform boundary", () => {
         });
     });
     expect(crossPlatformCopies).toEqual([
+      "web-dist-assemble: COPY --from=builder /app/apps/web/dist /assembled-dist",
       "runner: COPY --from=deps-prod /app/ .",
       "runner: COPY --chown=stella:stella --from=pruner /app/out/json/ .",
       "runner: COPY --chown=stella:stella --from=builder /app/web-runtime-stage/ .",
-      "runner: COPY --chown=stella:stella --from=builder /app/apps/web/dist ./apps/web/dist",
     ]);
   });
 
@@ -124,10 +132,17 @@ describe("web container platform boundary", () => {
     const builder = stagesByName.get("builder")?.body;
     expect(builder).toContain("find apps/web/dist/client -type f");
     expect(builder).toContain("> apps/web/dist/.stella-client-assets");
+    const assemble = stagesByName.get("web-dist-assemble")?.body;
+    expect(assemble).toContain(
+      "--from=previous-web-image /previous-web-assets",
+    );
+    expect(assemble).toContain("/tmp/previous-web-assets.manifest");
+    expect(assemble).toContain("/usr/local/bin/merge-web-assets");
     const runner = stagesByName.get("runner")?.body;
-    expect(runner).toContain("--from=previous-web-image /previous-web-assets");
-    expect(runner).toContain("/tmp/previous-web-assets.manifest");
-    expect(runner).toContain("/usr/local/bin/merge-web-assets");
+    expect(runner).toContain(
+      "COPY --chown=stella:stella --from=web-dist-assemble /assembled-dist ./apps/web/dist",
+    );
+    expect(runner).not.toContain("/usr/local/bin/merge-web-assets");
   });
 
   test("uses the same pinned multi-architecture base for build and runtime", () => {

@@ -13,6 +13,7 @@ import {
   runWithQueryCounter,
 } from "@/api/lib/db-query-counter";
 import { PG_DRIVER_ERROR } from "@/api/lib/pg-error";
+import { withContendingWriters } from "@/api/tests/helpers/contending-writers";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
@@ -22,6 +23,49 @@ const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const sessionSchema = v.object({ pid: v.number() });
 
 describe.skipIf(!runPostgresTests)("gated database instrumentation", () => {
+  test("contention rejects missing overlap and drains blocked work before a failed holder returns", async () => {
+    const databaseUrl = v.parse(v.string(), process.env["DATABASE_URL"]);
+    await withContendingWriters(
+      databaseUrl,
+      async ({ holder, waiter, race }) => {
+        expect(
+          await rejectionOf(
+            race(async () => {
+              await holder.sql`SELECT 1`;
+              await waiter.sql`SELECT 1`;
+            }),
+          ),
+        ).toMatchObject({
+          message: expect.stringContaining("Expected a PostgreSQL lock wait"),
+        });
+        const { pid } = v.parse(
+          sessionSchema,
+          (
+            await holder.sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+          ).at(0),
+        );
+        const finished: string[] = [];
+        const rollback = new Error("Roll back after the observed lock wait");
+        const run = async (phase: "rollback" | "commit") =>
+          await race(async ({ block }) => {
+            await holder.sql.begin(async (tx) => {
+              await tx`SELECT pg_advisory_xact_lock(${pid}, 1)`;
+              await block(async () => {
+                await waiter.sql`SELECT pg_advisory_xact_lock(${pid}, 1)`;
+                finished.push(phase);
+              });
+              if (phase === "rollback") {
+                throw rollback;
+              }
+            });
+          });
+        expect(await rejectionOf(run("rollback"))).toBe(rollback);
+        expect(finished).toEqual(["rollback"]);
+        await run("commit");
+        expect(finished).toEqual(["rollback", "commit"]);
+      },
+    );
+  });
   test("counts Bun transaction start and settle round trips beside SQL statements", async () => {
     const databaseUrl = v.parse(v.string(), process.env["DATABASE_URL"]);
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {

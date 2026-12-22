@@ -1,8 +1,11 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import type { AsyncLocalStorage } from "node:async_hooks";
+
+import { contextStore } from "@/api/lib/async-context/context-stores";
 
 type SlugUpdate = { organizationId: string; userId: string; slug: string };
 let scope: AsyncLocalStorage<SlugUpdate> | undefined;
-const getScope = () => (scope ??= new AsyncLocalStorage<SlugUpdate>());
+const getScope = () =>
+  (scope ??= contextStore<SlugUpdate>("db.organization-slug-update"));
 
 /** Only the audited operation may send a slug through Better Auth's update endpoint. */
 export const runWithOrganizationSlugUpdate = <T>(

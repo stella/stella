@@ -4,6 +4,8 @@ import * as v from "valibot";
 
 import {
   CHAT_RUN_TARGET_KIND,
+  type ChatContextEstimate,
+  type ChatContextUsage,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -30,13 +32,10 @@ import {
   resolveChatScope,
 } from "@/api/handlers/chat/chat-scope";
 import { computeThreadContextUsage } from "@/api/handlers/chat/compaction";
-import type {
-  ThreadContextMeter,
-  ThreadContextUsage,
-} from "@/api/handlers/chat/compaction";
 import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-compaction";
+import { refreshSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   chatThreadAccessColumns,
   chatThreadAccessOf,
@@ -241,6 +240,8 @@ const getMessages = createSafeRootHandler(
   config,
   async function* ({
     getWorkspaceAccess,
+    memberRole,
+    scopedDb,
     params: { threadId },
     query: { allowMissingThread, workspaceId },
     safeDb,
@@ -284,7 +285,7 @@ const getMessages = createSafeRootHandler(
       } | null;
       threadChatModel: string | null;
       webResearch: boolean;
-    }): ThreadContextUsage => {
+    }): ChatContextEstimate => {
       const { promptTokens, toolTokens } = estimateChatContextPromptTokens({
         toolAvailability: {
           docxEditMode: null,
@@ -610,7 +611,7 @@ const getMessages = createSafeRootHandler(
     // opt-in), and (unlike template studio) the standalone read path never
     // carries template-authoring tools. The trigger denominator resolves the
     // same model the next send uses.
-    const context: ThreadContextMeter =
+    const context: ChatContextUsage =
       localRunContextUsage({
         target: chatRunTargetOf(thread),
         messages: persistedMessages,
@@ -662,11 +663,14 @@ const getMessages = createSafeRootHandler(
         forkedFromMessageId: thread.forkedFromMessageId,
         parent,
       }),
-      messages: callerVisibleMessages({
-        authorship,
-        callerId: user.id,
-        messages: page.messages,
-      }),
+      messages: await refreshSkillLawNotices(
+        { scopedDb, memberRole, organizationId: session.activeOrganizationId },
+        callerVisibleMessages({
+          authorship,
+          callerId: user.id,
+          messages: page.messages,
+        }),
+      ),
       olderCursor: page.olderCursor,
       contextMatterIds: thread.contextMatterIds,
       lastActivityAt: page.lastActivityAt,

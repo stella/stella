@@ -934,6 +934,7 @@
     "signInToChat": "Logi sisse, et sellest dokumendist vestelda",
     "signInToChatAbout": "Logi sisse, et vestelda:",
     "skills": {
+      "provisionChanged": "Oskuses viidatud säte on muutunud (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Teie oskused",
         "team": "Tiimi oskused"
@@ -967,7 +968,6 @@
       "notRecorded": "See samm tehti enne, kui stella hakkas salvestama, mida iga samm otsib.",
       "nothingFound": "Vasteid ei leitud.",
       "passagesMatched": "{count, plural, one {# sobiv lõik} other {# sobivat lõiku}}",
-      "stillRunning": "Veel käib. Tulemused toob hilisem päring.",
       "technicalDetails": "Tehnilised üksikasjad",
       "usedInAnswer": "Kasutati vastuses",
       "versionFrom": "Redaktsioon alates {date}"
@@ -979,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Veebi sirvimine",
       "generic": "Alamülesande täitmine"
+    },
+    "subagentTask": {
+      "continued": "Jätk",
+      "effort": {
+        "deep": "Põhjalik",
+        "quick": "Kiire",
+        "standard": "Tavaline"
+      },
+      "question": "Küsimus assistendile",
+      "status": {
+        "budgetExhausted": "Lõpetamata",
+        "needsInput": "On küsimus"
+      }
     },
     "suggestTitle": "Paku pealkiri",
     "suggestTitleUnavailableAnonymized": "Anonüümitud vestluste puhul pole pealkirjasoovitused saadaval.",
@@ -1111,6 +1124,7 @@
       "show_app": "Interaktiivse vaate kuvamine",
       "show_in_document": "Dokumendis kuvamine",
       "spawn_subagents": "Delegeerimine alamagentidele",
+      "run_document_review": "Alusta dokumendi ülevaatust",
       "suggestChangesApplied": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}}",
       "suggestChangesAppliedWithSkipped": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}} (vahele jäetud {skipped, plural, one {# muudatus} other {# muudatust}})",
       "suggestChangesAuthorNameDialogDescription": "Automaatsed dokumendimuudatused omistatakse teile jälitatud muudatuste autorina. Jätkamiseks määrake eelistatud nimi.",
@@ -1259,38 +1273,47 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Võta vastu ja kirjuta uuemad muudatused üle",
     "backToCurrent": "Tagasi praeguse versiooni juurde",
     "basedOnCurrent": "Põhineb praegusel versioonil",
     "clearComparison": "Tühista võrdlus",
     "commentFromEarlierRevision": "Kirjutatud varasema versiooni kohta",
     "comments": "Kommentaarid",
     "commentsEmpty": "Kommenteerimiseks vali tekst.",
+    "namesFound": "Leitud nimed: {names}",
+    "noNames": "Kontroll lõpetatud. Nimesid ei leitud.",
     "noRevisions": "Versioone veel pole",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Kokkuvõte puudub",
     "proposals": "Muudatusettepanekud",
     "proposalsEmpty": "Ettepanekuid veel pole",
     "proposeChange": "Tee muudatusettepanek",
+    "proposeFor": "Tee oskuse „{name}“ kohta muudatusettepanek",
+    "publishNow": "Avalda kohe",
+    "publishOn": "Avalda {date}",
     "reject": "Lükka tagasi",
     "resolveComment": "Lahenda",
     "restoreRevision": "Taasta see versioon",
     "reviewAlreadyDecided": "Selle muudatusettepaneku kohta on keegi teine juba otsuse teinud",
     "reviewAlreadyDecidedDescription": "Nüüd kuvatakse selle praegune olek.",
     "reviewBaseChanged": "Oskus muutus sel ajal, kui Te seda muudatusettepanekut läbi vaatasite",
-    "reviewBaseChangedDescription": "Vaadake uuemad muudatused üle ja võtke ettepanek siis uuesti vastu, et need üle kirjutada.",
+    "reviewBaseChangedDescription": "Uuendage ettepanek praegusele versioonile ja vaadake enne vastuvõtmist uuemad muudatused üle.",
     "reviewNotSubmitted": "Autor võttis selle muudatusettepaneku muutmiseks tagasi",
     "reviewNotSubmittedDescription": "Saate selle läbi vaadata, kui see uuesti esitatakse.",
     "revisionLabel": "Versioon {number} · {author} · {date}",
+    "rulePlacement": "Reegel lisatakse juhiste lõppu. Ülevaatajad saavad selle mujale tõsta.",
+    "ruleToAppend": "Soovitatud sõnastus",
+    "sendForReview": "Saada ülevaatamiseks",
     "statusAccepted": "Vastu võetud",
     "statusDraft": "Mustand",
     "statusProposed": "Läbivaatamisel",
     "statusRejected": "Tagasi lükatud",
+    "statusScheduled": "Ajastatud",
     "submitForReview": "Esita läbivaatamiseks",
     "suggestImprovements": "Soovita parandusi",
     "suggestingImprovements": "Soovitan…",
     "summaryLabel": "Kokkuvõte",
-    "summaryPlaceholder": "Mis muutub?"
+    "summaryPlaceholder": "Mis muutub?",
+    "updateToCurrent": "Uuenda praegusele versioonile"
   },
   "webSearch": {
     "settings": {

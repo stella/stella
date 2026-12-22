@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import type { Logger } from "drizzle-orm";
-import { AsyncLocalStorage } from "node:async_hooks";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { queryCountLogger } from "@/api/lib/db-query-counter";
 
 const CHAT_HARNESS_PHASES = [
@@ -51,7 +51,7 @@ export const createChatHarnessProfile = (
   const recordCounter = (counter: keyof typeof counters) => {
     counters[counter] += 1;
   };
-  const store = new AsyncLocalStorage<Span>();
+  const store = contextStore<Span>("tests.chat-harness-span");
   const totals = new Map<ChatHarnessPhase, PhaseTotals>();
   for (const phase of CHAT_HARNESS_PHASES) {
     totals.set(phase, {

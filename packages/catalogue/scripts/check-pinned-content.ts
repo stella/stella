@@ -1,6 +1,7 @@
-/** Validate committed pinned-content facts offline; --refresh acquires and replaces facts. */
 import { panic, Result } from "better-result";
 
+/** Validate committed pinned-content facts offline; --refresh acquires and replaces facts. */
+import { pushEach } from "@stll/collections";
 import {
   isKnownBinaryResourcePath,
   isOsMetadataPath,
@@ -208,7 +209,7 @@ export const validatePinnedSource = async (
         `${target.slug}: pinned-content check failed (${errorMessage(checked.error)})`,
       );
     } else {
-      errors.push(...checked.value);
+      pushEach(errors, checked.value);
     }
   }
   return errors;

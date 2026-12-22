@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Navrhne popisy časových záznamů, jakmile to povolíte.",
     "billingDraftsTitle": "Návrhy stella AI",
     "billingDraftsUnavailable": "Nastavení návrhů stella AI se teď nepodařilo načíst.",
-    "billingDraftsWithdraw": "Odvolat souhlas",
     "billingDraftsWithdrawPending": "stella AI je na tomto počítači vypnutá. Odvolání se aplikaci stella odešle, jakmile bude dostupná.",
     "briefTouches": "Krátká nahlédnutí",
     "briefTouchesHint": "Spisy zaznamenané kratší dobu než {duration} se nenavrhují. Přidejte spis, jen pokud jste na něm v tu dobu pracovali.",
@@ -595,6 +594,24 @@
     "originalFormatting": "Původní formátování",
     "pasteTextAs": "Vložit text jako",
     "pause": "Pozastavit ukládání",
+    "pinSync": {
+      "accountFailed": "Propojený účet stella se nepodařilo ověřit. Znovu otevřete toto okno a zkuste to ještě jednou.",
+      "accountRequired": "Nejprve propojte účet v nastavení aplikace stella.",
+      "checking": "Ověřování propojeného účtu…",
+      "choose": "Vyberte alespoň jednu skupinu.",
+      "failed": "Skupiny se nepodařilo odeslat. Zkontrolujte, zda obsahují prostý text, pak znovu otevřete toto okno a zkuste to znovu.",
+      "nativeConfirm": "Odeslat prostý text z vybraných skupin do tohoto účtu stella?",
+      "publish": "Sdílet skupiny připnutých položek",
+      "receive": "Synchronizované připnuté položky",
+      "remove": "Odebrat synchronizované připnuté položky",
+      "removeDescription": "Smazat vaše synchronizované položky v této organizaci? Místní klipy zůstanou v počítači.",
+      "removeFailed": "Synchronizované připnuté položky se nepodařilo odebrat. Zkuste to znovu.",
+      "removed": "Synchronizované připnuté položky byly odebrány.",
+      "scope": "Se zařízeními, na kterých jste přihlášeni ke stejnému účtu a organizaci v aplikaci stella, se sdílí jen prostý text z vybraných skupin. Soubory, obrázky a formátovaný text zůstanou zde.",
+      "snapshot": "Tím nahradíte všechny dříve synchronizované skupiny. Pozdější změny se nebudou synchronizovat automaticky.",
+      "unavailable": "Zatím se nesynchronizovaly žádné skupiny.",
+      "unlockFailed": "Synchronizované připnuté položky se nepodařilo načíst. Zkuste skupiny znovu nasdílet z počítačové aplikace."
+    },
     "plainText": "Prostý text",
     "plainTextPreview": "Náhled prostého textu",
     "registryActiveTradeLicences": "Aktivní živnosti",
@@ -814,11 +831,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
+      "description": "Nadiktované citace se zapíšou jako v právních předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
       "title": "Formátovat právní citace"
     },
     "cleanup": {
-      "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu. Přes aplikaci stella se poskytovateli AI vaší organizace odešle jen text, ne zvuk; stella ho neukládá.",
+      "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
       "descriptionCloud": "stella AI navíc opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
       "title": "Upravit pomocí AI"
     },
@@ -831,9 +848,29 @@
     "cleanupModel": {
       "automatic": "Automaticky",
       "automaticDescription": "Použije rychlý model vaší organizace.",
-      "chosenDescription": "Když tento model potřebuje víc než pár sekund, text se napíše bez úpravy.",
+      "automaticDescriptionPlaced": "V cloudu používá rychlý model vaší organizace. Když tu vyberete model, volba Automaticky poběží vždy v cloudu.",
+      "chosenDescription": "Když to tomuto modelu trvá příliš dlouho, text se napíše bez úpravy.",
       "title": "Model AI",
       "withdrawn": "Zvolený model už není k dispozici, úprava proto běží automaticky."
+    },
+    "cleanupPlace": {
+      "cloud": "Cloud",
+      "cloudDescription": "Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
+      "computer": "Váš počítač",
+      "computerDescription": "Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes Claude Code na tomto počítači do vašeho vlastního účtu Claude. Když Claude Code nejde použít nebo mu to trvá příliš dlouho, odešle se totéž přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
+      "lastInCloud": "Poslední úprava proběhla v cloudu.",
+      "nowInCloud": "Úprava zatím běží v cloudu.",
+      "reason": {
+        "answerRefused": "Odpověď z Claude Code se nedala použít.",
+        "failed": "Claude Code neodpověděl.",
+        "notConnected": "Claude Code není na tomto počítači nainstalován nebo přihlášen.",
+        "notOffered": "Claude Code není pro váš účet dostupný.",
+        "notPermitted": "Vaše role v organizaci nezahrnuje AI, diktát se proto vkládá tak, jak byl rozpoznán.",
+        "notReady": "Claude Code nebyl včas připraven.",
+        "slower": "Cloud odpověděl dřív.",
+        "usageLimit": "Váš tarif Claude vyčerpal limit využití."
+      },
+      "title": "Kde běží"
     },
     "cleanupStyle": {
       "casual": {
@@ -981,7 +1018,9 @@
     },
     "holdKey": {
       "description": "Podržte ji samotnou a mluvte. Krátké stisknutí ani zkratka, která ji používá, nic nespustí.",
+      "openKeyboardSettings": "Otevřít nastavení Klávesnice",
       "right": "Pravý {key}",
+      "systemResponds": "Na {shortcut} reaguje i macOS, například otevře výběr emoji. V nastavení Klávesnice zvolte pro tuto klávesu „Nedělat nic“.",
       "title": "Klávesa k podržení",
       "unavailable": "stella na tomto počítači nemůže sledovat {shortcut}. Zvolte jinou klávesu.",
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."
@@ -1098,6 +1137,7 @@
     },
     "preview": {
       "cancelAgain": "Dalším stisknutím Esc tento diktát zahodíte.",
+      "cleaningUpHint": "Stisknutím Esc vložíte text tak, jak byl rozpoznán.",
       "finishing": "Dokončuji…",
       "label": "Co jste zatím nadiktovali",
       "listening": "Poslouchám…",
@@ -1623,6 +1663,8 @@
       "offerStart": "Upravit",
       "offerTitle": "Upravit přepis pomocí AI",
       "partFailed": "Tuto část se nepodařilo upravit, proto je zobrazena tak, jak byla přepsána.",
+      "rememberFailed": "Opravu se nepodařilo uložit.",
+      "rememberFix": "Zapamatovat si „{from}“ → „{to}“ pro příští diktování?",
       "running": "Upravuji…",
       "saveMarkdown": "Formátovaný text (.md)",
       "saveText": "Prostý text (.txt)",

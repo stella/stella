@@ -23,9 +23,9 @@ export const loadSkillForNewResource = async ({
 }: LoadSkillForNewResourceOptions) =>
   await Result.gen(async function* () {
     const { safeDb, skillId } = options;
-    const skill = yield* Result.await(
-      loadManagedSkill({ ...options, action: "edit" }),
-    );
+    const read = async () =>
+      await loadManagedSkill({ ...options, action: "edit" });
+    const skill = yield* Result.await(read());
     yield* requireEditableSkillOrigin(skill.origin);
 
     const existingCount = yield* Result.await(
@@ -37,6 +37,8 @@ export const loadSkillForNewResource = async ({
       ),
     );
     if (existingCount >= LIMITS.agentSkillResourcesPerSkill) {
+      // A concurrent edit can change the path or file count after the first read.
+      yield* Result.await(read());
       return Result.err(
         new HandlerError({
           status: 400,
@@ -60,6 +62,8 @@ export const loadSkillForNewResource = async ({
       ),
     );
     if (duplicateRows.length > 0) {
+      // A concurrent edit can change the path or file count after the first read.
+      yield* Result.await(read());
       return Result.err(
         new HandlerError({ status: 409, message: "File already exists" }),
       );

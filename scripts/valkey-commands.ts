@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import {
   VALKEY_CLIENT_METHODS,
   VALKEY_COMMANDS,
@@ -178,8 +179,9 @@ export const luaCommands = (
       panic(`${key}: a Lua call's command is not a literal; declare it`);
     }
     used.add(key);
-    commands.push(
-      ...(DYNAMIC_LUA_COMMANDS[key] ?? []).map((name) => commandName(name)),
+    pushEach(
+      commands,
+      (DYNAMIC_LUA_COMMANDS[key] ?? []).map((name) => commandName(name)),
     );
   }
   return commands;
@@ -1307,8 +1309,9 @@ const moduleImports = (
       facts.hocuspocus = true;
     }
     if (specifier === "bullmq") {
-      facts.bullMq.push(
-        ...values.filter((name) => !BULLMQ_CLIENT_ONLY.has(name)),
+      pushEach(
+        facts.bullMq,
+        values.filter((name) => !BULLMQ_CLIENT_ONLY.has(name)),
       );
     }
     for (const source of RAW_CLIENT_SOURCES) {
@@ -1329,6 +1332,8 @@ const moduleImports = (
  * its strings, and, where it reaches a raw client, any command method it
  * calls and any literal it sends.
  */
+const topLevelCommand = (name: string) => commandName(name);
+
 export const moduleCommands = (
   file: string,
   source: string,
@@ -1388,7 +1393,7 @@ export const moduleCommands = (
       } else {
         used.add(key);
         declaredSites.set(key, (declaredSites.get(key) ?? 0) + 1);
-        commands.push(...declared.commands.map((each) => commandName(each)));
+        pushEach(commands, declared.commands.map(topLevelCommand));
       }
     }
   };
@@ -1463,7 +1468,7 @@ export const moduleCommands = (
         ? node.quasis.map(({ value }) => value.raw).join("(interpolation)")
         : stringValue(node);
     if (text !== undefined && LUA_SUSPECT.test(text)) {
-      commands.push(...luaCommands(file, text, [], used));
+      pushEach(commands, luaCommands(file, text, [], used));
     }
     if (text !== undefined && SEND_COMMANDS.has(text)) {
       commands.push(text);
@@ -2124,7 +2129,7 @@ const loadedBullMqFiles = (
       continue;
     }
     loaded.add(file);
-    toLoad.push(...(graph.dependencies.get(file) ?? []));
+    pushEach(toLoad, graph.dependencies.get(file) ?? []);
     for (const specifier of graph.dynamicImports.get(file) ?? []) {
       if (specifier === undefined) {
         panic(
@@ -2419,7 +2424,7 @@ export const bullMqCommands = (
       }
       if (!reachedFunctions.has(name)) {
         reachedFunctions.add(name);
-        pending.push(...(graph.functions.get(name) ?? []));
+        pushEach(pending, graph.functions.get(name) ?? []);
       }
     },
     script: (name) => {
@@ -2473,7 +2478,7 @@ export const bullMqCommands = (
     }
   }
   for (const script of [...scripts].toSorted(compareCodeUnit)) {
-    commands.push(...bullMqScriptCommands(script, used));
+    pushEach(commands, bullMqScriptCommands(script, used));
   }
   return commands;
 };
@@ -2597,7 +2602,7 @@ export const identityCommands = (
     const computedCalls: string[] = [];
     for (const file of closure) {
       const result = analyze(file);
-      found.push(...result.commands);
+      pushEach(found, result.commands);
       for (const send of result.undeclaredSends) {
         undeclared.add(send);
       }
@@ -2609,11 +2614,11 @@ export const identityCommands = (
       }
       if (result.client === "ioredis") {
         ioredis ??= ioredisHandshake();
-        found.push(...ioredis);
+        pushEach(found, ioredis);
       }
       if (result.hocuspocus) {
         hocuspocus ??= hocuspocusRedisCommands();
-        found.push(...hocuspocus);
+        pushEach(found, hocuspocus);
       }
       for (const name of result.bullMq) {
         bullMqImports.add(name);
@@ -2621,7 +2626,7 @@ export const identityCommands = (
       for (const name of result.methodNames) {
         methodNames.add(name);
       }
-      computedCalls.push(...result.computedCalls);
+      pushEach(computedCalls, result.computedCalls);
       // A module that reaches a raw client may call any of its command
       // methods by a computed name.
       if (result.client !== undefined) {
@@ -2634,8 +2639,9 @@ export const identityCommands = (
       for (const call of computedCalls) {
         computed.add(call);
       }
-      found.push(
-        ...bullMqCommands(
+      pushEach(
+        found,
+        bullMqCommands(
           { imports: bullMqImports, names: methodNames },
           undefined,
           used,

@@ -1,13 +1,20 @@
 import type { ComponentProps } from "react";
 
 import { GlassView } from "expo-glass-effect";
-import { Platform, StyleSheet, View } from "react-native";
+import {
+  ActionSheetIOS,
+  Alert,
+  Platform,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import type { DocumentMode } from "@/components/document-viewer/edit-transfer";
 import {
   FIT_ZOOM,
   nextAppearance,
@@ -20,6 +27,19 @@ import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { useAppColors } from "@/theme";
 
 type GlyphName = ComponentProps<typeof LucideGlyphs>["name"];
+
+const MODE_GLYPHS = {
+  viewing: "book-open",
+  editing: "pencil-line",
+  suggesting: "file-pen-line",
+} as const satisfies Record<DocumentMode, GlyphName>;
+
+const MODE_LABELS = {
+  viewing: "edit.read",
+  editing: "edit.start",
+  suggesting: "edit.track",
+} as const satisfies Record<DocumentMode, string>;
+const MODES = ["viewing", "editing", "suggesting"] as const;
 
 const BAR_HEIGHT = 44;
 const BAR_GAP = 12;
@@ -45,11 +65,14 @@ const APPEARANCE_GLYPHS = {
  * iOS, a bordered one elsewhere.
  */
 export const ViewerControls = ({
+  modePicker,
   appearance,
   onAppearance,
   onZoom,
   zoom,
 }: {
+  modePicker?:
+    { mode: DocumentMode; select: (next: DocumentMode) => void } | undefined;
   appearance: ViewerAppearance;
   onAppearance: (appearance: ViewerAppearance) => void;
   onZoom: (zoom: number) => void;
@@ -65,6 +88,53 @@ export const ViewerControls = ({
 
   const row = (
     <View style={styles.row}>
+      {modePicker === undefined ? null : (
+        <>
+          <ControlButton
+            testID={`reader-mode-${modePicker.mode}`}
+            glyph={MODE_GLYPHS[modePicker.mode]}
+            label={t("edit.mode")}
+            value={t(MODE_LABELS[modePicker.mode])}
+            onPress={() => {
+              if (Platform.OS === "android") {
+                Alert.alert(
+                  t("edit.mode"),
+                  undefined,
+                  [
+                    ...MODES.filter((choice) => choice !== modePicker.mode).map(
+                      (choice) => ({
+                        text: t(MODE_LABELS[choice]),
+                        onPress: () => modePicker.select(choice),
+                      }),
+                    ),
+                    { text: t("edit.cancel"), style: "cancel" },
+                  ],
+                  { cancelable: true },
+                );
+                return;
+              }
+              ActionSheetIOS.showActionSheetWithOptions(
+                {
+                  title: t("edit.mode"),
+                  options: [
+                    ...MODES.map((mode) => t(MODE_LABELS[mode])),
+                    t("edit.cancel"),
+                  ],
+                  disabledButtonIndices: [MODES.indexOf(modePicker.mode)],
+                  cancelButtonIndex: MODES.length,
+                },
+                (index) => {
+                  const choice = MODES.at(index);
+                  if (choice !== undefined) {
+                    modePicker.select(choice);
+                  }
+                },
+              );
+            }}
+          />
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+        </>
+      )}
       <ControlButton
         disabled={zoom <= ZOOM_STEPS[0]}
         glyph="minus"
@@ -129,20 +199,26 @@ export const ViewerControls = ({
 };
 
 const ControlButton = ({
+  testID,
   disabled = false,
   glyph,
   label,
+  value,
   onPress,
 }: {
+  testID?: string;
   disabled?: boolean;
   glyph: GlyphName;
   label: string;
+  value?: string;
   onPress: () => void;
 }) => {
   const colors = useAppColors();
   return (
     <Button
+      testID={testID}
       accessibilityLabel={label}
+      {...(value === undefined ? {} : { accessibilityValue: { text: value } })}
       disabled={disabled}
       onPress={onPress}
       size="icon"

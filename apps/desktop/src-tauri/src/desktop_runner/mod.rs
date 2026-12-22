@@ -47,9 +47,9 @@ use self::harness::{
   HarnessHost, HarnessReports, NoHarnessReports, UnavailableHarnessHost,
 };
 use self::journal::{Journal, JournalBacking, SharedJournal};
+pub(crate) use self::sidecar_host::SidecarHarnessHost;
 use self::sidecar_host::{
   HarnessCredentials, HostSettings, InstallSettled, InstalledHarness, LocalHarnesses,
-  SidecarHarnessHost,
 };
 pub(crate) use self::state::RunnerState;
 use crate::harness_installation::HarnessInstallation;
@@ -190,7 +190,11 @@ impl DesktopRunnerControl {
       };
       let app_version = app.package_info().version.to_string();
       let (host, reports): (Arc<dyn HarnessHost>, Arc<dyn HarnessReports>) =
-        match host_slot.get_or_init(|| sidecar_host(&app, Arc::clone(&journal))) {
+        match host_slot.get_or_init(|| {
+          let host = sidecar_host(&app, Arc::clone(&journal))?;
+          crate::dictation_local_cleanup::watch_report(&app, host.clone());
+          Some(host)
+        }) {
           Some(host) => (Arc::new(host.clone()), Arc::new(host.clone())),
           None => (
             Arc::new(UnavailableHarnessHost::new(app_version.clone())),
@@ -246,6 +250,11 @@ impl DesktopRunnerControl {
   /// updater waits for it before relaunching.
   pub(crate) fn has_running_run(&self) -> bool {
     self.journal.has_running_run()
+  }
+
+  /// The harness host, once the first runner task made it.
+  pub(crate) fn host(&self) -> Option<SidecarHarnessHost> {
+    self.host.get().cloned().flatten()
   }
 
   /// The member linked or unlinked a folder; the host, once there is one,

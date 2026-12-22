@@ -22,6 +22,7 @@ import {
   type BatchItem,
   type BatchResponse,
   DEFAULT_BATCH_CONCURRENCY,
+  isRetryLaterCode,
   MAX_BATCH_CONCURRENCY,
   runBatch,
 } from "../batch/runner.js";
@@ -96,7 +97,11 @@ export const batchToolResponse = (
 ): BatchResponse => {
   if (Result.isError(response)) {
     if (response.error.httpStatus === 429) {
-      return { status: "rate_limited", retryAfter: response.error.retryAfter };
+      return {
+        status: "retry_later",
+        code: "rate_limited",
+        retryAfter: response.error.retryAfter,
+      };
     }
     if (
       access === "write" &&
@@ -135,9 +140,10 @@ export const batchToolResponse = (
   const payload = parsed.value;
   if (response.value.isError === true) {
     const error = isRecord(payload) ? (payload["error"] ?? payload) : payload;
-    if (isRecord(error) && error["code"] === "rate_limited") {
+    if (isRecord(error) && isRetryLaterCode(error["code"])) {
       return {
-        status: "rate_limited",
+        status: "retry_later",
+        code: error["code"],
         retryAfter:
           typeof error["retryAfterMs"] === "number"
             ? String(error["retryAfterMs"] / 1000)

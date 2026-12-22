@@ -934,6 +934,7 @@
     "signInToChat": "Accedi per chattare su questo documento",
     "signInToChatAbout": "Accedi per chattare su",
     "skills": {
+      "provisionChanged": "Una disposizione citata dalla skill è cambiata (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Le tue skill",
         "team": "Skill del team"
@@ -967,7 +968,6 @@
       "notRecorded": "Questo passaggio è stato eseguito prima che stella registrasse cosa cerca ogni passaggio.",
       "nothingFound": "Nessuna corrispondenza.",
       "passagesMatched": "{count, plural, one {# passaggio corrispondente} many {# passaggi corrispondenti} other {# passaggi corrispondenti}}",
-      "stillRunning": "Ancora in corso. Una ricerca successiva ne raccoglie i risultati.",
       "technicalDetails": "Dettagli tecnici",
       "usedInAnswer": "Usato nella risposta",
       "versionFrom": "Versione del {date}"
@@ -979,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Navigazione sul web",
       "generic": "Lavoro su un’attività secondaria"
+    },
+    "subagentTask": {
+      "continued": "Ripresa",
+      "effort": {
+        "deep": "Approfondito",
+        "quick": "Rapido",
+        "standard": "Normale"
+      },
+      "question": "Domanda per l’assistente",
+      "status": {
+        "budgetExhausted": "Non completato",
+        "needsInput": "Ha una domanda"
+      }
     },
     "suggestTitle": "Suggerisci un titolo",
     "suggestTitleUnavailableAnonymized": "I suggerimenti di titolo non sono disponibili per le conversazioni anonimizzate.",
@@ -1111,6 +1124,7 @@
       "show_app": "Visualizzazione di una vista interattiva",
       "show_in_document": "Individuazione nel documento",
       "spawn_subagents": "Delega ai sottoagenti",
+      "run_document_review": "Avvia revisione del documento",
       "suggestChangesApplied": "{applied, plural, one {# modifica applicata} many {# modifiche applicate} other {# modifiche applicate}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modifica applicata} many {# modifiche applicate} other {# modifiche applicate}} ({skipped, plural, one {# ignorata} many {# ignorate} other {# ignorate}})",
       "suggestChangesAuthorNameDialogDescription": "Le modifiche automatiche al documento sono attribuite a te come autore delle revisioni. Indica un nome per continuare.",
@@ -1259,38 +1273,47 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Accetta e sovrascrivi le modifiche più recenti",
     "backToCurrent": "Torna alla versione corrente",
     "basedOnCurrent": "Basata sulla revisione corrente",
     "clearComparison": "Annulla il confronto",
     "commentFromEarlierRevision": "Scritto su una revisione precedente",
     "comments": "Commenti",
     "commentsEmpty": "Seleziona il testo nel corpo per commentarlo.",
+    "namesFound": "Nomi trovati: {names}",
+    "noNames": "Verifica completata, nessun nome trovato",
     "noRevisions": "Nessuna revisione",
     "proposalMeta": "{author} · {date}",
     "proposalNoSummary": "Nessuna sintesi",
     "proposals": "Proposte",
     "proposalsEmpty": "Nessuna proposta",
     "proposeChange": "Proponi una modifica",
+    "proposeFor": "Proponi una modifica a «{name}»",
+    "publishNow": "Pubblica ora",
+    "publishOn": "Pubblica il {date}",
     "reject": "Rifiuta",
     "resolveComment": "Risolvi",
     "restoreRevision": "Ripristina questa revisione",
     "reviewAlreadyDecided": "Qualcun altro ha già deciso su questa proposta",
     "reviewAlreadyDecidedDescription": "Ora viene mostrato il suo stato attuale.",
     "reviewBaseChanged": "La skill è cambiata mentre esaminavi questa proposta",
-    "reviewBaseChangedDescription": "Controlla le modifiche più recenti, poi accetta di nuovo per sovrascriverle.",
+    "reviewBaseChangedDescription": "Aggiorna la proposta alla versione corrente e controlla le modifiche più recenti prima di accettarla.",
     "reviewNotSubmitted": "L’autore ha ritirato questa proposta per modificarla",
     "reviewNotSubmittedDescription": "Potrai esaminarla quando verrà inviata di nuovo.",
     "revisionLabel": "Revisione {number} · {author} · {date}",
+    "rulePlacement": "La regola viene aggiunta alla fine delle istruzioni. Chi la esamina può spostarla.",
+    "ruleToAppend": "Testo proposto",
+    "sendForReview": "Invia per la revisione",
     "statusAccepted": "Accettata",
     "statusDraft": "Bozza",
     "statusProposed": "In revisione",
     "statusRejected": "Rifiutata",
+    "statusScheduled": "Programmata",
     "submitForReview": "Invia in revisione",
     "suggestImprovements": "Suggerisci miglioramenti",
     "suggestingImprovements": "Elaborazione dei suggerimenti…",
     "summaryLabel": "Sintesi",
-    "summaryPlaceholder": "Che cosa cambia?"
+    "summaryPlaceholder": "Che cosa cambia?",
+    "updateToCurrent": "Aggiorna alla versione corrente"
   },
   "webSearch": {
     "settings": {

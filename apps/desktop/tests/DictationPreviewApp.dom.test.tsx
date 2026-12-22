@@ -1,0 +1,121 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+GlobalRegistrator.register({ url: "http://localhost/" });
+
+const { act, cleanup, render, waitFor } =
+  await import("@testing-library/react");
+const { emit } = await import("@tauri-apps/api/event");
+const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
+const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
+const { default: DictationPreviewApp } =
+  await import("../src/dictation/DictationPreviewApp");
+
+/** One macrotask, for the mocked IPC promises and React's scheduler. */
+const nextMacrotask = async () =>
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+
+afterEach(async () => {
+  await act(nextMacrotask);
+  cleanup();
+  clearMocks();
+});
+
+afterAll(async () => {
+  await nextMacrotask();
+  await GlobalRegistrator.unregister();
+});
+
+const CLEANING_UP = defaultMessages.transcribe.cleaned.running;
+const SKIP_HINT = defaultMessages.dictation.preview.cleaningUpHint;
+
+const CHANGED_EVENT = "dictation-preview-changed";
+
+type Snapshot = { stage: string; text: string; skipKey?: string };
+
+/** The panel with the snapshot the native side answers, and a way to change
+ *  what it answers. */
+const openPanel = (first: Snapshot) => {
+  let snapshot = first;
+  mockIPC(
+    (command) =>
+      command === "dictation_preview_get_snapshot"
+        ? {
+            anchor: "top",
+            cancel: "hidden",
+            finishKey: null,
+            skipKey: "notTaken",
+            ...snapshot,
+          }
+        : null,
+    { shouldMockEvents: true },
+  );
+  const { container } = render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <DictationPreviewApp />
+    </DesktopIntlProvider>,
+  );
+  return {
+    container,
+    change: async (next: Snapshot) => {
+      snapshot = next;
+      await act(async () => {
+        await emit(CHANGED_EVENT);
+      });
+    },
+  };
+};
+
+test.each(["", "The hearing is on Thursday."])(
+  "cleanup shows with how to skip it, after a preview of %p",
+  async (text) => {
+    const { container } = openPanel({
+      stage: "cleaningUp",
+      text,
+      skipKey: "taken",
+    });
+    await waitFor(() => {
+      expect(container.textContent).toContain(CLEANING_UP);
+    });
+    expect(container.textContent).toContain(SKIP_HINT);
+    expect(container.textContent).toContain(text);
+  },
+);
+
+test("the skip is offered only while Escape is taken for it", async () => {
+  const { container, change } = openPanel({
+    stage: "cleaningUp",
+    text: "",
+    skipKey: "notTaken",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain(CLEANING_UP);
+  });
+  expect(container.textContent).not.toContain(SKIP_HINT);
+
+  await change({ stage: "cleaningUp", text: "", skipKey: "taken" });
+  await waitFor(() => {
+    expect(container.textContent).toContain(SKIP_HINT);
+  });
+
+  await change({ stage: "cleaningUp", text: "", skipKey: "notTaken" });
+  await waitFor(() => {
+    expect(container.textContent).not.toContain(SKIP_HINT);
+  });
+  expect(container.textContent).toContain(CLEANING_UP);
+});
+
+test("the first stage shown changes a live region that was there before", async () => {
+  const { container, change } = openPanel({ stage: "hidden", text: "" });
+  await act(nextMacrotask);
+  const region = container.querySelector("[aria-live=polite]");
+  expect(region?.textContent).toBe("");
+
+  await change({ stage: "cleaningUp", text: "" });
+  await waitFor(() => {
+    expect(region?.textContent).toContain(CLEANING_UP);
+  });
+  expect(container.querySelector("[aria-live=polite]")).toBe(region);
+});

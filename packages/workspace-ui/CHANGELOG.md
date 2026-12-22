@@ -1,5 +1,76 @@
 # @stll/workspace-ui
 
+## 0.27.24
+
+### Patch Changes
+
+- Updated dependencies [[`5dded1a`](https://github.com/stella/stella/commit/5dded1a20594eaab95ad63eee2273f665ea36951)]:
+  - @stll/ui@0.125.0
+
+## 0.27.23
+
+### Patch Changes
+
+- [#11725](https://github.com/stella/stella/pull/11725) [`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh fuzzy search, DOCX processing, link detection and icon dependencies. The UI packages now require @atlaskit/pragmatic-drag-and-drop 4.0.1 or later within version 4.
+- Updated dependencies [[`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a)]:
+  - @stll/ui@0.124.2
+
+## 0.27.22
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/money@0.5.1
+  - @stll/calculations@0.1.8
+  - @stll/conditions@0.4.4
+  - @stll/ui@0.124.1
+
+## 0.27.21
+
+### Patch Changes
+
+- Updated dependencies [[`52f2ea8`](https://github.com/stella/stella/commit/52f2ea8d2efd5209055d3e49955dac263f42713d), [`c0a6c8f`](https://github.com/stella/stella/commit/c0a6c8fdb9e0c79c9e611c5ae083920ae4b6f186)]:
+  - @stll/ui@0.124.0
+
+## 0.27.20
+
+### Patch Changes
+
+- Updated dependencies [[`0f4b9ab`](https://github.com/stella/stella/commit/0f4b9ab16bc7e2e439f369d1fa8b129280f2aa8b)]:
+  - @stll/ui@0.123.0
+
+## 0.27.19
+
+### Patch Changes
+
+- Updated dependencies [[`d8a0864`](https://github.com/stella/stella/commit/d8a0864df63f12f1a86cae01eb4e73408519b372), [`fa7eb50`](https://github.com/stella/stella/commit/fa7eb5011643dd0117d4362038a11367e7264d1d)]:
+  - @stll/ui@0.122.0
+
+## 0.27.18
+
+### Patch Changes
+
+- Updated dependencies [[`333b930`](https://github.com/stella/stella/commit/333b930fb4044d8ac9c49c16648ce66c1da384d9)]:
+  - @stll/ui@0.121.0
+
+## 0.27.17
+
+### Patch Changes
+
+- Updated dependencies [[`26961a7`](https://github.com/stella/stella/commit/26961a758f775335a585179418f8f6c7215b2b0b)]:
+  - @stll/ui@0.120.0
+
+## 0.27.16
+
+### Patch Changes
+
+- [#11298](https://github.com/stella/stella/pull/11298) [`fdb160a`](https://github.com/stella/stella/commit/fdb160ac82c82fb396928257ec31abb5f4ec2c2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `use-intl` to `4.16.2`.
+- Updated dependencies [[`45c8262`](https://github.com/stella/stella/commit/45c8262573c7f2dc03d55136abb6fe42551013d8), [`1734570`](https://github.com/stella/stella/commit/1734570af8b153cf54dc0251af6f49ac69094bd6), [`1193c4e`](https://github.com/stella/stella/commit/1193c4e222904e950f235e2a8ece7ca067b2aa7b), [`39139b2`](https://github.com/stella/stella/commit/39139b2d29a5d0554cc8fab90e5ede40b501b6e3), [`f817485`](https://github.com/stella/stella/commit/f817485cfefb37907648c66bf37c4b736bf5aebf), [`d0af980`](https://github.com/stella/stella/commit/d0af9803e944dec693263adb1134a84fb362e12e), [`c7de3f3`](https://github.com/stella/stella/commit/c7de3f399caad0b9b70df0842d60dd869ae3d8f9), [`8a07d4d`](https://github.com/stella/stella/commit/8a07d4dc48ae4dac5bf0836a8a6685c7921f376f), [`a2a4e21`](https://github.com/stella/stella/commit/a2a4e218444690723b88319d927aa4b4153c7868), [`e9ed15a`](https://github.com/stella/stella/commit/e9ed15aaacf405afe30da08ce4c58c2104614fe4)]:
+  - @stll/ui@0.119.0
+  - @stll/money@0.5.0
+  - @stll/calculations@0.1.7
+
 ## 0.27.15
 
 ### Patch Changes

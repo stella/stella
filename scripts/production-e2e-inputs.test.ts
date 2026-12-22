@@ -112,7 +112,7 @@ test("bundled workspace package source changes the production suite; tooling and
     "packages/ui/src/components/button.stories.tsx",
     "packages/ui/README.md",
     "packages/ui/package.json",
-    "packages/ui/vite.config.ts",
+    "packages/ui/fixtures/serve.ts",
     "packages/ui/scripts/generate-icons.ts",
     "packages/html/tests/load.ts",
     "packages/scan-engine/fixtures/blank.pgm",

@@ -222,8 +222,12 @@
     "noFileInVersion": "Šajā versijā nav faila",
     "noFullScreenPreview": "Šī tipa failam nav pilnekrāna priekšskatījuma.",
     "noLabel": "Nav apzīmējuma",
+    "recoveryDraftExpiry": "Kopiju var lejupielādēt līdz {expiresAt}.",
+    "recoveryDrafts": "Saglabātie melnraksti",
+    "recoveryDraftsFailed": "Neizdevās ielādēt saglabātos melnrakstus.",
     "redlinePreview": "Izsekotās izmaiņas",
     "removeLabel": "Noņemt apzīmējumu",
+    "restoredFromVersion": "Atjaunota no {version}. versijas",
     "saveComparison": "Saglabāt salīdzinājumu",
     "savingComparison": "Salīdzinājuma saglabāšana…",
     "selectVersion": "Atlasiet versiju",
@@ -263,6 +267,12 @@
     "filter": {
       "mine": "Man piešķirtās"
     },
+    "lawChange": {
+      "affected": "Grozījumi skar {count, plural, zero {# fragmentu} one {# fragmentu} other {# fragmentus}} prasmē “<bdi>{skillName}</bdi>”",
+      "openProposal": "Atvērt priekšlikumu",
+      "openSkill": "Atvērt prasmi",
+      "transitional": "Pārejas noteikumi"
+    },
     "origin": {
       "manual": "Kolēģis",
       "model": "AI",
@@ -272,6 +282,7 @@
     "scout": {
       "documentDeadlines": "Dokumenta termiņi",
       "documentReview": "Pārbaude pēc playbook",
+      "lawChange": "Likuma grozījumi",
       "manualRequest": "Pieprasījums",
       "workAttention": "Darba uzraudzība"
     },
@@ -679,7 +690,7 @@
     "deleteFromMatter": "Dzēst no lietas…",
     "deleteItem": "Dzēst vienību",
     "deleteItems": "Dzēst {count, plural, zero {# vienību} one {# vienību} other {# vienības}}",
-    "deleteItemsDescription": "Vai tiešām vēlaties dzēst {count, plural, zero {# vienību} one {# vienību} other {# vienības}}? Šo darbību nevar atsaukt.",
+    "deleteUndoHint": "Kamēr paziņojums ir redzams, dzēšanu var atsaukt. Pēc paziņojuma aizvēršanas dzēšana ir neatgriezeniska.",
     "deleteWorkspace": "Dzēst lietu",
     "deleteWorkspaceConfirmDescription": "Vai tiešām vēlaties dzēst šo lietu? Šo darbību nevar atsaukt.",
     "deletedItem": "Izdzēsts: {name}",
@@ -743,6 +754,7 @@
         "action": "Rediģēt datora lietotnē",
         "authRequiredDescription": "Pirms rediģēšanas datora lietotnē atsvaidziniet stella un piesakieties vēlreiz.",
         "authRequiredTitle": "Sesija ir beigusies",
+        "draftConflict": "Pirms melnraksta atmešanas lejupielādējiet to un pārbaudiet, vai kopiju var atvērt.",
         "editInApplication": "Rediģēt lietotnē <bdi>{application}</bdi>",
         "editLocallyPrompt": "Rediģējiet šo failu lokāli un sinhronizējiet izmaiņas ar stella.",
         "notOpenedDescription": "stella desktop neapstiprināja, ka <bdi>{application}</bdi> ir atvērts. Palaidiet stella desktop un mēģiniet vēlreiz.",
@@ -752,6 +764,7 @@
         "releaseLock": "Atbrīvot bloķējumu",
         "sentDescription": "Gaida, līdz <bdi>{application}</bdi> atvērs lokālo kopiju.",
         "sentTitle": "Nosūtīts uz stella desktop",
+        "takeoverRequested": "{name} vēlas rediģēt failu {file}. Saglabāt izmaiņas un atbloķēt failu?",
         "takeoverWaiting": "Gaida atbildi",
         "takeoverWaitingDescription": "Lūdzam {name} atbrīvot bloķēšanu…",
         "unavailableDescription": "Pirms rediģēšanas datora lietotnē palaidiet stella desktop un atstājiet to ieslēgtu.",
@@ -1520,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Iekļaut AI kopsavilkumus",
         "completed": "Pārskats ir gatavs",
-        "customize": "Pielāgot",
         "customized": "Kopēts jūsu veidnēs",
         "deliveryLabel": "Piegāde",
         "description": "Izveidojiet pārskata dokumentu no šī skata, izmantojot pārskata veidni.",

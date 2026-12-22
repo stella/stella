@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -17,7 +17,7 @@ const FIXTURE_SUFFIX =
   ".oxlint-plugins/__fixtures__/no-direct-decision-identifier-column-write.fixture.ts";
 const IDENTIFIER_COLUMNS = new Set(["ecli", "caseNumber"]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -81,4 +81,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

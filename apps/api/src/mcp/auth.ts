@@ -1,27 +1,19 @@
-import { oauthProviderResourceClient } from "@better-auth/oauth-provider/resource-client";
 import { Result } from "better-result";
-import type { JWTPayload, JWTVerifyOptions } from "jose";
 
 import { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract";
 
-import {
-  getAuthEndpointUrl,
-  getAuthIssuerUrl,
-} from "@/api/lib/auth/auth-paths";
-import { AUTH_JWT_KEY_PAIR } from "@/api/lib/auth/jwt-signing-key";
+import { getAuth } from "@/api/lib/auth";
+import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
 import {
   admitMcpSession,
   classifyMcpTokenVerificationError,
-  extractMcpSession,
 } from "@/api/lib/auth/oauth-grant-admission";
 import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
+import { verifyOAuthToken } from "@/api/lib/auth/oauth-token-verification";
+import type { VerifyBearerToken } from "@/api/lib/auth/oauth-token-verification";
 import { getReviewAccountConfig } from "@/api/lib/auth/review-account";
 import { narrowReviewOrganizationScopes } from "@/api/lib/auth/review-account-policy";
 import type { ReviewAccountConfig } from "@/api/lib/auth/review-account-policy";
-import {
-  SERVICE_CLIENT_PRINCIPAL,
-  SERVICE_CLIENT_PRINCIPAL_CLAIM,
-} from "@/api/lib/db/service-client-contract";
 import { isMachineApiKeyCredential } from "@/api/lib/machine-api-key-config";
 import type { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import type { McpMode } from "@/api/mcp/constants";
@@ -37,22 +29,9 @@ export type { McpSession } from "@/api/mcp/session";
 
 export type { McpCredentialType } from "@/api/mcp/session";
 
-export type VerifyBearerToken = ReturnType<
-  ReturnType<typeof oauthProviderResourceClient<undefined>>["getActions"]
->["verifyBearerToken"];
-
-let verifyBearerToken: VerifyBearerToken | undefined;
-
-const getVerifyBearerToken = (): VerifyBearerToken => {
-  verifyBearerToken ??=
-    oauthProviderResourceClient().getActions().verifyBearerToken;
-  return verifyBearerToken;
-};
-
 export const getMcpAccessTokenVerificationOptions = (
   mode: McpMode = "default",
 ) => ({
-  jwksUrl: getAuthEndpointUrl("jwks"),
   verifyOptions: {
     audience: getMcpResourceUrl(mode),
     issuer: getAuthIssuerUrl(),
@@ -63,79 +42,6 @@ export {
   extractMcpSession,
   classifyMcpTokenVerificationError,
 } from "@/api/lib/auth/oauth-grant-admission";
-
-const admittedServiceToken = Symbol("admittedServiceToken");
-type AdmittedServicePayload = JWTPayload & {
-  readonly [admittedServiceToken]: true;
-};
-type VerifiedOAuthToken =
-  | { type: "user"; payload: JWTPayload; session: AdmittedMcpSession }
-  | { type: "service"; payload: AdmittedServicePayload };
-
-type OAuthVerificationOptions = {
-  jwksUrl: string;
-  verifyOptions: JWTVerifyOptions &
-    Required<Pick<JWTVerifyOptions, "audience" | "issuer">>;
-};
-
-type VerifyOAuthTokenOptions = {
-  verificationOptions: OAuthVerificationOptions;
-  /** Injected verifier for tests; production uses the private provider verifier. */
-  verifyToken?: VerifyBearerToken | undefined;
-  admissionOptions?: Parameters<typeof admitMcpSession>[1];
-};
-
-/**
- * Signature verification and user-grant admission form one resource boundary.
- * The raw provider verifier is private to this module, so no token can be
- * verified without passing grant admission.
- */
-export const verifyOAuthToken = async (
-  token: string,
-  {
-    verificationOptions,
-    verifyToken,
-    admissionOptions,
-  }: VerifyOAuthTokenOptions,
-): Promise<
-  Result<VerifiedOAuthToken, McpAuthenticationError | McpTokenVerificationError>
-> => {
-  const verify = verifyToken ?? getVerifyBearerToken();
-  const verified = await Result.tryPromise({
-    try: async () =>
-      await verify(token, {
-        ...verificationOptions,
-        verifyOptions: {
-          ...verificationOptions.verifyOptions,
-          algorithms: [AUTH_JWT_KEY_PAIR.alg],
-        },
-      }),
-    catch: classifyMcpTokenVerificationError,
-  });
-  if (verified.isErr()) {
-    return verified;
-  }
-  const payload = verified.value;
-  if (payload[SERVICE_CLIENT_PRINCIPAL_CLAIM] === SERVICE_CLIENT_PRINCIPAL) {
-    return Result.ok({
-      type: "service",
-      payload: { ...payload, [admittedServiceToken]: true },
-    } as const satisfies VerifiedOAuthToken);
-  }
-  const extracted = extractMcpSession(payload);
-  if (extracted.isErr()) {
-    return extracted;
-  }
-  const admitted = await admitMcpSession(extracted.value, admissionOptions);
-  return admitted.map(
-    (session) =>
-      ({
-        type: "user",
-        payload,
-        session,
-      }) as const satisfies VerifiedOAuthToken,
-  );
-};
 
 /**
  * Authenticate an MCP request from its bearer credential.
@@ -162,17 +68,17 @@ type VerifyMcpAccessTokenOptions = {
 export const verifyMcpAccessToken = async (
   bearerToken: string,
   { mode, verifyToken, admissionOptions }: VerifyMcpAccessTokenOptions,
-) =>
+): ReturnType<typeof verifyOAuthToken> =>
   await verifyOAuthToken(bearerToken, {
-    verificationOptions: getMcpAccessTokenVerificationOptions(mode),
+    ...getMcpAccessTokenVerificationOptions(mode),
+    authServer: getAuth,
     verifyToken,
     admissionOptions,
   });
 
 /**
- * The caller supplies the API key resolver: it reads members through the auth
- * module, which reaches this one for the bearer verifier, so importing it here
- * would close an import cycle.
+ * The caller supplies the API key resolver: a new request records the key's
+ * use, a stream's revalidation only rechecks it.
  */
 export const authenticateMcpRequest = async (
   bearerToken: string,
@@ -246,12 +152,12 @@ export const authenticateAccountExportRequest = async (
       (scope) => scope === ACCOUNT_EXPORT_SCOPES.read,
     ),
   ).map((mode) => getMcpResourceUrl(mode));
-  const options = getMcpAccessTokenVerificationOptions();
   const authenticated = await verifyOAuthToken(bearerToken, {
-    verificationOptions: {
-      ...options,
-      verifyOptions: { ...options.verifyOptions, audience: audiences },
+    verifyOptions: {
+      ...getMcpAccessTokenVerificationOptions().verifyOptions,
+      audience: audiences,
     },
+    authServer: getAuth,
     verifyToken,
     admissionOptions,
   });

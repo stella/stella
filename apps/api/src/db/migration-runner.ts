@@ -879,7 +879,7 @@ const createSchemaObservation = async ({
 };
 
 /** The migrator's own session, lent to the online phase without release. */
-const createOnlineSession = (
+export const createOnlineSession = (
   connection: ReservedSQL,
   session: { state: "open" | "terminated" },
 ): OnlineMigrationConnection => ({

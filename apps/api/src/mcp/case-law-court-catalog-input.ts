@@ -36,10 +36,9 @@ export const listCaseLawCourtsArgsSchema = nullAsAbsent(
         v.integer(),
         v.minValue(LIMITS.mcpPageSizeMin),
         v.maxValue(LIMITS.mcpListPageSizeMax),
-        v.description(
-          `Courts per page; defaults to and at most ${LIMITS.mcpListPageSizeMax}.`,
-        ),
+        v.description(`Courts per page, at most ${LIMITS.mcpListPageSizeMax}.`),
       ),
+      LIMITS.mcpListPageSizeMax,
     ),
     cursor: cursorInput({
       description: "nextCursor from the previous page.",

@@ -128,7 +128,7 @@ const COMPLETE_TAKEN_DOWN = {
 
 /**
  * Complete without a write, the decision standing: another writer settled
- * it, or the record parked.
+ * it, the record parked, or the document is a twin another one answers for.
  */
 const COMPLETE_WITHOUT_DECISION_WRITE = {
   status: PROCESS_DECISION_STATUS.COMPLETE,
@@ -243,8 +243,11 @@ const rowClosedToInput = (
   input: ProcessDecisionAttemptOptions["inputProvenance"],
   endsWithdrawal: ProcessDecisionAttemptOptions["endsWithdrawal"],
 ): boolean => {
-  if (existing === undefined || existing.redactedAt !== null) {
-    return existing !== undefined;
+  if (existing === undefined) {
+    return false;
+  }
+  if (existing.redactedAt !== null) {
+    return true;
   }
   const withdrawn = existing.textWithdrawnToken;
   if (withdrawn === null) {
@@ -603,9 +606,30 @@ const foreignOwnerSettlement = (
 };
 
 /**
+ * How an absorbed twin's input settles: there is nothing to write, so an
+ * observation or a stored re-parse is complete. A recovery names the one row
+ * it must replace, which this input does not reach.
+ */
+const absorbedStep = (
+  input: ProcessDecisionAttemptOptions["inputProvenance"],
+): AttemptStep => {
+  switch (input.type) {
+    case "observation":
+    case "stored":
+      return COMPLETE_WITHOUT_DECISION_WRITE;
+    case "recovery":
+      return RECONCILE_CONTENTION;
+    default:
+      input satisfies never;
+      return panic("Unhandled decision input provenance");
+  }
+};
+
+/**
  * The decision the attempt writes, or the step that ends it before any raw
  * payload or row is written: the identity names a decision another source
- * owns, which completes quietly when that decision was erased.
+ * owns, which completes quietly when that decision was erased, or the
+ * document is a retired twin.
  */
 const resolveAttemptIdentity = async (
   {
@@ -641,6 +665,11 @@ const resolveAttemptIdentity = async (
                 ownerSourceId: identity.ownerSourceId,
               }
             : COMPLETE_TAKEN_DOWN,
+      };
+    case DECISION_IDENTITY_OUTCOME.ABSORBED:
+      return {
+        type: SETTLED_BEFORE_WRITE,
+        step: absorbedStep(inputProvenance),
       };
     case DECISION_IDENTITY_OUTCOME.RESOLVED:
       return identity;

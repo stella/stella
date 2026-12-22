@@ -1,8 +1,9 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 
 import { renderMatterReference } from "@stll/api-contract";
 import type { InvoiceNumberRelease } from "@stll/api-contract";
+import { MAX_NUMBER_SEQUENCE } from "@stll/api-contract/number-sequence";
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
 import {
@@ -16,6 +17,13 @@ import { toNumberPatternScopeKey } from "@/api/lib/billing/number-pattern";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+export const numberSeriesExhausted = () =>
+  new HandlerError({
+    status: 409,
+    code: "conflict",
+    message: "Number series exhausted",
+  });
 
 /**
  * Gives out the series' next number. `invoiceId` is the invoice it goes to,
@@ -66,9 +74,13 @@ export const allocateNumber = async (
     .onConflictDoUpdate({
       target: [numberSeriesCounters.seriesId, numberSeriesCounters.periodKey],
       set: { lastValue: sql`${numberSeriesCounters.lastValue} + 1` },
+      setWhere: lt(numberSeriesCounters.lastValue, MAX_NUMBER_SEQUENCE),
     })
     .returning({ lastValue: numberSeriesCounters.lastValue });
-  const counter = counters.at(0) ?? panic("Failed to increment number series");
+  const counter = counters.at(0);
+  if (!counter) {
+    return Result.err(numberSeriesExhausted());
+  }
   const number = renderMatterReference({
     now: issuedAt,
     pattern: series.pattern,

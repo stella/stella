@@ -10,7 +10,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { panic, Result } from "better-result";
 import { createStore, useStore } from "zustand";
 
-import type { PdfTextBox } from "@stll/api-contract/pdf-mark-placement";
+import type { PdfTextBox } from "@stll/api-contract/pdf-page-lines";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";
@@ -38,7 +38,7 @@ import { PDFLayout } from "@/lib/pdf/pdf-layout.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 import type { PDFPageFallback } from "@/lib/pdf/pdf-page";
 import { renderPage } from "@/lib/pdf/pdf-renderer";
-import type { PageViewport, PDFPageProxy } from "@/lib/pdf/pdfjs-loader";
+import type { PageViewport, PDFPageProxy } from "@/lib/pdf/viewer-loader";
 
 // ── Types ──────────────────────────────────────────
 
@@ -586,7 +586,7 @@ const PDFStoreProvider = ({
 
 /**
  * The recoverable boundary sits outside the store, so every retry starts a
- * fresh store and loads the document on a fresh PDF.js worker.
+ * fresh store and loads the document on a fresh PDF worker.
  */
 export const PDFProvider = ({
   fallback,

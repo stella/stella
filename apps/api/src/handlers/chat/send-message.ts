@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, UnhandledException } from "better-result";
 import type { InferOk } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
@@ -38,6 +38,7 @@ import {
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
@@ -58,7 +59,10 @@ import {
   resolveActiveChatSkillContext,
 } from "@/api/handlers/chat/active-skill-context";
 import { createTurnAnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
-import { bindActiveFile } from "@/api/handlers/chat/bind-active-file";
+import {
+  bindActiveFile,
+  docxEditPromptMode,
+} from "@/api/handlers/chat/bind-active-file";
 import type { TurnBrowserExtension } from "@/api/handlers/chat/browser-extension-capability";
 import { loadBrowserSiteGrants } from "@/api/handlers/chat/browser-site-grants/load";
 import {
@@ -85,6 +89,7 @@ import {
   persistMessage,
   persistStoppedChatTurn,
   persistTerminalAssistantTurn,
+  withoutSettlementRefusal,
 } from "@/api/handlers/chat/chat-message-persistence";
 import type { StoredContinuationAnswers } from "@/api/handlers/chat/chat-message-persistence";
 import {
@@ -132,6 +137,8 @@ import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
   bindChatTurnRunId,
   CHAT_METERED_PROVIDER_TIMEOUT_MS,
+  ChatTurnNotOwnedError,
+  ChatTurnStopRequestedError,
   claimChatTurnForExecution,
   createChatTurnAcceptance,
   isChatTurnRunIdTaken,
@@ -179,6 +186,10 @@ import {
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import { sourceScopesOfLatestUserMessage } from "@/api/handlers/chat/latest-source-scopes";
+import {
+  chatMessageTextWriterReader,
+  urlsOfSendersLatestMessage,
+} from "@/api/handlers/chat/latest-user-urls";
 import type {
   LocalChatRun,
   LocalRunAppIssuer,
@@ -200,7 +211,6 @@ import {
 } from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
-import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
@@ -228,7 +238,14 @@ import {
   CHAT_SEND_CONTEXT_IGNORED_EVENT,
   ignoredSendThreadFields,
 } from "@/api/handlers/chat/send-thread-fields";
-import { enforceLoadedSkillHistoryBindings } from "@/api/handlers/chat/skill-history-binding";
+import {
+  enforceLoadedSkillHistoryBindings,
+  historicalInstalledSkill,
+} from "@/api/handlers/chat/skill-history-binding";
+import {
+  loadSkillLawNotices,
+  type TurnLawNoticeOptions,
+} from "@/api/handlers/chat/skill-law-notices";
 import {
   hydrateMessages,
   localRunAttachmentsOf,
@@ -305,6 +322,7 @@ import {
   restrictChatToolsToScope,
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
+import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
 import {
   type AssistantTurnFailure,
@@ -323,11 +341,13 @@ import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
 import { refreshLinkedDocumentBeforeAgentEdit } from "@/api/handlers/sharepoint/sync/agent-write";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
+import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import type { ResponseHeaders } from "@/api/http/context";
 import { HTTP_FAILURE } from "@/api/http/errors";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
+import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
@@ -519,6 +539,7 @@ const config = {
   },
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  responseMediaType: SSE_MEDIA_TYPE,
   mcp: { type: "internal", reason: "realtime_stream" },
   body: agUiSendMessageBodySchema,
   requiresUsage: { actionType: "chat", laneRouting: true },
@@ -1161,7 +1182,13 @@ export class ChatSendLifecycle {
       this.countPreflightSettlement("interrupted", null, settlementResult);
       this.claimedTurn = { status: "unclaimed" };
     }
-    return settlementResult;
+    // The request answers a settlement refusal as the unhandled failure it
+    // reached the handler as before the refusal was typed.
+    return settlementResult.mapError((error) =>
+      ChatTurnNotOwnedError.is(error) || ChatTurnStopRequestedError.is(error)
+        ? new UnhandledException({ cause: error })
+        : error,
+    );
   }
 
   async cleanup(): Promise<void> {
@@ -1598,6 +1625,70 @@ const chatTurnAuditSource = (
   }
 };
 
+type LatestMessagePlan = ReturnType<typeof planMessagePersistence>;
+
+type UserMessageRewrite =
+  { type: "planned"; plan: LatestMessagePlan } | { type: "missing_target" };
+
+/**
+ * The plan of a send that rewrites a stored user message. An edit writes the
+ * edited message and the run answers it, never the stored copy it replaces.
+ * A regeneration answers the stored message again and writes it back as
+ * stored: the client's copy only names it, and a changed text is an edit,
+ * kept and attributed as one. Any other send keeps its own plan.
+ */
+const planUserMessageRewrite = ({
+  base,
+  message,
+  turnIntent,
+}: {
+  base: LatestMessagePlan;
+  message: PersistableChatMessage;
+  turnIntent: ChatTurnIntent | undefined;
+}): UserMessageRewrite => {
+  if (turnIntent === undefined) {
+    return { type: "planned", plan: base };
+  }
+  if (base.persistencePlan.type !== "none") {
+    return { type: "missing_target" };
+  }
+  switch (turnIntent) {
+    case CHAT_TURN_INTENT.edit:
+      return {
+        type: "planned",
+        plan: {
+          existingIds: base.existingIds,
+          messages: base.messages.map((stored) =>
+            stored.id === message.id ? message : stored,
+          ),
+          persistencePlan: { message, messageId: message.id, type: "update" },
+        },
+      };
+    case CHAT_TURN_INTENT.regenerate: {
+      const stored = base.messages.find(
+        ({ id, role }) => id === message.id && role === "user",
+      );
+      return stored === undefined
+        ? { type: "missing_target" }
+        : {
+            type: "planned",
+            plan: {
+              existingIds: base.existingIds,
+              messages: base.messages,
+              persistencePlan: {
+                message: stored,
+                messageId: stored.id,
+                type: "update",
+              },
+            },
+          };
+    }
+    default:
+      turnIntent satisfies never;
+      return panic("unhandled chat turn intent");
+  }
+};
+
 type AcceptIncomingTurnOptions = {
   /** Who asked for the turn: the member, or their queue sending for them. */
   source: ChatTurnSource;
@@ -1677,11 +1768,14 @@ const acceptIncomingTurn = async ({
     let deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[] = [];
     let incomingMessageExists = false;
     if (replayTargetMessageId !== undefined) {
-      if (parsedMessage.message.id !== replayTargetMessageId) {
+      if (
+        parsedMessage.message.role !== "user" ||
+        parsedMessage.message.id !== replayTargetMessageId
+      ) {
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "Truncation target must match the incoming message",
+            message: "Truncation target must match the incoming user message",
           }),
         );
       }
@@ -1729,10 +1823,12 @@ const acceptIncomingTurn = async ({
       storedMessages: messagesForPersistence,
       incomingMessageExists,
     });
-    if (
-      (isExplicitRegeneration || isEdit) &&
-      baseLatestMessagePlan.persistencePlan.type !== "none"
-    ) {
+    const rewrite = planUserMessageRewrite({
+      base: baseLatestMessagePlan,
+      message: parsedMessage.message,
+      turnIntent: body.turnIntent,
+    });
+    if (rewrite.type === "missing_target") {
       return Result.err(
         isEdit
           ? refuseChatUserMessageEditTarget()
@@ -1742,30 +1838,7 @@ const acceptIncomingTurn = async ({
             }),
       );
     }
-    const rewritePlan = {
-      message: parsedMessage.message,
-      messageId: parsedMessage.message.id,
-      type: "update",
-    } satisfies MessagePersistencePlan;
-    let latestMessagePlan = baseLatestMessagePlan;
-    if (isExplicitRegeneration) {
-      latestMessagePlan = {
-        existingIds: baseLatestMessagePlan.existingIds,
-        messages: baseLatestMessagePlan.messages,
-        persistencePlan: rewritePlan,
-      };
-    } else if (isEdit) {
-      // The run answers the edited message, never the stored copy it replaces.
-      latestMessagePlan = {
-        existingIds: baseLatestMessagePlan.existingIds,
-        messages: baseLatestMessagePlan.messages.map((message) =>
-          message.id === parsedMessage.message.id
-            ? parsedMessage.message
-            : message,
-        ),
-        persistencePlan: rewritePlan,
-      };
-    }
+    const latestMessagePlan = rewrite.plan;
     if (
       replayTargetMessageId !== undefined &&
       latestMessagePlan.persistencePlan.type !== "update"
@@ -1865,14 +1938,6 @@ const acceptIncomingTurn = async ({
         recomputedDataWorkspaceIds === null
           ? { newWorkspaceIds: incomingMessageWorkspaceIds }
           : undefined,
-      deleteMessageIds: deleteMessageIdsBeforeLatest,
-      dataScopeReplacement:
-        recomputedDataWorkspaceIds === null
-          ? undefined
-          : {
-              observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
-              newDataWorkspaceIds: recomputedDataWorkspaceIds,
-            },
       indexThread,
     } as const;
 
@@ -1927,7 +1992,7 @@ const acceptIncomingTurn = async ({
     } else if (turnAcceptance === undefined) {
       const persistenceResult = await persistMessage(persistenceProps);
       if (Result.isError(persistenceResult)) {
-        return Result.err(persistenceResult.error);
+        return Result.err(withoutSettlementRefusal(persistenceResult.error));
       }
       turnExecution = yield* Result.await(
         claimChatTurnForExecution({
@@ -1954,6 +2019,14 @@ const acceptIncomingTurn = async ({
     } else {
       const persistenceResult = await persistAcceptedMessageWithClaim({
         ...persistenceProps,
+        deleteMessageIds: deleteMessageIdsBeforeLatest,
+        dataScopeReplacement:
+          recomputedDataWorkspaceIds === null
+            ? undefined
+            : {
+                observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
+                newDataWorkspaceIds: recomputedDataWorkspaceIds,
+              },
         placement:
           replayTargetMessageId === undefined
             ? { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append }
@@ -2126,12 +2199,12 @@ type PrepareValidatedIncomingMessageOptions = {
   };
 };
 
-/** Validates the provider-facing message and adopts thread/file rollback ownership. */
 /** An upload a legal hold refused answers with the shared hold refusal. */
 const uploadRefusal = <UploadError>(
   error: UploadError | LegalHoldActiveError,
 ) => (LegalHoldActiveError.is(error) ? legalHoldRefusal(error) : error);
 
+/** Validates the provider-facing message and adopts thread/file rollback ownership. */
 const prepareValidatedIncomingMessage = async ({
   dependencies: { caseLawDb, loadWebSearchProviders, uploadMessageFiles },
   authorization: {
@@ -2534,15 +2607,32 @@ const prepareValidatedIncomingMessage = async ({
       );
     }
 
-    const uploadResult = await uploadMessageFiles({
-      message: stampedValidatedMessage.message,
-      organizationId,
-      recordAuditEvent,
-      safeDb,
-      threadId: thread.data.id,
-      threadState: thread,
-      userId,
-    });
+    const uploadResult = await (async () => {
+      switch (body.turnIntent) {
+        case undefined:
+        case CHAT_TURN_INTENT.edit:
+          return await uploadMessageFiles({
+            message: stampedValidatedMessage.message,
+            organizationId,
+            recordAuditEvent,
+            safeDb,
+            threadId: thread.data.id,
+            threadState: thread,
+            userId,
+          });
+        // A regeneration answers the stored message again: the client's copy
+        // only names it, so none of its file parts is stored. Only a new
+        // message or an edit brings files of its own.
+        case CHAT_TURN_INTENT.regenerate:
+          return Result.ok({
+            message: stampedValidatedMessage.message,
+            uploadedFiles: [],
+          });
+        default:
+          body.turnIntent satisfies never;
+          return panic("Unhandled chat turn intent");
+      }
+    })();
     if (Result.isError(uploadResult)) {
       // The upload helper already cleans a partial upload (and a newly
       // created thread) before returning an error.
@@ -2605,6 +2695,35 @@ const assembleTurnSystemPrompt = ({
   ),
 });
 
+// An approval or question can split one answer over several sends. Only
+// carry loads from this answer, after the history binding check has removed
+// instructions the turn can no longer use.
+const resumedSkillIds = (
+  history: readonly ChatMessage[],
+  messageId: string | undefined,
+): Set<SafeId<"agentSkill">> => {
+  const skillIds = new Set<SafeId<"agentSkill">>();
+  if (messageId === undefined) {
+    return skillIds;
+  }
+  const answer = history.find((message) => message.id === messageId);
+  if (!answer) {
+    return skillIds;
+  }
+  for (const part of answer.parts) {
+    if (
+      part.type === "tool-call" &&
+      part.name === SKILL_CONTENT_TOOL_NAME.load
+    ) {
+      const loaded = historicalInstalledSkill(part);
+      if (loaded !== null) {
+        skillIds.add(loaded.skillId);
+      }
+    }
+  }
+  return skillIds;
+};
+
 export type SendMessageDependencies = {
   caseLawDb?: Parameters<typeof buildChatSystemPromptParts>[0]["caseLawDb"];
   legislationDb?: Parameters<
@@ -2630,6 +2749,11 @@ export type SendMessageDependencies = {
   resolveCurrentExecutionContext?: ResolveCurrentChatExecutionContext;
   rollbackSideEffects: typeof rollbackUnpersistedChatSideEffects;
   streamResponse: typeof streamChat;
+  loadSkillLawNotices?:
+    | ((
+        options: TurnLawNoticeOptions,
+      ) => ReturnType<typeof loadSkillLawNotices>)
+    | undefined;
   /** Where a new thread's title is generated; this process's own by default. */
   titleCompletionDeps?: Parameters<
     typeof generateThreadTitle
@@ -3824,7 +3948,10 @@ export const createSendMessage = (
               : undefined,
           threadId: thread.data.id,
           toolAvailability: {
-            docxEditMode: registeredDocxEditMode,
+            docxEditMode: docxEditPromptMode(
+              boundActiveFile,
+              registeredDocxEditMode,
+            ),
             templateAuthoring: areTemplateAuthoringToolsRegistered(memberRole),
             webResearch: areWebResearchToolsRegistered({
               webSearchEnabled: thread.data.webSearchEnabled,
@@ -3905,6 +4032,27 @@ export const createSendMessage = (
         const sourceScopes = sourceScopesOfLatestUserMessage(
           latestMessagePlan.messages,
         );
+        // Addresses `fetch_url` may read without a search: only those the
+        // sender wrote, never another member's in a shared thread.
+        const latestUserMessageUrls = yield* Result.await(
+          settleInternalPreflight(
+            urlsOfSendersLatestMessage({
+              messages: latestMessagePlan.messages,
+              persistencePlan: latestMessagePlan.persistencePlan,
+              senderUserId: user.id,
+              readWriter: chatMessageTextWriterReader({
+                safeDb,
+                threadId: thread.data.id,
+              }),
+            }),
+            lifecycle,
+          ),
+        );
+        const owningAssistantMessageId = owningAssistantMessage?.id;
+        const usedSkillIds = resumedSkillIds(
+          authorizedHistory,
+          owningAssistantMessageId,
+        );
         const chatTools = applyChatToolGrants({
           answeredApprovalToolNames: answeredApprovalToolNamesOf({
             incomingMessage: body.message,
@@ -3915,8 +4063,21 @@ export const createSendMessage = (
           tools: getChatTools({
             ...chatToolContext,
             downloadSource: callerDownloadSource(session),
+            // The same selection `streamChat` runs the turn on: a `deep`
+            // subagent runs on the parent's own model.
+            subagentTurnModel: resolveChatTurnModel({
+              messages: chatContext.hydratedMessages,
+              owningAssistantMessageId,
+              requestedModelId: chatModelOverride,
+              requestedReasoningEffort: chatReasoningEffort,
+              canServe: (modelId) =>
+                Result.isOk(
+                  validateTanStackDevModelOverride(modelId, orgAIConfig),
+                ),
+            }),
             sourceScopes,
             mentionedEntities: chatContext.mentionedEntities,
+            latestUserMessageUrls,
             externalConnectors,
             modelAdmission,
             externalTools: externalMcpTools?.tools ?? {},
@@ -3924,6 +4085,9 @@ export const createSendMessage = (
             skillMetadata: chatContext.skillMetadata,
             skillBindingScope: chatContext.skillBindingScope,
             activeSkillContext: chatContext.activeSkillContext,
+            onSkillLoaded: (skillId) => {
+              usedSkillIds.add(skillId);
+            },
             skillUseOperationKey: chatSkillUseOperationKey(
               chatContext.hydratedMessages,
             ),
@@ -4027,6 +4191,11 @@ export const createSendMessage = (
 
         // The skills are handed to the run from here; a turn stopped before
         // this point used none.
+        for (const { item } of promptSources.value.requestedSkills.uses) {
+          if (item.kind === "skill") {
+            usedSkillIds.add(item.id);
+          }
+        }
         await recordLibraryUsesAfterCommit({
           safeDb,
           organizationId: session.activeOrganizationId,
@@ -4088,6 +4257,27 @@ export const createSendMessage = (
               "send-message.generate-thread-title",
             );
           }
+        };
+
+        const answerChecks = {
+          // Tool loads can add to this set until the source drains.
+          usedSkillIds,
+          readSkillLawNotices: async () => {
+            if (usedSkillIds.size === 0) {
+              return [];
+            }
+            const read =
+              dependencies.loadSkillLawNotices ?? loadSkillLawNotices;
+            return await read({
+              scopedDb,
+              organizationId: session.activeOrganizationId,
+              memberRole,
+              skillIds: [...usedSkillIds],
+            });
+          },
+          answerQuoteChecker: createTurnAnswerQuoteChecker({
+            caseLawDb: dependencies.caseLawDb,
+          }),
         };
 
         const response = yield* Result.await(
@@ -4251,9 +4441,7 @@ export const createSendMessage = (
                       }),
                     }),
                   ]),
-                  answerQuoteChecker: createTurnAnswerQuoteChecker({
-                    caseLawDb: dependencies.caseLawDb,
-                  }),
+                  ...answerChecks,
                   resolveAssistantTextRefs:
                     refRegistry.resolveAssistantTextRefs,
                   resolveAssistantToolInputRefs: ({ input, toolName }) =>

@@ -1,10 +1,12 @@
 import { Result } from "better-result";
 
 import type { DataRegion, OrgAIConfig } from "@/api/lib/ai-config";
-import { decryptAIConfig, maskApiKey } from "@/api/lib/ai-config-crypto";
+import { decryptAIConfig } from "@/api/lib/ai-config-crypto";
 import {
   type AzureFoundryDeploymentsResponse,
   decisionModelResponse,
+  type OpenAICompatibleModelsResponse,
+  providerKeyResponse,
   providerResponseExtras,
   providerResponseRegion,
   storedAIConfigUnreadableError,
@@ -47,10 +49,11 @@ type AIConfigResult = {
         configured: true;
         providers: {
           provider: OrgAIConfig["providers"][number]["provider"];
-          apiKeyMasked: string;
+          apiKeyMasked?: string | undefined;
           anthropicWorkspaceId?: string | undefined;
           endpoint?: string | undefined;
           deployments?: AzureFoundryDeploymentsResponse | undefined;
+          openAICompatibleModels?: OpenAICompatibleModelsResponse | undefined;
           region: DataRegion;
         }[];
         overrideModels: OrgAIConfig["overrideModels"];
@@ -128,7 +131,7 @@ const readAIConfig = createSafeRootHandler(
         configured: true,
         providers: aiConfig.providers.map((providerConfig) => ({
           provider: providerConfig.provider,
-          apiKeyMasked: maskApiKey(providerConfig.apiKey),
+          ...providerKeyResponse(providerConfig),
           region: providerResponseRegion(providerConfig),
           ...providerResponseExtras(providerConfig),
         })),

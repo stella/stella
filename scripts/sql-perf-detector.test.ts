@@ -22,6 +22,10 @@ test.each([
   ["underscore", "sql`name NOT ILIKE '_x'`"],
   ["placeholder", "sql`name LIKE ${`%${term}`}`"],
   ["const binding", "const pattern = `%${term}%`; sql`name ILIKE ${pattern}`"],
+  [
+    "later binding",
+    "const query = () => sql`name LIKE ${pattern}`; const pattern = `%${term}`",
+  ],
   ["SQL concatenation", "sql`name LIKE '%' || ${term}`"],
   ["SQL embedded placeholder", "sql`name LIKE '%${term}'`"],
   ["Drizzle call", "notIlike(name, `%${term}%`)"],

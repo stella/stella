@@ -25,7 +25,7 @@ import {
 import { and, count, eq, inArray } from "drizzle-orm";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -39,13 +39,17 @@ import {
 } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { openPlaybookRun } from "@/api/lib/document-review/open-playbook-run";
 import { DOCUMENT_REVIEW_RUN_EXECUTOR } from "@/api/lib/document-review/run-contract";
 import type {
   DocumentReviewFindingPayload,
   PinnedPlaybook,
 } from "@/api/lib/document-review/run-contract";
 import { finalizeReviewRun } from "@/api/lib/document-review/run-finalize";
-import { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
+import {
+  createPlaybookTableRuns,
+  PLAYBOOK_RUN_DOCUMENTS_MAX,
+} from "@/api/lib/document-review/table-run-create";
 import { recordTableRunDocumentRead } from "@/api/lib/document-review/table-run-findings";
 import {
   deletePlaybookColumns,
@@ -415,6 +419,179 @@ describe("opening runs for a files table", () => {
       await clearRuns();
       return rows.map(({ fileFieldId }) => fileFieldId).toSorted();
     };
+
+    afterEach(clearRuns);
+
+    test("an oversized worker review persists no runs and records no execution", async () => {
+      const definitionId = await seedPlaybookDefinition();
+      const propertyIds = Array.from(
+        { length: PLAYBOOK_RUN_DOCUMENTS_MAX },
+        () => createSafeId<"property">(),
+      );
+      const effects: string[] = [];
+      try {
+        await testDb.insert(properties).values(
+          propertyIds.map(
+            (id, i) =>
+              ({
+                id,
+                workspaceId: ids.wsA1,
+                name: `Attachment ${String(i)}`,
+                content: { version: 1, type: "file" },
+                tool: { version: 1, type: "manual-input" },
+                status: "fresh",
+              }) as const,
+          ),
+        );
+        await testDb.insert(fields).values(
+          propertyIds.map(
+            (propertyId) =>
+              ({
+                id: createSafeId<"field">(),
+                workspaceId: ids.wsA1,
+                propertyId,
+                entityVersionId: ids.entityVersionA1,
+                content: {
+                  version: 1,
+                  type: "file",
+                  id: Bun.randomUUIDv7(),
+                  fileName: "attachment.docx",
+                  mimeType: DOCX_MIME_TYPE,
+                  sizeBytes: 1024,
+                  encrypted: false,
+                  sha256Hex: "c".repeat(64),
+                  pdfFileId: null,
+                },
+              }) as const,
+          ),
+        );
+        const result = await asMember(
+          async (tx) =>
+            await openPlaybookRun({
+              tx,
+              workspaceId: ids.wsA1,
+              organizationId: ids.orgA,
+              userId: ids.userA1,
+              definition: {
+                id: definitionId,
+                ...pinnedPlaybook(definitionId).definitionSnapshot,
+              },
+              latestApprovedVersion: null,
+              projection: PLAYBOOK_RUN_PROJECTION.NONE,
+              recordAuditEvent: async (_tx, event) => {
+                for (const row of Array.isArray(event) ? event : [event]) {
+                  effects.push(row.action);
+                }
+              },
+            }),
+        );
+        const persisted = await testDb
+          .select({ id: documentReviewRuns.id })
+          .from(documentReviewRuns)
+          .where(eq(documentReviewRuns.playbookDefinitionId, definitionId));
+        seededRunIds.push(...persisted.map(({ id }) => id));
+        expect({ runs: persisted.length, effects }).toEqual({
+          runs: 0,
+          effects: [],
+        });
+        expect(result).toMatchObject({
+          ok: true,
+          tableRuns: { runs: [], uncoveredCount: 2 },
+        });
+      } finally {
+        await testDb
+          .delete(fields)
+          .where(inArray(fields.propertyId, propertyIds));
+        await testDb
+          .delete(properties)
+          .where(inArray(properties.id, propertyIds));
+      }
+    });
+
+    test("reports the scope of the system file column even when nothing matched", async () => {
+      const definitionId = await seedPlaybookDefinition();
+      const playbook = pinnedPlaybook(definitionId);
+      const run = async (propertyId: SafeId<"property">, label: string) => {
+        const result = await asMember(
+          async (tx) =>
+            await createPlaybookTableRuns({
+              tx,
+              workspaceId: ids.wsA1,
+              organizationId: ids.orgA,
+              userId: ids.userA1,
+              playbook,
+              docTypeGate: {
+                propertyId,
+                label,
+                condition: {
+                  type: "compare",
+                  left: { type: "property", propertyId },
+                  op: "eq",
+                  right: { type: "literal", value: label },
+                },
+              },
+              projection: PLAYBOOK_RUN_PROJECTION.COLUMNS,
+            }),
+        );
+        seededRunIds.push(...result.runs.map(({ runId }) => runId));
+        return result;
+      };
+      const noRuns = {
+        runs: [],
+        skippedUnclassifiedCount: 0,
+        skippedTypeMismatchCount: 0,
+        skippedNotDocxCount: 0,
+        skippedActiveCount: 0,
+        uncoveredCount: 0,
+      };
+      expect(await run(ids.propertyA1, "other")).toMatchObject({
+        ...noRuns,
+        skippedTypeMismatchCount: 1,
+      });
+      expect(await run(createSafeId<"property">(), "a1")).toMatchObject({
+        ...noRuns,
+        skippedUnclassifiedCount: 1,
+      });
+      const matched = await run(ids.propertyA1, "a1");
+      expect(matched.runs).toHaveLength(1);
+      expect(await run(ids.propertyA1, "a1")).toMatchObject({
+        ...noRuns,
+        skippedActiveCount: 1,
+      });
+      const stored = await testDb
+        .select({ file: documentReviewRuns.fileFieldId })
+        .from(documentReviewRuns)
+        .where(eq(documentReviewRuns.playbookDefinitionId, definitionId));
+      expect(stored).toEqual([{ file: ids.fileFieldA1 }]);
+      const [original] = await testDb
+        .select({ content: fields.content })
+        .from(fields)
+        .where(eq(fields.id, ids.fileFieldA1));
+      if (original?.content.type !== "file") {
+        panic("Expected the system column to contain the fixture document");
+      }
+      try {
+        await testDb
+          .update(fields)
+          .set({
+            content: {
+              ...original.content,
+              mimeType: PDF_MIME_TYPE,
+              fileName: "agreement-a.pdf",
+            },
+          })
+          .where(eq(fields.id, ids.fileFieldA1));
+        expect(await run(ids.propertyA1, "other")).toMatchObject({
+          ...noRuns,
+          skippedNotDocxCount: 1,
+        });
+      } finally {
+        await testDb
+          .update(fields)
+          .set(original)
+          .where(eq(fields.id, ids.fileFieldA1));
+      }
+    });
 
     test("a column run opens only for the file the columns read", async () => {
       expect(await openedFileFieldIds(PLAYBOOK_RUN_PROJECTION.COLUMNS)).toEqual(

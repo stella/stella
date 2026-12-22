@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Require a query-key factory reference at every cache-touching call site.
 //
 // `QueryKey` is `unknown[]`, so a key typed out at an invalidation site
@@ -196,7 +196,7 @@ const isInsidePredicateOption = (node) => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-query-key-factory" },
   rules: {
     "require-query-key-factory": {
@@ -284,4 +284,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

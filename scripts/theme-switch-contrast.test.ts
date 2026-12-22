@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { contrastRatio } from "./contrast-ratio";
+import { contrastRatio } from "../apps/web/e2e/helpers/contrast-ratio";
 import { THEME_SCHEMES, themeColorOf } from "./theme-contrast";
 
 // A switch says "on" by its track's colour as much as by its thumb's side,

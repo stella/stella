@@ -229,6 +229,31 @@ describe("toPublishedManifest", () => {
     }),
   );
 
+  test("typed builds resolve AOT first and keep declarations and ordinary ESM", () => {
+    const source = manifest({
+      ".": "./src/index.ts",
+      "./button": "./src/components/button.tsx",
+      "./style.css": "./src/style.css",
+    });
+    const result = toPublishedManifest({
+      ...source,
+      compilerOptions: { strict: true },
+    });
+    for (const [subpath, base] of Object.entries({
+      ".": "./dist/index",
+      "./button": "./dist/components/button",
+    })) {
+      const entry = result.exports[subpath];
+      expect(Object.keys(entry ?? {})).toEqual(["aot", "types", "import"]);
+      expect(distEntryFiles(entry ?? "")).toEqual([
+        `${base}.aot.ts`,
+        `${base}.d.ts`,
+        `${base}.js`,
+      ]);
+    }
+    expect(result.exports["./style.css"]).toBe("./dist/style.css");
+  });
+
   test("compiles modules to their built pair, whatever the source extension", () => {
     expect(published.exports["."]).toEqual({
       types: "./dist/index.d.ts",

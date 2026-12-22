@@ -566,6 +566,7 @@ describe("public decision reader database boundary", () => {
         country: "CZE",
         identifier: result.decision.caseNumber,
         dependencies: {
+          readCoverage: async () => await Promise.resolve(null),
           lookup: async () => [
             {
               ...result.decision,

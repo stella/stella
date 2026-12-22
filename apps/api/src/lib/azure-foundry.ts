@@ -227,6 +227,7 @@ export const azureFoundryDeploymentModel = ({
   family,
   servedModel,
 }: AzureFoundryDeployment): AzureFoundryDeploymentModel => ({
+  provider: "azure_foundry",
   family,
   catalogModelId: azureFoundryCatalogModelId({
     family,

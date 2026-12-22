@@ -1,4 +1,5 @@
 import { Result, TaggedError } from "better-result";
+import { isbot } from "isbot";
 import * as v from "valibot";
 
 import { isAnonymousRequest } from "./anonymous-request";
@@ -77,6 +78,8 @@ export type SsrAdmissionLimits = {
    * for signed-in viewers, so a burst of anonymous traffic never fills it.
    */
   anonymousQueue: number;
+  /** A subset of anonymous places, leaving room for viewer bursts. */
+  crawlerQueue: number;
 };
 
 export class SsrAdmissionConfigError extends TaggedError(
@@ -99,18 +102,19 @@ const maxInFlightSchema = v.optional(
 );
 
 /**
- * The queue is as long as the bound: a waiting request holds only its
- * connection, and a queue that deep absorbs a burst one render wide without
- * refusing anyone. Anonymous requests get the same share of it as of the
- * slots, so signed-in viewers always find a place to wait.
+ * Waiters hold a connection but start no loaders. Three 600 ms batches
+ * can start within the two-second deadline. Keep crawlers below two
+ * batches so the extra room goes to viewers.
  */
 export const ssrAdmissionLimitsFor = (total: number): SsrAdmissionLimits => {
   const anonymous = Math.max(1, Math.floor(total * ANONYMOUS_SHARE));
+  const anonymousQueue = 3 * anonymous;
   return {
     total,
     anonymous,
-    queue: total,
-    anonymousQueue: total - Math.max(1, total - anonymous),
+    queue: anonymousQueue + (total - anonymous),
+    anonymousQueue,
+    crawlerQueue: 2 * anonymous - 1,
   };
 };
 
@@ -163,7 +167,10 @@ export type SsrAdmission = {
    */
   admit: (
     request: Request,
-    render: (hold: HoldRenderWork) => Promise<Response>,
+    render: (
+      hold: HoldRenderWork,
+      startRendering: () => void,
+    ) => Promise<Response>,
   ) => Promise<Response>;
 };
 
@@ -173,7 +180,12 @@ type CreateSsrAdmissionOptions = {
   waitMs?: number | undefined;
   overdueMs?: number | undefined;
   onRefused?:
-    ((reason: SsrRefusalReason, state: SsrAdmissionState) => void) | undefined;
+    | ((
+        reason: SsrRefusalReason,
+        state: SsrAdmissionState,
+        traffic: Traffic,
+      ) => void)
+    | undefined;
   onOverdue?: ((state: SsrAdmissionState) => void) | undefined;
   /** Told once per admitted render, when its slot returns. */
   onRendered?: ((render: SsrRenderReport) => void) | undefined;
@@ -189,11 +201,24 @@ export type SsrRenderReport = {
   /** Body bytes sent before the render ended. */
   bytes: number;
   ms: number;
+  /** Elapsed from admission. Unreached milestones remain null. */
+  renderStartMs: number | null;
+  responseReadyMs: number | null;
+  bodyEndMs: number | null;
   /** Whether the slot was returned by the overdue limit. */
   overdue: boolean;
 };
 
-type Waiter = { anonymous: boolean; grant: () => void };
+const emptyTrafficCounts = () => ({ credentialed: 0, viewer: 0, crawler: 0 });
+type Traffic = keyof ReturnType<typeof emptyTrafficCounts>;
+const waitingTraffic = (request: Request, anonymous: boolean): Traffic => {
+  if (!anonymous) {
+    return "credentialed";
+  }
+  return isbot(request.headers.get("user-agent")) ? "crawler" : "viewer";
+};
+
+type Waiter = { traffic: Traffic; grant: () => void };
 
 type SlotOutcome = "granted" | "abandoned" | SsrRefusalReason;
 
@@ -214,7 +239,8 @@ export const createSsrAdmission = ({
     running,
     anonymousRunning,
     queued: queue.length,
-    anonymousQueued: queue.filter((waiter) => waiter.anonymous).length,
+    anonymousQueued: queue.filter((waiter) => waiter.traffic !== "credentialed")
+      .length,
   });
   const hasRoom = (anonymous: boolean) =>
     running < limits.total &&
@@ -225,16 +251,15 @@ export const createSsrAdmission = ({
       anonymousRunning += 1;
     }
   };
-  // Grants waiting requests in arrival order; an anonymous one blocked by its
-  // share does not hold up a signed-in one behind it. After every drain no
-  // waiter could take a slot, so a new arrival with room never jumps a waiter.
+  // An anonymous waiter blocked by its share cannot hold up a signed-in
+  // viewer. Within each priority, the oldest eligible waiter goes first.
   const drain = () => {
     let index = 0;
     while (index < queue.length && running < limits.total) {
       const waiter = queue[index];
-      if (waiter !== undefined && hasRoom(waiter.anonymous)) {
+      if (waiter !== undefined && hasRoom(waiter.traffic !== "credentialed")) {
         queue.splice(index, 1);
-        take(waiter.anonymous);
+        take(waiter.traffic !== "credentialed");
         waiter.grant();
       } else {
         index += 1;
@@ -260,12 +285,18 @@ export const createSsrAdmission = ({
       take(anonymous);
       return "granted";
     }
+    // A user agent is only a scheduling hint. Crawlers cannot take the last
+    // anonymous queue place or delay a viewer already waiting for a slot.
+    const traffic = waitingTraffic(request, anonymous);
+    const waiting = state();
     if (
-      queue.length >= limits.queue ||
-      (anonymous &&
-        queue.filter((waiter) => waiter.anonymous).length >=
-          limits.anonymousQueue)
+      waiting.queued >= limits.queue ||
+      (anonymous && waiting.anonymousQueued >= limits.anonymousQueue) ||
+      (traffic === "crawler" &&
+        queue.filter((waiter) => waiter.traffic === "crawler").length >=
+          limits.crawlerQueue)
     ) {
+      onRefused?.("queue-full", waiting, traffic);
       return "queue-full";
     }
     const outcome = Promise.withResolvers<SlotOutcome>();
@@ -274,7 +305,7 @@ export const createSsrAdmission = ({
       request.signal.removeEventListener("abort", onAbort);
       outcome.resolve(value);
     };
-    const waiter: Waiter = { anonymous, grant: () => settle("granted") };
+    const waiter: Waiter = { traffic, grant: () => settle("granted") };
     const leave = (value: SlotOutcome) => {
       const index = queue.indexOf(waiter);
       if (index === -1) {
@@ -284,10 +315,22 @@ export const createSsrAdmission = ({
       settle(value);
     };
     const onAbort = () => leave("abandoned");
-    queue.push(waiter);
+    const firstCrawler =
+      traffic === "crawler"
+        ? -1
+        : queue.findIndex((entry) => entry.traffic === "crawler");
+    if (firstCrawler === -1) {
+      queue.push(waiter);
+    } else {
+      queue.splice(firstCrawler, 0, waiter);
+    }
     request.signal.addEventListener("abort", onAbort, { once: true });
     const cancelDeadline = schedule(() => leave("queue-deadline"), waitMs);
-    return await outcome.promise;
+    const result = await outcome.promise;
+    if (result === "queue-deadline") {
+      onRefused?.(result, state(), traffic);
+    }
+    return result;
   };
 
   const openSlot = (request: Request, anonymous: boolean) => {
@@ -295,6 +338,10 @@ export const createSsrAdmission = ({
     let released = false;
     const startedAt = now();
     const served = { status: 0, bytes: 0 };
+    const elapsed = () => Math.round(now() - startedAt);
+    let renderStartMs: number | null = null;
+    let responseReadyMs: number | null = null;
+    let bodyEndMs: number | null = null;
     const release = (overdue = false) => {
       if (released) {
         return;
@@ -307,6 +354,9 @@ export const createSsrAdmission = ({
         status: served.status,
         bytes: served.bytes,
         ms: now() - startedAt,
+        renderStartMs,
+        responseReadyMs,
+        bodyEndMs,
         overdue,
       });
     };
@@ -333,7 +383,21 @@ export const createSsrAdmission = ({
       release(true);
       onOverdue?.(state());
     }, overdueMs);
-    return { drop, hold, served };
+    return {
+      drop,
+      hold,
+      served,
+      startRendering: () => {
+        renderStartMs = elapsed();
+      },
+      ready: () => {
+        responseReadyMs = elapsed();
+      },
+      endBody: () => {
+        bodyEndMs = elapsed();
+        drop();
+      },
+    };
   };
 
   return {
@@ -346,19 +410,19 @@ export const createSsrAdmission = ({
         return refusedRenderResponse(null);
       }
       if (outcome !== "granted") {
-        onRefused?.(outcome, state());
         return refusedRenderResponse(SSR_BUSY_CAUSE.ADMISSION);
       }
       const slot = openSlot(request, anonymous);
-      const rendering = render(slot.hold);
+      const rendering = render(slot.hold, slot.startRendering);
       // A render that rejects has no body to hold its slot; awaiting it below
       // still hands the rejection to the server, which answers 500.
       rendering.catch((_renderError: unknown) => {
         slot.drop();
       });
       const response = await rendering;
+      slot.ready();
       slot.served.status = response.status;
-      return releaseWithBody(response, request.signal, slot.drop, (size) => {
+      return releaseWithBody(response, request.signal, slot.endBody, (size) => {
         slot.served.bytes += size;
       });
     },
@@ -513,6 +577,7 @@ export const createSsrRefusalLog = ({
   schedule,
   writeDiagnostic,
 }: RefusalLogOptions) => {
+  let byTraffic = emptyTrafficCounts();
   let queueFull = 0;
   let queueDeadline = 0;
   let latest: SsrAdmissionState | undefined;
@@ -532,6 +597,7 @@ export const createSsrRefusalLog = ({
           refused,
           queueFull,
           queueDeadline,
+          byTraffic,
           running: latest.running,
           anonymousRunning: latest.anonymousRunning,
           queued: latest.queued,
@@ -540,12 +606,18 @@ export const createSsrRefusalLog = ({
           queueLimit: limits.queue,
         })}\n`,
       );
+      byTraffic = emptyTrafficCounts();
       queueFull = 0;
       queueDeadline = 0;
       return true;
     },
   });
-  return (reason: SsrRefusalReason, state: SsrAdmissionState) => {
+  return (
+    reason: SsrRefusalReason,
+    state: SsrAdmissionState,
+    traffic: Traffic,
+  ) => {
+    byTraffic[traffic] += 1;
     if (reason === "queue-full") {
       queueFull += 1;
     } else {
@@ -564,7 +636,7 @@ const COUNTRY_SEGMENT = /^[a-z]{3}$/u;
 
 /**
  * The family a path belongs to, for logs, from a closed set: under `/law` a
- * known section or a three-letter country with a known kind
+ * known section or the EU or a three-letter country with a known kind
  * (`/law/svk/statutes`), `/` for the home page, and `/other` for any other
  * address, so a log never carries text a caller typed into an address.
  */
@@ -584,7 +656,7 @@ export const renderFamily = (pathname: string): string => {
   if (LAW_SECTIONS.includes(second)) {
     return `/law/${second}`;
   }
-  if (!COUNTRY_SEGMENT.test(second)) {
+  if (second !== "eu" && !COUNTRY_SEGMENT.test(second)) {
     return "/law/other";
   }
   if (third === undefined) {
@@ -628,6 +700,9 @@ export const createRenderReportLog =
         status: report.status,
         bytes: report.bytes,
         ms: Math.round(report.ms),
+        renderStartMs: report.renderStartMs,
+        responseReadyMs: report.responseReadyMs,
+        bodyEndMs: report.bodyEndMs,
         overdue: report.overdue,
         rss,
         heapUsed,

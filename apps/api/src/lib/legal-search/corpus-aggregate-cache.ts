@@ -2,17 +2,16 @@ import { Result } from "better-result";
 
 import { compareCodeUnit } from "@stll/collation";
 
-import type {
-  CorpusIndexAggregations,
-  CorpusIndexError,
-} from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexAggregations } from "@/api/lib/legal-search/corpus-index-client";
 import type { ServingCorpusIndexGeneration } from "@/api/lib/legal-search/corpus-index-generation-store";
 import type { CorpusIndexRoute } from "@/api/lib/legal-search/corpus-index-manifest";
 import type { CorpusAggregate } from "@/api/lib/legal-search/corpus-index-search-facets";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
- * Process-local cache and single-flight for corpus-index aggregations.
+ * Process-local cache of settled corpus-index aggregations. Nothing in flight
+ * is shared: a caller that misses asks the engine within its own deadline and
+ * cancellation, and only an answer the reader can read is kept.
  *
  * One entry per named aggregation, not per engine call: the facet read groups
  * every facet that shares a query into one call, and that grouping moves when
@@ -27,7 +26,7 @@ import { isRecord } from "@/api/lib/type-guards";
  * anyone listing it here.
  *
  * Nothing here is required for correctness: a cold process, an eviction or a
- * failed flight only means the engine is asked again.
+ * failed call only means the engine is asked again.
  */
 
 /** The index an aggregation reads: the serving generation and its route. */
@@ -62,8 +61,6 @@ type CorpusAggregateCacheLimits = {
 export type CorpusAggregateCacheOutcome = {
   hits: number;
   misses: number;
-  /** Answers taken from another request's call already in flight. */
-  sharedFlights: number;
 };
 
 type StoredAggregation = {
@@ -72,8 +69,6 @@ type StoredAggregation = {
   bytes: number;
   expiresAt: number;
 };
-
-type AggregationAnswer = Result<unknown, CorpusIndexError>;
 
 /** UTF-16: a JavaScript string holds two bytes per code unit. */
 const BYTES_PER_CODE_UNIT = 2;
@@ -129,9 +124,13 @@ type CreateCorpusAggregateCacheOptions = {
 type CorpusAggregateReaderOptions = {
   target: CorpusAggregateTarget;
   scope: CorpusAggregateScope;
-  /** Cancellable requests own their flights; settled entries remain shared. */
-  signal?: AbortSignal | undefined;
   load: CorpusAggregate;
+  /**
+   * Whether the reader can read one named answer. Only those are kept: an
+   * answer it would refuse is asked again rather than replayed for the
+   * whole window.
+   */
+  readable: (name: string, answer: unknown) => boolean;
 };
 
 type CorpusAggregateReader = {
@@ -145,7 +144,6 @@ export const createCorpusAggregateCache = ({
 }: CreateCorpusAggregateCacheOptions) => {
   // Map order is recency order: a hit re-inserts, eviction takes the first.
   const entries = new Map<string, StoredAggregation>();
-  const flights = new Map<string, Promise<AggregationAnswer>>();
   let storedBytes = 0;
 
   const forget = (key: string): void => {
@@ -172,11 +170,6 @@ export const createCorpusAggregateCache = ({
   };
 
   const store = (key: string, value: unknown): void => {
-    // An aggregation the engine did not answer is left for the parse to
-    // refuse, and never pinned as an answer.
-    if (value === undefined) {
-      return;
-    }
     const json = JSON.stringify(value);
     const bytes = (key.length + json.length) * BYTES_PER_CODE_UNIT;
     forget(key);
@@ -194,29 +187,16 @@ export const createCorpusAggregateCache = ({
     }
   };
 
-  /**
-   * Cancellable requests isolate in-flight work so aborting one caller cannot
-   * cancel another's engine read. Successful settled answers remain shared.
-   */
   const reader = ({
     target,
     scope,
     load,
-    signal,
+    readable,
   }: CorpusAggregateReaderOptions): CorpusAggregateReader => {
-    const activeFlights =
-      signal === undefined
-        ? flights
-        : new Map<string, Promise<AggregationAnswer>>();
-    const outcome: CorpusAggregateCacheOutcome = {
-      hits: 0,
-      misses: 0,
-      sharedFlights: 0,
-    };
+    const outcome: CorpusAggregateCacheOutcome = { hits: 0, misses: 0 };
 
     const aggregate: CorpusAggregate = async ({ aggs, ...request }) => {
       const answered: [string, unknown][] = [];
-      const waits: [string, Promise<AggregationAnswer>][] = [];
       const missing: { name: string; key: string }[] = [];
       for (const [name, aggregation] of Object.entries(aggs)) {
         const key = aggregationKey({
@@ -227,63 +207,35 @@ export const createCorpusAggregateCache = ({
           aggregation,
         });
         const json = lookup(key);
-        if (json !== null) {
+        if (json === null) {
+          missing.push({ name, key });
+        } else {
           outcome.hits += 1;
           const cached: unknown = JSON.parse(json);
           answered.push([name, cached]);
-          continue;
         }
-        const flight = activeFlights.get(key);
-        if (flight !== undefined) {
-          outcome.sharedFlights += 1;
-          waits.push([name, flight]);
-          continue;
-        }
-        missing.push({ name, key });
       }
-
       if (missing.length > 0) {
         outcome.misses += missing.length;
-        const missingAggs = Object.fromEntries(
-          missing.map(({ name }) => [name, aggs[name]]),
-        );
-        const release = (): void => {
-          for (const { key } of missing) {
-            activeFlights.delete(key);
-          }
-        };
-        // Settled before any waiter resumes, so a request that follows a
-        // failure finds no flight to join and no entry to read.
-        const call = load({ ...request, aggs: missingAggs })
-          .then((answer) => {
-            if (Result.isOk(answer)) {
-              for (const { name, key } of missing) {
-                store(key, answer.value[name]);
-              }
-            }
-            return answer;
-          })
-          .finally(release);
-        for (const { name, key } of missing) {
-          const named = call.then((answer): AggregationAnswer =>
-            Result.isOk(answer)
-              ? Result.ok(answer.value[name])
-              : Result.err(answer.error),
-          );
-          activeFlights.set(key, named);
-          waits.push([name, named]);
-        }
-      }
-
-      const results = await Promise.all(
-        waits.map(async ([name, wait]) => ({ name, answer: await wait })),
-      );
-      for (const { name, answer } of results) {
+        const answer = await load({
+          ...request,
+          aggs: Object.fromEntries(
+            missing.map(({ name }) => [name, aggs[name]]),
+          ),
+        });
         if (Result.isError(answer)) {
           return answer;
         }
-        if (answer.value !== undefined) {
-          answered.push([name, answer.value]);
+        // An aggregation the engine did not answer, or answered in a form
+        // the reader refuses, is left for the reader and never kept.
+        for (const { name, key } of missing) {
+          const value = answer.value[name];
+          if (value !== undefined) {
+            if (readable(name, value)) {
+              store(key, value);
+            }
+            answered.push([name, value]);
+          }
         }
       }
       const aggregations: CorpusIndexAggregations =

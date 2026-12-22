@@ -6,6 +6,16 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
+import { Button } from "@stll/ui/button";
+import {
   Dialog,
   DialogFormState,
   DialogHeader,
@@ -23,6 +33,7 @@ import type { ManualTimeEntryValues } from "@/components/billing/manual-time-ent
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import { QuickEntryRefusal } from "@/components/quick-entry-refusal";
 import { emptyQuickEntryValues } from "@/components/quick-entry.logic";
+import { useQuickEntryMatter } from "@/components/use-quick-entry-matter";
 import { MatterCombobox } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -31,7 +42,6 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
 import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
-import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { useCreateExpense } from "@/lib/workspaces/mutations/expenses";
 import { useCreateTimeEntry } from "@/lib/workspaces/mutations/time-entries";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
@@ -63,7 +73,9 @@ const QuickEntryDialog = () => {
   const createExpense = useCreateExpense();
   const submitOnce = useSingleFlight();
   const matterId = useId();
-  const [matter, setMatter] = useState<MatterOption | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const selection = useQuickEntryMatter(() => setError(null));
+  const { matter } = selection;
   const [matterBaseline, setMatterBaseline] = useState<MatterOption | null>(
     null,
   );
@@ -72,7 +84,6 @@ const QuickEntryDialog = () => {
     defaults: emptyQuickEntryValues(localISODate()),
     revision: 0,
   });
-  const [error, setError] = useState<unknown>(null);
   const pending = createTime.isPending || createExpense.isPending;
 
   const saveTime = async (
@@ -164,10 +175,6 @@ const QuickEntryDialog = () => {
       setError(result.error);
       return;
     }
-    detached(
-      client.invalidateQueries({ queryKey: expensesQueryRoot(step.matter.id) }),
-      "quick-entry.invalidate-expenses",
-    );
     stellaToast.add({
       type: "success",
       title: t("billing.quickEntry.expenseSaved"),
@@ -194,7 +201,7 @@ const QuickEntryDialog = () => {
       <DialogPopup className="max-w-xl" finalFocus={returnFocus}>
         <DialogFormState
           dirty={matter?.id !== matterBaseline?.id}
-          onDiscard={() => setMatter(matterBaseline)}
+          onDiscard={() => selection.discardTo(matterBaseline)}
         />
         <DialogHeader>
           <DialogTitle>
@@ -218,13 +225,42 @@ const QuickEntryDialog = () => {
                   activeOrganizationId={user.activeOrganizationId}
                   userId={user.id}
                   id={matterId}
-                  onChange={(value) => {
-                    setMatter(value);
-                    setError(null);
-                  }}
+                  onChange={selection.request}
                   value={matter}
                 />
               </fieldset>
+              {selection.confirmation && (
+                <AlertDialog
+                  open
+                  onOpenChange={(open) => {
+                    if (!open) {
+                      selection.cancel();
+                    }
+                  }}
+                >
+                  <AlertDialogPopup>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        {t("common.unsavedChanges")}
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {t("common.unsavedLeaveConfirm")}
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogClose render={<Button variant="ghost" />}>
+                        {t("common.cancel")}
+                      </AlertDialogClose>
+                      <Button
+                        variant="destructive"
+                        onClick={selection.confirmation.discard}
+                      >
+                        {t("folio.discardChanges")}
+                      </Button>
+                    </AlertDialogFooter>
+                  </AlertDialogPopup>
+                </AlertDialog>
+              )}
               {settings !== undefined &&
                 settings.timeMinimumUnitMinutes > 1 && (
                   <p className="text-muted-foreground text-sm">
@@ -237,6 +273,7 @@ const QuickEntryDialog = () => {
                   workspaceId={matter.id}
                   userId={user.id}
                   defaultValues={step.defaults}
+                  dirtyRef={selection.dirtyRef}
                   autofocusDuration
                   narrativeRequired={settings?.timeNarrativeRequired ?? false}
                   pending={pending}
@@ -253,14 +290,12 @@ const QuickEntryDialog = () => {
             </>
           ) : (
             <Suspense fallback={<p>{t("common.loading")}</p>}>
-              <fieldset disabled={pending}>
-                <ExpenseForm
-                  workspaceId={step.matter.id}
-                  defaultValues={{ dateIncurred: step.date }}
-                  onSubmit={saveExpense}
-                  onCancel={closeDialog}
-                />
-              </fieldset>
+              <ExpenseForm
+                workspaceId={step.matter.id}
+                defaultValues={{ dateIncurred: step.date }}
+                onSubmit={saveExpense}
+                onCancel={closeDialog}
+              />
             </Suspense>
           )}
         </DialogPanel>

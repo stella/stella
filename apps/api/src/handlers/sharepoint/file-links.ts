@@ -613,8 +613,8 @@ export const readCurrentFile = async (
 
 /** A document's link as the link API reads and returns it. */
 const DOCUMENT_LINK_COLUMNS = {
-  id: sharepointFileLinks.id,
   entityId: sharepointFileLinks.entityId,
+  id: sharepointFileLinks.id,
   driveId: sharepointFileLinks.driveId,
   itemId: sharepointFileLinks.itemId,
   webUrl: sharepointFileLinks.webUrl,
@@ -630,6 +630,38 @@ const DOCUMENT_LINK_COLUMNS = {
   syncedVersionId: sharepointFileLinks.syncedVersionId,
   generation: sharepointFileLinks.generation,
 } as const;
+
+/** A missing matter document remains distinct from one with no link. */
+export const readDocumentWithLink = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityId,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    entityId: SafeId<"entity">;
+  },
+) => {
+  const rows = await tx
+    .select({ id: entities.id, link: DOCUMENT_LINK_COLUMNS })
+    .from(entities)
+    .leftJoin(
+      sharepointFileLinks,
+      and(
+        eq(sharepointFileLinks.workspaceId, entities.workspaceId),
+        eq(sharepointFileLinks.entityId, entities.id),
+      ),
+    )
+    .where(
+      and(
+        eq(entities.workspaceId, workspaceId),
+        eq(entities.id, entityId),
+        eq(entities.kind, "document"),
+      ),
+    )
+    .limit(1);
+  return rows.at(0);
+};
 
 /**
  * The link of one document, if it has one. A caller that writes it next

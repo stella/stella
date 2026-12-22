@@ -313,6 +313,30 @@ export const dropCaseLawSchema = async (
   await db.execute(sql`DROP SCHEMA ${sql.identifier(schemaName)} CASCADE`);
 };
 
+/**
+ * Empty a run's tables, named as {@link cloneCaseLawSchema} returned them,
+ * back to what it left in them: the one visibility revision row.
+ */
+export const emptyCaseLawSchema = async (
+  db: Executor,
+  schemaName: string,
+  tables: readonly string[],
+): Promise<void> => {
+  const schema = sql.identifier(schemaName);
+  const revision = getTableName(caseLawVisibilityRevision);
+  await db.execute(
+    sql`TRUNCATE ${sql.join(
+      tables
+        .filter((name) => name !== revision)
+        .map((name) => sql`${schema}.${sql.identifier(name)}`),
+      sql`, `,
+    )}`,
+  );
+  await db.execute(
+    sql`UPDATE ${schema}.${sql.identifier(revision)} SET "revision" = 0`,
+  );
+};
+
 /** Pin a transaction's unqualified table names to the run's copy. */
 export const useCaseLawSchema = async (
   tx: Pick<Transaction, "execute">,

@@ -2,11 +2,10 @@ import { panic, Result, TaggedError } from "better-result";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { API } from "tsrs/async";
-import { serverFS } from "tsrs/fs";
 import * as v from "valibot";
 
 import { waiverKey } from "./dated-waiver-core";
+import { parseOwner } from "./dated-waiver-owners";
 import type { DatedWaiver } from "./dated-waivers";
 
 export const REMOVAL_TITLE = "chore: remove verified dated waiver";
@@ -76,64 +75,15 @@ const MODULE_EXTENSIONS = new Set([
   ".mjs",
   ".cjs",
 ]);
-export const validateRemovalModules = async (
+export const validateRemovalModules = (
   files: Readonly<Record<string, string>>,
-): Promise<void> => {
+): void => {
   const failures: WaiverPublishFailure[] = [];
   for (const [file, content] of Object.entries(files)) {
     if (!MODULE_EXTENSIONS.has(path.extname(file))) {
       continue;
     }
-    const parsed = await Result.tryPromise(async () => {
-      const filename = path.resolve(file);
-      const config = path.resolve("tsconfig.__waiver-publish__.json");
-      const virtualFiles = new Map([
-        [filename, content],
-        [
-          config,
-          JSON.stringify({
-            files: [filename],
-            compilerOptions: {
-              allowJs: true,
-              noLib: true,
-              noResolve: true,
-              noEmit: true,
-            },
-          }),
-        ],
-      ]);
-      const api = new API({
-        cwd: process.cwd(),
-        fs: {
-          readFile: (name) => virtualFiles.get(name) ?? serverFS.useOS,
-          fileExists: (name) =>
-            virtualFiles.has(name) ? true : serverFS.useOS,
-          directoryExists: serverFS.useOS,
-          getAccessibleEntries: serverFS.useOS,
-          realpath: (name) =>
-            virtualFiles.has(name) ? serverFS.identity : serverFS.useOS,
-          stat: serverFS.useOS,
-          writeFile: serverFS.error,
-          removeFile: serverFS.error,
-        },
-      });
-      try {
-        const snapshot = await api.createSnapshot({ openProjects: [config] });
-        const project =
-          snapshot.getConfiguredProject(config) ??
-          panic("The generated module program did not open");
-        const diagnostics = await project.program.getSyntacticDiagnostics([
-          filename,
-        ]);
-        if (diagnostics.length > 0) {
-          throw new WaiverPublishError({
-            message: `Generated module has syntax diagnostics: ${file}: ${diagnostics.map(({ text }) => text).join("; ")}`,
-          });
-        }
-      } finally {
-        await api.close();
-      }
-    });
+    const parsed = Result.try(() => parseOwner(content, file));
     if (Result.isError(parsed)) {
       failures.push({ file, stage: "parse", cause: parsed.error });
     }
@@ -493,7 +443,7 @@ export const publishRemoval = async ({
   request,
   disarmExisting,
 }: PublishRemovalOptions): Promise<PublishedRemoval | undefined> => {
-  await validateRemovalModules(files);
+  validateRemovalModules(files);
   const { api } = removalLocation({ branch, repo });
   const title = proposalTitle(branch);
   const setRef = async (refBranch: string, sha: string): Promise<void> => {

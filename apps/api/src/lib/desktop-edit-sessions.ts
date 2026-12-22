@@ -1,16 +1,20 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-handoff";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { desktopEditSessions, workspaces } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
-import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
+import {
+  expiredDocxDraft,
+  liveDesktopEditSessionPredicates,
+} from "@/api/lib/desktop-edit-session-predicates";
 import {
   createOpaqueToken,
   hashOpaqueToken,
@@ -23,6 +27,7 @@ import type { CredentialPrincipal } from "@/api/lib/synthetic-principal/credenti
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 type AuthorizedDesktopEditSession = {
+  onExpiry: typeof desktopEditSessions.$inferSelect.onExpiry;
   entityId: SafeId<"entity">;
   fileName: string;
   fileType: DesktopEditFileType;
@@ -60,8 +65,16 @@ type DesktopEditSessionAuthorizationResult =
  *  by an hour across a DST transition. */
 export const SESSION_TOKEN_TTL_MS = DAY_IN_MS;
 
-export const computeTokenExpiresAt = () =>
-  new Date(Temporal.Now.instant().epochMilliseconds + SESSION_TOKEN_TTL_MS);
+// The native app keeps its own copy. A browser without a live events
+// connection should promptly stop blocking another editor after a crash.
+export const BROWSER_EDIT_LEASE_MS = 2 * 60_000;
+export const computeTokenExpiresAt = (
+  onExpiry: AuthorizedDesktopEditSession["onExpiry"],
+) =>
+  new Date(
+    Temporal.Now.instant().epochMilliseconds +
+      (onExpiry === "finalize" ? BROWSER_EDIT_LEASE_MS : SESSION_TOKEN_TTL_MS),
+  );
 
 export const createDesktopEditSessionToken = (
   principal: CredentialPrincipal,
@@ -97,14 +110,18 @@ export const refreshDesktopEditSessionLiveness = async (
 
   const updatedSessions = await tx
     .update(desktopEditSessions)
-    .set({ tokenExpiresAt: computeTokenExpiresAt() })
+    .set({
+      tokenExpiresAt: sql`case when ${desktopEditSessions.onExpiry} = 'finalize'
+        then ${computeTokenExpiresAt("finalize").toISOString()}::timestamptz
+        else ${computeTokenExpiresAt("expire").toISOString()}::timestamptz end`,
+    })
     .where(
-      and(
+      allOf([
         eq(desktopEditSessions.id, sessionId),
         eq(desktopEditSessions.createdBy, userId),
         eq(desktopEditSessions.sessionTokenHash, sessionTokenHash),
         ...liveDesktopEditSessionPredicates(new Date()),
-      ),
+      ]),
     )
     .returning({ id: desktopEditSessions.id });
 
@@ -152,14 +169,38 @@ export const authorizeDesktopEditSession = async (
 export const authorizeDesktopEditSessionWithDb = async (
   { sessionId, sessionToken }: AuthorizeDesktopEditSessionOptions,
   db: Pick<Transaction, "select">,
+): Promise<DesktopEditSessionAuthorizationResult> =>
+  await authorizeSession(
+    {
+      sessionId,
+      type: "client",
+      tokenHash: hashDesktopEditSessionToken(sessionToken),
+    },
+    db,
+  );
+
+type SessionAuthority = {
+  sessionId: SafeId<"desktopEditSession">;
+  tokenHash: string;
+} & ({ type: "client" } | { type: "expiry"; cutoff: Date });
+
+export const authorizeExpiredDocxDraft = async (
+  options: Extract<SessionAuthority, { type: "expiry" }>,
+  db: Pick<Transaction, "select">,
+) => await authorizeSession(options, db);
+
+const authorizeSession = async (
+  authority: SessionAuthority,
+  db: Pick<Transaction, "select">,
 ): Promise<DesktopEditSessionAuthorizationResult> => {
-  const tokenHash = hashDesktopEditSessionToken(sessionToken);
+  const { sessionId, tokenHash } = authority;
 
   const rows = await db
     .select({
       createdBy: desktopEditSessions.createdBy,
       entityId: desktopEditSessions.entityId,
       fileName: desktopEditSessions.fileName,
+      onExpiry: desktopEditSessions.onExpiry,
       fileType: desktopEditSessions.fileType,
       organizationId: workspaces.organizationId,
       organizationRole: member.role,
@@ -184,7 +225,14 @@ export const authorizeDesktopEditSessionWithDb = async (
         eq(member.organizationId, workspaces.organizationId),
       ),
     )
-    .where(eq(desktopEditSessions.id, sessionId))
+    .where(
+      and(
+        eq(desktopEditSessions.id, sessionId),
+        authority.type === "expiry"
+          ? expiredDocxDraft(authority.cutoff)
+          : undefined,
+      ),
+    )
     .limit(1);
 
   const session = rows.at(0);
@@ -200,7 +248,7 @@ export const authorizeDesktopEditSessionWithDb = async (
     };
   }
 
-  if (session.tokenExpiresAt < new Date()) {
+  if (authority.type === "client" && session.tokenExpiresAt < new Date()) {
     return {
       status: "token-expired",
     };
@@ -224,6 +272,7 @@ export const authorizeDesktopEditSessionWithDb = async (
     value: {
       entityId: session.entityId,
       fileName: session.fileName,
+      onExpiry: session.onExpiry,
       fileType: session.fileType,
       organizationId: session.organizationId,
       scopedDb: createRootScopedDb({
@@ -237,16 +286,7 @@ export const authorizeDesktopEditSessionWithDb = async (
   };
 };
 
-/**
- * The session creator's current access and any pending takeover request, read
- * in the session's own scoped transaction (see
- * {@link authorizeDesktopEditSession}). That scope pins the session's
- * workspace, so row visibility alone would not notice a revoked membership:
- * the database access rule decides it here. The requester's name is joined
- * through their membership of the same organization, so a requester who has
- * since left reads as no name.
- */
-export const readDesktopEditSessionEventState = async (
+export const canSessionCreatorStillEdit = async (
   tx: Pick<Transaction, "select">,
   sessionId: SafeId<"desktopEditSession">,
 ) => {
@@ -279,13 +319,23 @@ export const readDesktopEditSessionEventState = async (
     .limit(1);
 
   const session = sessions.at(0);
-  if (
-    !session ||
-    !canWriteWorkspaceEntities({
-      organizationRole: session.organizationRole,
-      reachesMatter: session.reachesMatter,
-    })
-  ) {
+  return session !== undefined && canWriteWorkspaceEntities(session);
+};
+
+/**
+ * The session creator's current access and any pending takeover request, read
+ * in the session's own scoped transaction (see
+ * {@link authorizeDesktopEditSession}). That scope pins the session's
+ * workspace, so row visibility alone would not notice a revoked membership:
+ * the database access rule decides it here. The requester's name is joined
+ * through their membership of the same organization, so a requester who has
+ * since left reads as no name.
+ */
+export const readDesktopEditSessionEventState = async (
+  tx: Pick<Transaction, "select">,
+  sessionId: SafeId<"desktopEditSession">,
+) => {
+  if (!(await canSessionCreatorStillEdit(tx, sessionId))) {
     return null;
   }
 
@@ -312,4 +362,31 @@ export const readDesktopEditSessionEventState = async (
   return {
     pendingRequest: pendingRequest ?? null,
   };
+};
+
+type VersionConflictOptions = {
+  session: Pick<
+    typeof desktopEditSessions.$inferSelect,
+    "fileType" | "onExpiry" | "baseVersionId"
+  >;
+  currentVersionId: SafeId<"entityVersion"> | null;
+  onConflict: "discard" | undefined;
+};
+
+/** A browser has no local copy. Only a second, explicit request can retire a divergent draft. */
+export const resolveEditVersionConflict = ({
+  session,
+  currentVersionId,
+  onConflict,
+}: VersionConflictOptions) => {
+  const diverged = session.baseVersionId !== currentVersionId;
+  const browser =
+    session.onExpiry === "finalize" && session.fileType === "docx";
+  if (onConflict === "discard") {
+    return diverged && browser ? "discard" : "stale";
+  }
+  if (!diverged) {
+    return "continue";
+  }
+  return browser ? "retain" : "cancel";
 };

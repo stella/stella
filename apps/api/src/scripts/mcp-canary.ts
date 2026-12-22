@@ -1,7 +1,3 @@
-/** Deployed MCP journeys. Diagnostics contain assertions, never response bodies.
- * Full mode registers a client; frequent mode uses existing client metadata.
- * Staging mints credentials from its smoke session and revokes them each run.
- */
 import { BASE_ERROR_CODES } from "@better-auth/core/error";
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -29,8 +25,14 @@ import {
   DESKTOP_ACCOUNT_POLICY,
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
 } from "@stll/api-contract/desktop-registry";
+import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
 import { SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET } from "@stll/api-contract/search";
 import { cliClientMetadataUrl } from "@stll/cli/client-metadata-document";
+/** Deployed MCP journeys. Diagnostics contain assertions, never response bodies.
+ * Full mode registers a client; frequent mode uses existing client metadata.
+ * Staging mints credentials from its smoke session and revokes them each run.
+ */
+import { pushEach } from "@stll/collections";
 import { printError } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
 import {
@@ -882,7 +884,6 @@ export const filteredSearchArguments = (nowMs: number) => {
 };
 
 const filteredSearchPayloadSchema = v.object({
-  status: v.optional(v.string()),
   searches: v.optional(
     v.array(
       v.object({
@@ -924,13 +925,7 @@ export const evaluateFilteredSearch = (
   if (!parsed.success) {
     return failed(name, "tool content is not a search result");
   }
-  const { status: answerStatus, searches } = parsed.output;
-  if (answerStatus === "running") {
-    return failed(
-      name,
-      `court ${court}: still running when the response deadline passed`,
-    );
-  }
+  const { searches } = parsed.output;
   if (searches?.length !== queries.length) {
     return failed(
       name,
@@ -1228,9 +1223,13 @@ export const evaluateAuthorize = ({
       return passed(name, "redirects to the application sign-in bridge");
     }
   }
+  const receipt = response.headers.get(REQUEST_ID_HEADER);
+  const detail = `${String(response.status)} without the application sign-in redirect`;
   return failed(
     name,
-    `${String(response.status)} without the application sign-in redirect`,
+    receipt !== null && /^req_[0-9a-f]{32}$/u.test(receipt)
+      ? `${detail} (request ${receipt})`
+      : detail,
   );
 };
 
@@ -1946,11 +1945,9 @@ export const runStagingCredentialJourneys = async (
     );
     const mintedToken = token;
     if (mintedToken) {
-      results.push(
-        ...(await runAuthenticatedProbes(
-          { baseUrl, token: mintedToken },
-          fetcher,
-        )),
+      pushEach(
+        results,
+        await runAuthenticatedProbes({ baseUrl, token: mintedToken }, fetcher),
       );
       if (load) {
         results.push(
@@ -1961,22 +1958,23 @@ export const runStagingCredentialJourneys = async (
         );
       }
     } else {
-      results.push(
+      pushEach(results, [
         ...AUTHENTICATED_PROBES.map(({ name }) =>
           skipped(name, "staging credential bootstrap failed"),
         ),
         ...(load
           ? [skipped(RELEASE_LOAD_PROBE, "staging credential bootstrap failed")]
           : []),
-      );
+      ]);
     }
     const browserCookie = sessionCookie;
     if (browserCookie) {
-      results.push(
-        ...(await runDesktopProbe(
+      pushEach(
+        results,
+        await runDesktopProbe(
           { baseUrl, sessionCookie: browserCookie },
           fetcher,
-        )),
+        ),
       );
     } else {
       results.push(
@@ -3497,8 +3495,9 @@ const run = async () => {
     })),
     ...(await runPublicProbes(baseUrl)),
   ];
-  results.push(
-    ...(await runRefreshJourney({
+  pushEach(
+    results,
+    await runRefreshJourney({
       baseUrl,
       frontendUrl: process.env["MCP_CANARY_FRONTEND_URL"],
       environment,
@@ -3515,10 +3514,11 @@ const run = async () => {
         process.env[
           MCP_CANARY_JOURNEY_CREDENTIALS.stagingSession.env.smokeSecret
         ],
-    })),
+    }),
   );
-  results.push(
-    ...(await runReviewAccountJourney({
+  pushEach(
+    results,
+    await runReviewAccountJourney({
       baseUrl,
       configuredBaseUrl:
         process.env[
@@ -3530,10 +3530,11 @@ const run = async () => {
       password:
         process.env[MCP_CANARY_JOURNEY_CREDENTIALS.reviewAccount.env.password],
       mode,
-    })),
+    }),
   );
-  results.push(
-    ...(await runResearchColumnJourney({
+  pushEach(
+    results,
+    await runResearchColumnJourney({
       baseUrl,
       environment,
       configuredBaseUrl:
@@ -3546,18 +3547,19 @@ const run = async () => {
       password:
         process.env[MCP_CANARY_JOURNEY_CREDENTIALS.reviewAccount.env.password],
       mode,
-    })),
+    }),
   );
   if (environment === "staging") {
-    results.push(
-      ...(await runStagingCredentialJourneys({
+    pushEach(
+      results,
+      await runStagingCredentialJourneys({
         baseUrl,
         smokeSecret:
           process.env[
             MCP_CANARY_JOURNEY_CREDENTIALS.stagingSession.env.smokeSecret
           ],
         load: process.env["MCP_CANARY_RELEASE_LOAD"] === "on",
-      })),
+      }),
     );
   } else {
     results.push(
@@ -3567,22 +3569,23 @@ const run = async () => {
       ),
     );
     if (token) {
-      results.push(...(await runAuthenticatedProbes({ baseUrl, token })));
+      pushEach(results, await runAuthenticatedProbes({ baseUrl, token }));
       // Daily: it samples every court, a few hundred tool calls.
       if (mode === "full") {
         const identity = await Result.tryPromise({
           try: async () => await runCaseLawIdentityProbes({ baseUrl, token }),
           catch: (error) => error,
         });
-        results.push(
-          ...(identity.isOk()
+        pushEach(
+          results,
+          identity.isOk()
             ? identity.value
             : [
                 failed(
                   "case-law identity",
                   describeProbeFailure(identity.error),
                 ),
-              ]),
+              ],
         );
       }
       results.push(
@@ -3592,8 +3595,9 @@ const run = async () => {
         ),
       );
     } else {
-      results.push(
-        ...AUTHENTICATED_PROBES.map(({ name }) =>
+      pushEach(
+        results,
+        AUTHENTICATED_PROBES.map(({ name }) =>
           skipped(name, "no MCP_CANARY_TOKEN configured"),
         ),
       );

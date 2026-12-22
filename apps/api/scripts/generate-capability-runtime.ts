@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 
 import { readRuntimeMode } from "@stll/runtime-mode";
 
-import { CAPABILITY_RUNTIME_INPUTS } from "../../../packages/scripts/src/generated-files";
+import {
+  CAPABILITY_CACHE_EXCLUSIONS,
+  CAPABILITY_RUNTIME_INPUTS,
+} from "../../../packages/scripts/src/generated-files";
 import { withGeneratedOutputCache } from "../../../packages/scripts/src/generated-output-cache";
 import { hasPreparedGeneratedSources } from "../../../packages/scripts/src/prepared-generated-sources";
 import { buildCapabilityCatalog } from "./export-capability-catalog";
@@ -39,7 +42,7 @@ if (
     root,
     name: "capability-runtime",
     environment: readRuntimeMode().nodeEnv,
-    inputs: CAPABILITY_RUNTIME_INPUTS,
+    inputs: [...CAPABILITY_RUNTIME_INPUTS, ...CAPABILITY_CACHE_EXCLUSIONS],
     outputs: ["apps/api/src/mcp/generated/**/*.ts"],
     generate: async () => {
       await generateCapabilityRuntime();

@@ -5,6 +5,8 @@
 
 import { panic } from "better-result";
 
+import { minOf } from "@stll/collections";
+
 import { letterOrdinal } from "@/api/lib/templates/house-style/designators";
 import type {
   DocxBlock,
@@ -518,8 +520,7 @@ const findZones = (
       ? identified - 1
       : identified;
   // Parties headed by a number begin at the first such line.
-  const firstParty =
-    partyHeads.size === 0 ? byDetails : Math.min(...partyHeads);
+  const firstParty = partyHeads.size === 0 ? byDetails : minOf(partyHeads);
   const marked = firstPosition(
     all,
     (Number.isFinite(firstParty) ? firstParty : title) + 1,

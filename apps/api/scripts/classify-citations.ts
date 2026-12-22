@@ -1,4 +1,6 @@
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { desc, eq, inArray, isNull } from "drizzle-orm";
+
+import { printError } from "@stll/errors";
 /**
  * Batch classify citation polarity.
  *
@@ -37,8 +39,7 @@ import { and, desc, eq, inArray, isNull } from "drizzle-orm";
  * reviewed citation.
  */
 
-import { printError } from "@stll/errors";
-
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawCitations,
   caseLawDecisions,
@@ -254,7 +255,7 @@ const main = async () => {
           caseLawDecisions,
           eq(caseLawDecisions.id, caseLawCitations.citingDecisionId),
         )
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(desc(caseLawCitations.createdAt))
         .limit(limit),
   );

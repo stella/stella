@@ -79,6 +79,19 @@ export const checkRequiredInvocationScope = (request: Request) => {
 };
 
 describe("handler contexts require explicit collaborators", () => {
+  test("each request has its own response status and headers", () => {
+    const collaborators = { audit: NO_AUDIT, safeDb: NO_DB, scopedDb: NO_DB };
+    const first = createTestHandlerContext(collaborators);
+    const second = createTestHandlerContext(collaborators);
+    expect(first.set).toEqual({ headers: {} });
+    first.set.status = 201;
+    first.set.headers["Retry-After"] = "2";
+    expect(second.set).toEqual({ headers: {} });
+    expect(
+      createTestHandlerContext({ ...collaborators, set: first.set }).set,
+    ).toBe(first.set);
+  });
+
   test("settings overrides remain local to the constructed caller", async () => {
     const collaborators = { audit: NO_AUDIT, safeDb: NO_DB, scopedDb: NO_DB };
     const defaults = createTestHandlerContext(collaborators);

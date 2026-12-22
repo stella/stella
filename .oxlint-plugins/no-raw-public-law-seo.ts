@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, isStringLiteral } from "./utils.ts";
 
@@ -20,7 +20,7 @@ const rawTemplateText = (node: unknown): string | null => {
   return typeof raw === "string" ? raw : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-public-law-seo" },
   rules: {
     "no-raw-public-law-seo": {
@@ -48,4 +48,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

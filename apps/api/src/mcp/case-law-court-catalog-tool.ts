@@ -13,7 +13,6 @@ import { courtTierLabelFromMap } from "@/api/lib/case-law/court-weights";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
 import { CASE_LAW_COURT_CATALOG_PROJECTION } from "@/api/lib/chat/case-law-court-catalog-projection";
-import { LIMITS } from "@/api/lib/limits";
 import { runBoundedRequestStep } from "@/api/lib/load/request-latency-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -138,9 +137,7 @@ const listCourtsTool: TypedMcpToolHandler<CourtCatalog> = async ({
     return validationErrorResult(parsed.issues);
   }
   const { country, cursor } = parsed.output;
-  const limit = normalizeTenantPageLimit(
-    parsed.output.limit ?? LIMITS.mcpListPageSizeMax,
-  );
+  const limit = normalizeTenantPageLimit(parsed.output.limit);
   const after = cursor === undefined ? null : decodeCourtCursor(cursor);
   if (cursor !== undefined && after === null) {
     return invalidCursorResult({ cursor, tool: LIST_CASE_LAW_COURTS_TOOL });

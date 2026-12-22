@@ -1,6 +1,8 @@
 import type { Identity as AccountIdentity } from "./account";
 import type { Identity as AccountDeletionRequestIdentity } from "./accountDeletionRequest";
 import type { Identity as AccountExportIdentity } from "./accountExport";
+import type { Identity as AgentSkillIdentity } from "./agentSkill";
+import type { Identity as AgentSkillProposalIdentity } from "./agentSkillProposal";
 import type { Identity as AutomatedFlowRunCapIdentity } from "./automatedFlowRunCap";
 import type { Identity as BillingCodeCapacityIdentity } from "./billingCodeCapacity";
 import type { Identity as BillingDraftSettingsIdentity } from "./billingDraftSettings";
@@ -69,6 +71,8 @@ export type AggregateIdentities = {
   "account": AccountIdentity;
   "accountDeletionRequest": AccountDeletionRequestIdentity;
   "accountExport": AccountExportIdentity;
+  "agentSkill": AgentSkillIdentity;
+  "agentSkillProposal": AgentSkillProposalIdentity;
   "automatedFlowRunCap": AutomatedFlowRunCapIdentity;
   "billingCodeCapacity": BillingCodeCapacityIdentity;
   "billingDraftSettings": BillingDraftSettingsIdentity;

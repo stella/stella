@@ -13,7 +13,7 @@
 //   <Input autoFocus />
 //   <div contentEditable ref={(node) => node?.focus()} />
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 const AUTOFOCUSED_ELEMENTS = new Set(["button", "input", "select", "textarea"]);
 
@@ -23,7 +23,7 @@ const MESSAGE =
   "(`contentEditable` or `tabIndex`), then focus it from a ref callback " +
   "(`ref={(node) => node?.focus()}`).";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-inert-autofocus" },
   rules: {
     "no-inert-autofocus": {
@@ -57,4 +57,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -546,6 +546,11 @@ describe("policy coverage", () => {
     // request-role policy; an owner-run trigger writes it and the scheduler
     // drains it, so tenant CRUD policies do not apply.
     "agent_skill_original_cleanup_requests",
+    // The owner-only policy and absence of request grants are checked below.
+    "agent_skill_law_jobs",
+    // Work list of deleted matters, written and read by the owner connection
+    // only: no policy admits the request role, which holds no grant on it.
+    "matter_deletion_remainders",
     "invitation", // auth table, no RLS
     "member", // auth table, no RLS
     // The anonymization catalog tables carry a nullable workspace_id
@@ -1067,6 +1072,10 @@ describe("policy coverage", () => {
       "storage-erasure outbox: references no ancestor so cleanup survives owner deletion (apps/api/src/db/schema/entities.test.ts)",
     ],
     [
+      "matter_deletion_remainders",
+      "work list of matters already deleted: its workspace_id names a row that is gone, so a reference could never hold",
+    ],
+    [
       "notifications",
       "awareness pointer whose nullable workspace_id is a deep link surviving matter deletion; the pair needs ON DELETE SET NULL (workspace_id), which drizzle cannot declare",
     ],
@@ -1147,15 +1156,16 @@ describe("policy coverage", () => {
     }
   });
 
-  test("chat content repair receipts admit only the owning role", async () => {
-    const table = "chat_content_v3_backfill_receipts";
-    const result = await testDb.execute<{
-      command: string;
-      permissive: boolean;
-      roles: string;
-      using_expr: string | null;
-      check_expr: string | null;
-    }>(sql`
+  test.each(["chat_content_v3_backfill_receipts", "agent_skill_law_jobs"])(
+    "%s admits only the owning role",
+    async (table) => {
+      const result = await testDb.execute<{
+        command: string;
+        permissive: boolean;
+        roles: string;
+        using_expr: string | null;
+        check_expr: string | null;
+      }>(sql`
       SELECT p.polcmd AS command,
              p.polpermissive AS permissive,
              p.polroles::text AS roles,
@@ -1164,23 +1174,24 @@ describe("policy coverage", () => {
       FROM pg_policy p
       WHERE p.polrelid = ${table}::regclass
     `);
-    expect(result.rows).toHaveLength(1);
-    const policy = result.rows.at(0);
-    expect(policy).toMatchObject({
-      command: "*",
-      permissive: true,
-      roles: "{0}",
-    });
-    // Both sides compare the session role with the table's owner, nothing else.
-    const ownerOnly = `(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid
+      expect(result.rows).toHaveLength(1);
+      const policy = result.rows.at(0);
+      expect(policy).toMatchObject({
+        command: "*",
+        permissive: true,
+        roles: "{0}",
+      });
+      // Both sides compare the session role with the table's owner, nothing else.
+      const ownerOnly = `(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid
    FROM pg_class
   WHERE (pg_class.oid = ('${table}'::regclass)::oid)))`;
-    expect(policy?.using_expr).toBe(ownerOnly);
-    expect(policy?.check_expr).toBe(ownerOnly);
-    expect(
-      privilegesForTable(await fetchStellaTablePrivileges(testDb), table),
-    ).toEqual([]);
-  });
+      expect(policy?.using_expr).toBe(ownerOnly);
+      expect(policy?.check_expr).toBe(ownerOnly);
+      expect(
+        privilegesForTable(await fetchStellaTablePrivileges(testDb), table),
+      ).toEqual([]);
+    },
+  );
 
   test("every table with organization_id (org-only) has org policies", async () => {
     const scoped = await fetchScopedTables(testDb);
@@ -1201,6 +1212,13 @@ describe("policy coverage", () => {
     for (const table of orgOnlyTables) {
       const tablePolicies = policies.filter((p) => p.table_name === table);
       const cmds = new Set(tablePolicies.map((p) => p.command));
+      if (table === "agent_skill_citations") {
+        expect(cmds).toEqual(new Set(["r", "a", "d"]));
+        expect(
+          privilegesForTable(await fetchStellaTablePrivileges(testDb), table),
+        ).toEqual(["DELETE", "INSERT", "SELECT"]);
+        continue;
+      }
       if (SELECT_ONLY.has(table)) {
         // A restrictive policy only narrows access, so the permissive set
         // alone decides which commands the application role may run.
@@ -2010,6 +2028,7 @@ describe("policy coverage", () => {
         .map((p) => p.column_name)
         .toSorted(),
     ).toEqual([
+      "enabled",
       "last_sync_at",
       "observation_order",
       "sync_cursor",

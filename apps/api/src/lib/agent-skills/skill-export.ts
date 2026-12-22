@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import {
   SKILL_EXPORT_TOO_LARGE_CODE,
@@ -40,7 +40,7 @@ const ORIGINAL_READ_TIMEOUT_MS = 30_000;
  * `report.pdf` becomes `report.md`, or `report.pdf.md` when that is taken,
  * or the first free `report-2.md`, `report-3.md` and so on.
  */
-const exportedResourcePath = (
+export const exportedResourcePath = (
   path: string,
   taken: ReadonlySet<string>,
 ): string => {
@@ -128,6 +128,9 @@ type LoadedSkillPackage = SkillPackageSource & {
   resourceCount: number;
 };
 
+type SkillFileSelection =
+  { folder: string } | { resourceIds: readonly SafeId<"agentSkillResource">[] };
+
 /**
  * One skill as the package it exports to, read in one transaction under the
  * caller's row security: a skill the caller cannot read (another member's
@@ -140,10 +143,12 @@ export const loadSkillPackageSource = async (
   {
     organizationId,
     skillId,
+    selection,
     userId,
   }: {
     organizationId: SafeId<"organization">;
     skillId: SafeId<"agentSkill">;
+    selection?: SkillFileSelection;
     userId: SafeId<"user">;
   },
 ): Promise<Result<LoadedSkillPackage, HandlerError>> => {
@@ -190,6 +195,13 @@ export const loadSkillPackageSource = async (
   // silently, so a skill past it is refused below. Each file's text and its
   // original come from the same row read, so an edit committing during the
   // export cannot pair the old text with the new original state.
+  const ids =
+    selection && "resourceIds" in selection
+      ? [...new Set(selection.resourceIds)]
+      : undefined;
+  const folder =
+    selection && "folder" in selection ? `${selection.folder}/` : undefined;
+  const filter = ids ? inArray(agentSkillResources.id, ids) : undefined;
   const read = await readBounded(
     tx
       .select({
@@ -201,12 +213,32 @@ export const loadSkillPackageSource = async (
         sizeBytes: agentSkillResources.originalSizeBytes,
       })
       .from(agentSkillResources)
-      .where(eq(agentSkillResources.skillId, skillId))
+      .where(
+        and(
+          eq(agentSkillResources.skillId, skillId),
+          filter,
+          folder
+            ? sql`starts_with(${agentSkillResources.path}, ${folder})`
+            : undefined,
+        ),
+      )
       .orderBy(asc(agentSkillResources.path)),
     LIMITS.agentSkillResourcesPerSkill,
   );
   if (read.type === "overflow") {
     return Result.err(skillTooLargeToExport());
+  }
+  if (
+    selection &&
+    (!read.rows.length || (ids && read.rows.length !== ids.length))
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        code: "not_found",
+        message: "Refresh the skill and select the files again.",
+      }),
+    );
   }
   const rows = read.rows.map(({ content, path, ...columns }) => ({
     content,
@@ -234,7 +266,9 @@ export const loadSkillPackageSource = async (
       kept.push({ original, path });
       continue;
     }
-    const exported = exportedResourcePath(path, taken);
+    // Resource downloads keep the tree path. Only an installable package
+    // needs Markdown names and matching references for extracted text.
+    const exported = selection ? path : exportedResourcePath(path, taken);
     taken.add(exported);
     if (exported !== path) {
       renamed.set(path, exported);
@@ -282,6 +316,45 @@ export const readStoredSkillOriginal: SkillOriginalReader = async ({
     signal,
   });
 
+export const readVerifiedSkillOriginal = async (
+  original: SkillResourceOriginal,
+  organizationId: SafeId<"organization">,
+  readObject: SkillOriginalReader,
+): Promise<Result<Uint8Array<ArrayBuffer>, HandlerError>> => {
+  const read = await Result.tryPromise(
+    async () =>
+      await readObject({
+        key: original.s3Key,
+        organizationId,
+        signal: AbortSignal.timeout(ORIGINAL_READ_TIMEOUT_MS),
+      }),
+  );
+  if (Result.isError(read)) {
+    return Result.err(
+      new HandlerError({
+        status: 503,
+        code: "upstream_unavailable",
+        message: "A file of the skill could not be read. Retry the request.",
+        cause: read.error,
+      }),
+    );
+  }
+  const bytes = new Uint8Array(read.value);
+  if (
+    bytes.byteLength !== original.sizeBytes ||
+    sha256Hex(bytes) !== original.sha256
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 500,
+        code: "internal_error",
+        message: "A stored file of the skill no longer matches its record.",
+      }),
+    );
+  }
+  return Result.ok(bytes);
+};
+
 /**
  * The package source with every original's bytes in place, each checked
  * against the digest and size recorded when it was stored. An original that
@@ -299,37 +372,15 @@ export const withSkillOriginals = async ({
 }): Promise<Result<SkillPackageSource, HandlerError>> => {
   const originals: SkillArchiveEntry[] = [];
   for (const { original, path } of loaded.originals) {
-    const read = await Result.tryPromise(
-      async () =>
-        await readObject({
-          key: original.s3Key,
-          organizationId,
-          signal: AbortSignal.timeout(ORIGINAL_READ_TIMEOUT_MS),
-        }),
+    const result = await readVerifiedSkillOriginal(
+      original,
+      organizationId,
+      readObject,
     );
-    if (Result.isError(read)) {
-      return Result.err(
-        new HandlerError({
-          status: 503,
-          code: "upstream_unavailable",
-          message: "A file of the skill could not be read. Retry the export.",
-          cause: read.error,
-        }),
-      );
+    if (Result.isError(result)) {
+      return Result.err(result.error);
     }
-    const bytes = new Uint8Array(read.value);
-    if (
-      bytes.byteLength !== original.sizeBytes ||
-      sha256Hex(bytes) !== original.sha256
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 500,
-          code: "internal_error",
-          message: "A stored file of the skill no longer matches its record.",
-        }),
-      );
-    }
+    const bytes = result.value;
     originals.push({ bytes, path });
   }
   return Result.ok({
@@ -344,9 +395,12 @@ export const withSkillOriginals = async ({
 /** The package as zip bytes; `.zip` and `.skill` hold the same archive. */
 export const writeSkillPackageArchive = async (
   source: SkillPackageSource,
-): Promise<Uint8Array> => {
+): Promise<Uint8Array> => await writeSkillArchive(buildSkillPackage(source));
+
+export const writeSkillArchive = async (
+  entries: readonly SkillArchiveEntry[],
+) => {
   const zip = new ZipArchive();
-  const entries: SkillArchiveEntry[] = buildSkillPackage(source);
   for (const entry of entries) {
     zip.set(entry.path, entry.bytes);
   }

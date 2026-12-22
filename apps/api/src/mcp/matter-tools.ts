@@ -2,10 +2,16 @@ import { panic, Result } from "better-result";
 import { and, eq, or } from "drizzle-orm";
 import * as v from "valibot";
 
-import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
+import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+  type AgentInputRefusalReason,
+} from "@stll/agent-input";
 import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
   CONTACT_TYPES,
+  DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
   RESOURCE_TYPE,
   resourceRef,
   WORKSPACE_CONTACT_ROLES,
@@ -45,6 +51,7 @@ import { member, user } from "@/api/db/auth-schema";
 import {
   abortableTx,
   abortTransaction,
+  resultTx,
   safeDbFromScoped,
 } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -77,6 +84,7 @@ import {
   BUSINESS_REGISTRY_SLUGS,
   describeRegistrySelection,
   LOOKUP_DETAIL_DESCRIPTION,
+  type RegistrySelectionFields,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
@@ -91,6 +99,7 @@ import {
 } from "@/api/lib/business-registries/facility-filter";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
 import {
+  DEFAULT_SANCTIONS_COMPANY_ID_COUNTRY,
   POLISH_SANCTIONS_COVERAGE_NOTE,
   SANCTIONS_COMPANY_ID_COUNTRIES,
 } from "@/api/lib/business-registries/sanctions-check-vocabulary";
@@ -107,6 +116,7 @@ import {
   SAVE_MATTER_PROJECTION,
   SAVE_TASK_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import {
   emailColumnMatches,
   normalizeEmail,
@@ -131,7 +141,10 @@ import {
   brandPersistedWorkspaceContactId,
 } from "@/api/lib/safe-id-boundaries";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
-import { TASK_ASSIGNEE_FILTERS } from "@/api/lib/tasks/assigned";
+import {
+  TASK_ASSIGNEE_FILTER,
+  TASK_ASSIGNEE_FILTERS,
+} from "@/api/lib/tasks/assigned";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import {
   nativeTaskInputUsesLegalLists,
@@ -393,6 +406,18 @@ const handleSaveMatterTool: TypedMcpToolHandler<
     return notFoundResult("Matter not found or not accessible");
   }
 
+  const changes = {
+    ...(input.name === undefined ? {} : { name: input.name }),
+    ...(input.client_id === undefined
+      ? {}
+      : { clientId: brandPersistedContactId(input.client_id) }),
+    ...(input.reference === undefined ? {} : { reference: input.reference }),
+    ...(input.billing_reference === undefined
+      ? {}
+      : { billingReference: input.billing_reference }),
+    ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
+  };
+  const editsMatter = Object.keys(changes).length > 0;
   // Archived matters are read-only except for an unarchive. The only save_matter
   // request allowed on an archived matter is a pure status:"active" flip
   // (mirrors the HTTP unarchive route, which is the sole mutation mounted
@@ -400,12 +425,7 @@ const handleSaveMatterTool: TypedMcpToolHandler<
   // already-archived matter, is rejected before touching the backing handlers.
   if (!workspaceAcceptsWrites(getWorkspaceStatus({ context, workspaceId }))) {
     const isPureUnarchive =
-      input.status === WORKSPACE_STATUS.active &&
-      input.name === undefined &&
-      input.client_id === undefined &&
-      input.reference === undefined &&
-      input.billing_reference === undefined &&
-      input.visibility === undefined;
+      input.status === WORKSPACE_STATUS.active && !editsMatter;
     if (!isPureUnarchive) {
       if (input.status === WORKSPACE_STATUS.archived) {
         return errorResult("Matter is already archived");
@@ -416,79 +436,54 @@ const handleSaveMatterTool: TypedMcpToolHandler<
 
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
 
-  if (
-    input.name !== undefined ||
-    input.client_id !== undefined ||
-    input.reference !== undefined ||
-    input.billing_reference !== undefined ||
-    input.visibility !== undefined
-  ) {
-    const updated = await Result.gen(() =>
-      updateWorkspaceHandler({
-        actor: {
-          userId: context.userId,
-          authority: mcpMemberAuthority(context),
-        },
-        safeDb: context.safeDb,
-        organizationId: context.organizationId,
-        workspaceId,
-        recordAuditEvent,
-        body: {
-          ...(input.name === undefined ? {} : { name: input.name }),
-          ...(input.client_id === undefined
-            ? {}
-            : { clientId: brandPersistedContactId(input.client_id) }),
-          ...(input.reference === undefined
-            ? {}
-            : { reference: input.reference }),
-          ...(input.billing_reference === undefined
-            ? {}
-            : { billingReference: input.billing_reference }),
-          ...(input.visibility === undefined
-            ? {}
-            : { visibility: input.visibility }),
-          ...(input.confirm_widening === undefined
-            ? {}
-            : { confirmWidening: true }),
-        },
-      }),
-    );
-    if (Result.isError(updated)) {
-      return internalFailureResult(
-        updated.error,
-        "mcp.handleSaveMatterTool.updated_error",
+  const applyChanges = async (safeDb: SafeDb) => {
+    const write = { safeDb, workspaceId, recordAuditEvent };
+    if (editsMatter) {
+      const updated = await Result.gen(() =>
+        updateWorkspaceHandler({
+          actor: {
+            userId: context.userId,
+            authority: mcpMemberAuthority(context),
+          },
+          ...write,
+          organizationId: context.organizationId,
+          body: {
+            ...changes,
+            ...(input.confirm_widening === undefined
+              ? {}
+              : { confirmWidening: true }),
+          },
+        }),
       );
+      if (updated.isErr()) {
+        return updated;
+      }
     }
-  }
+    if (input.status === WORKSPACE_STATUS.archived) {
+      return await Result.gen(() => archiveWorkspaceHandler(write));
+    }
+    if (input.status === WORKSPACE_STATUS.active) {
+      return await Result.gen(() => unarchiveWorkspaceHandler(write));
+    }
+    return Result.ok(undefined);
+  };
 
-  if (input.status === WORKSPACE_STATUS.archived) {
-    const archived = await Result.gen(() =>
-      archiveWorkspaceHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        recordAuditEvent,
-      }),
+  const saved =
+    editsMatter && input.status !== undefined
+      ? await resultTx(context.safeDb, async (tx) => {
+          // Archive checks timers after taking the lifecycle key. Take it before
+          // the metadata update locks the same matter row.
+          await lockWorkspaceLifecycle(tx, workspaceId);
+          return await applyChanges(
+            safeDbFromScoped(async (run) => await run(tx)),
+          );
+        })
+      : await applyChanges(context.safeDb);
+  if (saved.isErr()) {
+    return internalFailureResult(
+      saved.error,
+      "mcp.handleSaveMatterTool.updated_error",
     );
-    if (Result.isError(archived)) {
-      return internalFailureResult(
-        archived.error,
-        "mcp.handleSaveMatterTool.archived_error",
-      );
-    }
-  } else if (input.status === WORKSPACE_STATUS.active) {
-    const unarchived = await Result.gen(() =>
-      unarchiveWorkspaceHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        recordAuditEvent,
-      }),
-    );
-    if (Result.isError(unarchived)) {
-      return internalFailureResult(
-        unarchived.error,
-        "mcp.handleSaveMatterTool.unarchived_error",
-      );
-    }
   }
 
   return toolDataResult(
@@ -1159,13 +1154,13 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     legal_jurisdiction: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description("GLEIF name search: ISO country or subdivision code."),
+        v.description("GLEIF name search: ISO country or subdivision code"),
       ),
     ),
     location: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description("FDIC name search: HQ city, state code or both."),
+        v.description("us-fdic name search: HQ city and/or state code"),
       ),
     ),
     detail: v.optional(
@@ -1173,6 +1168,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
         v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
         v.description(LOOKUP_DETAIL_DESCRIPTION),
       ),
+      DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
     ),
     facility: v.optional(
       v.pipe(
@@ -1195,11 +1191,15 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     return validationErrorResult(parsed.issues);
   }
 
-  const invalidRegistrySelection = validateRegistryLookupSelection(
-    parsed.output.registry,
-    parsed.output.detail,
-    parsed.output.query,
-  );
+  const invalidRegistrySelection = validateRegistryLookupSelection({
+    registry: parsed.output.registry,
+    detail: parsed.output.detail,
+    query: parsed.output.query,
+    fields: {
+      query: "query",
+      detail: "detail",
+    } satisfies RegistrySelectionFields<typeof parsed.output>,
+  });
   if (invalidRegistrySelection) {
     return internalFailureResult(
       invalidRegistrySelection,
@@ -1275,8 +1275,9 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number.",
+        "ID country: CZ, SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number.",
       ),
+      DEFAULT_SANCTIONS_COMPANY_ID_COUNTRY,
     ),
   }),
   v.strictObject({
@@ -1367,9 +1368,26 @@ export const CHECK_COUNTERPARTY_ARGS_SCHEMA = nullAsAbsent(
   checkCounterpartyInputSchema,
 );
 
-const invalidCounterpartySubject = (message: string, hint: string) =>
+/** A refused subject names the `subject` property it refuses and why. */
+const invalidCounterpartySubject = ({
+  property,
+  reason,
+  message,
+  hint,
+}: {
+  property: "country" | "nationality_codes";
+  reason: AgentInputRefusalReason;
+  message: string;
+  hint: string;
+}) =>
   Result.err(
-    new HandlerError({ status: 400, code: "validation_error", message, hint }),
+    new HandlerError({
+      status: 400,
+      code: "validation_error",
+      message,
+      hint,
+      issues: [{ path: `subject.${property}`, message, reason }],
+    }),
   );
 
 /** The subject as the shared check reads it, from the tool's snake_case input. */
@@ -1378,17 +1396,19 @@ export const toCounterpartyCheckSubject = (
 ): Result<CounterpartyCheckSubject, HandlerError> => {
   switch (subject.type) {
     case "company-id": {
-      const country = subject.country ?? "CZ";
+      const { country } = subject;
       return includes(SANCTIONS_COMPANY_ID_COUNTRIES, country)
         ? Result.ok({
             type: "company-id",
             value: subject.company_id,
             country,
           })
-        : invalidCounterpartySubject(
-            `Company IDs from ${country} are not read`,
-            "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
-          );
+        : invalidCounterpartySubject({
+            property: "country",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            message: `Company IDs from ${country} are not read`,
+            hint: "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
+          });
     }
     case "tax-id": {
       return Result.ok({ type: "tax-id", value: subject.tax_id });
@@ -1397,10 +1417,12 @@ export const toCounterpartyCheckSubject = (
       const codes = subject.nationality_codes ?? [];
       const nationalityCodes = codes.filter(isCountryCode);
       if (nationalityCodes.length !== codes.length) {
-        return invalidCounterpartySubject(
-          "Nationalities must be ISO 3166-1 alpha-2 country codes",
-          'Send each nationality as a two-letter code, e.g. "CZ".',
-        );
+        return invalidCounterpartySubject({
+          property: "nationality_codes",
+          reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+          message: "Nationalities must be ISO 3166-1 alpha-2 country codes",
+          hint: 'Send each nationality as a two-letter code, e.g. "CZ".',
+        });
       }
       return personDateOfBirth({
         birthDate: subject.birth_date,
@@ -1531,9 +1553,10 @@ const listTasksArgsSchema = nullAsAbsent(
       v.pipe(
         v.picklist(TASK_ASSIGNEE_FILTERS),
         v.description(
-          "'me': your assignments; 'unassigned': tasks with no assignee. Default 'any'",
+          "'me': your assignments; 'unassigned': tasks with no assignee",
         ),
       ),
+      TASK_ASSIGNEE_FILTER.ANY,
     ),
     date_from: v.optional(
       v.pipe(
@@ -1560,10 +1583,9 @@ const listTasksArgsSchema = nullAsAbsent(
     limit: v.optional(
       v.pipe(
         positiveIntegerSchema(LIMITS.myTasksPageSizeMax),
-        v.description(
-          `Max tasks to return (default ${LIMITS.myTasksPageSizeDefault})`,
-        ),
+        v.description("Max tasks to return"),
       ),
+      LIMITS.myTasksPageSizeDefault,
     ),
     cursor: cursorInput({
       description: "nextCursor from the previous page",
@@ -1938,10 +1960,22 @@ const saveTaskArgsSchema = nullAsAbsent(
       ["name"],
     ),
     v.partialCheck(
-      [["task_id"], ["description"]],
-      ({ task_id, description }) =>
-        task_id === undefined || description === undefined,
-      "description applies when creating",
+      [["task_id"], ["list_id"], ["list_section_id"], ["description"]],
+      ({ task_id, list_id, list_section_id, description }) =>
+        task_id === undefined ||
+        (list_id === undefined &&
+          list_section_id === undefined &&
+          description === undefined),
+      "list_id, list_section_id and description apply only when creating a task",
+    ),
+    v.forward(
+      v.partialCheck(
+        [["list_id"], ["list_section_id"]],
+        ({ list_id, list_section_id }) =>
+          list_section_id === undefined || list_id !== undefined,
+        "list_section_id requires list_id",
+      ),
+      ["list_section_id"],
     ),
     v.forward(
       v.partialCheck(
@@ -2803,6 +2837,9 @@ const MATTER_TOOL_DEFINITIONS = [
       "link_matter_contact. Use query to search display names and type to filter " +
       "people or organizations.",
     inputSchema: listContactsArgsSchema,
+    inputAbsence: {
+      type: AGENT_INPUT_ABSENCE.noFilter,
+    },
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },
     readClass: "tenant",
@@ -2901,6 +2938,19 @@ const MATTER_TOOL_DEFINITIONS = [
       "Look up a company in a public business register. Returned IDs are register IDs. " +
       "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
+    inputAbsence: {
+      legal_jurisdiction: AGENT_INPUT_ABSENCE.noFilter,
+      location: AGENT_INPUT_ABSENCE.noFilter,
+      "facility.city": AGENT_INPUT_ABSENCE.noFilter,
+      "facility.street": AGENT_INPUT_ABSENCE.noFilter,
+      "facility.cadastre": AGENT_INPUT_ABSENCE.noFilter,
+      "facility.licence_type": AGENT_INPUT_ABSENCE.noFilter,
+      "facility.status": AGENT_INPUT_ABSENCE.noFilter,
+      "facility.min_electric_mw": AGENT_INPUT_ABSENCE.noFilter,
+      "facility.max_electric_mw": AGENT_INPUT_ABSENCE.noFilter,
+      "facility.min_thermal_mw": AGENT_INPUT_ABSENCE.noFilter,
+      "facility.max_thermal_mw": AGENT_INPUT_ABSENCE.noFilter,
+    },
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },
     readClass: "tenant",
@@ -2924,6 +2974,10 @@ const MATTER_TOOL_DEFINITIONS = [
       " The Ministry request ID documents the checked date." +
       ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
     inputSchema: CHECK_COUNTERPARTY_ARGS_SCHEMA,
+    // Left out, the check reads today in the register's own time zone.
+    inputAbsence: {
+      as_of: AGENT_INPUT_ABSENCE.derived,
+    },
     inputNormalization: {
       check: { kind: AGENT_INPUT_NORMALIZATION_KIND.enum },
       as_of: { kind: AGENT_INPUT_NORMALIZATION_KIND.date },
@@ -2967,6 +3021,10 @@ const MATTER_TOOL_DEFINITIONS = [
       'detail "full" adds the task\'s ' +
       "fields, assignees, and linked entities.",
     inputSchema: listTasksArgsSchema,
+    inputAbsence: {
+      matter_id: AGENT_INPUT_ABSENCE.noFilter,
+      status: AGENT_INPUT_ABSENCE.noFilter,
+    },
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },
     readClass: "tenant",

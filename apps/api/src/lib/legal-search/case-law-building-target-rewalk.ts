@@ -25,6 +25,12 @@ import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { caseLawDecisions, corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockCorpusIndexGenerationShared } from "@/api/lib/db/aggregate-lock/corpus-projection";
+import { isActiveCorpusIndexGenerationStatus } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  corpusIndexDateWalkPendingMessage,
+  readPendingCorpusIndexDateWalksTx,
+} from "@/api/lib/legal-search/corpus-index-date-walk-gate";
 import {
   corpusIndexManifestIsPartial,
   requireCorpusIndexManifest,
@@ -76,6 +82,21 @@ export const rewalkBuildingTargetBatchTx = async (
     return panic(
       `${generation} is not a partial generation: its desired state is seeded by the bootstrap sweep`,
     );
+  }
+  // A route walked by date takes its states in date order first, so every
+  // mode of an active generation is refused before it reads a decision while
+  // a walk has not completed. The registry row stays share-locked to commit:
+  // a status change (which deletes the walks) cannot land under the page.
+  const target = { family: "case_law", generation } as const;
+  const registered = await lockCorpusIndexGenerationShared(tx, target);
+  if (
+    registered !== undefined &&
+    isActiveCorpusIndexGenerationStatus(registered.status)
+  ) {
+    const walks = await readPendingCorpusIndexDateWalksTx(tx, target, manifest);
+    if (walks.length > 0) {
+      return panic(corpusIndexDateWalkPendingMessage(target, walks));
+    }
   }
   // The jurisdictions the target upserts: its scope less its erase-only
   // routes, which the bootstrap page leaves alone too, so a dry run counts
@@ -147,6 +168,10 @@ export const rewalkBuildingTargetBatchTx = async (
     seedLimit: limit,
     ...(afterEntityId === null ? {} : { afterEntityId }),
   });
+  if (seeded.status === "date_walk_pending") {
+    // For an active generation, asked above under the same share lock.
+    return panic(seeded.message);
+  }
   return {
     ...counts,
     seeded: seeded.status === "advanced" ? seeded.seededCount : 0,

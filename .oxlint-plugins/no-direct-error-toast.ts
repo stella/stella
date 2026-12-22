@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -165,7 +165,7 @@ const containsErrorType = (
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-error-toast" },
   rules: {
     "no-direct-error-toast": {
@@ -207,4 +207,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

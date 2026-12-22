@@ -16,11 +16,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
-import {
-  canTriageSignals,
-  loadVisibleSignal,
-  serializeSignal,
-} from "@/api/lib/signals/read";
+import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
 
 const config = {
   effect: "write",
@@ -52,7 +48,6 @@ const snoozeSignal = createSafeRootHandler(
     recordAuditEvent,
   }) {
     const organizationId = session.activeOrganizationId;
-    const canTriage = canTriageSignals(memberRole);
     const until = new Date(body.until);
     if (until.getTime() <= Temporal.Now.instant().epochMilliseconds) {
       return Result.err(
@@ -97,7 +92,7 @@ const snoozeSignal = createSafeRootHandler(
     const row = yield* yield* loadVisibleSignal({
       safeDb,
       organizationId,
-      canTriage,
+      memberRole,
       signalId: params.signalId,
     });
     return Result.ok(serializeSignal(row));

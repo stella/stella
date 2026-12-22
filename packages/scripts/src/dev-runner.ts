@@ -22,11 +22,15 @@ import { Temporal } from "@stll/time";
 import { isSealTrusted, parseSealStatus } from "./agent-evidence";
 import { childExitStatus } from "./child-exit-status";
 import {
-  dockerCommand,
+  dockerCompose,
   DockerEndpointError,
   type DockerTarget,
   resolveDockerTarget,
   resolveInstalledDevDockerKeeper,
+  runnerDockerCommand,
+  SHARED_DOCKER_COMPLETED_SERVICES,
+  SHARED_DOCKER_HEALTHY_SERVICES,
+  SHARED_DOCKER_SERVICES,
 } from "./dev-docker";
 import { dockerKeeperCommand, ensureDockerKeeper } from "./dev-docker-keeper";
 import { decideHostAdmission, probeHostFileUsage } from "./dev-host-admission";
@@ -35,6 +39,7 @@ import {
   spawnDevProcess,
   stopDevProcessGroups,
 } from "./dev-process-groups";
+import { pollHttpStartup, startupOutput, startupWatch } from "./dev-readiness";
 import {
   DEFAULT_INFRA_PORTS,
   DEFAULT_PORTS,
@@ -69,16 +74,8 @@ const ENV_FILE_SPECS = [
 ] as const;
 const PORT_PROBE_HOSTS = ["127.0.0.1", "0.0.0.0"] as const;
 const DEFAULT_HTTP_PROBE_TIMEOUT_MS = 1500;
-const DEFAULT_HTTP_READY_TIMEOUT_MS = 120_000;
 const DEFAULT_OPEN_BROWSER_TIMEOUT_MS = 5000;
 const SHARED_DOCKER_PROJECT_BASE = "stella-dev";
-const SHARED_DOCKER_HEALTHY_SERVICES = [
-  "postgres",
-  "valkey",
-  "rustfs",
-  "gotenberg",
-] as const;
-const SHARED_DOCKER_COMPLETED_SERVICES = ["rustfs-setup"] as const;
 const DOCKER_PROJECT_WORKTREE_HASH_LENGTH = 12;
 const STELLA_DOCKER_PROJECT_PATTERN =
   /^stella-dev(?:-(?<offset>\d+)(?:-(?<worktreeHash>[a-f0-9]{12}))?)?$/u;
@@ -136,24 +133,18 @@ type Step = {
 };
 
 type RunningStep = Step & {
+  output: ReturnType<typeof startupOutput>;
   child: Bun.Subprocess;
 };
 
 type HttpReadinessCheck = {
   label: string;
-  timeoutMs?: number;
+  stallMs?: number;
   url: string;
   validate: (
     response: Response,
     bodyText: string,
   ) => Promise<string | undefined> | string | undefined;
-};
-
-// The process backing this readiness check: if it dies before the check
-// passes, waitForHttpReadiness fails fast with the crash instead of
-// polling until the HTTP timeout.
-type HttpReadinessWaitOptions = HttpReadinessCheck & {
-  child: Bun.Subprocess;
 };
 
 export type DockerComposeServiceStatus = {
@@ -665,11 +656,7 @@ const findForeignContainersOnSharedPorts = ({
   parseForeignPortOwners({
     expectedProject: dockerProject,
     output: runCommandText({
-      ...dockerCommand(dockerTarget, [
-        "ps",
-        "--format",
-        '{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Ports}}',
-      ]),
+      ...runnerDockerCommand(dockerTarget, "portOwners"),
       cwd: rootDir,
     }),
     sharedPorts: sharedInfraPortList(infraPorts),
@@ -687,13 +674,7 @@ const dockerComposeEnv = (
   STELLA_VALKEY_HOST_PORT: String(infraPorts.valkey),
 });
 
-const DOCKER_SERVICES_READY_TIMEOUT_MS = 30_000;
 const DOCKER_SERVICES_POLL_INTERVAL_MS = 500;
-const SHARED_DOCKER_SERVICE_NAMES = [
-  ...SHARED_DOCKER_HEALTHY_SERVICES,
-  ...SHARED_DOCKER_COMPLETED_SERVICES,
-].join(", ");
-
 const stringField = (record: Record<string, unknown>, key: string) => {
   const value = record[key];
   return typeof value === "string" ? value : undefined;
@@ -773,64 +754,73 @@ const statusByService = (statuses: readonly DockerComposeServiceStatus[]) => {
   return statusMap;
 };
 
+export const pendingDockerServices = (
+  statuses: readonly DockerComposeServiceStatus[],
+) => {
+  const byName = statusByService(statuses);
+  return SHARED_DOCKER_SERVICES.flatMap((service) => {
+    const status = byName.get(service);
+    const completed = SHARED_DOCKER_COMPLETED_SERVICES.some(
+      (name) => name === service,
+    );
+    // Compose cannot start the one-shot until RustFS reports healthy.
+    if (
+      service === "rustfs-setup" &&
+      (!status || status.state === "created") &&
+      byName.get("rustfs")?.health !== "healthy"
+    ) {
+      return [];
+    }
+    if (!status) {
+      return [{ service, detail: "status is missing", failed: false }];
+    }
+    const { state, health, exitCode } = status;
+    if (
+      completed
+        ? state === "exited" && exitCode === 0
+        : state === "running" && health === "healthy"
+    ) {
+      return [];
+    }
+    if (state === "exited") {
+      return [
+        {
+          service,
+          detail: `exited with code ${String(exitCode ?? "unknown")}`,
+          failed: true,
+        },
+      ];
+    }
+    // A health check can recover during cold initialization.
+    const failed = state === "dead";
+    if (completed && !failed) {
+      return [
+        {
+          service,
+          detail: `has not completed yet (state=${state || "unknown"})`,
+          failed,
+        },
+      ];
+    }
+    if (state !== "running") {
+      return [{ service, detail: `is ${state || "not running"}`, failed }];
+    }
+    return [
+      {
+        service,
+        detail: `is ${health ? `health=${health}` : "not reporting health"}`,
+        failed,
+      },
+    ];
+  });
+};
+
 export const getSharedDockerServicesWaitFailure = (
   statuses: readonly DockerComposeServiceStatus[],
 ) => {
-  const statusesByService = statusByService(statuses);
-
-  for (const service of SHARED_DOCKER_HEALTHY_SERVICES) {
-    const status = statusesByService.get(service);
-    if (!status) {
-      return `${service} status is missing`;
-    }
-    if (status.state !== "running") {
-      return `${service} is ${status.state || "not running"}`;
-    }
-    if (status.health !== "healthy") {
-      return `${service} is ${status.health ? `health=${status.health}` : "not reporting health"}`;
-    }
-  }
-
-  for (const service of SHARED_DOCKER_COMPLETED_SERVICES) {
-    const status = statusesByService.get(service);
-    if (!status) {
-      return `${service} status is missing`;
-    }
-    if (status.state === "exited" && status.exitCode === 0) {
-      continue;
-    }
-    if (status.state === "exited") {
-      return `${service} exited with code ${String(status.exitCode ?? "unknown")}`;
-    }
-    return `${service} has not completed yet (state=${status.state || "unknown"})`;
-  }
-
-  return undefined;
+  const pending = pendingDockerServices(statuses).at(0);
+  return pending ? `${pending.service} ${pending.detail}` : undefined;
 };
-
-type DockerComposeCommandOptions = {
-  dockerTarget: DockerTarget;
-  args: readonly string[];
-  composeFile: string;
-  dockerProject: string;
-};
-
-export const dockerComposeCommand = ({
-  dockerTarget,
-  args,
-  composeFile,
-  dockerProject,
-}: DockerComposeCommandOptions) =>
-  dockerCommand(dockerTarget, [
-    "compose",
-    "--project-name",
-    dockerProject,
-    "--file",
-    composeFile,
-    "--profile",
-    "dev",
-    ...args,
-  ]);
 
 export const projectsForDeletedWorktrees = ({
   output,
@@ -914,22 +904,6 @@ export const hasConflictingDockerOwner = ({
   resolvedOffset !== initialOffset &&
   parseDockerProjectOwnership(output).has(dockerProject);
 
-export const dockerComposeDownCommand = ({
-  dockerTarget,
-  composeFile,
-  dockerProject,
-}: {
-  dockerTarget: DockerTarget;
-  composeFile: string;
-  dockerProject: string;
-}) =>
-  dockerComposeCommand({
-    dockerTarget,
-    args: ["down", "--remove-orphans"],
-    composeFile,
-    dockerProject,
-  });
-
 const readDockerComposeProjectOwnershipOutput = ({
   rootDir,
   dockerTarget,
@@ -938,12 +912,7 @@ const readDockerComposeProjectOwnershipOutput = ({
   dockerTarget: DockerTarget;
 }) =>
   runCommandText({
-    ...dockerCommand(dockerTarget, [
-      "ps",
-      "--all",
-      "--format",
-      '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}',
-    ]),
+    ...runnerDockerCommand(dockerTarget, "projectOwners"),
     cwd: rootDir,
   });
 
@@ -959,7 +928,7 @@ const stopDockerProject = ({
   rootDir: string;
 }) => {
   runStep({
-    ...dockerComposeDownCommand({
+    ...dockerCompose.down({
       dockerTarget,
       composeFile,
       dockerProject,
@@ -1007,12 +976,14 @@ const readSharedDockerServiceStatuses = ({
 }) =>
   parseDockerComposePsJson(
     runCommandText({
-      ...dockerComposeCommand({
-        dockerTarget,
-        args: ["ps", "--all", "--format", "json"],
-        composeFile: path.resolve(rootDir, "docker-compose.yml"),
-        dockerProject,
-      }),
+      ...dockerCompose.ps(
+        {
+          dockerTarget,
+          composeFile: path.resolve(rootDir, "docker-compose.yml"),
+          dockerProject,
+        },
+        "services",
+      ),
       cwd: rootDir,
       env: dockerComposeEnv(dockerTarget, infraPorts),
     }),
@@ -1029,30 +1000,36 @@ const waitForSharedDockerServices = async ({
   infraPorts: InfraPorts;
   rootDir: string;
 }) => {
-  const startedAt = Temporal.Now.instant().epochMilliseconds;
-  let lastFailure = "service status has not been read yet";
-
-  while (
-    Temporal.Now.instant().epochMilliseconds - startedAt <
-    DOCKER_SERVICES_READY_TIMEOUT_MS
-  ) {
+  // The pinned Docker policy permits compose ps. Observe each service's
+  // health independently without reading container logs during startup.
+  const monitors = new Map<string, ReturnType<typeof startupWatch>>();
+  while (true) {
     const statuses = readSharedDockerServiceStatuses({
       dockerTarget,
       dockerProject,
       infraPorts,
       rootDir,
     });
-    const failure = getSharedDockerServicesWaitFailure(statuses);
-    if (!failure) {
+    const pending = pendingDockerServices(statuses);
+    if (pending.length === 0) {
       return;
     }
-    lastFailure = failure;
+    for (const { service, detail, failed } of pending) {
+      const monitor =
+        monitors.get(service) ?? startupWatch(() => performance.now());
+      monitors.set(service, monitor);
+      const error = monitor({
+        step: service,
+        state: detail,
+        lastLine: detail,
+        failure: failed ? detail : undefined,
+      });
+      if (error) {
+        panic(error);
+      }
+    }
     await Bun.sleep(DOCKER_SERVICES_POLL_INTERVAL_MS);
   }
-
-  panic(
-    `Timed out after ${String(DOCKER_SERVICES_READY_TIMEOUT_MS / 1000)}s waiting for shared Docker services (${SHARED_DOCKER_SERVICE_NAMES}) to become ready: ${lastFailure}.`,
-  );
 };
 
 const ensureHostDockerKeeper = async ({
@@ -1087,7 +1064,9 @@ const ensureHostDockerKeeper = async ({
   if (dryRun || !label) {
     return Result.ok(dockerTarget);
   }
+  let diagnostic = "";
   const recovered = await ensureDockerKeeper({
+    diagnostic: () => diagnostic,
     label,
     dockerTarget,
     run: (command) => {
@@ -1096,15 +1075,18 @@ const ensureHostDockerKeeper = async ({
         platform: process.platform,
         uid: process.getuid?.(),
       });
-      return Bun.spawnSync(spec.command, {
+      const result = Bun.spawnSync(spec.command, {
         cwd: spec.cwd,
         env: dockerTarget.env,
         stdout: "pipe",
         stderr: "pipe",
         timeout: 5000,
-      }).success;
+      });
+      diagnostic =
+        decodeOutput(result.stderr).trimEnd().split("\n").at(-1) ?? "";
+      return result.success;
     },
-    now: () => Temporal.Now.instant().epochMilliseconds,
+    now: () => performance.now(),
     sleep: async (milliseconds) => Bun.sleep(milliseconds),
   });
   if (recovered.isErr()) {
@@ -1146,9 +1128,8 @@ const ensureDockerServices = async ({
     )
   ) {
     runStep({
-      ...dockerComposeCommand({
+      ...dockerCompose.down({
         dockerTarget,
-        args: ["down", "--remove-orphans"],
         composeFile: path.resolve(rootDir, "docker-compose.yml"),
         dockerProject,
       }),
@@ -1211,9 +1192,8 @@ const ensureDockerServices = async ({
   markStarted();
   runStep({
     // Refresh the seed image on reconciliation; healthy stacks return above.
-    ...dockerComposeCommand({
+    ...dockerCompose.up({
       dockerTarget,
-      args: ["up", "-d", "--build"],
       composeFile: path.resolve(rootDir, "docker-compose.yml"),
       dockerProject,
     }),
@@ -1377,7 +1357,16 @@ export const ensureWorktreeEnvLinks = ({
       continue;
     }
 
+    const examplePath = path.resolve(currentRoot, spec.example);
     if (targetExists) {
+      // A previous startup may have copied the example before stopping.
+      if (
+        lstatSync(targetPath).isFile() &&
+        existsSync(examplePath) &&
+        readFileSync(targetPath).equals(readFileSync(examplePath))
+      ) {
+        continue;
+      }
       return Result.err(
         new WorktreeEnvLinkError({
           message: `Refusing to replace environment file ${targetPath}: source ${mainEnvPath} is missing.`,
@@ -1385,7 +1374,6 @@ export const ensureWorktreeEnvLinks = ({
       );
     }
 
-    const examplePath = path.resolve(currentRoot, spec.example);
     if (!existsSync(examplePath)) {
       continue;
     }
@@ -1739,7 +1727,7 @@ const validateDesktopBridgeHealth =
   };
 
 // Set by main()'s shutdown handler as soon as a shutdown (Ctrl+C, SIGTERM,
-// or a sibling child exiting) starts. waitForHttpReadiness's crash watcher
+// or a sibling child exiting) starts. The readiness watcher
 // checks this so a child killed as part of an intentional shutdown during
 // startup is treated as a clean exit, not a crash.
 let isShuttingDown = false;
@@ -1766,96 +1754,56 @@ const isDevRunnerShutdownSignal = (
 ): error is DevRunnerShutdownSignalError =>
   error instanceof DevRunnerShutdownSignalError;
 
-const waitForHttpReadiness = async ({
-  child,
-  label,
-  timeoutMs = DEFAULT_HTTP_READY_TIMEOUT_MS,
-  url,
-  validate,
-}: HttpReadinessWaitOptions) => {
-  const pollUntilReady = async () => {
-    const startedAt = Temporal.Now.instant().epochMilliseconds;
-    let lastFailure = "service did not respond yet";
-
-    while (Temporal.Now.instant().epochMilliseconds - startedAt < timeoutMs) {
-      try {
-        // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- readiness poll: each probe observes the service after the previous backoff
-        const response = await fetch(url, {
-          method: "GET",
-          signal: AbortSignal.timeout(DEFAULT_HTTP_PROBE_TIMEOUT_MS),
-        });
-        const bodyText = await response.text();
-        const validationFailure = await validate(response, bodyText);
-
-        if (!validationFailure) {
-          return;
-        }
-
-        lastFailure = validationFailure;
-      } catch (error) {
-        lastFailure = error instanceof Error ? error.message : String(error);
-      }
-
-      await Bun.sleep(300);
-    }
-
-    panic(`Timed out waiting for ${label}: ${lastFailure}.`);
-  };
-
-  // Races the HTTP poll against the child's own exit: a child that dies at
-  // spawn (bad env var, port conflict, etc.) should fail immediately with
-  // its exit code instead of burning the full readiness timeout.
-  //
-  // `child.exited` keeps resolving long after readiness is decided (e.g. when
-  // the runner kills the child during a later, normal shutdown), so the
-  // `.then` below must check `settled` first and bail out without acting;
-  // otherwise it would fire on every post-readiness exit, including clean
-  // ones, after nothing is racing against it anymore.
-  //
-  // It must also check `isShuttingDown`: a SIGINT/SIGTERM during startup
-  // kills every child (including this one) before readiness is settled. That
-  // intentional kill must NOT resolve the race as if readiness succeeded
-  // (which would let the caller proceed to the next startup step while
-  // shutdown is tearing children down) and must NOT be misreported as a
-  // crash panic. So it rejects with a distinct shutdown signal instead,
-  // which the caller propagates so the startup sequence stops.
-  let settled = false;
-  const watchForCrash = child.exited.then((exitCode) => {
-    if (settled) {
-      return "watched-exit-ignored" as const;
-    }
-
-    if (isShuttingDown) {
-      throw new DevRunnerShutdownSignalError();
-    }
-
-    return panic(
-      `${label} exited with code ${String(exitCode)} before it became ready.`,
-    );
-  });
-
-  try {
-    await Promise.race([pollUntilReady(), watchForCrash]);
-  } finally {
-    settled = true;
-  }
-};
-
-// Readiness checks and their running steps are built in the same mode-gated
-// order (see buildPersistentSteps / buildReadinessChecks), so they line up
-// positionally; pairing them here is what lets waitForHttpReadiness watch
-// the right child for a crash.
+// Keep the API-before-web probe order, but observe every exit immediately.
+// An intentional stop must interrupt startup without reporting a crash.
 const waitForReadinessChecks = async (
   runningSteps: readonly RunningStep[],
   checks: readonly HttpReadinessCheck[],
 ) => {
-  for (const [index, readinessCheck] of checks.entries()) {
-    const runningStep =
-      runningSteps[index] ??
-      panic(
-        `No running process found for readiness check "${readinessCheck.label}".`,
-      );
-    await waitForHttpReadiness({ ...readinessCheck, child: runningStep.child });
+  const controller = new AbortController();
+  const { signal } = controller;
+  const exits = runningSteps.map(async ({ child, label, output }) => {
+    const exitCode = await child.exited;
+    if (signal.aborted) {
+      return;
+    }
+    if (isShuttingDown) {
+      throw new DevRunnerShutdownSignalError();
+    }
+    panic(
+      `${label} exited with code ${String(exitCode)} before it became ready. Last output: ${output.sample().lastLine || "(none)"}`,
+    );
+  });
+  const poll = async () => {
+    for (const [index, check] of checks.entries()) {
+      if (signal.aborted) {
+        return;
+      }
+      const step =
+        runningSteps[index] ??
+        panic(`No running process found for readiness check "${check.label}".`);
+      const error = await pollHttpStartup({
+        label: check.label,
+        stallMs: check.stallMs,
+        sample: step.output.sample,
+        now: () => performance.now(),
+        sleep: async () => Bun.sleep(300),
+        signal,
+        request: async (init) => fetch(check.url, init),
+        validate: check.validate,
+      });
+      if (error) {
+        panic(error);
+      }
+    }
+  };
+  try {
+    await Promise.race([poll(), ...exits]);
+  } finally {
+    controller.abort();
+    for (const step of runningSteps) {
+      step.output.stopTracking();
+    }
   }
 };
 
@@ -1869,18 +1817,26 @@ const spawnPersistentStep = (step: Step, rootDir: string) => {
     label: step.label,
     cwd: step.cwd,
     env,
-    output: "inherit",
+    output: "pipe",
     stdin: "inherit",
-  }).map((child) => ({
-    cmd: step.cmd,
-    cwd: step.cwd,
-    env,
-    label: step.label,
-    child,
-  }));
+  }).map((child) => {
+    const output = startupOutput();
+    const reportStreamFailure = (error: unknown) => {
+      console.error(
+        `Cannot forward ${step.label} output: ${formatErrorChain(error)}`,
+      );
+    };
+    if (child.stdout instanceof ReadableStream) {
+      output.forward(child.stdout, process.stdout).catch(reportStreamFailure);
+    }
+    if (child.stderr instanceof ReadableStream) {
+      output.forward(child.stderr, process.stderr).catch(reportStreamFailure);
+    }
+    return { ...step, env, child, output };
+  });
 };
 
-type BackgroundStep = RunningStep & { startedAt: number };
+type BackgroundStep = Step & { child: Bun.Subprocess; startedAt: number };
 
 const startBackgroundStep = (step: Step, rootDir: string) => {
   console.log(`==> ${step.label}...`);
@@ -2341,7 +2297,7 @@ const buildReadinessChecks = ({
       label: "Desktop bridge",
       // Cold Rust compile of the Tauri crate routinely takes several
       // minutes; the bridge only binds after the build finishes.
-      timeoutMs: 900_000,
+      stallMs: 900_000,
       url: `${desktopBridgeUrlForPort(ports.desktopBridge)}/health`,
       validate: validateDesktopBridgeHealth(ports.desktopBridge),
     });
@@ -2506,12 +2462,7 @@ const readKnownDockerProjects = ({
     .split("\n")
     .map((line) => line.split("\t").at(0) ?? ""),
   ...runCommandText({
-    ...dockerCommand(dockerTarget, [
-      "volume",
-      "ls",
-      "--format",
-      '{{.Label "com.docker.compose.project"}}',
-    ]),
+    ...runnerDockerCommand(dockerTarget, "volumeProjects"),
     cwd: rootDir,
   }).split("\n"),
 ];
@@ -2800,7 +2751,7 @@ const main = async () => {
     if (managesDocker) {
       console.log("==> Checking Docker engine...");
       runStep({
-        ...dockerCommand(dockerTarget, ["ps"]),
+        ...runnerDockerCommand(dockerTarget, "engine"),
         cwd: gitContext.currentRoot,
         label: "Verifying Docker engine health",
       });
@@ -2854,12 +2805,14 @@ const main = async () => {
         rootDir: gitContext.currentRoot,
       });
       const postgresContainer = runCommandText({
-        ...dockerComposeCommand({
-          dockerTarget,
-          args: ["ps", "-q", "postgres"],
-          composeFile,
-          dockerProject,
-        }),
+        ...dockerCompose.ps(
+          {
+            dockerTarget,
+            composeFile,
+            dockerProject,
+          },
+          "postgres",
+        ),
         cwd: gitContext.currentRoot,
         env: dockerComposeEnv(dockerTarget, infraPorts),
       });

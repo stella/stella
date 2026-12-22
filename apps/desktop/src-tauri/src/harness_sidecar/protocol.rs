@@ -18,7 +18,7 @@ use crate::runner_protocol::{
   RunPolicy, RunRef, RunSessionLost, RunSiteGrants, RunTokenRefresh, SessionLossReason,
 };
 
-pub(crate) const SIDECAR_PROTOCOL: u32 = 12;
+pub(crate) const SIDECAR_PROTOCOL: u32 = 13;
 /// Largest line either side writes or accepts, in UTF-8 bytes.
 pub(crate) const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 /// Runs one `hello` may resume or list.
@@ -95,6 +95,15 @@ wire_values!(ProbeFailure {
   HarnessUnavailable => "harness_unavailable",
   ProtocolViolation => "protocol_violation",
   Unsupported => "unsupported",
+});
+
+// Why the member's own Claude Code did not clean a dictation up.
+wire_values!(DictationFailure {
+  NotReady => "not_ready",
+  NeedsLogin => "needs_login",
+  UsageLimit => "usage_limit",
+  AnswerRefused => "answer_refused",
+  Failed => "failed",
 });
 
 /// The secret the holder writes next to its socket. `Debug` never prints it.
@@ -305,6 +314,51 @@ pub(crate) struct FolderDiff {
   pub(crate) run_id: String,
 }
 
+/// Start Claude Code for the next dictation's cleanup and give it one
+/// throwaway turn. Nothing answers it: a cleanup says what it found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DictationWarm {
+  pub(crate) harness: Harness,
+  pub(crate) executable: String,
+  pub(crate) config_dir: String,
+  pub(crate) launch: HarnessLaunchSettings,
+  /// The account and organization the process waits for; it never cleans up
+  /// for another.
+  pub(crate) owner: String,
+  /// How long the process waits, warm, for a dictation.
+  pub(crate) idle_ms: u64,
+}
+
+/// What a person dictated, or its cleaned-up text. `Debug` never prints it.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct DictatedJson(pub(crate) Value);
+
+impl std::fmt::Debug for DictatedJson {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    formatter.write_str("DictatedJson(..)")
+  }
+}
+
+/// Clean up one dictation in the waiting Claude Code, which ends with it;
+/// answered by [`SidecarMessage::DictationCleaned`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DictationCleanUp {
+  pub(crate) request_id: String,
+  /// Whose dictation it is: a process waiting for anyone else ends instead.
+  pub(crate) owner: String,
+  /// The request the API takes, without the model it names.
+  pub(crate) request: DictatedJson,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DictationRef {
+  pub(crate) request_id: String,
+}
+
 /// What the desktop writes to the holder.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -345,6 +399,14 @@ pub(crate) enum HostMessage {
   FolderRestore(FolderRestore),
   #[serde(rename = "folder.diff")]
   FolderDiff(FolderDiff),
+  #[serde(rename = "dictation.warm")]
+  DictationWarm(DictationWarm),
+  #[serde(rename = "dictation.cool")]
+  DictationCool(DictationRef),
+  #[serde(rename = "dictation.clean_up")]
+  DictationCleanUp(DictationCleanUp),
+  #[serde(rename = "dictation.cancel")]
+  DictationCancel(DictationRef),
   #[serde(rename = "drain")]
   Drain,
   #[serde(rename = "shutdown")]
@@ -369,6 +431,10 @@ impl HostMessage {
     "harness.process_granted",
     "folder.restore",
     "folder.diff",
+    "dictation.warm",
+    "dictation.cool",
+    "dictation.clean_up",
+    "dictation.cancel",
     "drain",
     "shutdown",
   ];
@@ -532,6 +598,25 @@ pub(crate) struct BackgroundTasks {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub(crate) enum DictationOutcome {
+  /// The segments the API's answer would hold.
+  Cleaned { segments: DictatedJson },
+  Failed {
+    reason: DictationFailure,
+    /// Whether a warm process took the dictation and failed at it.
+    warm: bool,
+  },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DictationCleaned {
+  pub(crate) request_id: String,
+  pub(crate) outcome: DictationOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Rejected {
   pub(crate) reason: Rejection,
@@ -565,6 +650,12 @@ pub(crate) enum SidecarMessage {
   /// when it exited.
   #[serde(rename = "run.session_lost")]
   RunSessionLost(RunSessionLost),
+  /// The processes that ran for dictations when the holder was told to end
+  /// the waiting one have exited.
+  #[serde(rename = "dictation.cooled")]
+  DictationCooled(DictationRef),
+  #[serde(rename = "dictation.cleaned")]
+  DictationCleaned(DictationCleaned),
   #[serde(rename = "rejected")]
   Rejected(Rejected),
 }
@@ -582,6 +673,8 @@ impl SidecarMessage {
     "folder.diffed",
     "background.tasks",
     "run.session_lost",
+    "dictation.cooled",
+    "dictation.cleaned",
     "rejected",
   ];
 }
@@ -664,6 +757,10 @@ mod tests {
         names(ProbeFailure::ALL.iter().map(|value| value.wire_name())),
       ),
       (
+        "dictationFailures",
+        names(DictationFailure::ALL.iter().map(|value| value.wire_name())),
+      ),
+      (
         "holderModes",
         names(HolderMode::ALL.iter().map(|value| value.wire_name())),
       ),
@@ -716,15 +813,19 @@ mod tests {
   }
 
   #[test]
-  fn tokens_and_the_secret_stay_out_of_debug_output() {
+  fn tokens_the_secret_and_dictated_text_stay_out_of_debug_output() {
     let fixtures = fixtures();
     let secret = "ab".repeat(32);
     for message in entries(&fixtures, "/valid/host") {
       let parsed: HostMessage = serde_json::from_value(message.clone()).unwrap();
       let debug = format!("{parsed:?}");
-      for token in ["run-token-1", "run-token-2", secret.as_str()] {
+      for token in ["run-token-1", "run-token-2", secret.as_str(), "tenant by"] {
         assert!(!debug.contains(token), "{debug}");
       }
+    }
+    for message in entries(&fixtures, "/valid/sidecar") {
+      let parsed: SidecarMessage = serde_json::from_value(message.clone()).unwrap();
+      assert!(!format!("{parsed:?}").contains("Send the lease"));
     }
   }
 

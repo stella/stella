@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Rengs laiko įrašų aprašus, kai tai leisite.",
     "billingDraftsTitle": "stella DI juodraščiai",
     "billingDraftsUnavailable": "Šiuo metu nepavyksta įkelti stella DI juodraščių nustatymų.",
-    "billingDraftsWithdraw": "Atšaukti sutikimą",
     "billingDraftsWithdrawPending": "stella DI šiame kompiuteryje išjungta. Atšaukimas bus išsiųstas programai stella, kai tik ji bus pasiekiama.",
     "briefTouches": "Trumpai peržiūrėtos bylos",
     "briefTouchesHint": "Bylos, įrašytos trumpiau nei {duration}, nesiūlomos. Pridėkite bylą tik tada, jei tuo metu dirbote su ja.",
@@ -595,6 +594,24 @@
     "originalFormatting": "Originalus formatavimas",
     "pasteTextAs": "Įklijuoti tekstą kaip",
     "pause": "Pristabdyti fiksavimą",
+    "pinSync": {
+      "accountFailed": "Nepavyko patvirtinti susietos stella paskyros. Jei norite bandyti dar kartą, iš naujo atverkite šį langą.",
+      "accountRequired": "Pirmiausia prijunkite paskyrą stella nustatymuose.",
+      "checking": "Tikrinama susieta paskyra…",
+      "choose": "Pasirinkite bent vieną grupę.",
+      "failed": "Nepavyko išsiųsti šių grupių. Patikrinkite, ar jose yra paprastojo teksto, tada iš naujo atverkite šį langą ir bandykite dar kartą.",
+      "nativeConfirm": "Siųsti pasirinktų grupių paprastąjį tekstą į šią stella paskyrą?",
+      "publish": "Bendrinti prisegtų elementų grupes",
+      "receive": "Sinchronizuoti prisegti elementai",
+      "remove": "Pašalinti sinchronizuotus prisegtus elementus",
+      "removeDescription": "Ištrinti jūsų sinchronizuotus prisegtus elementus šioje organizacijoje? Vietinės iškarpos liks kompiuteryje.",
+      "removeFailed": "Nepavyko pašalinti sinchronizuotų prisegtų elementų. Bandykite dar kartą.",
+      "removed": "Sinchronizuoti prisegti elementai pašalinti.",
+      "scope": "Su įrenginiais, kuriuose prisijungėte prie šios „stella“ paskyros ir organizacijos, bendrinamas tik pasirinktų grupių paprastasis tekstas. Failai, vaizdai ir formatuotas tekstas lieka čia.",
+      "snapshot": "Bus pakeistos visos anksčiau sinchronizuotos grupės. Vėlesni pakeitimai nebus sinchronizuojami automatiškai.",
+      "unavailable": "Nesinchronizuota nė viena grupė.",
+      "unlockFailed": "Nepavyko įkelti sinchronizuotų prisegtų elementų. Pabandykite dar kartą bendrinti grupes kompiuterio programoje."
+    },
     "plainText": "Paprastas tekstas",
     "plainTextPreview": "Paprasto teksto peržiūra",
     "registryActiveTradeLicences": "Galiojantys veiklos leidimai",
@@ -814,11 +831,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Čekiškai ar slovakiškai padiktuotos nuorodos rašomos kaip teisės aktuose: „paragraf dva odstavec jedna písmeno a“ tampa „§ 2 odst. 1 písm. a)“.",
+      "description": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",
       "title": "Formatuoti teisės aktų nuorodas"
     },
     "cleanup": {
-      "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui. Per stella jūsų organizacijos DI teikėjui siunčiamas tik tekstas, ne garsas; stella jo nesaugo.",
+      "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "title": "Taisyti su DI"
     },
@@ -831,9 +848,29 @@
     "cleanupModel": {
       "automatic": "Automatiškai",
       "automaticDescription": "Naudojamas greitasis jūsų organizacijos modelis.",
-      "chosenDescription": "Jei šiam modeliui prireikia daugiau nei kelių sekundžių, tekstas įvedamas netaisytas.",
+      "automaticDescriptionPlaced": "Debesyje naudoja greitą jūsų organizacijos modelį. Jei čia pasirinksite modelį, parinktis „Automatiškai“ visada veiks debesyje.",
+      "chosenDescription": "Jei šiam modeliui prireikia per daug laiko, tekstas įvedamas netaisytas.",
       "title": "DI modelis",
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
+    },
+    "cleanupPlace": {
+      "cloud": "Debesis",
+      "cloudDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",
+      "computer": "Jūsų kompiuteris",
+      "computerDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per „Claude Code“ šiame kompiuteryje siunčiamas į jūsų paties „Claude“ paskyrą. Jei „Claude Code“ negalima naudoti arba tai trunka per ilgai, visa tai per stella siunčiama jūsų organizacijos DI teikėjui; stella to nesaugo.",
+      "lastInCloud": "Paskutinis taisymas atliktas debesyje.",
+      "nowInCloud": "Kol kas taisoma debesyje.",
+      "reason": {
+        "answerRefused": "„Claude Code“ atsakymo nepavyko panaudoti.",
+        "failed": "„Claude Code“ neatsakė.",
+        "notConnected": "„Claude Code“ šiame kompiuteryje neįdiegtas arba neprisijungta.",
+        "notOffered": "„Claude Code“ jūsų paskyrai nepasiekiamas.",
+        "notPermitted": "Jūsų vaidmuo organizacijoje neapima DI, todėl padiktuotas tekstas įvedamas toks, koks buvo atpažintas.",
+        "notReady": "„Claude Code“ nebuvo laiku parengtas.",
+        "slower": "Debesis atsakė pirmas.",
+        "usageLimit": "Jūsų „Claude“ planas pasiekė naudojimo limitą."
+      },
+      "title": "Kur veikia"
     },
     "cleanupStyle": {
       "casual": {
@@ -981,7 +1018,9 @@
     },
     "holdKey": {
       "description": "Laikykite tik jį, kad diktuotumėte. Trumpas paspaudimas ar jį naudojantis spartusis klavišas nieko nedaro.",
+      "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
       "right": "Dešinysis {key}",
+      "systemResponds": "Į {shortcut} reaguoja ir „macOS“, pavyzdžiui, atidaro jaustukų parinkiklį. Klaviatūros nustatymuose (Keyboard) šiam klavišui pasirinkite „Do Nothing“.",
       "title": "Laikomas klavišas",
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
@@ -1098,6 +1137,7 @@
     },
     "preview": {
       "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
+      "cleaningUpHint": "Paspauskite Esc, kad būtų įvestas tekstas, koks buvo atpažintas.",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",
@@ -1623,6 +1663,8 @@
       "offerStart": "Sutvarkyti",
       "offerTitle": "Sutvarkyti transkripciją su DI",
       "partFailed": "Šios dalies sutvarkyti nepavyko, todėl ji rodoma taip, kaip transkribuota.",
+      "rememberFailed": "Nepavyko išsaugoti pataisymo.",
+      "rememberFix": "Įsiminti „{from}“ → „{to}“ būsimiems diktavimams?",
       "running": "Tvarkoma…",
       "saveMarkdown": "Formatuotas tekstas (.md)",
       "saveText": "Paprastas tekstas (.txt)",

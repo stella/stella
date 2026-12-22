@@ -37,6 +37,7 @@ import {
   isIdentifierReference,
   isSingleAssignment,
   isStringLiteral,
+  isTestModuleId,
   memberPropertyName,
   type ModuleMatcher,
   moduleMatches,
@@ -95,7 +96,7 @@ type RestrictedImportEntry = {
 };
 
 const BARE_PACKAGE_NEEDLES = new WeakMap<
-  ModuleMatcher & ((id: string) => boolean),
+  Exclude<ModuleMatcher, string>,
   string
 >();
 
@@ -147,9 +148,6 @@ const lucideGlyphNames = (glyphs: readonly string[]): ReadonlySet<string> =>
 
 // Test support (`asTestRaw` and the other unchecked casts) must not be
 // reachable from production modules.
-const isTestSupportModule = (moduleId: string): boolean =>
-  moduleId.startsWith("apps/api/src/tests/");
-
 // Parser code and the AST it builds, which a retention projection must not
 // reach: the parser directories, the adapters that call them, and the
 // legal-ast package.
@@ -265,20 +263,20 @@ const RESTRICTED_IMPORT_RULES = {
     {
       messageId: "requireOwner",
       message:
-        "Raw OAuth resource verifiers belong to mcp/auth.ts; use verifyOAuthToken from mcp/auth for admitted token results.",
+        "Raw OAuth resource verifiers belong to lib/auth/oauth-token-verification.ts; use its verifyOAuthToken for admitted token results.",
       modules: ["@better-auth/oauth-provider/resource-client"],
       restriction: {
         type: "module",
         typeOnlyImports: TYPE_ONLY_IMPORTS.restricted,
         dynamicImports: DYNAMIC_IMPORTS.restricted,
       },
-      owners: ["apps/api/src/mcp/auth.ts"],
+      owners: ["apps/api/src/lib/auth/oauth-token-verification.ts"],
     },
     {
       messageId: "requireAdmittedVerifier",
       message:
-        "The raw OAuth provider verifier is private to mcp/auth.ts; import verifyOAuthToken, which couples verification with grant admission.",
-      modules: ["apps/api/src/mcp/auth"],
+        "The raw OAuth provider verifier is private to lib/auth/oauth-token-verification.ts; import verifyOAuthToken, which couples verification with grant admission.",
+      modules: ["apps/api/src/lib/auth/oauth-token-verification"],
       restriction: {
         type: "exports",
         names: new Set(["getVerifyBearerToken"]),
@@ -340,17 +338,18 @@ const RESTRICTED_IMPORT_RULES = {
       owners: [ICON_MODULE, "packages/ui/src/icons.test.ts"],
     },
   ],
-  // Production API modules import nothing under apps/api/src/tests/; the
-  // scope (production versus test files) is set by the rule's override in
-  // oxlint.config.ts.
+  // Production modules of the API and the packages import no test source
+  // (`isTestFile`: a test/, tests/ or __tests__/ directory, or a *.test.* or
+  // *.spec.* file); the scope (production versus test files) is set by the
+  // rule's override in oxlint.config.ts.
   "no-test-support-import": [
     {
       messageId: "noTestSupportImport",
       message:
-        "Production modules must not import from apps/api/src/tests/. " +
-        "Move test-only code under that directory and import it only from " +
-        "tests.",
-      modules: [isTestSupportModule],
+        "Production modules must not import test sources (a test/, tests/ " +
+        "or __tests__/ directory, or a *.test.* or *.spec.* file). Move the " +
+        "code a product module needs out of the test tree.",
+      modules: [isTestModuleId],
       restriction: {
         type: "module",
         typeOnlyImports: TYPE_ONLY_IMPORTS.restricted,
@@ -954,8 +953,12 @@ const exportOfJsxMember = (
 const MODULE_LOADING = { static: "static", dynamic: "dynamic" } as const;
 type ModuleLoading = (typeof MODULE_LOADING)[keyof typeof MODULE_LOADING];
 
-const moduleIn = (entry: RestrictedImportEntry, moduleId: string): boolean =>
-  entry.modules.some((matcher) => moduleMatches(matcher, moduleId));
+const moduleIn = (
+  entry: RestrictedImportEntry,
+  moduleId: string,
+  source: string | null,
+): boolean =>
+  entry.modules.some((matcher) => moduleMatches(matcher, moduleId, source));
 
 const isTypeOnlyDeclaration = (node: AstNode): boolean => {
   const kind = node.importKind ?? node.exportKind;
@@ -1081,7 +1084,7 @@ export const restrictedImportVisitors = (
         restriction.type === "exports" &&
         restriction.hit === hit &&
         restriction.names.has(resolved.imported) &&
-        moduleIn(entry, resolved.moduleId)
+        moduleIn(entry, resolved.moduleId, null)
       ) {
         report(node, entry, resolved.imported);
       }
@@ -1099,7 +1102,7 @@ export const restrictedImportVisitors = (
       const { restriction } = entry;
       if (
         restriction.type === "module" &&
-        moduleIn(entry, moduleId) &&
+        moduleIn(entry, moduleId, source) &&
         (loading === MODULE_LOADING.static ||
           restriction.dynamicImports !== DYNAMIC_IMPORTS.allowed)
       ) {
@@ -1112,7 +1115,8 @@ export const restrictedImportVisitors = (
     const moduleId = canonical(context, source);
     return active.filter(
       (entry) =>
-        entry.restriction.type === "exports" && moduleIn(entry, moduleId),
+        entry.restriction.type === "exports" &&
+        moduleIn(entry, moduleId, source),
     );
   };
 
@@ -1121,7 +1125,7 @@ export const restrictedImportVisitors = (
     return active.every(
       (entry) =>
         entry.restriction.type !== "module" ||
-        !moduleIn(entry, moduleId) ||
+        !moduleIn(entry, moduleId, source) ||
         entry.restriction.typeOnlyImports === TYPE_ONLY_IMPORTS.allowed,
     );
   };

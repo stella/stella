@@ -1,7 +1,7 @@
 // A legislation body and its version metadata describe one fetched revision.
 // Partial owners may only write their explicit, unrelated column sets. Raw SQL
 // and mutable aliases are outside this syntax guard's detection boundary.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { replayWriteSetColumns } from "../scripts/status-write-shapes.ts";
 import {
@@ -95,7 +95,7 @@ const hasOnlyAllowedColumns = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -166,4 +166,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

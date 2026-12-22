@@ -15,7 +15,7 @@
  * - Indirect aliases passed through function parameters or runtime wrappers are
  *   outside this syntactic guard.
  */
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -79,7 +79,7 @@ const isApiFetchModuleSpecifier = (source: unknown): boolean =>
   typeof source.value === "string" &&
   API_FETCH_MODULE_PATTERN.test(source.value);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-cli-transport" },
   rules: {
     "no-direct-cli-transport": {
@@ -151,4 +151,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

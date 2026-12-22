@@ -91,3 +91,11 @@ export const checkSharepointFileName = (
     ? { type: "valid", name }
     : { type: "invalid", problem };
 };
+
+/** The last suffix belongs to the file. A leading dot belongs to its name. */
+export const splitSharepointFileName = (fileName: string) => {
+  const dot = fileName.lastIndexOf(".");
+  return dot <= 0
+    ? { stem: fileName, extension: "" }
+    : { stem: fileName.slice(0, dot), extension: fileName.slice(dot) };
+};

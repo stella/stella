@@ -35,23 +35,20 @@ public class QuickDictationModule: Module {
       QuickDictationStore.save(Data(configuration.utf8))
     }
 
-    // The activity is ended first: ending it reads its name from the
-    // configuration this then clears.
-    AsyncFunction("clear") { () async in
-      await QuickDictationSession.shared.cancel()
-      QuickDictationStore.clear()
+    AsyncFunction("clear") { () async throws in
+      try await QuickDictationSession.shared.cancel(signingOut: true)
     }
 
     AsyncFunction("phase") { () async -> String in
       await MainActor.run { QuickDictationSession.shared.phase.rawValue }
     }
 
-    AsyncFunction("take") { () async -> [String]? in
-      await QuickDictationSession.shared.take()?.map(\.absoluteString)
+    AsyncFunction("take") { (id: String) async throws -> [String]? in
+      try await QuickDictationSession.shared.take(reader: id)?.map(\.absoluteString)
     }
 
-    AsyncFunction("discard") { () async in
-      await QuickDictationSession.shared.discard()
+    AsyncFunction("discard") { (id: String) async throws in
+      try await QuickDictationSession.shared.discard(reader: id)
     }
 
     AsyncFunction("copy") { (text: String) async in

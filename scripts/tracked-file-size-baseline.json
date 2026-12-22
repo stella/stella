@@ -1,5 +1,20 @@
 [
   {
+    "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/current/at-courts-page.json.gz",
+    "maxBytes": 1389850,
+    "reason": "Compressed publisher page for offline adapter validation and the nightly freshness check. The original page remains pinned for decision-specific replay."
+  },
+  {
+    "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/current/pl-courts-page.json.gz",
+    "maxBytes": 2280264,
+    "reason": "Compressed publisher page for offline adapter validation and the nightly freshness check. The original page remains pinned for decision-specific replay."
+  },
+  {
+    "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/current/sk-courts-page.json.gz",
+    "maxBytes": 2910161,
+    "reason": "Compressed publisher page for offline adapter validation and the nightly freshness check. The original page remains pinned for decision-specific replay."
+  },
+  {
     "path": "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/pl-courts-page.json.gz",
     "maxBytes": 2192674,
     "reason": "Compressed page recording that the case-law source-surface census replays."
@@ -13,6 +28,16 @@
     "path": "packages/deadlines/data/holidays/holidays.tsv",
     "maxBytes": 2500000,
     "reason": "Pinned global national and subnational public holiday snapshot exported from vacanza/holidays (247 countries, 651 subdivisions, 2020-2030 plus CZ/SK history); source for packages/deadlines/src/holidays.generated.ts."
+  },
+  {
+    "path": "packages/pdf-engine/editor/generated/editor_bg.wasm",
+    "maxBytes": 3695000,
+    "reason": "Darkline 1.5.0 editor with signature reservations, validation data, form appearance generation and printed form inspection. The 3,694,603-byte module is shared by web editing and API workers."
+  },
+  {
+    "path": "packages/pdf-engine/generated/darkline_bg.wasm",
+    "maxBytes": 7777000,
+    "reason": "Darkline 1.5.0 reader with supplementary font support, offline fonts, CMaps and styled glyphs. The 7,776,338-byte module is shared by web, mobile and Bun."
   },
   {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",

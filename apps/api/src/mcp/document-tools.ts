@@ -2,12 +2,17 @@ import { panic, Result } from "better-result";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import { DOCUMENT_VERSION_UPLOAD_TRANSPORT } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { resultTx, safeDbFromScoped } from "@/api/db/safe-db";
 import {
   DEFAULT_DOCUMENT_PROCESSING_MODE,
   entities,
@@ -27,7 +32,6 @@ import { loadEntityVersionDocxText } from "@/api/handlers/entities/version-diff-
 import { deleteEntityVersionHandler } from "@/api/handlers/entities/versions/delete";
 import { updateVersionDescriptionHandler } from "@/api/handlers/entities/versions/description/update";
 import { updateVersionLabelHandler } from "@/api/handlers/entities/versions/label/update";
-import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   DELETED_TRUE_PROJECTION,
@@ -300,11 +304,7 @@ const listDocumentsArgsSchema = nullAsAbsent(
         v.pipe(
           v.picklist(["flat", "children"]),
           v.description(
-            "'flat' lists every document and folder in the matter; 'children' " +
-              "lists only the direct children of parent_id (or the matter " +
-              "root when parent_id is omitted). Defaults to 'flat', or 'children' when " +
-              "parent_id is provided. Passing parent_id with mode 'flat' is " +
-              "rejected.",
+            "Defaults to 'children' with parent_id, else 'flat'; 'flat' with parent_id is rejected.",
           ),
         ),
       ),
@@ -1538,6 +1538,15 @@ const readDeliveredFile = async ({
               code: "validation_error",
               message: source.error.message,
               hint: "Request a fresh download from the file tool in this organization, then pass its downloadUrl.",
+              issues: [
+                {
+                  path: "download_url",
+                  message: source.error.message,
+                  reason: FileDeliverySourceTooLarge.is(source.error)
+                    ? AGENT_INPUT_REFUSAL_REASON.outOfRange
+                    : AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+                },
+              ],
             })
           : internalFailureResult(
               source.error,
@@ -1608,11 +1617,25 @@ const DELIVERED_VERSION_REFUSALS = {
     code: "validation_error",
     message: "The document holds no file to version.",
     hint: SAVE_AS_NEW_DOCUMENT_HINT,
+    issues: [
+      {
+        path: "document_id",
+        message: "The document holds no file to version.",
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   },
   "current-version-not-found": {
     code: "validation_error",
     message: "The document has no current version to replace.",
     hint: SAVE_AS_NEW_DOCUMENT_HINT,
+    issues: [
+      {
+        path: "document_id",
+        message: "The document has no current version to replace.",
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   },
   "current-version-changed": {
     code: "conflict",
@@ -1635,6 +1658,13 @@ const DELIVERED_VERSION_REFUSALS = {
   "document-too-large": {
     code: "validation_error",
     message: "The file exceeds the document size limit.",
+    issues: [
+      {
+        path: "download_url",
+        message: "The file exceeds the document size limit.",
+        reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+      },
+    ],
   },
   "external-link-changed": {
     code: "conflict",
@@ -1651,6 +1681,13 @@ const DELIVERED_VERSION_REFUSALS = {
   "workspace-not-active": {
     code: "validation_error",
     message: "The document's matter is archived or unavailable.",
+    issues: [
+      {
+        path: "document_id",
+        message: "The document's matter is archived or unavailable.",
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   },
 } as const satisfies Record<
   EntityVersionTargetErrorCode,
@@ -1827,14 +1864,7 @@ const createDocumentEntity = async ({
   );
 };
 
-/**
- * Validate the entities save_document's update branch will touch before any
- * mutation runs, so
- * an invalid target cannot fail after an earlier rename already committed. Not
- * transactional: a target could be deleted or change kind between this check
- * and the mutation (an accepted TOCTOU window); this only removes the common
- * partial-mutation failure mode. Returns an error result, or null when valid.
- */
+/** Preserve field-specific refusals before the write handlers recheck their targets. */
 const validateUpdateDocumentTargets = async ({
   context,
   entityId,
@@ -1879,63 +1909,6 @@ const validateUpdateDocumentTargets = async ({
     );
     if (!version) {
       return notFoundResult("Version not found");
-    }
-  }
-  return null;
-};
-
-/** Apply the version label/description edits. Returns an error result or null. */
-const applyVersionAnnotations = async ({
-  context,
-  description,
-  entityId,
-  label,
-  recordAuditEvent,
-  versionId,
-  workspaceId,
-}: {
-  context: AuthorizedMcpRequestContext;
-  description: string | null | undefined;
-  entityId: SafeId<"entity">;
-  label: string | null | undefined;
-  recordAuditEvent: AuditRecorder;
-  versionId: SafeId<"entityVersion">;
-  workspaceId: SafeId<"workspace">;
-}): Promise<ReturnType<typeof errorResult> | null> => {
-  if (label !== undefined) {
-    const labelled = await Result.gen(() =>
-      updateVersionLabelHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        entityId,
-        versionId,
-        label,
-        recordAuditEvent,
-      }),
-    );
-    if (Result.isError(labelled)) {
-      return internalFailureResult(
-        labelled.error,
-        "mcp.applyVersionAnnotations.labelled_error",
-      );
-    }
-  }
-  if (description !== undefined) {
-    const described = await Result.gen(() =>
-      updateVersionDescriptionHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        entityId,
-        versionId,
-        description,
-        recordAuditEvent,
-      }),
-    );
-    if (Result.isError(described)) {
-      return internalFailureResult(
-        described.error,
-        "mcp.applyVersionAnnotations.described_error",
-      );
     }
   }
   return null;
@@ -1997,54 +1970,56 @@ const updateDocumentEntity = async ({
     return targetError;
   }
 
-  if (input.name !== undefined) {
-    const name = input.name;
-    const renamed = await Result.gen(() =>
-      renameEntityHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        recordAuditEvent,
-        body: { entityId, name },
-      }),
-    );
-    if (Result.isError(renamed)) {
-      return internalFailureResult(
-        renamed.error,
-        "mcp.updateDocumentEntity.renamed_error",
-      );
-    }
-  }
-
-  if (wantsMove) {
-    const moved = await Result.gen(() =>
-      moveEntityHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        recordAuditEvent,
-        body: { entityId, parentId: parentId ?? null },
-      }),
-    );
-    if (Result.isError(moved)) {
-      return internalFailureResult(
-        moved.error,
-        "mcp.updateDocumentEntity.moved_error",
-      );
-    }
-  }
-
-  if (versionId !== undefined) {
-    const annotationError = await applyVersionAnnotations({
-      context,
-      description: input.description,
-      entityId,
-      label: input.label,
-      recordAuditEvent,
-      versionId,
+  const { name, label, description } = input;
+  const saved = await resultTx(context.safeDb, async (tx) => {
+    const write = {
+      safeDb: safeDbFromScoped(async (run) => await run(tx)),
       workspaceId,
-    });
-    if (annotationError) {
-      return annotationError;
+      recordAuditEvent,
+    };
+    // Moving takes the lifecycle and tree locks before any entity row lock.
+    if (wantsMove) {
+      const moved = await Result.gen(() =>
+        moveEntityHandler({
+          ...write,
+          body: { entityId, parentId: parentId ?? null },
+        }),
+      );
+      if (moved.isErr()) {
+        return moved;
+      }
     }
+    if (name !== undefined) {
+      const renamed = await Result.gen(() =>
+        renameEntityHandler({ ...write, body: { entityId, name } }),
+      );
+      if (renamed.isErr()) {
+        return renamed;
+      }
+    }
+    if (versionId !== undefined) {
+      const target = { ...write, entityId, versionId };
+      if (label !== undefined) {
+        const labelled = await Result.gen(() =>
+          updateVersionLabelHandler({ ...target, label }),
+        );
+        if (labelled.isErr()) {
+          return labelled;
+        }
+      }
+      if (description !== undefined) {
+        return await Result.gen(() =>
+          updateVersionDescriptionHandler({ ...target, description }),
+        );
+      }
+    }
+    return Result.ok(undefined);
+  });
+  if (saved.isErr()) {
+    return internalFailureResult(
+      saved.error,
+      "mcp.updateDocumentEntity.updated_error",
+    );
   }
 
   return toolDataResult(
@@ -2459,6 +2434,7 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
         {
           path: "content.type",
           message: "Arbitrary file-property cells are not writable",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         },
       ],
       hint: "To replace the document's primary file, call open_document_version_upload or upload_document_version. These tools do not target an arbitrary property_id.",
@@ -2526,6 +2502,10 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
       "parentId. Read a " +
       "document's metadata, fields, or versions with read_document.",
     inputSchema: listDocumentsArgsSchema,
+    // Left out, mode follows parent_id, so it means no single value.
+    inputAbsence: {
+      mode: AGENT_INPUT_ABSENCE.derived,
+    },
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
       reason:

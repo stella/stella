@@ -24,6 +24,7 @@ const MODEL_REQUESTS_WITHOUT_CHAT_CONTENT = [
   "apps/api/src/handlers/skills/resources/rewrite.ts",
   "apps/api/src/handlers/templates/prefill.ts",
   "apps/api/src/handlers/time-entries/polish-narrative.ts",
+  "apps/api/src/lib/agent-skills/law-proposal-draft.ts",
   "apps/api/src/lib/ai-change-summary.ts",
   "apps/api/src/lib/bbox/ai-generate-b-boxes.ts",
   "apps/api/src/lib/bilingual/ai.ts",

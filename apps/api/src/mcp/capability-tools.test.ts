@@ -16,7 +16,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
-import type { workspaceViews } from "@/api/db/schema";
+import type { clauseCategories, workspaceViews } from "@/api/db/schema";
 import {
   auditLogs,
   legalReaderAnnotations,
@@ -1276,7 +1276,11 @@ describe("capability handler refusal metadata", () => {
         "handler_specific_code",
       ]) {
         const message = "Correct the request";
-        const issue = { path: "input.name", message: "Choose a valid name" };
+        const issue = {
+          path: "input.name",
+          message: "Choose a valid name",
+          reason: "unrecognized",
+        } as const;
         const projected = projectMcpRefusal({
           status,
           code,
@@ -1293,7 +1297,12 @@ describe("capability handler refusal metadata", () => {
           code !== undefined &&
           !MCP_ERROR_CODES.some((candidate) => candidate === code)
         ) {
-          expect(projected.issues).toContainEqual({ path: "", code, message });
+          expect(projected.issues).toContainEqual({
+            path: "",
+            code,
+            message,
+            reason: "not_admitted",
+          });
         }
       }
     }
@@ -1355,6 +1364,7 @@ describe("capability handler refusal metadata", () => {
         path: "",
         code: FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
         message: error.message,
+        reason: "not_admitted",
       },
     ]);
     expect(writes).toBe(0);
@@ -1438,7 +1448,10 @@ describe("capability handler refusal metadata", () => {
     );
     expect(error).not.toHaveProperty("hint");
     expect(error).not.toHaveProperty("retryable");
-    expect(error).not.toHaveProperty("issues");
+    // The malformed issue is dropped; the refusal still names the request.
+    expect(error).toHaveProperty("issues", [
+      { path: "", message: "Invalid input", reason: "not_admitted" },
+    ]);
   });
 });
 
@@ -2465,14 +2478,16 @@ describe("capability executor names the container matterId", () => {
 
   const invokeIssues = async (
     args: Record<string, unknown>,
-  ): Promise<{ path: string; message: string }[]> => {
+  ): Promise<{ path: string; message: string; reason: string }[]> => {
     const result = await handleCapabilityCall({
       args,
       context: createContext(),
     });
     const error = errorEnvelope(result);
     expect(error.code).toBe("validation_error");
-    return asTestRaw<{ path: string; message: string }[]>(error.issues ?? []);
+    return asTestRaw<{ path: string; message: string; reason: string }[]>(
+      error.issues ?? panic("A validation error names its issues"),
+    );
   };
 
   test("the internal spelling alone is refused, not silently accepted", async () => {
@@ -2484,6 +2499,7 @@ describe("capability executor names the container matterId", () => {
       {
         path: "params.matterId",
         message: "workspaceId is the internal name for matterId; send matterId",
+        reason: "unknown_parameter",
       },
     ]);
     // Refused before anything ran: no handler, no workspace resolution.
@@ -2938,16 +2954,21 @@ describe("capability executor execution", () => {
     expect(loadOrgSettingsMock).toHaveBeenCalledTimes(1);
   });
 
-  test("runs a write capability end-to-end through the safe-handler wrapper", async () => {
+  test("forwards the submitted category name through the safe-handler wrapper", async () => {
     const insertTx = {
-      $count: async () => 0,
+      execute: async () => [],
+      select: () => ({
+        from: () => ({
+          where: async () => [{ size: 0, matches: 0 }],
+        }),
+      }),
       insert: () => ({
-        values: () => ({
+        values: ({ name }: { name: string }) => ({
           returning: async () => [
             {
               id: "cc_1",
               parentId: null,
-              name: "Test Category",
+              name,
               description: null,
               sortOrder: 0,
               createdAt: new Date().toISOString(),
@@ -2960,7 +2981,7 @@ describe("capability executor execution", () => {
     const result = await handleCapabilityCall({
       args: {
         capability: "clauses.categories.create",
-        input: { body: { name: "Test Category" } },
+        input: { body: { name: "Assignment clauses" } },
       },
       context: createContext({ safeDb, scopedDb }),
     });
@@ -2968,24 +2989,32 @@ describe("capability executor execution", () => {
       asTestRaw<{ id: string; name: string }>(parseToolPayload(result)),
     ).toMatchObject({
       id: "cc_1",
-      name: "Test Category",
+      name: "Assignment clauses",
     });
   });
 
   test("destructive write dispatch requires confirmation", async () => {
-    const categoryId = "a1111111-1111-4111-8111-111111111111";
-    const deleteRow = mock(async () => undefined);
-    const updateRow = mock(async () => undefined);
-    const auditRows = mock(async () => undefined);
-    const findCategory = mock(async () => ({
+    const categoryId = toSafeId<"clauseCategory">(
+      "a1111111-1111-4111-8111-111111111111",
+    );
+    const deleted = {
       id: categoryId,
       name: "Synthetic Category",
       parentId: null,
-    }));
+    } satisfies Pick<
+      typeof clauseCategories.$inferSelect,
+      "id" | "name" | "parentId"
+    >;
+    const deleteRow = mock(async () => [deleted]);
+    const updateRow = mock(async () => undefined);
+    const auditRows = mock(
+      async (_rows: readonly (typeof auditLogs.$inferInsert)[]) => undefined,
+    );
+    const findCategory = mock(async () => ({ parentId: deleted.parentId }));
     const { safeDb, scopedDb } = createScopedDbMock({
       query: { clauseCategories: { findFirst: findCategory } },
       update: () => ({ set: () => ({ where: updateRow }) }),
-      delete: () => ({ where: deleteRow }),
+      delete: () => ({ where: () => ({ returning: deleteRow }) }),
       insert: () => ({ values: auditRows }),
     });
     const context = createContext({ safeDb, scopedDb });
@@ -3017,6 +3046,15 @@ describe("capability executor execution", () => {
     expect(updateRow).toHaveBeenCalledTimes(1);
     expect(deleteRow).toHaveBeenCalledTimes(1);
     expect(auditRows).toHaveBeenCalledTimes(1);
+    expect(auditRows.mock.calls.at(0)?.[0]).toMatchObject([
+      {
+        userId: context.userId,
+        organizationId: context.organizationId,
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
+        resourceId: categoryId,
+      },
+    ]);
     expect(analytics.exceptions()).toEqual([]);
   });
 

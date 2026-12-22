@@ -2631,6 +2631,8 @@ describe("native interrupt boundary persistence", () => {
       threadId: toSafeId<"chatThread">("44444444-4444-4444-8444-444444444444"),
       delegationDepth: 0,
       thirdPartyBoundary: { type: "raw" },
+      refRegistry: createChatRefRegistry(),
+      toolWorkspaceIds: [],
     });
     const spawnSubagents = applyChatToolPolicy(
       tools[SPAWN_SUBAGENTS_TOOL_NAME],
@@ -6524,6 +6526,63 @@ describe("chat stream refs", () => {
       content: JSON.stringify(payload),
     });
   });
+
+  test.each(['Ada "Lee"', "Ada\\Lee", "Ada\nLee"])(
+    "keeps restored tool arguments valid JSON in both snapshot representations for %j",
+    async (name) => {
+      const args = JSON.stringify({ name: "[PERSON_1]" });
+      const restored = JSON.stringify({ name });
+      const chunks = await collectChunks(
+        transformOutgoingStream({
+          boundary: createBoundary([["[PERSON_1]", name]]),
+          initialRestorationPlaceholders: new Set(),
+          restorationPairs: [],
+          source: streamChunks([
+            unsafeFixture(
+              "The persistence processor attaches UI parts to the assistant message",
+              {
+                type: EventType.MESSAGES_SNAPSHOT,
+                messages: [
+                  {
+                    id: "assistant-1",
+                    role: "assistant",
+                    toolCalls: [
+                      {
+                        id: "tool-1",
+                        type: "function",
+                        function: { name: "lookup", arguments: args },
+                      },
+                    ],
+                    parts: [
+                      {
+                        type: "tool-call",
+                        id: "tool-1",
+                        name: "lookup",
+                        arguments: args,
+                        input: { name: "[PERSON_1]" },
+                        state: "input-complete",
+                      },
+                    ],
+                  },
+                ],
+              },
+            ),
+          ]),
+        }),
+      );
+      const snapshot = chunks.find(
+        (chunk) => chunk.type === EventType.MESSAGES_SNAPSHOT,
+      );
+      expect(snapshot).toMatchObject({
+        messages: [
+          {
+            toolCalls: [{ function: { arguments: restored } }],
+            parts: [{ arguments: restored, input: { name } }],
+          },
+        ],
+      });
+    },
+  );
 
   test("restores declared snapshot inputs and outputs without inferring activity ref fields", async () => {
     const registry = createChatRefRegistry();

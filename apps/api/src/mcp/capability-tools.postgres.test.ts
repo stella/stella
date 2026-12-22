@@ -284,6 +284,7 @@ describe.skipIf(!postgresTestsEnabled)(
               code: "account_export_download_unavailable",
               message: "Export is unavailable or expired.",
               path: "",
+              reason: "not_admitted",
             },
           ],
         },

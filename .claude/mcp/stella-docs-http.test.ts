@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, test } from "bun:test";
-import { connect, createServer } from "node:net";
+import { connect } from "node:net";
 
 const children = new Set<ReturnType<typeof Bun.spawn>>();
 const UNBOUNDED_UPLOAD_ITERATIONS = 200;
@@ -13,29 +13,13 @@ const REPEATED_UPLOAD_LIMIT_BYTES = 64 * 1024;
 const DECLARED_UPLOAD_BYTES = 100 * REPEATED_UPLOAD_LIMIT_BYTES;
 const SENT_UPLOAD_BYTES = 10 * REPEATED_UPLOAD_LIMIT_BYTES;
 
-const getFreePort = async () =>
-  await new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        reject(new Error("Could not allocate a local port"));
-        return;
-      }
-      server.close((error) => (error ? reject(error) : resolve(address.port)));
-    });
-  });
-
 // The server writes this line from its `listen` callback, once the socket is
 // bound, so it is the ready signal. Stderr is drained to its end, so the child
 // never blocks on a full pipe; an exit before the line fails with its output.
-const waitForListening = async (
-  stderr: ReadableStream<Uint8Array>,
-  baseUrl: string,
-) => {
-  const announcement = `HTTP server listening on ${baseUrl}/mcp`;
-  const listening = Promise.withResolvers<undefined>();
+const waitForListening = async (stderr: ReadableStream<Uint8Array>) => {
+  const listening = Promise.withResolvers<string>();
+  const announcement =
+    /HTTP server listening on (http:\/\/127\.0\.0\.1:[1-9]\d*)\/mcp/u;
   const drain = async () => {
     const decoder = new TextDecoder();
     let output = "";
@@ -43,9 +27,10 @@ const waitForListening = async (
     for await (const chunk of stderr) {
       if (!announced) {
         output += decoder.decode(chunk, { stream: true });
-        announced = output.includes(announcement);
-        if (announced) {
-          listening.resolve(undefined);
+        const origin = announcement.exec(output)?.[1];
+        if (origin) {
+          announced = true;
+          listening.resolve(origin);
         }
       }
     }
@@ -58,7 +43,7 @@ const waitForListening = async (
   drain().catch((error: unknown) => {
     listening.reject(error);
   });
-  await listening.promise;
+  return await listening.promise;
 };
 
 const expectHealthy = async (baseUrl: string) => {
@@ -84,17 +69,15 @@ const getSessionCount = async (baseUrl: string) => {
 };
 
 const startHttpServer = async (env: Record<string, string> = {}) => {
-  const port = await getFreePort();
   const child = Bun.spawn([process.execPath, "run", "stella-docs-http.ts"], {
     cwd: import.meta.dir,
-    env: { ...process.env, ...env, STELLA_DOCS_PORT: String(port) },
+    env: { ...process.env, ...env, STELLA_DOCS_PORT: "0" },
     stdin: "ignore",
     stdout: "ignore",
     stderr: "pipe",
   });
   children.add(child);
-  const baseUrl = `http://127.0.0.1:${port}`;
-  await waitForListening(child.stderr, baseUrl);
+  const baseUrl = await waitForListening(child.stderr);
   await expectHealthy(baseUrl);
   return { baseUrl, child };
 };
@@ -174,6 +157,18 @@ afterEach(async () => {
 });
 
 describe("shared documentation MCP HTTP server", () => {
+  test("parallel servers announce distinct bound origins", async () => {
+    const [first, second] = await Promise.all([
+      startHttpServer(),
+      startHttpServer(),
+    ]);
+    expect(first.baseUrl).not.toBe(second.baseUrl);
+    const response = await fetch(`${first.baseUrl}/healthz`, {
+      headers: { Origin: second.baseUrl },
+    });
+    expect(response.status).toBe(403);
+  });
+
   test("serves independent real SDK sessions with the stdio tool set", async () => {
     const { baseUrl } = await startHttpServer();
     const [firstConnection, secondConnection, stdioTools] = await Promise.all([
@@ -336,11 +331,22 @@ describe("shared documentation MCP HTTP server", () => {
       }
     };
     const socketClosed = new Promise<void>((resolve) => {
-      socket.once("end", () => {
-        if (uploading && socket.writable && !socket.destroyed) {
-          socket.write(Buffer.alloc(1024, 120));
+      // A FIN leaves this half-open client writable. The first write can
+      // succeed locally before the peer's reset reaches the next write.
+      const probe = Buffer.alloc(1024, 120);
+      const probePeer = (remaining: number) => {
+        if (
+          remaining > 0 &&
+          uploading &&
+          socket.writable &&
+          !socket.destroyed
+        ) {
+          socket.write(probe, () => {
+            setImmediate(() => probePeer(remaining - 1));
+          });
         }
-      });
+      };
+      socket.once("end", () => probePeer(8));
       socket.once("close", () => {
         stopUploading();
         resolve();

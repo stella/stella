@@ -99,6 +99,7 @@ describe("dispatchGatewayToolCall", () => {
 
     expect(result).toEqual({ type: "external_mcp", result: sentinel });
     expect(callGatewayExternalMcpToolMock).toHaveBeenCalledWith({
+      mode: "advanced",
       args,
       context,
       toolName: "mcp__registry__lookup",

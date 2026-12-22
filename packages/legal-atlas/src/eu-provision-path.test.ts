@@ -616,7 +616,9 @@ describe("every bound, at it and one past it", () => {
   test("the longest anchor, at the length and segment bounds, reads back", () => {
     const anchor = anchorOf(longest);
     expect(anchor.length).toBe(SPECIFIED.anchorLength);
-    expect(anchor.split("-").length).toBe(SPECIFIED.anchorSegments);
+    expect(anchor.replaceAll(/[^-]/gu, "")).toHaveLength(
+      SPECIFIED.anchorSegments - 1,
+    );
     expect(valueOf(parseEuPathAnchor(anchor))).toEqual(longest);
   });
 

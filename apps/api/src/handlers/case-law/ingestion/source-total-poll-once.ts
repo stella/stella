@@ -1,9 +1,10 @@
 import { panic, Result } from "better-result";
 
 import { readingOfSourceTotal } from "@stll/case-law-ingestion-core/adapter-manifest";
-import type {
-  SourceAdapter,
-  SourceTotalCount,
+import {
+  type SourceAdapter,
+  type SourceTotalCount,
+  sourceTotalProbeFailed,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import {
@@ -116,7 +117,7 @@ export const pollSourceTotalOnce = async ({
   }
   const asOf = probeState.answeredAt ?? panic("Source total probe did not ask");
   const count = Result.isError(answer)
-    ? ({ type: "probe-failed", errorTag: errorTag(answer.error) } as const)
+    ? sourceTotalProbeFailed(errorTag(answer.error), answer.error)
     : answer.value;
   const reading = readingOfSourceTotal({ adapterKey, count });
   switch (reading.type) {

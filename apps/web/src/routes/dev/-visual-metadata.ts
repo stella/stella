@@ -72,11 +72,19 @@ export const stormWatchBenches = {
 
 // Browser tests share the fixture census without importing the app graph.
 export const visualRegistry = {
+  "anonymized-export": {
+    label: "Anonymized export page choices",
+    layout: "plain",
+  },
   "appeal-reviews": {
     label: "Synthetic appeal review evidence",
     layout: "plain",
   },
   "mcp-reconnect": { label: "MCP reconnect notice", layout: "plain" },
+  "organization-letterhead": {
+    label: "Organization letterhead before and after setup",
+    layout: "plain",
+  },
   "notification-panel": { label: "Notification panel", layout: "plain" },
   "task-metadata": { label: "Task metadata alignment", layout: "plain" },
   "overview-stat-cards": {

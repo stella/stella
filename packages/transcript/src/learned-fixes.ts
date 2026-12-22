@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * The fixes stella learned from how a person corrects dictated words, and
  * the changes that update them. Every device and the server apply the same
@@ -5,7 +7,7 @@
  * server's copy, built from the changes every device sent, is the one they
  * all converge on. Pure: no storage, no clock.
  */
-import { panic } from "better-result";
+import { maxOf, minOf } from "@stll/collections";
 
 import { distance, fold } from "./spelling";
 
@@ -124,7 +126,7 @@ export const isPlausibleSlip = (from: string, to: string): boolean => {
   const a = fold(from.replaceAll(/\s+/gu, ""));
   const b = fold(to.replaceAll(/\s+/gu, ""));
   const lengths = [Array.from(a).length, Array.from(b).length];
-  if (Math.min(...lengths) < MIN_SLIP_LETTERS) {
+  if (minOf(lengths) < MIN_SLIP_LETTERS) {
     return false;
   }
   if (soundKey(a) === soundKey(b)) {
@@ -139,7 +141,7 @@ export const isPlausibleSlip = (from: string, to: string): boolean => {
   ) {
     return false;
   }
-  return distance(a, b) <= Math.floor(Math.max(...lengths) / LETTERS_PER_EDIT);
+  return distance(a, b) <= Math.floor(maxOf(lengths) / LETTERS_PER_EDIT);
 };
 
 /**

@@ -13,6 +13,10 @@ import { getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
+import {
+  checkpointBeforeLeave,
+  type FinishAfterDrain,
+} from "./checkpoint-protocol";
 import { shouldFinalizeEditSession } from "./docx-browser-editor.logic";
 import type {
   DocxPreviewFile,
@@ -24,12 +28,6 @@ import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration"
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
 import { checkpointLeaveAction } from "./use-edit-session.logic";
-
-class CollaborationCloseCutError extends TaggedError(
-  "CollaborationCloseCutError",
-)<{
-  message: string;
-}> {}
 
 /** Why the editor could not hand over a document to save. */
 class DocxSaveUnavailableError extends TaggedError("DocxSaveUnavailableError")<{
@@ -131,24 +129,21 @@ export const useDocxEditSession = ({
       finalizedBufferRef.current = null;
       onClose();
     },
-    onCancelled: onClose,
   });
 
 export type UseDocxSessionFinishOptions = {
-  clearQueuedChangeCheckpoint: () => void;
+  finishAfterCheckpoints: (finish: FinishAfterDrain) => Promise<boolean>;
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "cancelCollaboration"
-    | "collaborationSession"
-    | "collaborationState"
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<
-    EditSession,
-    "cancel" | "finalize" | "isDirty" | "saveCheckpoint"
-  >;
-  editorRef: RefObject<DocxEditorRef | null>;
+  editSession: Pick<EditSession, "finalize" | "isDirty">;
+  editorRef: RefObject<Pick<
+    DocxEditorRef,
+    "save" | "hasPendingChanges"
+  > | null>;
   entityId: string;
   fieldId: string;
   /** Receives the saved bytes until the finalize callback takes them. */
@@ -164,10 +159,10 @@ export type UseDocxSessionFinishOptions = {
 
 /**
  * Ends the active session: finalize saves the document and creates a version
- * (a published version for a collaboration room), cancel leaves without one.
+ * for changed documents, releasing an unchanged session without a version.
  */
 export const useDocxSessionFinish = ({
-  clearQueuedChangeCheckpoint,
+  finishAfterCheckpoints,
   collaboration,
   editSession,
   editorRef,
@@ -184,66 +179,27 @@ export const useDocxSessionFinish = ({
 }: UseDocxSessionFinishOptions) => {
   const {
     cancelCollaboration,
-    collaborationSession,
-    collaborationState,
     isCollaborativeEditing,
     publishCollaborationVersion,
   } = collaboration;
-  const {
-    cancel: cancelDesktopSession,
-    finalize: finalizeActiveSession,
-    isDirty,
-    saveCheckpoint: saveActiveCheckpoint,
-  } = editSession;
+  const { finalize: finalizeActiveSession, isDirty } = editSession;
   const t = useTranslations();
 
-  /**
-   * Leaves the session without a version. A failure is the person's to see and
-   * is reported once, where they are told about it; the answer is whether the
-   * session ended, so no caller reports the same failure again.
-   */
-  const cancelActiveSession = async (): Promise<boolean> => {
-    if (collaborationSession !== null) {
-      if (collaborationState.status === "readOnly") {
-        cancelCollaboration();
-        onClose();
-        return true;
-      }
-      const flushResult = await Result.tryPromise(
-        async () => await collaborationSession.flushSnapshot(),
-      );
-      if (Result.isError(flushResult)) {
-        notifyUserError(flushResult.error, t("common.networkError"));
-        return false;
-      }
-      if (
-        flushResult.value.localMutationRevision !==
-        collaborationSession.getLocalMutationRevision()
-      ) {
-        notifyUserError(
-          new CollaborationCloseCutError({
-            message: "The local collaboration state changed during close.",
-          }),
-          t("common.networkError"),
-        );
-        return false;
-      }
-      cancelCollaboration();
-      onClose();
-      return true;
-    }
-
-    const cancelResult = Result.flatten(
-      await Result.tryPromise(async () => await cancelDesktopSession()),
-    );
-    if (Result.isError(cancelResult)) {
-      notifyUserError(cancelResult.error, t("common.networkError"));
+  // The server owns the no-change decision. A resumed checkpoint can
+  // contain edits even when this particular editor hasn't received input.
+  const commit = async () => {
+    const result = await Result.tryPromise({
+      try: holdingSharepointSave(entityId, finalizeActiveSession),
+      catch: (error) => error,
+    });
+    if (Result.isError(result)) {
+      notifyUserError(result.error, t("common.networkError"));
       return false;
     }
-    return true;
+    return result.value;
   };
 
-  const handleFinalize = async () => {
+  const finalize: FinishAfterDrain = async (prepare) => {
     // Soft, non-blocking reminder: if AI suggestions are still pending
     // for this entity, note it once before finalizing. Purely
     // informational — finalize proceeds either way (the suggestions
@@ -261,12 +217,18 @@ export const useDocxSessionFinish = ({
     }
 
     if (isCollaborativeEditing) {
-      clearQueuedChangeCheckpoint();
-      return await publishCollaborationVersion();
+      // Joining a room or receiving another writer's changes does not
+      // itself end a local editing session with a new version.
+      if (
+        hasSessionChangesRef.current &&
+        !(await publishCollaborationVersion())
+      ) {
+        return false;
+      }
+      cancelCollaboration();
+      onClose();
+      return true;
     }
-
-    // Save the final version before finalizing
-    clearQueuedChangeCheckpoint();
 
     const ref = editorRef.current;
     if (
@@ -276,22 +238,21 @@ export const useDocxSessionFinish = ({
         hasPendingEditorChanges: ref?.hasPendingChanges() ?? false,
       })
     ) {
-      return await cancelActiveSession();
+      return await commit();
     }
-    // Changes were made, but the editor holding them is gone.
-    if (!ref) {
-      notifySaveUnavailable("editorUnmounted");
+    const snapshot = await checkpointBeforeLeave(
+      prepare,
+      editorRef,
+      (reason) => {
+        setAutosaveStatus("failed");
+        notifySaveUnavailable(reason);
+      },
+    );
+    if (!snapshot) {
       return false;
     }
-
-    const buffer = await ref.save({ selective: true });
-    if (!buffer) {
-      notifySaveUnavailable("serializeFailed");
-      return false;
-    }
-
-    setAutosaveStatus("syncing");
-    const leave = checkpointLeaveAction(await saveActiveCheckpoint(buffer), {
+    const { checkpoint, buffer } = snapshot;
+    const leave = checkpointLeaveAction(checkpoint, {
       userEdited: hasSessionChangesRef.current,
     });
     switch (leave.type) {
@@ -299,12 +260,15 @@ export const useDocxSessionFinish = ({
         break;
       case "close":
         setAutosaveStatus("synced");
-        return await cancelActiveSession();
+        return await commit();
+      case "recover":
+        setAutosaveStatus("failed");
+        return await leave.recover();
       case "stay":
-        setAutosaveStatus("pending");
+        setAutosaveStatus("failed");
         return false;
       case "report":
-        setAutosaveStatus("pending");
+        setAutosaveStatus("failed");
         notifyUserError(leave.error, t("folio.saveCheckpointFailedTitle"), {
           description: t("folio.saveCheckpointFailedDescription"),
         });
@@ -331,18 +295,10 @@ export const useDocxSessionFinish = ({
     }
     finalizedBufferRef.current = buffer;
     hasSessionChangesRef.current = false;
-    return await holdingSharepointSave(entityId, finalizeActiveSession)();
+    return await commit();
   };
 
-  const handleCancel = async () => {
-    clearQueuedChangeCheckpoint();
-    if (!(await cancelActiveSession())) {
-      return false;
-    }
-    preservedLoadedBufferRef.current = null;
-    hasSessionChangesRef.current = false;
-    return true;
+  return {
+    handleFinalize: async () => await finishAfterCheckpoints(finalize),
   };
-
-  return { handleCancel, handleFinalize };
 };

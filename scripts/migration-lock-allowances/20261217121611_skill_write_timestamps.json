@@ -1,0 +1,3 @@
+{
+  "create-trigger": "Installing the two BEFORE UPDATE triggers changes only catalog metadata and scans no skill or proposal rows. Each SHARE ROW EXCLUSIVE lock blocks writers until the migration commits. The lock wait is limited to 1s and each statement to 5s. No data changes follow the trigger definitions."
+}

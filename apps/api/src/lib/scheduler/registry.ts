@@ -135,6 +135,10 @@ import {
   purgeChatSecrets,
 } from "@/api/lib/scheduler/tasks/chat-secret-retention";
 import {
+  SWEEP_CHAT_SUBAGENT_RUNS_TASK,
+  sweepChatSubagentRuns,
+} from "@/api/lib/scheduler/tasks/chat-subagent-run-retention";
+import {
   CHAT_THREAD_COMPACTOR_TASK,
   compactChatThreads,
 } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
@@ -240,6 +244,10 @@ import {
   reconcileListVerificationRuns,
 } from "@/api/lib/scheduler/tasks/list-verification-run-reconcile";
 import {
+  FINISH_MATTER_DELETIONS_TASK,
+  finishMatterDeletions,
+} from "@/api/lib/scheduler/tasks/matter-deletion-finish";
+import {
   curateAiMemories,
   MEMORY_CURATOR_TASK,
 } from "@/api/lib/scheduler/tasks/memory-curator";
@@ -308,6 +316,10 @@ import {
   pollSharepointLinks,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import {
+  runSkillLawWatch,
+  SKILL_LAW_WATCH_TASK,
+} from "@/api/lib/scheduler/tasks/skill-law-watch";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import {
   REFRESH_STATUTE_SITEMAP_SHARDS_TASK,
@@ -352,6 +364,7 @@ const SCHEDULER_TASKS = {
   [RECONCILE_USAGE_POLICY_SEEDS_TASK]: reconcileUsagePolicySeedsTask,
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
   [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
+  [FINISH_MATTER_DELETIONS_TASK]: finishMatterDeletions,
   [RECONCILE_CLAIMED_ERASURES_TASK]: reconcileClaimedErasuresTask,
   [RECONCILE_ABSORPTION_HOLDS_TASK]: reconcileAbsorptionHoldsTask,
   [RECONCILE_PUBLISHER_REMOVALS_TASK]: reconcilePublisherRemovalsTask,
@@ -413,6 +426,7 @@ const SCHEDULER_TASKS = {
   [CHAT_THREAD_COMPACTOR_TASK]: compactChatThreads,
   [SWEEP_CHAT_COMMAND_RECEIPTS_TASK]: sweepChatCommandReceipts,
   [SWEEP_CHAT_RUN_LOGS_TASK]: sweepChatRunLogs,
+  [SWEEP_CHAT_SUBAGENT_RUNS_TASK]: sweepChatSubagentRuns,
   [PURGE_CHAT_SECRETS_TASK]: purgeChatSecrets,
   [SWEEP_ACTION_COSTS_TASK]: sweepActionCostRecords,
   [SWEEP_REGISTRATIONS_TASK]: sweepRegistrationRecords,
@@ -426,6 +440,7 @@ const SCHEDULER_TASKS = {
       clock: () => Temporal.Now.instant().epochMilliseconds,
     }),
   [BACKFILL_LEGISLATION_EXPRESSION_IDS_TASK]: backfillLegislationExpressionIds,
+  [SKILL_LAW_WATCH_TASK]: runSkillLawWatch,
   [WORK_ATTENTION_SCOUT_TASK]: runWorkAttentionScoutTask,
   [REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK]: repairSearchSemanticTimestampsTask,
   [MEMORY_CURATOR_TASK]: curateAiMemories,

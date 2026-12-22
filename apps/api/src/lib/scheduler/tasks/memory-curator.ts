@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, not } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
@@ -20,6 +20,10 @@ import {
 import { drainMemoryLifecyclePhase } from "@/api/lib/memory/drain-lifecycle-phase";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
+import {
+  aiMemoryHeld,
+  shareLegalHoldFences,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 export const MEMORY_CURATOR_TASK = "memory.curator" as const;
 
@@ -31,7 +35,8 @@ const MEMORY_LIFECYCLE_DAY_MS = HOURS_PER_DAY * MS_PER_HOUR;
 // Unpinned active memories nobody has used in this window go stale; stale
 // ones untouched for the longer window are archived. Unreviewed suggestions
 // past their window are deleted rather than archived so unapproved extractions
-// never leave the creator-only RLS boundary.
+// never leave the creator-only RLS boundary; one a legal hold retains stays
+// until its release.
 const STALE_AFTER_DAYS = 30;
 const ARCHIVE_AFTER_DAYS = 90;
 const SUGGESTION_EXPIRE_AFTER_DAYS = 30;
@@ -151,7 +156,7 @@ const sweepLifecyclePhase = async ({
       );
       return page.items;
     },
-    transitionBatch: async (ids) =>
+    transitionBatch: async (batch) =>
       await withAggregateTransaction(db, async (tx) => {
         const rows = await tx
           .update(aiMemories)
@@ -161,7 +166,10 @@ const sweepLifecyclePhase = async ({
               eq(aiMemories.status, fromStatus),
               eq(aiMemories.pinned, false),
               lt(cutoffColumn, cutoff),
-              inArray(aiMemories.id, ids),
+              inArray(
+                aiMemories.id,
+                batch.map(({ id }) => id),
+              ),
             ),
           )
           .returning(memoryLifecycleReturning);
@@ -194,13 +202,17 @@ const expireUnreviewedSuggestions = async ({
     selectBatch: async () => {
       const page = await readCursorPage(
         db
-          .select({ id: aiMemories.id })
+          .select({
+            id: aiMemories.id,
+            organizationId: aiMemories.organizationId,
+          })
           .from(aiMemories)
           .where(
             and(
               eq(aiMemories.status, "suggested"),
               eq(aiMemories.pinned, false),
               lt(cutoffColumn, cutoff),
+              not(aiMemoryHeld),
             ),
           )
           .orderBy(asc(cutoffColumn)),
@@ -208,8 +220,12 @@ const expireUnreviewedSuggestions = async ({
       );
       return page.items;
     },
-    transitionBatch: async (ids) =>
+    transitionBatch: async (batch) =>
       await withAggregateTransaction(db, async (tx) => {
+        await shareLegalHoldFences({
+          tx,
+          organizationIds: batch.map((row) => row.organizationId),
+        });
         const rows = await tx
           .delete(aiMemories)
           .where(
@@ -217,7 +233,11 @@ const expireUnreviewedSuggestions = async ({
               eq(aiMemories.status, "suggested"),
               eq(aiMemories.pinned, false),
               lt(cutoffColumn, cutoff),
-              inArray(aiMemories.id, ids),
+              not(aiMemoryHeld),
+              inArray(
+                aiMemories.id,
+                batch.map(({ id }) => id),
+              ),
             ),
           )
           .returning(memoryLifecycleReturning);

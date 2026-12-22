@@ -14,11 +14,13 @@ import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import {
   authorizedMemberRole,
+  credentialPermissionsForContext,
   grantsPermissions,
   hasManagementPermission,
   hasMemberPermission,
   readAuthorizedMemberRole,
   sessionMemberRole,
+  withCurrentMemberRole,
 } from "@/api/lib/permission-authorization";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
@@ -81,6 +83,22 @@ const subsetOf = (granted: ResourceActions, request: ResourceActions) =>
         )?.includes(action) ?? false,
     ),
   );
+
+const individualActions = Object.entries(STATEMENTS).flatMap(
+  ([resource, actions]) =>
+    actions.map((action) => ({
+      resource,
+      action,
+      request: toPermissionInput({ [resource]: [action] }),
+      other:
+        resource === "workspace"
+          ? toPermissionInput({ chat: ["create"] })
+          : toPermissionInput({ workspace: ["read"] }),
+    })),
+);
+const currentMemberships = MEMBER_ROLES.flatMap((role) =>
+  [false, true].map((billingAccess) => ({ role, billingAccess })),
+);
 
 describe("permission authorization", () => {
   test("reads only a known member role with a credential from request context", () => {
@@ -151,6 +169,59 @@ describe("permission authorization", () => {
       }),
     ).toBe(true);
   });
+
+  test("request and tool contexts own separate copies of the grant", () => {
+    const permissions = toPermissionInput({ entity: ["create"] });
+    const data = {
+      role: "member",
+      credential: { type: "attenuated", permissions },
+    } satisfies Parameters<typeof authorizedMemberRole>[0];
+    const authority = authorizedMemberRole(data);
+    permissions.entity?.push("delete");
+    data.credential.permissions = { entity: ["update"] };
+    const exported = credentialPermissionsForContext(authority);
+    expect(exported).toEqual({ entity: ["create"] });
+    exported?.entity?.push("update");
+    expect(credentialPermissionsForContext(authority)).toEqual({
+      entity: ["create"],
+    });
+    expect(hasMemberPermission(authority, { entity: ["create"] })).toBe(true);
+    expect(hasMemberPermission(authority, { entity: ["update"] })).toBe(false);
+    expect(hasMemberPermission(authority, { entity: ["delete"] })).toBe(false);
+  });
+
+  test.each(MEMBER_ROLES)(
+    "rechecks every action after a role change from %s without widening the credential",
+    (previous) => {
+      for (const { resource, action, request, other } of individualActions) {
+        for (const granted of [true, false]) {
+          const authority = authorizedMemberRole({
+            role: previous,
+            billingAccess: true,
+            credential: {
+              type: "attenuated",
+              permissions: granted ? request : other,
+            },
+          });
+          for (const { role, billingAccess } of currentMemberships) {
+            const current = withCurrentMemberRole({
+              authority,
+              role,
+              billingAccess,
+            });
+            const expected =
+              granted &&
+              (roleGrants(role, request) ||
+                (billingAccess && resource === "billing" && action === "read"));
+            expect(
+              hasMemberPermission(current, request),
+              `${role} ${resource}.${action} billing=${billingAccess} grant=${granted}`,
+            ).toBe(expected);
+          }
+        }
+      }
+    },
+  );
 
   test("a session spends exactly its role", () => {
     assertProperty(

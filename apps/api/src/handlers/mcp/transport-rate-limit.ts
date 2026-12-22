@@ -159,7 +159,7 @@ export const createMcpAuthenticationFailureLimiter = (
     headers.set("RateLimit-Reset", String(resetSeconds));
     return Response.json(MCP_RATE_LIMIT_JSON_RPC_ERROR, {
       status: 429,
-      headers,
+      headers: [...headers],
     });
   };
   return async ({

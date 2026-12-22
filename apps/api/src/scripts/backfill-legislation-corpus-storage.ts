@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * Store the inline payload of legislation documents that have no corpus write
  * yet in object storage, and record their keys and content hash through the
@@ -20,8 +22,7 @@
  *   CORPUS_STORAGE_MODE=dual-write LEGAL_CORPUS_S3_BUCKET=... \
  *     bun run src/scripts/backfill-legislation-corpus-storage.ts --apply [--limit 100000] [--page 50] [--after <id>]
  */
-import { panic } from "better-result";
-
+import { pushEach } from "@stll/collections";
 import {
   BackfillHeldError,
   runBackfillPass,
@@ -139,7 +140,7 @@ await runScriptWithErrorOutput(async () => {
         return { done, sleepMs: 0, value: { rows, outcomes } };
       }
       // The page is small: its documents are written at once.
-      outcomes.push(
+      pushEach(outcomes, [
         // db-await-in-loop: each document's objects and compare-and-set are its own; the page is bounded by --page (default 4)
         ...(await Promise.all(
           rows.map(
@@ -153,7 +154,7 @@ await runScriptWithErrorOutput(async () => {
               ] as const,
           ),
         )),
-      );
+      ]);
       return { done, sleepMs: 0, value: { rows, outcomes } };
     },
     onBatch: ({ value: { rows, outcomes } }) => {

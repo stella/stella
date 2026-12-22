@@ -1,22 +1,7 @@
-/**
- * Shared shape for chat user-message templates.
- *
- * "Prompt" here means a snippet of text the user picks to fill
- * the composer; it isn't a system message / persona. Personas
- * (sticky thread-level system instructions) are a separate
- * concept and don't go through this surface.
- *
- *   - "team":    org/workspace-shared prompts created by users
- *                and surfaced to teammates (Stage 3, DB-backed)
- *   - "private": prompts saved by an individual user, only
- *                visible to them (Stage 3, DB-backed)
- *
- * The chip + slash-menu components consume this shape directly;
- * the back end is just one source among several.
- */
-const PROMPT_SCOPES = ["team", "private"] as const;
+import type { InstalledSkillListRow } from "@/lib/knowledge/queries";
 
-export type PromptScope = (typeof PROMPT_SCOPES)[number];
+/** Saved prompts are installed skills with a composer shortcut. */
+export type PromptScope = InstalledSkillListRow["scope"];
 
 export type ChatPrompt = {
   id: string;

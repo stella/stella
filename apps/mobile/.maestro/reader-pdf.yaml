@@ -1,0 +1,30 @@
+appId: app.stll.mobile.dev
+name: Read and search a multipage Darkline file
+---
+- openLink: "app.stll.dev:///document/${MATTER}/${PDF}"
+- extendedWaitUntil:
+    visible:
+      id: "reader-find"
+    timeout: 45000
+- tapOn: "Zoom in"
+- tapOn: "Zoom out"
+- assertVisible: "1 / 4"
+- scrollUntilVisible:
+    element:
+      text: "2 / 4"
+    direction: DOWN
+    speed: 20
+    timeout: 15000
+- tapOn:
+    id: "reader-find"
+- assertVisible:
+    id: "reader-query"
+- inputText: "orchard"
+- assertVisible: "1 / 2"
+- tapOn: "Next match"
+- assertVisible: "2 / 2"
+- tapOn: "Previous match"
+- assertVisible: "1 / 2"
+- tapOn: "Close search"
+- assertNotVisible:
+    id: "reader-query"

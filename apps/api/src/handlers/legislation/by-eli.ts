@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -16,6 +16,7 @@ import {
 import type { LegislationInconsistentVersion } from "@stll/api-contract/legislation-expression";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { projectInconsistentVersion } from "@/api/handlers/legislation/catalog-response";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
@@ -31,7 +32,6 @@ import {
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   eligibleExpression,
-  inForceOn,
   legalDayAt,
   legislationVersionRef,
   legislationVersionRow,
@@ -39,12 +39,17 @@ import {
   promulgatedOnly,
   stillOpenOn,
   versionSortKey,
+  windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
+import { versionAstColumns } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   selectInconsistentWindowVersions,
   selectPromulgatedOnlyVersion,
 } from "@/api/lib/legal-search/legislation-window-gap";
-import { legislationWorkIdentifierCondition } from "@/api/lib/legal-search/legislation-work-identifiers";
+import {
+  batchWorkIdentifierCondition,
+  legislationWorkIdentifierCondition,
+} from "@/api/lib/legal-search/legislation-work-identifiers";
 import { workIdentifierParam } from "@/api/lib/legal-search/work-identifier-param";
 import type {
   LegislationReadDb,
@@ -171,7 +176,7 @@ export const resolveStatuteWorkVersion = async (
         legislationSources,
         eq(legislationSources.id, legislationDocuments.sourceId),
       )
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(
         desc(eligibleExpression(documentRef)),
         desc(versionSortKey(legislationDocuments.versionValidFrom)),
@@ -202,6 +207,66 @@ export const resolveStatuteExpression = async (
       }),
   );
 
+const applicableExpression = (
+  tx: LegislationReadTransaction,
+  workConditions: SQL[],
+  asOf: SQL,
+) =>
+  tx
+    .select({
+      id: legislationDocuments.id,
+      asOf: sql<string>`${asOf}::text`.as("applied_day"),
+    })
+    .from(legislationDocuments)
+    .innerJoin(
+      legislationSources,
+      eq(legislationSources.id, legislationDocuments.sourceId),
+    )
+    .where(allOf([...workConditions, windowAppliesOn(documentRef, asOf)]))
+    .orderBy(
+      desc(versionSortKey(legislationDocuments.versionValidFrom)),
+      asc(legislationDocuments.language),
+      desc(legislationDocuments.id),
+    )
+    .limit(1);
+
+/** Citation saves need only successful readings. Resolve all distinct work
+ * addresses together and return each selected document's gated AST columns. */
+export const resolveStatuteExpressionBatch = async (
+  addresses: readonly { country: string; eli: string; asOf: string }[],
+  legislationDb: LegislationReadDb,
+  surface: PublicCountrySurface,
+) => {
+  if (addresses.length === 0) {
+    return [];
+  }
+  return await legislationDb(async (tx) => {
+    const chosen = applicableExpression(
+      tx,
+      [
+        batchWorkIdentifierCondition(sql`requested.eli`),
+        eq(legislationDocuments.country, sql`requested.country`),
+        publishedLegislationDocumentFor(surface),
+      ],
+      sql`requested."asOf"`,
+    ).as("chosen");
+    return await tx
+      .select({
+        ...versionAstColumns(),
+        position: sql<number>`requested.position`,
+        country: legislationDocuments.country,
+        eli: legislationDocuments.eli,
+        versionValidFrom: legislationDocuments.versionValidFrom,
+      })
+      .from(
+        sql`jsonb_to_recordset(${JSON.stringify(addresses.map(({ eli, country, asOf }, position) => ({ eli, country, asOf, position })))}::text::jsonb) AS requested(eli text, country text, "asOf" date, position integer)`,
+      )
+      .innerJoinLateral(chosen, sql`true`)
+      .innerJoin(legislationDocuments, eq(legislationDocuments.id, chosen.id))
+      .limit(addresses.length);
+  });
+};
+
 export const resolveStoredWording = async (
   tx: LegislationReadTransaction,
   {
@@ -212,20 +277,7 @@ export const resolveStoredWording = async (
 ): Promise<StatuteExpressionResolution> => {
   const asOf =
     date === undefined ? legalDayAt(documentRef.country) : sql`${date}::date`;
-  const [expression] = await tx
-    .select({ id: legislationDocuments.id, asOf: sql<string>`${asOf}::text` })
-    .from(legislationDocuments)
-    .innerJoin(
-      legislationSources,
-      eq(legislationSources.id, legislationDocuments.sourceId),
-    )
-    .where(and(...workConditions, inForceOn(documentRef, asOf)))
-    .orderBy(
-      desc(versionSortKey(legislationDocuments.versionValidFrom)),
-      asc(legislationDocuments.language),
-      desc(legislationDocuments.id),
-    )
-    .limit(1);
+  const [expression] = await applicableExpression(tx, workConditions, asOf);
 
   if (expression !== undefined) {
     return { type: "expression", ...expression } as const;
@@ -287,7 +339,7 @@ export const resolveStoredWording = async (
     })
     .from(d)
     .innerJoin(legislationSources, eq(legislationSources.id, d.sourceId))
-    .where(and(...workConditions))
+    .where(allOf(workConditions))
     .groupBy(d.sourceId, d.eli, d.language, d.country)
     .orderBy(asc(d.language), asc(d.sourceId), asc(d.eli))
     .limit(1);

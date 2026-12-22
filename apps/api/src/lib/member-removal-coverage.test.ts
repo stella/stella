@@ -34,6 +34,7 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   "chat_message_rewrites.content",
   "chat_run_log_entries.chunk",
   "chat_run_logs.reference_summary",
+  "chat_subagent_runs.transcript",
   "desktop_runner_app_calls.result",
   "desktop_runner_commands.payload",
   "desktop_runner_events.message",
@@ -59,6 +60,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   // Matter ids and a closed legal-basis literal; no member identifiers.
   "account_deletion_requests.erasure_report",
   "chat_message_revisions.edit",
+  // Ref bindings name contacts, documents, matters, properties and sources.
+  "chat_subagent_runs.ref_bindings",
   // A queued user message and its send options: text, the member's stored
   // file references, matter, skill and model choices; no member ids.
   "chat_queued_messages.request",
@@ -82,6 +85,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_citations.polarity_evidence_windows",
   // Global corpus coverage counts and source metadata contain no member identifiers.
   "case_law_coverage_summaries.answer",
+  // Publisher headnotes contain court text, source identifiers and citation offsets.
+  "case_law_decision_massime.payload",
   // Review evidence quotes public court text and its offsets; no member ids.
   "case_law_decision_reviews.opening_evidence",
   "case_law_decision_supplements.document_ast",
@@ -229,6 +234,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "legislation_amendments.observations",
   "legislation_sources.config",
   "legislation_sources.descriptor",
+  // The watch cursor stores only the public document id and its opening date.
+  "legislation_work_changes.skill_version",
   "mcp_connector_authorization_reviews.observed_endpoint_origins",
   "mcp_connector_authorization_reviews.approved_endpoint_origins",
   "mcp_connectors.oauth_confirmed_endpoint_origins",
@@ -240,6 +247,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "organization_settings.practice_jurisdictions",
   "organization_settings.native_tool_overrides",
   "organization_settings.disabled_native_tools",
+  // Saved designs reference only organization styles and stationery.
+  "organization_settings.saved_designs",
   "pdf_signing_sessions.signer_certificate_chain",
   "pdf_signing_sessions.stamp",
   "pending_uploads.purpose_data",
@@ -432,6 +441,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_matter_links.linked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "organization_groups.created_by":
+    "Historical attribution for group creation.",
+  "organization_group_members.added_by":
+    "Historical attribution for roster changes.",
   "dictation_vocabulary_terms.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
   "legislation_matter_links.linked_by":
@@ -456,6 +469,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_secrets.user_id":
     "Short-lived private input receipt in the user's own thread; current organization membership gates access and the payload expires within a day.",
+  "chat_subagent_runs.user_id":
+    "A member's own delegated run in their thread; current organization/matter membership gates access and the run expires within thirty days.",
   "chat_threads.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_thread_shares.invited_by_user_id":
@@ -676,6 +691,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Run log history; tool payloads name members as they were.",
   "chat_run_logs.reference_summary":
     "Derived conversation context can retain member identifiers in text; it grants no membership and expires with the run log.",
+  "chat_subagent_runs.transcript":
+    "A delegated run's conversation; tool payloads name members as they were, it grants no membership and expires within thirty days.",
   "desktop_runner_app_calls.result":
     "Answers the server gave the member's own runs, deleted with their runner on organization removal; tool results name people as they were.",
   "desktop_runner_commands.payload":
@@ -746,8 +763,14 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "Organization-scoped history ordering state outlives a matter removal.",
   "search_history_tombstones.user_id":
     "Organization-scoped deletion identities outlive a matter removal.",
+  "clipboard_pin_envelopes.user_id":
+    "The member’s encrypted clipboard pins belong to their organization membership and outlive removal from one matter.",
   "dictation_learned_fixes.user_id":
     "The person's own organization-scoped dictation spellings; they stay an organization member.",
+  "organization_group_members.organization_id":
+    "Organization groups outlive matter removal.",
+  "organization_group_members.user_id":
+    "Organization groups outlive matter removal.",
   "member.user_id": "Organization membership outlives a matter removal.",
   "contacts.originating_attorney_id":
     "Organization-level attorney; the person stays an organization member.",

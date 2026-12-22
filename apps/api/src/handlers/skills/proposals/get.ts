@@ -2,9 +2,13 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals, agentSkillRevisions } from "@/api/db/schema";
-import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import {
+  canManageSkill,
+  loadVisibleSkill,
+} from "@/api/lib/agent-skills/access";
+import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -36,19 +40,25 @@ const config = {
 
 const getSkillProposal = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session }) {
+  async function* ({ params, safeDb, session, user, memberRole }) {
     const proposal = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx) => {
+        const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (skill.isErr()) {
+          return Result.err(skill.error);
+        }
 
         const rows = await tx
           .select({
             id: agentSkillProposals.id,
             skillId: agentSkillProposals.skillId,
             baseRevisionId: agentSkillProposals.baseRevisionId,
+            lawCountry: agentSkillProposals.lawCountry,
+            publishAt: agentSkillProposals.publishAt,
+            lawSignalId: agentSkillProposals.lawSignalId,
             body: agentSkillProposals.body,
             summary: agentSkillProposals.summary,
             status: agentSkillProposals.status,
@@ -79,17 +89,31 @@ const getSkillProposal = createSafeRootHandler(
 
         const row = rows.at(0);
         if (!row) {
-          throw new HandlerError({
-            status: 404,
-            message: "Proposal not found",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              message: "Proposal not found",
+            }),
+          );
         }
 
         const latest = await loadLatestSkillRevision(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
-        return { ...row, baseIsCurrent: latest?.id === row.baseRevisionId };
+        const baseIsCurrent = latest?.id === row.baseRevisionId;
+        const canReview = canManageSkill({
+          skill: skill.value,
+          userId: user.id,
+          memberRole,
+          spends: "update",
+        });
+        const canSchedule =
+          canReview &&
+          baseIsCurrent &&
+          row.status === "proposed" &&
+          publicationTiming(row, new Date()) === "future";
+        return Result.ok({ ...row, baseIsCurrent, canReview, canSchedule });
       }),
     );
 

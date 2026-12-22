@@ -3,6 +3,7 @@ import { and, asc, eq, gt, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 import * as v from "valibot";
 
+import { AGENT_INPUT_ABSENCE } from "@stll/agent-input";
 import {
   NUMBER_SERIES_DOCUMENT_TYPES,
   TIME_ENTRY_STATUSES,
@@ -25,6 +26,7 @@ import {
   entityContextId,
   entityContextReference,
 } from "@/api/db/entity-feature-policies";
+import { allOf } from "@/api/db/predicates";
 import { invoices, timeEntries } from "@/api/db/schema";
 import { deleteTimeEntryHandler } from "@/api/handlers/time-entries/delete";
 import { updateTimeEntryHandler } from "@/api/handlers/time-entries/update";
@@ -815,7 +817,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
       .select(timeEntryColumns)
       .from(timeEntries)
       .where(
-        and(
+        allOf([
           ...accessConditions,
           selection.ids === undefined
             ? undefined
@@ -847,7 +849,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
                   gt(timeEntries.id, boundary.id),
                 ),
               ),
-        ),
+        ]),
       )
       .orderBy(asc(timeEntries.dateWorked), asc(timeEntries.id))
       .limit(limit + 1),
@@ -1778,6 +1780,11 @@ const BILLING_TOOL_DEFINITIONS = [
       "reviewers, or own_entries when the caller can see only their own time; " +
       "own_entries is not a matter total.",
     inputSchema: listTimeEntriesArgsSchema,
+    inputAbsence: {
+      document_id: AGENT_INPUT_ABSENCE.noFilter,
+      status: AGENT_INPUT_ABSENCE.noFilter,
+      user_id: AGENT_INPUT_ABSENCE.noFilter,
+    },
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
       reason:
@@ -1904,6 +1911,9 @@ const BILLING_TOOL_DEFINITIONS = [
       "supply date, seller profile id, buyer, and attached time entries and " +
       "expenses; a client invoice needs access to every matter it bills.",
     inputSchema: listInvoicesArgsSchema,
+    inputAbsence: {
+      document_type: AGENT_INPUT_ABSENCE.noFilter,
+    },
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
       reason:

@@ -5,6 +5,7 @@ import { STATED_DATE_RELATIONS } from "@stll/api-contract/provision-applied-vers
 import { PROVISION_CITING_SNAPSHOT_LIMIT } from "@stll/api-contract/provision-citing-decisions";
 import type { ProvisionLinkCapability } from "@stll/api-contract/provision-link-capability";
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
+import { PROVISION_LINK_TRACKINGS } from "@stll/api-contract/statute-citation-tracking";
 
 import { caseLawProvisionCitations } from "@/api/db/schema";
 import { languageAlternatesSchema } from "@/api/handlers/case-law/decisions/search-schema";
@@ -263,6 +264,7 @@ export const citingDecisionsSuccessResponseSchema = v.object({
     }),
     v.null(),
   ]),
+  tracking: v.picklist(PROVISION_LINK_TRACKINGS),
 });
 
 export const citationCountsSuccessResponseSchema = v.union([
@@ -270,6 +272,7 @@ export const citationCountsSuccessResponseSchema = v.union([
   v.object({ status: v.literal("unavailable") }),
   v.object({
     status: v.literal("ready"),
+    tracking: v.picklist(PROVISION_LINK_TRACKINGS),
     provisions: v.pipe(
       v.array(
         v.object({

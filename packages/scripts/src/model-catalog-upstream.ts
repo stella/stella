@@ -132,14 +132,16 @@ const CAPABILITY_CHECK_PROVIDERS: Record<string, string> = {
 
 /**
  * Providers whose offered IDs are not checked for existence against the
- * public OpenRouter/models.dev lists used by this script. Azure/Hugging Face
- * IDs are customer deployment names. Bedrock rates and capabilities are
- * checked separately against models.dev, including reviewed routing-ID aliases.
+ * public OpenRouter/models.dev lists used by this script. Azure, Hugging Face
+ * and OpenAI-compatible IDs are the customer's own model names. Bedrock rates
+ * and capabilities are checked separately against models.dev, including
+ * reviewed routing-ID aliases.
  */
 const CUSTOM_ID_PROVIDERS = new Set([
   "azure_foundry",
   "bedrock",
   "huggingface",
+  "openai_compatible",
 ]);
 
 /** Punctuation/case-insensitive form so `claude-opus-4-8`, */
@@ -187,7 +189,7 @@ const collectCatalogEntries = (): CatalogEntry[] => {
   const seen = new Set<string>();
 
   const add = (provider: string, modelId: string) => {
-    if (CUSTOM_ID_PROVIDERS.has(provider) || provider === "openai_compatible") {
+    if (CUSTOM_ID_PROVIDERS.has(provider)) {
       return;
     }
     const key = `${provider}::${modelId}`;

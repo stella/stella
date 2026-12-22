@@ -9,7 +9,9 @@ import { scalarPropertyContentSchema } from "@/api/db/schema-validators";
 import { tConditionNode } from "@/api/lib/conditions/contract";
 import type { ConstantMap } from "@/api/lib/constant-map";
 import {
+  POSITION_GUIDANCE_MAX_LENGTH,
   POSITION_TERM_KINDS,
+  positionGuidanceSchema,
   type positionRuleSchema,
   positionSeveritySchema,
   positionTermKindSchema,
@@ -39,7 +41,7 @@ export const POSITION_LIMITS = {
   fallbackLabelMaxLength: 256,
   languageTextMaxLength: 10_000,
   askQuestionMaxLength: 1000,
-  guidanceMaxLength: 2000,
+  guidanceMaxLength: POSITION_GUIDANCE_MAX_LENGTH,
   rationaleMaxLength: 2000,
   talkingPointMaxLength: 500,
   talkingPointsMaxItems: 20,
@@ -78,13 +80,21 @@ const fallbackEntrySchema = v.object({
 export type FallbackEntry = v.InferOutput<typeof fallbackEntrySchema>;
 
 // ── Ideal language: the acceptable tier's answer key ──
+// clause_versions.version is a positive Postgres integer.
+export const clauseVersionNumberSchema = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(1),
+  v.maxValue(2_147_483_647),
+);
+
 // A clause link (resolved at run time) or inline text. FIX inserts this text
 // when a document deviates; the absence of ideal language is structural.
 const idealLanguageSchema = v.union([
   v.object({
     source: v.literal("clause"),
     clauseId: v.pipe(v.string(), v.uuid()),
-    clauseVersion: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    clauseVersion: v.optional(clauseVersionNumberSchema),
   }),
   v.object({
     source: v.literal("inline"),
@@ -241,9 +251,7 @@ const extractPositionSchema = v.object({
     v.maxLength(POSITION_LIMITS.issueMaxLength),
   ),
   ask: askManualSchema,
-  guidance: v.optional(
-    v.pipe(v.string(), v.maxLength(POSITION_LIMITS.guidanceMaxLength)),
-  ),
+  guidance: positionGuidanceSchema,
   sources: positionSourcesSchema,
   enabled: v.boolean(),
 });
@@ -306,9 +314,7 @@ const gradedPositionSchema = v.object({
   purpose: v.optional(
     v.pipe(v.string(), v.maxLength(POSITION_PURPOSE_MAX_LENGTH)),
   ),
-  guidance: v.optional(
-    v.pipe(v.string(), v.maxLength(POSITION_LIMITS.guidanceMaxLength)),
-  ),
+  guidance: positionGuidanceSchema,
   negotiation: v.optional(negotiationSchema),
   sources: positionSourcesSchema,
   enabled: v.boolean(),

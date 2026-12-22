@@ -10,6 +10,7 @@ import {
   apiTestPreloadFiles,
   bunfigTestPreloads,
 } from "../apps/api/scripts/test-preloads";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const API_TEST_TREE = "apps/api/src/tests/";
@@ -489,7 +490,7 @@ const preloadSites = (file: string, text: string): PreloadSite[] => {
   let flag = text.indexOf(FLAG);
   while (flag !== -1) {
     const after = flag + FLAG.length;
-    const line = text.slice(0, flag).split("\n").length;
+    const line = sourceLineNumber(text, flag);
     const next = text.charAt(after);
     const previous = text.charAt(flag - 1);
     const scope = { file, text, offset: flag };

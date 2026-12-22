@@ -222,8 +222,12 @@
     "noFileInVersion": "No hay ningún archivo en esta versión",
     "noFullScreenPreview": "Este tipo de archivo no tiene vista previa a pantalla completa.",
     "noLabel": "Sin etiqueta",
+    "recoveryDraftExpiry": "Descarga una copia antes del {expiresAt}.",
+    "recoveryDrafts": "Borradores guardados",
+    "recoveryDraftsFailed": "No se pudieron cargar los borradores guardados.",
     "redlinePreview": "Cambios controlados",
     "removeLabel": "Eliminar etiqueta",
+    "restoredFromVersion": "Restaurada a partir de la versión {version}",
     "saveComparison": "Guardar comparación",
     "savingComparison": "Guardando comparación…",
     "selectVersion": "Seleccione una versión",
@@ -263,6 +267,12 @@
     "filter": {
       "mine": "Asignadas a mí"
     },
+    "lawChange": {
+      "affected": "Afecta a {count, plural, one {# pasaje} many {# pasajes} other {# pasajes}} de «<bdi>{skillName}</bdi>»",
+      "openProposal": "Abrir propuesta",
+      "openSkill": "Abrir habilidad",
+      "transitional": "Disposiciones transitorias"
+    },
     "origin": {
       "manual": "Colega",
       "model": "IA",
@@ -272,6 +282,7 @@
     "scout": {
       "documentDeadlines": "Plazos del documento",
       "documentReview": "Revisión según playbook",
+      "lawChange": "Cambio legislativo",
       "manualRequest": "Solicitud",
       "workAttention": "Seguimiento del trabajo"
     },
@@ -679,7 +690,7 @@
     "deleteFromMatter": "Eliminar del asunto…",
     "deleteItem": "Eliminar elemento",
     "deleteItems": "Eliminar {count, plural, one {# elemento} other {# elementos} many {# elementos}}",
-    "deleteItemsDescription": "¿Está seguro de que desea eliminar {count, plural, one {# elemento} other {# elementos} many {# elementos}}? Esta acción no se puede deshacer.",
+    "deleteUndoHint": "Puede deshacer la eliminación mientras la notificación esté visible. Al cerrarse, la eliminación será definitiva.",
     "deleteWorkspace": "Eliminar asunto",
     "deleteWorkspaceConfirmDescription": "¿Está seguro de que desea eliminar este asunto? Esta acción no se puede deshacer.",
     "deletedItem": "Eliminado: {name}",
@@ -743,6 +754,7 @@
         "action": "Editar en la app de escritorio",
         "authRequiredDescription": "Recarga stella y vuelve a iniciar sesión antes de usar la edición de escritorio.",
         "authRequiredTitle": "La sesión caducó",
+        "draftConflict": "Descarga el borrador y comprueba que la copia se abre antes de descartarlo.",
         "editInApplication": "Editar en <bdi>{application}</bdi>",
         "editLocallyPrompt": "Edita este archivo localmente y sincroniza los cambios con stella.",
         "notOpenedDescription": "stella desktop no confirmó que <bdi>{application}</bdi> se abriera. Inicia stella desktop e inténtalo de nuevo.",
@@ -752,6 +764,7 @@
         "releaseLock": "Liberar bloqueo",
         "sentDescription": "Esperando a que <bdi>{application}</bdi> abra la copia local.",
         "sentTitle": "Enviado a stella desktop",
+        "takeoverRequested": "{name} quiere editar {file}. ¿Guardar los cambios y liberar el bloqueo?",
         "takeoverWaiting": "Esperando respuesta",
         "takeoverWaitingDescription": "Pidiendo a {name} que libere el bloqueo…",
         "unavailableDescription": "Inicia stella desktop y mantenlo abierto antes de usar la edición de escritorio.",
@@ -1520,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Incluir resúmenes de IA",
         "completed": "Informe listo",
-        "customize": "Personalizar",
         "customized": "Copiado en tus plantillas",
         "deliveryLabel": "Entrega",
         "description": "Genera un documento de informe a partir de esta vista usando una plantilla de informe.",

@@ -1,14 +1,11 @@
 import { panic, Result } from "better-result";
 import {
   and,
-  asc,
   eq,
   getColumnTable,
   inArray,
   isNull,
-  lte,
   notExists,
-  or,
   sql,
 } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
@@ -16,8 +13,9 @@ import { unionAll } from "drizzle-orm/pg-core";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
-import { DAY_IN_MS, Temporal } from "@stll/time";
+import { DAY_IN_MS } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
@@ -33,8 +31,12 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
+  claimCaseLawCorpusUploadIntentCleanups,
   lockActiveCaseLawCorpusUploadIntents,
+  lockCaseLawCorpusUploadIntentRows,
+  lockCaseLawCorpusUploadReservationsOf,
   lockCaseLawDecisionRows,
+  shareUnredactedCaseLawDecisionRows,
 } from "@/api/lib/db/aggregate-lock";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import {
@@ -67,12 +69,17 @@ import {
   selectCorpusTombstones,
   writeCaseLawWithdrawalTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  corpusUploadLeaseEnd,
+  corpusUploadLeaseEndsMs,
+  corpusUploadNow,
+  corpusUploadTimeHasCome,
+} from "@/api/lib/legal-search/corpus-upload-lease";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 
 const CLEANUP_RETRY_MAX_DELAY_MS = DAY_IN_MS;
 const CLEANUP_RETRY_UNIT_MS = 60 * 1000;
-export const CORPUS_UPLOAD_INTENT_LEASE_MS = 5 * 60 * 1000;
 
 /**
  * How long before its reservations' lease a transfer stops. A request the
@@ -219,10 +226,18 @@ export type ReserveCaseLawCorpusUploadIntentResult =
       intentId: SafeId<"caseLawCorpusUploadIntent">;
       type: "reserved";
       written: WriteCorpusResult;
-      /** Its transfer must be over `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before this. */
-      leaseExpiresAt: Date;
+      /**
+       * Its transfer must be over `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before
+       * this (`corpusUploadLeaseEndsMs`).
+       */
+      leaseEndsMs: number;
     }
-  | { type: "busy" }
+  /**
+   * Another writer holds the decision's reservation, for what is left of its
+   * lease by the database's clock at most; null where that writer settled
+   * while this one asked.
+   */
+  | { type: "busy"; leaseRemainingMs: number | null }
   /** An address it would write is being removed (`corpus-address-holds.ts`). */
   | { type: "held" }
   /** The row has left the pack this write would keep it in; read it again. */
@@ -236,15 +251,21 @@ type ReserveCaseLawCorpusUploadIntentsOptions = {
   scopedDb: ScopedDb;
 };
 
-const leaseExpiry = (): Date =>
-  new Date(
-    Temporal.Now.instant().epochMilliseconds + CORPUS_UPLOAD_INTENT_LEASE_MS,
-  );
+type ReserveStoredCaseLawCorpusUploadIntentsOptions =
+  ReserveCaseLawCorpusUploadIntentsOptions & {
+    /**
+     * Names the one piece of work these are reserved for, the same each time
+     * it is started: it takes its own reservations over, left by a process
+     * that stopped without releasing them. Only for work that runs once at a
+     * time. A writer that names none waits for another's lease to end.
+     */
+    reservedFor?: string;
+  };
 
 const intentValues = (
   reservation: CaseLawCorpusUploadReservationInput,
   intentId: SafeId<"caseLawCorpusUploadIntent">,
-  leaseExpiresAt: Date,
+  reservedFor: string | null,
 ) => ({
   id: intentId,
   decisionId: reservation.decisionId,
@@ -252,7 +273,8 @@ const intentValues = (
   normalizedS3Key: reservation.written.sectionsKey,
   astS3Key: reservation.written.astKey,
   packKey: reservation.packKey,
-  leaseExpiresAt,
+  reservedFor,
+  leaseExpiresAt: corpusUploadLeaseEnd(),
 });
 
 const reservationAddresses = ({
@@ -356,34 +378,34 @@ const readUnreservableDecisionsTx = async (
   { byDecision, decisionIds }: UnreservableDecisionsOptions,
 ): Promise<CaseLawCorpusUploadReservations> => {
   const outcomes: CaseLawCorpusUploadReservations = new Map();
-  const decisions = await tx
-    .select({
-      id: caseLawDecisions.id,
-      redactedAt: caseLawDecisions.redactedAt,
-      text: caseLawDecisions.textS3Key,
-      sections: caseLawDecisions.normalizedS3Key,
-      ast: caseLawDecisions.astS3Key,
-    })
-    .from(caseLawDecisions)
-    .where(inArray(caseLawDecisions.id, decisionIds))
-    .for("share");
-  const live = new Set(
-    decisions
-      .filter(({ redactedAt }) => redactedAt === null)
-      .map(({ id }) => id),
-  );
+  const live = await shareUnredactedCaseLawDecisionRows({ tx, decisionIds });
   for (const decisionId of decisionIds) {
     if (!live.has(decisionId)) {
       outcomes.set(decisionId, { type: "redacted" });
     }
   }
+  if (live.size === 0) {
+    return outcomes;
+  }
 
+  // Under the locks just taken, so the pointers stay as read.
+  const decisions = await tx
+    .select({
+      id: caseLawDecisions.id,
+      text: caseLawDecisions.textS3Key,
+      sections: caseLawDecisions.normalizedS3Key,
+      ast: caseLawDecisions.astS3Key,
+    })
+    .from(caseLawDecisions)
+    .where(
+      inArray(
+        caseLawDecisions.id,
+        decisionIds.filter((decisionId) => live.has(decisionId)),
+      ),
+    );
   const held = await readHeldReservationsTx(tx, [...byDecision.values()]);
   const denied = await readDeniedReservationsTx(tx, [...byDecision.values()]);
   for (const row of decisions) {
-    if (!live.has(row.id)) {
-      continue;
-    }
     const reservation = byDecision.get(row.id) ?? panic("Reservation lost");
     if (leftItsPack(reservation, row)) {
       outcomes.set(row.id, { type: "moved" });
@@ -409,13 +431,20 @@ const readUnreservableDecisionsTx = async (
  * are taken in id order, so two batches that overlap queue behind each other
  * instead of deadlocking.
  *
+ * A decision's one active reservation is taken over once its lease has
+ * ended, or before that by the work it was reserved for (`reservedFor`). What
+ * the earlier transfer may still land stays owned either way: the same
+ * addresses take the same bytes under the renewed reservation, and other
+ * ones are left to cleanup, due when the earlier lease ends.
+ *
  * The failure is returned: a batch that could not reserve has an answer about
  * the page it was given, and its caller decides whether that holds a cursor.
  */
 export const reserveCaseLawCorpusUploadIntents = async ({
   reservations,
   scopedDb,
-}: ReserveCaseLawCorpusUploadIntentsOptions): Promise<
+  reservedFor,
+}: ReserveStoredCaseLawCorpusUploadIntentsOptions): Promise<
   Result<CaseLawCorpusUploadReservations, unknown>
 > => {
   if (reservations.length === 0) {
@@ -424,7 +453,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
   const byDecision = new Map(
     reservations.map((reservation) => [reservation.decisionId, reservation]),
   );
-  // Decision ids, not words: this fixes the order the rows are locked in.
+  // Decision ids, not words: this fixes the order the reservations go in.
   const decisionIds = [...byDecision.keys()].toSorted((left, right) =>
     left < right ? -1 : 1,
   );
@@ -440,7 +469,8 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           byDecision,
           decisionIds,
         });
-        const leaseExpiresAt = leaseExpiry();
+        const leaseEndsMs = corpusUploadLeaseEndsMs();
+        const holder = reservedFor ?? null;
         const pending = decisionIds.filter(
           (decisionId) => !outcomes.has(decisionId),
         );
@@ -460,7 +490,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               intentValues(
                 byDecision.get(decisionId) ?? panic("Reservation lost"),
                 freshIds.get(decisionId) ?? panic("Reserved intent id lost"),
-                leaseExpiresAt,
+                holder,
               ),
             ),
           )
@@ -475,49 +505,38 @@ export const reserveCaseLawCorpusUploadIntents = async ({
             type: "reserved",
             written: (byDecision.get(decisionId) ?? panic("Reservation lost"))
               .written,
-            leaseExpiresAt,
+            leaseEndsMs,
           });
         }
 
         // Whatever the insert did not take already carries an active
-        // reservation: either a live one (another writer owns the decision) or an
-        // expired lease this batch may take over.
+        // reservation: either a live one (another writer owns the decision), or
+        // one this batch may take over: an expired lease, or its own.
         const contended = pending.filter(
           (decisionId) => !outcomes.has(decisionId),
         );
         if (contended.length === 0) {
           return outcomes;
         }
-        const active = await tx
-          .select({
-            id: caseLawCorpusUploadIntents.id,
-            decisionId: caseLawCorpusUploadIntents.decisionId,
-            textKey: caseLawCorpusUploadIntents.textS3Key,
-            sectionsKey: caseLawCorpusUploadIntents.normalizedS3Key,
-            astKey: caseLawCorpusUploadIntents.astS3Key,
-            leaseExpiresAt: caseLawCorpusUploadIntents.leaseExpiresAt,
-          })
-          .from(caseLawCorpusUploadIntents)
-          .where(
-            and(
-              inArray(caseLawCorpusUploadIntents.decisionId, contended),
-              eq(
-                caseLawCorpusUploadIntents.status,
-                CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-              ),
-            ),
-          )
-          .for("update");
+        const active = await lockCaseLawCorpusUploadReservationsOf({
+          tx,
+          intents: caseLawCorpusUploadIntents,
+          decisionIds: contended,
+        });
 
-        const now = Temporal.Now.instant().epochMilliseconds;
         const renewed: SafeId<"caseLawCorpusUploadIntent">[] = [];
         const superseded: SafeId<"caseLawCorpusUploadIntent">[] = [];
         const replacements: SafeId<"caseLawDecision">[] = [];
         for (const row of active) {
           const reservation =
             byDecision.get(row.decisionId) ?? panic("Reservation lost");
-          if (row.leaseExpiresAt.getTime() > now) {
-            outcomes.set(row.decisionId, { type: "busy" });
+          const own =
+            reservedFor !== undefined && row.reservedFor === reservedFor;
+          if (!own && row.leaseRemainingMs > 0) {
+            outcomes.set(row.decisionId, {
+              type: "busy",
+              leaseRemainingMs: row.leaseRemainingMs,
+            });
             continue;
           }
           const samePayload =
@@ -530,7 +549,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               intentId: row.id,
               type: "reserved",
               written: reservation.written,
-              leaseExpiresAt,
+              leaseEndsMs,
             });
             continue;
           }
@@ -541,13 +560,14 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           if (!outcomes.has(decisionId)) {
             // The row carries no active reservation any more: another writer
             // settled between the insert and the lock.
-            outcomes.set(decisionId, { type: "busy" });
+            outcomes.set(decisionId, { type: "busy", leaseRemainingMs: null });
           }
         }
 
         if (renewed.length > 0) {
           const write = replayWrite(caseLawCorpusUploadIntents, {
-            leaseExpiresAt,
+            leaseExpiresAt: corpusUploadLeaseEnd(),
+            reservedFor: holder,
           });
           await tx
             .update(caseLawCorpusUploadIntents)
@@ -560,13 +580,13 @@ export const reserveCaseLawCorpusUploadIntents = async ({
             );
         }
         if (superseded.length > 0) {
-          // The expired reservation named other addresses; it keeps its row as a
+          // The earlier reservation named other addresses; it keeps its row as a
           // cleanup target and stops being the decision's active one, which is
           // what lets the replacement below take the partial unique index.
-          const write = replayWrite(caseLawCorpusUploadIntents, {
-            status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-            nextCleanupAt: new Date(),
-          });
+          const write = replayWrite(
+            caseLawCorpusUploadIntents,
+            RELEASE_AT_LEASE_END,
+          );
           await tx
             .update(caseLawCorpusUploadIntents)
             .set(write.set)
@@ -583,7 +603,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
                 intentValues(
                   byDecision.get(decisionId) ?? panic("Reservation lost"),
                   freshIds.get(decisionId) ?? panic("Reserved intent id lost"),
-                  leaseExpiresAt,
+                  holder,
                 ),
               ),
             );
@@ -594,7 +614,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               type: "reserved",
               written: (byDecision.get(decisionId) ?? panic("Reservation lost"))
                 .written,
-              leaseExpiresAt,
+              leaseEndsMs,
             });
           }
         }
@@ -624,8 +644,8 @@ export type StagedCorpusReservations =
         SafeId<"caseLawDecision">,
         SafeId<"caseLawCorpusUploadIntent">
       >;
-      /** Every one of them lapses then; the transfer ends before (`CORPUS_UPLOAD_TRANSFER_MARGIN_MS`). */
-      leaseExpiresAt: Date;
+      /** None of them lapses sooner (`corpusUploadLeaseEndsMs`); the transfer ends before (`CORPUS_UPLOAD_TRANSFER_MARGIN_MS`). */
+      leaseEndsMs: number;
     };
 
 export const reserveNewCaseLawCorpusUploadIntents = async ({
@@ -673,7 +693,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
       if (fresh.length === 0) {
         return { type: "none" } as const;
       }
-      const leaseExpiresAt = leaseExpiry();
+      const leaseEndsMs = corpusUploadLeaseEndsMs();
       // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
       const inserted = await tx
         .insert(caseLawCorpusUploadIntents)
@@ -682,7 +702,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
             intentValues(
               byDecision.get(decisionId) ?? panic("Reservation lost"),
               createSafeId<"caseLawCorpusUploadIntent">(),
-              leaseExpiresAt,
+              null,
             ),
           ),
         )
@@ -698,7 +718,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
             intents: new Map(
               inserted.map(({ id, decisionId }) => [decisionId, id] as const),
             ),
-            leaseExpiresAt,
+            leaseEndsMs,
           } as const);
     },
   );
@@ -712,7 +732,7 @@ export type StagedCorpusUploadClaim = {
 };
 
 /**
- * Take staged reservations for the row inserts that commit them: each intent
+ * Take staged reservations for the row writes that commit them: each intent
  * must still be active and name exactly its claim's addresses. Locked here,
  * so the cleanup worker (which claims with `SKIP LOCKED`) cannot reclaim a
  * pack between this check and the commit that deletes the intent and records
@@ -724,8 +744,8 @@ export const claimStagedCaseLawCorpusUploadsTx = async (
   tx: Transaction,
   claims: readonly StagedCorpusUploadClaim[],
 ): Promise<ReadonlySet<SafeId<"caseLawCorpusUploadIntent">>> => {
-  // No row of these decisions exists yet, so nothing can be refused between
-  // this and the commit that inserts them: a refusal needs the row's lock.
+  // A refusal needs the decision's row lock. The caller holds it, or inserts
+  // a row that does not exist yet, so nothing is refused from here to commit.
   const denied = await readDeniedReservationsTx(tx, claims);
   return await lockActiveCaseLawCorpusUploadIntents({
     tx,
@@ -794,23 +814,24 @@ export const releaseCaseLawCorpusUploadIntentsTx = async (
   if (intentIds.length === 0) {
     return;
   }
+  const active = await lockCaseLawCorpusUploadIntentRows({
+    tx,
+    intents: caseLawCorpusUploadIntents,
+    atMost: intentIds.length,
+    where: and(
+      inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
+      eq(
+        caseLawCorpusUploadIntents.status,
+        CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+      ),
+    ),
+  });
   const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
   // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
   await tx
     .update(caseLawCorpusUploadIntents)
     .set(write.set)
-    .where(
-      and(
-        write.setWhere,
-        and(
-          inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-          ),
-        ),
-      ),
-    );
+    .where(and(write.setWhere, inArray(caseLawCorpusUploadIntents.id, active)));
 };
 
 /**
@@ -1019,7 +1040,7 @@ const retireReservationTx = async (
 ): Promise<void> => {
   const write = replayWrite(caseLawCorpusUploadIntents, {
     status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-    nextCleanupAt: new Date(),
+    nextCleanupAt: corpusUploadNow(),
   });
   // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
   await tx
@@ -1066,18 +1087,18 @@ export const settleReservedCaseLawCorpusUpload = async <
       }
       throw sourceLock.error;
     }
+    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
     const decision = (
       await tx
         .select({ redactedAt: caseLawDecisions.redactedAt })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, decisionId))
-        .for("update")
         .limit(1)
     ).at(0);
     if (!decision || decision.redactedAt !== null) {
       const write = replayWrite(caseLawCorpusUploadIntents, {
         status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-        nextCleanupAt: new Date(),
+        nextCleanupAt: corpusUploadNow(),
       });
       await tx
         .update(caseLawCorpusUploadIntents)
@@ -1097,20 +1118,20 @@ export const settleReservedCaseLawCorpusUpload = async <
       return { type: "redacted-or-missing" };
     }
 
-    const intent = (
-      await tx
-        .select({ status: caseLawCorpusUploadIntents.status })
-        .from(caseLawCorpusUploadIntents)
-        .where(
-          and(
-            eq(caseLawCorpusUploadIntents.id, intentId),
-            eq(caseLawCorpusUploadIntents.decisionId, decisionId),
-          ),
-        )
-        .for("update")
-        .limit(1)
-    ).at(0);
-    if (intent?.status !== CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE) {
+    const active = await lockCaseLawCorpusUploadIntentRows({
+      tx,
+      intents: caseLawCorpusUploadIntents,
+      where: and(
+        eq(caseLawCorpusUploadIntents.id, intentId),
+        eq(caseLawCorpusUploadIntents.decisionId, decisionId),
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+        ),
+      ),
+      atMost: 1,
+    });
+    if (active.length === 0) {
       return { type: "intent-reclaimed" };
     }
 
@@ -1121,7 +1142,8 @@ export const settleReservedCaseLawCorpusUpload = async <
 
     if (
       written !== null &&
-      (await readCorpusCopyServiceTx(tx, written)).type === "refused"
+      (await readCorpusCopyServiceTx(tx, written, { type: "uploaded" }))
+        .type === "refused"
     ) {
       await retireReservationTx(tx, intentId);
       return { type: "refused" };
@@ -1187,35 +1209,41 @@ export const cancelCaseLawCorpusUploadIntents = async ({
   if (decisionIds.length === 0) {
     return [];
   }
+  const active = and(
+    inArray(caseLawCorpusUploadIntents.decisionId, [...decisionIds]),
+    eq(
+      caseLawCorpusUploadIntents.status,
+      CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+    ),
+    stagedOnly === true
+      ? notExists(
+          tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              eq(caseLawDecisions.id, caseLawCorpusUploadIntents.decisionId),
+            ),
+        )
+      : undefined,
+  );
+  // One decision has at most one active reservation: nothing to order.
+  const released =
+    decisionIds.length === 1
+      ? active
+      : inArray(
+          caseLawCorpusUploadIntents.id,
+          await lockCaseLawCorpusUploadIntentRows({
+            tx,
+            intents: caseLawCorpusUploadIntents,
+            atMost: decisionIds.length,
+            where: active,
+          }),
+        );
   const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
   return await tx
     .update(caseLawCorpusUploadIntents)
     .set(write.set)
-    .where(
-      and(
-        write.setWhere,
-        and(
-          inArray(caseLawCorpusUploadIntents.decisionId, [...decisionIds]),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-          ),
-          stagedOnly === true
-            ? notExists(
-                tx
-                  .select({ id: caseLawDecisions.id })
-                  .from(caseLawDecisions)
-                  .where(
-                    eq(
-                      caseLawDecisions.id,
-                      caseLawCorpusUploadIntents.decisionId,
-                    ),
-                  ),
-              )
-            : undefined,
-        ),
-      ),
-    )
+    .where(and(write.setWhere, released))
     .returning({
       id: caseLawCorpusUploadIntents.id,
       textKey: caseLawCorpusUploadIntents.textS3Key,
@@ -1263,18 +1291,22 @@ export const completeCaseLawCorpusUploadIntentCleanups = async ({
     return;
   }
   await scopedDb(async (tx) => {
+    const done = await lockCaseLawCorpusUploadIntentRows({
+      tx,
+      intents: caseLawCorpusUploadIntents,
+      atMost: intentIds.length,
+      where: and(
+        inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+        ),
+        corpusUploadTimeHasCome(caseLawCorpusUploadIntents.nextCleanupAt),
+      ),
+    });
     await tx
       .delete(caseLawCorpusUploadIntents)
-      .where(
-        and(
-          inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-          ),
-          lte(caseLawCorpusUploadIntents.nextCleanupAt, new Date()),
-        ),
-      );
+      .where(inArray(caseLawCorpusUploadIntents.id, done));
   });
 };
 
@@ -1294,7 +1326,6 @@ export const enqueueStoredCaseLawCorpusKeyCleanupsTx = async ({
   if (stored.length === 0) {
     return;
   }
-  const now = new Date();
   // audit: skip — storage bookkeeping inside the caller's audited redaction
   // repair: it records keys for cleanup to delete, nothing user-visible.
   await tx.insert(caseLawCorpusUploadIntents).values(
@@ -1304,8 +1335,8 @@ export const enqueueStoredCaseLawCorpusKeyCleanupsTx = async ({
       normalizedS3Key: sectionsKey,
       astS3Key: astKey,
       status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-      leaseExpiresAt: now,
-      nextCleanupAt: now,
+      leaseExpiresAt: corpusUploadNow(),
+      nextCleanupAt: corpusUploadNow(),
     })),
   );
 };
@@ -1502,7 +1533,11 @@ const referencedPackKeysTx = async (
   if (first === undefined || second === undefined) {
     return panic("No column says which packs are in use");
   }
-  const rows = await unionAll(first, second, ...others);
+  let merged = unionAll(first, second);
+  for (const query of others) {
+    merged = unionAll(first, query);
+  }
+  const rows = await merged;
   return new Set(rows.map(({ packKey }) => packKey));
 };
 
@@ -1546,7 +1581,7 @@ export const isCorpusObjectInUseTx = async (
               .where(
                 and(
                   eq(names.documentId, sql`${documentId}::uuid`),
-                  or(...pointers.map((column) => eq(column, address))),
+                  anyOf(pointers.map((column) => eq(column, address))),
                   keeps,
                 ),
               ),
@@ -1556,7 +1591,11 @@ export const isCorpusObjectInUseTx = async (
   if (first === undefined || second === undefined) {
     return panic("No column says which objects are in use");
   }
-  return (await unionAll(first, second, ...others)).length > 0;
+  let merged = unionAll(first, second);
+  for (const query of others) {
+    merged = unionAll(first, query);
+  }
+  return (await merged).length > 0;
 };
 
 export const corpusUploadCleanupDelayMs = (attemptCount: number): number =>
@@ -1590,51 +1629,18 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
     return panic("Corpus upload cleanup limit must be a positive integer");
   }
   signal.throwIfAborted();
-  const now = new Date();
   const claimed = await scopedDb(async (tx) => {
-    const rows = await tx
-      .select({
-        id: caseLawCorpusUploadIntents.id,
-        decisionId: caseLawCorpusUploadIntents.decisionId,
-        textKey: caseLawCorpusUploadIntents.textS3Key,
-        sectionsKey: caseLawCorpusUploadIntents.normalizedS3Key,
-        astKey: caseLawCorpusUploadIntents.astS3Key,
-        packKey: caseLawCorpusUploadIntents.packKey,
-        cleanupAttemptCount: caseLawCorpusUploadIntents.cleanupAttemptCount,
-      })
-      .from(caseLawCorpusUploadIntents)
-      .where(
-        or(
-          and(
-            eq(
-              caseLawCorpusUploadIntents.status,
-              CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-            ),
-            lte(caseLawCorpusUploadIntents.nextCleanupAt, now),
-          ),
-          and(
-            eq(
-              caseLawCorpusUploadIntents.status,
-              CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-            ),
-            lte(caseLawCorpusUploadIntents.leaseExpiresAt, now),
-          ),
-        ),
-      )
-      .orderBy(
-        asc(
-          sql`COALESCE(${caseLawCorpusUploadIntents.nextCleanupAt}, ${caseLawCorpusUploadIntents.leaseExpiresAt})`,
-        ),
-        asc(caseLawCorpusUploadIntents.id),
-      )
-      .limit(limit)
-      .for("update", { skipLocked: true });
+    const rows = await claimCaseLawCorpusUploadIntentCleanups({
+      tx,
+      intents: caseLawCorpusUploadIntents,
+      limit,
+    });
 
     if (rows.length > 0) {
       const write = replayWrite(caseLawCorpusUploadIntents, {
         status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
         cleanupAttemptCount: sql`${caseLawCorpusUploadIntents.cleanupAttemptCount} + 1`,
-        nextCleanupAt: sql`now() + (
+        nextCleanupAt: sql`${corpusUploadNow()} + (
             LEAST(
               ${CLEANUP_RETRY_MAX_DELAY_MS},
               ${CLEANUP_RETRY_UNIT_MS} * POWER(
@@ -1749,20 +1755,24 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
       ...new Set(releases.flatMap(({ addresses }) => addresses)),
     ];
     await recordCorpusAddressHoldsTx(tx, removals);
+    const owned = await lockCaseLawCorpusUploadIntentRows({
+      tx,
+      intents: caseLawCorpusUploadIntents,
+      atMost: releases.length,
+      where: and(
+        inArray(
+          caseLawCorpusUploadIntents.id,
+          releases.map(({ id }) => id),
+        ),
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+        ),
+      ),
+    });
     const removed = await tx
       .delete(caseLawCorpusUploadIntents)
-      .where(
-        and(
-          inArray(
-            caseLawCorpusUploadIntents.id,
-            releases.map(({ id }) => id),
-          ),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-          ),
-        ),
-      )
+      .where(inArray(caseLawCorpusUploadIntents.id, owned))
       .returning({ id: caseLawCorpusUploadIntents.id });
     return {
       cleaned: removed.length,

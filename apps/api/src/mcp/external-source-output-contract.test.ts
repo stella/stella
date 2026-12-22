@@ -3,10 +3,23 @@ import { describe, expect, test } from "bun:test";
 
 import { buildSearchQuery, searchConsolidatedLegislation } from "@stll/boe";
 import { sha256Hex } from "@stll/sha256/node";
+import { Temporal } from "@stll/time";
 
 import type { ThirdPartyOutboundReadToolName } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { isirDocketPageHtml } from "@/api/lib/business-registries/__fixtures__/isir-docket-page";
+import { lookupIsirProceeding } from "@/api/lib/business-registries/entity-checks";
+import {
+  createIsirDocketReader,
+  isirDocketPageUrl,
+  listIsirDocket,
+} from "@/api/lib/business-registries/isir-docket";
+import {
+  createIsirDocumentReader,
+  readIsirDocument,
+} from "@/api/lib/business-registries/isir-document";
+import { createIsirLookup } from "@/api/lib/business-registries/isir-proceeding";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
 import {
   INFO_SOUD_LOOKUP_ARGS,
@@ -16,6 +29,7 @@ import {
   replay,
   replayCounterpartyCheck,
   replayRegistryLookup,
+  replayResponses,
 } from "@/api/mcp/__fixtures__/external-source/replay";
 import { handleCourtProceedingTool } from "@/api/mcp/court-proceeding-tool";
 import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
@@ -32,6 +46,12 @@ import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+
+const EMPTY_PAGE = {
+  lines: [],
+  imagePixels: 0,
+  lacksFilledInText: false,
+};
 
 const fixtureRoot = `${import.meta.dir}/__fixtures__/external-source/`;
 
@@ -206,22 +226,122 @@ describe("external-source output contracts", () => {
         import.meta.url,
       ),
     ).text();
-    const response = await replay({
-      body,
-      sourceUrl: "https://isir.justice.cz:8443/isir_cuzk_ws/IsirWsCuzkService",
-      contentType: "text/xml; charset=utf-8",
-      expectedRequests: 2,
-      operation: async () =>
-        await handleCourtProceedingTool({
+    const sourceUrl =
+      "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=F2B4471781CF4A688CF3104C85385B85";
+    const page = isirDocketPageHtml(
+      "KSOS 25 INS 61432 / 2016",
+      {
+        C: [
+          {
+            number: "C1 - 1",
+            date: "12.09.2025",
+            time: "13:56",
+            titles: ["Žaloba", "Přílohy"],
+            documentId: "63000001",
+            dispute: "33 ICM 7 / 2025",
+          },
+        ],
+        P: [
+          {
+            number: "P1 - 1",
+            date: "10.05.2016",
+            time: "08:00",
+            titles: ["Přihláška pohledávky"],
+          },
+        ],
+      },
+      {
+        trustees: [
+          { role: "Insolvenční správce", name: "Mgr. Bohdana Křepelková" },
+        ],
+        claimsDeadline: "11.07.2016",
+      },
+    );
+    const documentUrl =
+      "https://isir.justice.cz/isir/doc/dokument.PDF?id=63000001";
+    const pageUrls: string[] = [];
+    const dependencies: Parameters<typeof createIsirDocketReader>[0] = {
+      reservePage: async () => await Promise.resolve(Result.ok(undefined)),
+      fetchStream: async ({ url }) => {
+        pageUrls.push(String(url));
+        return await Promise.resolve(
+          Result.ok({
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            body: new Blob([page]).stream(),
+          }),
+        );
+      },
+      now: () => Temporal.Instant.from("2026-12-17T12:00:00Z"),
+    };
+    const readDocket = createIsirDocketReader(dependencies);
+    const readDocument = createIsirDocumentReader({
+      ...dependencies,
+      readPages: async () =>
+        await Promise.resolve({
+          status: "read",
+          value: [
+            { ...EMPTY_PAGE, lines: ["Žalobce navrhuje tento rozsudek"] },
+            EMPTY_PAGE,
+          ],
+        }),
+    });
+    const lookupIsir = createIsirLookup({
+      lookupProceeding: lookupIsirProceeding,
+      listDocket: async (options) => await listIsirDocket(options, readDocket),
+      readDocument: async (options) =>
+        await readIsirDocument(options, { readDocket, readDocument }),
+      now: () => 0,
+    });
+    const lookUp = async (document_url?: string) =>
+      await handleCourtProceedingTool(
+        {
           args: {
             source: {
               type: "cz-isir",
               file_number: "25 INS 61432/2016",
               court: "KSOS",
+              ...(document_url === undefined ? {} : { document_url }),
             },
           },
           context: infoSoudContext(),
-        }),
+        },
+        { lookupIsir },
+      );
+    const { response, read } = await replayResponses(
+      [
+        {
+          body,
+          sourceUrl:
+            "https://isir.justice.cz:8443/isir_cuzk_ws/IsirWsCuzkService",
+          contentType: "text/xml; charset=utf-8",
+          requests: 2,
+        },
+      ],
+      async () => ({
+        response: await lookUp(),
+        read: await lookUp(documentUrl),
+      }),
+    );
+    // The document is the only request the second lookup adds.
+    expect(pageUrls).toEqual([isirDocketPageUrl(sourceUrl) ?? "", documentUrl]);
+    expect(read).toMatchObject({
+      status: "success",
+      data: {
+        proceeding: {
+          fileNumber: "25 INS 61432/2016",
+          docket: {
+            status: "document",
+            documentUrl,
+            filing: { number: "C1-1", title: "Žaloba; Přílohy" },
+            pageCount: 2,
+            pages: [{ page: 1, text: "Žalobce navrhuje tento rozsudek" }],
+            pagesNotFullyRead: ["2"],
+            nextCursor: null,
+          },
+        },
+      },
     });
     expect(response).toEqual({
       status: "success",
@@ -236,8 +356,45 @@ describe("external-source output contracts", () => {
           insolvencyDeclaredOn: "2016-05-09",
           insolvencyEndedOn: null,
           sourceDataAsOf: "2026-12-02T09:26:35.000Z",
-          source_url:
-            "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=F2B4471781CF4A688CF3104C85385B85",
+          source_url: sourceUrl,
+          docket: {
+            status: "listed",
+            readAt: "2026-12-17T12:00:00Z",
+            details: {
+              trustees: [
+                {
+                  role: "Insolvenční správce",
+                  name: "Mgr. Bohdana Křepelková",
+                },
+              ],
+              claimsDeadline: "2016-07-11",
+              proceedingEndedOn: null,
+            },
+            disputes: [
+              {
+                fileNumber: "33 ICm 7/2025",
+                openedAt: "2025-09-12T13:56:00+02:00",
+                latestFilingAt: "2025-09-12T13:56:00+02:00",
+                filings: 1,
+              },
+            ],
+            filings: [
+              {
+                number: "C1-1",
+                publishedAt: "2025-09-12T13:56:00+02:00",
+                title: "Žaloba; Přílohy",
+                earlierEntries: [],
+                documentUrl:
+                  "https://isir.justice.cz/isir/doc/dokument.PDF?id=63000001",
+                attachmentUrl: null,
+                finalOn: [],
+                disputeFileNumber: "33 ICm 7/2025",
+                appealFileNumber: null,
+              },
+            ],
+            filingsTotal: 1,
+            nextCursor: null,
+          },
         },
       },
     });

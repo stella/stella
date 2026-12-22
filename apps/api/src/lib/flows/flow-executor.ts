@@ -55,6 +55,7 @@ import {
   loadCurrentExtractedContents,
   loadCurrentExtractedSources,
 } from "@/api/lib/document-content-provenance";
+import { prepareAuthoredDocument } from "@/api/lib/docx-authoring/organization-letterhead";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { TASK_STATUS } from "@/api/lib/entity-constants";
@@ -883,9 +884,18 @@ const runCreateDocumentStep = async ({
     });
   }
 
-  const docx = unwrapOrFlowStepError(
+  const compiled = unwrapOrFlowStepError(
     await markdownToStellaDocx(markdown),
     "The generated content could not be rendered to a document.",
+  );
+  const docx = unwrapOrFlowStepError(
+    await prepareAuthoredDocument({
+      scopedDb,
+      organizationId,
+      document: compiled,
+      kind: "generated",
+    }),
+    "The organization letterhead could not be applied.",
   );
 
   const recordAuditEvent = flowRunAuditRecorder({

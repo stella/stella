@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -41,7 +41,7 @@ const SCHEMA_MODULES = new Set([
   "apps/api/src/db/schema/entities",
 ]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -90,4 +90,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

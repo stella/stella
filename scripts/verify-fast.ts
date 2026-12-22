@@ -1,5 +1,7 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -10,7 +12,9 @@ export type FastPreflightStep = {
 };
 
 export type FastPreflightContext = {
-  deletedFiles?: ReadonlySet<string>;
+  // Changed paths absent from the working tree. A path git reports deleted
+  // but that was recreated on disk is live and still checked.
+  missingFiles?: ReadonlySet<string>;
   deletedOrRenamedFiles?: ReadonlySet<string>;
   apiTestTopologyChanged?: boolean;
 };
@@ -34,6 +38,7 @@ export type FastPreflightRunner = (
 ) => Promise<FastPreflightStepResult>;
 
 const TS_FILE_RE = /\.tsx?$/u;
+const TEST_FILE_RE = /\.test\.tsx?$/u;
 const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
@@ -45,6 +50,31 @@ const normalizePath = (filePath: string): string =>
 
 const isSrcPath = (filePath: string): boolean =>
   filePath.startsWith("src/") || filePath.includes("/src/");
+
+/**
+ * The released MCP surface: curated tools, the capabilities projected from
+ * handler configs (and their committed CLI shards), and the contract schemas
+ * both use. The check compares it with the last stable release.
+ */
+const MCP_SURFACE_PREFIXES = [
+  "apps/api/src/mcp/",
+  "apps/api/src/handlers/",
+  "packages/api-contract/src/",
+  "packages/cli/capabilities/",
+] as const;
+
+const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
+  normalized.some((file) =>
+    MCP_SURFACE_PREFIXES.some((prefix) => file.startsWith(prefix)),
+  )
+    ? [
+        {
+          id: "mcp-surface-compat",
+          name: "MCP surface compatibility with the last release",
+          command: ["bun", "run", "check:mcp-surface-compat"],
+        },
+      ]
+    : [];
 
 export const planFastPreflightSteps = (
   changedFiles: readonly string[],
@@ -58,7 +88,7 @@ export const planFastPreflightSteps = (
     return [];
   }
 
-  const deletedFiles = context?.deletedFiles;
+  const missingFiles = context?.missingFiles;
   const deletedOrRenamedFiles = context?.deletedOrRenamedFiles;
 
   const steps: FastPreflightStep[] = [];
@@ -69,23 +99,31 @@ export const planFastPreflightSteps = (
     (file) =>
       TS_FILE_RE.test(file) &&
       !file.startsWith(OXLINT_FIXTURES_DIR) &&
-      !(deletedFiles?.has(file) ?? false),
+      !(missingFiles?.has(file) ?? false),
   );
   if (tsFiles.length > 0) {
     steps.push({
-      id: "oxlint-type-aware",
-      name: `oxlint --type-aware --type-check (${tsFiles.length} ${tsFiles.length === 1 ? "file" : "files"})`,
+      id: "bun-lint-type-aware",
+      name: `bun lint --type-aware --type-check (${tsFiles.length} ${tsFiles.length === 1 ? "file" : "files"})`,
       command: [
         "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.config.ts",
+        "scripts/lint.ts",
+        "--files",
         "--no-error-on-unmatched-pattern",
-        "--type-aware",
-        "--type-check",
         ...tsFiles,
       ],
+    });
+  }
+
+  // Install-free CI runs this planner, so the script owns the precise filter.
+  const propertyIdFiles = normalized.filter(
+    (file) => TEST_FILE_RE.test(file) && !(missingFiles?.has(file) ?? false),
+  );
+  if (propertyIdFiles.length > 0) {
+    steps.push({
+      id: "property-ids",
+      name: `property ids match test titles (${propertyIdFiles.length} test ${propertyIdFiles.length === 1 ? "file" : "files"})`,
+      command: ["bun", "scripts/check-property-ids.ts", ...propertyIdFiles],
     });
   }
 
@@ -211,9 +249,37 @@ export const planFastPreflightSteps = (
     });
   }
 
+  if (
+    normalized.some(
+      (file) =>
+        file === "docs/capability-coverage.md" ||
+        file === "apps/web/e2e/core/workflows.ts" ||
+        file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
+        file.endsWith("-mutation-matrix.json") ||
+        file.startsWith("apps/api/src/handlers/") ||
+        file.startsWith("apps/api/src/lib/") ||
+        file.startsWith("apps/api/src/tests/workflows/") ||
+        file === "apps/api/src/tests/helpers/write-workflow.ts" ||
+        file.startsWith("scripts/workflow-evidence") ||
+        file === "scripts/guard-rollouts/workflow-evidence.json",
+    )
+  ) {
+    steps.push({
+      id: "workflow-evidence",
+      name: "Workflow evidence",
+      command: ["bun", "scripts/workflow-evidence.ts", "--base", base],
+      env: { RATCHET_BASE_REF: base },
+    });
+  }
+
+  for (const item of mcpSurfaceSteps(normalized)) {
+    steps.push(item);
+  }
+
   const hasRatchetChange = normalized.some(
     (file) =>
       PACKAGE_MANIFEST_RE.test(file) ||
+      file === "packages/scripts/src/git-objects.ts" ||
       file === "packages/scripts/src/tree-base-revision.ts" ||
       file.startsWith("scripts/ratchet") ||
       TOP_LEVEL_API_LIB_RE.test(file),
@@ -249,13 +315,11 @@ export const parseNameStatusZ = (
   output: string,
 ): {
   changedFiles: string[];
-  deletedFiles: Set<string>;
   deletedOrRenamedFiles: Set<string>;
   apiTestTopologyChanged: boolean;
 } => {
   const tokens = output.split("\0");
   const changedFiles: string[] = [];
-  const deletedFiles = new Set<string>();
   const deletedOrRenamedFiles = new Set<string>();
   let apiTestTopologyChanged = false;
 
@@ -275,7 +339,6 @@ export const parseNameStatusZ = (
         const normalizedOld = normalizePath(oldPath);
         changedFiles.push(normalizedOld);
         if (kind === "R") {
-          deletedFiles.add(normalizedOld);
           deletedOrRenamedFiles.add(normalizedOld);
           if (API_TEST_FILE_RE.test(normalizedOld)) {
             apiTestTopologyChanged = true;
@@ -302,7 +365,6 @@ export const parseNameStatusZ = (
     const normalizedPath = normalizePath(filePath);
     changedFiles.push(normalizedPath);
     if (kind === "D") {
-      deletedFiles.add(normalizedPath);
       deletedOrRenamedFiles.add(normalizedPath);
       if (API_TEST_FILE_RE.test(normalizedPath)) {
         apiTestTopologyChanged = true;
@@ -314,7 +376,6 @@ export const parseNameStatusZ = (
 
   return {
     changedFiles,
-    deletedFiles,
     deletedOrRenamedFiles,
     apiTestTopologyChanged,
   };
@@ -343,15 +404,7 @@ export const collectFastPreflightDiff = (
   const nameStatus = parseNameStatusZ(
     runGit(repo, ["diff", "--name-status", "-z", base]),
   );
-  const untracked = runGit(repo, [
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ])
-    .split("\0")
-    .map(normalizePath)
-    .filter(Boolean);
+  const untracked = untrackedPaths(repo).map(normalizePath).filter(Boolean);
 
   const untrackedHasApiTest = untracked.some((file) =>
     API_TEST_FILE_RE.test(file),
@@ -364,7 +417,9 @@ export const collectFastPreflightDiff = (
     base,
     changedFiles,
     context: {
-      deletedFiles: nameStatus.deletedFiles,
+      missingFiles: new Set(
+        changedFiles.filter((file) => !existsSync(path.join(repo, file))),
+      ),
       deletedOrRenamedFiles: nameStatus.deletedOrRenamedFiles,
       apiTestTopologyChanged:
         nameStatus.apiTestTopologyChanged || untrackedHasApiTest,
@@ -374,13 +429,51 @@ export const collectFastPreflightDiff = (
 
 const formatSeconds = (ms: number): string => `${(ms / 1000).toFixed(2)}s`;
 
-export const formatFastPreflightPlan = (
+/** The families whose check is not the command of a planned step. */
+export type CheckedFamilySummary = {
+  id: string;
+  check: readonly string[] | null;
+  checkedWith?: readonly string[];
+  write: readonly string[];
+};
+
+export const uncheckedFamilies = (
+  families: readonly CheckedFamilySummary[],
   steps: readonly FastPreflightStep[],
 ): string[] => {
-  if (steps.length === 0) {
+  const planned = new Set(steps.map(({ command }) => JSON.stringify(command)));
+  return families
+    .filter(({ check, checkedWith, write }) => {
+      const command =
+        check ??
+        checkedWith ??
+        write.map((argument) =>
+          argument === "--write" ? "--check" : argument,
+        );
+      return !planned.has(JSON.stringify(command));
+    })
+    .map(({ id }) => id);
+};
+
+/** Names the affected generated families, whose checks a fast run leaves out. */
+const uncheckedLines = (unchecked: readonly string[]): string[] =>
+  unchecked.length === 0
+    ? []
+    : [
+        `verify --fast: not checked here: ${unchecked.join(", ")}: run bun run verify`,
+      ];
+
+export const formatFastPreflightPlan = (
+  steps: readonly FastPreflightStep[],
+  unchecked: readonly string[],
+): string[] => {
+  if (steps.length === 0 && unchecked.length === 0) {
     return ["verify --fast: no checks needed for current diff"];
   }
-  return steps.map((step) => `fast: ${step.name} — ${step.command.join(" ")}`);
+  return [
+    ...steps.map((step) => `fast: ${step.name} — ${step.command.join(" ")}`),
+    ...uncheckedLines(unchecked),
+  ];
 };
 
 export const createFastPreflightRunner =
@@ -432,14 +525,32 @@ const DEFAULT_FAST_PREFLIGHT_IO: FastPreflightIO = {
   },
 };
 
-export const runFastPreflightSteps = async (
-  steps: readonly FastPreflightStep[],
-  run: FastPreflightRunner,
-  concurrency: number,
-  io: FastPreflightIO = DEFAULT_FAST_PREFLIGHT_IO,
-): Promise<number> => {
+type FastPreflightRun = {
+  steps: readonly FastPreflightStep[];
+  /** Affected generated families; the last line names them, pass or fail. */
+  unchecked: readonly string[];
+  run: FastPreflightRunner;
+  concurrency: number;
+  io?: FastPreflightIO;
+};
+
+export const runFastPreflightSteps = async ({
+  steps,
+  unchecked,
+  run,
+  concurrency,
+  io = DEFAULT_FAST_PREFLIGHT_IO,
+}: FastPreflightRun): Promise<number> => {
+  const logUnchecked = () => {
+    for (const line of uncheckedLines(unchecked)) {
+      io.log(line);
+    }
+  };
   if (steps.length === 0) {
-    io.log("verify --fast: no checks needed for current diff (0.00s)");
+    if (unchecked.length === 0) {
+      io.log("verify --fast: no checks needed for current diff (0.00s)");
+    }
+    logUnchecked();
     return 0;
   }
 
@@ -503,8 +614,7 @@ export const runFastPreflightSteps = async (
         `  - ${failure.step.name} (exit ${failure.exitCode}): ${failure.step.command.join(" ")}`,
       );
     }
-    return 1;
   }
-
-  return 0;
+  logUnchecked();
+  return failures.length > 0 ? 1 : 0;
 };

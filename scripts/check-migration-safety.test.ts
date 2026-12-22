@@ -1609,14 +1609,16 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
         pending: true,
         tableName: "case_law_decisions",
       };
+      // Beside whatever the tree's own list holds.
       const listed = {
         indexes: [...tree.indexes, awaited],
-        awaitingReader: [awaited.name],
+        awaitingReader: [...tree.awaitingReader, awaited.name],
       };
       const list = (input: Partial<AwaitingReaderInput> = {}) =>
         checkAwaitingReader({
           ...tree,
           ...listed,
+          awaitingReader: [awaited.name],
           base: null,
           releases: [],
           ...input,
@@ -1635,7 +1637,9 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
             `${awaited.name} on ${awaited.tableName} names no reader`,
           ),
         ];
-        expect(check({ ...listed, awaitingReader: [] })).toEqual(noReader);
+        expect(
+          check({ ...listed, awaitingReader: tree.awaitingReader }),
+        ).toEqual(noReader);
         const finalized = [...tree.indexes, { ...awaited, pending: false }];
         expect(check({ ...listed, indexes: finalized })).toEqual(noReader);
         expect(list({ indexes: finalized })).toEqual([
@@ -1645,11 +1649,10 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
 
       it("finalizes a listed index only with a plan that scans it", () => {
         const indexes = [...tree.indexes, { ...awaited, pending: false }];
-        expect(check({ indexes, awaitingReader: [] })).toHaveLength(1);
+        expect(check({ indexes })).toHaveLength(1);
         expect(
           check({
             indexes,
-            awaitingReader: [],
             scannedIndexes: new Set([...tree.scannedIndexes, awaited.name]),
           }),
         ).toEqual([]);

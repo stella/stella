@@ -391,16 +391,16 @@ const StudioHealthBadge = ({ templateId }: { templateId: string }) => {
 const StudioSaveAction = () => {
   const t = useTranslations();
   const actions = useTemplateStudioStore((s) => s.actions);
-  const ui = useTemplateStudioStore((s) => s.ui);
+  const isSaving = useTemplateStudioStore((s) => s.activeSave !== null);
   const isDirty = useTemplateStudioStore((s) => s.isDirty);
   // Nothing to save → no button at all; a permanently greyed-out control just
   // reads as broken. It reappears the moment an edit makes the tab dirty.
-  if (!actions || (!isDirty && !ui.isSaving)) {
+  if (!actions || (!isDirty && !isSaving)) {
     return null;
   }
   return (
     <Button
-      disabled={ui.isSaving}
+      disabled={isSaving}
       disabledReason={t("common.saving")}
       onClick={() => {
         detached(actions.save(), "template-studio-inspector.save");
