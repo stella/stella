@@ -36,6 +36,10 @@ export const ENUM_COLUMN_ROLES = {
   agent_skill_citations: {
     kind: ATTRIBUTE,
   },
+  agent_skill_grants: {
+    grantee_type: ATTRIBUTE,
+    tier: ATTRIBUTE,
+  },
   agent_skills: {
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
