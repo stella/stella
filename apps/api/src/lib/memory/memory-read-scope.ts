@@ -24,6 +24,15 @@ export const MEMORY_CHAT_READABLE_STATUSES = [
 export type MemoryChatReadableStatus =
   (typeof MEMORY_CHAT_READABLE_STATUSES)[number];
 
+/**
+ * Statuses of a memory in use. `stale` is a leftover of an earlier release that
+ * aged memories by disuse; `memory.curator` returns those rows to `active`.
+ */
+export const MEMORY_CURRENT_STATUSES = [
+  "active",
+  "stale",
+] as const satisfies readonly MemoryChatReadableStatus[];
+
 type ResolveEffectiveMatterIdsOptions = {
   contextMatterIds: readonly SafeId<"workspace">[];
   workspaceId: SafeId<"workspace"> | null;

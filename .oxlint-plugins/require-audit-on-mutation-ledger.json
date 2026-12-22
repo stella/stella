@@ -1409,7 +1409,7 @@
     "reason": "Scheduled system job bookkeeping with no member actor; audit when the job changes member-visible state."
   },
   {
-    "id": "apps/api/src/lib/scheduler/tasks/memory-curator.ts::sweepLifecyclePhase.transitionBatch",
+    "id": "apps/api/src/lib/scheduler/tasks/memory-curator.ts::restoreStaleMemories.transitionBatch",
     "writes": {
       "update:aiMemories": 1
     },

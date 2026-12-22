@@ -21,9 +21,8 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 // contribute entries from another spec. Nothing else would catch this cost
 // growing, so the round-trip count is pinned here instead.
 //
-// The budget is: one SELECT for the visible rows, plus at most one UPDATE to
-// re-stamp lastUsedAt. Each safeDb() call is one round-trip, so counting calls
-// is counting round-trips.
+// The budget is one SELECT for the visible rows and no write. Each safeDb()
+// call is one round-trip, so counting calls is counting round-trips.
 
 const ORGANIZATION_ID = toSafeId<"organization">(
   "00000000-0000-4000-8000-000000000001",
@@ -73,14 +72,14 @@ const memoryRow = (content: string): MemoryRowStub => ({
 
 /**
  * Stubs safeDb without running the callback: the handler's round-trip count is
- * what matters here, not the SQL, which the RLS suite already covers. The first
- * call resolves to the row set; later calls (the lastUsedAt stamp) resolve void.
+ * what matters here, not the SQL, which the RLS suite already covers. Every
+ * call resolves to the row set.
  */
 const countingSafeDb = (rows: readonly MemoryRowStub[]) => {
   let calls = 0;
   const safeDb = asTestRaw<SafeDb>(async () => {
     calls += 1;
-    return Result.ok(calls === 1 ? rows : undefined);
+    return Result.ok(rows);
   });
   return {
     safeDb,
@@ -91,7 +90,7 @@ const countingSafeDb = (rows: readonly MemoryRowStub[]) => {
 };
 
 describe("memory injection query budget", () => {
-  test("hidden memory performs no retrieval or recency writes", async () => {
+  test("hidden memory performs no retrieval", async () => {
     const db = countingSafeDb([memoryRow("Use numbered paragraphs")]);
     const result = await buildMemoryPromptParts({
       contextMode: "private",
@@ -105,7 +104,7 @@ describe("memory injection query budget", () => {
     expect(result.unwrap()).toBe("");
     expect(db.calls).toBe(0);
   });
-  test("costs at most two round-trips per message", async () => {
+  test("costs one round-trip per message", async () => {
     const db = countingSafeDb([
       memoryRow("Prefers OSCOLA citations"),
       memoryRow("Drafts in Czech"),
@@ -123,28 +122,6 @@ describe("memory injection query budget", () => {
     });
 
     expect(Result.isError(result)).toBe(false);
-    // One SELECT + one conditional stamp. A third would mean the per-message
-    // chat path grew a query.
-    expect(db.calls).toBeLessThanOrEqual(2);
-  });
-
-  test("skips the stamp round-trip when no memories are visible", async () => {
-    const db = countingSafeDb([]);
-
-    const result = await buildMemoryPromptParts({
-      contextMode: "private",
-      featureAccessSnapshot,
-      hydrateRefs: (text) => text,
-      organizationId: ORGANIZATION_ID,
-      userId: USER_ID,
-      contextMatterIds: [],
-      workspaceId: null,
-      safeDb: db.safeDb,
-    });
-
-    expect(Result.isError(result)).toBe(false);
-    // Nothing to stamp, so the write must not be issued at all: most chats in
-    // an org with no memories should pay a single query.
     expect(db.calls).toBe(1);
   });
 });

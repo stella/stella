@@ -29,16 +29,12 @@ export const MEMORY_CURATOR_TASK = "memory.curator" as const;
 
 const HOURS_PER_DAY = 24;
 const MS_PER_HOUR = 60 * 60 * 1000;
-// These windows measure elapsed inactivity, not calendar boundaries, so a
+// This window measures elapsed time, not calendar boundaries, so a
 // fixed 24-hour duration is intentional and must not drift across DST.
 const MEMORY_LIFECYCLE_DAY_MS = HOURS_PER_DAY * MS_PER_HOUR;
-// Unpinned active memories nobody has used in this window go stale; stale
-// ones untouched for the longer window are archived. Unreviewed suggestions
-// past their window are deleted rather than archived so unapproved extractions
-// never leave the creator-only RLS boundary; one a legal hold retains stays
-// until its release.
-const STALE_AFTER_DAYS = 30;
-const ARCHIVE_AFTER_DAYS = 90;
+// Unreviewed suggestions past their window are deleted rather than archived so
+// unapproved extractions never leave the creator-only RLS boundary; one a legal
+// hold retains stays until its release.
 const SUGGESTION_EXPIRE_AFTER_DAYS = 30;
 const CURATION_BATCH_SIZE = 500;
 // Ceiling on batches per phase per run (500k rows). A backlog larger than
@@ -48,10 +44,11 @@ const MAX_CURATION_BATCHES_PER_RUN = 1000;
 const MEMORY_CURATOR_AUDIT_ACTOR = TENANT_SYSTEM_ACTOR.memoryCurator;
 
 /**
- * Lifecycle sweep for AI memories: active -> stale -> archived, driven by
- * `lastUsedAt`. Pinned memories are exempt at every step. Runs on the root
- * connection (RLS-bypassing), so it operates across every tenant; scoping
- * is by status/pinned/lastUsedAt only, which is correct for a global
+ * Nightly sweep for AI memories. A memory a person wrote or approved never
+ * ages: only they archive or delete it. The sweep expires suggestions nobody
+ * reviewed, and returns `stale` rows, which an earlier release aged by disuse,
+ * to `active`. Runs on the root connection (RLS-bypassing), so it operates
+ * across every tenant; scoping is by status only, which is correct for a global
  * maintenance pass that never reads tenant content.
  */
 export const curateAiMemories: SchedulerTask = async ({
@@ -64,34 +61,11 @@ export const curateAiMemories: SchedulerTask = async ({
   }
 
   const now = Temporal.Now.instant().epochMilliseconds;
-  const staleCutoff = new Date(
-    now - STALE_AFTER_DAYS * MEMORY_LIFECYCLE_DAY_MS,
-  );
-  const archiveCutoff = new Date(
-    now - ARCHIVE_AFTER_DAYS * MEMORY_LIFECYCLE_DAY_MS,
-  );
   const suggestionCutoff = new Date(
     now - SUGGESTION_EXPIRE_AFTER_DAYS * MEMORY_LIFECYCLE_DAY_MS,
   );
 
-  const staled = await sweepLifecyclePhase({
-    db,
-    signal,
-    fromStatus: "active",
-    newStatus: "stale",
-    cutoffColumn: aiMemories.lastUsedAt,
-    cutoff: staleCutoff,
-  });
-
-  const archived = await sweepLifecyclePhase({
-    db,
-    signal,
-    fromStatus: "stale",
-    newStatus: "archived",
-    cutoffColumn: aiMemories.lastUsedAt,
-    cutoff: archiveCutoff,
-    archivedAt: new Date(now),
-  });
+  const restored = await restoreStaleMemories({ db, signal });
 
   const expiredSuggestions = await expireUnreviewedSuggestions({
     db,
@@ -101,40 +75,26 @@ export const curateAiMemories: SchedulerTask = async ({
   });
 
   logger.info("scheduler.memory_curator", {
-    "memory.staled": staled,
-    "memory.archived": archived,
+    "memory.restored": restored,
     "memory.suggestions_expired": expiredSuggestions,
   });
 };
 
-type SweepLifecyclePhaseOptions = {
+type RestoreStaleMemoriesOptions = {
   db: SchedulerDb;
   signal: AbortSignal;
-  fromStatus: "active" | "stale";
-  newStatus: "stale" | "archived";
-  cutoffColumn: typeof aiMemories.lastUsedAt;
-  cutoff: Date;
-  archivedAt?: Date;
 };
 
 /**
- * Drain every memory past the cutoff, one bounded batch per transaction,
- * until the phase is empty. A single capped batch per nightly run would
- * strand any backlog beyond the cap for weeks.
- *
- * The batch-to-batch control flow (abort checks, the no-progress guard, and
- * the per-run ceiling) lives in `drainMemoryLifecyclePhase` so those
- * termination properties can be tested without the scheduler or a database.
+ * Return every `stale` memory to `active`, one bounded batch per transaction.
+ * Nothing writes `stale` any more, so this drains once and then finds nothing;
+ * remove it together with the `stale` status and `last_used_at`, once no
+ * running release can write either.
  */
-const sweepLifecyclePhase = async ({
+const restoreStaleMemories = async ({
   db,
   signal,
-  fromStatus,
-  newStatus,
-  cutoffColumn,
-  cutoff,
-  archivedAt,
-}: SweepLifecyclePhaseOptions): Promise<number> =>
+}: RestoreStaleMemoriesOptions): Promise<number> =>
   await drainMemoryLifecyclePhase({
     batchSize: CURATION_BATCH_SIZE,
     maxBatches: MAX_CURATION_BATCHES_PER_RUN,
@@ -144,14 +104,8 @@ const sweepLifecyclePhase = async ({
         db
           .select({ id: aiMemories.id })
           .from(aiMemories)
-          .where(
-            and(
-              eq(aiMemories.status, fromStatus),
-              eq(aiMemories.pinned, false),
-              lt(cutoffColumn, cutoff),
-            ),
-          )
-          .orderBy(asc(cutoffColumn)),
+          .where(eq(aiMemories.status, "stale"))
+          .orderBy(asc(aiMemories.id)),
         { limit: CURATION_BATCH_SIZE, cursorForItem: (row) => row.id },
       );
       return page.items;
@@ -160,12 +114,10 @@ const sweepLifecyclePhase = async ({
       await withAggregateTransaction(db, async (tx) => {
         const rows = await tx
           .update(aiMemories)
-          .set({ status: newStatus, ...(archivedAt && { archivedAt }) })
+          .set({ status: "active" })
           .where(
             and(
-              eq(aiMemories.status, fromStatus),
-              eq(aiMemories.pinned, false),
-              lt(cutoffColumn, cutoff),
+              eq(aiMemories.status, "stale"),
               inArray(
                 aiMemories.id,
                 batch.map(({ id }) => id),
@@ -173,11 +125,7 @@ const sweepLifecyclePhase = async ({
             ),
           )
           .returning(memoryLifecycleReturning);
-        await recordMemoryLifecycleAuditEvents(tx, rows, {
-          type: "transition",
-          oldStatus: fromStatus,
-          newStatus,
-        });
+        await recordRestoredMemoryAuditEvents(tx, rows);
         return rows;
       }),
   });
@@ -310,16 +258,9 @@ const groupRowsByOrganization = (
   return rowsByOrganization;
 };
 
-type MemoryLifecycleAuditKind = {
-  type: "transition";
-  oldStatus: "active" | "stale";
-  newStatus: "stale" | "archived";
-};
-
-const recordMemoryLifecycleAuditEvents = async (
+const recordRestoredMemoryAuditEvents = async (
   tx: Transaction,
   rows: readonly MemoryLifecycleRow[],
-  auditKind: MemoryLifecycleAuditKind,
 ): Promise<void> => {
   if (rows.length === 0) {
     return;
@@ -340,7 +281,7 @@ const recordMemoryLifecycleAuditEvents = async (
           resourceId: row.id,
           workspaceId: row.workspaceId,
           changes: {
-            status: { old: auditKind.oldStatus, new: auditKind.newStatus },
+            status: { old: "stale", new: "active" },
           },
           metadata: { source: MEMORY_CURATOR_TASK },
         })),

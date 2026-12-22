@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Olvidar",
       "referenced": "Referenciada",
-      "title": "Memoria utilizada en esta respuesta",
+      "title": "Memoria consultada o guardada para esta respuesta",
       "trigger": "Memoria ({count})",
       "unavailable": "Esta memoria ya no está disponible."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Mis notas"
     },
     "useInAnswers": "Usar la memoria en las respuestas",
-    "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas.",
+    "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de su despacho.",
     "views": {
       "archived": "Archivados"
     }
