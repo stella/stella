@@ -1,8 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
@@ -61,7 +61,7 @@ describe("ingestPdfPages", () => {
   });
 
   test("reads a typeset page as paragraphs and a nested outline without blank lines", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ width: 600, height: 800 });
     page.drawText("Chapter 1 Contracts", { x: 50, y: 740, size: 18 });
     page.drawText("The parties must give written notice of any", {
@@ -81,7 +81,7 @@ describe("ingestPdfPages", () => {
       y: 600,
       size: 11,
     });
-    const bytes = new Uint8Array(await pdf.save()).buffer;
+    const bytes = new Uint8Array(pdf.bytes()).buffer;
     const book = (
       await ingestPdfBook(testScannedFile({ bytes, mimeType: PDF_MIME_TYPE }))
     ).unwrap();
@@ -229,7 +229,7 @@ describe("ingestPdfPages paragraph and heading segmentation", () => {
 });
 
 test("uses printed numerals only for consecutive runs in the same margin", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (const [index, label] of [
     "1",
     "2",
@@ -249,7 +249,7 @@ test("uses printed numerals only for consecutive runs in the same margin", async
       size: 11,
     });
   }
-  const bytes = new Uint8Array(await pdf.save()).buffer;
+  const bytes = new Uint8Array(pdf.bytes()).buffer;
   const book = (
     await ingestPdfBook(testScannedFile({ bytes, mimeType: PDF_MIME_TYPE }))
   ).unwrap();
@@ -342,11 +342,11 @@ test("uses geometry for page numbers extracted separately from a running head", 
 });
 
 test("a scan-only upload produces readable book sections only when OCR is enabled", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 600, height: 800 });
   pdf.addPage({ width: 600, height: 800 });
   const file = testScannedFile({
-    bytes: new Uint8Array(await pdf.save()).buffer,
+    bytes: new Uint8Array(pdf.bytes()).buffer,
     mimeType: PDF_MIME_TYPE,
   });
   const disabled = await ingestPdfBook(file);

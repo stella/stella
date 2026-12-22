@@ -1,62 +1,26 @@
-import {
-  PDF,
-  PdfArray,
-  PdfNumber,
-  PdfString,
-  PlaceholderError,
-} from "@libpdf/core";
-import type {
-  DigestAlgorithm,
-  PDFForm,
-  Signer,
-  SignWarning,
-  TimestampAuthority,
-} from "@libpdf/core";
-/**
- * Two-phase remote signing against LibPDF.
- *
- * The private key never leaves the desktop keychain, so one `pdf.sign()` call
- * cannot produce a signed document: the bytes to sign are only known once
- * LibPDF has built the CMS signed attributes, and the signature only exists
- * once the desktop has answered. The exchange therefore runs `pdf.sign()`
- * twice over the same base bytes:
- *
- *   phase 1 - a signer that records the data LibPDF asks it to sign and
- *             answers with a stand-in signature as large as the real one
- *             plus its timestamp can get, so an undersized placeholder is
- *             found here, before the desktop asks for a PIN; nothing is
- *             stored and no timestamp is fetched;
- *   phase 2 - a signer that re-derives the digest, refuses to continue if it
- *             differs from the one phase 1 published, and returns the
- *             desktop's signature.
- *
- * Both phases must be handed the SAME options object: signing time,
- * placeholder size, subFilter, reason and location all feed the incremental
- * save whose
- * hash becomes a signed attribute, so any drift between the phases would make
- * the desktop's signature cover bytes the document does not contain. The
- * signing time is therefore persisted in phase 1 and replayed in phase 2,
- * never re-read from the clock.
- */
-import { panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
+/** Darkline reserves a revision in each request. The desktop signs the
+ * digest of the CMS attributes between requests. All revision inputs,
+ * including the date and stamp, must be replayed from the prepared session. */
 
 import { pushEach } from "@stll/collections";
-import { sha256Bytes as browserHashSha256Bytes } from "@stll/sha256/browser";
-import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
+import { createSha256, sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import type { PdfSigningKeyType } from "@/api/db/schema";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
-  appendSigningRevision,
-  carriesSignatureValue,
-  isSignedPdf,
-} from "@/api/lib/files/pdf-signatures";
+  createSignatureField,
+  openSigningEditor,
+} from "@/api/lib/files/darkline-page-editor";
+import { rawBytesCarrySignature } from "@/api/lib/files/pdf-signatures";
 import { addArchivalTimestamp } from "@/api/lib/files/pdf-signing/archival-timestamp";
 import type { PdfSigningSignatureAlgorithm } from "@/api/lib/files/pdf-signing/certificate";
-import { readDocMdpPermission } from "@/api/lib/files/pdf-signing/doc-mdp";
-import { settleForLibpdf } from "@/api/lib/files/pdf-signing/libpdf-callbacks";
+import {
+  detachedSignature,
+  reservedRevision,
+} from "@/api/lib/files/pdf-signing/detached-signature";
 import { createTrackedRevocationProvider } from "@/api/lib/files/pdf-signing/revocation";
 import type { TrackedRevocationProvider } from "@/api/lib/files/pdf-signing/revocation";
 import {
@@ -89,8 +53,6 @@ import { withTimeout } from "@/api/lib/with-timeout";
  */
 type PdfSigningLevel = "B-B" | "B-T" | "B-LT" | "B-LTA";
 
-const DIGEST_ALGORITHM = "SHA-256" as const satisfies DigestAlgorithm;
-
 /** Phase 1 is local work over the stored bytes. */
 const PDF_SIGNING_PREPARE_TIMEOUT_MS = 30_000;
 /**
@@ -117,7 +79,7 @@ export class PdfSigningDigestMismatchError extends TaggedError(
 )<{ message: string }> {}
 
 /**
- * The document already carries signatures and LibPDF could only sign it by
+ * The document already carries signatures and Darkline could only sign it by
  * rewriting the whole file, which would break every one of them.
  */
 export class PdfSigningWouldBreakSignaturesError extends TaggedError(
@@ -210,184 +172,89 @@ type SigningInvocation = SigningIdentity & {
   stamp: SignatureStamp | null;
 };
 
-/** The length of a file identifier LibPDF would mint itself. */
-const FILE_IDENTIFIER_BYTES = 16;
-
-/**
- * Give a document without a trailer /ID one derived from its bytes. Saving
- * needs an /ID, and LibPDF mints a random one when there is none; that
- * would make each phase's prepared bytes, and so the digest, differ.
- */
-const pinFileIdentifier = (pdf: PDF, source: Uint8Array) => {
-  const { trailer } = pdf.context.info;
-  const existing = trailer.getArray("ID");
-  if (
-    existing !== undefined &&
-    existing.length >= 2 &&
-    existing.at(0) instanceof PdfString &&
-    existing.at(1) instanceof PdfString
-  ) {
-    return;
-  }
-  const identifier = new Uint8Array(
-    hashSha256Bytes(source).subarray(0, FILE_IDENTIFIER_BYTES),
-  );
-  trailer.set(
-    "ID",
-    new PdfArray([
-      PdfString.fromBytes(identifier),
-      PdfString.fromBytes(identifier),
-    ]),
-  );
-};
-
-/** Field flag bit 1 (ISO 32000-1, table 221). */
-const READ_ONLY_FIELD_FLAG = 1;
-
-/**
- * Clear the read-only flag LibPDF skips fields for, so they are drawn from
- * their current value as a viewer honouring the flag would draw them.
- * Returns the undo, which puts each field's own /Ff back as it was.
- */
-const unlockReadOnlyFields = (form: PDFForm) => {
-  const restores = form
-    .getFields()
-    .filter((field) => field.type !== "signature" && field.isReadOnly())
-    .map((field) => {
-      const dict = field.acroField();
-      const own = dict.get("Ff");
-      // The bit is set (filtered above), so subtracting it clears it.
-      dict.set("Ff", PdfNumber.of(field.flags - READ_ONLY_FIELD_FLAG));
-      return () =>
-        own === undefined ? dict.delete("Ff") : dict.set("Ff", own);
-    });
-  return () => {
-    for (const restore of restores) {
-      restore();
-    }
-  };
-};
-
-/** Whether every widget of every non-signature field has a normal appearance. */
-const everyFieldHasAppearance = (form: PDFForm) =>
-  form
-    .getFields()
-    .filter((field) => field.type !== "signature")
-    .every((field) =>
-      field.getWidgets().every((widget) => widget.hasNormalAppearance()),
+const prepareRevision = async (invocation: SigningInvocation) => {
+  using original = await openSigningEditor(invocation.basePdf);
+  if (original.certification() === 1) {
+    return Result.err(
+      new PdfSigningCertifiedDocumentError({
+        message: "This PDF is certified and its certification forbids changes.",
+      }),
     );
-
-/**
- * The document both phases sign into.
- *
- * A form with `/NeedAppearances true` (ISO 32000-1, 12.7.2) leaves drawing
- * its fields to the viewer. Adobe Acrobat then regenerates them on open, an
- * edit after the signed revision, and shows no signature at all. So an
- * unsigned form gets its appearances generated and the flag dropped in an
- * incremental update of its own, ahead of the signing revision. A form
- * that already holds a signature value is left alone: that update would
- * count as a change after its signatures. So is a form with a field LibPDF
- * draws no appearance for (a push button), where clearing the flag would
- * hide it.
- *
- * Built from the base bytes alone, with the file identifier pinned before
- * the update is written, so both phases get the same bytes.
- */
-const loadSigningDocument = async (basePdf: Uint8Array): Promise<PDF> => {
-  const pdf = await PDF.load(basePdf);
-  const form = pdf.getForm();
-  if (
-    form === null ||
-    !form.properties.needAppearances ||
-    carriesSignatureValue({ pdf, source: basePdf })
-  ) {
-    return pdf;
   }
-  pinFileIdentifier(pdf, basePdf);
-  const acroForm = form.acroForm();
-  // Fields loaded from a file are not marked stale, so nothing would be
-  // drawn without marking them. Checkboxes and radios keep the state
-  // appearances they already have.
-  const drawn = Result.try(() => {
-    const relock = unlockReadOnlyFields(form);
-    acroForm.markAllNeedAppearanceUpdate();
-    acroForm.updateAppearances();
-    relock();
-  });
-  if (Result.isError(drawn) || !everyFieldHasAppearance(form)) {
-    return await PDF.load(basePdf);
+  const signed = rawBytesCarrySignature(invocation.basePdf);
+  const repair = !original.canAppend();
+  if (repair && (signed || original.protected)) {
+    return Result.err(
+      new PdfSigningWouldBreakSignaturesError({
+        message:
+          "Signing this PDF would invalidate the signatures it already carries.",
+      }),
+    );
   }
-  // A file LibPDF cannot append to is rewritten by the signing save anyway,
-  // so the appearances simply ride along in it.
-  const appended = await appendSigningRevision(pdf);
-  return Result.isError(appended) ? pdf : await PDF.load(appended.value);
-};
-
-/**
- * Put the stamp's field on the page, when there is one, and name the field
- * to sign into. Runs on a freshly loaded document in both phases; the stamp
- * is built from persisted inputs only, so both produce the same bytes.
- */
-const prepareSignatureField = async (
-  pdf: PDF,
-  invocation: SigningInvocation,
-): Promise<Result<string | undefined, PdfSigningStampError>> =>
-  invocation.stamp === null
-    ? Result.ok(undefined)
-    : addSignatureStamp({
-        fonts: await loadStampFonts(),
-        lines: stampLines({
-          location: invocation.location,
-          reason: invocation.reason,
-          signerName: certificateSubjectName(invocation.certificate),
-          signingTime: invocation.signingTime,
-          stamp: invocation.stamp,
-        }),
-        pdf,
+  // Every save in the two passes must replay the same revision IDs, even
+  // when a repaired input or a form requires a separate save before signing.
+  const sourceId = hashSha256Bytes(invocation.basePdf);
+  const revisionId = (step: "repair" | "form" | "signature") =>
+    createSha256()
+      .update(sourceId)
+      .update(invocation.certificate)
+      .update(invocation.signingTime.toISOString())
+      .update(step)
+      .digest()
+      .subarray(0, 16);
+  if (repair) {
+    original.signingId(revisionId("repair"));
+  }
+  using repaired = repair ? await openSigningEditor(original.save()) : null;
+  const pdf = repaired ?? original;
+  if (!signed && pdf.needsAppearances()) {
+    pdf.signingId(revisionId("form"));
+    pdf.prepareForm();
+  }
+  pdf.signingId(revisionId("signature"));
+  using field = await createSignatureField();
+  if (invocation.stamp !== null) {
+    const stamp = addSignatureStamp({
+      field,
+      pdf,
+      stamp: invocation.stamp,
+      fonts: await loadStampFonts(),
+      lines: stampLines({
+        location: invocation.location,
+        reason: invocation.reason,
+        signerName: certificateSubjectName(invocation.certificate),
+        signingTime: invocation.signingTime,
         stamp: invocation.stamp,
-      });
-
-/**
- * The digest the desktop's keychain signs.
- *
- * WebCrypto rather than `Bun.CryptoHasher` because this runs inside LibPDF's
- * async `Signer.sign`, which is the one place the bytes exist; keeping the
- * hash on the same async boundary keeps both phases computing it identically.
- */
-const signedAttributesDigestHex = async (data: Uint8Array) =>
-  Buffer.from(await browserHashSha256Bytes(new Uint8Array(data))).toHex();
-
-/**
- * What only phase 2 adds: trusted time. The timestamp is an unsigned
- * attribute, so phase 1 leaves it out and the digest it publishes is still
- * the one phase 2 reproduces. Validation data is never LibPDF's to gather
- * (see `validation-data.ts`), so its `longTermValidation` stays off.
- */
-type TrustOptions = {
-  timestampAuthority?: TimestampAuthority;
+      }),
+    });
+    if (stamp.isErr()) {
+      return stamp;
+    }
+  }
+  const date = `D:${invocation.signingTime
+    .toISOString()
+    .slice(0, 19)
+    .replaceAll(/[-T:]/gu, "")}Z`;
+  const bytes = field.reserve(
+    pdf,
+    invocation.placeholderSize,
+    date,
+    invocation.reason ?? "",
+    invocation.location ?? "",
+  );
+  const revision = reservedRevision(
+    bytes,
+    field.offset(),
+    invocation.placeholderSize,
+  );
+  const cms = detachedSignature({ ...invocation, digest: revision.digest });
+  return Result.ok({
+    cms,
+    fill: revision.fill,
+    needsAppearances: pdf.needsAppearances(),
+    digestHex: hashSha256Bytes(cms.signedAttributes).toHex(),
+  });
 };
-
-/**
- * The option object both phases share. Built from persisted values only, so
- * phase 2 reproduces phase 1 byte for byte.
- */
-const buildSignOptions = (
-  { location, placeholderSize, reason, signingTime }: SigningInvocation,
-  signer: Signer,
-  trust: TrustOptions,
-  fieldName: string | undefined,
-) =>
-  ({
-    signer,
-    subFilter: "ETSI.CAdES.detached",
-    digestAlgorithm: DIGEST_ALGORITHM,
-    estimatedSize: placeholderSize,
-    signingTime,
-    ...(fieldName !== undefined && { fieldName }),
-    ...trust,
-    ...(reason !== null && { reason }),
-    ...(location !== null && { location }),
-  }) as const;
 
 type CapturedSigningDigest = {
   /** SHA-256 of `signedAttributes`: what the desktop's keychain signs. */
@@ -413,13 +280,6 @@ const captureFailure = (cause: unknown): CaptureSigningDigestError => {
   ) {
     return cause;
   }
-  if (cause instanceof PlaceholderError) {
-    return new PdfSigningPlaceholderTooSmallError({
-      message: "The signature would not fit the space reserved for it.",
-      availableBytes: cause.availableSize,
-      requiredBytes: cause.requiredSize,
-    });
-  }
   return new PdfSigningError({
     message: "Preparing the PDF signature failed.",
     cause,
@@ -434,65 +294,31 @@ const captureFailure = (cause: unknown): CaptureSigningDigestError => {
 export const captureSigningDigest = async (
   invocation: SigningInvocation & { reserveTimestamp: boolean },
 ): Promise<Result<CapturedSigningDigest, CaptureSigningDigestError>> => {
-  const captured: CapturedSigningDigest[] = [];
-  const standIn = new Uint8Array(
-    SIGNATURE_VALUE_MAX_BYTES +
-      (invocation.reserveTimestamp ? TIMESTAMP_TOKEN_RESERVE_BYTES : 0),
-  );
-  const signer: Signer = {
-    certificate: invocation.certificate,
-    certificateChain: invocation.certificateChain,
-    keyType: invocation.keyType,
-    signatureAlgorithm: invocation.signatureAlgorithm,
-    sign: async (data) => {
-      captured.push({
-        digestHex: await signedAttributesDigestHex(data),
-        signedAttributes: new Uint8Array(data),
-      });
-      // LibPDF has no "prepare only" mode. Answering with a stand-in lets it
-      // assemble the whole CMS and try to fit it into the placeholder, which
-      // is the one check that must not wait for the desktop's signature.
-      return standIn;
-    },
-  };
-
   const prepare = async (): Promise<
-    Result<void, CaptureSigningDigestError>
+    Result<CapturedSigningDigest, CaptureSigningDigestError>
   > => {
-    const pdf = await loadSigningDocument(invocation.basePdf);
-    // Checked here, before any digest exists, so the desktop never asks for
-    // a PIN on a document the signature would invalidate.
-    // A signature is appended as a new revision; where LibPDF would rewrite
-    // the file instead (a linearized or repaired file), existing signatures
-    // would no longer cover their bytes.
-    if (
-      isSignedPdf({ pdf, source: invocation.basePdf }) &&
-      pdf.canSaveIncrementally() !== null
-    ) {
+    const revision = await prepareRevision(invocation);
+    if (revision.isErr()) {
+      return revision;
+    }
+    const { cms, digestHex } = revision.value;
+    const requiredBytes = cms.encode(
+      new Uint8Array(
+        SIGNATURE_VALUE_MAX_BYTES +
+          (invocation.reserveTimestamp ? TIMESTAMP_TOKEN_RESERVE_BYTES : 0),
+      ),
+    ).length;
+    if (requiredBytes > invocation.placeholderSize) {
       return Result.err(
-        new PdfSigningWouldBreakSignaturesError({
-          message:
-            "Signing this PDF would invalidate the signatures it already carries.",
+        new PdfSigningPlaceholderTooSmallError({
+          message: "The signature would not fit the space reserved for it.",
+          availableBytes: invocation.placeholderSize,
+          requiredBytes,
         }),
       );
     }
-    if (readDocMdpPermission({ pdf, source: invocation.basePdf }) === 1) {
-      return Result.err(
-        new PdfSigningCertifiedDocumentError({
-          message:
-            "This PDF is certified and its certification forbids changes.",
-        }),
-      );
-    }
-    pinFileIdentifier(pdf, invocation.basePdf);
-    const fieldName = await prepareSignatureField(pdf, invocation);
-    if (Result.isError(fieldName)) {
-      return fieldName;
-    }
-    await pdf.sign(buildSignOptions(invocation, signer, {}, fieldName.value));
-    return Result.ok(undefined);
+    return Result.ok({ signedAttributes: cms.signedAttributes, digestHex });
   };
-
   const prepared = await Result.tryPromise({
     try: async () =>
       await withTimeout(prepare, {
@@ -501,20 +327,7 @@ export const captureSigningDigest = async (
       }),
     catch: captureFailure,
   });
-  const settled = Result.isError(prepared) ? prepared : prepared.value;
-  if (Result.isError(settled)) {
-    return settled;
-  }
-
-  const digest = captured.at(0);
-  if (digest === undefined) {
-    return Result.err(
-      new PdfSigningError({
-        message: "LibPDF produced no signed attributes to sign.",
-      }),
-    );
-  }
-  return Result.ok(digest);
+  return prepared.isErr() ? prepared : prepared.value;
 };
 
 type ApplySignatureInvocation = SigningInvocation & {
@@ -541,7 +354,7 @@ export type AppliedSignature = {
   level: PdfSigningLevel;
   /** The authority whose timestamp the signature carries. */
   timestampAuthorityUrl: string | null;
-  /** What kept the signature below B-LTA, and anything LibPDF noted. */
+  /** What kept the signature below B-LTA, and anything Darkline noted. */
   warnings: PdfSigningWarning[];
 };
 
@@ -557,26 +370,8 @@ const boundWarnings = (warnings: readonly PdfSigningWarning[]) =>
     message: message.slice(0, WARNING_MESSAGE_MAX_LENGTH),
   }));
 
-/**
- * LibPDF's own warnings, minus `MDP_VIOLATION`: it is raised for any
- * certified document, and phase 1 has already refused the certifications
- * that forbid a signature, so on what reaches here it is noise.
- */
-const libpdfWarnings = (warnings: readonly SignWarning[]) =>
-  warnings
-    .filter(({ code }) => code !== "MDP_VIOLATION")
-    .map(({ code, message }) => ({ code, message }));
-
 const describeError = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
-
-/**
- * Failures that only cost the timestamp: every authority failed, or a token
- * came back too large for the reservation phase 1 made.
- */
-const isTimestampFailure = (error: unknown) =>
-  PdfSigningTimestampUnavailableError.is(error) ||
-  error instanceof PlaceholderError;
 
 type ApplySignatureError =
   | PdfSigningCertificateRevokedError
@@ -599,65 +394,9 @@ const embeddingFailure = (cause: unknown): ApplySignatureError =>
         cause,
       });
 
-type SignedOnce = { bytes: Uint8Array; pdf: PDF; warnings: SignWarning[] };
-
-/**
- * The signer LibPDF calls: it hands back the desktop's signature only for the
- * signed attributes phase 1 published.
- */
-const digestCheckedSigner = (invocation: ApplySignatureInvocation): Signer => {
-  const matchingSignature = async (
-    data: Uint8Array,
-  ): Promise<Result<Uint8Array, PdfSigningDigestMismatchError>> =>
-    (await signedAttributesDigestHex(data)) === invocation.expectedDigestHex
-      ? Result.ok(invocation.signature)
-      : Result.err(
-          new PdfSigningDigestMismatchError({
-            message:
-              "The prepared signature no longer matches this document. Start signing again.",
-          }),
-        );
-  return {
-    certificate: invocation.certificate,
-    certificateChain: invocation.certificateChain,
-    keyType: invocation.keyType,
-    signatureAlgorithm: invocation.signatureAlgorithm,
-    sign: async (data) => await settleForLibpdf(matchingSignature(data)),
-  };
-};
-
-/**
- * Phase 2: the signed PDF. Refuses with {@link PdfSigningDigestMismatchError}
- * when LibPDF asks to sign anything other than what phase 1 published, so a
- * signature can never end up over bytes the desktop did not see.
- */
 export const applySignature = async (
   invocation: ApplySignatureInvocation,
 ): Promise<Result<AppliedSignature, ApplySignatureError>> => {
-  const signer = digestCheckedSigner(invocation);
-
-  /** One LibPDF pass; what it rejects with is the caller's to classify. */
-  const signOnce = async (
-    trust: TrustOptions,
-  ): Promise<Result<SignedOnce, unknown>> => {
-    const passed = await Result.tryPromise({
-      try: async (): Promise<Result<SignedOnce, PdfSigningStampError>> => {
-        const pdf = await loadSigningDocument(invocation.basePdf);
-        pinFileIdentifier(pdf, invocation.basePdf);
-        const fieldName = await prepareSignatureField(pdf, invocation);
-        if (Result.isError(fieldName)) {
-          return fieldName;
-        }
-        const { bytes, warnings } = await pdf.sign(
-          buildSignOptions(invocation, signer, trust, fieldName.value),
-        );
-        return Result.ok({ bytes, pdf, warnings });
-      },
-      catch: (cause) => cause,
-    });
-    return Result.isError(passed) ? passed : passed.value;
-  };
-
   const now =
     invocation.now ?? (() => Temporal.Now.instant().epochMilliseconds);
   const startedAt = now();
@@ -691,33 +430,52 @@ export const applySignature = async (
         }),
       );
     }
-    let timestamped: SignedOnce | null = null;
+    const revision = await prepareRevision(invocation);
+    if (revision.isErr()) {
+      return Result.err(embeddingFailure(revision.error));
+    }
+    const { digestHex, cms, fill, needsAppearances } = revision.value;
+    if (digestHex !== invocation.expectedDigestHex) {
+      return Result.err(
+        new PdfSigningDigestMismatchError({
+          message:
+            "The prepared signature no longer matches this document. Start signing again.",
+        }),
+      );
+    }
+    let timestamped: Uint8Array | null = null;
     if (invocation.timestampAuthorities.length > 0) {
-      const attempt = await signOnce({ timestampAuthority });
-      if (Result.isOk(attempt)) {
-        timestamped = attempt.value;
-      } else if (isTimestampFailure(attempt.error)) {
-        // The desktop's signature is already spent; a signature without
-        // trusted time beats none, and the level and the warning below
-        // say exactly what it lacks.
-        warnings.push({
-          code: "TIMESTAMP_UNAVAILABLE",
-          message: describeError(attempt.error),
-        });
-      } else {
+      const attempt = await Result.tryPromise({
+        try: async () =>
+          await timestampAuthority.timestamp(
+            hashSha256Bytes(invocation.signature),
+            "SHA-256",
+          ),
+        catch: (cause) => cause,
+      });
+      if (attempt.isOk()) {
+        timestamped = fill(cms.encode(invocation.signature, attempt.value));
+      } else if (!PdfSigningTimestampUnavailableError.is(attempt.error)) {
         return Result.err(embeddingFailure(attempt.error));
       }
+      if (!timestamped) {
+        warnings.push({
+          code: "TIMESTAMP_UNAVAILABLE",
+          message: attempt.isErr()
+            ? describeError(attempt.error)
+            : "The timestamp token exceeds the reserved space.",
+        });
+      }
     }
-    const untimestamped = timestamped === null ? await signOnce({}) : null;
-    if (untimestamped !== null && Result.isError(untimestamped)) {
-      return Result.err(embeddingFailure(untimestamped.error));
+    const bytes = timestamped ?? fill(cms.encode(invocation.signature));
+    if (!bytes) {
+      return Result.err(
+        new PdfSigningError({
+          message: "The signature exceeds the reserved space.",
+        }),
+      );
     }
-    const signed = timestamped ?? untimestamped?.value;
-    if (signed === undefined) {
-      return panic("a signing pass produced neither a result nor an error");
-    }
-    pushEach(warnings, libpdfWarnings(signed.warnings));
-    if (signed.pdf.getForm()?.properties.needAppearances === true) {
+    if (needsAppearances) {
       warnings.push({
         code: "FIELD_APPEARANCES_LEFT_TO_VIEWER",
         message:
@@ -732,16 +490,13 @@ export const applySignature = async (
       signerRevocation === null
     ) {
       return Result.ok({
-        bytes: signed.bytes,
+        bytes,
         level: "B-B",
         timestampAuthorityUrl: null,
         warnings: boundWarnings(warnings),
       } satisfies AppliedSignature);
     }
 
-    // The chain is phase 1's completed one, so what is left to gather is
-    // revocation data; LibPDF reloaded `pdf` with the signed bytes, so
-    // the store lands in one more incremental update after them.
     // The timestamp's own chain is completed like the signer's: what the
     // token carries, then its issuers' AIA URLs through the guard.
     const timestampAssessment = await assessTimestamp({
@@ -786,7 +541,7 @@ export const applySignature = async (
         message: `No revocation data for ${validation.uncovered.length} certificate(s) in the signer's or the timestamp authority's chain.`,
       });
     }
-    const embedded = await embedValidationData(signed.pdf, validation.material);
+    const embedded = await embedValidationData(bytes, validation.material);
     if (Result.isError(embedded)) {
       return Result.err(embeddingFailure(embedded.error));
     }

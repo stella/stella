@@ -19,6 +19,7 @@ import { aiDisclosure } from "@stll/api-contract/ai-disclosure";
 import type { AiDisclosure } from "@stll/api-contract/ai-disclosure";
 import type { CaseLawIncompleteReason } from "@stll/api-contract/case-law-answer-completeness";
 import { booleanFromString } from "@stll/api-contract/http-input";
+import { pushEach } from "@stll/collections";
 import type {
   AnalysisGenerating,
   DecisionAnalysis,
@@ -538,8 +539,9 @@ export const runGeneration = async ({
               )) {
                 const parsed = v.safeParse(analysisHeadingInputSchema, heading);
                 if (parsed.success) {
-                  partialTree.push(
-                    ...buildPartialAnalysisTree({
+                  pushEach(
+                    partialTree,
+                    buildPartialAnalysisTree({
                       headings: [parsed.output],
                       language: input.language,
                     }),

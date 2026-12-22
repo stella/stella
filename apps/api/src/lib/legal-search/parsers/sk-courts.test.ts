@@ -4,8 +4,6 @@
  * backs off on any other, so a false positive here turns a parser defect
  * into every decision it touches leaving the walk.
  */
-
-import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -18,6 +16,7 @@ import {
 } from "@stll/case-law-parsers/sk-courts";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import { documentAstSchema, plainTextOf } from "@stll/legal-ast/document-ast";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import appealLines from "@/api/lib/legal-search/parsers/fixtures/sk-courts-appeal-lines.json";
@@ -197,12 +196,12 @@ describe("publisher paragraph layout", () => {
     }));
 
   test("two single-line paragraphs cannot train their gap into ordinary leading", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("Prvý krátky odsek.", { x: 72, y: 720, size: 12 });
     page.drawText("Druhý krátky odsek.", { x: 72, y: 696, size: 12 });
     const parsed = await parseSkDecisionPdf({
-      pdfBytes: await pdf.save(),
+      pdfBytes: pdf.bytes(),
       caseNumber: "1/2026",
       court: "Court",
       ecli: undefined,
@@ -366,7 +365,7 @@ describe("publisher paragraph layout", () => {
   });
 
   test("uses extracted PDF coordinates to retain blank paragraph lines", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     for (const [text, y] of [
       ["First paragraph", 700],
@@ -377,7 +376,7 @@ describe("publisher paragraph layout", () => {
       page.drawText(text, { x: 70, y, size: 10 });
     }
     const parsed = await parseSkDecisionPdf({
-      pdfBytes: await pdf.save(),
+      pdfBytes: pdf.bytes(),
       caseNumber: "1/2026",
       court: "Court",
       ecli: undefined,
@@ -394,13 +393,13 @@ describe("publisher paragraph layout", () => {
 
 describe("PDF byte fixture text retention", () => {
   const parseLines = async (texts: string[]) => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     for (const [index, text] of texts.entries()) {
       page.drawText(text, { x: 70, y: 700 - index * 12, size: 10 });
     }
     return await parseSkDecisionPdf({
-      pdfBytes: await pdf.save(),
+      pdfBytes: pdf.bytes(),
       caseNumber: "1/2026",
       ecli: "ECLI:SK:TEST:2026:1",
       court: "Court",
@@ -445,16 +444,16 @@ describe("PDF byte fixture text retention", () => {
 });
 
 test("bold Roman verdict items keep their holding role and reasoning titles become headings", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ size: "letter" });
   const lines = [
-    { text: "rozhodol:", font: StandardFonts.HelveticaBold },
-    { text: "I. Súd žalobu zamieta.", font: StandardFonts.HelveticaBold },
-    { text: "II. Náhradu nepriznáva.", font: StandardFonts.HelveticaBold },
-    { text: "Odôvodnenie:", font: StandardFonts.HelveticaBold },
-    { text: "Text odovodnenia.", font: StandardFonts.Helvetica },
-    { text: "XII. Argumentacia", font: StandardFonts.HelveticaBold },
-    { text: "Dalsi text.", font: StandardFonts.Helvetica },
+    { text: "rozhodol:", font: "Helvetica-Bold" },
+    { text: "I. Súd žalobu zamieta.", font: "Helvetica-Bold" },
+    { text: "II. Náhradu nepriznáva.", font: "Helvetica-Bold" },
+    { text: "Odôvodnenie:", font: "Helvetica-Bold" },
+    { text: "Text odovodnenia.", font: "Helvetica" },
+    { text: "XII. Argumentacia", font: "Helvetica-Bold" },
+    { text: "Dalsi text.", font: "Helvetica" },
   ];
   for (const [index, line] of lines.entries()) {
     page.drawText(line.text, {
@@ -465,7 +464,7 @@ test("bold Roman verdict items keep their holding role and reasoning titles beco
     });
   }
   const { documentAst } = await parseSkDecisionPdf({
-    pdfBytes: await pdf.save(),
+    pdfBytes: pdf.bytes(),
     caseNumber: "1C/1/2024",
     ecli: undefined,
     court: "Okresný súd",
@@ -486,19 +485,19 @@ test("bold Roman verdict items keep their holding role and reasoning titles beco
 });
 
 test("a title set over two lines, and a repeated section marker, keep identities of their own", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ size: "letter" });
   const lines = [
-    { text: "ROZSUDOK V MENE", font: StandardFonts.HelveticaBold, size: 16 },
+    { text: "ROZSUDOK V MENE", font: "Helvetica-Bold", size: 16 },
     {
       text: "SLOVENSKEJ REPUBLIKY",
-      font: StandardFonts.HelveticaBold,
+      font: "Helvetica-Bold",
       size: 16,
     },
-    { text: "rozhodol:", font: StandardFonts.HelveticaBold, size: 10 },
-    { text: "Súd žalobu zamieta.", font: StandardFonts.Helvetica, size: 10 },
-    { text: "rozhodol:", font: StandardFonts.HelveticaBold, size: 10 },
-    { text: "Náhradu nepriznáva.", font: StandardFonts.Helvetica, size: 10 },
+    { text: "rozhodol:", font: "Helvetica-Bold", size: 10 },
+    { text: "Súd žalobu zamieta.", font: "Helvetica", size: 10 },
+    { text: "rozhodol:", font: "Helvetica-Bold", size: 10 },
+    { text: "Náhradu nepriznáva.", font: "Helvetica", size: 10 },
   ];
   for (const [index, line] of lines.entries()) {
     page.drawText(line.text, {
@@ -509,7 +508,7 @@ test("a title set over two lines, and a repeated section marker, keep identities
     });
   }
   const { documentAst } = await parseSkDecisionPdf({
-    pdfBytes: await pdf.save(),
+    pdfBytes: pdf.bytes(),
     caseNumber: "17Co/1/2023",
     ecli: undefined,
     court: "Krajský súd",
@@ -941,12 +940,12 @@ describe("unnumbered PDF paragraph boundaries", () => {
   ])(
     "preserves two paragraphs separated by $signal",
     async ({ first, next, x, y }) => {
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       const page = pdf.addPage({ size: "letter" });
       page.drawText(first, { x: 70, y: 700, size: 10 });
       page.drawText(next, { x, y, size: 10 });
       const { documentAst } = await parseSkDecisionPdf({
-        pdfBytes: await pdf.save(),
+        pdfBytes: pdf.bytes(),
         caseNumber: "1/2026",
         court: "Court",
         ecli: undefined,
@@ -1006,7 +1005,7 @@ describe("unnumbered PDF paragraph boundaries", () => {
         `${marker}${opening} following paragraph addresses the costs of these proceedings`,
         ...tail,
       ];
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       const page = pdf.addPage({ size: "letter" });
       for (const [index, text] of first.entries()) {
         page.drawText(text, {
@@ -1023,7 +1022,7 @@ describe("unnumbered PDF paragraph boundaries", () => {
         });
       }
       const { documentAst } = await parseSkDecisionPdf({
-        pdfBytes: await pdf.save(),
+        pdfBytes: pdf.bytes(),
         caseNumber: "1/2026",
         court: "Court",
         ecli: undefined,
@@ -1040,14 +1039,14 @@ describe("unnumbered PDF paragraph boundaries", () => {
   test.each([{ pitch: 14 }, { pitch: 18 }])(
     "sentences at a full printed line boundary stay in one paragraph (pitch $pitch)",
     async ({ pitch }) => {
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       const page = pdf.addPage({ size: "letter" });
       const first = "The court considered the application.";
       const next = "The court rejected the application.";
       page.drawText(first, { x: 70, y: 700, size: 10 });
       page.drawText(next, { x: 70, y: 700 - pitch, size: 10 });
       const { documentAst } = await parseSkDecisionPdf({
-        pdfBytes: await pdf.save(),
+        pdfBytes: pdf.bytes(),
         caseNumber: "1/2026",
         court: "Court",
         ecli: undefined,
@@ -1063,14 +1062,14 @@ describe("unnumbered PDF paragraph boundaries", () => {
   // Paragraph gaps derive from font metrics, so a wide pitch stays ordinary
   // leading only below the font-metric gap, however often it repeats.
   test("an established wide line pitch keeps a multi-sentence paragraph together", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     const text = "The court considered the application.";
     for (const y of [700, 682, 664]) {
       page.drawText(text, { x: 70, y, size: 10 });
     }
     const { documentAst } = await parseSkDecisionPdf({
-      pdfBytes: await pdf.save(),
+      pdfBytes: pdf.bytes(),
       caseNumber: "1/2026",
       court: "Court",
       ecli: undefined,
@@ -1083,7 +1082,7 @@ describe("unnumbered PDF paragraph boundaries", () => {
   });
 
   test("a paragraph gap is measured against the page's ordinary line pitch", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     const first = "The court considered the application";
     const second = "and reviewed the evidence presented";
@@ -1092,7 +1091,7 @@ describe("unnumbered PDF paragraph boundaries", () => {
     page.drawText(second, { x: 70, y: 686, size: 10 });
     page.drawText(next, { x: 70, y: 666, size: 10 });
     const { documentAst } = await parseSkDecisionPdf({
-      pdfBytes: await pdf.save(),
+      pdfBytes: pdf.bytes(),
       caseNumber: "1/2026",
       court: "Court",
       ecli: undefined,
@@ -1106,7 +1105,7 @@ describe("unnumbered PDF paragraph boundaries", () => {
   });
 
   test("keeps a name after its academic title and a bold continuation inside the paragraph", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("The application was filed by JUDr.", {
       x: 70,
@@ -1118,10 +1117,10 @@ describe("unnumbered PDF paragraph boundaries", () => {
       x: 70,
       y: 672,
       size: 10,
-      font: StandardFonts.HelveticaBold,
+      font: "Helvetica-Bold",
     });
     const { documentAst } = await parseSkDecisionPdf({
-      pdfBytes: await pdf.save(),
+      pdfBytes: pdf.bytes(),
       caseNumber: "1/2026",
       court: "Court",
       ecli: undefined,
@@ -1134,12 +1133,12 @@ describe("unnumbered PDF paragraph boundaries", () => {
   });
 
   test("joins lines inside one paragraph from their PDF geometry", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("The court considered the", { x: 70, y: 700, size: 10 });
     page.drawText("application before it.", { x: 70, y: 686, size: 10 });
     const { documentAst } = await parseSkDecisionPdf({
-      pdfBytes: await pdf.save(),
+      pdfBytes: pdf.bytes(),
       caseNumber: "1/2026",
       court: "Court",
       ecli: undefined,

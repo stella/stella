@@ -17,6 +17,7 @@ import {
 import * as v from "valibot";
 
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { FolioScrollEventDetail } from "@/lib/folio-scroll-event";
@@ -139,7 +140,6 @@ const { workspaceFilesOptions } =
 const { useInspectorCommandStore } =
   await import("@/components/inspector/inspector-command-store");
 const { PDF_CLAIM_BOX_ATTRIBUTE } = await import("./original-pdf-claim-box");
-const { PDF } = await import("@libpdf/core");
 const { VerificationView } = await import("./verification-view");
 const { STATE_META } = await import("./types");
 const { EMPTY_CLAIM_REVIEW } = await import("./claim-review.logic");
@@ -1306,8 +1306,8 @@ const seedPdfFile = async (
   );
 };
 
-const onePagePdf = async () => {
-  const pdf = PDF.create();
+const onePagePdf = () => {
+  const pdf = new PdfFixture();
   pdf
     .addPage({ size: "letter" })
     .drawText("The parties signed the agreement in July.", {
@@ -1315,7 +1315,7 @@ const onePagePdf = async () => {
       y: 700,
       size: 12,
     });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const openOriginal = () => {
@@ -1347,7 +1347,7 @@ test("the original PDF mounts its viewer and claim boxes inside the PDF store", 
   try {
     const run = seededPdfRun();
     const { client } = await mount(run);
-    await seedPdfFile(client, run, await onePagePdf());
+    await seedPdfFile(client, run, onePagePdf());
     openOriginal();
     // The viewer mounts once the seeded file is read, which can take more than
     // a couple of frames on a loaded runner.

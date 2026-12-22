@@ -5,7 +5,6 @@
  * that is missing or not signable is left for the caller's own check.
  */
 
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -13,7 +12,8 @@ import type { PdfSigningStamp } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readEntityVersionFile } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { readDocMdpPermission } from "@/api/lib/files/pdf-signing/doc-mdp";
+import type { SigningEditor } from "@/api/lib/files/darkline-page-editor";
+import { openSigningEditor } from "@/api/lib/files/darkline-page-editor";
 import {
   pdfSigningFileDescriptor,
   readCurrentPdfSigningTarget,
@@ -93,7 +93,7 @@ const label = (value: string) =>
 
 /** The stamp to store, or the refusal to answer with. */
 export const resolveStampRequest = (
-  pdf: PDF,
+  pdf: SigningEditor,
   request: StampRequest,
 ): Result<PdfSigningStamp, HandlerError> => {
   if (!isTimeZone(request.timeZone)) {
@@ -231,7 +231,9 @@ export const preflightPdfSigning = async ({
   }
 
   const source = new Uint8Array(bytes.value.bytes);
-  const loaded = await Result.tryPromise(async () => await PDF.load(source));
+  const loaded = await Result.tryPromise(
+    async () => await openSigningEditor(source),
+  );
   if (Result.isError(loaded)) {
     // Unreadable bytes are phase 1's to report, with their own reason; a
     // stamp cannot be placed on them, so that request is refused here.
@@ -242,9 +244,9 @@ export const preflightPdfSigning = async ({
           "This PDF could not be read to place a stamp.",
         );
   }
-  const pdf = loaded.value;
+  using pdf = loaded.value;
 
-  if (readDocMdpPermission({ pdf, source }) === 1) {
+  if (pdf.certification() === 1) {
     return Result.err(
       new HandlerError({
         status: 422,

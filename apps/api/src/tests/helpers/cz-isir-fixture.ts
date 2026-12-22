@@ -8,12 +8,12 @@
  * register's signature stamp at each page's foot). The feed page is composed
  * from recorded actions (`adapters/__fixtures__/cz-isir-feed-page.xml`).
  */
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { CzIsirParagraph } from "@stll/case-law-parsers/cz-isir";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   czIsirFetchPage,
@@ -33,7 +33,6 @@ const PARSER_FIXTURES = new URL(
   "../../handlers/case-law/ingestion/parsers/__fixtures__/",
   import.meta.url,
 );
-const FONTS = new URL("../../lib/files/pdf-signing/fonts/", import.meta.url);
 
 /** The recorded decisions, by fixture name, and the document ids the feed page gives them. */
 const CZ_ISIR_DECISION_FIXTURES = {
@@ -86,16 +85,13 @@ const STAMP = [
   "S131469",
 ] as const;
 
-const fontBytes = async (name: string) =>
-  new Uint8Array(await Bun.file(new URL(name, FONTS)).arrayBuffer());
-
 /** The paragraphs set as a court's PDF sets them. */
 export const typesetCzIsirDocument = async (
   paragraphs: readonly CzIsirParagraph[],
 ): Promise<Uint8Array> => {
-  const pdf = PDF.create();
-  const regular = pdf.embedFont(await fontBytes("DejaVuSans.ttf"));
-  const bold = pdf.embedFont(await fontBytes("DejaVuSans-Bold.ttf"));
+  const pdf = new PdfFixture();
+  const regular = "Helvetica";
+  const bold = "Helvetica-Bold";
   let page = pdf.addPage({ size: "a4" });
   let y = 790;
   const stamp = () => {
@@ -126,7 +122,7 @@ export const typesetCzIsirDocument = async (
     y -= 10;
   }
   stamp();
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 /** Each recorded decision typeset, by document id. */

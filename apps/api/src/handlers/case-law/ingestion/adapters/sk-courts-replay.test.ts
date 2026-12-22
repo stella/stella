@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
@@ -20,6 +19,7 @@ import {
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty } from "@stll/property-testing";
 
 import { skCourtsAdapter } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
@@ -63,11 +63,11 @@ const rejectPublisherReads = () => {
 describe("SK courts stored document replay", () => {
   test("stored document objects match the backfill entry point and form a fixed point", async () => {
     const decision = await skCourtsFixture().buildDecision();
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf
       .addPage({ size: "letter" })
       .drawText("Rozsudok stored decision text", { x: 72, y: 720, size: 12 });
-    const bytes = await pdf.save();
+    const bytes = pdf.bytes();
     const expected =
       (
         await parsePendingDocument(
@@ -164,16 +164,16 @@ describe("SK courts stored document replay", () => {
 
   test("SK courts never advances the document parser without captured layout", async () => {
     const decision = await skCourtsFixture().buildDecision();
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("First paragraph of", { x: 72, y: 720, size: 12 });
     page.drawText("the judgment.", { x: 72, y: 706, size: 12 });
     page.drawText("Second paragraph of", { x: 72, y: 668, size: 12 });
     page.drawText("the judgment.", { x: 72, y: 654, size: 12 });
-    const bytes = await pdf.save();
-    const emptyPdf = PDF.create();
+    const bytes = pdf.bytes();
+    const emptyPdf = new PdfFixture();
     emptyPdf.addPage({ size: "letter" });
-    const emptyBytes = await emptyPdf.save();
+    const emptyBytes = emptyPdf.bytes();
     const parts =
       decodeSourceRawEnvelope(decision.sourceRaw ?? "") ??
       panic("Fixture envelope missing");

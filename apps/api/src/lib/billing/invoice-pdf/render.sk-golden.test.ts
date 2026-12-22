@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { DEFAULT_INVOICE_LAYOUT, INVOICE_LAYOUTS } from "@stll/api-contract";
@@ -8,6 +7,8 @@ import {
   paidAmountOf,
 } from "@stll/invoicing/payment-amounts";
 import { cents, formatMoneyCents } from "@stll/money";
+
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 
 import { buildInvoicePaymentPayload } from "./render-helpers";
 import type { RenderInvoicePdfOptions } from "./render-helpers";
@@ -137,9 +138,8 @@ const renderText = async (value: RenderInvoicePdfOptions) => {
   if (outcome.status !== "rendered") {
     throw new Error(outcome.diagnostics.join("\n"));
   }
-  const pdf = await PDF.load(outcome.pdf);
+  const pdf = await inspectPdfPages(outcome.pdf);
   return pdf
-    .extractText()
     .map(({ text }) => text)
     .join("\n")
     .replaceAll(/\s+/gu, " ");

@@ -1,29 +1,31 @@
-import { PDF, rgb } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
+
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import type { DocumentOcrPayload } from "@/api/lib/document-processing-contract";
 import { openDarklineDocument } from "@/api/lib/files/darkline-document";
 import { createOcrSearchablePdf } from "@/api/lib/ocr-searchable-pdf";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import {
   createEncryptedPdf,
-  createSignedPdf,
   readSignatureIntegrity,
+  signedPdfFixture,
 } from "@/api/tests/helpers/signed-pdf";
 
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => bytes.slice().buffer;
 
 describe("searchable PDF derivatives", () => {
   test("preserves the page and adds selectable Czech and Polish text", async () => {
-    const source = PDF.create();
+    const source = new PdfFixture();
     const page = source.addPage({ width: 600, height: 800 });
     page.drawRectangle({
       x: 40,
       y: 680,
       width: 300,
       height: 40,
-      color: rgb(0.9, 0.9, 0.9),
+      gray: 0.9,
     });
-    const sourceBytes = await source.save();
+    const sourceBytes = source.bytes();
     const sourceSnapshot = sourceBytes.slice();
     const payload: DocumentOcrPayload = {
       version: 1,
@@ -67,18 +69,16 @@ describe("searchable PDF derivatives", () => {
       }
     };
     expect(await render(result.value)).toEqual(await render(sourceBytes));
-    const derivative = await PDF.load(result.value);
-    const derivativePage = derivative.getPages().at(0);
+    const derivative = await inspectPdfPages(result.value);
+    const derivativePage = derivative.at(0);
     expect(derivativePage?.width).toBe(600);
     expect(derivativePage?.height).toBe(800);
-    expect(derivativePage?.extractText().text).toContain(
-      "Příliš žluťoučký kůň",
-    );
-    expect(derivativePage?.extractText().text).toContain("Zażółć gęślą jaźń");
+    expect(derivativePage?.text).toContain("Příliš žluťoučký kůň");
+    expect(derivativePage?.text).toContain("Zażółć gęślą jaźń");
   });
 
   test("adds OCR only to the scanned page of a mixed document", async () => {
-    const source = PDF.create();
+    const source = new PdfFixture();
     const page = source.addPage({ width: 600, height: 800 });
     page.drawText("Native text", { x: 40, y: 700, size: 18 });
     source.addPage({ width: 600, height: 800 }).setRotation(90);
@@ -111,7 +111,7 @@ describe("searchable PDF derivatives", () => {
     };
 
     const result = await createOcrSearchablePdf(
-      toArrayBuffer(await source.save()),
+      toArrayBuffer(source.bytes()),
       payload,
     );
 
@@ -119,8 +119,8 @@ describe("searchable PDF derivatives", () => {
     if (result.isErr()) {
       return;
     }
-    const derivative = await PDF.load(result.value);
-    const extracted = derivative.getPages().at(0)?.extractText().text ?? "";
+    const derivative = await inspectPdfPages(result.value);
+    const extracted = derivative.at(0)?.text ?? "";
     expect(extracted).toContain("Native text");
     expect(extracted).not.toContain("Duplicate OCR text");
     const pdf = (await openDarklineDocument(result.value)).unwrap();
@@ -134,7 +134,7 @@ describe("searchable PDF derivatives", () => {
   });
 
   test("keeps OCR lines across scripts without an installed font", async () => {
-    const source = PDF.create();
+    const source = new PdfFixture();
     source.addPage({ width: 600, height: 800 });
     const payload: DocumentOcrPayload = {
       version: 1,
@@ -159,7 +159,7 @@ describe("searchable PDF derivatives", () => {
     };
 
     const result = await createOcrSearchablePdf(
-      toArrayBuffer(await source.save()),
+      toArrayBuffer(source.bytes()),
       payload,
     );
 
@@ -167,8 +167,8 @@ describe("searchable PDF derivatives", () => {
     if (result.isErr()) {
       return;
     }
-    const derivative = await PDF.load(result.value);
-    const extracted = derivative.getPages().at(0)?.extractText().text ?? "";
+    const derivative = await inspectPdfPages(result.value);
+    const extracted = derivative.at(0)?.text ?? "";
     expect(extracted).toContain("Searchable Latin text");
     expect(extracted).toContain("法律");
   });
@@ -191,14 +191,14 @@ describe("searchable PDF derivatives", () => {
   };
 
   test.each([
-    { name: "an approval-signed scan", options: {} },
-    { name: "a certified scan", options: { certify: 2 } },
+    { name: "an approval-signed scan", fixture: "scan" },
+    { name: "a certified scan", fixture: "certify-2" },
     {
       name: "a scan whose later revision hides its signature",
-      options: { hidingRevision: "remove-signature-field", xrefStream: true },
+      fixture: "remove-signature-field",
     },
-  ] as const)("stores $name unchanged", async ({ options }) => {
-    const source = await createSignedPdf(options);
+  ] as const)("stores $name unchanged", async ({ fixture }) => {
+    const source = await signedPdfFixture(fixture);
     const integrity = await readSignatureIntegrity(source);
     expect(integrity.length).toBeGreaterThan(0);
     expect(integrity.every(({ digestMatches }) => digestMatches)).toBe(true);
@@ -237,9 +237,9 @@ describe("searchable PDF derivatives", () => {
   );
 
   test("adds the text layer to an unsigned scan of the same shape", async () => {
-    const created = PDF.create();
+    const created = new PdfFixture();
     created.addPage({ width: 600, height: 800 });
-    const source = await created.save();
+    const source = created.bytes();
 
     const result = await createOcrSearchablePdf(
       toArrayBuffer(source),
@@ -251,9 +251,7 @@ describe("searchable PDF derivatives", () => {
       return;
     }
     expect(result.value).not.toEqual(source);
-    const derivative = await PDF.load(result.value);
-    expect(derivative.getPages().at(0)?.extractText().text).toContain(
-      "Kupní smlouva podepsaná",
-    );
+    const derivative = await inspectPdfPages(result.value);
+    expect(derivative.at(0)?.text).toContain("Kupní smlouva podepsaná");
   });
 });
