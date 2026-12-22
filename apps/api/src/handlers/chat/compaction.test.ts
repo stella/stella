@@ -1308,7 +1308,8 @@ Continue drafting the termination analysis.
 
     const reduced = omitSummarizedAttachments({
       messages,
-      preserveTokens: 9000,
+      // Room for the newest message and its file, not for the answer before it.
+      preserveTokens: 8020,
       triggerTokens: 10_000,
     });
     expect(reduced.map(({ id }) => id)).toEqual(messages.map(({ id }) => id));
@@ -1322,7 +1323,7 @@ Continue drafting the termination analysis.
     expect(
       omitSummarizedAttachments({
         messages,
-        preserveTokens: 9000,
+        preserveTokens: 8020,
         triggerTokens: 50_000,
       }),
     ).toBe(messages);

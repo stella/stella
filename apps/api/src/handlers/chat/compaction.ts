@@ -978,9 +978,9 @@ export const omitSummarizedAttachments = ({
   if (plan.type === "none") {
     return messages;
   }
-  const summarized = new Set(plan.messagesToSummarize.map(({ id }) => id));
+  const summarized = new Set(plan.messagesToSummarize);
   return messages.map((message) =>
-    summarized.has(message.id) && message.parts.some(isChatAttachmentPart)
+    summarized.has(message) && message.parts.some(isChatAttachmentPart)
       ? {
           ...message,
           parts: message.parts.map((part) =>
