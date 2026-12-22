@@ -1397,6 +1397,18 @@ const normalizeOptionalPreference = (
   return Result.ok(trimmed.length > 0 ? trimmed : null);
 };
 
+/** The account preferences that are on or off, as a refusal names them. */
+const ACCOUNT_SWITCHES = [
+  { field: "memoryInAnswers", label: "Use memory in answers" },
+  {
+    field: "checkCitationsWhileWriting",
+    label: "Check citations while I write",
+  },
+] as const satisfies readonly {
+  field: keyof typeof AUTH_USER_ADDITIONAL_FIELDS;
+  label: string;
+}[];
+
 const normalizeUserPreferences = <TUser extends Record<string, unknown>>(
   user: TUser,
 ) =>
@@ -1415,13 +1427,15 @@ const normalizeUserPreferences = <TUser extends Record<string, unknown>>(
         }),
       );
     }
-    const memoryInAnswers = user["memoryInAnswers"];
-    if (memoryInAnswers !== undefined && typeof memoryInAnswers !== "boolean") {
-      return Result.err(
-        new APIError("BAD_REQUEST", {
-          message: "Use memory in answers must be true or false",
-        }),
-      );
+    for (const { field, label } of ACCOUNT_SWITCHES) {
+      const value = user[field];
+      if (value !== undefined && typeof value !== "boolean") {
+        return Result.err(
+          new APIError("BAD_REQUEST", {
+            message: `${label} must be true or false`,
+          }),
+        );
+      }
     }
     const preferredName = yield* normalizeOptionalPreference(
       user["preferredName"],

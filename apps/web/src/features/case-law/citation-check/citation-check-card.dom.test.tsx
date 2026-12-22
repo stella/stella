@@ -53,6 +53,7 @@ const candidate = (
 const renderCard = async (
   result: CardProps["state"]["results"][number],
   onChoose: CardProps["onChoose"] = () => undefined,
+  whileWriting: Partial<CardProps["whileWriting"]> = {},
 ) => {
   // React retries the suspended tree inside act once the catalog settles.
   await act(async () => {
@@ -67,6 +68,13 @@ const renderCard = async (
                 onDismiss={() => undefined}
                 onRetry={() => undefined}
                 onRevealParagraph={() => undefined}
+                whileWriting={{
+                  checked: true,
+                  confirmedOn: true,
+                  isSaving: false,
+                  save: () => undefined,
+                  ...whileWriting,
+                }}
               />
             </citationCheckCatalog.Provider>
           </FormattingProvider>
@@ -86,6 +94,7 @@ test("an ambiguous reference lists its candidates and reads none of them", async
       runId: 1,
       key: "812/95",
       blockId: null,
+      origin: "manual",
       status: "ambiguous",
       citation: "812/95",
       claim: "As held in 812/95, the measure stands.",
@@ -150,6 +159,7 @@ test.each([
       runId: 1,
       key: "21 Cdo 1/2020",
       blockId: null,
+      origin: "manual",
       status: "not_found",
       citation: "21 Cdo 1/2020",
       claim: "As held in 21 Cdo 1/2020.",
@@ -167,6 +177,7 @@ test("a number held only as another kind lists what is held", async () => {
     runId: 1,
     key: "C-131/12",
     blockId: null,
+    origin: "manual",
     status: "not_found",
     citation: "C-131/12",
     claim: "As held in C-131/12, the operator controls the data.",
@@ -190,4 +201,62 @@ test("a number held only as another kind lists what is held", async () => {
       "No decision matching C-131/12 in the case-law database",
     ),
   ).toBeNull();
+});
+
+const unread = (origin: "automatic" | "manual") =>
+  ({
+    runId: 1,
+    key: "812/95",
+    blockId: null,
+    origin,
+    status: "unavailable",
+    citation: "812/95",
+    reason: "no_text",
+  }) as const;
+const whileWritingSwitch = () =>
+  screen.queryByRole("switch", {
+    name: messages.settings.account.checkCitationsWhileWriting,
+  });
+
+test("an answer nobody asked for offers the switch, which saves the other choice", async () => {
+  const saved: boolean[] = [];
+  await renderCard(unread("automatic"), undefined, {
+    save: (next) => {
+      saved.push(next);
+    },
+  });
+  expect(whileWritingSwitch()?.getAttribute("aria-checked")).toBe("true");
+
+  // The whole row is the switch's label, so its name flips it.
+  await act(async () =>
+    screen
+      .getByText(messages.settings.account.checkCitationsWhileWriting)
+      .click(),
+  );
+  expect(saved).toEqual([false]);
+});
+
+test("the switch waits while a choice is being saved", async () => {
+  const saved: boolean[] = [];
+  await renderCard(unread("automatic"), undefined, {
+    checked: false,
+    isSaving: true,
+    save: (next) => {
+      saved.push(next);
+    },
+  });
+  expect(whileWritingSwitch()?.getAttribute("aria-checked")).toBe("false");
+
+  await act(async () =>
+    screen
+      .getByText(messages.settings.account.checkCitationsWhileWriting)
+      .click(),
+  );
+  expect(saved).toEqual([]);
+});
+
+test("an answer the writer asked for offers no switch", async () => {
+  await renderCard(unread("manual"));
+  expect(screen.getByRole("complementary")).toBeDefined();
+  expect(whileWritingSwitch()).toBeNull();
 });
