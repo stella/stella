@@ -1,14 +1,15 @@
 import { useState } from "react";
 
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { getRouteApi, Navigate } from "@tanstack/react-router";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import type { SkillBuildMode } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
-import { FileTextIcon, SkillIcon } from "@stll/ui/icons";
-import { ScrollArea } from "@stll/ui/scroll-area";
+import { SkillIcon } from "@stll/ui/icons";
 
+import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
@@ -16,19 +17,29 @@ import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-sto
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
 import { authClient } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
-import { createChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import {
+  type ChatThreadId,
+  createChatThreadId,
+  toChatThreadId,
+} from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
+import { skillDetailOptions } from "@/lib/knowledge/queries";
+import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
+import { queryView } from "@/lib/query-view.logic";
 import { BlueprintGallerySheet } from "@/routes/knowledge/-components/blueprint-gallery-sheet";
-import { ImportSkillDialog } from "@/routes/knowledge/-components/import-skill-dialog";
 import {
   followedBuildThread,
   resolveBuildThread,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
+import {
+  type CreatedOwnSkill,
+  type OwnFilesCheck,
+  OwnFilesSkill,
+} from "@/routes/knowledge/-member/skill-build/own-files-skill";
+import { StellaSkillBuild } from "@/routes/knowledge/-member/skill-build/stella-skill-build";
 import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
-
-/** The entry file every skill has. A file name, not copy. */
-const SKILL_ENTRY_FILE = "SKILL.md";
 
 const newSkillRoute = getRouteApi("/knowledge/tools_/skills/new");
 
@@ -39,8 +50,8 @@ type MemberNewSkillProps = {
 };
 
 /**
- * A skill before its first file is saved. The chat beside the page builds it;
- * once that chat has saved, the page becomes the skill's own.
+ * A skill being made: with the chat beside the page, which the page follows
+ * from the first answer to the last check, or from files the author has.
  */
 export const MemberNewSkill = (props: MemberNewSkillProps) => {
   const { data: role } = useSuspenseQuery(roleOptions);
@@ -59,6 +70,20 @@ export const MemberNewSkill = (props: MemberNewSkillProps) => {
   );
 };
 
+/** The author's words for the chat, by the check they turned on. */
+const CHECK_PROMPT_KEY = {
+  citations: "checkCitationsPrompt",
+  research: "researchLawPrompt",
+} as const satisfies Record<OwnFilesCheck, string>;
+
+const openBuildChat = (id: ChatThreadId) => {
+  useInspectorTabsStore.getState().openChat({
+    id,
+    activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
+    focus: INSPECTOR_FOCUS_INTENT.claim,
+  });
+};
+
 const NewSkill = ({
   canManageTeam,
   organizationId,
@@ -66,8 +91,10 @@ const NewSkill = ({
 }: MemberNewSkillProps & { canManageTeam: boolean }) => {
   const t = useTranslations();
   const tNew = useTranslations("knowledge.agentSkills.create");
+  const { id: userId } = useAuthenticatedUser();
   const navigate = newSkillRoute.useNavigate();
   const toolsActions = memberKnowledgeActions.useToolsActions(organizationId);
+  const { appendParagraphToThread } = useChatEditorManager();
   const [threadId] = useState(() =>
     toChatThreadId(
       resolveBuildThread({
@@ -77,25 +104,26 @@ const NewSkill = ({
       }),
     ),
   );
-  const [importOpen, setImportOpen] = useState(false);
+  const [mode, setMode] = useState<SkillBuildMode>("stella");
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const buildThread = useInspectorTabsStore(({ activeId, tabs }) =>
     followedBuildThread({ activeId, tabs, threadId }),
   );
-  const savedSkillId = useThreadSavedSkillStore((state) =>
-    buildThread === undefined ? undefined : state.savedSkillIds[buildThread],
+  // The page keeps showing its build after the chat's tab is closed.
+  const shownThread = buildThread ?? threadId;
+  // The tabs read the same build, and show its error with a retry.
+  const recorded = queryView(
+    useQuery(threadSkillBuildOptions(organizationId, userId, shownThread)),
   );
-
-  const openBuildChat = () => {
-    useInspectorTabsStore.getState().openChat({
-      id: threadId,
-      activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
-      focus: INSPECTOR_FOCUS_INTENT.claim,
-    });
-  };
+  const savedInChat = useThreadSavedSkillStore(
+    (state) => state.savedSkillIds[shownThread],
+  );
+  const recordedSkill =
+    recorded.type === "items" ? recorded.items.build?.skillId : null;
+  const skillId = recordedSkill ?? savedInChat;
 
   useMountEffect(() => {
-    openBuildChat();
+    openBuildChat(threadId);
     if (thread !== threadId) {
       detached(
         navigate({ replace: true, search: { thread: threadId } }),
@@ -104,25 +132,51 @@ const NewSkill = ({
     }
   });
 
-  const openSkill = (skillId: string) => {
+  const openSkill = (id: string) => {
     toolsActions.invalidateSkillsAndCatalogue();
     detached(
       navigate({
         to: "/knowledge/tools/skills/$skillId",
-        params: { skillId },
+        params: { skillId: id },
         search: {},
       }),
       "new-skill.open-skill",
     );
   };
 
-  if (savedSkillId !== undefined) {
+  const showOwnSkill = (
+    skill: CreatedOwnSkill,
+    run: { checks: readonly OwnFilesCheck[]; thread: ChatThreadId } | null,
+  ) => {
+    if (run === null) {
+      openSkill(skill.id);
+      return;
+    }
+    toolsActions.invalidateSkillsAndCatalogue();
+    openBuildChat(run.thread);
+    for (const check of run.checks) {
+      appendParagraphToThread(
+        { scope: "global", threadId: run.thread },
+        tNew(CHECK_PROMPT_KEY[check], { name: skill.name }),
+      );
+    }
+    detached(
+      navigate({ search: { thread: run.thread } }),
+      "new-skill.check-own-files",
+    );
+  };
+
+  if (mode === "own_files") {
     return (
-      <Navigate
-        params={{ skillId: savedSkillId }}
-        replace
-        search={{}}
-        to="/knowledge/tools/skills/$skillId"
+      <OwnFilesSkill
+        createCheckThread={createChatThreadId}
+        onCreated={showOwnSkill}
+        onLetStellaBuild={() => {
+          setMode("stella");
+          openBuildChat(threadId);
+        }}
+        organizationId={organizationId}
+        userId={userId}
       />
     );
   }
@@ -130,55 +184,45 @@ const NewSkill = ({
   return (
     <>
       <div className="border-b px-6 py-4">
-        <div className="mx-auto flex w-full max-w-4xl items-center gap-4">
+        <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-4">
           <h1 className="text-foreground flex-1 text-xl font-semibold tracking-tight">
             {t("knowledge.agentSkills.newSkill")}
           </h1>
-          {buildThread !== undefined ? (
-            <p className="text-muted-foreground text-sm">
-              {tNew("privateDraft")}
-            </p>
-          ) : (
-            <Button onClick={openBuildChat} size="sm" variant="outline">
+          <p className="text-muted-foreground text-sm">
+            {skillId === undefined ? (
+              tNew("privateDraft")
+            ) : (
+              <SavedState
+                organizationId={organizationId}
+                skillId={skillId}
+                userId={userId}
+              />
+            )}
+          </p>
+          {buildThread === undefined && (
+            <Button
+              onClick={() => openBuildChat(threadId)}
+              size="sm"
+              variant="outline"
+            >
               <SkillIcon className="size-3.5" />
               {t("knowledge.agentSkills.builtIn.skillBuilder.name")}
             </Button>
           )}
         </div>
       </div>
-      <ScrollArea axis="vertical" className="min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-4xl flex-col items-start gap-3 px-6 py-5">
-          <div className="flex w-full items-center gap-2 rounded-xl border px-4 py-3">
-            <FileTextIcon className="text-muted-foreground size-4 shrink-0" />
-            <span className="text-foreground flex-1 text-sm" dir="ltr">
-              {SKILL_ENTRY_FILE}
-            </span>
-            <span className="text-muted-foreground text-xs">
-              {tNew("emptyFile")}
-            </span>
-          </div>
-          <p className="text-muted-foreground text-sm">{tNew("foldersHint")}</p>
-          <div className="-ms-3 flex flex-wrap">
-            <Button onClick={() => setImportOpen(true)} variant="link">
-              {tNew("haveFiles")}
-            </Button>
-            <Button onClick={() => setTemplatesOpen(true)} variant="link">
-              {tNew("fromTemplate")}
-            </Button>
-          </div>
-        </div>
-      </ScrollArea>
-      <ImportSkillDialog
-        canManageTeam={canManageTeam}
-        onImported={() => {
-          toolsActions.invalidateSkillsAndCatalogue();
-          detached(
-            navigate({ to: "/knowledge/tools", search: { kind: "skill" } }),
-            "new-skill.show-imported",
-          );
+      <StellaSkillBuild
+        key={shownThread}
+        onOpenSkill={openSkill}
+        onUseOwnFiles={() => {
+          useInspectorTabsStore.getState().setMinimized(true);
+          setMode("own_files");
         }}
-        onOpenChange={setImportOpen}
-        open={importOpen}
+        onUseTemplate={() => setTemplatesOpen(true)}
+        organizationId={organizationId}
+        skillId={skillId}
+        threadId={shownThread}
+        userId={userId}
       />
       <BlueprintGallerySheet
         canManageTeam={canManageTeam}
@@ -188,4 +232,23 @@ const NewSkill = ({
       />
     </>
   );
+};
+
+type SavedStateProps = {
+  organizationId: string;
+  skillId: string;
+  userId: string;
+};
+
+/** Whether the written skill is in use, which only its author decides. */
+const SavedState = ({ organizationId, skillId, userId }: SavedStateProps) => {
+  const tNew = useTranslations("knowledge.agentSkills.create");
+  // The Files tab reads the same skill, and shows its error with a retry.
+  const skill = queryView(
+    useQuery(skillDetailOptions(organizationId, userId, skillId)),
+  );
+  if (skill.type !== "items") {
+    return null;
+  }
+  return tNew(skill.items.enabled ? "writtenOn" : "writtenOff");
 };

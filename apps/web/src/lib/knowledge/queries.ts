@@ -105,6 +105,24 @@ export const knowledgeKeys = {
       skillId,
       "detail",
     ],
+    // Under `all`, so saving a skill from a chat refreshes its build too.
+    builds: (organizationId: string, userId: string) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      "builds",
+    ],
+    build: (organizationId: string, userId: string, threadId: string) => [
+      ...knowledgeKeys.skills.builds(organizationId, userId),
+      threadId,
+    ],
+    citationCheck: (
+      organizationId: string,
+      userId: string,
+      skillId: string,
+    ) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      skillId,
+      "citation-check",
+    ],
     monitor: (
       organizationId: string,
       userId: string,

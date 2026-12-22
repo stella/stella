@@ -162,6 +162,7 @@ export const SUGGEST_CHANGES_TOOL_NAME = FOLIO_AGENT_TOOL_NAMES.suggestChanges;
 // leaving the playbook queries silently stale after a chat save.
 const SAVE_PLAYBOOK_TOOL_NAME = "save_playbook" satisfies BuiltInChatToolName;
 
+const SKILL_BUILD_TOOL_NAME = "skill_build" satisfies BuiltInChatToolName;
 const SAVE_SKILL_PACKAGE_TOOL_NAME =
   "save_skill_package" satisfies BuiltInChatToolName;
 
@@ -1510,6 +1511,42 @@ export const consumeSkillSaveToolCalls = ({
     }
   }
   return savedSkillId;
+};
+
+/**
+ * Whether a call this session has not handled changed the chat's skill build.
+ * A read or a refused write leaves the page's copy as it is.
+ */
+export const consumeSkillBuildToolCalls = ({
+  handledToolCallIds,
+  messages,
+}: {
+  handledToolCallIds: Set<string>;
+  messages: readonly DocumentDeletionMessage[];
+}): boolean => {
+  let changed = false;
+  for (const message of messages) {
+    if (message.role !== "assistant") {
+      continue;
+    }
+    for (const part of message.parts) {
+      if (
+        !isJsonObject(part) ||
+        part["type"] !== "tool-call" ||
+        part["name"] !== SKILL_BUILD_TOOL_NAME ||
+        part["state"] !== "complete" ||
+        typeof part["id"] !== "string" ||
+        handledToolCallIds.has(part["id"]) ||
+        !isJsonObject(part["output"]) ||
+        part["output"]["status"] !== "updated"
+      ) {
+        continue;
+      }
+      handledToolCallIds.add(part["id"]);
+      changed = true;
+    }
+  }
+  return changed;
 };
 
 /** The playbook a tool call saved, if it is a completed `save_playbook`

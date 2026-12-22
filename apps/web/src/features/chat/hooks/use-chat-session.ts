@@ -56,6 +56,7 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import {
   consumePlaybookSaveToolCalls,
+  consumeSkillBuildToolCalls,
   consumeSkillSaveToolCalls,
   getAwaitedAssistantMessageId,
   getChatAssistantTurnError,
@@ -2119,6 +2120,7 @@ export const useChatSession = ({
   const handledDocxReplacementToolCallIdsRef = useRef(new Set<string>());
   const handledPlaybookSaveToolCallIdsRef = useRef(new Set<string>());
   const handledSkillSaveToolCallIdsRef = useRef(new Set<string>());
+  const handledSkillBuildToolCallIdsRef = useRef(new Set<string>());
   const handledReaderAnnotationWriteToolCallIdsRef = useRef(new Set<string>());
 
   // Chat registry writes run outside the workspace route's HTTP mutation, so
@@ -2304,6 +2306,26 @@ export const useChatSession = ({
       "use-chat-session.reconcile-skill-save-tool-calls",
     );
   }, [messages, organizationId, queryClient, threadRef.threadId]);
+
+  // The page beside a build chat shows what the chat records about the skill.
+  useExternalSyncEffect(() => {
+    const changed = consumeSkillBuildToolCalls({
+      handledToolCallIds: handledSkillBuildToolCallIdsRef.current,
+      messages,
+    });
+    if (changed) {
+      detached(
+        queryClient.invalidateQueries({
+          queryKey: knowledgeKeys.skills.build(
+            organizationId,
+            userId,
+            threadRef.threadId,
+          ),
+        }),
+        "use-chat-session.reconcile-skill-build-tool-calls",
+      );
+    }
+  }, [messages, organizationId, queryClient, threadRef.threadId, userId]);
 
   // A chat highlight or comment on the open decision or statute writes outside
   // the reader's own mutations, so its margin refetches once per completed write.
