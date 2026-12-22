@@ -240,12 +240,14 @@ const hasConsistentProgress = (run: SkCourtIndexRun): boolean => {
   );
 };
 
-/** A saved run, or undefined when it is not one the walk can have written. */
+/** A saved run, or undefined when it is not one this walk can have written. */
 export const readSavedSkCourtIndexRun = (
   value: unknown,
 ): SkCourtIndexRun | undefined => {
   const parsed = v.safeParse(skCourtIndexRunSchema, value);
-  return parsed.success && hasConsistentProgress(parsed.output)
+  return parsed.success &&
+    parsed.output.version === SK_COURT_INDEX_VERSION &&
+    hasConsistentProgress(parsed.output)
     ? parsed.output
     : undefined;
 };

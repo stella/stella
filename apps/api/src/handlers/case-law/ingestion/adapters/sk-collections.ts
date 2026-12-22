@@ -641,11 +641,18 @@ type ReadIndexPageOptions = {
   signal?: AbortSignal | undefined;
 };
 
+type IndexRequests = {
+  request: typeof requestIssue;
+  /** Whether this reader has read a page before. */
+  position: "first" | "later";
+};
+
 const readIndexPage = async ({
   run,
   signal,
   request,
-}: ReadIndexPageOptions & { request: typeof requestIssue }): Promise<
+  position,
+}: ReadIndexPageOptions & IndexRequests): Promise<
   Result<SkCourtIndexReadOutcome, SkCollectionIssueError>
 > => {
   if (run.version !== SK_COURT_INDEX_VERSION) {
@@ -660,8 +667,9 @@ const readIndexPage = async ({
     try: async (): Promise<
       Result<SkCourtIndexReadOutcome, SkCollectionIssueError>
     > => {
-      // Asked at the start of each pass rather than before every page.
-      if (number === 1) {
+      // Asked at the start of each pass, and again when a saved run resumes,
+      // rather than before every page.
+      if (number === 1 || position === "first") {
         const robots = await readRobotsPermission({
           resource: INDEX_RESOURCE,
           request,
@@ -698,6 +706,17 @@ const readIndexPage = async ({
   return result.andThen((outcome) => outcome);
 };
 
+const createIndexReader = (request: typeof requestIssue) => {
+  let position: IndexRequests["position"] = "first";
+  return async (options: ReadIndexPageOptions) => {
+    const read = await readIndexPage({ ...options, request, position });
+    if (read.isOk() && read.value.status === "advanced") {
+      position = "later";
+    }
+    return read;
+  };
+};
+
 type CollectionConnectorOptions = {
   status: "disabled" | "enabled";
   request?: typeof requestIssue | undefined;
@@ -716,10 +735,10 @@ export const createSkCollectionConnector = ({
 }: CollectionConnectorOptions) => ({
   status,
   join: joinSkCollectionRecords,
-  readIndexPage: async (options: ReadIndexPageOptions) =>
+  readIndexPage:
     status === "disabled"
-      ? Result.ok({ status: "disabled" } as const)
-      : await readIndexPage({ ...options, request }),
+      ? async () => Result.ok({ status: "disabled" } as const)
+      : createIndexReader(request),
   readIssue: async ({
     issue,
     cache,

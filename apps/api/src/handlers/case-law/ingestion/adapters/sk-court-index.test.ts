@@ -320,6 +320,14 @@ describe("saved court index run", () => {
     }
   });
 
+  test("refuses every state saved by another version", () => {
+    for (const run of runs) {
+      expect(
+        readSavedSkCourtIndexRun({ ...run, version: run.version + 1 }),
+      ).toBeUndefined();
+    }
+  });
+
   test("refuses entries, verified decisions, page or total that disagree", () => {
     for (const run of runs) {
       if (run.status === "not-started" || run.status === "incomplete") {
@@ -531,6 +539,23 @@ describe("court index connector", () => {
         : panic("A disallowed index must not be requested"),
     );
     expect((await connector.readIndexPage({ run: start })).unwrap()).toEqual({
+      status: "robots-denied",
+    });
+  });
+
+  test("a resumed run asks robots again before its next page", async () => {
+    const list = records(SK_COURT_INDEX_PAGE_SIZE + 1);
+    const saved = advanceSkCourtIndexRun(
+      start,
+      readSkCourtIndexPage(answer(list, 1)) ?? panic("Must be a page"),
+    );
+    expect(nextSkCourtIndexPage(saved)).toBe(2);
+    const connector = connect(async ({ method }) =>
+      method === "GET"
+        ? readPresent(new Response("User-agent: *\nDisallow: /wp-json/"))
+        : panic("A disallowed index must not be requested"),
+    );
+    expect((await connector.readIndexPage({ run: saved })).unwrap()).toEqual({
       status: "robots-denied",
     });
   });
