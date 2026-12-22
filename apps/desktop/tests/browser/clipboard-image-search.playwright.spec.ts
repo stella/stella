@@ -97,6 +97,7 @@ test("a picture is found by its words and keeps the selection when another turns
   });
   await emitTauriEvent(page, CLIPBOARD_HISTORY_CHANGED_EVENT);
   await expect(cards).toHaveCount(2);
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await expect
     .poll(async () =>
