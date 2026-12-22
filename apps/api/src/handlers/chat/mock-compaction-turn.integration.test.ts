@@ -171,7 +171,7 @@ test("accepted matter scope is resolved once and filters historical skills befor
     const history =
       histories.find((messages) => messages.includes("ORDINARY OUTCOME")) ??
       panic("The turn's model reads the stored history");
-    expect(history).toContain("skill-unavailable");
+    expect(history).toContain("Skill unavailable in this conversation scope.");
     expect(histories.join("\n")).not.toContain(SKILL_SUMMARY_SECRET);
     expect(
       queries.filter((query) =>
