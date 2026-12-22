@@ -11,6 +11,10 @@
  *
  * The vocabulary is the jurisdiction profile's; nothing here lists words.
  */
+import { panic } from "better-result";
+
+import type { LibraryCitationEvidence } from "@stll/api-contract/library";
+import type { ProvisionLevelKey } from "@stll/legal-atlas/provision-citation-grammars";
 import type {
   ActTitleSpec,
   SectionUnit,
@@ -34,6 +38,7 @@ export type ProvisionActContext =
 export type ReadProvisionReference = {
   start: number;
   end: number;
+  /** The reference in full: `§ 13` for the `13` of `§ 12 a 13`. */
   text: string;
   unit: SectionUnit;
   context: ProvisionActContext;
@@ -41,11 +46,18 @@ export type ReadProvisionReference = {
 
 type ReadProvisionActContextsOptions = {
   text: string;
+  /** Where the text stands: only a heading carries a provision's caption. */
+  evidence: LibraryCitationEvidence;
   profile: AdmittedProfile;
   scope: ScopeWork | null;
   /** The date a name two acts bore in turn is read for (ISO). */
   citedOn: string;
 };
+
+type ActNameOptions = Omit<
+  ReadProvisionActContextsOptions,
+  "evidence" | "text"
+>;
 
 /** Characters after a reference, or before it, that may name its act. */
 const NAME_WINDOW = 160;
@@ -138,14 +150,33 @@ type ActNameReader = {
   beforeAbbreviation: RegExp;
   beforeGazette: RegExp;
   afterListConnector: RegExp;
+  /** The next item of a list or range: `a 13`, `, odst. 2`, ` a b)`. */
+  listItem: RegExp;
+  /** A deeper level of the item before it: `odst. 2` of `13 odst. 2`. */
+  deeperLevel: RegExp;
+  /** `věta druhá`, `a násl.`: belongs to the item, names no provision. */
+  itemTail: RegExp;
+  levels: ReadonlyMap<string, ProvisionLevelKey>;
 };
 
 /** Czech and Slovak print the subsection term as `odst.` and `ods.`. */
 const referenceSource = (profile: AdmittedProfile): string => {
   const { citationTerms: terms } = profile;
   const term = (text: string) => regExpEscape(text);
-  return String.raw`(?<term>${term(terms.section)}|${term(terms.article)})\s*\d+[a-z]?${WORD_END}(?:\s+${term(terms.subsection)}\s*\d+[a-z]?)?(?:\s+${term(terms.letter)}\s*[a-z]\))?(?:\s+${term(terms.point)}(?:u|em)?\s*\d+)?`;
+  return String.raw`(?<term>${term(terms.section)}|${term(terms.article)})\s*(?<section>\d+[a-z]?)${WORD_END}(?:\s+${term(terms.subsection)}\s*(?<subsection>\d+[a-z]?))?(?:\s+${term(terms.letter)}\s*(?<letter>[a-z])\))?(?:\s+${term(terms.point)}(?:u|em)?\s*(?<point>\d+))?`;
 };
+
+/** The levels a list is written in, by every spelling of their terms. */
+const levelTermsOf = (
+  profile: AdmittedProfile,
+): ReadonlyMap<string, ProvisionLevelKey> =>
+  new Map(
+    profile.subdivisionTerms.flatMap(({ text, level }) =>
+      level === "subsection" || level === "letter" || level === "point"
+        ? [[text.toLowerCase(), level] as const]
+        : [],
+    ),
+  );
 
 const compile = (profile: AdmittedProfile): ActNameReader => {
   const connectors = anyOf(
@@ -166,6 +197,10 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
       .filter(({ level }) => level === "sentence")
       .map(({ text }) => spellingSource(text)),
   );
+  const levels = levelTermsOf(profile);
+  const rangeConnectors = anyOf(profile.rangeConnectors.map(spellingSource));
+  const levelTerm = `(?<term>${anyOf([...levels.keys()].map(regExpEscape))})`;
+  const itemValue = String.raw`(?:(?<number>\d+[a-z]?)${WORD_END}|(?<letter>[a-z]{1,2})\))`;
   const names: readonly ActTitleSpec[] = [
     ...profile.aliases,
     ...profile.titles,
@@ -271,6 +306,16 @@ const compile = (profile: AdmittedProfile): ActNameReader => {
       String.raw`^[^;:]{0,${String(NAME_WINDOW)}}?(?:[,–—-]|${WORD_START}${connectors})\s*$`,
       "iu",
     ),
+    listItem: new RegExp(
+      String.raw`\s*(?:(?<range>[–—-]|${rangeConnectors}(?=\s))|,?\s*${connectors}(?=\s)|,)\s*(?<item>(?:${levelTerm}\s*)?${itemValue})`,
+      "iuy",
+    ),
+    deeperLevel: new RegExp(String.raw`\s*${levelTerm}\s*${itemValue}`, "iuy"),
+    itemTail: new RegExp(
+      String.raw`\s*(?:${anyOf(profile.andFollowingMarkers.map(spellingSource))}|${sentences}(?:\s+(?:\d+|\p{Ll}+))?${WORD_END})`,
+      "iuy",
+    ),
+    levels,
   };
 };
 
@@ -310,7 +355,7 @@ const gazetteContext = (
     ? SCOPE_ACT
     : OTHER_ACT;
 
-type NameOptions = Omit<ReadProvisionActContextsOptions, "text"> & {
+type NameOptions = ActNameOptions & {
   name: string;
 };
 
@@ -333,25 +378,25 @@ const isCapitalCaption = (printed: string, besideCapitals: boolean): boolean =>
   !printed.includes(".") &&
   (printed.length > CAPTION_ABBREVIATION_MAX || besideCapitals);
 
-type AfterOptions = Omit<ReadProvisionActContextsOptions, "text"> & {
+type AfterOptions = ActNameOptions & {
   reader: ActNameReader;
   /** The text after the reference and whatever continues it. */
   after: string;
-  /** Whether a caption, not a sentence, may follow: the reference opens the piece. */
+  /** Whether a caption, not a sentence, may follow: the reference opens a heading. */
   mayCaption: boolean;
   /** Whether a comma or connector already stands between the two. */
   separated: boolean;
 };
 
 /**
- * What follows a reference that opens its text with a capital is its caption
+ * What follows a reference that opens a heading with a capital is its caption
  * (`§ 12 Účinky zákona`), unless it is an act's abbreviation (`§ 12 ZoVz`).
  */
 const captionContext = ({
   reader,
   clause,
   ...options
-}: Omit<ReadProvisionActContextsOptions, "text"> & {
+}: ActNameOptions & {
   reader: ActNameReader;
   clause: string;
 }): ProvisionActContext => {
@@ -461,7 +506,7 @@ const contextBefore = ({
   reader,
   before,
   ...options
-}: Omit<ReadProvisionActContextsOptions, "text"> & {
+}: ActNameOptions & {
   reader: ActNameReader;
   before: string;
 }): ProvisionActContext => {
@@ -518,6 +563,152 @@ const readContinuation = (
   return { end, separated };
 };
 
+/** A number that goes on as an ordinal, a date, a fraction or a docket. */
+const OTHER_NUMBER =
+  /^(?:\.\s*(?:\p{Ll}|\d)|\s?\/|\s?[%‰]|\s+\p{Lu}\p{L}*\.?\s+\d+\s?\/)/u;
+
+type ReferenceLevels = { section: string } & Partial<
+  Record<Exclude<ProvisionLevelKey, "section">, string>
+>;
+
+/** The path with one level set and every deeper one dropped. */
+const atLevel = (
+  { section, subsection, letter }: ReferenceLevels,
+  level: ProvisionLevelKey,
+  value: string,
+): ReferenceLevels => {
+  switch (level) {
+    case "section":
+      return { section: value };
+    case "subsection":
+      return { section, subsection: value };
+    case "letter":
+      return {
+        section,
+        ...(subsection === undefined ? {} : { subsection }),
+        letter: value,
+      };
+    case "point":
+      return {
+        section,
+        ...(subsection === undefined ? {} : { subsection }),
+        ...(letter === undefined ? {} : { letter }),
+        point: value,
+      };
+    default:
+      level satisfies never;
+      return panic(`Unknown provision level ${String(level)}`);
+  }
+};
+
+/** A number after a letter goes back to the level above it. */
+const levelOfNumber = ({
+  subsection,
+  point,
+}: ReferenceLevels): ProvisionLevelKey => {
+  if (point !== undefined) {
+    return "point";
+  }
+  return subsection === undefined ? "section" : "subsection";
+};
+
+type ListItemsOptions = {
+  reader: ActNameReader;
+  profile: AdmittedProfile;
+  text: string;
+  match: RegExpExecArray;
+  unit: SectionUnit;
+  /** Where the next reference with its own section sign starts. */
+  limit: number;
+  /** What the words beside the whole list say of its act. */
+  context: ProvisionActContext;
+};
+
+/** What joins a range may open a deadline: `podle § 312 do 15 dnů`. */
+const isDescending = (from: string | undefined, to: string): boolean =>
+  from !== undefined && Number.parseInt(to, 10) < Number.parseInt(from, 10);
+
+/**
+ * The items a list or a range adds to a reference without repeating its
+ * sign: `13` and `15` of `§ 12, 13 až 15`, `odst. 3` of `§ 12 odst. 2 a 3`.
+ */
+const readListItems = ({
+  reader: { listItem, deeperLevel, itemTail, levels },
+  profile: { citationTerms: terms },
+  text,
+  match,
+  unit,
+  limit,
+  context,
+}: ListItemsOptions): ReadProvisionReference[] => {
+  const { section, subsection, letter, point } = match.groups ?? {};
+  let path: ReferenceLevels = {
+    section: section ?? "",
+    ...(subsection === undefined ? {} : { subsection }),
+    ...(letter === undefined ? {} : { letter }),
+    ...(point === undefined ? {} : { point }),
+  };
+  const printed = (): string =>
+    [
+      `${unit === "article" ? terms.article : terms.section} ${path.section}`,
+      ...(path.subsection === undefined
+        ? []
+        : [`${terms.subsection} ${path.subsection}`]),
+      ...(path.letter === undefined ? [] : [`${terms.letter} ${path.letter})`]),
+      ...(path.point === undefined ? [] : [`${terms.point} ${path.point}`]),
+    ].join(" ");
+  const readAt = (pattern: RegExp, from: number): RegExpExecArray | null => {
+    pattern.lastIndex = from;
+    const found = pattern.exec(text);
+    return found === null ||
+      pattern.lastIndex > limit ||
+      // `(§ 12, OZ)` closes on an act's name, not on the letter of a list.
+      /\p{Lu}/u.test(found.groups?.["letter"] ?? "") ||
+      OTHER_NUMBER.test(text.slice(pattern.lastIndex))
+      ? null
+      : found;
+  };
+
+  const items: ReadProvisionReference[] = [];
+  let cursor = match.index + match[0].length;
+  while (true) {
+    const deeper = readAt(deeperLevel, cursor);
+    const found = deeper ?? readAt(listItem, cursor);
+    if (found === null) {
+      const tail = readAt(itemTail, cursor);
+      if (tail === null) {
+        return items;
+      }
+      cursor += tail[0].length;
+      continue;
+    }
+    const groups = found.groups ?? {};
+    const value = groups["number"] ?? groups["letter"] ?? "";
+    const level =
+      levels.get((groups["term"] ?? "").toLowerCase()) ??
+      (groups["number"] === undefined ? "letter" : levelOfNumber(path));
+    const isMisread =
+      groups["range"] !== undefined && isDescending(path[level], value);
+    path = atLevel(path, level, value);
+    const end = cursor + found[0].length;
+    const last = items.at(-1);
+    if (deeper === null) {
+      const start = end - (groups["item"] ?? "").length;
+      items.push({
+        start,
+        end,
+        text: printed(),
+        unit,
+        context: isMisread ? OTHER_ACT : context,
+      });
+    } else if (last !== undefined) {
+      last.end = end;
+      last.text = printed();
+    }
+    cursor = end;
+  }
+};
+
 /**
  * Every bare provision reference in one piece of text, with what the words
  * beside it say of its act. References joined into a list or a range
@@ -526,6 +717,7 @@ const readContinuation = (
  */
 export const readProvisionActContexts = ({
   text,
+  evidence,
   ...options
 }: ReadProvisionActContextsOptions): ReadProvisionReference[] => {
   const reader = readerFor(options.profile);
@@ -553,7 +745,9 @@ export const readProvisionActContexts = ({
       ...options,
       reader,
       after,
-      mayCaption: !/[\p{L}\p{N}]/u.test(text.slice(0, match.index)),
+      mayCaption:
+        evidence === "heading" &&
+        !/[\p{L}\p{N}]/u.test(text.slice(0, match.index)),
       separated,
     });
     contexts[index] =
@@ -568,7 +762,7 @@ export const readProvisionActContexts = ({
   let previousEnd = 0;
   let previous: ProvisionActContext = UNNAMED;
   let previousIsNamed = false;
-  return matches.map((match, index) => {
+  return matches.flatMap((match, index) => {
     const between = text.slice(
       Math.max(previousEnd, match.index - NAME_WINDOW),
       match.index,
@@ -607,15 +801,22 @@ export const readProvisionActContexts = ({
     previousEnd = match.index + match[0].length;
     previous = context;
     previousIsNamed = named.type === "other_act";
-    return {
-      start: match.index,
-      end: previousEnd,
-      text: match[0],
-      unit:
-        reader.sectionTerms.get((match.groups?.["term"] ?? "").toLowerCase()) ??
-        "section",
+    const unit =
+      reader.sectionTerms.get((match.groups?.["term"] ?? "").toLowerCase()) ??
+      "section";
+    const items = readListItems({
+      reader,
+      profile: options.profile,
+      text,
+      match,
+      unit,
+      limit: matches[index + 1]?.index ?? text.length,
       context,
-    };
+    });
+    return [
+      { start: match.index, end: previousEnd, text: match[0], unit, context },
+      ...items,
+    ];
   });
 };
 

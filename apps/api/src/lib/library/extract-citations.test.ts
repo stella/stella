@@ -155,6 +155,13 @@ describe("extractLibraryRevisionCitations", () => {
         o.targetProvisionAnchor === "par_1728",
     );
     expect(footnoteHit).toBeDefined();
+    // No reader was given, so no provision could be confirmed.
+    expect(
+      occurrences.filter(
+        ({ targetKind, resolutionStatus }) =>
+          targetKind === "statute_provision" && resolutionStatus === "resolved",
+      ),
+    ).toEqual([]);
 
     // Case-law decision 25 Cdo 1234/2020 appears in section 1 prose, section 1 footnote, and section 2 prose (3 occurrences).
     const decisionHits = occurrences.filter(

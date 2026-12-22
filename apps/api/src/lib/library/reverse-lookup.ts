@@ -306,6 +306,8 @@ export const findLibraryBacklinksForProvision = async ({
         and(
           eq(libraryCitationOccurrences.organizationId, organizationId),
           eq(libraryCitationOccurrences.targetKind, "statute_provision"),
+          // An unresolved citation states what it means, not what it cites.
+          eq(libraryCitationOccurrences.resolutionStatus, "resolved"),
           eq(
             libraryCitationOccurrences.targetJurisdiction,
             normalizedJurisdiction,

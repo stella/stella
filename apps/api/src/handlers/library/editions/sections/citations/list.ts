@@ -34,7 +34,6 @@ const UNPROJECTED_CITATION_OCCURRENCE_COLUMNS = [
   "sectionId",
   "noteId",
   "evidence",
-  "resolutionStatus",
   "actContextBasis",
   "temporalBasis",
   "createdAt",
@@ -42,6 +41,7 @@ const UNPROJECTED_CITATION_OCCURRENCE_COLUMNS = [
 
 const CITATION_OCCURRENCE_COLUMNS = {
   id: libraryCitationOccurrences.id,
+  resolutionStatus: libraryCitationOccurrences.resolutionStatus,
   targetKind: libraryCitationOccurrences.targetKind,
   targetJurisdiction: libraryCitationOccurrences.targetJurisdiction,
   targetEli: libraryCitationOccurrences.targetEli,
@@ -260,6 +260,11 @@ const listLibrarySectionCitations = createSafeRootHandler(
     const decisionsByKey = new Map<string, GroupedDecisionCitation>();
 
     const occurrences = loaded.rows.map(({ targetReferenceLabel, ...row }) => {
+      // A citation of an act alone links to the act; one of a provision that
+      // could not be confirmed only states what it means.
+      const isLinked =
+        row.resolutionStatus === "resolved" ||
+        row.targetProvisionAnchor === null;
       const euReference =
         row.targetJurisdiction === "EU" &&
         row.targetKind === "statute_provision" &&
@@ -271,7 +276,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
           ? euProvisionSourceUrl(targetReferenceLabel, euReference)
           : null;
       const statuteTarget =
-        row.targetEli !== null
+        isLinked && row.targetEli !== null
           ? (loaded.statuteByEli.get(row.targetEli) ?? null)
           : null;
       const decisionTarget =

@@ -77,7 +77,12 @@ beforeAll(async () => {
     .values([
       version("2090-01-01", "2091-01-01", null),
       version("2091-01-01", "2092-01-01", wording(["par_1"])),
-      version("2092-01-01", null, wording(["par_1", "par_2-odst_3-pism_a"])),
+      version(
+        "2092-01-01",
+        "2094-01-01",
+        wording(["par_1", "par_2-odst_3-pism_a"]),
+      ),
+      version("2094-01-01", null, asTestRaw<DocumentAst>({ blocks: "torn" })),
     ]);
   legislationDb = async (read) =>
     await withPublicLawReaderRole(
@@ -151,6 +156,15 @@ test("a book's reference is linked only to a provision the act has that day", as
       .map(({ targetProvisionAnchor }) => targetProvisionAnchor);
   expect(await linked("2091-06-01")).toEqual(["par_1", null]);
   expect(await linked("2093-01-01")).toEqual(["par_1", "par_2-odst_3"]);
+});
+
+test("a text that is held but cannot be read is a failure, not an absent act", async () => {
+  const torn = await actProvisionsReaderFor(legislationDb)({
+    eli: ELI,
+    jurisdiction: "CZE",
+    citedOn: "2094-06-01",
+  });
+  expect(torn.isErr()).toBe(true);
 });
 
 test("a failed read is no answer about the act", async () => {
