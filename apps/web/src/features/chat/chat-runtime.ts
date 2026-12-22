@@ -1131,6 +1131,57 @@ export const createChatRuntime = ({
     }
   };
 
+  /**
+   * The held answers a request takes to the server. `settle` tells them what
+   * became of it: the error it failed with, or `null` once it was accepted.
+   */
+  const takeHeldAnswers = (
+    method: string | undefined,
+  ): { settle: (failure: Error | null) => void } => {
+    if (method === "GET") {
+      return { settle: () => undefined };
+    }
+    // A continuation takes the answers its message holds, never one of
+    // another message; a message of the member's own replaces the turn that
+    // waited for them all.
+    const posted = toPersistedChatMessages(client.getMessages()).at(-1);
+    if (posted?.role !== "assistant") {
+      const superseded = [...heldAnswers];
+      return {
+        settle: (failure) => {
+          if (failure === null) {
+            settleHeldAnswers(superseded, "closed");
+          }
+        },
+      };
+    }
+    const carried = [...heldAnswers].filter(({ toolCallId }) =>
+      holdsToolResult(posted, toolCallId),
+    );
+    for (const answer of carried) {
+      answer.progress("sending");
+    }
+    return {
+      settle: (failure) => {
+        // A refusal that kept the answers comes back as a response
+        // (`refusedChatResponse`) or names the boundary; every other one put
+        // them back.
+        if (failure === null || isRefusedAfterAnswersStored(failure)) {
+          settleHeldAnswers(carried, "sent");
+          return;
+        }
+        if (activeToolResultOperation === undefined) {
+          settleHeldAnswers(carried, "not_sent");
+          return;
+        }
+        activeToolResultOperation.refused = carried;
+        for (const answer of carried) {
+          heldAnswers.delete(answer);
+        }
+      },
+    };
+  };
+
   const turnObservingFetchClient = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       // A send waiting to hear whether its turn was accepted hears it from
@@ -1143,23 +1194,7 @@ export const createChatRuntime = ({
       const commandRunId =
         init?.method === "GET" ? undefined : postedCommandRunId;
       postedCommandRunId = undefined;
-      // A continuation takes the answers its message holds, never one of
-      // another message; a message of the member's own replaces the turn that
-      // waited for them all.
-      const posted = toPersistedChatMessages(client.getMessages()).at(-1);
-      const continues = posted?.role === "assistant";
-      const held =
-        init?.method === "GET"
-          ? []
-          : [...heldAnswers].filter(
-              ({ toolCallId }) =>
-                !continues || holdsToolResult(posted, toolCallId),
-            );
-      if (continues) {
-        for (const answer of held) {
-          answer.progress("sending");
-        }
-      }
+      const heldByRequest = takeHeldAnswers(init?.method);
       const received = await Result.tryPromise({
         try: async () =>
           commandRunId === undefined
@@ -1174,23 +1209,11 @@ export const createChatRuntime = ({
         commandRunId !== undefined
           ? { runId: commandRunId, turnId: received.error.turnId }
           : undefined;
-      // A refusal that kept the answers comes back as a response
-      // (`refusedChatResponse`) or names the boundary; every other one put
-      // them back.
-      const accepted =
-        Result.isOk(received) ||
-        replayed !== undefined ||
-        (continues && isRefusedAfterAnswersStored(received.error));
-      if (accepted) {
-        settleHeldAnswers(held, continues ? "sent" : "closed");
-      } else if (continues && activeToolResultOperation !== undefined) {
-        activeToolResultOperation.refused = held;
-        for (const answer of held) {
-          heldAnswers.delete(answer);
-        }
-      } else if (continues) {
-        settleHeldAnswers(held, "not_sent");
-      }
+      heldByRequest.settle(
+        Result.isError(received) && replayed === undefined
+          ? received.error
+          : null,
+      );
       if (Result.isError(received) && replayed === undefined) {
         acceptance?.resolve({ status: "failed", error: received.error });
         return readQueryResult(received);
