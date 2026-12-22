@@ -1576,7 +1576,7 @@ describe("sending an invoice by link", () => {
   test("a repeated request answers with its first send and emails nobody, and a new request sends again", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.FINALIZED });
     const requestId = createSafeId<"invoiceSend">();
-    const recipients = ["repeat@example.test"];
+    const recipients = ["same-request@example.test"];
     const mails = () => delivered.filter(({ to }) => to === recipients.at(0));
     const request = async (body: Parameters<typeof requestedSend>[1]) =>
       await sendInvoice.handler(requestedSend(invoiceId, body));
