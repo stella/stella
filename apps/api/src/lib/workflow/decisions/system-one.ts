@@ -22,11 +22,14 @@ import { maxOf } from "@stll/collections";
  */
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { classifyFailure } from "@stll/errors";
-import type { FailureReason } from "@stll/errors";
 import { createFetchWithTimeout } from "@stll/fetch";
 import type { Fetcher } from "@stll/fetch";
 
 import type { DecisionModelProvider } from "@/api/lib/ai-config";
+import {
+  PROVIDER_CALL_FAILURE_REASON,
+  providerStatusKind,
+} from "@/api/lib/errors/provider-call-error";
 
 const SYSTEM_ONE_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 export const DEFAULT_SYSTEM_ONE_MODEL =
@@ -141,23 +144,6 @@ export class SystemOneError extends TaggedError("SystemOneError")<{
   cause?: unknown;
 }> {}
 
-const decisionHttpFailureReason = (
-  status: number,
-): FailureReason | undefined => {
-  switch (status) {
-    case 401:
-      return "provider_credentials_rejected";
-    case 402:
-      return "provider_billing";
-    case 404:
-      return "model_unavailable";
-    case 429:
-      return "quota_exhausted";
-    default:
-      return status >= 500 ? "provider_unavailable" : undefined;
-  }
-};
-
 type DecisionHttpErrorOptions = { provider: string; status: number };
 
 /**
@@ -173,8 +159,10 @@ export const decisionHttpError = ({
     status,
     message: `${provider} responded with HTTP ${String(status)}`,
   });
-  const reason = decisionHttpFailureReason(status);
-  return reason === undefined ? error : classifyFailure(error, reason);
+  const kind = providerStatusKind(status);
+  return kind === null
+    ? error
+    : classifyFailure(error, PROVIDER_CALL_FAILURE_REASON[kind]);
 };
 
 /** Typed constructors, so a question's option type flows into its answer. */
