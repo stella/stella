@@ -77,6 +77,7 @@ export default createSafeRootHandler(
         organizationId,
         userId: user.id,
         expectedUpdatedAt: body.expectedUpdatedAt,
+        originalTextOf: [],
       }),
     );
     if (

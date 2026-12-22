@@ -160,6 +160,9 @@ const { rootKeys } = await import("@/lib/auth-queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { propertiesKeys } = await import("@/lib/workspaces/queries/properties");
 const { viewsOptions } = await import("@/lib/workspaces/queries/views");
+const { useFileTreeSelection } =
+  await import("@/components/file-tree/use-file-tree-selection");
+const { getEntityName } = await import("@/components/workspaces/entity-utils");
 const { FilesystemRow } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view");
 const { WorkspaceDropZone } =
@@ -253,40 +256,55 @@ const filesView = {
   },
 } satisfies WorkspaceView;
 
-const FilesView = () => (
-  <WorkspaceDropZone workspaceId={workspaceId}>
-    {[folder, fileRow].map((node) => (
-      <FilesystemRow
-        ancestorIds={new Set()}
-        currentFolderId={currentFolderId}
-        depth={0}
-        editingEntityId={null}
-        expandedIds={new Set()}
-        extraColumns={[]}
-        folderStatistics={undefined}
-        getAncestorIds={() => []}
-        getSelectedDragItems={() => []}
-        getSelectedEntities={() => []}
-        gridTemplate="1fr 2rem"
-        isFiltered={false}
-        key={node.entityId}
-        node={node}
-        onClearSelection={() => undefined}
-        onNavigateToFolder={() => undefined}
-        onRename={() => undefined}
-        onSelect={() => undefined}
-        onStartEditing={() => undefined}
-        onSubfolderCreated={() => undefined}
-        onToggleFolder={() => undefined}
-        selectedIds={new Set()}
-        workspaceId={workspaceId}
-      />
-    ))}
-    <div data-testid="empty-space" />
-  </WorkspaceDropZone>
-);
+const FilesView = ({ rows }: { rows: TableTreeNode[] }) => {
+  const { selectedIds, onSelect, clearSelection } = useFileTreeSelection(
+    rows.map((node) => node.entityId),
+  );
+  return (
+    <WorkspaceDropZone workspaceId={workspaceId}>
+      {rows.map((node) => (
+        <FilesystemRow
+          ancestorIds={new Set()}
+          currentFolderId={currentFolderId}
+          depth={0}
+          editingEntityId={null}
+          expandedIds={new Set()}
+          extraColumns={[]}
+          folderStatistics={undefined}
+          getAncestorIds={() => []}
+          getSelectedDragItems={(ids) =>
+            rows
+              .filter((item) => ids.has(item.entityId))
+              .map((item) => ({
+                kind: item.kind,
+                name: getEntityName(item),
+                mimeType: null,
+              }))
+          }
+          getSelectedEntities={(ids) =>
+            rows.filter((item) => ids.has(item.entityId))
+          }
+          gridTemplate="1fr 2rem"
+          isFiltered={false}
+          key={node.entityId}
+          node={node}
+          onClearSelection={clearSelection}
+          onNavigateToFolder={() => undefined}
+          onRename={() => undefined}
+          onSelect={onSelect}
+          onStartEditing={() => undefined}
+          onSubfolderCreated={() => undefined}
+          onToggleFolder={() => undefined}
+          selectedIds={selectedIds}
+          workspaceId={workspaceId}
+        />
+      ))}
+      <div data-testid="empty-space" />
+    </WorkspaceDropZone>
+  );
+};
 
-const mountFilesView = async () => {
+const mountFilesView = async (rows = [folder, fileRow]) => {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Infinity },
@@ -320,7 +338,7 @@ const mountFilesView = async () => {
     validateSearch: (search: Record<string, unknown>) => ({
       folder: typeof search["folder"] === "string" ? search["folder"] : "",
     }),
-    component: FilesView,
+    component: () => <FilesView rows={rows} />,
   });
   const router = createRouter({
     routeTree: root.addChildren([
@@ -358,7 +376,9 @@ const mountFilesView = async () => {
     </ToastProvider>,
   );
   await waitFor(() =>
-    expect(document.querySelectorAll("[data-entity-row]").length).toBe(2),
+    expect(document.querySelectorAll("[data-entity-row]").length).toBe(
+      rows.length,
+    ),
   );
   return { mounted, client };
 };
@@ -389,7 +409,8 @@ const osFileTransfer = (file: File) => ({
 });
 
 const dispatchDrag = (
-  type: "dragenter" | "dragover" | "dragleave" | "drop",
+  type:
+    "dragstart" | "dragend" | "dragenter" | "dragover" | "dragleave" | "drop",
   target: Element,
   dataTransfer: ReturnType<typeof osFileTransfer>,
   relatedTarget: Element | null = null,
@@ -583,4 +604,61 @@ describe("OS file drops in the Files view", () => {
     ).toEqual([]);
     client.clear();
   });
+});
+
+describe("internal moves in the Files view", () => {
+  const letter = entity(
+    "019a0000-0000-7000-8000-000000000110",
+    "document",
+    "notice.pdf",
+  );
+  test.each(["single", "range", "toggle"])(
+    "a %s selection moves to the hovered folder",
+    async (gesture) => {
+      const { client } = await mountFilesView([folder, fileRow, letter]);
+      const target = rowNamed("Pleadings");
+      const source = rowNamed("contract.pdf");
+      const sourceButton = source.querySelector("button");
+      const nextButton = rowNamed("notice.pdf").querySelector("button");
+      if (!sourceButton || !nextButton) {
+        throw new Error("Missing file row controls");
+      }
+      expect(source.getAttribute("draggable")).toBe("true");
+      fireEvent.click(sourceButton);
+      if (gesture !== "single") {
+        fireEvent.click(nextButton, {
+          shiftKey: gesture === "range",
+          metaKey: gesture === "toggle",
+        });
+      }
+      const transfer = {
+        types: [],
+        items: [],
+        files: [],
+        getData: () => "",
+        setData: () => undefined,
+        setDragImage: () => undefined,
+        dropEffect: "none",
+        effectAllowed: "all",
+      };
+      dispatchDrag("dragstart", source, transfer);
+      dispatchDrag("dragenter", target, transfer);
+      dispatchDrag("dragover", target, transfer);
+      expect(isHighlighted(target)).toBe(true);
+      dispatchDrag("drop", target, transfer);
+      dispatchDrag("dragend", source, transfer);
+      expect(isHighlighted(target)).toBe(false);
+      const ids =
+        gesture === "single" ? [fileEntityId] : [fileEntityId, letter.entityId];
+      await waitFor(() =>
+        expect(
+          requests
+            .filter(({ pathname }) => pathname.endsWith("/move"))
+            .map(({ body }) => body),
+        ).toEqual(ids.map((entityId) => ({ entityId, parentId: folderId }))),
+      );
+      expect(uploadParentIds()).toEqual([]);
+      client.clear();
+    },
+  );
 });
