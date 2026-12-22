@@ -66,7 +66,36 @@ describe("skillSwitcherFiles", () => {
     expect(
       skillSwitcherFiles({ changes: null, locale: "cs", resources: [] }),
     ).toEqual([
-      { change: undefined, folder: "", name: "SKILL.md", path: "SKILL.md" },
+      {
+        change: undefined,
+        folder: "",
+        name: "SKILL.md",
+        path: "SKILL.md",
+        previousPath: null,
+      },
+    ]);
+  });
+
+  test("a renamed file is found by its old name as well as its new one", () => {
+    const renamed = skillSwitcherFiles({
+      changes: {
+        files: [
+          {
+            ...change("changed", "deadlines.md"),
+            change: "renamed",
+            publishedPath: "terms.md",
+          },
+        ],
+        instructionsChanged: false,
+      },
+      locale: "cs",
+      resources: [{ path: "deadlines.md" }],
+    });
+    expect(paths(matchingSkillFiles(renamed, "terms"))).toEqual([
+      "deadlines.md",
+    ]);
+    expect(paths(matchingSkillFiles(renamed, "deadlines"))).toEqual([
+      "deadlines.md",
     ]);
   });
 

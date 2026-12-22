@@ -11,11 +11,14 @@ export type SwitcherFile = {
   folder: string;
   name: string;
   path: string;
+  /** Where a renamed file still is for everybody else. */
+  previousPath: string | null;
 };
 
 const switcherFile = (
   path: string,
   change: SwitcherFile["change"],
+  previousPath: string | null = null,
 ): SwitcherFile => {
   const slash = path.lastIndexOf("/");
   return {
@@ -23,6 +26,7 @@ const switcherFile = (
     folder: slash === -1 ? "" : path.slice(0, slash),
     name: path.slice(slash + 1),
     path,
+    previousPath,
   };
 };
 
@@ -48,13 +52,13 @@ export const skillSwitcherFiles = ({
   locale,
   resources,
 }: SkillSwitcherFilesInput): SwitcherFile[] => {
-  const changed = new Map<string, SwitcherFile["change"]>();
+  const changed = new Map<string, SkillChanges["files"][number]>();
   const deleted: SwitcherFile[] = [];
-  for (const { change, path } of changes?.files ?? []) {
-    if (change === "deleted") {
-      deleted.push(switcherFile(path, change));
+  for (const file of changes?.files ?? []) {
+    if (file.change === "deleted") {
+      deleted.push(switcherFile(file.path, file.change));
     } else {
-      changed.set(path, change);
+      changed.set(file.path, file);
     }
   }
   const nodes = skillFileNodes(
@@ -67,18 +71,25 @@ export const skillSwitcherFiles = ({
       SKILL_FILE_NAME,
       changes?.instructionsChanged === true ? "changed" : undefined,
     ),
-    ...filePaths(nodes).map((path) => switcherFile(path, changed.get(path))),
+    ...filePaths(nodes).map((path) => {
+      const file = changed.get(path);
+      return switcherFile(path, file?.change, file?.publishedPath);
+    }),
     ...deleted,
   ];
 };
 
-/** The files a search leaves, whatever diacritics it was typed with. */
+/**
+ * The files a search leaves, whatever diacritics it was typed with. A renamed
+ * file is found by the name everybody else still knows it under, too.
+ */
 export const matchingSkillFiles = (
   files: readonly SwitcherFile[],
   query: string,
 ): SwitcherFile[] =>
   filterBySearchQuery({
-    fields: ({ path }) => [path],
+    fields: ({ path, previousPath }) =>
+      previousPath === null ? [path] : [path, previousPath],
     items: files,
     query,
   });

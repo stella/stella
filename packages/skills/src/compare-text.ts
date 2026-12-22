@@ -21,6 +21,10 @@ const compareMiddle = (removed: string[], added: string[]): LineRun[] => {
   if (removed.length === 0 && added.length === 0) {
     return [];
   }
+  // Nothing to compare: lines were only added, or only removed.
+  if (removed.length === 0 || added.length === 0) {
+    return [{ type: "changed", removed, added }];
+  }
   const parts = diffArrays(removed, added, { maxEditLength: MAX_LINE_EDITS });
   if (parts === undefined) {
     return [{ type: "replaced", removed, added }];

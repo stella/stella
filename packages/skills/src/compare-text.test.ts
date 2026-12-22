@@ -50,6 +50,24 @@ describe("comparing two versions line by line", () => {
     ]);
   });
 
+  test("a long passage that is only added or only removed is no replacement", () => {
+    const passage = numbered(1500, (index) => `line ${String(index)}`);
+    const without = "Title\nEnd";
+    const withPassage = `Title\n${passage}\nEnd`;
+    const kinds = (before: string, after: string) =>
+      compareLineRuns(before, after).map(({ type }) => type);
+    expect(kinds(without, withPassage)).toEqual([
+      "unchanged",
+      "changed",
+      "unchanged",
+    ]);
+    expect(kinds(withPassage, without)).toEqual([
+      "unchanged",
+      "changed",
+      "unchanged",
+    ]);
+  });
+
   test("texts with nothing in common are replaced whole", () => {
     const before = numbered(3000, (index) => `old ${String(index)}`);
     const after = numbered(3000, (index) => `new ${String(index)}`);

@@ -40,6 +40,7 @@ export const SKILL_FIELD_LABEL = {
   license: "onboarding.catalogueDetailLicense",
   metadata: "common.metadata",
   name: "common.name",
+  slug: "common.urlIdentifier",
   version: "common.version",
 } as const satisfies Record<SkillChanges["fields"][number], TranslationKey>;
 
@@ -67,6 +68,7 @@ const FIELD_TEXT = {
       .toSorted()
       .join("\n"),
   name: ({ name }) => name,
+  slug: ({ slug }) => slug,
   version: ({ version }) => version ?? "",
 } as const satisfies Record<
   SkillField,

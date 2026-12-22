@@ -20,7 +20,7 @@ describe("comparing two versions of a skill file", () => {
     ).toEqual([
       "equal:1. Read the lease.",
       "insert:2. Check the notice period.",
-      "delete:2|insert:3|equal:. Write a summary.",
+      "delete:2.|insert:3.|equal: Write a summary.",
     ]);
   });
 
