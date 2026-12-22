@@ -652,7 +652,7 @@ const configuredTests = [
   {
     module: "tests/case-law/update-adapter-fixtures.ts",
     env: database,
-    site: "scripts/case-law-fleet-activation.test.ts:138",
+    site: "scripts/case-law-fleet-activation.test.ts:146",
     configuration: "inherited",
   },
   {

@@ -940,27 +940,20 @@ test("bundles that can send a publisher request register the gate", () => {
   expect(analysis.unregisteredPublisherGates).toEqual([]);
 });
 
-// timeout: parses every script source of the API, the runner and packages.
-test("every script that can send a publisher request registers the gate first", () => {
-  const {
-    importersOf,
-    registrars,
-    registrationIn,
-    scripts,
-    unfollowed,
-    unresolved,
-  } = findPublisherGateScripts({
+let gateScripts: ReturnType<typeof findPublisherGateScripts> | undefined;
+/** The repository's gate scripts, read once for the tests that ask of them. */
+const repositoryGateScripts = () =>
+  (gateScripts ??= findPublisherGateScripts({
     root: ROOT,
     passOver: new Set(SERVER_ONLY_GATE_MODULES),
-  });
+  }));
+
+test("every script that can send a publisher request registers the gate first", () => {
+  const { registrars, registrationIn, scripts, unfollowed, unresolved } =
+    repositoryGateScripts();
   // A module the walk cannot follow is read by hand before it is listed.
   expect([...unfollowed.keys()].toSorted(compareCodeUnit)).toEqual(
     Object.keys(UNFOLLOWED_GATE_MODULES).toSorted(compareCodeUnit),
-  );
-  expect(importersOf(UNPACED_PUBLISHER_GATE).toSorted(compareCodeUnit)).toEqual(
-    [...UNPACED_GATE_IMPORTERS, ...UNPACED_GATE_TESTS].toSorted(
-      compareCodeUnit,
-    ),
   );
   expect(registrars().toSorted(compareCodeUnit)).toEqual(
     GATE_REGISTRARS.toSorted(compareCodeUnit),
@@ -995,7 +988,16 @@ test("every script that can send a publisher request registers the gate first", 
       .map(({ file }) => file)
       .toSorted(compareCodeUnit),
   ).toEqual(Object.keys(UNREGISTERED_GATE_SCRIPTS).toSorted(compareCodeUnit));
-}, 120_000);
+});
+
+test("the unpaced gate is loaded only where it is listed", () => {
+  const { importersOf } = repositoryGateScripts();
+  expect(importersOf(UNPACED_PUBLISHER_GATE).toSorted(compareCodeUnit)).toEqual(
+    [...UNPACED_GATE_IMPORTERS, ...UNPACED_GATE_TESTS].toSorted(
+      compareCodeUnit,
+    ),
+  );
+});
 
 const GATE_SCRIPT_MODULES = {
   [PUBLISHER_GATE_HOOK]: `export const getPublisherRequestGate = () => gate;
@@ -1052,6 +1054,62 @@ test.each(["script.ts", "broken.test.ts"])(
   },
 );
 
+test.each([
+  ["await import(process.argv[2]);", ["loader.ts"]],
+  [`await import(\`./\${process.argv[2]}.ts\`);`, ["loader.ts"]],
+  ["await import(/* the module asked for */ process.argv[2]);", ["loader.ts"]],
+  ["await import /* spaced */ (process.argv[2]);", ["loader.ts"]],
+  ['await import("./apart.ts" + process.argv[2]);', ["loader.ts"]],
+  ['await import("./apart.ts");', []],
+  ["await import(`./apart.ts`);", []],
+  ["// import(process.argv[2])", []],
+])(
+  "a script apart from the gate that loads %s through a helper is reported as unfollowed: %j",
+  async (statement, expected) => {
+    const root = mkdtempSync(path.join(tmpdir(), "computed-gate-imports-"));
+    try {
+      const files = {
+        "apart.ts": "export const apart = 1;",
+        "loader.ts": `export const load = async () => { ${statement}
+};`,
+        "script.ts": 'import { load } from "./loader.ts"; await load();',
+      };
+      for (const [file, text] of Object.entries(files)) {
+        await Bun.write(path.join(root, file), text);
+      }
+      const { scripts, unfollowed } = findPublisherGateScripts({
+        root,
+        files: ["script.ts"],
+      });
+      expect(scripts).toEqual([]);
+      expect([...unfollowed.keys()]).toEqual(expected);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+test("a script whose helper imports a missing module is reported as unresolved", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "missing-gate-imports-"));
+  try {
+    const files = {
+      "helper.ts":
+        'import { absent } from "./absent.ts"; export const run = () => absent();',
+      "script.ts": 'import { run } from "./helper.ts"; run();',
+    };
+    for (const [file, text] of Object.entries(files)) {
+      await Bun.write(path.join(root, file), text);
+    }
+    const { unresolved } = findPublisherGateScripts({
+      root,
+      files: ["script.ts"],
+    });
+    expect([...unresolved]).toEqual(["helper.ts"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 const registrationOfScript = async (source: string) => {
   const root = mkdtempSync(path.join(tmpdir(), "publisher-gate-scripts-"));
   try {
@@ -1083,6 +1141,7 @@ test.each([
   ["await readPage();", "none"],
   ['await readers.get("page")();', "none"],
   ['const { readPage: read } = await import("./registry.ts"); read();', "none"],
+  ["const { readPage: read } = await import(`./registry.ts`); read();", "none"],
   ["registerPublisherRequestGate(); await readPage();", "first"],
   [
     "const main = async () => { registerPublisherRequestGate(); await readPage(); }; if (import.meta.main) { await main(); }",

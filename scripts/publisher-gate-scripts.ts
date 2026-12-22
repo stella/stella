@@ -42,6 +42,13 @@ const REGISTRATIONS: ReadonlySet<string> = new Set([
 const SOURCE_FILE = /(?<!\.d)\.[cm]?tsx?$/u;
 const NOT_A_SCRIPT = /\.(?:test|spec|tear|type-test)\.[cm]?tsx?$/u;
 const EVERY_EXPORT = "*";
+/**
+ * Text that may be an `import()` of something other than a plain string, which
+ * an import scan leaves out. Comments and strings match it too.
+ */
+const MAYBE_COMPUTED_IMPORT =
+  /\bimport\s*(?:\/[*/]|\.(?!\s*meta\b)|\((?!\s*(?:"[^"\n]*"|'[^'\n]*')\s*[,)]))/u;
+const PLAIN_STRING = /^(["'])[^\\]*\1$/u;
 
 const FUNCTION_NODES: ReadonlySet<string> = new Set([
   "ArrowFunctionExpression",
@@ -132,8 +139,20 @@ const readSource = (root: string, file: string) => ({
   text: readFileSync(path.join(root, file), "utf-8").replace(/^#![^\n]*/u, ""),
 });
 
+/** Whether an import scan names every module the source can load. */
+const namesEveryImport = ({
+  loader,
+  text,
+}: ReturnType<typeof readSource>): boolean => {
+  const code = loader.transformSync(text);
+  return parseSource("module.js", code).module.dynamicImports.every(
+    ({ moduleRequest: { start, end } }) =>
+      PLAIN_STRING.test(code.slice(start, end)),
+  );
+};
+
 /** What a parse of a file gives; one that fails stops the walk by its name. */
-const parsed = <T>(file: string, parse: () => T): T => {
+const parsed = <T>(file: string, parse: () => Awaited<T>): T => {
   const result = Result.try(parse);
   return Result.isError(result)
     ? panic(`Cannot parse ${file}`, result.error)
@@ -145,7 +164,8 @@ const readModule = ({
   text,
 }: ReturnType<typeof readSource>): Module => {
   // Types and the imports only they use are gone from the transpiled code.
-  const { program } = parseSource("module.js", loader.transformSync(text));
+  const code = loader.transformSync(text);
+  const { program } = parseSource("module.js", code);
   const module: Module = {
     imports: new Map(),
     exports: new Map(),
@@ -154,9 +174,11 @@ const readModule = ({
     effects: [],
     asksMain: false,
   };
-  walk(program, (node) => {
-    module.asksMain ||= isMainTest(node);
-  });
+  if (code.includes(".main")) {
+    walk(program, (node) => {
+      module.asksMain ||= isMainTest(node);
+    });
+  }
   const bind = (name: string, node: Node) => {
     const nodes = module.bindings.get(name);
     if (nodes === undefined) {
@@ -277,8 +299,13 @@ const literalSpecifier = (source: Node): string | undefined => {
     : undefined;
 };
 
-/** The names a node reads, and what it imports while it runs. */
-const namesIn = (root: Node) => {
+type NamesRead = {
+  names: ReadonlySet<string>;
+  imported: readonly Source[];
+  computesImport: boolean;
+};
+
+const readNames = (root: Node): NamesRead => {
   const names = new Set<string>();
   const imported: Source[] = [];
   let computesImport = false;
@@ -312,6 +339,17 @@ const namesIn = (root: Node) => {
     }
   });
   return { names, imported, computesImport };
+};
+
+const namesRead = new WeakMap<Node, NamesRead>();
+/** The names a node reads, and what it imports while it runs. */
+const namesIn = (root: Node): NamesRead => {
+  let read = namesRead.get(root);
+  if (read === undefined) {
+    read = readNames(root);
+    namesRead.set(root, read);
+  }
+  return read;
 };
 
 /** Whether code runs in every run of the process its module starts. */
@@ -396,42 +434,54 @@ const createModuleReader = (root: string) => {
     }
     return module;
   };
-  /** Everything a module loads, for its names or its effects. */
-  const specifiersOf = (file: string): string[] => {
+  /** What an import scan says a module loads, for its names or its effects. */
+  const scan = (file: string) => {
     const { loader, text } = readSource(root, file);
-    return parsed(file, () => loader.scanImports(text)).map(
-      ({ path: specifier }) => specifier,
-    );
+    return {
+      specifiers: parsed(file, () => loader.scanImports(text)).map(
+        ({ path: specifier }) => specifier,
+      ),
+      mayComputeImport: MAYBE_COMPUTED_IMPORT.test(text),
+    };
+  };
+  const computesImport = (file: string): boolean => {
+    const source = readSource(root, file);
+    return parsed(file, () => !namesEveryImport(source));
   };
   type Target =
     { type: "source"; file: string } | { type: "dependency" | "missing" };
-  const targets = new Map<string, Target>();
+  const DEPENDENCY: Target = { type: "dependency" };
+  /** What a resolved path is; many specifiers lead to one. */
+  const sourceAt = new Map<string, Target>();
+  const targetAt = (resolved: string): Target =>
+    sourceAt.getOrInsertComputed(resolved, () => {
+      const real = realpathSync(resolved);
+      return isPathInside(root, real) &&
+        !real.includes("/node_modules/") &&
+        SOURCE_FILE.test(real)
+        ? { type: "source", file: repoRelativePath(root, real) }
+        : DEPENDENCY;
+    });
+  /** Per folder, what each specifier written in it names. */
+  const targets = new Map<string, Map<string, Target>>();
   const targetOf = (importer: string, specifier: string): Target => {
-    if (
-      isBuiltin(specifier) ||
-      specifier === "bun" ||
-      specifier.startsWith("bun:")
-    ) {
-      return { type: "dependency" };
-    }
-    const from = path.dirname(path.join(root, importer));
-    const key = `${from}\0${specifier}`;
-    let target = targets.get(key);
-    if (target === undefined) {
-      try {
-        const real = realpathSync(Bun.resolveSync(specifier, from));
-        target =
-          isPathInside(root, real) &&
-          !real.includes("/node_modules/") &&
-          SOURCE_FILE.test(real)
-            ? { type: "source", file: repoRelativePath(root, real) }
-            : { type: "dependency" };
-      } catch {
-        target = { type: "missing" };
-      }
-      targets.set(key, target);
-    }
-    return target;
+    const folder = path.dirname(importer);
+    return targets
+      .getOrInsertComputed(folder, () => new Map())
+      .getOrInsertComputed(specifier, () => {
+        if (
+          isBuiltin(specifier) ||
+          specifier === "bun" ||
+          specifier.startsWith("bun:")
+        ) {
+          return DEPENDENCY;
+        }
+        try {
+          return targetAt(Bun.resolveSync(specifier, path.join(root, folder)));
+        } catch {
+          return { type: "missing" };
+        }
+      });
   };
   /** Modules with an import that resolves to no file. */
   const unresolved = new Set<string>();
@@ -443,39 +493,88 @@ const createModuleReader = (root: string) => {
     }
     return target.type === "source" ? target.file : undefined;
   };
-  return { moduleOf, resolve, specifiersOf, targetOf, unresolved };
+  return { computesImport, moduleOf, resolve, scan, targetOf, unresolved };
 };
 
-/** Who loads a module, and who takes the hook's registration. */
-const readImportGraph = (
-  { moduleOf, specifiersOf, targetOf }: ReturnType<typeof createModuleReader>,
-  files: readonly string[],
-) => {
-  const sources = files.filter((file) => !NOT_A_SCRIPT.test(file));
-  /** The files that load a module, themselves or through another; tests too. */
-  const importersOf = (target: string): string[] => {
-    const importers = new Map<string, string[]>();
-    for (const file of files) {
-      for (const specifier of specifiersOf(file)) {
+type ReadImportGraphOptions = {
+  files: readonly string[];
+  passOver: ReadonlySet<string>;
+  reader: ReturnType<typeof createModuleReader>;
+};
+
+/**
+ * Who loads a module, and who takes the hook's registration. The edges come
+ * from an import scan of the listed files and all they load; only a module
+ * that can matter to an answer is parsed.
+ */
+const readImportGraph = ({
+  files,
+  passOver,
+  reader: { computesImport, moduleOf, scan, targetOf },
+}: ReadImportGraphOptions) => {
+  const listed = new Set(files);
+  const importers = new Map<string, string[]>();
+  /** Modules with an import that resolves to no file. */
+  const incomplete = new Set<string>();
+  const mayComputeImport: string[] = [];
+  const loaded = new Set<string>();
+  /** Adds what some files load, themselves or through another. */
+  const load = (roots: readonly string[]) => {
+    const queue = new Set(roots);
+    // The walk adds to the set it iterates.
+    for (const file of queue) {
+      if (loaded.has(file)) {
+        continue;
+      }
+      loaded.add(file);
+      const scanned = scan(file);
+      for (const specifier of scanned.specifiers) {
         const imported = targetOf(file, specifier);
         if (imported.type === "source") {
           importers.getOrInsertComputed(imported.file, () => []).push(file);
+          queue.add(imported.file);
+        } else if (imported.type === "missing") {
+          incomplete.add(file);
+        }
+      }
+      if (scanned.mayComputeImport) {
+        mayComputeImport.push(file);
+      }
+    }
+  };
+  // The walk starts from no test; tests wait for a question about importers.
+  load(files.filter((file) => !NOT_A_SCRIPT.test(file)));
+  /** Modules whose scan leaves out where they lead. */
+  const openEnded = [...incomplete, ...mayComputeImport.filter(computesImport)];
+  /** Some modules and all that load them, themselves or through another. */
+  const withImporters = (
+    targets: readonly string[],
+    stopAt: ReadonlySet<string> = new Set(),
+  ): Set<string> => {
+    const found = new Set(targets);
+    // The walk adds to the set it iterates.
+    for (const file of found) {
+      if (!stopAt.has(file)) {
+        for (const importer of importers.get(file) ?? []) {
+          found.add(importer);
         }
       }
     }
-    const found = new Set([target]);
-    // The walk adds to the set it iterates.
-    for (const file of found) {
-      for (const importer of importers.get(file) ?? []) {
-        found.add(importer);
-      }
-    }
-    found.delete(target);
-    return [...found];
+    return found;
+  };
+  /** The files that load a module, themselves or through another; tests too. */
+  const importersOf = (target: string): string[] => {
+    load(files);
+    return [...withImporters([target])].filter(
+      (file) => file !== target && listed.has(file),
+    );
   };
   /** The sources that take the hook's registration, under any name. */
   const registrars = (): string[] =>
-    sources.filter((file) => {
+    [...new Set(importers.get(GATE_HOOK))].filter((file) => {
+      if (!listed.has(file) || NOT_A_SCRIPT.test(file)) {
+        return false;
+      }
       const { exports, imports, stars } = moduleOf(file);
       return [
         ...imports.values(),
@@ -492,32 +591,39 @@ const readImportGraph = (
         return target.type === "source" && target.file === GATE_HOOK;
       });
     });
-  return { importersOf, registrars };
+  /**
+   * Every module from which the walk can arrive at the gate, or at an import
+   * it has to report: from any other it finds nothing.
+   */
+  const worthWalking = withImporters([GATE_HOOK, ...openEnded], passOver);
+  return { importersOf, registrars, worthWalking };
 };
 
-export const findPublisherGateScripts = ({
-  root: directory,
-  files,
-  passOver = new Set(),
-}: FindPublisherGateScriptsOptions) => {
-  const root = realpathSync(directory);
-  const reader = createModuleReader(root);
-  const { moduleOf, resolve, unresolved } = reader;
-  const listed = files ?? repositorySources(root);
-  const sources = listed.filter((file) => !NOT_A_SCRIPT.test(file));
-  const unfollowed = new Map<string, UnfollowedReason>();
+type Step = { file: string; name: string; from: Step | undefined };
 
-  type Step = { file: string; name: string; from: Step | undefined };
-  /** The first path from some nodes of a module to the gate reader. */
-  const pathToGate = (
-    start: string,
-    nodes: readonly Node[],
-  ): string[] | undefined => {
+type CreateGateWalkOptions = {
+  passOver: ReadonlySet<string>;
+  reader: ReturnType<typeof createModuleReader>;
+  /** Told each module that computes an import the walk meets. */
+  unfollowed: Map<string, UnfollowedReason>;
+  worthWalking: ReadonlySet<string>;
+};
+
+/** Finds the first path from some nodes of a module to the gate reader. */
+const createGateWalk = ({
+  passOver,
+  reader: { moduleOf, resolve },
+  unfollowed,
+  worthWalking,
+}: CreateGateWalkOptions) => {
+  /** Names an earlier walk followed to their end without meeting the gate. */
+  const exhausted = new Set<string>();
+  return (start: string, nodes: readonly Node[]): string[] | undefined => {
     const seen = new Set<string>();
     const queue: Step[] = [];
     const push = (file: string, name: string, from: Step | undefined) => {
       const key = `${file}\0${name}`;
-      if (!seen.has(key)) {
+      if (!seen.has(key) && !exhausted.has(key)) {
         seen.add(key);
         queue.push({ file, name, from });
       }
@@ -528,7 +634,11 @@ export const findPublisherGateScripts = ({
       from: Step | undefined,
     ) => {
       const target = resolve(importer, specifier);
-      if (target !== undefined && !passOver.has(target)) {
+      if (
+        target !== undefined &&
+        worthWalking.has(target) &&
+        !passOver.has(target)
+      ) {
         push(target, `export ${name}`, from);
       }
     };
@@ -598,8 +708,38 @@ export const findPublisherGateScripts = ({
         }
       }
     }
+    for (const key of seen) {
+      exhausted.add(key);
+    }
     return undefined;
   };
+};
+
+export const findPublisherGateScripts = ({
+  root: directory,
+  files,
+  passOver = new Set(),
+}: FindPublisherGateScriptsOptions) => {
+  const root = realpathSync(directory);
+  const reader = createModuleReader(root);
+  const { moduleOf, unresolved } = reader;
+  const listed = files ?? repositorySources(root);
+  const { importersOf, registrars, worthWalking } = readImportGraph({
+    files: listed,
+    passOver,
+    reader,
+  });
+  const sources = listed.filter(
+    (file) => !NOT_A_SCRIPT.test(file) && worthWalking.has(file),
+  );
+  const unfollowed = new Map<string, UnfollowedReason>();
+
+  const pathToGate = createGateWalk({
+    passOver,
+    reader,
+    unfollowed,
+    worthWalking,
+  });
 
   type Registration = PublisherGateScript["registration"];
   const misplaced = (reason: string): Registration => ({
@@ -690,7 +830,8 @@ export const findPublisherGateScripts = ({
   return {
     scripts,
     unfollowed,
-    ...readImportGraph(reader, listed),
+    importersOf,
+    registrars,
     unresolved,
     /** Where a module a script starts registers the gate for it. */
     registrationIn: (file: string) => placeOf(file, REGISTRATIONS, "library"),
