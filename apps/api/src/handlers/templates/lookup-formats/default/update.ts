@@ -61,6 +61,7 @@ const setDefaultLookupFormat = createSafeRootHandler(
             return Result.err(
               new HandlerError({
                 status: 404,
+                code: "template_lookup_format_not_found",
                 message: "Saved format not found",
               }),
             );

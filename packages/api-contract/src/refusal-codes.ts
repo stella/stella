@@ -602,6 +602,7 @@ export type StructuralApiRefusalCode =
   | "style_set_not_found"
   | "target_file_not_found"
   | "template_clause_link_not_found"
+  | "template_lookup_format_not_found"
   | "template_not_found"
   | "time_entry_invoiced"
   | "time_entry_limit"

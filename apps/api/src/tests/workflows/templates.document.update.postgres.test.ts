@@ -105,7 +105,10 @@ testPostgresWriteWorkflow(
             refused: input(createSafeId<"template">()),
             refusal: {
               code: 404,
-              response: { code: "not_found", message: "Template not found" },
+              response: {
+                code: "template_not_found",
+                message: "Template not found",
+              },
             },
             retry: input(templateId),
             success: {

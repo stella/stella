@@ -94,7 +94,11 @@ const saveTemplateDocument = createSafeRootHandler(
 
     if (!existing) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Template not found" }),
+        new HandlerError({
+          status: 404,
+          code: "template_not_found",
+          message: "Template not found",
+        }),
       );
     }
 

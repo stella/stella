@@ -65,7 +65,10 @@ testPostgresWriteWorkflow(
           refused: input(createSafeId<"templateLookupFormat">()),
           refusal: {
             code: 404,
-            response: { code: "not_found", message: "Saved format not found" },
+            response: {
+              code: "template_lookup_format_not_found",
+              message: "Saved format not found",
+            },
           },
           retry: input(next.id),
           success: { success: true },
