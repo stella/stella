@@ -7,6 +7,13 @@ import {
 import { ARABIC_DIGIT_FOLDS, normalizeUnicode } from "@stll/text-normalize";
 import { parsePlainDate, Temporal } from "@stll/time";
 
+import { changedValue } from "@/lib/changed-value";
+import type {
+  VatRate,
+  VatRateInput,
+  VatRatePatch,
+} from "@/lib/organization/vat-rates";
+
 // NFKC folds full-width digits and separators; Arabic-Indic digits fold to
 // ASCII. The Arabic decimal separator (U+066B) joins "." and ",".
 const foldPercentText = (raw: string): string =>
@@ -124,3 +131,18 @@ export const vatRateFormSchema = (messages: VatRateValidationMessages) =>
       rateBps: ratePercent,
     })),
   );
+
+type VatRatePatchOptions = {
+  original: Pick<VatRate, keyof VatRateInput>;
+  next: VatRateInput;
+};
+
+/** What an edit sends: the fields it changed. */
+export const vatRatePatch = ({ original, next }: VatRatePatchOptions) =>
+  ({
+    code: changedValue(original.code, next.code),
+    name: changedValue(original.name, next.name),
+    rateBps: changedValue(original.rateBps, next.rateBps),
+    validFrom: changedValue(original.validFrom, next.validFrom),
+    validTo: changedValue(original.validTo, next.validTo ?? null),
+  }) satisfies Record<keyof VatRatePatch, unknown>;

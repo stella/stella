@@ -3,10 +3,13 @@ import * as v from "valibot";
 
 import { VAT_RATE_LIMITS } from "@stll/api-contract/billing";
 
+import type { VatRate } from "@/lib/organization/vat-rates";
+
 import {
   isVatPeriodValid,
   parseVatRatePercent,
   vatRateFormSchema,
+  vatRatePatch,
   vatRatePercentInput,
 } from "./vat-rate-form.logic";
 
@@ -185,5 +188,30 @@ describe("VAT form normalization", () => {
     expect(() => v.parse(schema, { ...raw, name: "x".repeat(129) })).toThrow(
       "Invalid field",
     );
+  });
+});
+
+describe("VAT rate edits", () => {
+  const original = {
+    code: "STANDARD",
+    name: "Standard VAT",
+    rateBps: 2125,
+    validFrom: "2024-02-29",
+    validTo: "2025-01-01",
+  } satisfies Partial<VatRate>;
+  const edit = (change: Partial<typeof raw>) =>
+    vatRatePatch({
+      original,
+      next: v.parse(schema, { ...raw, validTo: "2025-01-01", ...change }),
+    });
+
+  test("an edit sends only the field it changed", () => {
+    expect(edit({})).toEqual({});
+    expect(edit({ name: "Renamed" })).toEqual({ name: "Renamed" });
+    expect(edit({ ratePercent: "20" })).toEqual({ rateBps: 2000 });
+  });
+
+  test("an emptied end date is sent as null", () => {
+    expect(edit({ validTo: "" })).toEqual({ validTo: null });
   });
 });

@@ -37,9 +37,12 @@ export const vatRatesOptions = (organizationId: string) =>
   );
 export type VatRate = Awaited<ReturnType<typeof listVatRates>>["items"][number];
 export type VatRateInput = Parameters<(typeof api)["vat-rates"]["post"]>[0];
+export type VatRatePatch = Parameters<
+  ReturnType<(typeof api)["vat-rates"]>["patch"]
+>[0];
 export type VatRateCommand =
   | { type: "create"; values: VatRateInput }
-  | { type: "update"; id: string; values: VatRateInput }
+  | { type: "update"; id: string; values: VatRatePatch }
   | { type: "archive"; id: string }
   | { type: "applyPreset"; country: VatRatePresetCountry };
 export const sendVatRateCommand = async (
