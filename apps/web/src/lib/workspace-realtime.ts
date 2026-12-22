@@ -746,6 +746,17 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deleteTimeEntry: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
+  // Time of several matters at once: a person's week goes to its approvers,
+  // or an approver decides a selection.
+  submitTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  approveTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  returnTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
   decideTimeSuggestion: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },

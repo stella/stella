@@ -175,6 +175,11 @@ export const taskRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.ENTITY,
 );
 
+/** Submitted, approved and returned time spans matters in one call. */
+export const timeReviewRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TIME_ENTRY,
+);
+
 export const timeEntryRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.TIME_ENTRY,
 );

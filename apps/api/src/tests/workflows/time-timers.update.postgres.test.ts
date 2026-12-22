@@ -89,7 +89,10 @@ testPostgresWriteWorkflow(
             createTestHandlerContext<
               Parameters<typeof confirmTimer.handler>[0]
             >({
-              ...context("POST", "owner", { confirmTimerId: timerId }),
+              ...context("POST", "owner", {
+                timerId,
+                action: "confirm",
+              }),
               params: { id: timerId },
               body: { timezoneId: "UTC" },
             }),
