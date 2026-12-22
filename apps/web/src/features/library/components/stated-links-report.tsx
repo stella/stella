@@ -5,36 +5,9 @@ import type { LibraryCitationResolutionReason } from "@stll/api-contract/library
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import type { StatedLinkFile } from "@/features/library/stated-link-file";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
-
-type UnconfirmedLink = {
-  line: number;
-  text: string;
-  address: string | null;
-  reason: LibraryCitationResolutionReason;
-};
-
-type FrontMatterProblem = { field: string; line: number };
-
-export type StatedLinkFile = {
-  /** The file's place among the files of the import. */
-  fileIndex: number;
-  filename: string;
-  problems: readonly FrontMatterProblem[];
-  report:
-    | {
-        type: "checked";
-        stated: number;
-        found: number;
-        notChecked: number;
-        notFound: number;
-        unconfirmed: UnconfirmedLink[];
-        truncated: boolean;
-      }
-    | { type: "unreadable"; message: string }
-    | { type: "unavailable" };
-};
 
 const REASON_LABELS = {
   act_not_held: "internalLibrary.statedLinkActNotHeld",

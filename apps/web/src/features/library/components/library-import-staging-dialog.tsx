@@ -44,10 +44,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
-import {
-  type StatedLinkFile,
-  StatedLinksReport,
-} from "@/features/library/components/stated-links-report";
+import { StatedLinksReport } from "@/features/library/components/stated-links-report";
 import {
   libraryEditionNames,
   type NamedEditionSummary,
@@ -60,6 +57,10 @@ import {
   libraryImportLinksOptions,
   type LibraryImportTarget,
 } from "@/features/library/library-queries";
+import {
+  reportAfterFailedCheck,
+  type StatedLinkFile,
+} from "@/features/library/stated-link-file";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
@@ -827,7 +828,7 @@ const useImportLinks = ({
       return {
         ...file,
         report: query.isError
-          ? { type: "unavailable" }
+          ? reportAfterFailedCheck(file.report)
           : (query.data?.at(index)?.report ?? file.report),
       };
     })

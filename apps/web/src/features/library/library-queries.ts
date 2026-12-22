@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { collectAnnotationPages } from "@/components/legal-reader/annotations/reader-annotations-query";
-import type { StatedLinkFile } from "@/features/library/components/stated-links-report";
+import type { StatedLinkFile } from "@/features/library/stated-link-file";
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
