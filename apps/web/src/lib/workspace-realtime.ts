@@ -545,7 +545,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   addOrganizationDataBox: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   removeOrganizationDataBox: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   // The key or identification a business registry asks of the organization.
-  changeBusinessRegistryCredential: {
+  saveBusinessRegistryCredential: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  removeBusinessRegistryCredential: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   createDocumentType: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },

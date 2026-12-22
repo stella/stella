@@ -893,12 +893,14 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/correspondence/data-boxes/:boxId",
     },
   ],
-  changeBusinessRegistryCredential: [
+  saveBusinessRegistryCredential: [
     {
       type: "handler-route",
       method: "POST",
       route: "/organization-settings/business-registry-credentials",
     },
+  ],
+  removeBusinessRegistryCredential: [
     {
       type: "handler-route",
       method: "DELETE",

@@ -87,7 +87,7 @@ export const RegistryCredentialSetup = ({
     notifyUserError(error, t("common.somethingWentWrong"));
   };
   const saveCredential = resourceMutation({
-    mutation: "changeBusinessRegistryCredential",
+    mutation: "saveBusinessRegistryCredential",
     queryClient,
     scope: { type: "organization" },
     // The secret never enters the mutation variables/cache or a query key.
@@ -119,7 +119,7 @@ export const RegistryCredentialSetup = ({
     gcTime: 0,
   });
   const removeCredential = resourceMutation({
-    mutation: "changeBusinessRegistryCredential",
+    mutation: "removeBusinessRegistryCredential",
     queryClient,
     scope: { type: "organization" },
     mutationFn: async () =>
