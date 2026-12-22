@@ -7,7 +7,6 @@ import {
 import type { ZipEntry } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
 import {
-  isIgnoredSkillPackagePath,
   isKnownBinaryResourcePath,
   normalizeResourcePath,
   validateSkillPackage,
@@ -15,6 +14,7 @@ import {
 import type { SkillInvocation, SkillPackageDiagnostic } from "@stll/skills";
 import {
   hashSkillEntrypoint,
+  isIgnoredSkillPackagePath,
   SKILL_PACKAGE_LIMITS,
   SKILL_PACKAGE_RESOURCE_PATH_PATTERN,
 } from "@stll/skills/format";
