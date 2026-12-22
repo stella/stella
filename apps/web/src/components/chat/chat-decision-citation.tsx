@@ -29,13 +29,8 @@ import {
   analyzeChatAnswerMarkdown,
   chatAnswerDecisionTargets,
 } from "@/components/chat/chat-decision-citations.logic";
-import { collectAnonRestorations } from "@/components/chat/chat-thread-messages.logic";
-import type {
-  ChatAnonRestoration,
-  ChatUIMessage,
-} from "@/components/chat/chat-ui-tools-types";
+import type { ChatUIMessage } from "@/components/chat/chat-ui-tools-types";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
-import { carriesRestoredValue } from "@/components/chat/rehype-anon-spans";
 import { collectAnswerExternalSources } from "@/components/chat/source-chips.logic";
 import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
@@ -47,11 +42,16 @@ import {
   decisionBySlugOptions,
   decisionOptions,
 } from "@/features/case-law/queries/decisions";
+import { CHAT_THREAD_ANONYMIZATION } from "@/features/chat/chat-runtime-registry";
+import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
+import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { detached } from "@/lib/detached";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import { toSafeId } from "@/lib/safe-id";
+import type { SafeId } from "@/lib/safe-id";
 
 type CitationCacheRequest =
   | { type: "id"; key: string; options: ReturnType<typeof decisionOptions> }
@@ -63,12 +63,7 @@ type CitationCacheRequest =
 
 /** Whether a reader may check this answer's citations. */
 type AnswerCitationCheck =
-  | { type: "off" }
-  | {
-      type: "on";
-      /** Values the chat withheld from its model: no check may carry one. */
-      restorations: readonly ChatAnonRestoration[];
-    };
+  { type: "off" } | { type: "on"; threadId: SafeId<"chatThread"> };
 
 type AnswerDecisionContextValue = {
   reads: ReadonlyMap<string, DecisionCitationRead>;
@@ -166,11 +161,7 @@ const CitationView = ({
       onOpenInSidePanel: onOpen,
       paragraphNumber: paragraph?.courtParagraphNumber ?? null,
     };
-    if (
-      citationCheck?.type !== "on" ||
-      citingSentence === undefined ||
-      carriesRestoredValue(citingSentence, citationCheck.restorations)
-    ) {
+    if (citationCheck?.type !== "on" || citingSentence === undefined) {
       return <InlineDecisionCitation {...inline} />;
     }
     return (
@@ -180,6 +171,7 @@ const CitationView = ({
           key={`${metadata.decisionId} ${citingSentence}`}
           {...inline}
           sentence={citingSentence}
+          threadId={citationCheck.threadId}
         />
       </Suspense>
     );
@@ -272,10 +264,15 @@ const ActiveChatRouteDecisionCitation = ({
 export const ChatAnswerDecisionProvider = ({
   message,
   isAwaitingUser,
+  threadAnonymization,
+  threadRef,
   turnStatus,
   children,
 }: {
   message: ChatUIMessage;
+  /** Only an answer known to hold no withheld value offers a check. */
+  threadAnonymization: ChatThreadAnonymization;
+  threadRef: ChatThreadRef | undefined;
   isAwaitingUser: boolean;
   /** A running turn is still writing the sentences a check would judge. */
   turnStatus: "running" | "finished";
@@ -290,12 +287,18 @@ export const ChatAnswerDecisionProvider = ({
     sources,
     appOrigins,
   });
+  const checkable =
+    turnStatus === "finished" &&
+    threadAnonymization === CHAT_THREAD_ANONYMIZATION.plain;
   const checkEnabled = useCallerFeatureEnabled(CALLER_FEATURE.citationCheck, {
-    enabled: turnStatus === "finished" && targets.length > 0,
+    enabled: checkable && targets.length > 0,
   });
   const citationCheck: AnswerCitationCheck =
-    checkEnabled && turnStatus === "finished"
-      ? { type: "on", restorations: collectAnonRestorations(message) }
+    checkEnabled && checkable && threadRef !== undefined
+      ? {
+          type: "on",
+          threadId: toSafeId<"chatThread">(threadRef.threadId),
+        }
       : { type: "off" };
   const reads = new Map<string, DecisionCitationRead>();
   const routes = new Map<string, DecisionCitationRead>();

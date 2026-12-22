@@ -3,8 +3,10 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
-import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import { caseLawDecisions, caseLawSources, chatThreads } from "@/api/db/schema";
+import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { createCheckCitation } from "@/api/handlers/case-law/citations/check";
 import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { HttpStatusResponse } from "@/api/http/status";
@@ -38,7 +40,15 @@ const opinionId = createSafeId<"caseLawDecision">();
 const restrictedSourceId = createSafeId<"caseLawSource">();
 const restrictedId = createSafeId<"caseLawDecision">();
 
+const organizationId = mintAuthProviderId<"organization">();
+const memberId = mintAuthProviderId<"user">();
+const otherMemberId = mintAuthProviderId<"user">();
+const plainThreadId = createSafeId<"chatThread">();
+const anonymizedThreadId = createSafeId<"chatThread">();
+const otherMembersThreadId = createSafeId<"chatThread">();
+
 let client: PGlite;
+let memberDb: SafeDb;
 let caseLawDb: CaseLawPublicReadDb;
 
 // timeout: embedded Postgres fixture writes share the bounded database-test budget.
@@ -52,6 +62,28 @@ beforeAll(async () => {
         async (roleTx) => await fn(asTestRaw(roleTx)),
       ),
   );
+  memberDb = asTestRaw<SafeDb>(
+    createSafeDb(markRlsDatabase(db), [], organizationId, memberId),
+  );
+  await db.insert(organization).values({
+    id: organizationId,
+    name: "Organization",
+    slug: organizationId,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+  });
+  await db.insert(user).values(
+    [memberId, otherMemberId].map((id) => ({
+      id,
+      name: "Member",
+      email: `${id}@example.test`,
+    })),
+  );
+  const thread = { organizationId, title: "Chat", userId: memberId };
+  await db.insert(chatThreads).values([
+    { ...thread, id: plainThreadId },
+    { ...thread, id: anonymizedThreadId, usedAnonymization: true },
+    { ...thread, id: otherMembersThreadId, userId: otherMemberId },
+  ]);
   await db.insert(caseLawSources).values([
     caseLawSourceRow({ adapterKey: "open", id: sourceId }),
     caseLawSourceRow({
@@ -105,12 +137,12 @@ afterAll(async () => {
   await client.close();
 });
 
-const checkLink = async (decisionId: SafeId<"caseLawDecision">) => {
+const requestLinkCheck = async (
+  decisionId: SafeId<"caseLawDecision">,
+  threadId: SafeId<"chatThread">,
+) => {
   const asked: unknown[] = [];
-  const principal = {
-    organizationId: mintAuthProviderId<"organization">(),
-    userId: mintAuthProviderId<"user">(),
-  };
+  const principal = { organizationId, userId: memberId };
   const endpoint = createCheckCitation({
     caseLawDb,
     hasDecisionModel: () => true,
@@ -153,15 +185,13 @@ const checkLink = async (decisionId: SafeId<"caseLawDecision">) => {
   });
   const response = await endpoint.handler(
     asTestRaw<Parameters<typeof endpoint.handler>[0]>({
-      body: { cited: { as: "link", decisionId }, claim: CLAIM },
+      body: { cited: { as: "link", decisionId, threadId }, claim: CLAIM },
       getOrgAISettings: createTestOrgAISettingsGetter(),
       session: { activeOrganizationId: principal.organizationId },
       user: { id: principal.userId },
       memberRole: sessionMemberRole("member"),
       featureAccessSnapshot: grantedCitationCheckSnapshot(principal),
-      safeDb: asTestRaw<SafeDb>(
-        async () => await Promise.resolve(Result.ok({ status: "recorded" })),
-      ),
+      safeDb: memberDb,
       request: new Request("https://example.test/v1/case/citations/check", {
         method: "POST",
       }),
@@ -169,6 +199,11 @@ const checkLink = async (decisionId: SafeId<"caseLawDecision">) => {
       set: { headers: {} },
     }),
   );
+  return { asked, response };
+};
+
+const checkLink = async (decisionId: SafeId<"caseLawDecision">) => {
+  const { asked, response } = await requestLinkCheck(decisionId, plainThreadId);
   if (response instanceof HttpStatusResponse) {
     return panic("The check was refused");
   }
@@ -205,6 +240,24 @@ test.each([
       status: "not_found",
       basis: { completeness: "complete" },
     });
+    expect(asked).toEqual([]);
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: embedded Postgres role-gated reads share the bounded database-test budget.
+test.each([
+  ["an anonymized chat", anonymizedThreadId, 403],
+  ["another member's chat", otherMembersThreadId, 404],
+  ["a chat that does not exist", createSafeId<"chatThread">(), 404],
+])(
+  "a link in %s is refused, and no model is asked",
+  async (_case, threadId, status) => {
+    const { asked, response } = await requestLinkCheck(judgmentId, threadId);
+    if (!(response instanceof HttpStatusResponse)) {
+      return expect.unreachable("The check was not refused");
+    }
+    expect(response).toMatchObject({ code: status });
     expect(asked).toEqual([]);
   },
   DB_TEST_TIMEOUT_MS,

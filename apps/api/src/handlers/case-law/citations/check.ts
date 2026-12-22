@@ -44,6 +44,7 @@ import type {
   CitedDecisionAnswer,
   CitedDecisionRead,
 } from "@/api/handlers/case-law/citations/check.logic";
+import { admitLinkedClaim } from "@/api/handlers/case-law/citations/linked-claim-admission";
 import { readLinkedDecision } from "@/api/handlers/case-law/citations/linked-decision";
 import {
   decisionIdentityLocatorOf,
@@ -244,6 +245,8 @@ const checkCitationBody = v.object({
       as: v.literal(CITED_AS.LINK),
       /** The decision the citation links to. */
       decisionId: resourceIdSchema("caseLawDecision"),
+      /** The chat whose answer carries the link and the claim. */
+      threadId: resourceIdSchema("chatThread"),
     }),
   ]),
   /** The sentence the decision is cited for, in any language. */
@@ -384,7 +387,8 @@ const config = {
     "only another kind), ambiguous with the candidates when it names more " +
     "than one, and unavailable when " +
     "the decision's source withholds derived AI use or it has no readable " +
-    "text. Stores nothing.",
+    "text. A link names the conversation it was read in, and one the caller " +
+    "cannot read or that used anonymization is refused. Stores nothing.",
   // The grant an in-app AI affordance carries: a member who may read a matter
   // and spend the organization's AI on it.
   permissions: { workspace: ["read"], chat: ["create"] },
@@ -435,6 +439,18 @@ export const createCheckCitation = ({
         orgAIConfigStatus,
         hasDecisionModel,
       });
+      if (cited.as === CITED_AS.LINK) {
+        yield* Result.await(
+          admitLinkedClaim({
+            reader: {
+              organizationId: session.activeOrganizationId,
+              userId: user.id,
+            },
+            safeDb,
+            threadId: cited.threadId,
+          }),
+        );
+      }
 
       const startedAt = performance.now();
       const resolved = yield* Result.await(

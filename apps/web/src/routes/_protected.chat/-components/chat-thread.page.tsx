@@ -78,6 +78,7 @@ import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { UsageLimitModal } from "@/components/usage/usage-limit-modal";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatActiveSkillLabel } from "@/features/chat/components/chat-active-skill-label";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -319,6 +320,7 @@ export const ChatThreadPage = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
   // Surface a 402 usage-limit response from the metered
   // chat handler as a usage-state modal instead of an inline
   // stack trace. `useQuery` (not Suspense) keeps the chat shell
@@ -892,6 +894,7 @@ export const ChatThreadPage = ({
                                 ? "anonymized"
                                 : "available"
                             }
+                            threadAnonymization={threadAnonymization}
                             branchSource={ownerOnly({
                               contextMatterIds: selectedContextMatterIds,
                               threadRef,

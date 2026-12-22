@@ -102,6 +102,8 @@ export type CitationCheckController = {
     /** The case number the citation is shown under. */
     citation: string;
     claim: string;
+    /** The chat whose answer carries the link. */
+    threadId: SafeId<"chatThread">;
   }) => Promise<void>;
   /**
    * Check a listed answer's sentence against the decision the writer chose
@@ -285,11 +287,11 @@ export const useCitationCheck = (): CitationCheckController => {
         origin: "manual",
       });
     },
-    runLinked: async ({ citation, claim, decisionId }) => {
+    runLinked: async ({ citation, claim, decisionId, threadId }) => {
       await run({
         blockId: null,
         citation,
-        cited: { as: CITED_AS.LINK, decisionId },
+        cited: { as: CITED_AS.LINK, decisionId, threadId },
         claim,
         key: citationCheckKey({ citation: decisionId, claim }),
         origin: "manual",

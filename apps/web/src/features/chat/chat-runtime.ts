@@ -541,6 +541,8 @@ type CreateChatRuntimeProps = {
   /** Hears each error the page shows; the runtime then reloads the thread. */
   onError: (error: Error) => void;
   onFinish: () => void;
+  /** A turn wrote to the shown messages, or is about to. */
+  onTurnActivity?: () => void;
   onMemberWait?: () => void;
   /** Reload the thread from what the server stored: once a stop has settled,
    *  once the page has left a turn that was still running, or once a request
@@ -719,6 +721,7 @@ export const createChatRuntime = ({
   key,
   onError,
   onFinish,
+  onTurnActivity,
   onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
@@ -1489,6 +1492,7 @@ export const createChatRuntime = ({
       if (isLoading) {
         loadingGeneration += 1;
         requestAnswered = Promise.withResolvers<undefined>();
+        onTurnActivity?.();
       } else {
         if (snapshot.isLoading && openMemberWaitKeys(snapshot).length > 0) {
           onMemberWait?.();
@@ -1507,6 +1511,11 @@ export const createChatRuntime = ({
       });
     },
     onMessagesChange: (messages) => {
+      // Not on the client's own first read, which changes nothing shown: no
+      // turn is running then.
+      if (snapshot.isLoading) {
+        onTurnActivity?.();
+      }
       const persisted = toPersistedChatMessages(messages);
       const shown =
         replayFloor === undefined

@@ -165,8 +165,6 @@ export type CitingParagraph = {
   text: string;
   /** Every link in the paragraph. */
   links?: readonly TextRange[];
-  /** Tokens standing for a withheld value: each reads as one name. */
-  placeholders?: readonly TextRange[];
 };
 
 /**
@@ -182,20 +180,19 @@ export type CitingParagraph = {
  * longer than a check judges is not cut: half a sentence is another claim.
  */
 export const citingSentenceOf = (
-  { links = [], placeholders = [], text }: CitingParagraph,
+  { links = [], text }: CitingParagraph,
   target: TextRange,
 ): string | null => {
-  const read = filled(text, placeholders, "X");
-  const references = decisionReferencesIn(read);
+  const references = decisionReferencesIn(text);
   const citations = [
     ...references,
     ...links.filter((link) => overlaps(link, references)),
   ];
-  const brackets = bracketsIn(read);
+  const brackets = bracketsIn(text);
   const sentences = sentencesOf({
     brackets,
     citations,
-    text: read,
+    text,
     whole: [...links, ...references, ...brackets],
   });
   const own = sentences.findIndex(({ end }) => target.start < end);
@@ -203,14 +200,14 @@ export const citingSentenceOf = (
   if (last === undefined) {
     return null;
   }
-  const prose = filled(read, citations, " ");
+  const prose = filled(text, citations, " ");
   const saysSomething = ({ end, start }: TextRange) =>
     (prose.slice(start, end).match(WORD)?.length ?? 0) >= MIN_OWN_WORDS;
   const isBracketedCitation = (sentence: TextRange) => {
-    const bracketEnd = leadingBracketEnd(read, sentence, brackets);
+    const bracketEnd = leadingBracketEnd(text, sentence, brackets);
     return (
       bracketEnd !== null &&
-      !/[\p{L}\p{N}]/u.test(read.slice(bracketEnd, sentence.end)) &&
+      !/[\p{L}\p{N}]/u.test(text.slice(bracketEnd, sentence.end)) &&
       overlaps(sentence, citations)
     );
   };

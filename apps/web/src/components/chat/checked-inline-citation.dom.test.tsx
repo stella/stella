@@ -11,6 +11,7 @@ import { parseTimeZoneId } from "@stll/time";
 
 import type { ChatUIMessage } from "@/components/chat/chat-ui-tools";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
+import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import type { OrganizationSettings } from "@/queries/organization-settings";
 
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
@@ -26,6 +27,9 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
+const { CHAT_THREAD_ANONYMIZATION } =
+  await import("@/features/chat/chat-runtime-registry");
+const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { decisionOptions } =
   await import("@/features/case-law/queries/decisions");
@@ -34,7 +38,6 @@ const { organizationSettingsOptions } =
 const { MessageResponseImpl } =
   await import("@/components/ai-elements/message-response");
 const { ChatAnswerDecisionProvider } = await import("./chat-decision-citation");
-const { rehypeAnonSpans } = await import("./rehype-anon-spans");
 const { StreamdownMentionLink } = await import("./streamdown-mention-link");
 const { citationCheckCatalog } =
   await import("@/features/case-law/citation-check/citation-check-catalog");
@@ -42,6 +45,7 @@ const messages = (await import("@/i18n/langs/en.json")).default;
 
 const ORGANIZATION_ID = "citation-org";
 const USER_ID = "citation-member";
+const THREAD_ID = "019a0000-0000-7000-8000-000000000302";
 const UTC = parseTimeZoneId("UTC") ?? panic("UTC fixture must exist");
 
 const cited = {
@@ -148,16 +152,13 @@ const LINK_COMPONENTS = {
 
 const renderAnswer = async ({
   feature,
-  markdown = `Debtor Nova\u00a0Trade acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})). It lasts ten years.`,
+  markdown = `The debtor acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})). It lasts ten years.`,
   turnStatus = "finished",
-  marking = "marked",
-  original = "Nova\u00a0Trade",
+  threadAnonymization = CHAT_THREAD_ANONYMIZATION.plain,
 }: {
-  original?: string;
-  /** Whether the answer marks its restored values, as chat does. */
-  marking?: "marked" | "unmarked";
   feature: "enabled" | "hidden";
   markdown?: string;
+  threadAnonymization?: ChatThreadAnonymization;
   turnStatus?: "running" | "finished";
 }) => {
   const client = new QueryClient({
@@ -174,16 +175,10 @@ const renderAnswer = async ({
     }).queryKey,
     settings(feature),
   );
-  const pairs = [{ placeholder: "[ORG_1]", original }];
   const message = {
     id: "answer",
     role: "assistant",
     parts: [{ type: "text", content: markdown }],
-    metadata: {
-      anonRestorations: {
-        pairs,
-      },
-    },
   } satisfies ChatUIMessage;
   await act(async () => {
     render(
@@ -207,13 +202,15 @@ const renderAnswer = async ({
                   <ChatAnswerDecisionProvider
                     isAwaitingUser={false}
                     message={message}
+                    threadAnonymization={threadAnonymization}
+                    threadRef={{
+                      scope: "global",
+                      threadId: toChatThreadId(THREAD_ID),
+                    }}
                     turnStatus={turnStatus}
                   >
                     <MessageResponseImpl
                       components={LINK_COMPONENTS}
-                      rehypePlugins={
-                        marking === "marked" ? [[rehypeAnonSpans, pairs]] : []
-                      }
                       sourceOffsets
                     >
                       {markdown}
@@ -292,7 +289,7 @@ test("a running turn offers no check of a sentence it may still change", async (
   expect(checks).toEqual([]);
 });
 
-test("a check runs only when asked for, once, without the values the chat withheld", async () => {
+test("a check runs only when asked for, once, and names its chat", async () => {
   answerChecksWith(SUPPORTED);
   await renderAnswer({ feature: "enabled" });
   await openCard();
@@ -307,8 +304,8 @@ test("a check runs only when asked for, once, without the values the chat withhe
   ).toBeDefined();
   expect(screen.getByText(PASSAGE)).toBeDefined();
   const request = {
-    cited: { as: "link", decisionId: cited.id },
-    claim: `Debtor [ORG_1] acknowledged the debt, so the period runs anew (${cited.caseNumber}).`,
+    cited: { as: "link", decisionId: cited.id, threadId: THREAD_ID },
+    claim: `The debtor acknowledged the debt, so the period runs anew (${cited.caseNumber}).`,
   };
   expect(checks).toEqual([request]);
 
@@ -319,25 +316,20 @@ test("a check runs only when asked for, once, without the values the chat withhe
   expect(checks).toEqual([request]);
 });
 
-test("an answer whose restored values are not marked offers no check", async () => {
-  answerChecksWith(SUPPORTED);
-  await renderAnswer({ feature: "enabled", marking: "unmarked" });
-  await openCard();
+test.each([
+  CHAT_THREAD_ANONYMIZATION.anonymized,
+  CHAT_THREAD_ANONYMIZATION.unknown,
+])(
+  "an answer in a chat whose anonymization is %s offers no check",
+  async (threadAnonymization) => {
+    answerChecksWith(SUPPORTED);
+    await renderAnswer({ feature: "enabled", threadAnonymization });
+    await openCard();
 
-  expect(checkButton()).toBeNull();
-});
-
-test("a value broken over two paragraphs offers no check beside either part", async () => {
-  answerChecksWith(SUPPORTED);
-  await renderAnswer({
-    feature: "enabled",
-    original: "Nova\n\nTrade",
-    markdown: `Nova\n\nTrade acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})).`,
-  });
-  await openCard();
-
-  expect(checkButton()).toBeNull();
-});
+    expect(checkButton()).toBeNull();
+    expect(checks).toEqual([]);
+  },
+);
 
 test("a finding on an Advocate General's opinion never calls it the court's", async () => {
   answerChecksWith({

@@ -141,6 +141,8 @@ const renderAnswer = async (
   } satisfies ChatUIMessage;
   const view = mount(
     <ChatAnswerDecisionProvider
+      threadAnonymization="unknown"
+      threadRef={undefined}
       turnStatus="finished"
       isAwaitingUser={false}
       message={message}

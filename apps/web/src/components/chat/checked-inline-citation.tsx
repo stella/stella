@@ -13,6 +13,7 @@ import { citationCheckCatalog } from "@/features/case-law/citation-check/citatio
 import { CitationCheckSection } from "@/features/case-law/citation-check/citation-check-section";
 import { useCitationCheck } from "@/features/case-law/citation-check/use-citation-check";
 import { detached } from "@/lib/detached";
+import type { SafeId } from "@/lib/safe-id";
 
 type CheckedInlineCitationProps = Omit<
   ComponentProps<typeof InlineDecisionCitation>,
@@ -20,10 +21,13 @@ type CheckedInlineCitationProps = Omit<
 > & {
   /** The answer's sentence the decision is cited for. */
   sentence: string;
+  /** The chat the answer belongs to. */
+  threadId: SafeId<"chatThread">;
 };
 
 export const CheckedInlineCitation = ({
   sentence,
+  threadId,
   ...citation
 }: CheckedInlineCitationProps) => {
   // Held here, above the card: the card unmounts when it closes, and an
@@ -44,6 +48,7 @@ export const CheckedInlineCitation = ({
                   citation: caseNumber,
                   claim: sentence,
                   decisionId: toSafeId<"caseLawDecision">(decisionId),
+                  threadId,
                 }),
                 "chat.citation-check",
               )

@@ -16,8 +16,12 @@ import { ChatLocalRunQuestionContext } from "@/components/chat/chat-local-run-qu
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
+import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
 import type { ChatRouteHandoffMessage } from "@/features/chat/chat-runtime";
-import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
+import {
+  acquireChatRuntime,
+  useChatThreadAnonymization,
+} from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import type { ChatToolGrantsResponse } from "@/features/chat/chat-tool-grants";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -127,6 +131,7 @@ const ChatThreadDomPage = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
   const session = useChatSession({
     exceptionScope: { type: "handler", handlerId: "chat-session.dom-page" },
     chat,
@@ -200,6 +205,7 @@ const ChatThreadDomPage = ({
             onResend={session.resendLatestMessage}
             queue={session.queue}
             streamdownComponents={session.streamdownComponents}
+            threadAnonymization={threadAnonymization}
             threadRef={threadRef}
             userMessageEdit={userMessageEdit}
           />
@@ -217,6 +223,7 @@ export const openChatThreadDomPage = async ({
   onRender,
   organizationId,
   routeHandoff,
+  seedQueries,
   threadId,
   toolGrants = [],
   renderComposer,
@@ -230,6 +237,8 @@ export const openChatThreadDomPage = async ({
    * whose turn is already streaming.
    */
   routeHandoff?: ChatRouteHandoffMessage | undefined;
+  /** Puts what the page reads beside the thread in its cache first. */
+  seedQueries?: ((queryClient: QueryClient) => void) | undefined;
   threadId: string;
   /** Stored tool approvals the API holds for this conversation. */
   toolGrants?: ChatToolGrantsResponse["grants"];
@@ -282,6 +291,7 @@ export const openChatThreadDomPage = async ({
     workspacesNavigationOptions({ organizationId, userId }).queryKey,
     { workspaces: [], features: { timeBilling: false } },
   );
+  seedQueries?.(queryClient);
   if (routeHandoff !== undefined) {
     await startRouteHandoff({
       message: routeHandoff,
@@ -326,16 +336,18 @@ export const openChatThreadDomPage = async ({
                     {/* Above the page, as the app mounts it: the selection bar
                         quotes into the composer, and an edit hands its draft
                         back to it, through the editor manager. */}
-                    <ChatEditorProvider>
-                      <ChatThreadDomPage
-                        renderComposer={renderComposer}
-                        onSession={(next) => {
-                          session = next;
-                        }}
-                        organizationId={organizationId}
-                        threadId={threadId}
-                      />
-                    </ChatEditorProvider>
+                    <WebReaderPresentationProvider>
+                      <ChatEditorProvider>
+                        <ChatThreadDomPage
+                          renderComposer={renderComposer}
+                          onSession={(next) => {
+                            session = next;
+                          }}
+                          organizationId={organizationId}
+                          threadId={threadId}
+                        />
+                      </ChatEditorProvider>
+                    </WebReaderPresentationProvider>
                   </Suspense>
                 </AuthenticatedUserProvider>
               </FormattingProvider>

@@ -262,6 +262,8 @@ test("chat decision citations are decision chips drawn by the owner", async () =
   } satisfies ChatUIMessage;
   const { container } = mount(
     <ChatAnswerDecisionProvider
+      threadAnonymization="unknown"
+      threadRef={undefined}
       turnStatus="finished"
       message={message}
       isAwaitingUser={false}
