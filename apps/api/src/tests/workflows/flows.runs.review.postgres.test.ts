@@ -28,7 +28,7 @@ testPostgresWriteWorkflow(
         const runId = createSafeId<"flowRun">();
         const earlierTaskId = createSafeId<"entity">();
         const currentTaskId = createSafeId<"entity">();
-        const kind = "review-gate";
+        const kind = "review-gate" as const;
         const startedAt = new Date(createTestClock().now());
         await db.insert(entities).values(
           [earlierTaskId, currentTaskId].map((id) => ({
