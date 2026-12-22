@@ -662,7 +662,9 @@ const keyNamesOf = async (
     if (keys === null) {
       return null;
     }
-    names.push(...keys);
+    for (const name of keys) {
+      names.push(name);
+    }
   }
   return names;
 };
@@ -1031,11 +1033,19 @@ const scanSources = async (
   for (const source of sources) {
     const { values, members, assertions } = fileCandidates(source);
     const fromMembers = await memberReads(scan, members);
-    reads.push(
-      ...fromMembers.reads,
-      ...(await valueReads(scan, { values, constants: fromMembers.constants })),
-      ...(await escapeReads(scan, assertions)),
-    );
+    for (const read of fromMembers.reads) {
+      reads.push(read);
+    }
+    const fromValues = await valueReads(scan, {
+      values,
+      constants: fromMembers.constants,
+    });
+    for (const read of fromValues) {
+      reads.push(read);
+    }
+    for (const read of await escapeReads(scan, assertions)) {
+      reads.push(read);
+    }
   }
   return reads;
 };
@@ -1214,7 +1224,9 @@ export const permittedReadProblems = (
   const problems: string[] = [];
   for (const [file, lines] of byFile) {
     if (!Object.hasOwn(permitted, file)) {
-      problems.push(...[...lines.values()].map(describeRead));
+      for (const read of lines.values()) {
+        problems.push(describeRead(read));
+      }
     }
   }
   for (const [file, { reads: expected }] of Object.entries(permitted)) {
@@ -1225,8 +1237,10 @@ export const permittedReadProblems = (
     if (lines.size !== expected) {
       problems.push(
         `${file}: holds ${String(lines.size)} page-end read lines, permitted ${String(expected)}:`,
-        ...[...lines.values()].map((read) => `  ${describeRead(read)}`),
       );
+      for (const read of lines.values()) {
+        problems.push(`  ${describeRead(read)}`);
+      }
     }
   }
   return problems;
@@ -1537,7 +1551,9 @@ const run = async (args: readonly string[]): Promise<number> => {
         );
         break;
       case "scanned":
-        reads.push(...outcome.reads);
+        for (const read of outcome.reads) {
+          reads.push(read);
+        }
         scanned.push(project);
         console.log(
           `search-page-end-readers: ${project.config} in ${String(seconds)} s`,
@@ -1548,13 +1564,14 @@ const run = async (args: readonly string[]): Promise<number> => {
         return panic("Unknown project check");
     }
   }
-  problems.push(
-    ...permittedReadProblems(reads, {
-      permitted: PERMITTED_READERS,
-      scanned: (file) =>
-        scanned.some(({ config }) => productSourcesOf(config)(file)),
-    }),
-  );
+  const unexpected = permittedReadProblems(reads, {
+    permitted: PERMITTED_READERS,
+    scanned: (file) =>
+      scanned.some(({ config }) => productSourcesOf(config)(file)),
+  });
+  for (const problem of unexpected) {
+    problems.push(problem);
+  }
   for (const problem of problems) {
     console.error(problem);
   }
