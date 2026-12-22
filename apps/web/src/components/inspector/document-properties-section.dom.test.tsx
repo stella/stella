@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -22,6 +23,11 @@ const { DocumentPropertiesSection } =
 const workspaceId = "019a0000-0000-7000-8000-000000000301";
 const fieldId = "019a0000-0000-7000-8000-000000000302";
 const clients: InstanceType<typeof QueryClient>[] = [];
+
+const inputElement = (element: HTMLElement) =>
+  element instanceof HTMLInputElement
+    ? element
+    : panic("The field is not an input");
 
 afterEach(() => {
   cleanup();
@@ -82,7 +88,7 @@ test("a refused save keeps the typed author, and leaving the field again saves i
     </IntlProvider>,
   );
   const author = async () =>
-    await view.findByLabelText<HTMLInputElement>(messages.common.author);
+    inputElement(await view.findByLabelText(messages.common.author));
 
   fireEvent.change(await author(), { target: { value: "Rosa Villalba" } });
   fireEvent.blur(await author());
@@ -166,7 +172,7 @@ test("a draft kept for one file is neither shown nor saved in the next", async (
   );
   const view = render(tree(fieldId));
   const author = () =>
-    view.getByLabelText<HTMLInputElement>(messages.common.author);
+    inputElement(view.getByLabelText(messages.common.author));
 
   fireEvent.change(author(), { target: { value: "Typed for the first" } });
   fireEvent.blur(author());

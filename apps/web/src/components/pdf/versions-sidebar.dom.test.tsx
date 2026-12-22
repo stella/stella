@@ -144,10 +144,9 @@ test("a refused label stays in the open editor, and saving it closes the editor"
     labels.push(await request.json());
     return labels.length === 1 ? refusal() : Response.json({});
   });
-  const editor = () =>
-    view.queryByPlaceholderText<HTMLInputElement>(messages.fileDetail.label);
+  const editor = () => view.queryByPlaceholderText(messages.fileDetail.label);
   const submit = () => {
-    const form = editor()?.form;
+    const form = editor()?.closest("form");
     if (form) {
       fireEvent.submit(form);
     }
