@@ -158,6 +158,7 @@
     "declining": "Rifiuto in corso…",
     "defaultZoomReached": "Sei già allo zoom predefinito.",
     "delete": "Elimina",
+    "deleteFile": "Elimina file",
     "deleteCategory": "Elimina categoria",
     "deleteConfirmDescription": "Sei sicuro di voler eliminare «{name}»? Questa azione non può essere annullata.",
     "deletedCount": "{count, plural, one {# elemento eliminato} many {# elementi eliminati} other {# elementi eliminati}}",

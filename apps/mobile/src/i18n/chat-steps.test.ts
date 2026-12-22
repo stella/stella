@@ -174,7 +174,7 @@ const WEB_LOCAL_RUN_KEYS = {
     "approvalAlsoAllowsInConversation",
   ],
   approvalChangeAdd: ["chat", "localRun", "approvalChangeAdd"],
-  approvalChangeDelete: ["chat", "localRun", "approvalChangeDelete"],
+  approvalChangeDelete: ["common", "deleteFile"],
   approvalChangeMove: ["chat", "localRun", "approvalChangeMove"],
   approvalChangeUpdate: ["chat", "localRun", "approvalChangeUpdate"],
   approvalCommand: ["chat", "localRun", "approvalCommand"],

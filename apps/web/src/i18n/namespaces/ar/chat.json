@@ -513,7 +513,6 @@
       "approvalAlsoAllows": "السماح بهذا يسمح أيضًا بما يلي:",
       "approvalAlsoAllowsInConversation": "السماح به في هذه المحادثة يسمح أيضًا، دون سؤال آخر، بما يلي:",
       "approvalChangeAdd": "إنشاء ملف",
-      "approvalChangeDelete": "حذف ملف",
       "approvalChangeMove": "نقل ملف",
       "approvalChangeUpdate": "تعديل ملف",
       "approvalCommand": "الأمر الكامل",

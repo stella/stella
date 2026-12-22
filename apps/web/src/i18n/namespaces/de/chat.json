@@ -513,7 +513,6 @@
       "approvalAlsoAllows": "Mit der Freigabe erlauben Sie außerdem:",
       "approvalAlsoAllowsInConversation": "Mit der Freigabe für diese Unterhaltung erlauben Sie außerdem ohne weitere Rückfrage:",
       "approvalChangeAdd": "Datei erstellen",
-      "approvalChangeDelete": "Datei löschen",
       "approvalChangeMove": "Datei verschieben",
       "approvalChangeUpdate": "Datei bearbeiten",
       "approvalCommand": "Vollständiger Befehl",

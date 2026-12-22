@@ -158,6 +158,7 @@
     "declining": "Atmetama…",
     "defaultZoomReached": "Jau taikomas numatytasis mastelis.",
     "delete": "Ištrinti",
+    "deleteFile": "Ištrinti failą",
     "deleteCategory": "Ištrinti kategoriją",
     "deleteConfirmDescription": "Ar tikrai norite ištrinti \"{name}\"? Šio veiksmo negalima atšaukti.",
     "deletedCount": "{count, plural, one {# elementas ištrintas} few {# elementai ištrinti} other {# elementų ištrinta} many {# elementų ištrinta}}",

@@ -513,7 +513,6 @@
       "approvalAlsoAllows": "Permitir isto também permite:",
       "approvalAlsoAllowsInConversation": "Permitir nesta conversa também permite, sem perguntar de novo:",
       "approvalChangeAdd": "Criar arquivo",
-      "approvalChangeDelete": "Excluir arquivo",
       "approvalChangeMove": "Mover arquivo",
       "approvalChangeUpdate": "Editar arquivo",
       "approvalCommand": "Comando completo",

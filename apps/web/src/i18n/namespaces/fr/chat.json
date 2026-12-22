@@ -513,7 +513,6 @@
       "approvalAlsoAllows": "Autoriser cette action autorise aussi :",
       "approvalAlsoAllowsInConversation": "L’autoriser dans la conversation autorise aussi, sans nouvelle demande :",
       "approvalChangeAdd": "Créer le fichier",
-      "approvalChangeDelete": "Supprimer le fichier",
       "approvalChangeMove": "Déplacer le fichier",
       "approvalChangeUpdate": "Modifier le fichier",
       "approvalCommand": "Commande complète",

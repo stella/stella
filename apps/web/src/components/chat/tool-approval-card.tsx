@@ -1456,7 +1456,7 @@ const ApprovalFields = ({
 const CHANGE_LABELS = {
   add: "chat.localRun.approvalChangeAdd",
   update: "chat.localRun.approvalChangeUpdate",
-  delete: "chat.localRun.approvalChangeDelete",
+  delete: "common.deleteFile",
   move: "chat.localRun.approvalChangeMove",
 } as const satisfies Record<ChatLocalRunApprovalChange["kind"], string>;
 

@@ -158,6 +158,7 @@
     "declining": "Keeldumine…",
     "defaultZoomReached": "Vaikesuurendus on juba kasutusel.",
     "delete": "Kustuta",
+    "deleteFile": "Kustuta fail",
     "deleteCategory": "Kustuta kategooria",
     "deleteConfirmDescription": "Kas olete kindel, et soovite kustutada \"{name}\"? Seda toimingut ei saa tagasi võtta.",
     "deletedCount": "{count, plural, one {# üksus} other {# üksust}} kustutatud",

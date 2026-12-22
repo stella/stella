@@ -158,6 +158,7 @@
     "declining": "Refus en cours…",
     "defaultZoomReached": "Le zoom par défaut est déjà appliqué.",
     "delete": "Supprimer",
+    "deleteFile": "Supprimer le fichier",
     "deleteCategory": "Supprimer la catégorie",
     "deleteConfirmDescription": "Voulez-vous vraiment supprimer « {name} » ? Cette action est irréversible.",
     "deletedCount": "{count, plural, one {# élément supprimé} other {# éléments supprimés} many {# éléments supprimés}}",

@@ -158,6 +158,7 @@
     "declining": "Elutasítás folyamatban…",
     "defaultZoomReached": "Már az alapértelmezett nagyítás van beállítva.",
     "delete": "Törlés",
+    "deleteFile": "Fájl törlése",
     "deleteCategory": "Kategória törlése",
     "deleteConfirmDescription": "Biztosan törölni szeretné a következőt: „{name}“? Ez a művelet nem vonható vissza.",
     "deletedCount": "{count, plural, one {# elem} other {# elem}} törölve",

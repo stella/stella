@@ -158,6 +158,7 @@
     "declining": "Odmítání…",
     "defaultZoomReached": "Výchozí přiblížení je již nastaveno.",
     "delete": "Smazat",
+    "deleteFile": "Smazat soubor",
     "deleteCategory": "Smazat kategorii",
     "deleteConfirmDescription": "Opravdu chcete smazat „{name}“? Tuto akci nelze vrátit zpět.",
     "deletedCount": "{count, plural, one {# položka smazána} few {# položky smazány} other {# položek smazáno} many {# položky smazáno}}",

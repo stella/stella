@@ -158,6 +158,7 @@
     "declining": "Notiek noraidīšana…",
     "defaultZoomReached": "Jau iestatīts noklusējuma tālummaiņas līmenis.",
     "delete": "Dzēst",
+    "deleteFile": "Dzēst failu",
     "deleteCategory": "Dzēst kategoriju",
     "deleteConfirmDescription": "Vai tiešām vēlaties dzēst \"{name}\"? Šo darbību nevar atsaukt.",
     "deletedCount": "{count, plural, zero {# vienumu dzēsts} one {# vienums dzēsts} other {# vienumi dzēsti}}",

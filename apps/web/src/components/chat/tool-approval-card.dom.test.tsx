@@ -980,9 +980,7 @@ test("a change says what it does to each file and opens its contents", async () 
     { name: "file_change", input: { changes: [] } },
   );
   expect(view.getAllByText("old.md")).toHaveLength(1);
-  expect(
-    view.getByText(messages.chat.localRun.approvalChangeDelete),
-  ).toBeTruthy();
+  expect(view.getByText(messages.common.deleteFile)).toBeTruthy();
   expect(view.getByText(messages.chat.localRun.approvalChangeAdd)).toBeTruthy();
   expect(view.getByText("12 lines are not shown.")).toBeTruthy();
   expect(view.queryByText("+first line")).toBeNull();

@@ -158,6 +158,7 @@
     "declining": "Odmieta sa…",
     "defaultZoomReached": "Predvolené priblíženie je už nastavené.",
     "delete": "Vymazať",
+    "deleteFile": "Vymazať súbor",
     "deleteCategory": "Odstrániť kategóriu",
     "deleteConfirmDescription": "Naozaj chcete vymazať „{name}“? Túto akciu nie je možné vrátiť.",
     "deletedCount": "{count, plural, one {# položka zmazaná} few {# položky zmazané} other {# položiek zmazaných} many {# položky zmazané}}",

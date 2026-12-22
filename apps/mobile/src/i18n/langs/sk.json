@@ -179,7 +179,7 @@
       "approvalAlsoAllows": "Povolením zároveň povolíte:",
       "approvalAlsoAllowsInConversation": "Povolením v tejto konverzácii zároveň bez ďalšej otázky povolíte:",
       "approvalChangeAdd": "Vytvoriť súbor",
-      "approvalChangeDelete": "Odstrániť súbor",
+      "approvalChangeDelete": "Vymazať súbor",
       "approvalChangeMove": "Presunúť súbor",
       "approvalChangeUpdate": "Upraviť súbor",
       "approvalCommand": "Celý príkaz",

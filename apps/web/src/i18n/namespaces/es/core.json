@@ -158,6 +158,7 @@
     "declining": "Rechazando…",
     "defaultZoomReached": "Ya se usa el zoom predeterminado.",
     "delete": "Eliminar",
+    "deleteFile": "Eliminar archivo",
     "deleteCategory": "Eliminar categoría",
     "deleteConfirmDescription": "¿Está seguro de que desea eliminar \"{name}\"? Esta acción no se puede deshacer.",
     "deletedCount": "{count, plural, one {# elemento eliminado} other {# elementos eliminados} many {# elementos eliminados}}",

@@ -158,6 +158,7 @@
     "declining": "Declining…",
     "defaultZoomReached": "Already at the default zoom.",
     "delete": "Delete",
+    "deleteFile": "Delete file",
     "deleteCategory": "Delete category",
     "deleteConfirmDescription": "Are you sure you want to delete \"{name}\"? This action cannot be undone.",
     "deletedCount": "{count, plural, one {# item} other {# items}} deleted",
