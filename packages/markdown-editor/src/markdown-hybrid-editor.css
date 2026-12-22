@@ -86,6 +86,16 @@
   );
 }
 
+/* The engine draws a list with the browser's own markers, which the app's
+   reset takes away. */
+.md-theme-stella ul {
+  list-style-type: disc;
+}
+
+.md-theme-stella ol {
+  list-style-type: decimal;
+}
+
 /*
  * Diff mode (a `baseline` is set). The engine marks the baseline's removed and
  * changed blocks with classes and paints word-level rects into an overlay, but
