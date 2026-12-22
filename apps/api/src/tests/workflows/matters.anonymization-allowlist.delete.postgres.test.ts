@@ -17,7 +17,7 @@ testPostgresWriteWorkflow(
         documentEntry,
         firmEntry,
         matterEntry,
-        event,
+        countsEvent,
         refusal,
       }) => {
         const remove = (entryId: typeof documentEntry.id) =>
@@ -35,10 +35,11 @@ testPostgresWriteWorkflow(
           ...before,
           entries: new Set([matterEntry, firmEntry]),
           events: [
-            {
-              ...event,
-              changes: null,
-            },
+            countsEvent({
+              field: "anonymizationAllowlist",
+              addedCount: 0,
+              deletedCount: 1,
+            }),
           ],
         };
         await verify({
