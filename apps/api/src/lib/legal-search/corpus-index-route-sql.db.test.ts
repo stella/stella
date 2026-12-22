@@ -94,7 +94,7 @@ test(
 );
 
 test("a generation that records its countries has no index id for another one in SQL", async () => {
-  for (const jurisdiction of ["POL", "ROU"]) {
+  for (const jurisdiction of ["GBR", "ROU"]) {
     expect(
       // db-await-in-loop: one expression per statement
       await readIndexId(
