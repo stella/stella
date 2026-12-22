@@ -21,6 +21,8 @@ import { maxOf } from "@stll/collections";
  * choice outside its own criteria is a transport error, never a value.
  */
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
+import { classifyFailure } from "@stll/errors";
+import type { FailureReason } from "@stll/errors";
 import { createFetchWithTimeout } from "@stll/fetch";
 import type { Fetcher } from "@stll/fetch";
 
@@ -138,6 +140,42 @@ export class SystemOneError extends TaggedError("SystemOneError")<{
   status?: number | undefined;
   cause?: unknown;
 }> {}
+
+const decisionHttpFailureReason = (
+  status: number,
+): FailureReason | undefined => {
+  switch (status) {
+    case 401:
+      return "provider_credentials_rejected";
+    case 402:
+      return "provider_billing";
+    case 404:
+      return "model_unavailable";
+    case 429:
+      return "quota_exhausted";
+    default:
+      return status >= 500 ? "provider_unavailable" : undefined;
+  }
+};
+
+type DecisionHttpErrorOptions = { provider: string; status: number };
+
+/**
+ * A decision provider's unsuccessful answer. A status that says whose fault it
+ * is names the reason, the way generation reads it; any other stays a defect.
+ */
+export const decisionHttpError = ({
+  provider,
+  status,
+}: DecisionHttpErrorOptions) => {
+  const error = new SystemOneError({
+    kind: "http",
+    status,
+    message: `${provider} responded with HTTP ${String(status)}`,
+  });
+  const reason = decisionHttpFailureReason(status);
+  return reason === undefined ? error : classifyFailure(error, reason);
+};
 
 /** Typed constructors, so a question's option type flows into its answer. */
 export const choice = <const TOption extends string>(
@@ -435,11 +473,7 @@ export const createSystemOneClient = ({
         attempt === MAX_ATTEMPTS - 1
       ) {
         return Result.err(
-          new SystemOneError({
-            kind: "http",
-            status: response.status,
-            message: `TypeSafe responded with HTTP ${String(response.status)}`,
-          }),
+          decisionHttpError({ provider: "TypeSafe", status: response.status }),
         );
       }
       const waited = await Result.tryPromise({
