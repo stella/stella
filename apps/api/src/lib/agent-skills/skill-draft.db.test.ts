@@ -394,7 +394,12 @@ describe("a published skill's draft", () => {
       code: 400,
       refusal: SKILL_RESOURCE_REFUSAL_CODE.pathInvalid,
     };
-    for (const path of ["Thumbs.db", "references/scan.pdf"]) {
+    for (const path of [
+      "Thumbs.db",
+      "__MACOSX/notes.md",
+      "references/._notes.md",
+      "references/scan.pdf",
+    ]) {
       expect(
         handlerFailure(await addFile(skillId, path, "Text.")),
       ).toMatchObject(refusal);

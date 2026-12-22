@@ -82,6 +82,7 @@ const contextOf = (fixture: SkillFixture) => ({
 export const skillPublicationScalingScenarios = [
   {
     name: "review a skill draft",
+    budget: { maxStatements: 8, maxTransactionRoundTrips: 2 },
     definition: reviewDraft,
     measure: async (fixture: SkillFixture) => {
       await draftEveryFile(fixture);
@@ -105,6 +106,7 @@ export const skillPublicationScalingScenarios = [
   },
   {
     name: "read one file of a skill draft",
+    budget: { maxStatements: 6, maxTransactionRoundTrips: 2 },
     definition: getDraftFile,
     measure: async (fixture: SkillFixture) => {
       await draftEveryFile(fixture);
@@ -137,6 +139,7 @@ export const skillPublicationScalingScenarios = [
   },
   {
     name: "publish a skill",
+    budget: { maxStatements: 19, maxTransactionRoundTrips: 6 },
     definition: publishSkill,
     measure: async (fixture: SkillFixture) => {
       const expectedCopyVersion = await draftEveryFile(fixture);
@@ -161,6 +164,7 @@ export const skillPublicationScalingScenarios = [
   },
   {
     name: "discard a skill draft",
+    budget: { maxStatements: 10, maxTransactionRoundTrips: 4 },
     definition: discardDraft,
     measure: async (fixture: SkillFixture) => {
       const expectedCopyVersion = await draftEveryFile(fixture);

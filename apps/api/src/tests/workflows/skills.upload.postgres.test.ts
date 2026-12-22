@@ -1,5 +1,4 @@
 import { and, eq } from "drizzle-orm";
-import * as v from "valibot";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -10,67 +9,17 @@ import {
   auditLogs,
 } from "@/api/db/schema";
 import uploadSkill from "@/api/handlers/skills/upload";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import {
-  installedNotice,
-  NOTICE_SKILL,
-  NOTICE_SKILL_SOURCE,
-  withSkillLibraryWorkflow,
-} from "@/api/tests/helpers/skill-library-workflow";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { seedSkillExportScaling } from "@/api/tests/read-scaling/skill-export";
 
 testPostgresWriteWorkflow(
   uploadSkill,
-  "a member refused a team upload adds the same package to their own skills, in use at once",
-  async (verify, databaseUrl) => {
-    await withSkillLibraryWorkflow(
-      databaseUrl,
-      async ({ context, read, before, seededIds, withSkill }) => {
-        const input = (scope: "private" | "team") =>
-          createTestHandlerContext<Parameters<typeof uploadSkill.handler>[0]>({
-            ...context,
-            body: v.parse(uploadSkill.config.body, {
-              file: new File([NOTICE_SKILL_SOURCE], "SKILL.md", {
-                type: "text/markdown",
-              }),
-              scope,
-            }),
-          });
-        await verify({
-          read,
-          before,
-          refused: input("team"),
-          refusal: {
-            code: 403,
-            response: {
-              message: "Only admins and owners can install team skills",
-            },
-          },
-          retry: input("private"),
-          seededIds,
-          createdResponse: {
-            idKey: "id",
-            expected: (id) => ({
-              id,
-              name: NOTICE_SKILL.name,
-              skippedFiles: [],
-            }),
-          },
-          created: (id) => withSkill(id, installedNotice("upload")),
-        });
-      },
-    );
-  },
-  "STELLA_RUN_POSTGRES_TESTS",
-);
-
-testPostgresWriteWorkflow(
-  uploadSkill,
-  "a member cannot install a pack for the team, and their own install stores its files without archiver metadata",
+  "a member cannot install a pack for the team, and their own install stores its files without archiver metadata, in use at once",
   async (verify, databaseUrl) => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const {
@@ -116,6 +65,8 @@ testPostgresWriteWorkflow(
                   userId: agentSkills.userId,
                   scope: agentSkills.scope,
                   origin: agentSkills.origin,
+                  enabled: agentSkills.enabled,
+                  publication: agentSkills.publication,
                   name: agentSkills.name,
                   body: agentSkills.body,
                 })
@@ -152,6 +103,7 @@ testPostgresWriteWorkflow(
             userId,
             scope: "private",
             origin: "authored",
+            ...INSTALLED_SKILL_USE,
             name: "Export scaling",
             body: "Read the references.",
           },
@@ -187,6 +139,7 @@ testPostgresWriteWorkflow(
                 userId,
                 scope: "private",
                 origin: "upload",
+                ...INSTALLED_SKILL_USE,
                 name: "filing-review",
                 body: "Check the deadline.",
               },

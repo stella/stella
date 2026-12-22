@@ -104,11 +104,12 @@ afterAll(async () => {
 const safeDb = () =>
   asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, ids.userAdmin));
 
-const context = <TContext>(fields: {
-  body?: unknown;
-  params?: unknown;
-  query?: unknown;
-}): TContext =>
+const context = <TContext>(
+  fields: Pick<
+    Parameters<typeof skillHandlerContext<TContext>>[0],
+    "body" | "params" | "query"
+  >,
+): TContext =>
   skillHandlerContext<TContext>({
     featureAccessSnapshot: buildFeatureAccessSnapshot({
       enrolments: [
