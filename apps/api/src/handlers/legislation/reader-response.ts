@@ -8,6 +8,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
+import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 import { statuteChangeCountsSchema } from "@stll/api-contract/statute-version-changes";
 import { documentAstSchema } from "@stll/legal-ast/document-ast";
 import {
@@ -32,6 +33,7 @@ import {
   LEGISLATION_AMENDMENT_LEGACY_CHANNEL,
 } from "@/api/lib/legal-search/legislation-amendment-observations";
 import {
+  AMENDMENTS_NOT_TRACKED,
   LEGISLATION_AMENDMENT_PAGE_MAX,
   type readLegislationAmendments,
   type readLegislationAmendmentSnapshot,
@@ -202,8 +204,12 @@ const statuteAmendmentPageSchema = v.object({
     ),
     v.maxLength(LEGISLATION_AMENDMENT_PAGE_MAX),
   ),
-  observedAt: boundedString(32),
+  /** When the publisher's relations were last read; null where none were. */
+  observedAt: nullableBoundedString(32),
   coverage: v.union([
+    // No publisher relation was read for the act: the empty list says nothing
+    // about its amendments.
+    v.object({ type: v.literal("not-tracked") }),
     v.object({
       ...amendmentCoverageSchema.options[0].entries,
       aggregation: v.optional(amendmentCoverageAggregationSchema),
@@ -228,7 +234,7 @@ export type StatuteAmendmentPage = v.InferOutput<
 // still pass the closed response schema.
 const projectedCoverageReport = (
   coverage: LegislationAmendmentCoverage,
-): StatuteAmendmentPage["coverage"] => {
+): v.InferOutput<typeof amendmentCoverageSchema> => {
   switch (coverage.type) {
     case "complete":
       return { type: "complete" };
@@ -440,9 +446,9 @@ export const projectStatuteAmendments = ({
   addresses,
   page,
   snapshot,
-}: ProjectStatuteAmendmentsOptions): StatuteAmendmentPage | null => {
+}: ProjectStatuteAmendmentsOptions): StatuteAmendmentPage => {
   if (snapshot === null) {
-    return null;
+    return AMENDMENTS_NOT_TRACKED;
   }
   const coverage = snapshot.coverage;
   return {
@@ -501,7 +507,7 @@ const statuteVersionSchema = v.object({
   /** The version list tests no date, so no row here is `dated_wording`. */
   wordingCheck: wordingCheckSchema,
   isDefault: v.boolean(),
-  amendedBy: v.union([statuteAmendmentPageSchema, v.null()]),
+  amendedBy: statuteAmendmentPageSchema,
   /**
    * What this consolidation changed against the eligible one before it;
    * null for the first, for one not yet counted, and for one whose wording
@@ -533,10 +539,10 @@ export const statuteVersionsSuccessResponseSchema = v.pipe(
 export const statuteReaderSuccessResponseSchema = v.object({
   ...versionFields,
   wordingCheck: wordingCheckSchema,
-  pendingChanges: v.union([statuteAmendmentPageSchema, v.null()]),
+  pendingChanges: statuteAmendmentPageSchema,
   createdAt: boundedString(32),
   updatedAt: boundedString(32),
-  citationCaseCount: v.union([v.number(), v.null()]),
+  citedBy: statuteCitedBySchema,
   allowsDerivedAi: v.boolean(),
   sections: v.union([
     v.array(
@@ -655,13 +661,12 @@ export const provisionPreviewSuccessResponseSchema = v.object(
 );
 
 type Version = v.InferOutput<typeof statuteVersionSchema>;
-type VersionRow = Omit<Version, "wordingCheck" | "amendedBy" | "changes"> & {
-  amendedBy?: StatuteAmendmentPage | null;
+type VersionRow = Omit<Version, "wordingCheck" | "changes"> & {
   changes?: StatuteChangeCounts | null;
 };
 export const projectStatuteVersion = (row: VersionRow): Version => ({
   wordingCheck: wordingCheck(row, null),
-  amendedBy: row.amendedBy ?? null,
+  amendedBy: row.amendedBy,
   changes: row.changes ?? null,
   id: row.id,
   expressionKind: row.expressionKind,
@@ -689,11 +694,7 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
 });
 
 type Reader = v.InferOutput<typeof statuteReaderSuccessResponseSchema>;
-type ReaderRow = Omit<
-  Reader,
-  "wordingCheck" | "createdAt" | "updatedAt" | "pendingChanges"
-> & {
-  pendingChanges?: StatuteAmendmentPage | null;
+type ReaderRow = Omit<Reader, "wordingCheck" | "createdAt" | "updatedAt"> & {
   createdAt: Date;
   updatedAt: Date;
 };
@@ -708,16 +709,17 @@ export const projectStatuteReader = (
     ...metadata
   } = projectStatuteVersion({
     ...row,
+    amendedBy: AMENDMENTS_NOT_TRACKED,
     isDefault: false,
   });
   return {
     ...metadata,
     wordingCheck: wordingCheck(row, asOf),
-    pendingChanges: row.pendingChanges ?? null,
+    pendingChanges: row.pendingChanges,
     documentAst: row.documentAst,
     fulltext: row.fulltext,
     documentWindow: row.documentWindow,
-    citationCaseCount: row.citationCaseCount,
+    citedBy: row.citedBy,
     allowsDerivedAi: row.allowsDerivedAi,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

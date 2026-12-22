@@ -504,6 +504,7 @@ export function PublicCaseLawIndex() {
     total: searchTotal,
   });
   const decisions = pageDecisions(pageData);
+  const hasLaterRows = decisions.length === 0 && pager.nextPage !== null;
 
   // Next draws the moment it is pressed: the page after this one is fetched
   // as soon as this one is on screen.
@@ -770,7 +771,8 @@ export function PublicCaseLawIndex() {
     query: queryInput,
     resultCount: decisions.length,
     isFirstPage: pager.currentPage === 1,
-    rowsAnswerQuery: rows === "rows",
+    // An empty page with rows behind it has not answered the query yet.
+    rowsAnswerQuery: rows === "rows" && !hasLaterRows,
     search: { ...search, ...rewriteState },
     searchNavigation,
     searchRefinedQuery,
@@ -814,7 +816,7 @@ export function PublicCaseLawIndex() {
       },
     },
     phase: rows,
-    resultCount: decisions.length,
+    answeredEmpty: decisions.length === 0 && !hasLaterRows,
     unavailable: isSearchUnavailable,
     isTextSearch: intent.type === "text",
     noResults: {
@@ -894,6 +896,7 @@ export function PublicCaseLawIndex() {
               expectedRowCount={pageSize}
               findHighlight={find.highlight}
               firstRowNumber={(pager.currentPage - 1) * pageSize + 1}
+              hasLaterRows={hasLaterRows}
               isLoading={rows === "skeleton"}
               isRefreshing={isRefreshing}
               layout={layout}

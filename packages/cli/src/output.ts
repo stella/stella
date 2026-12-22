@@ -509,14 +509,17 @@ const fitWidths = (
 const renderTable = ({
   items,
   columns,
+  hasNextPage,
   width,
 }: {
   items: readonly unknown[];
   columns: readonly string[] | undefined;
+  /** A cursor follows, so an empty page is not an empty result. */
+  hasNextPage: boolean;
   width: number | undefined;
 }): string => {
   if (items.length === 0) {
-    return "(no results)";
+    return hasNextPage ? "(no results on this page)" : "(no results)";
   }
   const first = items.at(0);
   const allCols = columns ?? (isRecord(first) ? Object.keys(first) : ["value"]);
@@ -645,7 +648,7 @@ const renderComposite = (
     blocks.push(
       rows.length === 0
         ? `${section.title}: none`
-        : `${section.title}\n${renderTable({ items: rows, columns: headers, width })}`,
+        : `${section.title}\n${renderTable({ items: rows, columns: headers, hasNextPage: false, width })}`,
     );
   }
   return blocks.join("\n\n");
@@ -781,7 +784,7 @@ export const renderResult = ({
     }
   } else {
     writers.stdout(
-      `${renderTable({ items: plan.items, columns: plan.columns, width })}\n`,
+      `${renderTable({ items: plan.items, columns: plan.columns, hasNextPage: plan.nextCursor !== null, width })}\n`,
     );
   }
   if (!allActive && plan.nextCursor !== null) {

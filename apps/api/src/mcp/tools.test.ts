@@ -160,6 +160,7 @@ import {
 } from "@/api/lib/legal-search/corpus-search-cursor";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { resolveLegislationAmendmentEffect } from "@/api/lib/legal-search/legislation-amendment-observations";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
@@ -931,9 +932,13 @@ const createStatuteReadResult = ({
   allowsDerivedAi = true,
 }: { allowsDerivedAi?: boolean } = {}) => ({
   wordingCheck: "dated_wording",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   allowsDerivedAi,
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "partly_tracked" as const,
+  },
   country: "CZE",
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   documentAst: createStatuteAst(),
@@ -978,6 +983,7 @@ const createStatuteVersionsPage = () => ({
       status: "unknown",
       versionValidFrom: "2014-01-01",
       versionValidTo: null,
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       ...EFFECTIVE_LABEL,
     },
     {
@@ -985,6 +991,7 @@ const createStatuteVersionsPage = () => ({
       status: "historical",
       versionValidFrom: "2012-03-22",
       versionValidTo: "2013-12-31",
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       ...EFFECTIVE_LABEL,
     },
   ],
@@ -1757,7 +1764,7 @@ describe("OpenAI-compatible MCP tools", () => {
         queries: {
           type: "array",
           description:
-            "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
+            "Several phrasings of ONE question, at most 5. One phrasing is valid. Results merge and deduplicate within each page. Omit queries and pass provision to list decisions with a recorded link to the provision, by authority or date, paged without a total.",
           items: { type: "string", minLength: 1, maxLength: 500 },
           minItems: 1,
           maxItems: 5,
@@ -6766,10 +6773,10 @@ describe("OpenAI-compatible MCP tools", () => {
         versionValidFrom: "2014-01-01",
         versionValidTo: null,
         ...EFFECTIVE_LABEL,
-        pendingChanges: null,
+        pendingChanges: AMENDMENTS_NOT_TRACKED,
         versions: [
           {
-            amendedBy: null,
+            amendedBy: AMENDMENTS_NOT_TRACKED,
             documentId: STATUTE_ID,
             resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
             status: "unknown",
@@ -6778,7 +6785,7 @@ describe("OpenAI-compatible MCP tools", () => {
             ...EFFECTIVE_LABEL,
           },
           {
-            amendedBy: null,
+            amendedBy: AMENDMENTS_NOT_TRACKED,
             documentId: STATUTE_PRIOR_ID,
             resourceName: `stella://resource/legislation_document/id=${STATUTE_PRIOR_ID}`,
             status: "historical",
@@ -6927,7 +6934,10 @@ describe("OpenAI-compatible MCP tools", () => {
         expect(parseToolPayload(result)).toMatchObject({
           statute: {
             pendingChanges: expectedChanges,
-            versions: [{ amendedBy: expectedChanges }, { amendedBy: null }],
+            versions: [
+              { amendedBy: expectedChanges },
+              { amendedBy: AMENDMENTS_NOT_TRACKED },
+            ],
           },
         });
         expect(result.structuredContent).toMatchObject({
@@ -8119,6 +8129,37 @@ describe("OpenAI-compatible MCP tools", () => {
         nextTextCursor: expect.any(String),
       })),
     );
+  });
+
+  test("read_statute_provisions does not blame the eli for a consolidation it no longer holds", async () => {
+    readLegislationProvisionVersionsMock.mockResolvedValue([]);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            {
+              anchor: PROVISION_ANCHOR,
+              consolidation_id: STATUTE_ID,
+              eli: STATUTE_ELI,
+            },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [
+        {
+          basis: { read: "document", completeness: "unchecked" },
+          message: "This wording is unavailable. Retry with read_statute.",
+          status: "not_found",
+        },
+      ],
+    });
+    expect(readVersionBlocksMock).not.toHaveBeenCalled();
   });
 
   test("read_statute_provisions refuses a document handle with as_of", async () => {

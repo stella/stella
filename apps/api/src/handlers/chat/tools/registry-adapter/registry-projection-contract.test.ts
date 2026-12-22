@@ -69,6 +69,7 @@ import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   SOFT_LAW_DOCUMENT_CLASS,
@@ -411,7 +412,7 @@ const recordOutboundFetches = async <TResult>(
  */
 const statuteDocumentFixture = (documentId: string) => ({
   wordingCheck: "dated_wording",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   id: documentId,
   eli: "/eli/cz/sb/2012/89",
   slug: "89-2012-sb-obcansky-zakonik",
@@ -434,7 +435,11 @@ const statuteDocumentFixture = (documentId: string) => ({
   documentUrl: null,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "partly_tracked" as const,
+  },
   allowsDerivedAi: true,
   documentAst: {
     blocks: provisionBlocksFixture(),
@@ -2687,6 +2692,7 @@ const CONTRACT_CORPUS = {
               expressionKind: "consolidation" as const,
               windowDisposition: "effective" as const,
               windowDispositionBasis: null,
+              amendedBy: AMENDMENTS_NOT_TRACKED,
             },
           ],
           nextCursor: null,

@@ -1718,7 +1718,8 @@ export const SearchDialog = ({
   const resultsStatus = resolveSearchResultsStatus({
     hasActiveSearch,
     hasQuery,
-    hasResults,
+    // An empty page with another behind it is loaded on, not answered.
+    hasResults: hasResults || (hasActiveSearch && hasNextPage),
     hasUnavailableSelectedType,
     hasVisibleSearch: scopeVisibility.visibleSearch,
     isBlockingSearchError,

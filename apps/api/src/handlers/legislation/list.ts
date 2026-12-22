@@ -12,6 +12,7 @@ import type { LegislationListValidity } from "@stll/api-contract/legislation-sta
 import { STATUTE_TITLE_QUERY_MAX_BYTES } from "@stll/api-contract/limits";
 import { MAGYAR_KOZLONY_NUMBERED_WORK_PATTERN } from "@stll/api-contract/magyar-kozlony-designation";
 import { isPublicCountry } from "@stll/api-contract/public-country-capability";
+import { statuteCitedBy } from "@stll/api-contract/statute-citation-tracking";
 import { STATUTE_ELI_IDENTITY_PATTERN } from "@stll/api-contract/statute-identity";
 import {
   STATUTE_LIST_SORT_KEY_KINDS,
@@ -634,8 +635,13 @@ export const listStatutesHandler = async (
         sortKey: _sortKey,
         titleSortKey: _titleSortKey,
         validFromKey: _validFromKey,
+        citationCaseCount,
         ...item
-      }) => projectStatuteListItem(item),
+      }) =>
+        projectStatuteListItem({
+          ...item,
+          citedBy: statuteCitedBy(item.country, citationCaseCount),
+        }),
     ),
   };
 };

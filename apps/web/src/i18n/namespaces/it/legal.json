@@ -1605,7 +1605,6 @@
     "citingDecisionShowSnippet": "Mostra il passaggio completo",
     "citingDecisionsCourtPlaceholder": "Tutte le autorità giudiziarie",
     "citingDecisionsFilterPlaceholder": "Filtra le pronunce caricate",
-    "citingDecisionsNone": "Nessuna decisione cita ancora questa disposizione.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {# decisione mostrata} many {# decisioni mostrate} other {# decisioni mostrate}} (le prime {limit} per numero di menzioni di questa disposizione).",
     "citingDecisionsSortCitations": "Menzioni di questa disposizione",
     "citingDecisionsSortDate": "Data della decisione",

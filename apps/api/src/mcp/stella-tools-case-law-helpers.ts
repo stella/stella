@@ -1209,7 +1209,7 @@ type ListSearchCaseLawProvisionOptions = {
 };
 
 /**
- * A provision with no queries: the complete list of decisions citing it, one
+ * A provision with no queries: decisions with a recorded link to it, one
  * page at a time, in the same result shape a search returns. The cursor is
  * the list's own, passed through unchanged.
  */
