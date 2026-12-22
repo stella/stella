@@ -325,14 +325,15 @@ if (!databaseUrl || !runPostgresTests) {
       }
     });
 
-    test("detail alternates prefer documents and both reads exclude withdrawn versions", async () => {
+    test("detail and page alternates offer one work's versions with their documents, never same-language decisions or withdrawn versions", async () => {
       const ids = [
         await insertDecision(null),
         await insertDecision("Document"),
       ].toSorted();
-      const lowId = ids.at(0) ?? panic("Expected the first duplicate");
-      const highId = ids.at(1) ?? panic("Expected the second duplicate");
+      const lowId = ids.at(0) ?? panic("Expected the first Czech decision");
+      const highId = ids.at(1) ?? panic("Expected the second Czech decision");
       const englishId = await insertDecision("English document");
+      const germanId = await insertDecision(null);
       const withdrawnId = await insertDecision(null);
       const languageGroupKey = `detail-alternates-${suffix}`;
       await db
@@ -349,6 +350,10 @@ if (!databaseUrl || !runPostgresTests) {
         .where(eq(caseLawDecisions.id, englishId));
       await db
         .update(caseLawDecisions)
+        .set({ languageGroupKey, language: "de", fulltext: "" })
+        .where(eq(caseLawDecisions.id, germanId));
+      await db
+        .update(caseLawDecisions)
         .set({
           languageGroupKey,
           language: "fr",
@@ -361,28 +366,34 @@ if (!databaseUrl || !runPostgresTests) {
             languageGroupKey,
           ]),
       );
+      // The two Czech rows are two decisions of one docket, so neither is a
+      // version of the English and German work.
       expect(collection.map(({ id, language }) => ({ id, language }))).toEqual([
-        { id: lowId, language: "cs" },
+        { id: germanId, language: "de" },
         { id: englishId, language: "en" },
       ]);
-      const detail = await caseLawPublicReadDb(
-        async (tx) =>
-          await listPublicDecisionLanguageAlternates({
-            tx,
-            languageGroupKey,
-            countries: ["CZE"],
-          }),
-      );
+      const detailOf = async (decisionId: string) =>
+        await caseLawPublicReadDb(
+          async (tx) =>
+            await listPublicDecisionLanguageAlternates({
+              tx,
+              decisionId,
+              languageGroupKey,
+              countries: ["CZE"],
+            }),
+        );
       expect(
-        detail.map(({ id, language, hasDocument }) => ({
+        (await detailOf(englishId)).map(({ id, language, hasDocument }) => ({
           id,
           language,
           hasDocument,
         })),
       ).toEqual([
-        { id: highId, language: "cs", hasDocument: true },
+        { id: germanId, language: "de", hasDocument: false },
         { id: englishId, language: "en", hasDocument: true },
       ]);
+      expect(await detailOf(lowId)).toEqual([]);
+      expect(await detailOf(highId)).toEqual([]);
     });
   });
 }

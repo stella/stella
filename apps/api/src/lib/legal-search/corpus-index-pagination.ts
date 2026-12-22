@@ -155,7 +155,7 @@ export type SearchCursor = {
    * earlier windows already showed. A window move hands them on, because a
    * group's deeper member in the next window would otherwise show it again;
    * the ranker leaves them out. Proven singletons need no token.
-   * Absent before any window has moved.
+   * The first window also excludes any judgments pinned above the text results.
    */
   excludedGroups?: readonly string[] | undefined;
 };
@@ -217,8 +217,8 @@ export type CorpusCandidateRankingInput =
     };
 
 /**
- * What the ranker must leave out of a ranking: the groups earlier windows of
- * the chain already showed (`SearchCursor.excludedGroups`). Handed to the
+ * Groups the ranker leaves out because a pin or an earlier window already
+ * showed them (`SearchCursor.excludedGroups`). Handed to the
  * ranker with every call rather than closed over from the request, because a
  * page may walk windows the request's own cursor never named: one addressed
  * by offset, or one that read past windows holding nothing to show.
@@ -284,6 +284,7 @@ const windowEdgeScore = (
 };
 
 type RankingScopeOptions = {
+  carriedGroups: ReadonlySet<string>;
   cursor: SearchCursor | null;
   passages: Pick<
     ReturnType<typeof appliedPassages>,
@@ -298,11 +299,12 @@ export type CorpusScannedUpperScores =
 
 /** The scope of a whole ranking; a lazy one adds its `demand`. */
 const rankingScopeOf = ({
+  carriedGroups,
   cursor,
   passages,
   unseenScoreUpperBound,
 }: RankingScopeOptions): CorpusIndexRankingScope => ({
-  excludedGroups: new Set(cursor?.excludedGroups),
+  excludedGroups: carriedGroups,
   // No hit of a later window scores as high as its edge, so a cursor there
   // with that score was cut at the edge.
   shownHitId:
@@ -356,6 +358,8 @@ type CorpusIndexSearchPageInput<TContext> = {
   query: string;
   limit: number;
   parsedCursor: SearchCursor | null;
+  /** Groups already displayed above the first page, carried by later cursors. */
+  excludedGroups?: readonly string[] | undefined;
   /**
    * Results of the cursor chain a page addressed by number passes over before
    * its first row. Only a page without a cursor has one: a cursor already
@@ -1151,7 +1155,17 @@ const groupsPastWindow = (
     : [...groups];
 };
 
+const carriedGroupsOf = ({
+  parsedCursor,
+  excludedGroups,
+}: Pick<
+  CorpusIndexSearchPageInput<unknown>,
+  "parsedCursor" | "excludedGroups"
+>) =>
+  new Set(parsedCursor === null ? excludedGroups : parsedCursor.excludedGroups);
+
 type ResolveCorpusSearchCursorOptions = {
+  carriedGroups: ReadonlySet<string>;
   parsedCursor: SearchCursor | null;
   sort: SearchSort;
   pageRanked: readonly RankedHit[];
@@ -1175,6 +1189,7 @@ type ResolveCorpusSearchCursorOptions = {
 // be sized above (the chunker's is a hostile-input bound, orders of
 // magnitude higher).
 const resolveCorpusSearchCursor = ({
+  carriedGroups,
   parsedCursor,
   sort,
   pageRanked,
@@ -1188,7 +1203,6 @@ const resolveCorpusSearchCursor = ({
   unseenScoreUpperBound,
 }: ResolveCorpusSearchCursorOptions): CorpusIndexScanStop => {
   const lastEmitted = pageRanked.at(-1);
-  const carriedGroups = new Set(parsedCursor?.excludedGroups);
   const windowStart = parsedCursor?.windowStart ?? 0;
   if (hasMoreInWindow || (!roundCapHit && windowCanContinue)) {
     // A scan that stopped short of its cap with nothing to show was answered
@@ -1622,6 +1636,7 @@ const readWindowPage = async <TContext>({
   limit,
   order,
   parsedCursor,
+  excludedGroups,
   scanTransport,
   maxRounds = LIMITS.corpusIndexSearchMaxRounds,
   snippetFields,
@@ -1639,7 +1654,9 @@ const readWindowPage = async <TContext>({
   const { candidates, passageClauseById, copyDayById, bestScoreById } =
     passages;
   const demand = admitLazily ? pageRankingDemand(limit, parsedCursor) : null;
+  const carriedGroups = carriedGroupsOf({ parsedCursor, excludedGroups });
   const wholeScope = rankingScopeOf({
+    carriedGroups,
     cursor: parsedCursor,
     passages,
     unseenScoreUpperBound,
@@ -1771,6 +1788,7 @@ const readWindowPage = async <TContext>({
     startOffset < totalHits &&
     scanned < (await scanBudget());
   const stop = resolveCorpusSearchCursor({
+    carriedGroups,
     parsedCursor,
     sort: order.type,
     pageRanked,
@@ -2193,10 +2211,12 @@ const readBm25SearchPage = async <TContext>(
     },
   });
   hitDispositions.record({ malformed });
+  const carriedGroups = carriedGroupsOf(options);
   const ranking = passages.admit(
     await rankCandidates(
       candidates,
       rankingScopeOf({
+        carriedGroups,
         cursor: parsedCursor,
         passages,
         unseenScoreUpperBound: options.unseenScoreUpperBound,
@@ -2225,7 +2245,7 @@ const readBm25SearchPage = async <TContext>(
               windowStart: 0,
               rankingMode: "bm25-ratio",
             },
-            parsedCursor?.excludedGroups,
+            [...carriedGroups],
           ),
         }
       : universeEnd;

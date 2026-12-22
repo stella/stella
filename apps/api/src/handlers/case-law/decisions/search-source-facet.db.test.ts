@@ -40,9 +40,7 @@ let readFacet: (
   language?: string,
   query?: string,
 ) => Promise<{ value: string; count: number }[]>;
-let readExact: (
-  language?: string,
-) => Promise<{ value: string; count: number }[]>;
+let readExact: (language?: string) => { value: string; count: number }[];
 
 beforeAll(
   async () => {
@@ -62,8 +60,9 @@ beforeAll(
       if (sourceIndex === 3) {
         groupCount = cap + 37;
       }
+      // Each group is one judgment in two languages, in one source.
       return Array.from({ length: groupCount }, (_, groupIndex) => {
-        const key = `shared-${groupIndex}`;
+        const key = `${String(sourceIndex)}-group-${String(groupIndex)}`;
         return [
           {
             id: createSafeId<"caseLawDecision">(),
@@ -86,7 +85,7 @@ beforeAll(
         ];
       }).flat();
     });
-    // Null groups remain separate documents. A nonmatching earlier sibling
+    // Null groups remain separate documents. A nonmatching earlier version
     // cannot suppress a matching later version of the same judgment.
     const unmatched = {
       id: createSafeId<"caseLawDecision">(),
@@ -101,7 +100,18 @@ beforeAll(
       ...unmatched,
       id: createSafeId<"caseLawDecision">(),
       caseNumber: "matched",
+      language: "en",
     });
+    // One docket's two decisions in one language share a group key and are
+    // still two judgments.
+    rows.push(
+      ...["docket-1", "docket-2"].map((caseNumber) => ({
+        ...unmatched,
+        id: createSafeId<"caseLawDecision">(),
+        caseNumber,
+        languageGroupKey: "one-docket",
+      })),
+    );
     const singletons = ["singleton-1", "singleton-2"].map((caseNumber) => ({
       id: createSafeId<"caseLawDecision">(),
       sourceId: smallSource,
@@ -156,21 +166,37 @@ beforeAll(
           count: Number(row["count"]),
         }));
       });
-    readExact = async (language) =>
-      await withPublicLawReaderRole(db, async (tx) => {
-        const result = await tx.execute(sql`
-      SELECT d.source_id::text AS value, count(distinct coalesce(d.language_group_key, d.id::text))::int AS count
-      FROM case_law_published_decisions d
-      JOIN case_law_search_documents sd ON sd.decision_id = d.id
-      WHERE sd.tsv @@ plainto_tsquery('simple', 'facetword')
-        ${language === undefined ? sql`` : sql`AND d.language = ${language}`}
-      GROUP BY d.source_id
-    `);
-        return result.rows.map((row) => ({
-          value: String(row["value"]),
-          count: Number(row["count"]),
-        }));
-      });
+    // The judgments each source holds, counted off the fixture: a row is a
+    // version of its group's work when no other row of the group shares its
+    // language; any other row is a judgment of its own.
+    const judgmentOf = (row: (typeof decisions)[number]) =>
+      row.languageGroupKey === null ||
+      decisions.some(
+        (other) =>
+          other.id !== row.id &&
+          other.languageGroupKey === row.languageGroupKey &&
+          other.language === row.language,
+      )
+        ? row.id
+        : row.languageGroupKey;
+    readExact = (language) => {
+      const judgments = new Map<string, Set<string>>();
+      for (const row of decisions) {
+        if (
+          row.id === unmatched.id ||
+          (language !== undefined && row.language !== language)
+        ) {
+          continue;
+        }
+        const held = judgments.get(row.sourceId) ?? new Set<string>();
+        held.add(judgmentOf(row));
+        judgments.set(row.sourceId, held);
+      }
+      return [...judgments].map(([value, held]) => ({
+        value,
+        count: held.size,
+      }));
+    };
   },
   { timeout: 120_000 },
 );
@@ -183,7 +209,7 @@ test.each([undefined, "cs", "en"])(
   "source counts preserve matching judgments under language %s",
   async (language) => {
     const exact = new Map(
-      (await readExact(language)).map(({ value, count }) => [value, count]),
+      readExact(language).map(({ value, count }) => [value, count]),
     );
     const capped = await readFacet(language);
     expect(capped).toHaveLength(sources.length);
@@ -241,7 +267,11 @@ test.each([undefined, "cs", "en"])(
       );
     }
     expect(projected.find(({ value }) => value === smallSource)?.count).toBe(
-      language === "en" ? 2 : 5,
+      new Map([
+        [undefined, 7],
+        ["cs", 6],
+        ["en", 3],
+      ]).get(language),
     );
     for (const source of [belowSource, atSource]) {
       expect(projected.find(({ value }) => value === source)?.countType).toBe(

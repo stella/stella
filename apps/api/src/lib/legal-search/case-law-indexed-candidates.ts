@@ -47,6 +47,13 @@ export type ServableCaseLawCopy = {
    * for every other court. The index stores none.
    */
   instance: DecisionInstance | null;
+  /**
+   * The key that folds the decision with the other versions of its work, or
+   * null when it stands alone (`workGroupKeySql`). Read here rather than off
+   * the index, whose stored group key also groups distinct decisions of one
+   * docket.
+   */
+  workGroupKey: string | null;
 };
 
 /** The candidate row, in the shape the database read returns it. */
@@ -57,7 +64,7 @@ export type IndexedCaseLawCandidateRow = {
   country: string;
   courtId: string | null;
   instance: DecisionInstance | null;
-  languageGroupKey: string | null;
+  workGroupKey: string | null;
   appliedRevision: CorpusProjectionRevision;
   appliedGeneration: string;
   canRecur: boolean;
@@ -88,7 +95,7 @@ const boundedInteger = (
  */
 export type CaseLawRankingSignals = Omit<
   IndexedCaseLawCandidateRow,
-  "id" | "appliedRevision" | "appliedGeneration" | "instance"
+  "id" | "appliedRevision" | "appliedGeneration" | "instance" | "workGroupKey"
 >;
 
 /**
@@ -112,17 +119,13 @@ export const caseLawRankingSignalsOf = (
   const court = fields["court"];
   const country = fields["jurisdiction"];
   const courtId = optionalText(fields[CASE_LAW_RANKING_SIGNAL_FIELDS.courtId]);
-  const languageGroupKey = optionalText(
-    fields[CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey],
-  );
   if (
     bucket === null ||
     passageCount === null ||
     typeof shared !== "boolean" ||
     typeof court !== "string" ||
     typeof country !== "string" ||
-    courtId === undefined ||
-    languageGroupKey === undefined
+    courtId === undefined
   ) {
     return null;
   }
@@ -131,7 +134,6 @@ export const caseLawRankingSignalsOf = (
     court,
     country,
     courtId,
-    languageGroupKey,
     canRecur: passageCount !== 1 || shared,
   };
 };
@@ -157,6 +159,7 @@ export const indexedCaseLawCandidateRow = (
         id: copy.id,
         ...signals,
         instance: copy.instance,
+        workGroupKey: copy.workGroupKey,
         appliedRevision: copy.appliedRevision,
         appliedGeneration: copy.appliedGeneration,
       };

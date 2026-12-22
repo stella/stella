@@ -53,6 +53,7 @@ import {
 } from "@/api/handlers/case-law/decisions/search";
 import type { ProvisionRank } from "@/api/handlers/case-law/decisions/search";
 import { NO_HIT_TERMS } from "@/api/handlers/case-law/decisions/search-relaxed";
+import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -731,7 +732,7 @@ test("the blend read carries what ranking and the fold need, and nothing a card 
       "courtId",
       "id",
       "instance",
-      "languageGroupKey",
+      "workGroupKey",
     ]);
   }
 });
@@ -1471,7 +1472,7 @@ test.each([
 const PARTIAL_QUERY = "qzvprvni qzvdruhe";
 const PARTIAL_WORD = "qzvprvni";
 
-const withPartialMatches = async (
+const withIndexedDecisions = async (
   count: number,
   run: (ids: readonly SafeId<"caseLawDecision">[]) => Promise<void>,
 ) => {
@@ -1552,13 +1553,13 @@ const withPartialMatches = async (
 };
 
 /**
- * The index path over the given decisions with an engine stand-in: the strict
- * scan finds nothing, the relaxed scan pages through every decision in a
- * stable score order, and each decision holds the first word only.
+ * The engine returns the supplied text matches in stable order. For the
+ * partial query only, they hold just the first word and miss the strict scan.
  */
-const indexPartialSearch = async (
+const indexFixtureSearch = async (
   ids: readonly SafeId<"caseLawDecision">[],
   limit: number,
+  searchQuery = PARTIAL_QUERY,
 ) => {
   const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
   const resolution = corpusIndexReadTarget({
@@ -1576,11 +1577,11 @@ const indexPartialSearch = async (
   const scoredSpy = spyOn(engine, "scoredSearch").mockImplementation(
     async ({ from, size }) => {
       scans += 1;
-      // The first scan is the strict one, which no decision satisfies.
-      const window = scans === 1 ? [] : ordered.slice(from, from + size);
+      const strictMiss = searchQuery === PARTIAL_QUERY && scans === 1;
+      const window = strictMiss ? [] : ordered.slice(from, from + size);
       return await Promise.resolve(
         Result.ok({
-          numHits: scans === 1 ? 0 : ordered.length,
+          numHits: strictMiss ? 0 : ordered.length,
           hits: window.map((id) => ({
             fields: { document_id: id, anchor_id: `${id}-p` },
             score: ordered.length - ordered.indexOf(id),
@@ -1640,7 +1641,7 @@ const indexPartialSearch = async (
   );
   try {
     const result = await searchCorpusIndexDecisions({
-      body: { country: "CZE", query: PARTIAL_QUERY, limit },
+      body: { country: "CZE", query: searchQuery, limit },
       caseLawDb,
       observer: "unobserved",
       dependencies: {
@@ -1675,6 +1676,44 @@ const indexPartialSearch = async (
   }
 };
 
+test("a limit-one pin leaves the other judgment on the same docket in the text results", async () => {
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    await withIndexedDecisions(2, async (ids) => {
+      const [pin, match] = ids;
+      if (pin === undefined || match === undefined) {
+        panic("Expected two docket decisions");
+      }
+      const db = drizzle({ client });
+      const docket = "25 Cdo 1234/2019";
+      await db
+        .update(caseLawDecisions)
+        .set({
+          caseNumber: docket,
+          citationKey: citationKeyOf(docket),
+          languageGroupKey: "pin-docket",
+        })
+        .where(inArray(caseLawDecisions.id, ids));
+      await db
+        .update(caseLawDecisions)
+        .set({ citationAuthority: 100 })
+        .where(eq(caseLawDecisions.id, pin));
+      const page = await indexFixtureSearch(
+        [match],
+        1,
+        `${PARTIAL_WORD} ${docket} hypoteka`,
+      );
+      expect(page.hits.map(({ decisionId }) => decisionId)).toEqual([
+        pin,
+        match,
+      ]);
+      expect(page.nextCursor).toBeNull();
+    });
+  } finally {
+    resetPublicCaseLawConfigForTesting(caseLawDb);
+  }
+});
+
 test("both search paths end the partial phase the same way for every set of matches", async () => {
   resetPublicCaseLawConfigForTesting(caseLawDb);
   try {
@@ -1684,7 +1723,7 @@ test("both search paths end the partial phase the same way for every set of matc
         fc.integer({ min: 0, max: 8 }),
         fc.integer({ min: 1, max: 3 }),
         async (count, limit) => {
-          await withPartialMatches(count, async (ids) => {
+          await withIndexedDecisions(count, async (ids) => {
             const postgres = await searchPostgresDecisions(
               { country: "CZE", query: PARTIAL_QUERY, limit },
               caseLawDb,
@@ -1692,7 +1731,7 @@ test("both search paths end the partial phase the same way for every set of matc
             if (!("hits" in postgres)) {
               panic("Expected a successful Postgres search");
             }
-            const index = await indexPartialSearch(ids, limit);
+            const index = await indexFixtureSearch(ids, limit);
             const read = (page: typeof postgres) => ({
               outcome: page.paginationOutcome,
               shown: page.hits.length,
@@ -1850,6 +1889,87 @@ test("a Postgres description alone reads its counts and no page", async () => {
   } finally {
     executedStatements.length = 0;
     resetPublicCaseLawConfigForTesting();
+  }
+});
+
+test("Postgres folds the versions of one work and counts one docket's same-language decisions apart", async () => {
+  const db = drizzle({ client });
+  const word = "docketfoldword";
+  const row = (language: string, languageGroupKey: string) => ({
+    id: createSafeId<"caseLawDecision">(),
+    sourceId,
+    caseNumber: "31 Cdo 5/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language,
+    languageGroupKey,
+    contentHash: `hash-${language}-${languageGroupKey}`,
+    fulltext: word,
+    metadata: {},
+  });
+  // One docket's two Czech decisions; one judgment in Czech and Slovak.
+  const docket = [row("cs", "pg-docket"), row("cs", "pg-docket")];
+  const work = [row("cs", "pg-work"), row("sk", "pg-work")];
+  const fixtures = [...docket, ...work];
+  const ids = fixtures.map(({ id }) => id);
+  await db.insert(caseLawDecisions).values(fixtures);
+  await db.insert(caseLawSearchDocuments).values(
+    fixtures.map(({ id, language }) => ({
+      decisionId: id,
+      language,
+      regconfig: "simple",
+      searchableText: word,
+      tsv: sql`to_tsvector('simple', ${word})`,
+    })),
+  );
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    const body = {
+      country: "CZE",
+      query: word,
+      facets: ["court" as const],
+    };
+    // One result a page, by cursor, to the end.
+    const shown: string[] = [];
+    let cursor: string | null | undefined;
+    for (const _page of fixtures) {
+      if (cursor === null) {
+        break;
+      }
+      const answered = await searchPostgresDecisions(
+        { ...body, limit: 1, ...(cursor === undefined ? {} : { cursor }) },
+        caseLawDb,
+      );
+      if (!("hits" in answered)) {
+        panic("Expected a successful Postgres search");
+      }
+      shown.push(...answered.hits.map(({ decisionId }) => decisionId));
+      cursor = answered.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    const whole = await searchPostgresDecisions(
+      { ...body, limit: 10 },
+      caseLawDb,
+    );
+    if (!("hits" in whole)) {
+      panic("Expected a successful Postgres search");
+    }
+
+    // Both docket decisions, and one version of the work.
+    expect(shown.toSorted()).toEqual(
+      whole.hits.map(({ decisionId }) => decisionId).toSorted(),
+    );
+    expect(shown.filter((id) => docket.some((d) => d.id === id))).toHaveLength(
+      2,
+    );
+    expect(shown.filter((id) => work.some((w) => w.id === id))).toHaveLength(1);
+    expect(whole.total).toEqual({ type: "exact", count: 3 });
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+    await db
+      .delete(caseLawSearchDocuments)
+      .where(inArray(caseLawSearchDocuments.decisionId, ids));
+    await db.delete(caseLawDecisions).where(inArray(caseLawDecisions.id, ids));
   }
 });
 
