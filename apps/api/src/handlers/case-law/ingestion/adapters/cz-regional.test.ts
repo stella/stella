@@ -954,6 +954,11 @@ describe("records no court decided are excluded on their document's word", () =>
   test.each([
     { metadata: {} },
     { uuid: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4", metadata: {} },
+    {
+      uuid: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+      metadata: {},
+      verdictText: "Decision",
+    },
     { uuid: "another-document", metadata: { courtCode: "NONE" } },
   ])("an inconclusive 200 response %j leaves the day owed", async (body) => {
     const { page } = await crawlMinistryDay(() => Response.json(body));

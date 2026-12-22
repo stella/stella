@@ -1187,6 +1187,17 @@ type CzRegionalRowCourt =
 
 const COURT_CODE_TOKEN = /^[\p{L}\p{N}]{1,16}$/u;
 
+const hasRecordMetadata = ({ metadata }: CzRegionalFinaldoc): boolean =>
+  [
+    metadata?.type,
+    metadata?.decisionAt,
+    metadata?.publishedAt,
+    metadata?.caseSubject,
+    metadata?.ecli,
+    metadata?.caseNumber?.registry,
+  ].some((value) => typeof value === "string" && value.trim().length > 0) ||
+  Number.isInteger(metadata?.caseNumber?.index);
+
 const czRegionalRowCourt = (
   item: CzRegionalApiItem,
   document: CzRegionalDocumentPayload | null,
@@ -1221,7 +1232,9 @@ const czRegionalRowCourt = (
     if (
       sourceDocumentId === undefined ||
       document.parsed.uuid !== sourceDocumentId ||
-      (stated === "" && !hasFinaldocText(document.parsed))
+      (stated === "" &&
+        (!hasFinaldocText(document.parsed) ||
+          !hasRecordMetadata(document.parsed)))
     ) {
       return { type: "court-unread", httpStatus: null };
     }
