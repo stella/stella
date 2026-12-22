@@ -34,26 +34,29 @@ export const contactExport = {
     type: "file",
     variants: CONTACT_EXPORT_FORMATS.map((format) => ({ format })),
     bind: ({ validateCsv }: { validateCsv: (value: unknown) => boolean }) => ({
-      200: (query: URLSearchParams) => {
-        const parsed = v.safeParse(exportQuery, Object.fromEntries(query));
-        if (!parsed.success || query.getAll("format").length > 1) {
-          return undeclared;
-        }
-        const variant = resolveContactExportVariant(parsed.output);
-        return {
-          type: "allowed",
-          mediaTypes: [variant.mediaType],
-          validate:
-            variant.format === "json"
-              ? (value: unknown) => v.is(contactExportSchema, value)
-              : validateCsv,
-          accepts:
-            variant.format === "json"
-              ? matchesContactExportEnvelope
-              : (value: unknown) =>
-                  typeof value === "string" && value.length > 0,
-        } as const;
-      },
+      200: {
+        type: "variant",
+        select: (query: URLSearchParams) => {
+          const parsed = v.safeParse(exportQuery, Object.fromEntries(query));
+          if (!parsed.success || query.getAll("format").length > 1) {
+            return undeclared;
+          }
+          const variant = resolveContactExportVariant(parsed.output);
+          return {
+            type: "allowed",
+            mediaTypes: [variant.mediaType],
+            validate:
+              variant.format === "json"
+                ? (value: unknown) => v.is(contactExportSchema, value)
+                : validateCsv,
+            accepts:
+              variant.format === "json"
+                ? matchesContactExportEnvelope
+                : (value: unknown) =>
+                    typeof value === "string" && value.length > 0,
+          } as const;
+        },
+      } as const,
     }),
   },
   encodeJsonFile: (payload: v.InferOutput<typeof contactExportSchema>) =>

@@ -37,17 +37,15 @@ type Answer = {
   readonly validate: (value: unknown, media: string) => boolean;
 };
 
+type Variant = {
+  readonly type: "variant";
+  readonly select: (query: URLSearchParams) => Answer | typeof undeclared;
+};
+
 type BrowserOperation = {
   method: string;
   path: string;
-  wire: Readonly<
-    Partial<
-      Record<
-        number,
-        Answer | ((query: URLSearchParams) => Answer | typeof undeclared)
-      >
-    >
-  >;
+  wire: Readonly<Partial<Record<number, Answer | Variant>>>;
 };
 
 const responseFor = (operation: BrowserOperation, request: BrowserRequest) => {
@@ -55,8 +53,8 @@ const responseFor = (operation: BrowserOperation, request: BrowserRequest) => {
     return refusal;
   }
   const answer = operation.wire[request.status];
-  return typeof answer === "function"
-    ? answer(request.query)
+  return answer?.type === "variant"
+    ? answer.select(request.query)
     : (answer ?? undeclared);
 };
 
