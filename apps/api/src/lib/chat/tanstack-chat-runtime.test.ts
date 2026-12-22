@@ -11,7 +11,7 @@ import type {
   StreamChunk,
   UIMessage,
 } from "@tanstack/ai";
-import { panic } from "better-result";
+import { panic, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -20,6 +20,7 @@ import {
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   chatMessageFromPersisted,
@@ -47,9 +48,11 @@ import type {
   PublicToolCallStartChunk,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import {
+  createScriptedTextAdapter,
   scriptedAdapterBase,
   scriptedTurnChunks,
 } from "@/api/tests/helpers/chat-round-trip";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 test("finishes an asynchronous document mutation before a sibling read starts", async () => {
   let documentVersion = 1;
@@ -1071,4 +1074,56 @@ test("engine-emitted chunks reject a top-level read of a moved key", () => {
     rejectedToolCallEndInput,
     rejectedToolCallStartName,
   ]).toHaveLength(4);
+});
+
+class TeardownError extends TaggedError("TeardownError")<{
+  code: string;
+  message: string;
+}> {}
+
+describe("a middleware that fails while its run ends", () => {
+  const CONTENT = "Confidential clause";
+  const failures = [
+    {
+      name: "one of stella's own errors keeps its tag and code",
+      error: new TeardownError({ code: "ledger_closed", message: CONTENT }),
+      logged: { type: "TeardownError", code: "ledger_closed" },
+    },
+    {
+      name: "a code of unknown origin is not repeated",
+      error: Object.assign(new TypeError(CONTENT), { code: CONTENT }),
+      logged: { type: "TypeError", code: "other" },
+    },
+  ];
+
+  test.each(failures)("$name", async ({ error, logged }) => {
+    const log = installRecordingLogger();
+    try {
+      const run = streamChatChunks({
+        threadId: "test-thread",
+        adapter: createScriptedTextAdapter([
+          { type: "text", text: "Done.", finishReason: "stop" },
+        ]),
+        messages: [{ role: "user", content: CONTENT }],
+        middleware: [
+          {
+            name: "ledger",
+            onFinish: () => {
+              throw error;
+            },
+          },
+        ],
+      });
+      expect(await rejectionOf(Array.fromAsync(run))).toBe(error);
+      const [record] = log.at("WARN");
+      expect(record?.attributes).toMatchObject({
+        "ai.engine.failure_code": logged.code,
+        "ai.engine.failure_type": logged.type,
+        "ai.engine.middleware": "ledger",
+      });
+      expect(JSON.stringify(log.records)).not.toContain(CONTENT);
+    } finally {
+      log.restore();
+    }
+  });
 });

@@ -28,13 +28,35 @@ import {
 
 import { arrayOrEmpty } from "@/api/lib/array";
 import { stepLedgerProviderMiddleware } from "@/api/lib/chat/step-ledger-provider-copy";
+import { failureLabel } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 
-/** An engine message is fixed text. What comes with it is a provider's error,
- *  which may quote the request; the run's own telemetry records its class. */
-const logEngineFailure = (message: string): void => {
-  logger.warn("ai.engine_failure", { "ai.engine.event": message });
+/**
+ * An engine message is fixed text. What comes with it may hold an error that
+ * quotes the request, so only its class, a code of known origin and the name
+ * of the middleware it came from are kept.
+ */
+const logEngineFailure = (
+  message: string,
+  meta?: Record<string, unknown>,
+): void => {
+  const failure =
+    meta?.["error"] !== undefined
+      ? failureLabel(readEvidence(meta["error"]))
+      : undefined;
+  const middleware = meta?.["middleware"];
+  logger.warn("ai.engine_failure", {
+    "ai.engine.event": message,
+    ...(failure !== undefined && { "ai.engine.failure_type": failure.type }),
+    ...(failure?.code !== undefined && {
+      "ai.engine.failure_code": failure.code,
+    }),
+    ...(typeof middleware === "string" && {
+      "ai.engine.middleware": middleware,
+    }),
+  });
 };
 
 /** What every run asks of the engine, whatever its caller passes. */
