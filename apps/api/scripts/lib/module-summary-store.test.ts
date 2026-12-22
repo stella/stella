@@ -17,6 +17,7 @@ import {
 } from "./feature-access-declarations";
 import {
   KEEP_STORE_FILES,
+  MAX_STORED_SUMMARIES,
   moduleSummaryContext,
   openModuleSummaryStore,
 } from "./module-summary-store";
@@ -120,6 +121,21 @@ test("a run that adds nothing writes nothing, and old readers are pruned", () =>
   expect(kept).toHaveLength(KEEP_STORE_FILES);
   expect(kept).toContain(`${"f".repeat(64)}.json`);
   expect(kept).not.toContain(`${"0".repeat(64)}.json`);
+});
+
+test("a full store drops what other runs added before this run's modules", () => {
+  const summary = moduleSummary("one.ts", "export {};");
+  store("other-run.ts", "export {};", summary);
+  const opened = open();
+  for (let index = 0; index < MAX_STORED_SUMMARIES; index += 1) {
+    opened.write(`${index}.ts`, "export {};", summary);
+  }
+  opened.save();
+  const reopened = open();
+  expect(reopened.read("other-run.ts", "export {};")).toBeUndefined();
+  for (const index of [0, MAX_STORED_SUMMARIES - 1]) {
+    expect(reopened.read(`${index}.ts`, "export {};")).toEqual(summary);
+  }
 });
 
 test("a violation introduced after a stored pass is still reported", () => {
