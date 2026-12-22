@@ -575,6 +575,8 @@ for (const {
           async () => (await readCardEmphasis(page, "clip-2")).selectionOpacity,
         )
         .toBe("1");
+      // The border around the whole card is its only focus indicator.
+      await expect(cards.nth(1)).toHaveCSS("outline-style", "none");
     });
 
     test("the forward arrow leaves search for the active clip group", async ({

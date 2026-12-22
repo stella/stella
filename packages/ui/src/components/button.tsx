@@ -140,11 +140,20 @@ type ButtonPlainShape = keyof typeof BUTTON_PLAIN_SHAPE_CLASS;
  * Inside, the ring is an outline, not an inset shadow: a box's own shadow
  * paints below its content, so an image or a filled cell covering the box
  * would hide it, while an outline paints above.
+ *
+ * `container` draws none: the container this button fills shows its focus,
+ * around everything it holds, and a second ring here would double it.
  */
-type ButtonFocusRing = "outside" | "inside";
+type ButtonFocusRing = "outside" | "inside" | "container";
 
 const BUTTON_FOCUS_RING_INSIDE_CLASS =
   "focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid";
+
+const BUTTON_FOCUS_RING_CLASS = {
+  container: "focus-visible:ring-0 focus-visible:ring-offset-0",
+  inside: BUTTON_FOCUS_RING_INSIDE_CLASS,
+  outside: undefined,
+} as const satisfies Record<ButtonFocusRing, string | undefined>;
 
 /** What a button's box holds: a glyph alone, or a visible label. */
 const BUTTON_CONTENT = {
@@ -437,7 +446,7 @@ const Button = (buttonProps: ButtonProps) => {
               buttonPressClass,
             buttonVariants({ className, size, variant, layout }),
           ),
-      focusRing === "inside" && BUTTON_FOCUS_RING_INSIDE_CLASS,
+      BUTTON_FOCUS_RING_CLASS[focusRing],
       (isAccessibleDisabled || isActivationPreservingDisabled) &&
         buttonAccessibleDisabledClass,
     ),

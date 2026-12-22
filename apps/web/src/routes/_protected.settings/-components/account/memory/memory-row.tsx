@@ -4,6 +4,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
 import { ArchiveRestoreIcon, PinIcon } from "@stll/ui/icons";
 import { ItemRow, RowsPanel } from "@stll/ui/rows";
 import type { ItemRowProps, RowAction } from "@stll/ui/rows";
@@ -17,6 +27,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   deleteMemory as deleteMemoryRequest,
   updateMemory as updateMemoryRequest,
+  widenMemory as widenMemoryRequest,
 } from "@/lib/memory-api";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -61,6 +72,14 @@ export const MemoryRow = ({
   const queryClient = useQueryClient();
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(memory.content);
+  const [isWidening, setIsWidening] = useState(false);
+  // The text as shown when the dialog opened. A change that arrives meanwhile
+  // must be refused, not confirmed unread.
+  const [confirmingContent, setConfirmingContent] = useState(memory.content);
+  // Only the owner's own memory can be confined to matters and then released;
+  // matter memory belongs to its matter, and firm memory applies everywhere.
+  const isConfined =
+    memory.scope === "user" && memory.sourceDataWorkspaceIds.length > 0;
 
   const runUpdateMemory = resourceMutation({
     mutation: "updateMemory",
@@ -115,6 +134,34 @@ export const MemoryRow = ({
     },
   });
 
+  const widenMemory = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "widenMemory",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () =>
+        await widenMemoryRequest({
+          content: confirmingContent,
+          memoryId: memory.id,
+        }),
+    }),
+    onSuccess: async () => {
+      setIsWidening(false);
+      await invalidateMemories(queryClient, activeOrganizationId);
+      stellaToast.add({ title: t("everywhere.doneToast"), type: "success" });
+    },
+    onError: async (error: unknown) => {
+      analytics.captureError(error, {
+        fingerprintKey: "MemoryRow.widen:failure",
+        scope: { type: "handler", handlerId: "MemoryRow.widen:failure" },
+      });
+      notifyUserError(error, tErrors("actionFailed"));
+      // A refusal can mean the text changed: close, and show what is stored.
+      setIsWidening(false);
+      await invalidateMemories(queryClient, activeOrganizationId);
+    },
+  });
+
   const saveEdit = () => {
     const trimmed = draft.trim();
     if (trimmed.length === 0) {
@@ -146,7 +193,7 @@ export const MemoryRow = ({
       onConfirm: () => deleteMemory.mutate(),
     } as const satisfies RowAction;
 
-    if (memory.status === "archived" || memory.status === "stale") {
+    if (memory.status === "archived") {
       return [
         {
           kind: "button",
@@ -175,6 +222,17 @@ export const MemoryRow = ({
               setIsEditing((prev) => !prev);
             },
           },
+          ...(isConfined
+            ? [
+                {
+                  label: t("everywhere.action"),
+                  onSelect: () => {
+                    setConfirmingContent(memory.content);
+                    setIsWidening(true);
+                  },
+                },
+              ]
+            : []),
           {
             label: commonT("archive"),
             onSelect: () => updateMemory.mutate({ status: "archived" }),
@@ -183,6 +241,21 @@ export const MemoryRow = ({
       },
       remove,
     ];
+  };
+
+  const describe = () => {
+    const provenance = {
+      source: t(MEMORY_SOURCE_KEYS[memory.source]),
+      date: format.dateTime(new Date(memory.createdAt), {
+        dateStyle: "medium",
+      }),
+    };
+    return isConfined && memory.sourceMatters.length > 0
+      ? t("provenanceConfined", {
+          ...provenance,
+          matters: format.list(memory.sourceMatters.map(({ name }) => name)),
+        })
+      : t("provenance", provenance);
   };
 
   return (
@@ -199,14 +272,11 @@ export const MemoryRow = ({
         }
         actions={actions()}
         badge={tRoot(MEMORY_KIND_KEYS[memory.kind])}
-        description={t("provenance", {
-          source: t(MEMORY_SOURCE_KEYS[memory.source]),
-          date: format.dateTime(new Date(memory.createdAt), {
-            dateStyle: "medium",
-          }),
-        })}
+        description={describe()}
         state={
-          updateMemory.isPending || deleteMemory.isPending
+          updateMemory.isPending ||
+          deleteMemory.isPending ||
+          widenMemory.isPending
             ? { type: "pending" }
             : undefined
         }
@@ -247,6 +317,48 @@ export const MemoryRow = ({
           </div>
         </RowsPanel>
       ) : null}
+      <Dialog
+        onOpenChange={(open) => {
+          if (!widenMemory.isPending) {
+            setIsWidening(open);
+          }
+        }}
+        open={isWidening}
+      >
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>{t("everywhere.title")}</DialogTitle>
+            <DialogDescription>{t("everywhere.description")}</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <blockquote
+              className="border-s-2 ps-3 text-sm whitespace-pre-wrap"
+              dir="auto"
+            >
+              {confirmingContent}
+            </blockquote>
+          </DialogPanel>
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button
+                  disabled={widenMemory.isPending}
+                  disabledReason={commonT("saving")}
+                  variant="ghost"
+                />
+              }
+            >
+              {commonT("cancel")}
+            </DialogClose>
+            <Button
+              loading={widenMemory.isPending}
+              onClick={() => widenMemory.mutate()}
+            >
+              {t("everywhere.action")}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </>
   );
 };

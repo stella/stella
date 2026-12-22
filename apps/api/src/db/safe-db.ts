@@ -166,22 +166,28 @@ export async function withResultSavepoint(
 export function resultTx<R extends Result<unknown, unknown>>(
   safeDb: SafeDb,
   run: (tx: Transaction) => Promise<R>,
+  retry?: SafeDbRetryConfig,
 ): Promise<Result<InferOk<R>, InferErr<R> | HandlerError | SafeDbError>>;
 export async function resultTx(
   safeDb: SafeDb,
   run: (tx: Transaction) => Promise<Result<unknown, unknown>>,
+  retry?: SafeDbRetryConfig,
 ): Promise<Result<unknown, unknown>> {
   let box: RefusalBox | undefined;
-  const result = await abortableTx(safeDb, async (tx) => {
-    // A retried callback answers afresh.
-    box = undefined;
-    const outcome = await run(tx);
-    if (outcome.isErr()) {
-      box = boxRefusal(outcome.error);
-      abortTransaction(box);
-    }
-    return outcome.value;
-  });
+  const result = await abortableTx(
+    safeDb,
+    async (tx) => {
+      // A retried callback answers afresh.
+      box = undefined;
+      const outcome = await run(tx);
+      if (outcome.isErr()) {
+        box = boxRefusal(outcome.error);
+        abortTransaction(box);
+      }
+      return outcome.value;
+    },
+    retry,
+  );
   // The scoped factory wraps the thrown box as the failure's cause.
   return result.mapError((error) =>
     box !== undefined && error.cause === box ? box.refusal : error,

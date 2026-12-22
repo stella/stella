@@ -86,7 +86,7 @@ export const useViewTableState = ({
         updateView.mutate({
           viewId,
           layout: {
-            ...view.layout,
+            type: view.layout.type,
             sorts: sorts.map((s) => ({ propertyId: s.id, desc: s.desc })),
           },
         });

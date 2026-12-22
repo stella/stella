@@ -1,14 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
-  toFactDetailsBody,
+  withFactDetailChanges,
   withFactDetails,
 } from "@/features/avt/fact-details.logic";
 import type { SaveState } from "@/features/avt/save-state.logic";
 import { readTargetIds, saveStateOf } from "@/features/avt/save-state.logic";
 import type {
-  EditableFactDetails,
+  FactDetailChanges,
   FactDetails,
   ListItem,
 } from "@/features/avt/types";
@@ -31,14 +32,14 @@ const factDetailsMutationKey = ({ workspaceId, listId }: ListScope) =>
 
 type SaveVariables = {
   targetIds: [ListItem["id"]];
-  details: EditableFactDetails;
+  changes: FactDetailChanges;
 };
 
 type PreviousDetails = { previous: FactDetails | null };
 
 /**
  * Evidential-detail edits on a list's facts. Each edit is its own PUT of the
- * fact's whole detail: the fact shows it at once, the stored detail replaces
+ * details it changes: the fact shows them at once, the stored detail replaces
  * it on success, and a failure restores the previous detail with a toast.
  */
 export const useFactDetailActions = (scope: ListScope) => {
@@ -72,24 +73,22 @@ export const useFactDetailActions = (scope: ListScope) => {
     scope: { id: mutationKey.join(":") },
     mutationFn: async ({
       targetIds: [itemEntityId],
-      details,
+      changes,
     }: SaveVariables) => {
       const listsApi = api.lists({
         workspaceId: toSafeId<"workspace">(scope.workspaceId),
       });
       return unwrapApiResponse(
-        await listsApi["item-fact-details"].put(
-          toFactDetailsBody({
-            listId: toSafeId<"legalList">(scope.listId),
-            itemEntityId,
-            details,
-          }),
-        ),
+        await listsApi["item-fact-details"].put({
+          ...changes,
+          listId: toSafeId<"legalList">(scope.listId),
+          itemEntityId,
+        }),
       );
     },
     onMutate: async ({
       targetIds: [itemEntityId],
-      details,
+      changes,
     }): Promise<PreviousDetails> => {
       await queryClient.cancelQueries({ queryKey: itemsKey });
       const previous =
@@ -97,7 +96,7 @@ export const useFactDetailActions = (scope: ListScope) => {
           .getQueryData(itemsKey)
           ?.pages.flatMap((page) => page.items)
           .find((item) => item.id === itemEntityId)?.factDetails ?? null;
-      writeDetails(itemEntityId, details);
+      writeDetails(itemEntityId, withFactDetailChanges(previous, changes));
       return { previous };
     },
     onSuccess: ({ itemEntityId, ...stored }) => {
@@ -116,11 +115,22 @@ export const useFactDetailActions = (scope: ListScope) => {
   });
 
   return {
-    saveDetails: (
+    saveDetails: (itemEntityId: ListItem["id"], changes: FactDetailChanges) => {
+      save.mutate({ targetIds: [itemEntityId], changes });
+    },
+    /**
+     * Saves and says whether the edit is stored. Awaits this edit alone, also
+     * when another one follows it. `onError` above has reported a refusal.
+     */
+    saveDetailsAndConfirm: async (
       itemEntityId: ListItem["id"],
-      details: EditableFactDetails,
-    ) => {
-      save.mutate({ targetIds: [itemEntityId], details });
+      changes: FactDetailChanges,
+    ): Promise<"saved" | "refused"> => {
+      const result = await Result.tryPromise(
+        async () =>
+          await save.mutateAsync({ targetIds: [itemEntityId], changes }),
+      );
+      return result.isOk() ? "saved" : "refused";
     },
   };
 };

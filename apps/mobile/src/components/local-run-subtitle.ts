@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { useLocale, useTranslations } from "use-intl";
 
 import {
@@ -5,6 +6,8 @@ import {
   localRunToolSubtitleText,
 } from "@stll/api-contract/chat-local-run-steps";
 import { getUiLocaleDirection } from "@stll/locales";
+
+import { askedToolTitle } from "@/state/asked-tool-title";
 
 /**
  * A coding agent's step as its row and its approval name it, in the
@@ -28,4 +31,23 @@ export const useLocalRunSubtitleText = () => {
       },
       direction,
     );
+};
+
+/** What every approval card calls the tool it asks about. */
+export const useAskedToolTitle = () => {
+  const t = useTranslations("chat");
+  return (call: { name: string; input: unknown }): string => {
+    const title = askedToolTitle(call);
+    switch (title.type) {
+      case "name":
+        return title.text;
+      case "tool":
+        return t(`tool.${title.label}`);
+      case "step":
+        return t(`localRun.title.${title.kind}`);
+      default:
+        title satisfies never;
+        return panic("Unknown title of an asked tool");
+    }
+  };
 };

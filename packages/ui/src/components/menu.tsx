@@ -5,6 +5,7 @@ import type * as React from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 
 import { ChevronRightIcon } from "../icons";
+import { menuFinalFocus } from "../lib/menu-final-focus";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
@@ -71,6 +72,7 @@ const MenuPopup = ({
   side = "bottom",
   anchor,
   collisionAvoidance,
+  finalFocus,
   header,
   viewportClassName,
   ...props
@@ -105,6 +107,7 @@ const MenuPopup = ({
           className,
         )}
         data-slot="menu-popup"
+        finalFocus={menuFinalFocus(finalFocus)}
         {...props}
       >
         {header}

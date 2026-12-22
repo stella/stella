@@ -19,6 +19,7 @@ import {
   withAnswerLinkIds,
 } from "@/components/ai-elements/message-response-link-ids";
 import { rehypeCitationLeadIn } from "@/components/chat/rehype-citation-lead-in";
+import { rehypeCitingSentence } from "@/components/chat/rehype-citing-sentence";
 import { rehypeNumberAnswerLinks } from "@/components/chat/rehype-number-answer-links";
 import { answerBaseRehypePlugins } from "@/components/chat/rehype-scope-answer-ids";
 
@@ -107,6 +108,7 @@ export const MessageResponseImpl = memo(
       ),
       ...(rehypePlugins ?? EMPTY_REHYPE_PLUGINS),
       rehypeChatLinks,
+      rehypeCitingSentence,
       rehypeCitationLeadIn,
       rehypeNumberAnswerLinks,
     ];

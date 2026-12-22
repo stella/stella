@@ -4,9 +4,10 @@ import { deviceStorage } from "@/lib/account/browser-storage";
 import { createRandomValue } from "@/lib/uuid";
 
 /**
- * A note between the tabs of one browser that who is signed in may have
- * changed: after a sign-in, a change of organization or a sign-out. Each tab
- * that receives it reads its session again; the note carries nothing else.
+ * A note between the tabs of one browser that the session may have changed:
+ * after a sign-in, a change of organization, a saved account field or a
+ * sign-out. Each tab that receives it reads its session again; the note
+ * carries nothing else.
  * It travels by `BroadcastChannel`, or through storage where a browser has
  * no channels.
  */

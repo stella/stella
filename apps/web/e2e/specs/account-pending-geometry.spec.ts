@@ -202,7 +202,7 @@ const activateConsentOrganization = async (
   const jurisdiction = await api.post(
     `${E2E_API_ORIGIN}/v1/organization-settings/practice-jurisdictions`,
     {
-      data: { practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }] },
+      data: { add: ["CZ"], remove: [], primary: "CZ" },
     },
   );
   expect(jurisdiction.ok(), await jurisdiction.text()).toBe(true);

@@ -45,6 +45,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   BUFFER_INTENT_WRITE_TIMEOUT_MS,
+  cleanupObjectAfterWriter,
   lockObjectCleanupIntentsForWriter,
   OBJECT_INTENT_WORKSPACE_AVAILABILITY,
   reserveObjectCleanupIntents,
@@ -87,7 +88,7 @@ import { createUserFileKey } from "@/api/lib/files/utils";
 import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { putS3ObjectWithSignal } from "@/api/lib/s3";
+import { putS3ObjectWithSignal, S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import { isUserFileUrl, toUserFileUrl } from "@/api/lib/user-files/types";
@@ -823,6 +824,66 @@ const chatLedgerOptions = (
     ? { ledgerDeleteOptions: {}, ledgerWriteOptions: {} }
     : { ledgerDeleteOptions: { fileUsageDb: db }, ledgerWriteOptions: { db } };
 
+type DiscardUnsavedChatObjectOptions = {
+  intentIds: SafeId<"pendingUpload">[];
+  ledgerDeleteOptions: ChatLedgerOptions["ledgerDeleteOptions"];
+  objectKey: string;
+  safeDb: SafeDb;
+};
+
+/**
+ * Deletes a stored object whose save did not answer. The save retires every
+ * intent of the object in its own transaction, so claiming one of them proves
+ * that no file row committed; the others then settle with it.
+ */
+const discardUnsavedChatObject = async ({
+  intentIds: [claimedIntentId, ...otherIntentIds],
+  ledgerDeleteOptions,
+  objectKey,
+  safeDb,
+}: DiscardUnsavedChatObjectOptions): Promise<Result<void, unknown>> => {
+  if (claimedIntentId === undefined) {
+    return Result.ok();
+  }
+  const attempt: { deletion: Result<void, unknown> | null } = {
+    deletion: null,
+  };
+  const claimed = await cleanupObjectAfterWriter({
+    deleteObject: async () => {
+      const deletion = Result.flatten(
+        await Result.tryPromise({
+          try: async () =>
+            await deleteOrganizationFileWithSignal(
+              objectKey,
+              AbortSignal.timeout(CHAT_ATTACHMENT_DELETE_TIMEOUT_MS),
+              ledgerDeleteOptions,
+            ),
+          catch: (cause) => cause,
+        }),
+      );
+      attempt.deletion = deletion;
+      return Result.isOk(deletion);
+    },
+    intentId: claimedIntentId,
+    safeDb,
+    writeState: S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
+  });
+  if (attempt.deletion === null) {
+    return claimed;
+  }
+  const settled = await settleObjectCleanupIntentsAfterWriter({
+    intentIds: otherIntentIds,
+    objectState: Result.isOk(attempt.deletion)
+      ? "object-deleted"
+      : "cleanup-required",
+    safeDb,
+  });
+  if (Result.isError(attempt.deletion)) {
+    return attempt.deletion;
+  }
+  return Result.isError(claimed) ? claimed : settled;
+};
+
 // A ledger refusal keeps its client status; only an unmetered write failure is
 // an internal error.
 const chatAttachmentStoreError = (
@@ -1343,52 +1404,25 @@ export const uploadUserFile = async ({
       });
     }
 
-    const sourceCleanupResult = Result.flatten(
-      await Result.tryPromise({
-        try: async () =>
-          await deleteOrganizationFileWithSignal(
-            s3Key,
-            AbortSignal.timeout(CHAT_ATTACHMENT_DELETE_TIMEOUT_MS),
-            ledgerDeleteOptions,
-          ),
-        catch: (cause) => cause,
-      }),
-    );
-    const sourceSettlement = await settleCleanupIntents({
+    const sourceDiscard = await discardUnsavedChatObject({
       intentIds: sourceCleanupIntentIds,
-      objectState: Result.isOk(sourceCleanupResult)
-        ? "object-deleted"
-        : "cleanup-required",
+      ledgerDeleteOptions,
+      objectKey: s3Key,
       safeDb,
     });
-    const thumbnailCleanupResult =
+    const thumbnailDiscard =
       thumbnailKey === null
-        ? Result.ok(undefined)
-        : Result.flatten(
-            await Result.tryPromise({
-              try: async () =>
-                await deleteOrganizationFileWithSignal(
-                  thumbnailKey,
-                  AbortSignal.timeout(CHAT_ATTACHMENT_DELETE_TIMEOUT_MS),
-                  ledgerDeleteOptions,
-                ),
-              catch: (cause) => cause,
-            }),
-          );
-    const thumbnailSettlement = await settleCleanupIntents({
-      intentIds: thumbnailCleanupIntentIds,
-      objectState: Result.isOk(thumbnailCleanupResult)
-        ? "object-deleted"
-        : "cleanup-required",
-      safeDb,
-    });
-
-    if (
-      Result.isOk(sourceCleanupResult) &&
-      Result.isOk(thumbnailCleanupResult) &&
-      Result.isOk(sourceSettlement) &&
-      Result.isOk(thumbnailSettlement)
-    ) {
+        ? Result.ok()
+        : await discardUnsavedChatObject({
+            intentIds: thumbnailCleanupIntentIds,
+            ledgerDeleteOptions,
+            objectKey: thumbnailKey,
+            safeDb,
+          });
+    const discarded = Result.isError(sourceDiscard)
+      ? sourceDiscard
+      : thumbnailDiscard;
+    if (!Result.isError(discarded)) {
       return Result.err(saveResult.error);
     }
 
@@ -1400,21 +1434,11 @@ export const uploadUserFile = async ({
         userFileId: id,
       }),
     );
-    let cleanupError: unknown = saveResult.error;
-    if (Result.isError(sourceCleanupResult)) {
-      cleanupError = sourceCleanupResult.error;
-    } else if (Result.isError(thumbnailCleanupResult)) {
-      cleanupError = thumbnailCleanupResult.error;
-    } else if (Result.isError(sourceSettlement)) {
-      cleanupError = sourceSettlement.error;
-    } else if (Result.isError(thumbnailSettlement)) {
-      cleanupError = thumbnailSettlement.error;
-    }
     return Result.err(
       new HandlerError({
         status: 500,
         message: "Failed to clean up chat attachment after a save failure",
-        cause: cleanupError,
+        cause: discarded.error,
       }),
     );
   });

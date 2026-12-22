@@ -3865,6 +3865,12 @@
       }
     },
     {
+      "id": "POST /v1/memories/:memoryId/use-everywhere",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/memories/bulk",
       "reason": {
         "type": "awaits-write-harness"
@@ -5149,12 +5155,6 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "New AI assistant policy route; one policy row by key, pending write scaling harness coverage."
-      }
-    },
-    {
-      "id": "PUT /v1/organization-settings/anonymization-blacklist",
-      "reason": {
-        "type": "awaits-write-harness"
       }
     },
     {

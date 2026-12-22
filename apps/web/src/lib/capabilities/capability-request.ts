@@ -116,8 +116,10 @@ export type AppOnlyWriteId =
   | "skills.from-chat.read"
   | "skills.save-draft.create"
   | "uploads.entity-create.preflight"
+  | "usage.hosted.management.create"
   | "workspaces.infosoud.agenda.import"
   | "memories.bulk"
+  | "memories.use-everywhere"
   | "workspaces.infosoud.lookup";
 
 /** Declares an app-only write that deliberately has no automation capability. */

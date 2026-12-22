@@ -916,6 +916,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "authorization-in-handler",
   },
+  "POST /v1/memories/:memoryId/use-everywhere": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/memories/bulk": {
     type: "non-replay",
     reason: "current-state",
@@ -1006,6 +1010,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/groups": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PATCH /v1/organization-settings/anonymization-blacklist": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1561,10 +1569,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "PUT /v1/me/timer-activity-devices/:deviceId": {
-    type: "non-replay",
-    reason: "current-state",
-  },
-  "PUT /v1/organization-settings/anonymization-blacklist": {
     type: "non-replay",
     reason: "current-state",
   },

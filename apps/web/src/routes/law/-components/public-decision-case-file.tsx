@@ -29,7 +29,7 @@ import {
 type CaseFileSwitcherProps = {
   caseFile: PublicCaseLawDecision["caseFile"] & {
     /** The open decision, checked in the list with its translations. */
-    current: Pick<PublicCaseLawDecision, "id" | "languageGroupKey">;
+    current: Pick<PublicCaseLawDecision, "id" | "languageAlternates">;
   };
   caseNumber: string;
 };

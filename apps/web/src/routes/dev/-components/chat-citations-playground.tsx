@@ -170,6 +170,7 @@ export function ChatCitationsPlayground({
             data-testid="cassette-thread"
           >
             <ChatThreadMessages
+              threadAnonymization={{ status: "unknown" }}
               activitySession={activitySession}
               textDensity={density}
               isGenerating={frame.isGenerating}

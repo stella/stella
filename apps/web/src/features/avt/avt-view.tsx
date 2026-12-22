@@ -34,7 +34,6 @@ import { toSafeId } from "@/lib/safe-id";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { legalListsOptions } from "@/lib/workspaces/queries/legal-lists";
 import type { AvtWorkspaceView } from "@/lib/workspaces/view-layout";
-import { mergeLayout } from "@/lib/workspaces/view-layout";
 
 type AvtViewProps = {
   view: AvtWorkspaceView;
@@ -199,9 +198,7 @@ const EvidenceListPicker = ({
     updateView.mutate(
       {
         viewId: view.id,
-        layout: mergeLayout(view.layout, {
-          listId: toSafeId<"legalList">(listId),
-        }),
+        layout: { type: "avt", listId: toSafeId<"legalList">(listId) },
       },
       {
         onError: (error) => {

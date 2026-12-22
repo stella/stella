@@ -69,6 +69,7 @@ const renderWithProviders = (children: ReactNode) => {
 const renderMessage = (message: ChatUIMessage) =>
   renderWithProviders(
     <ChatThreadMessages
+      threadAnonymization={{ status: "unknown" }}
       activitySession={{ reportedUnknownActivityTypes: new Set<string>() }}
       messages={[message]}
       onResend={() => {}}

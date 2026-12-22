@@ -47,9 +47,9 @@ export const collectIdempotentCreateRoutes = ({
       idempotency !== null &&
       "type" in idempotency &&
       idempotency.type === "replay";
-    // The client strips replay keys on unregistered routes. Include explicit
-    // decision receipts alongside the full inventory of create operations.
-    if (method === "PATCH" ? !replay : !owner.create) {
+    // The client strips replay keys on unregistered routes. Include every
+    // replaying route alongside the full inventory of create operations.
+    if (!replay && (method === "PATCH" || !owner.create)) {
       return [];
     }
     return [{ method, path, file: owner.file, replay }];

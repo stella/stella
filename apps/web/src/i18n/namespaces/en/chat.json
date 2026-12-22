@@ -196,6 +196,7 @@
       "deny": "Deny",
       "externalMcpDescription": "Only the information needed for this tool call will be sent.",
       "externalMcpQuestion": "Can stella send this request to {provider}?",
+      "externalMcpToolQuestion": "Can stella run “{tool}” in {provider}?",
       "searchAllPastChatsDescription": "This search also covers your chats about other matters.",
       "searchAllPastChatsQuestion": "Search all your chats?",
       "uploadedDocumentPlaceholder": "(uploaded document)"
@@ -508,6 +509,23 @@
       "sendKeepFiles": "Send, keep files"
     },
     "localRun": {
+      "approvalAgentRemembers": "The agent on your computer decides what it remembers from this answer.",
+      "approvalAlsoAllows": "Allowing this also allows:",
+      "approvalAlsoAllowsInConversation": "Allowing this in the conversation also allows, without asking again:",
+      "approvalChangeAdd": "Create file",
+      "approvalChangeMove": "Move file",
+      "approvalChangeUpdate": "Edit file",
+      "approvalCommand": "Full command",
+      "approvalCommandShortened": "Only the start of the command is shown.",
+      "approvalCommandShow": "Show full command",
+      "approvalContentShow": "Show contents",
+      "approvalGrantFolder": "Everything in the folder",
+      "approvalGrantRule": "Every action matching the rule",
+      "approvalGrantTool": "Every use of the tool",
+      "approvalLinesNotShown": "{count, plural, one {# line is not shown.} other {# lines are not shown.}}",
+      "approvalMorePaths": "{count, plural, one {and # more file} other {and # more files}}",
+      "approvalPaths": "Files and folders",
+      "approvalScopeUnknown": "It is not known which files this touches or what else it allows.",
       "backgroundTasks": "{count, plural, one {# background task running} other {# background tasks running}}",
       "desktopSettingsSteps": "In stella desktop on your computer, open Settings › General › AI subscriptions.",
       "errorActionsUnchecked": "The coding agent on your computer could not check some of its actions, so they did not run. Choose another option under Permissions so it asks you about them, then send this again.",
@@ -540,6 +558,8 @@
       "limitResumeScheduled": "Continues automatically at {time}.",
       "notices": {
         "agentNotice": "The coding agent on your computer reported a problem and carried on. If the answer looks off, check the agent on that computer or send your message again.",
+        "approvalChanged": "The coding agent on your computer changed an action after asking you about it, so your approval was not used and the action was declined. Ask for it again if you still want it.",
+        "approvalNotShown": "The coding agent on your computer asked to do something, but not all of it could be shown to you, so it was declined. Ask for the work in smaller steps.",
         "browserUnavailable": "The browser could not be started for this message, so the agent worked without it.",
         "configWarning": "The coding agent on your computer warned about its own settings and carried on. If something looks off, check its settings on that computer.",
         "recovered": "The model responded again after the coding agent on your computer retried.",
@@ -638,7 +658,7 @@
     "memoryAttribution": {
       "forget": "Forget",
       "referenced": "Referenced",
-      "title": "Memory used in this answer",
+      "title": "Memory looked up or saved for this answer",
       "trigger": "Memory ({count})",
       "unavailable": "This memory is no longer available."
     },
@@ -1241,6 +1261,14 @@
     "deletedToast": "Memory deleted",
     "empty": "No memory yet.",
     "enterMemory": "Enter the text you want to remember.",
+    "everywhere": {
+      "action": "Use in all my matters",
+      "alreadySaved": "The same note is already saved for all your matters. Delete this copy, or restore the other one if it is archived.",
+      "changed": "This note changed in the meantime. Check it and try again.",
+      "description": "The assistant will be able to use this note in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
+      "doneToast": "The note now applies in all your matters",
+      "title": "Use this note in all your matters?"
+    },
     "kinds": {
       "decision": "Decision",
       "instruction": "Instruction",
@@ -1252,6 +1280,7 @@
     },
     "pageTitle": "Memory",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Only in: {matters}",
     "restoredToast": "Memory restored",
     "searchEmpty": "No memory matches “{query}”.",
     "searchPlaceholder": "Search memory…",
@@ -1271,7 +1300,7 @@
       "mine": "My notes"
     },
     "useInAnswers": "Use memory in answers",
-    "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. Off, it does neither.",
+    "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. When off, it does neither, but still follows your firm's instructions.",
     "views": {
       "archived": "Archived"
     }

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T00:00:00Z",
+  "updatedAt": "2026-12-22T00:00:00Z",
   "compatibility": [
     {
       "harness": "codex",
@@ -16,11 +16,11 @@
     {
       "harness": "claude-code",
       "desktopRange": ">=0.0.1",
-      "recommendedVersion": "2.1.353",
-      "recommendedRange": ">=2.1.353",
+      "recommendedVersion": "2.1.354",
+      "recommendedRange": ">=2.1.354",
       "ranges": [
-        { "range": ">=2.1.353", "status": "supported" },
-        { "range": ">=2.1.309 <2.1.353", "status": "graceful" },
+        { "range": ">=2.1.354", "status": "supported" },
+        { "range": ">=2.1.309 <2.1.354", "status": "graceful" },
         { "range": "<2.1.309", "status": "unsupported" }
       ]
     },

@@ -8,7 +8,7 @@ import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
-import { capturePrepareModel } from "@/api/tests/helpers/template-prepare-model";
+import { withPrepareModel } from "@/api/tests/helpers/template-prepare-model";
 import { letterheadTemplate } from "@/api/tests/helpers/template-stories";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -29,11 +29,10 @@ testWriteWorkflow(
         audit: NO_AUDIT,
         body: { file: new File([bytes], "firm.docx", { type }) },
       });
-    const model = capturePrepareModel();
-    try {
+    await withPrepareModel(async (prompts) => {
       await verify({
         read: async () =>
-          model.prompts.map((prompt) => ({
+          prompts.map((prompt) => ({
             firm: prompt.includes("Linden Quay Legal"),
             obsolete: prompt.includes("obsolete"),
           })),
@@ -55,8 +54,6 @@ testWriteWorkflow(
         },
         after: [{ firm: true, obsolete: false }],
       });
-    } finally {
-      model.restore();
-    }
+    });
   },
 );

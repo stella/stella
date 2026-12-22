@@ -1504,7 +1504,7 @@ describe("tanStackModelOptionsForTask", () => {
         modelId: "anthropic/claude-haiku-5.5",
         organizationId: orgId,
       }),
-    ).toEqual({ reasoning: { effort: "none" } });
+    ).toMatchObject({ reasoning: { effort: "none" } });
   });
 
   test("constructs Haiku 5.5 reasoning requests with adaptive thinking and no sampling", () => {

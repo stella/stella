@@ -2,14 +2,20 @@ import type { PublicCaseLawDecision } from "@/features/case-law/public-decision"
 
 type CaseFileDocument = PublicCaseLawDecision["caseFile"]["items"][number];
 
+type CurrentDecision = Pick<PublicCaseLawDecision, "id"> & {
+  languageAlternates: readonly Pick<
+    PublicCaseLawDecision["languageAlternates"][number],
+    "id"
+  >[];
+};
+
 /** The open decision, or its translation: one document in another language. */
 export const isCurrentCaseFileDocument = (
-  document: Pick<CaseFileDocument, "id" | "languageGroupKey">,
-  decision: Pick<PublicCaseLawDecision, "id" | "languageGroupKey">,
+  document: Pick<CaseFileDocument, "id">,
+  decision: CurrentDecision,
 ): boolean =>
   document.id === decision.id ||
-  (document.languageGroupKey !== null &&
-    document.languageGroupKey === decision.languageGroupKey);
+  decision.languageAlternates.some(({ id }) => id === document.id);
 
 /**
  * Whether the case file has anything to navigate to: a document other than the
@@ -19,9 +25,9 @@ export const isCurrentCaseFileDocument = (
  */
 export const hasOtherCaseFileDocuments = (
   caseFile: Pick<PublicCaseLawDecision["caseFile"], "nextCursor"> & {
-    items: readonly Pick<CaseFileDocument, "id" | "languageGroupKey">[];
+    items: readonly Pick<CaseFileDocument, "id">[];
   },
-  decision: Pick<PublicCaseLawDecision, "id" | "languageGroupKey">,
+  decision: CurrentDecision,
 ): boolean =>
   caseFile.nextCursor !== null ||
   caseFile.items.some(

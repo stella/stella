@@ -8,6 +8,7 @@ import type { LocalRunQuestionPause } from "@stll/api-contract/chat-local-run-qu
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
+  closedLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
@@ -528,22 +529,36 @@ const APPROVAL_REQUEST_ID = "00000000-0000-7000-8000-0000000000b9";
 const APPROVAL_CALL_ID = "local:run-1:item_format";
 
 /** A step the run asks the member to approve, beside its running turn. */
-const approvalRequest = (
-  status: "pending" | "resolved" = "pending",
-): ChatLocalRunRequest => ({
+const APPROVAL_REQUEST = {
   requestId: APPROVAL_REQUEST_ID,
   toolCallId: APPROVAL_CALL_ID,
-  status,
+  status: "pending",
   ask: {
     kind: "approval",
     message: "Run the formatter over the draft",
+    scope: {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
     reason: null,
     toolName: "command_execution",
+    toolNamedBy: "harness",
     input: { command: "format draft.txt" },
     approvalKind: null,
     decisions: ["approve", "approve_for_session", "deny"],
   },
-});
+} as const satisfies ChatLocalRunRequest;
+
+const approvalRequest = (
+  status: "pending" | "resolved" = "pending",
+): ChatLocalRunRequest =>
+  status === "pending"
+    ? APPROVAL_REQUEST
+    : closedLocalRunRequest(APPROVAL_REQUEST, { status });
 
 /** The thread while its run, which takes messages mid-turn, waits on the
  *  member's approval of a step. */
@@ -613,6 +628,7 @@ const approvingRun: ChatEvents = (runId) => [
     toolCallId: APPROVAL_CALL_ID,
     toolCallName: "command_execution",
     toolName: "command_execution",
+    toolNamedBy: "harness",
     input: { command: "format draft.txt" },
     timestamp: 7,
   },
@@ -663,6 +679,7 @@ const askingRun: ChatEvents = (runId) => [
     toolCallId: QUESTION_CALL_ID,
     toolCallName: "request_user_input",
     toolName: "request_user_input",
+    toolNamedBy: "harness",
     input: {},
     timestamp: 7,
   },

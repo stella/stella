@@ -12,10 +12,6 @@ import { endChatThreadCoworkAsSystem } from "@/api/db/root";
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreads, chatThreadShares } from "@/api/db/schema";
 import {
-  chatThreadAccessColumns,
-  readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
-import {
   announceEndedInFlight,
   CHAT_THREAD_SHARE_EVENT,
   type EndedInFlight,
@@ -28,6 +24,10 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
+import {
+  chatThreadAccessColumns,
+  readableChatThreadPredicate,
+} from "@/api/lib/chat/thread-access";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";

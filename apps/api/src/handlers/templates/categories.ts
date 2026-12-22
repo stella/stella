@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CATEGORY_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
+
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDbError, ScopedDb } from "@/api/db/safe-db";
@@ -362,7 +364,10 @@ export const deleteTemplateCategoryHandler = async ({
     });
 
     if (!existing) {
-      return status(404, { message: "Category not found" });
+      return status(404, {
+        code: CATEGORY_NOT_FOUND_ERROR_CODE,
+        message: "Category not found",
+      });
     }
 
     // Reassign children to this category's parent (or

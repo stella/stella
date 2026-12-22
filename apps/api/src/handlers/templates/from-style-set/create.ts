@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import { templateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type {
   HandlerConfig,
@@ -78,6 +79,7 @@ const config = {
     "no fields until a document is saved onto it.",
   permissions: { template: ["create"], styleSet: ["use"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateRealtimeUpdates,
   access: "write",
   mcp: {
     type: "capability",
