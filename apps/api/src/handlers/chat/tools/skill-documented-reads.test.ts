@@ -288,6 +288,8 @@ describe("skill-documented chat reads", () => {
       origin: "authored",
       updatedAt: "2026-03-01T10:00:00.000Z",
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
     };
     const logs = installRecordingLogger();
 

@@ -62,8 +62,6 @@ const loadedSkill = (
   origin: "authored",
   resources: [{ path: "references/positions.md" }],
   source: "installed",
-  state: "published",
-  unpublishedChanges: false,
   version: null,
   ...overrides,
 });

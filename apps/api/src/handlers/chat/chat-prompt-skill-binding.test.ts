@@ -64,6 +64,8 @@ const activeSkillBoundTo = (
   requiredTools: [],
   resources: [],
   source: CHAT_SKILL_SOURCE.installed,
+  state: "published",
+  unpublishedChanges: false,
   updatedAt: "2026-03-01T10:00:00.000Z",
   toolName: "matter-playbook",
   version: null,
@@ -204,7 +206,7 @@ const resourceMessage = (): ChatMessage => ({
 const readableBinding = (boundWorkspaceId: SafeId<"workspace"> | null) => ({
   boundClientId: null,
   boundWorkspaceId,
-  contentHash: CONTENT_HASH,
+  contentHashes: [CONTENT_HASH],
 });
 
 const scopeFor = async (
@@ -263,6 +265,7 @@ describe("loaded skill bodies in chat history", () => {
       boundClientId: null,
       boundWorkspaceId: MATTER_A,
       contentHash: CONTENT_HASH,
+      draftContentHash: null,
       id,
     }));
     let requestedLimit: number | undefined;
@@ -278,11 +281,13 @@ describe("loaded skill bodies in chat history", () => {
             await run({
               select: () => ({
                 from: () => ({
-                  where: () => ({
-                    limit: async (limit: number) => {
-                      requestedLimit = limit;
-                      return readableRows.slice(0, limit);
-                    },
+                  leftJoin: () => ({
+                    where: () => ({
+                      limit: async (limit: number) => {
+                        requestedLimit = limit;
+                        return readableRows.slice(0, limit);
+                      },
+                    }),
                   }),
                 }),
               }),
@@ -313,6 +318,7 @@ describe("loaded skill bodies in chat history", () => {
       boundClientId: null,
       boundWorkspaceId: null,
       contentHash: `${index}`,
+      draftContentHash: null,
       id,
     }));
     const result = await loadReadableChatSkillBindings({
@@ -326,11 +332,13 @@ describe("loaded skill bodies in chat history", () => {
               await run({
                 select: () => ({
                   from: () => ({
-                    where: () => ({
-                      limit: async (limit: number) => {
-                        requestedLimit = limit;
-                        return rows.slice(0, limit);
-                      },
+                    leftJoin: () => ({
+                      where: () => ({
+                        limit: async (limit: number) => {
+                          requestedLimit = limit;
+                          return rows.slice(0, limit);
+                        },
+                      }),
                     }),
                   }),
                 }),
