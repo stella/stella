@@ -1,5 +1,17 @@
 # @stll/cli
 
+## 9.15.0
+
+### Minor Changes
+
+- [#11919](https://github.com/stella/stella/pull/11919) [`2eaffa6`](https://github.com/stella/stella/commit/2eaffa668d65e727a35bc2f867b58e691b8ce3e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `citedPart` answers `not-checked` where the citing language has no rules for the part it cites.
+
+- [#11919](https://github.com/stella/stella/pull/11919) [`2eaffa6`](https://github.com/stella/stella/commit/2eaffa668d65e727a35bc2f867b58e691b8ce3e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `case_law_coverage` requires matching totals and a comparison of every closed publication month before it calls a source complete. The current month counts toward the totals but is still open. Matching totals alone are `unverified` with the reason `not-reconciled`.
+
+### Patch Changes
+
+- [#11919](https://github.com/stella/stella/pull/11919) [`2eaffa6`](https://github.com/stella/stella/commit/2eaffa668d65e727a35bc2f867b58e691b8ce3e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Decision reads report `not_served` when a decision leaves the corpus or the countries served by the reader before its text is returned.
+
 ## 9.14.0
 
 ### Minor Changes
