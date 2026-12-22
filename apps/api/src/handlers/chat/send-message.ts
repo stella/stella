@@ -327,6 +327,7 @@ import {
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
+import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
 import {
   type AssistantTurnFailure,
@@ -3153,10 +3154,8 @@ export const createSendMessage = (
         }),
       );
       const disabledNativeToolSlugs = getDisabledNativeToolSlugs({
-        practiceJurisdictions: normalizeOptionalArray(
-          turnOrganization.practiceJurisdictions,
-        ),
-        nativeToolOverrides: turnOrganization.nativeToolOverrides ?? {},
+        practiceJurisdictions: turnOrganization.practiceJurisdictions,
+        nativeToolOverrides: turnOrganization.nativeToolOverrides,
       });
       const registryDispatch = yield* Result.await(registryDispatchResult);
 

@@ -34,8 +34,8 @@ export const loadTurnOrganization = async ({
       .limit(1);
     return (
       settings ?? {
-        practiceJurisdictions: null,
-        nativeToolOverrides: null,
+        practiceJurisdictions: [],
+        nativeToolOverrides: {},
         libraryReadable: await hasReadableLibraryEdition(tx, organizationId),
       }
     );

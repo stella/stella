@@ -380,8 +380,8 @@ describe("library tools", () => {
     await testDb.delete(organizationSettings).where(ofA);
     try {
       expect((await loadTurnOrganization(contextOf("A"))).unwrap()).toEqual({
-        practiceJurisdictions: null,
-        nativeToolOverrides: null,
+        practiceJurisdictions: [],
+        nativeToolOverrides: {},
         libraryReadable: true,
       });
     } finally {
