@@ -1378,7 +1378,6 @@ test("a read before a lost response cannot release a revert while another field 
   const input = screen.getByRole("textbox", {
     name: messages.common.description,
   });
-  const name = screen.getByRole("textbox", { name: messages.common.name });
   const original = skillDetail(user.id, "auto").description;
   const key = skillDetailOptions(
     user.activeOrganizationId,
@@ -1389,8 +1388,11 @@ test("a read before a lost response cannot release a revert while another field 
     fireEvent.change(input, { target: { value: "Committed remotely" } });
     fireEvent.blur(input);
     await waitFor(() => expect(patches).toHaveLength(1));
+    await openSettings();
+    const name = screen.getByRole("textbox", { name: messages.common.name });
     fireEvent.change(name, { target: { value: "New title" } });
     fireEvent.blur(name);
+    await selectView(messages.organization.aiConfig.configure);
     await waitFor(() => expect(client.isMutating()).toBe(2));
     // A background read still has the old description. The first mutation
     // no longer receives the observer's updated callbacks.
@@ -1409,7 +1411,10 @@ test("a read before a lost response cannot release a revert while another field 
     await screen.findByRole("button", {
       name: messages.knowledge.agentSkills.enableSkill,
     });
-    fireEvent.change(input, { target: { value: original } });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: messages.common.description }),
+      { target: { value: original } },
+    );
     editRemotely({
       body: "Another author's instructions",
       updatedAt: "2026-01-01T00:00:02.000Z",
@@ -1427,7 +1432,7 @@ test("a read before a lost response cannot release a revert while another field 
     name: "New title",
     expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
   });
-  expect(screen.getByDisplayValue(original)).toBe(input);
+  expect(screen.getByDisplayValue(original)).toBeTruthy();
 });
 
 test("a lost response rereads the applied edit without replacing a newer revert", async () => {
@@ -2103,4 +2108,46 @@ test("opening a file leaves the settings for its text", async () => {
     history.push(skillAddress);
   });
   await screen.findByDisplayValue("Instructions");
+});
+
+test("the skill is renamed from its menu, in the settings", async () => {
+  mount();
+  expect(
+    screen.queryByRole("textbox", { name: messages.common.name }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  const name = await screen.findByRole("textbox", {
+    name: messages.common.name,
+  });
+  await waitFor(() => expect(document.activeElement === name).toBe(true));
+});
+
+test("a reader is not offered to rename the skill", async () => {
+  mount({ ownerUserId: "someone-else" });
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  await screen.findByRole("menu");
+  expect(
+    screen.queryByRole("menuitem", { name: messages.common.rename }),
+  ).toBeNull();
+});
+
+test("the views give way to the button back while a file fills the page", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history });
+  const view = { name: messages.organization.aiConfig.configure };
+  await screen.findByRole("combobox", view);
+  fireEvent.click(screen.getByRole("button", fullScreenButton.enter));
+  const leave = await screen.findByRole("button", fullScreenButton.leave);
+  expect(document.activeElement).toBe(leave);
+  expect(screen.queryByRole("combobox", view)).toBeNull();
+  expect(screen.queryByRole("button", fullScreenButton.enter)).toBeNull();
 });

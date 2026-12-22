@@ -11,6 +11,7 @@ import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
@@ -31,6 +32,8 @@ import {
 } from "./skill-history.logic";
 
 type ProposalMenuProps = {
+  /** Too little room for the words: the count stays, a reader hears both. */
+  compact: boolean;
   proposals: readonly SkillProposalSummary[];
   openProposalId: string | null;
   authorName: MemberNameLookup;
@@ -39,6 +42,7 @@ type ProposalMenuProps = {
 
 /** The proposals waiting for a decision, beside every one raised before. */
 export const ProposalMenu = ({
+  compact,
   proposals,
   openProposalId,
   authorName,
@@ -54,8 +58,7 @@ export const ProposalMenu = ({
         render={
           <Button size="xs" variant={openProposalId ? "outline" : "ghost"}>
             <GitPullRequestIcon className="size-3.5" />
-            {/* A phone keeps the count and says the rest to a reader. */}
-            <span className="max-sm:sr-only">
+            <span className={cn(compact && "sr-only")}>
               {t("skillHistory.proposals")}
             </span>
             <span className="bg-muted text-muted-foreground text-3xs ms-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 font-medium tabular-nums">

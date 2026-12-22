@@ -1,4 +1,4 @@
-import { getRouteApi, useMatch, useSearch } from "@tanstack/react-router";
+import { getRouteApi, useMatch } from "@tanstack/react-router";
 
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { BidiText } from "@stll/ui/bidi-text";
@@ -6,7 +6,7 @@ import { BreadcrumbItem, BreadcrumbSeparator } from "@stll/ui/breadcrumb";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
-import { BreadcrumbLink } from "@/components/breadcrumbs/shared";
+import { BreadcrumbLink, KEPT_CRUMB } from "@/components/breadcrumbs/shared";
 import { SkillFileSwitcher } from "@/components/breadcrumbs/skill-file-switcher";
 import { skillSwitcherFiles } from "@/components/breadcrumbs/skill-file-switcher.logic";
 import { FULL_SCREEN_ROOT } from "@/components/inspector/skill-history/full-screen-toggle";
@@ -27,25 +27,39 @@ export const SkillBreadcrumb = () => {
   const { changes, detail, state } = useSkillView({ skillId });
   const skillView = queryView(detail);
   // The review of the skill's changes shares this crumb and shows no file.
-  const showsFiles = useMatch({
+  const page = useMatch({
     from: "/knowledge/tools_/skills/$skillId",
-    select: () => true,
+    select: ({ search: { file, fullScreen } }) => ({
+      fullScreen: fullScreen === true,
+      openPath: file,
+    }),
     shouldThrow: false,
-  });
-  const openPath = useSearch({
-    select: (search) => ("file" in search ? search.file : undefined),
-    strict: false,
   });
 
   if (skillView.type !== "items") {
     return <BreadcrumbQueryContent view={skillView} />;
   }
   const skill = skillView.items;
+  const currentPath = page?.openPath ?? SKILL_FILE_NAME;
+  const switcher =
+    page !== undefined ? (
+      <SkillFiles
+        changes={state === "published" ? null : changes}
+        currentPath={currentPath}
+        resources={skill.resources}
+        skillId={skillId}
+      />
+    ) : null;
+  // The page is the skill's until one of its files takes its place.
+  const showsFile =
+    page !== undefined && (page.fullScreen || page.openPath !== undefined);
   return (
     <>
       <BreadcrumbQueryContent view={skillView} />
       <BreadcrumbLink
-        isParent={showsFiles === true}
+        action={showsFile ? undefined : switcher}
+        isParent={showsFile}
+        keepsName
         to="/knowledge/tools/skills/$skillId"
       >
         {skillLabel({
@@ -54,46 +68,39 @@ export const SkillBreadcrumb = () => {
           skillName: skill.slug,
         })}
       </BreadcrumbLink>
-      {showsFiles === true && (
+      {showsFile && (
         <>
           <BreadcrumbSeparator className="shrink-0" />
-          <SkillFileCrumb
-            changes={state === "published" ? null : changes}
-            currentPath={openPath ?? SKILL_FILE_NAME}
-            resources={skill.resources}
-            skillId={skillId}
-          />
+          <BreadcrumbItem {...KEPT_CRUMB}>
+            <TruncatedText className="text-foreground font-semibold">
+              <BidiText>{currentPath.split("/").at(-1)}</BidiText>
+            </TruncatedText>
+            {switcher}
+          </BreadcrumbItem>
         </>
       )}
     </>
   );
 };
 
-type SkillFileCrumbProps = Omit<
+type SkillFilesProps = Omit<
   Parameters<typeof skillSwitcherFiles>[0],
   "locale"
 > & { currentPath: string; skillId: string };
 
-/** The file of the skill on screen, and the way to its other files. */
-const SkillFileCrumb = ({
-  currentPath,
-  skillId,
-  ...files
-}: SkillFileCrumbProps) => {
+/** The way to the skill's files, beside the name of what is on screen. */
+const SkillFiles = ({ currentPath, skillId, ...files }: SkillFilesProps) => {
   const locale = useFormattingLocale();
   return (
     // Choosing a file leaves the focus here, where Escape still leaves full
     // screen.
-    <BreadcrumbItem className="min-w-0" {...FULL_SCREEN_ROOT}>
-      <TruncatedText className="text-foreground font-semibold">
-        <BidiText>{currentPath.split("/").at(-1)}</BidiText>
-      </TruncatedText>
+    <span className="shrink-0" {...FULL_SCREEN_ROOT}>
       <SkillFileSwitcher
         currentPath={currentPath}
         files={skillSwitcherFiles({ ...files, locale })}
         skillId={skillId}
       />
-    </BreadcrumbItem>
+    </span>
   );
 };
 

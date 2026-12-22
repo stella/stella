@@ -35,7 +35,6 @@ import {
   FilePlusIcon,
   FolderPlusIcon,
   PencilIcon,
-  PlayIcon,
   PlusIcon,
   PowerIcon,
   Trash2Icon,
@@ -64,7 +63,6 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
-import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import { pageDockedComposer } from "@/components/ai-suggestions/composer-geometry";
@@ -80,7 +78,9 @@ import {
 } from "@/components/inspector/inspector-tabs-store";
 import {
   fullScreenPage,
+  FullScreenToggle,
   type SkillFullScreen,
+  useFocusHandoff,
 } from "@/components/inspector/skill-history/full-screen-toggle";
 import {
   createSerializedSaver,
@@ -119,7 +119,6 @@ import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { isMarkdownFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -152,7 +151,7 @@ import type {
   SkillTextWrites,
 } from "./skill-metadata-draft.logic";
 import { SkillMonitorPanel } from "./skill-monitor-panel";
-import { SkillHeaderControls } from "./skill-publish-controls";
+import { SkillPageHeader } from "./skill-page-header";
 import {
   FILENAME_PATTERN,
   reserveReferencesPath,
@@ -193,7 +192,7 @@ type SelectedFile = {
 
 type SkillEditorTab = "configure" | "monitor" | "settings";
 
-const isSkillEditorTab = (value: unknown): value is SkillEditorTab =>
+const isSkillEditorTab = (value: string): value is SkillEditorTab =>
   value === "configure" || value === "monitor" || value === "settings";
 
 const resolveSkillEditorTab = (
@@ -410,6 +409,7 @@ const EnableSkillButton = ({
       disabledReason={t("common.saving")}
       onClick={onEnable}
       size="sm"
+      variant="outline"
     >
       <PowerIcon className="size-3.5" />
       {t("knowledge.agentSkills.enableSkill")}
@@ -529,11 +529,15 @@ export function SkillEditor({
   const canViewMonitor = access !== "none";
   const resolvedTab = resolveSkillEditorTab(activeTab, canViewMonitor);
   const filled = isFilled(resolvedTab, fullScreen);
-  const tabLabels: Record<SkillEditorTab, string> = {
-    configure: t("organization.aiConfig.configure"),
-    monitor: tSkills("tabMonitor"),
-    settings: tSkills("howItRuns"),
-  };
+  // Whether the settings were opened to change the skill's name.
+  const [naming, setNaming] = useState(false);
+  const views: { label: string; value: SkillEditorTab }[] = [
+    { label: t("organization.aiConfig.configure"), value: "configure" },
+    ...(canViewMonitor
+      ? [{ label: tSkills("tabMonitor"), value: "monitor" as const }]
+      : []),
+    { label: tSkills("howItRuns"), value: "settings" },
+  ];
   const {
     name,
     setName,
@@ -1352,13 +1356,44 @@ export function SkillEditor({
     proposalNavigation,
     skillId,
   });
-  const isPhone = useIsMobile();
-  const controls = detail.data && (
-    <SkillHeaderControls
+  const shownFullScreen = fullScreenOf(resolvedTab, fullScreen);
+  const toggleFocus = useFocusHandoff();
+  const toggle =
+    shownFullScreen === undefined
+      ? null
+      : { focus: toggleFocus, fullScreen: shownFullScreen };
+  const header = detail.data && (
+    <SkillPageHeader
       access={access}
       changes={changes}
       detail={detail.data}
-      fullScreen={fullScreenOf(resolvedTab, fullScreen)}
+      fullScreen={filled ? toggle : null}
+      onPreview={() =>
+        openChat({
+          activeSkill: skillEditorChatSkill({
+            access,
+            name: detail.data.name,
+            skillId,
+            slug: detail.data.slug,
+          }),
+          label: detail.data.name,
+          focus: INSPECTOR_FOCUS_INTENT.claim,
+        })
+      }
+      onRename={
+        canEditContent && resolvedTab !== "settings"
+          ? () => {
+              setNaming(true);
+              setActiveTab("settings");
+            }
+          : null
+      }
+      onSelectView={(next) => {
+        if (isSkillEditorTab(next)) {
+          setNaming(false);
+          setActiveTab(next);
+        }
+      }}
       onReplaced={() => {
         setUnsaved(undefined);
         setBodyGeneration((generation) => generation + 1);
@@ -1377,6 +1412,8 @@ export function SkillEditor({
         detail.isFetching,
       ].includes(true)}
       shown={state}
+      view={resolvedTab}
+      views={views}
       write={write}
     >
       <EnableSkillButton
@@ -1384,7 +1421,7 @@ export function SkillEditor({
         saving={patchMetadata.isPending}
         shown={!enabled && resolvedTab !== "settings"}
       />
-    </SkillHeaderControls>
+    </SkillPageHeader>
   );
 
   return (
@@ -1405,56 +1442,7 @@ export function SkillEditor({
           openPath={openPath}
         />
       )}
-      {isPhone ? null : <ChromeHeaderActions>{controls}</ChromeHeaderActions>}
-      {/* The skill's name and how its page is viewed. What it can be done with
-          stands in the breadcrumb's row, or on a phone in a row of its own. */}
-      <div
-        className={cn("border-b px-6 py-4 max-md:py-2", filled && "md:hidden")}
-        data-slot="skill-editor-identity"
-      >
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-2">
-          <div
-            className={cn("flex items-center gap-2", filled && "max-md:hidden")}
-          >
-            <div className="text-foreground flex min-w-0 flex-1 text-xl font-semibold tracking-tight max-md:text-base">
-              <Input
-                aria-label={t("common.name")}
-                className="-ms-1.5 max-w-2xl"
-                dir={contentDir(name)}
-                onBlur={commitName}
-                onChange={(event) => setName(event.currentTarget.value)}
-                placeholder={t("common.name")}
-                readOnly={!canEditContent}
-                value={name}
-                inline
-              />
-            </div>
-            {detail.data && (
-              <SkillPageView
-                canViewMonitor={canViewMonitor}
-                labels={tabLabels}
-                onPreview={() =>
-                  openChat({
-                    activeSkill: skillEditorChatSkill({
-                      access,
-                      name: detail.data.name,
-                      skillId,
-                      slug: detail.data.slug,
-                    }),
-                    label: detail.data.name,
-                    focus: INSPECTOR_FOCUS_INTENT.claim,
-                  })
-                }
-                onSelect={setActiveTab}
-                tab={resolvedTab}
-              />
-            )}
-          </div>
-          {isPhone && (
-            <div className="flex items-center justify-end">{controls}</div>
-          )}
-        </div>
-      </div>
+      {header}
 
       {resolvedTab === "monitor" && <SkillMonitorPanel skillId={skillId} />}
       {resolvedTab === "settings" && detail.data && (
@@ -1466,6 +1454,17 @@ export function SkillEditor({
           commandError={commandError}
           enabled={enabled}
           invocation={invocation}
+          name={
+            <Input
+              aria-label={t("common.name")}
+              autoFocus={naming}
+              dir={contentDir(name)}
+              onBlur={commitName}
+              onChange={(event) => setName(event.currentTarget.value)}
+              readOnly={!canEditContent}
+              value={name}
+            />
+          }
           onChangeCommand={(next) => {
             setCommandError(null);
             setCommand(next);
@@ -1491,6 +1490,11 @@ export function SkillEditor({
             )}
           >
             <SkillInstructionsCard
+              expand={
+                filled || toggle === null ? null : (
+                  <FullScreenToggle {...toggle} />
+                )
+              }
               filled={filled}
               bodyContent={bodyContent}
               description={
@@ -1666,64 +1670,12 @@ export function SkillEditor({
   );
 }
 
-type SkillPageViewProps = {
-  canViewMonitor: boolean;
-  labels: Record<SkillEditorTab, string>;
-  onPreview: () => void;
-  onSelect: (tab: SkillEditorTab) => void;
-  tab: SkillEditorTab;
-};
-
-/** Which side of the skill the page shows, and a chat to try the skill in. */
-const SkillPageView = ({
-  canViewMonitor,
-  labels,
-  onPreview,
-  onSelect,
-  tab,
-}: SkillPageViewProps) => {
-  const t = useTranslations();
-  return (
-    <>
-      <Select
-        onValueChange={(value) => {
-          if (isSkillEditorTab(value)) {
-            onSelect(value);
-          }
-        }}
-        value={tab}
-      >
-        <SelectTrigger
-          aria-label={t("organization.aiConfig.configure")}
-          className="h-8 w-fit min-w-28 shrink-0 sm:h-7"
-        >
-          <SelectValue>{labels[tab]}</SelectValue>
-        </SelectTrigger>
-        <SelectPopup>
-          <SelectItem value="configure">{labels.configure}</SelectItem>
-          {canViewMonitor && (
-            <SelectItem value="monitor">{labels.monitor}</SelectItem>
-          )}
-          <SelectItem value="settings">{labels.settings}</SelectItem>
-        </SelectPopup>
-      </Select>
-      <Button
-        aria-label={t("common.preview")}
-        onClick={onPreview}
-        size="sm"
-        variant="outline"
-      >
-        <PlayIcon className="size-3.5" />
-        <span className="max-md:hidden">{t("common.preview")}</span>
-      </Button>
-    </>
-  );
-};
-
 type SkillInstructionsCardProps = {
   bodyContent: string;
   description: ReactNode;
   error: Error | null;
+  /** Fills the page with the file in the card. */
+  expand: ReactNode;
   /** The card is the page: no frame, no title, the box at the page's end. */
   filled: boolean;
   /** Counts the times the text was replaced underneath the editor. */
@@ -1751,6 +1703,7 @@ function SkillInstructionsCard({
   bodyContent,
   description,
   error,
+  expand,
   filled,
   generation,
   hasData,
@@ -1817,15 +1770,24 @@ function SkillInstructionsCard({
               : "overflow-hidden rounded-xl border",
           )}
         >
-          {/* Tells the text from the files below it. */}
-          <p
-            className="text-foreground border-b px-3 py-2 text-sm font-medium"
-            hidden={filled}
-          >
-            {openFile === undefined
-              ? t("flows.steps.instructions")
-              : openFile.path}
-          </p>
+          {/* Names the file in the card; the page's header is the skill's. */}
+          {!filled && (
+            <div className="flex min-h-10 items-center gap-2 border-b px-3 py-1">
+              <p className="text-foreground flex min-w-0 flex-1 items-baseline gap-2 text-sm font-medium">
+                {openFile === undefined ? (
+                  <>
+                    {t("flows.steps.instructions")}
+                    <span className="text-muted-foreground font-normal">
+                      {SKILL_FILE_NAME}
+                    </span>
+                  </>
+                ) : (
+                  <TruncatedText>{openFile.path}</TruncatedText>
+                )}
+              </p>
+              {expand}
+            </div>
+          )}
           {renderText()}
         </div>
       )}
@@ -1841,6 +1803,8 @@ type SkillSettingsPanelProps = {
   commandError: string | null;
   enabled: boolean;
   invocation: SkillInvocation;
+  /** The field for the skill's name. */
+  name: ReactNode;
   onChangeCommand: (value: string) => void;
   onChangeInvocation: (next: SkillInvocation) => void;
   onCommitCommand: () => void;
@@ -1860,6 +1824,7 @@ function SkillSettingsPanel({
   commandError,
   enabled,
   invocation,
+  name,
   onChangeCommand,
   onChangeInvocation,
   onCommitCommand,
@@ -1901,6 +1866,10 @@ function SkillSettingsPanel({
             </div>
           </div>
           <div className="grid max-w-2xl grid-cols-[10rem_minmax(0,1fr)] items-start gap-x-4 gap-y-4">
+            <span className="text-muted-foreground mt-1.5 text-sm">
+              {t("common.name")}
+            </span>
+            {name}
             <Label
               className="mt-1.5"
               htmlFor="edit-skill-command"

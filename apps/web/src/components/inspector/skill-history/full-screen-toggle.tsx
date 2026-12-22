@@ -49,18 +49,54 @@ const isTaken = ({ defaultPrevented, target }: KeyboardEvent) =>
   defaultPrevented &&
   !(target instanceof HTMLElement && target.isContentEditable);
 
-/** The way into full screen and, with the same button or Escape, back. */
-export const FullScreenToggle = ({
-  fullScreen: { active, enter, leave },
-}: {
+type ToggleName = "collapse" | "expand";
+
+/** Hands the focus to the button that comes to stand in place of the other. */
+export const useFocusHandoff = () => {
+  const next = useRef<ToggleName | null>(null);
+  const offer = useLatestCallback((name: ToggleName) => {
+    next.current = name;
+  });
+  const claim = useLatestCallback((name: ToggleName) => {
+    if (next.current !== name) {
+      return false;
+    }
+    next.current = null;
+    return true;
+  });
+  return { claim, offer };
+};
+
+type FullScreenToggleProps = {
+  /** Shared by the page's two toggles, of which one shows at a time. */
+  focus: ReturnType<typeof useFocusHandoff>;
   fullScreen: SkillFullScreen;
-}) => {
+};
+
+/**
+ * The way into full screen, in the header of the file it fills the page with,
+ * and the way back, by the button in the page's header or Escape.
+ */
+export const FullScreenToggle = ({
+  focus,
+  fullScreen: { active, enter, leave },
+}: FullScreenToggleProps) => {
   const t = useTranslations();
   const button = useRef<HTMLButtonElement>(null);
-  const leaveToButton = useLatestCallback(() => {
-    leave();
-    button.current?.focus();
+  const place = useLatestCallback((node: HTMLButtonElement | null) => {
+    button.current = node;
+    if (node !== null && focus.claim(active ? "collapse" : "expand")) {
+      node.focus();
+    }
   });
+  const leaveToButton = useLatestCallback(() => {
+    focus.offer("expand");
+    leave();
+  });
+  const enterFromButton = () => {
+    focus.offer("collapse");
+    enter();
+  };
   useExternalSyncEffect(() => {
     const page = button.current?.ownerDocument;
     if (!active || !page) {
@@ -101,8 +137,11 @@ export const FullScreenToggle = ({
         <Button
           aria-label={label}
           // An icon alone: nothing inside opens a layer to contain.
-          onClick={containedHandler(null, active ? leaveToButton : enter)}
-          ref={button}
+          onClick={containedHandler(
+            null,
+            active ? leaveToButton : enterFromButton,
+          )}
+          ref={place}
           size="icon-xs"
           variant="ghost"
         />

@@ -1,10 +1,11 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import type { SkillState } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -16,14 +17,28 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { useObservedValue } from "@stll/ui/effects-dom";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
-import { ChevronDownIcon, UndoIcon } from "@stll/ui/icons";
+import type { EntityAction } from "@stll/ui/entity-actions";
+import {
+  ChevronDownIcon,
+  PencilIcon,
+  PlayIcon,
+  UndoIcon,
+} from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import {
   FULL_SCREEN_ROOT,
   FullScreenToggle,
-  type SkillFullScreen,
 } from "@/components/inspector/skill-history/full-screen-toggle";
 import { ProposalMenu } from "@/components/inspector/skill-history/proposal-panel";
 import { RevisionMenu } from "@/components/inspector/skill-history/revision-menu";
@@ -45,10 +60,45 @@ import {
   useSkillPublishing,
   type UseSkillPublishingOptions,
 } from "@/components/skill-publishing/use-skill-publishing";
+import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 
-type SkillHeaderControlsProps = Pick<
+/** How much of the header's row there is to stand in. */
+type HeaderRoom = "wide" | "medium" | "narrow";
+
+/** The row's widths, in pixels, below which something gives way. */
+const WIDE_FROM = 1088;
+const MEDIUM_FROM = 896;
+
+const roomOf = (width: number): HeaderRoom => {
+  if (width >= WIDE_FROM) {
+    return "wide";
+  }
+  return width >= MEDIUM_FROM ? "medium" : "narrow";
+};
+
+/** Follows the whole row, which its own controls never resize. */
+const observeRoom = (
+  controls: HTMLElement,
+  emit: (room: HeaderRoom) => void,
+) => {
+  const row = controls.closest("header");
+  if (row === null) {
+    return () => undefined;
+  }
+  const measure = () => {
+    if (row.clientWidth > 0) {
+      emit(roomOf(row.clientWidth));
+    }
+  };
+  measure();
+  const resized = new ResizeObserver(measure);
+  resized.observe(row);
+  return () => resized.disconnect();
+};
+
+type SkillPageHeaderProps = Pick<
   UseSkillPublishingOptions,
   "onReplaced" | "reload" | "write"
 > & {
@@ -58,33 +108,53 @@ type SkillHeaderControlsProps = Pick<
   /** A step the skill offers beside publishing, such as switching it on. */
   children?: ReactNode;
   detail: SkillDetail;
-  fullScreen: SkillFullScreen | undefined;
+  /** While the page is one file: the way back out of it. */
+  fullScreen: ComponentProps<typeof FullScreenToggle> | null;
+  onPreview: () => void;
+  /** Null where the name cannot be changed. */
+  onRename: (() => void) | null;
+  onSelectView: (view: string) => void;
   onShow: (state: SkillState) => void;
   review: SkillBodyReview;
   /** The page still saves something: publishing waits for it. */
   saving: boolean;
   shown: SkillState;
+  /** The view of the skill on screen, one of `views`. */
+  view: string;
+  views: readonly { label: string; value: string }[];
 };
 
 /**
- * The page's one row of controls: where the skill stands between its draft
- * and what everyone else uses, which opens its history, the step that
- * publishes it, and the rest in the "…" menu. On a wide screen it stands in
- * the row of the breadcrumb.
+ * Everything about the skill in one row, whichever view of it is on screen:
+ * where it stands between its draft and what everyone else uses, which opens
+ * its history, its views, a chat to try it in, the step that publishes it,
+ * and the rest in the "…" menu. It stands in the breadcrumb's row, or on a
+ * phone in a row of its own. While the page is one file, the views stand
+ * aside for the way back.
  */
-export const SkillHeaderControls = ({
+export const SkillPageHeader = ({
   access,
   changes,
   children,
   detail,
   fullScreen,
+  onPreview,
+  onRename,
+  onSelectView,
   onShow,
   review,
   saving,
   shown,
+  view,
+  views,
   ...options
-}: SkillHeaderControlsProps) => {
+}: SkillPageHeaderProps) => {
   const t = useTranslations();
+  const isPhone = useIsMobile();
+  const [row, setRow] = useState<HTMLElement | null>(null);
+  const measured = useObservedValue(row, observeRoom, [], "wide");
+  const room = isPhone ? "narrow" : measured;
+  const showsViews = fullScreen === null;
   const navigate = useNavigate();
   const [discarding, setDiscarding] = useState(false);
   const { pending, run } = useSkillPublishing({
@@ -115,28 +185,38 @@ export const SkillHeaderControls = ({
       "skill-publish.review",
     );
   const firstPublication = detail.publication === "unpublished";
+  const actions: EntityAction[] = [];
+  if (showsViews && room === "narrow") {
+    actions.push({
+      icon: <PlayIcon />,
+      label: t("common.preview"),
+      onClick: onPreview,
+    });
+  }
+  if (onRename !== null) {
+    actions.push({
+      icon: <PencilIcon />,
+      label: t("common.rename"),
+      onClick: onRename,
+    });
+  }
+  pushEach(actions, reviewActions);
+  if (draft !== null && !firstPublication) {
+    actions.push({
+      disabled: saving || pending,
+      icon: <UndoIcon />,
+      label: t("knowledge.playbooks.discardChanges"),
+      onClick: () => setDiscarding(true),
+      separatorBefore: true,
+      variant: "destructive",
+    });
+  }
 
-  return (
-    <EntityActions
-      actions={
-        draft === null || firstPublication
-          ? reviewActions
-          : [
-              ...reviewActions,
-              {
-                disabled: saving || pending,
-                icon: <UndoIcon />,
-                label: t("knowledge.playbooks.discardChanges"),
-                onClick: () => setDiscarding(true),
-                separatorBefore: true,
-                variant: "destructive",
-              },
-            ]
-      }
-      label={t("common.actions")}
-    >
+  const controls = (
+    <EntityActions actions={actions} label={t("common.actions")}>
       <div
         className="flex min-w-0 items-center gap-1"
+        ref={setRow}
         data-slot="skill-header-controls"
         {...FULL_SCREEN_ROOT}
       >
@@ -144,6 +224,7 @@ export const SkillHeaderControls = ({
           changes={shown === "published" ? null : changes}
           detail={detail}
           review={review}
+          room={room}
         />
         {!editable && changes !== null && (
           <DraftSwitch onShow={onShow} shown={shown} />
@@ -151,10 +232,43 @@ export const SkillHeaderControls = ({
         {countOpenProposals(review.proposals) > 0 && (
           <ProposalMenu
             authorName={review.authorName}
+            compact={room === "narrow"}
             onOpenProposal={review.openProposal}
             openProposalId={review.openProposalId}
             proposals={review.proposals}
           />
+        )}
+        {showsViews && (
+          <Select
+            onValueChange={(next) => {
+              if (next !== null) {
+                onSelectView(next);
+              }
+            }}
+            value={view}
+          >
+            <SelectTrigger
+              aria-label={t("organization.aiConfig.configure")}
+              className="h-8 w-fit min-w-0 sm:h-7"
+            >
+              <SelectValue>
+                {views.find(({ value }) => value === view)?.label}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {views.map(({ label, value }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        )}
+        {showsViews && room !== "narrow" && (
+          <Button onClick={onPreview} size="sm" variant="outline">
+            <PlayIcon className="size-3.5" />
+            {t("common.preview")}
+          </Button>
         )}
         {children}
         {editable && (firstPublication || draft !== null) && (
@@ -169,9 +283,7 @@ export const SkillHeaderControls = ({
           </Button>
         )}
         <EntityActionsButton />
-        {fullScreen !== undefined && (
-          <FullScreenToggle fullScreen={fullScreen} />
-        )}
+        {fullScreen !== null && <FullScreenToggle {...fullScreen} />}
       </div>
       <AlertDialog
         onOpenChange={(next) => {
@@ -216,6 +328,16 @@ export const SkillHeaderControls = ({
       </AlertDialog>
     </EntityActions>
   );
+  return isPhone ? (
+    <div
+      className="flex shrink-0 justify-end border-b px-4 py-1.5"
+      data-slot="skill-editor-identity"
+    >
+      {controls}
+    </div>
+  ) : (
+    <ChromeHeaderActions>{controls}</ChromeHeaderActions>
+  );
 };
 
 type SkillStateButtonProps = {
@@ -223,6 +345,7 @@ type SkillStateButtonProps = {
   changes: SkillChanges | null;
   detail: SkillDetail;
   review: SkillBodyReview;
+  room: HeaderRoom;
 };
 
 /** Where the copy on screen stands, which opens the history it stands in. */
@@ -230,10 +353,10 @@ const SkillStateButton = ({
   changes,
   detail: { origin, publication, updatedAt },
   review,
+  room,
 }: SkillStateButtonProps) => {
   const t = useTranslations();
   const state = skillStateLabel({ changes, publication, updatedAt });
-  const label = t(state.label);
   // A skill that ships with the product is replaced, never published here.
   const isOwn = isProposableOrigin(origin);
   return (
@@ -247,14 +370,15 @@ const SkillStateButton = ({
         >
           {isOwn ? (
             <span className="text-muted-foreground font-normal">
-              <span className="hidden @4xl/top-bar:inline">
-                {label}
-                {state.at === null
-                  ? null
-                  : ` · ${formatRelativeTime(state.at)}`}
-              </span>
-              {/* The file's name needs the room before the time does. */}
-              <span className="@4xl/top-bar:hidden">{t(state.short)}</span>
+              {/* The skill's name needs the room before the time does. */}
+              {room === "wide"
+                ? [
+                    t(state.label),
+                    ...(state.at === null
+                      ? []
+                      : [formatRelativeTime(state.at)]),
+                  ].join(" · ")
+                : t(state.short)}
             </span>
           ) : (
             t("common.history")
