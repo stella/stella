@@ -202,8 +202,14 @@ describe("library tools", () => {
       { length: 30 },
       (_, index) => `Paged ${String(index)}`,
     );
+    const paged: SafeId<"libraryWork">[] = [];
     for (const title of titles) {
-      await seed({ title, revisions: [[]], state: "queued" });
+      const { workId } = await seed({
+        title,
+        revisions: [[]],
+        state: "queued",
+      });
+      paged.push(workId);
     }
     const seen: string[] = [];
     let cursor: string | undefined;
@@ -215,6 +221,8 @@ describe("library tools", () => {
       seen.push(...page.books.map(({ title }) => title));
       cursor = page.nextCursor ?? undefined;
     } while (cursor !== undefined);
+    // The other tests, in any order, see only the shared books.
+    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, paged));
     expect(seen.toSorted()).toEqual(
       [
         "Example Commentary",
