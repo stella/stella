@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import pathUtils from "node:path";
@@ -54,7 +54,10 @@ const everyByte = (text: string) =>
     .map((byte) => `%${byte.toString(16).padStart(2, "0")}`)
     .join("");
 const everyReference = (text: string) =>
-  [...text].map((char) => `&#${char.codePointAt(0)};`).join("");
+  Array.from(
+    text,
+    (char) => `&#${char.codePointAt(0) ?? panic("no character")};`,
+  ).join("");
 /** Ways an author can write the same path in a link destination. */
 const SPELLINGS: readonly ((path: string) => string)[] = [
   (path) => path,
@@ -133,7 +136,9 @@ const skillArbitrary: fc.Arbitrary<Skill> = fc
               {
                 weight: 1,
                 arbitrary: fc.string({
-                  unit: fc.constantFrom(..."[]()<>`\\&#;%4a:/.\n |"),
+                  unit: fc.constantFrom(
+                    ...Array.from("[]()<>`\\&#;%4a:/.\n |"),
+                  ),
                   maxLength: 24,
                 }),
               },
