@@ -675,6 +675,20 @@ export const RESOURCE_MUTATION_WRITES = {
   saveSkillDraft: [
     { type: "handler-route", method: "POST", route: "/skills/save-draft" },
   ],
+  uploadSkillPack: [
+    { type: "handler-route", method: "POST", route: "/skills/upload" },
+  ],
+  createSkillBuild: [
+    { type: "handler-route", method: "POST", route: "/skill-builds" },
+  ],
+  editSkillBuild: [
+    { type: "handler-route", method: "POST", route: "/skill-builds" },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/skill-builds/:skillBuildId",
+    },
+  ],
   updateNativeTool: [
     {
       type: "handler-route",

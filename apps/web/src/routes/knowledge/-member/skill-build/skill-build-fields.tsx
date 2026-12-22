@@ -26,9 +26,9 @@ import {
 import { useMessageLocale } from "@/i18n/message-locale";
 import { detached } from "@/lib/detached";
 import { countryName } from "@/lib/jurisdictions";
-import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
 import {
   type SkillCountryOption,

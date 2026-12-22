@@ -1,4 +1,3 @@
-import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -19,20 +18,13 @@ import {
   ListItemTitle,
 } from "@stll/ui/list";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { stellaToast } from "@stll/ui/toast";
 
 import { FileDropZone } from "@/components/file-drop-zone";
 import type { DroppedFileTree } from "@/hooks/external-file-drop.logic";
-import { useFormatter } from "@/i18n/formatting-context";
-import { api } from "@/lib/api";
-import {
-  invokeAppOnlyWrite,
-  invokeCapability,
-} from "@/lib/capabilities/capability-request";
-import { type ChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
-import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { toSafeId } from "@/lib/safe-id";
+import { useSingleFlight } from "@/hooks/use-single-flight";
+import type { ChatThreadId } from "@/lib/chat-thread-ref";
+import { detached } from "@/lib/detached";
+import { notifyUserProblem } from "@/lib/errors/user-toast";
 import {
   type CreatedOwnSkill,
   type OwnFilesCheck,
@@ -43,6 +35,7 @@ import {
 } from "@/routes/knowledge/-member/skill-build/own-files.logic";
 import { SkillBuildFields } from "@/routes/knowledge/-member/skill-build/skill-build-fields";
 import { SkillBuildLoadFailed } from "@/routes/knowledge/-member/skill-build/skill-build-load-failed";
+import { useCreateOwnSkill } from "@/routes/knowledge/-member/skill-build/use-create-own-skill";
 
 /** What the file chooser offers: a skill pack or a bare markdown skill. */
 const SKILL_PACK_ACCEPT = ".zip,.skill,.md,application/zip,text/markdown";
@@ -58,9 +51,6 @@ const CHECK_COPY_KEY = {
     description: "researchLawDescription",
   },
 } as const satisfies Record<OwnFilesCheck, object>;
-
-/** Names listed in the notice; the skill's files hold the rest. */
-const NAMES_SHOWN = 5;
 
 type OwnFilesSkillProps = {
   /** A chat of its own for the checks that were turned on. */
@@ -92,112 +82,45 @@ export const OwnFilesSkill = ({
 }: OwnFilesSkillProps) => {
   const t = useTranslations();
   const tNew = useTranslations("knowledge.agentSkills.create");
-  const format = useFormatter();
-  const { checks, files, stored } = form;
+  const { checks, files } = form;
   const { country, language } = shownFields(form, prefill);
   const change = (changed: Partial<OwnFilesForm>) =>
     onFormChange((current) => ({ ...current, ...changed }));
 
-  const read = useMutation({
-    mutationFn: async (tree: DroppedFileTree) => await readOwnFiles(tree),
-    onSuccess: (result) => {
-      if (Result.isError(result)) {
-        notifyUserProblem(
-          "expected",
-          tNew(
-            result.error.reason === "unreadable"
-              ? "filesUnreadable"
-              : "filesNotSkill",
-          ),
-        );
-        return;
-      }
-      change({ files: result.value, stored: null });
-    },
-    onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
-    },
-  });
-
-  const create = useMutation({
-    mutationFn: async ({ pack }: { pack: File }) => {
-      const saved =
-        stored ??
-        (await invokeCapability("skills.upload", async (request) => {
-          const { id, name, skippedFiles } = unwrapApiResponse(
-            await api.skills.upload.post(
-              { file: pack, scope: "private" },
-              request,
-            ),
-          );
-          return { skill: { id, name }, skippedFiles };
-        }));
-      change({ stored: saved });
-      const { skill, skippedFiles } = saved;
-      const thread = checks.length === 0 ? null : createCheckThread();
-      const { build, names } = await invokeAppOnlyWrite(
-        "skill-builds.create",
-        async () =>
-          unwrapApiResponse(
-            await api["skill-builds"].post({
-              mode: "own_files",
-              skillId: toSafeId<"agentSkill">(skill.id),
-              threadId: thread === null ? null : toSafeId<"chatThread">(thread),
-              country,
-              language,
-            }),
-          ),
+  // Reading the chosen files stays in the browser, so it is no mutation.
+  const reading = useSingleFlight();
+  const readTree = async (tree: DroppedFileTree) => {
+    const result = await readOwnFiles(tree);
+    if (Result.isError(result)) {
+      notifyUserProblem(
+        "expected",
+        tNew(
+          result.error.reason === "unreadable"
+            ? "filesUnreadable"
+            : "filesNotSkill",
+        ),
       );
-      return {
-        names,
-        run:
-          thread === null
-            ? null
-            : {
-                checks,
-                // The first attempt's chat, when its answer never arrived.
-                thread:
-                  build.threadId === null
-                    ? thread
-                    : toChatThreadId(build.threadId),
-              },
-        skill,
-        skippedFiles,
-      };
-    },
-    onSuccess: ({ names, run, skill, skippedFiles }) => {
-      if (skippedFiles.length > 0) {
-        stellaToast.add({
-          title: t("knowledge.agentSkills.skippedFiles", {
-            count: skippedFiles.length,
-          }),
-          description: format.list(
-            skippedFiles.slice(0, NAMES_SHOWN).map(({ path }) => path),
-          ),
-          type: "warning",
-        });
-      }
-      if (names.status === "not_scanned") {
-        stellaToast.add({ title: tNew("namesNotScanned"), type: "warning" });
-      } else if (names.names.length > 0) {
-        stellaToast.add({
-          title: tNew("namesFound"),
-          description: format.list(
-            names.names.slice(0, NAMES_SHOWN).map(({ value }) => value),
-          ),
-          type: "warning",
-        });
-      }
-      onCreated(skill, run);
-    },
-    onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
-    },
+      return;
+    }
+    change({ files: result.value, stored: null });
+  };
+  const readDropped = (tree: DroppedFileTree) =>
+    detached(
+      reading.run(async () => await readTree(tree)),
+      "own-files-skill.read",
+    );
+
+  const creating = useCreateOwnSkill({
+    createCheckThread,
+    form,
+    onCreated,
+    onStored: (saved) => change({ stored: saved }),
+    prefill,
   });
 
-  const busy = read.isPending || create.isPending;
+  const busy = reading.pending || creating.pending;
   const readPicked = (picked: readonly File[]) =>
-    read.mutate({
+    readDropped({
       directoryPaths: [],
       files: picked.map((file) => ({ file, pathSegments: [file.name] })),
     });
@@ -228,7 +151,7 @@ export const OwnFilesSkill = ({
             {tNew("privateDraft")}
           </p>
           <Button
-            aria-busy={create.isPending || undefined}
+            aria-busy={creating.pending || undefined}
             disabled={files === null || !files.hasEntryFile || busy}
             disabledReason={
               busy
@@ -237,7 +160,8 @@ export const OwnFilesSkill = ({
             }
             onClick={() => {
               if (files !== null) {
-                create.mutate({ pack: files.pack });
+                const { pack } = files;
+                detached(creating.create(pack), "own-files-skill.create");
               }
             }}
             size="sm"
@@ -258,7 +182,7 @@ export const OwnFilesSkill = ({
             }}
             label={tNew("dropFiles")}
             onDrop={readPicked}
-            onDropTree={(tree) => read.mutate(tree)}
+            onDropTree={readDropped}
           >
             <ListGroup>
               <ListGroupHeader>
@@ -279,7 +203,7 @@ export const OwnFilesSkill = ({
                     </ListItemContent>
                     <ListItemActions>
                       <Button
-                        aria-busy={read.isPending || undefined}
+                        aria-busy={reading.pending || undefined}
                         disabled={busy}
                         disabledReason={t("common.loading")}
                         onClick={() =>

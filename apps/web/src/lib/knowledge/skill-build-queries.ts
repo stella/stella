@@ -1,5 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
+
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
@@ -27,7 +29,11 @@ export const threadSkillBuildOptions = (
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
-    { type: "independent" },
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL],
+      scope: { type: "organization", organizationId, userId },
+      keptCurrentBy: ["editSkillBuild"],
+    },
   );
 
 /** How far stella checked a skill's citations; null when nothing was recorded. */
@@ -54,7 +60,10 @@ export const skillCitationCheckOptions = (
       },
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
-    { type: "independent" },
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL],
+      scope: { type: "organization", organizationId, userId },
+    },
   );
 
 export type SkillBuildRead = Awaited<

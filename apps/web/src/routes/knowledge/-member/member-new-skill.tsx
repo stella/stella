@@ -288,8 +288,7 @@ const NewSkill = ({
     }
   }, [buildThread, mode, navigate, threadId]);
 
-  const openSkill = (id: string) => {
-    toolsActions.invalidateSkillsAndCatalogue();
+  const showSkill = (id: string) =>
     detached(
       navigate({
         to: "/knowledge/tools/skills/$skillId",
@@ -298,6 +297,9 @@ const NewSkill = ({
       }),
       "new-skill.open-skill",
     );
+  const openSkill = (id: string) => {
+    toolsActions.invalidateSkillsAndCatalogue();
+    showSkill(id);
   };
 
   const showOwnSkill = (
@@ -305,10 +307,9 @@ const NewSkill = ({
     run: { checks: readonly OwnFilesCheck[]; thread: ChatThreadId } | null,
   ) => {
     if (run === null) {
-      openSkill(skill.id);
+      showSkill(skill.id);
       return;
     }
-    toolsActions.invalidateSkillsAndCatalogue();
     openBuildChat(run.thread);
     for (const check of run.checks) {
       appendParagraphToThread(

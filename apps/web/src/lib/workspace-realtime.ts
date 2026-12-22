@@ -459,6 +459,19 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   saveSkillDraft: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
+  // A skill pack stored as a new private, disabled skill.
+  uploadSkillPack: {
+    resources: [RESOURCE_TYPE.AGENT_SKILL],
+  },
+  // What a stored skill was made from and checked against.
+  createSkillBuild: {
+    resources: [RESOURCE_TYPE.AGENT_SKILL],
+  },
+  // The author's own edit of the build, starting it when there is none; the
+  // build read takes the answer in place.
+  editSkillBuild: {
+    resources: [RESOURCE_TYPE.AGENT_SKILL],
+  },
   updateNativeTool: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },

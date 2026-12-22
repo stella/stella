@@ -6,6 +6,7 @@ import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
+import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { queryResultWithExpectedRefusal } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -14,6 +15,7 @@ import {
   threadSkillBuildOptions,
 } from "@/lib/knowledge/skill-build-queries";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   changesOfEdit,
   type SkillBuildEdit,
@@ -80,8 +82,10 @@ export const useSkillBuildEdit = ({
   const queryClient = useQueryClient();
   const options = threadSkillBuildOptions(organizationId, userId, threadId);
 
-  return useMutation({
-    scope: { id: `skill-build-${threadId}` },
+  const writeOverLatest = resourceMutation({
+    mutation: "editSkillBuild",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (edit: SkillBuildEdit) => {
       const current = await queryClient.query(options);
       const first = await queryResultWithExpectedRefusal({
@@ -95,6 +99,11 @@ export const useSkillBuildEdit = ({
       const latest = await queryClient.query({ ...options, staleTime: 0 });
       return await writeEdit({ build: latest.build, edit, threadId });
     },
+  });
+
+  return useMutation({
+    scope: { id: `skill-build-${threadId}` },
+    mutationFn: writeOverLatest,
     onSuccess: (written) => {
       if (written !== null) {
         queryClient.setQueryData(options.queryKey, {
@@ -105,6 +114,11 @@ export const useSkillBuildEdit = ({
       }
     },
     onError: (error) => {
+      // An edit whose answer was lost may still have been stored.
+      detached(
+        queryClient.invalidateQueries({ queryKey: options.queryKey }),
+        "skill-build-edit.refresh",
+      );
       notifyUserError(error, t("errors.actionFailed"));
     },
   });
