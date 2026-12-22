@@ -36,6 +36,7 @@ import {
   STELLA_CLI_LIBRARY_MARKDOWN_VERSION,
   STELLA_CLI_UPDATE_COMMAND,
 } from "@stll/api-contract/stella-cli";
+import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
 import { importCommitManifestSchema } from "@/api/handlers/library/imports/create";
 import commitUploads from "@/api/handlers/library/imports/uploads/commits/create";
@@ -87,10 +88,17 @@ test("every address the prompt shows is read as it says", () => {
     expect(parseLawAddress(address, new Set()).type).toBe(kind);
     if (provision !== null) {
       expect(prompt).toContain(provision.fragment);
+      const steps = provision.fragment.slice(1);
       expect(
         parseLawAddress(`${address}${provision.fragment}`, new Set()),
       ).toMatchObject({
-        provision: { type: "anchor", anchor: provision.fragment.slice(1) },
+        provision: {
+          type: "anchor",
+          anchor:
+            kind === "eu_act"
+              ? steps.split(".").join(EU_CITATION_ANCHORS.segmentSeparator)
+              : steps,
+        },
       });
     }
     if (wording !== null) {

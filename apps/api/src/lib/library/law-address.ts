@@ -14,6 +14,11 @@ import {
   type StatuteRouteParams,
 } from "@stll/api-contract/statute-route";
 import {
+  E_SBIRKA_ANCHORS,
+  EU_CITATION_ANCHORS,
+  statuteAnchorKindPrefix,
+} from "@stll/legal-ast/statute-anchor-scheme";
+import {
   euProvisionAnchor,
   parseEuProvisionAnchor,
   parseEuWorkIdentifier,
@@ -66,7 +71,7 @@ const UNREADABLE = { type: "unreadable" } as const;
 const ECLI = /^ECLI:[A-Z]{2}:[A-Z0-9]{1,7}:\d{4}:[A-Z0-9.]{1,25}$/u;
 
 /** Reads `ECLI:EU:…`, with or without the scheme it is linked by (`ecli:`). */
-export const parseEcli = (raw: string): string | null => {
+const parseEcli = (raw: string): string | null => {
   const ecli = raw
     .trim()
     .toUpperCase()
@@ -106,17 +111,24 @@ const calendarDay = (segment: string): string | null => {
  * the section (`cast_1/hlava_2`) are not part of a provision's own anchor.
  */
 const E_SBIRKA_TEXT_PREFIX = "dokument/norma/";
-const E_SBIRKA_PROVISION = /(?:^|\/)(?<steps>(?:par|cl)_.+)$/u;
+/** A provision of an act or of a code's articles opens with one of these. */
+const E_SBIRKA_PROVISION_KINDS = (["section", "article"] as const).map(
+  (level) => statuteAnchorKindPrefix(E_SBIRKA_ANCHORS, level),
+);
 
 const provisionFromPath = (path: string): AddressedProvision => {
   if (path === "") {
     return WHOLE_ACT;
   }
-  const steps = path.startsWith(E_SBIRKA_TEXT_PREFIX)
-    ? E_SBIRKA_PROVISION.exec(path)?.groups?.["steps"]
-    : undefined;
-  const anchor = steps?.replaceAll("/", "-");
-  return anchor !== undefined && ANCHOR.test(anchor)
+  if (!path.startsWith(E_SBIRKA_TEXT_PREFIX)) {
+    return UNREADABLE;
+  }
+  const steps = path.split("/");
+  const first = steps.findIndex((step) =>
+    E_SBIRKA_PROVISION_KINDS.some((kind) => step.startsWith(kind)),
+  );
+  const anchor = steps.slice(first).join(E_SBIRKA_ANCHORS.segmentSeparator);
+  return first !== -1 && ANCHOR.test(anchor)
     ? { type: "anchor", anchor }
     : UNREADABLE;
 };
@@ -163,6 +175,8 @@ const EU_ACT_PATH =
   /^\/eli\/(?<kind>reg|dir|dec|treaty)(?<delegation>_del|_impl)?\/(?<work>(?:\d{4}\/[1-9]\d*(?:\(\d+\))?|(?:teu|tfeu|char)_\d{4}))(?:\/(?<rest>.*))?$/u;
 /** A subdivision ELI (`art_6/par_1/pnt_f`) and the anchor's own steps. */
 const EU_PROVISION_STEP = /^(?:art|par|pt|pnt|num)_/u;
+/** `#art_6.par_1` as an address writes it, and stella's own `art_6-par_1`. */
+const EU_FRAGMENT_STEP_END = /[.-]/u;
 const EU_FORMAT_STEP = /^(?:oj|corrigendum|[a-z]{3}|pdf|pdfa1a|html|xhtml)$/u;
 const celexLetterOf = (kind: string): string | undefined => {
   if (kind === "reg") {
@@ -171,11 +185,15 @@ const celexLetterOf = (kind: string): string | undefined => {
   return kind === "dir" ? "L" : undefined;
 };
 
-const euProvision = (anchor: string): AddressedProvision => {
-  if (anchor === "") {
+const euProvision = (steps: readonly string[]): AddressedProvision => {
+  if (steps.length === 0) {
     return WHOLE_ACT;
   }
-  const reference = parseEuProvisionAnchor(anchor.replaceAll("pnt_", "pt_"));
+  const reference = parseEuProvisionAnchor(
+    steps
+      .map((step) => step.replace(/^pnt_/u, "pt_"))
+      .join(EU_CITATION_ANCHORS.segmentSeparator),
+  );
   return reference === null
     ? UNREADABLE
     : { type: "anchor", anchor: euProvisionAnchor(reference) };
@@ -183,9 +201,11 @@ const euProvision = (anchor: string): AddressedProvision => {
 
 const euFragment = (hash: string): AddressedProvision => {
   const provision = provisionFromFragment(hash);
-  return provision.type === "anchor"
-    ? euProvision(provision.anchor)
-    : provision;
+  if (provision.type !== "anchor") {
+    return provision;
+  }
+  const { anchor: written } = provision;
+  return euProvision(written.split(EU_FRAGMENT_STEP_END));
 };
 
 const euEliAddress = (path: string, hash: string): LawAddress => {
@@ -205,7 +225,7 @@ const euEliAddress = (path: string, hash: string): LawAddress => {
       return NOT_UNDERSTOOD;
     }
   }
-  const inPath = euProvision(steps.join("."));
+  const inPath = euProvision(steps);
   const inFragment = euFragment(hash);
   const [year = "", number = ""] = work.split("/");
   const letter = delegation === undefined ? celexLetterOf(kind) : undefined;

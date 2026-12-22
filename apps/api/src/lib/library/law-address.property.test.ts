@@ -3,11 +3,8 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { createStatutePath } from "@stll/api-contract/statute-route";
-import {
-  euProvisionAnchor,
-  parseEuProvisionAnchor,
-  parseEuWorkIdentifier,
-} from "@stll/legal-atlas/eu-provision-citations";
+import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
+import { parseEuWorkIdentifier } from "@stll/legal-atlas/eu-provision-citations";
 import { assertProperty } from "@stll/property-testing";
 
 import { nationalActFromEli } from "./act-address";
@@ -41,8 +38,8 @@ const euEliOf = (celex: string) =>
   (parseEuWorkIdentifier(celex) ?? panic("The act must be readable")).eli;
 
 describe("an act keeps its meaning in every form its publisher prints", () => {
-  test("library.law-address.czech", async () => {
-    await assertProperty(
+  test("library.law-address.czech", () => {
+    assertProperty(
       "library.law-address.czech",
       fc.property(act, day, section, paragraph, (cited, on, par, odst) => {
         const work = `${String(cited.year)}/${String(cited.number)}`;
@@ -71,8 +68,8 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
     );
   });
 
-  test("library.law-address.slovak", async () => {
-    await assertProperty(
+  test("library.law-address.slovak", () => {
+    assertProperty(
       "library.law-address.slovak",
       fc.property(act, day, section, paragraph, (cited, on, par, odst) => {
         const work = `${String(cited.year)}/${String(cited.number)}`;
@@ -97,8 +94,8 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
     );
   });
 
-  test("library.law-address.eu", async () => {
-    await assertProperty(
+  test("library.law-address.eu", () => {
+    assertProperty(
       "library.law-address.eu",
       fc.property(
         act,
@@ -110,20 +107,23 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
           const celex = `${String(year)}${letter}${String(number).padStart(4, "0")}`;
           const work = `https://eur-lex.europa.eu/legal-content/CS/TXT/`;
           const path = `/eli/${kind}/${String(year)}/${String(number)}`;
-          const anchor = `art_${String(article)}.par_${String(par)}`;
-          const reference = parseEuProvisionAnchor(
-            `art_${String(article)}.par_${String(par)}`,
-          );
+          const steps = [`art_${String(article)}`, `par_${String(par)}`];
           const expected: LawAddress = {
             type: "eu_act",
             eli: euEliOf(`3${celex}`),
             celex: `3${celex}`,
             date: null,
-            provision:
-              reference === null
-                ? { type: "unreadable" }
-                : { type: "anchor", anchor: euProvisionAnchor(reference) },
+            provision: {
+              type: "anchor",
+              anchor: steps.join(EU_CITATION_ANCHORS.segmentSeparator),
+            },
           };
+          for (const separator of [".", EU_CITATION_ANCHORS.segmentSeparator]) {
+            expect(
+              read(`http://data.europa.eu${path}/oj#${steps.join(separator)}`),
+            ).toEqual(expected);
+          }
+          const anchor = steps.join(".");
           expect(read(`${work}?uri=CELEX:3${celex}#${anchor}`)).toEqual(
             expected,
           );
@@ -147,8 +147,8 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
 });
 
 // A page of the reader names its act, wording and provision.
-test("library.law-address.reader", async () => {
-  await assertProperty(
+test("library.law-address.reader", () => {
+  assertProperty(
     "library.law-address.reader",
     fc.property(act, day, section, ({ number, year }, version, par) => {
       const route = {
@@ -169,8 +169,8 @@ test("library.law-address.reader", async () => {
 });
 
 // Any text is read without failing, and only law addresses as law.
-test("library.law-address.total", async () => {
-  await assertProperty(
+test("library.law-address.total", () => {
+  assertProperty(
     "library.law-address.total",
     fc.property(
       fc.oneof(
