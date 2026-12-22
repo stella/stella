@@ -8,6 +8,15 @@ export {
   type SkCollectionReadOptions,
   type SkCollectionReadOutcome,
   type SkCollectionSeries,
+  type SkCourtIndexCrossCheck,
+  type SkCourtIndexDefect,
+  type SkCourtIndexEntry,
+  type SkCourtIndexHeldDecision,
+  type SkCourtIndexJoinOutcome,
+  type SkCourtIndexReadOutcome,
+  type SkCourtIndexRecord,
+  type SkCourtIndexRun,
+  skCourtIndexRunSchema,
 } from "@stll/case-law-ingestion-core/sk-collection-enrichment";
 
 /**
@@ -15,3 +24,10 @@ export {
  * Bump when collection parsing output changes.
  */
 export const SK_COLLECTION_PARSER_VERSION = 6;
+
+/**
+ * Version stamped on a saved walk of the court's decision index. Bump when
+ * the records read from a page change; a run saved by another version is
+ * started again.
+ */
+export const SK_COURT_INDEX_VERSION = 1;
