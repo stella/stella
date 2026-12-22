@@ -1035,6 +1035,22 @@ describe("persisted chat message parts", () => {
     });
   });
 
+  test("preserves metadata of a message's edit preferences alone", () => {
+    const metadata = {
+      docxEditPreferences: { docxEditRepresentation: "direct" },
+    } as const;
+    const message = chatMessageFromPersisted({
+      id: toSafeId<"chatMessage">("019eb9fa-c91f-7000-9b9c-9365977dda79"),
+      role: "user",
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text", content: "Ahoj" }],
+        metadata,
+      }),
+    });
+
+    expect(message.metadata).toEqual(metadata);
+  });
+
   test("preserves usage-only metadata", () => {
     const message = chatMessageFromPersisted({
       id: toSafeId<"chatMessage">("019eb9fa-c91f-7000-9b9c-9365977dda79"),
