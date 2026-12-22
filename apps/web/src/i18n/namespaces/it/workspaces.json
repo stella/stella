@@ -11,8 +11,7 @@
     "backToList": "Torna alla corrispondenza",
     "courtPortal": {
       "details": "Incolla i dettagli di una notifica. Verranno salvati in un file di testo insieme alla ricevuta EPOK e agli allegati selezionati.",
-      "invalid": "Includi Identyfikator e Sygnatura una sola volta su righe separate, fino a {limit} caratteri in totale.",
-      "name": "Portal Informacyjny Sądów",
+      "invalid": "Includi Identyfikator e Sygnatura una sola volta su righe separate, fino a {limit, number} caratteri in totale.",
       "upload": "Scegli e carica i file"
     },
     "createAddress": "Crea indirizzo",
@@ -61,8 +60,6 @@
     "forwardedBy": "Inoltrato da <address>{sender}</address>",
     "forwardedByAuthenticated": "Inoltrato da <address>{sender}</address> · autenticato",
     "inboundNotConfigured": "La posta in arrivo non è configurata. Chiedi all’amministratore di configurare il dominio di posta in entrata.",
-    "eDelivery": "e-Doręczenia",
-    "eDeliveryArchive": "e-Doręczenia · ZIP",
     "invalidDeliveryArchive": "Scegli un archivio ZIP leggibile di e-Doręczenia con un solo messaggio PPSA-E in PDF, fino a {size, number} MB e {entries, number} elementi.",
     "markHandled": "Segna come gestito",
     "markNew": "Segna come nuovo",

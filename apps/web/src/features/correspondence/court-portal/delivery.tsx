@@ -9,11 +9,13 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DialogFormState } from "@stll/ui/dialog";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
-import type { DeliveryUploadProps } from "@/features/correspondence/delivery-upload";
+import type { UploadOptionProps } from "@/components/workspaces/upload-option";
+import { COURT_PORTAL_NAME } from "@/features/correspondence/delivery-upload";
 
 import {
   DELIVERY_DETAILS_LIMIT,
@@ -25,7 +27,7 @@ export const CourtPortalDelivery = ({
   onUpload,
   disabled,
   disabledReason,
-}: DeliveryUploadProps) => {
+}: UploadOptionProps) => {
   const t = useTranslations();
   const id = useId();
   const [details, setDetails] = useState("");
@@ -33,10 +35,14 @@ export const CourtPortalDelivery = ({
   const invalid = details.trim() !== "" && !delivery;
   return (
     <Collapsible>
+      <DialogFormState
+        dirty={details.trim() !== ""}
+        onDiscard={() => setDetails("")}
+      />
       <CollapsibleTrigger
         render={<Button type="button" variant="ghost" size="sm" />}
       >
-        <bdi lang="pl">{t("correspondence.courtPortal.name")}</bdi>
+        <bdi lang="pl">{COURT_PORTAL_NAME}</bdi>
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <div className="flex flex-col gap-2">

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { ComponentType } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -33,10 +34,8 @@ import {
   toMatterOption,
 } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
+import type { UploadOptionProps } from "@/components/workspaces/upload-option";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
-import { CourtPortalDelivery } from "@/features/correspondence/court-portal/delivery";
-import type { DeliveryUploadProps } from "@/features/correspondence/delivery-upload";
-import { EDoreczenia } from "@/features/correspondence/edoreczenia";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -54,11 +53,14 @@ import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
 import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
 
 type UploadDocumentDialogProps = {
+  /** Further ways to upload into the chosen matter, owned by other features. */
+  UploadOptions: ComponentType<UploadOptionProps>;
   onClose: () => void;
   workspaceId?: string | undefined;
 };
 
 export const UploadDocumentDialog = ({
+  UploadOptions,
   onClose,
   workspaceId,
 }: UploadDocumentDialogProps) => {
@@ -284,6 +286,7 @@ export const UploadDocumentDialog = ({
             >
               <UploadDocumentForMatter
                 key={selectedMatter.id}
+                UploadOptions={UploadOptions}
                 onClose={() => {
                   onClose();
                   if (draftMatterId === selectedMatter.id) {
@@ -312,6 +315,7 @@ export const UploadDocumentDialog = ({
 };
 
 type UploadDocumentForMatterProps = {
+  UploadOptions: ComponentType<UploadOptionProps>;
   onClose: () => void;
   workspaceId: string;
 };
@@ -353,6 +357,7 @@ const uploadBlockedReason = ({
 };
 
 const UploadDocumentForMatter = ({
+  UploadOptions,
   onClose,
   workspaceId,
 }: UploadDocumentForMatterProps) => {
@@ -388,15 +393,6 @@ const UploadDocumentForMatter = ({
     );
   }
 
-  const deliveryUpload = {
-    disabled,
-    disabledReason: uploadDisabledReason,
-    onUpload: (tree) => {
-      createFileEntities({ tree, parentId: null });
-      onClose();
-    },
-  } satisfies DeliveryUploadProps;
-
   return (
     <div className="flex flex-col gap-2">
       <WorkflowQueryFeedback view={workflowView} />
@@ -419,8 +415,14 @@ const UploadDocumentForMatter = ({
         <UploadIcon className="size-4" />
         {t("common.uploadFiles")}
       </Button>
-      <CourtPortalDelivery {...deliveryUpload} />
-      <EDoreczenia {...deliveryUpload} />
+      <UploadOptions
+        disabled={disabled}
+        disabledReason={uploadDisabledReason}
+        onUpload={(tree) => {
+          createFileEntities({ tree, parentId: null });
+          onClose();
+        }}
+      />
     </div>
   );
 };

@@ -104,9 +104,11 @@ const formatNode = (
 const formatXmlDocument = (root: DocumentXmlNode, maxChars: number) => {
   const document = createDocumentText(maxChars);
   formatNode(root, 0, false, document.append);
-  return document
-    .finish()
-    .map((preview) => ({ ...preview, ...deliveryEvidenceFields(root) }));
+  const text = document.finish();
+  if (text.isErr()) {
+    return Result.err(text.error);
+  }
+  return Result.ok({ ...text.value, ...deliveryEvidenceFields(root) });
 };
 
 /**

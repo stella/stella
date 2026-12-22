@@ -11,8 +11,7 @@
     "backToList": "Atpakaļ uz saraksti",
     "courtPortal": {
       "details": "Ielīmējiet vienas piegādes datus. Tie tiks saglabāti teksta failā kopā ar atlasīto EPOK apliecinājumu un pielikumiem.",
-      "invalid": "Atsevišķās rindās norādiet vienu Identyfikator un vienu Sygnatura, kopā ne vairāk kā {limit} rakstzīmju.",
-      "name": "Portal Informacyjny Sądów",
+      "invalid": "Atsevišķās rindās norādiet vienu Identyfikator un vienu Sygnatura, kopā ne vairāk kā {limit, number} rakstzīmju.",
       "upload": "Atlasīt un augšupielādēt failus"
     },
     "createAddress": "Izveidot adresi",
@@ -61,8 +60,6 @@
     "forwardedBy": "Pārsūtīja <address>{sender}</address>",
     "forwardedByAuthenticated": "Pārsūtīja <address>{sender}</address> · autentificēts",
     "inboundNotConfigured": "Ienākošais e-pasts nav konfigurēts. Lūdziet administratoram konfigurēt ienākošā pasta domēnu.",
-    "eDelivery": "e-Doręczenia",
-    "eDeliveryArchive": "e-Doręczenia · ZIP",
     "invalidDeliveryArchive": "Izvēlieties lasāmu e-Doręczenia ZIP arhīvu ar vienu PPSA-E ziņojumu PDF formātā, līdz {size, number} MB un {entries, number} ierakstiem.",
     "markHandled": "Atzīmēt kā izskatītu",
     "markNew": "Atzīmēt kā jaunu",

@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
@@ -7,13 +8,16 @@ import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import type { UploadOptionProps } from "@/components/workspaces/upload-option";
 import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 
-import type { DeliveryUploadProps } from "./delivery-upload";
 import {
   DELIVERY_ARCHIVE_LIMITS,
-  readDeliveryArchive,
-} from "./edoreczenia.logic";
+  E_DELIVERY_ARCHIVE_LABEL,
+  E_DELIVERY_NAME,
+} from "./delivery-upload";
+import type { readDeliveryArchive } from "./edoreczenia.logic";
 
 type Selection =
   | { status: "idle" | "loading" }
@@ -23,9 +27,22 @@ export const EDoreczenia = ({
   onUpload,
   disabled,
   disabledReason,
-}: DeliveryUploadProps) => {
+}: UploadOptionProps) => {
   const t = useTranslations();
   const [selection, setSelection] = useState<Selection>({ status: "idle" });
+  const read = async (archive: File) => {
+    setSelection({ status: "loading" });
+    // The ZIP reader arrives with the first archive, not with the dialog.
+    const reader = await Result.tryPromise(
+      async () => await import("./edoreczenia.logic"),
+    );
+    if (Result.isError(reader)) {
+      setSelection({ status: "idle" });
+      notifyUserError(reader.error, t("errors.actionFailed"));
+      return;
+    }
+    setSelection(await reader.value.readDeliveryArchive(archive));
+  };
   return (
     <>
       <Button
@@ -37,17 +54,12 @@ export const EDoreczenia = ({
         onClick={() =>
           openFilePicker({
             accept: ".zip",
-            onPick: ([file]) => {
-              setSelection({ status: "loading" });
-              detached(
-                readDeliveryArchive(file).then(setSelection),
-                "correspondence.read-delivery-archive",
-              );
-            },
+            onPick: ([file]) =>
+              detached(read(file), "correspondence.read-delivery-archive"),
           })
         }
       >
-        <bdi lang="pl">{t("correspondence.eDeliveryArchive")}</bdi>
+        <bdi lang="pl">{E_DELIVERY_ARCHIVE_LABEL}</bdi>
         {selection.status === "loading" && t("common.loading")}
       </Button>
       {selection.status === "invalid" && (
@@ -72,8 +84,7 @@ export const EDoreczenia = ({
             disabledReason={disabledReason}
             onClick={() => onUpload(selection.tree)}
           >
-            {t("common.uploadFiles")} ·{" "}
-            <bdi lang="pl">{t("correspondence.eDelivery")}</bdi>
+            {t("common.uploadFiles")} · <bdi lang="pl">{E_DELIVERY_NAME}</bdi>
           </Button>
         </>
       )}
