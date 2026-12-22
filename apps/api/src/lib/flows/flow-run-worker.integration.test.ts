@@ -1052,6 +1052,88 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     expect(enqueuedSteps.filter((step) => step.runId === runId)).toEqual([]);
   });
 
+  test("repeating a start under its run id returns the first run", async () => {
+    const definitionId = createSafeId<"flowDefinition">();
+    await testDb.insert(flowDefinitions).values({
+      id: definitionId,
+      organizationId,
+      name: "Agreement review",
+      steps: [REVIEW_GATE_STEP],
+      trigger: MANUAL_TRIGGER,
+      enabled: true,
+      createdByUserId: userId,
+    });
+    const safeDb = asTestRaw<SafeDb>(
+      createSafeDb(testDb, [workspaceId], organizationId, userId),
+    );
+    const runId = createSafeId<"flowRun">();
+    const entered = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const recorded: SafeId<"flowRun">[] = [];
+    const start = async (
+      enqueueStep: typeof enqueueFlowStepMock,
+      inputEntityIds: SafeId<"entity">[] = [],
+    ) =>
+      await startFlowRun({
+        admit: async () =>
+          await authorizeHandlerRunSize({
+            metering: null,
+            orgAIConfig: null,
+            organizationId,
+            workspaceId,
+            userId,
+            safeDb,
+            estimatedUnits: 0,
+            confirmedUnits: undefined,
+          }),
+        safeDb,
+        organizationId,
+        workspaceId,
+        definitionId,
+        triggerSource: { type: "manual", userId },
+        inputEntityIds,
+        runId,
+        recordStart: async (_tx, started) => {
+          recorded.push(started);
+          await Promise.resolve();
+        },
+        enqueueStep,
+      });
+
+    // The first start is written but has not been answered.
+    const first = start(async (step) => {
+      entered.resolve(undefined);
+      await release.promise;
+      await enqueueFlowStepMock(step);
+    });
+    await entered.promise;
+    const overlapping = await start(enqueueFlowStepMock);
+    release.resolve(undefined);
+    const answers = [
+      await first,
+      overlapping,
+      await start(enqueueFlowStepMock),
+    ];
+    for (const answer of answers) {
+      expect(answer.unwrap()).toEqual({ runId, status: "pending" });
+    }
+    const runs = await testDb.query.flowRuns.findMany({
+      where: { definitionId: { eq: definitionId } },
+      columns: { id: true },
+      with: { steps: { columns: { index: true } } },
+    });
+    expect(runs).toEqual([{ id: runId, steps: [{ index: 0 }] }]);
+    expect(recorded).toEqual([runId]);
+
+    const different = await start(enqueueFlowStepMock, [
+      createSafeId<"entity">(),
+    ]);
+    expect(different.isErr()).toBe(true);
+    if (Result.isError(different)) {
+      expect(different.error).toMatchObject({ reason: "run-id-reused" });
+    }
+  });
+
   test.each(["before start", "before pause", "before failure"] as const)(
     "worker preserves cancellation committed %s",
     async (boundary) => {

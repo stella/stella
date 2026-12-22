@@ -1588,7 +1588,7 @@
   {
     "access": "write",
     "command": ["capability", "flows", "runs-start"],
-    "description": "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status.",
+    "description": "Start a manual flow run in a matter using a flow definition and optional input documents. Returns the run ID and initial status. Send your own runId to repeat a start safely: a repeat returns the run it already started.",
     "name": "capability:flows.runs.start",
     "title": "flows.runs.start"
   },

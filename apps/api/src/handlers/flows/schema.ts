@@ -187,6 +187,7 @@ true satisfies MissingFlowRunStatusQueryValue extends never ? true : never;
 true satisfies UnexpectedFlowRunStatusQueryValue extends never ? true : never;
 
 export const startFlowRunBodySchema = v.object({
+  runId: v.optional(resourceIdSchema("flowRun", { usage: "creation" })),
   definitionId: resourceIdSchema("flowDefinition"),
   inputEntityIds: v.pipe(
     v.array(resourceIdSchema("entity")),
