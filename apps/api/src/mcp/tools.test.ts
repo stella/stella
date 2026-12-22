@@ -254,6 +254,7 @@ import {
   CASE_LAW_COVERAGE_EXPECTED,
   CASE_LAW_COVERAGE_FIXTURE,
 } from "@/api/tests/helpers/case-law-coverage-fixture";
+import { answeredCaseLawSearchPage } from "@/api/tests/helpers/case-law-search-page";
 import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -4186,8 +4187,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
   test("search_case_law warns where a citation count of zero is unknown", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
-      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-      facets: null,
+      ...answeredCaseLawSearchPage("smlouva"),
       hits: [
         {
           ...createCaseLawHit(DECISION_ID, "holding"),
@@ -4200,10 +4200,7 @@ describe("OpenAI-compatible MCP tools", () => {
           citationCount: null,
         },
       ],
-      nextCursor: null,
       total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 2),
-      queryUsed: "smlouva",
-      warnings: [],
     });
     const payload = parseToolPayload(
       await handleMcpToolCall({
