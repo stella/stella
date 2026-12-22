@@ -1137,6 +1137,7 @@ export const listDecisionsHandler = async (
           offset: query.offset ?? 0,
           tx,
         }),
+      { isolation: "repeatable-read" },
     ),
     // Bounded and degraded to no badge: a court chip is not worth failing a
     // page of decisions over.

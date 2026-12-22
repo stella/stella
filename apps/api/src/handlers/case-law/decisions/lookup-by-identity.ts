@@ -1356,6 +1356,8 @@ export const lookupDecisionsByIdentity = async ({
       caseLawLanguageVersionsFirst(
         decisions.map(({ authenticLanguageCode, ...decision }) => ({
           ...decision,
+          // Rank only the versions the collapse below folds together.
+          languageGroupKey: groupById.get(String(decision.id)) ?? null,
           caseLanguage: authenticLanguageTag(authenticLanguageCode),
         })),
         { readingLanguages },

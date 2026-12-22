@@ -32,6 +32,7 @@ import type {
 import { decisionTypeKeysOf } from "@/api/lib/case-law/decision-type-kind";
 import { DECISION_WORK_MANIFESTATIONS_MAX } from "@/api/lib/case-law/decision-work";
 import type { LegalBrowseFacets } from "@/api/lib/legal-search/types";
+import type { PublicLawReadOptions } from "@/api/lib/public-law-read-db";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { fixtureWorkVersionIds } from "@/api/tests/helpers/decision-work-oracle";
 import {
@@ -197,6 +198,7 @@ const oversized = Array.from(
 );
 
 const reads: { query: string; params: unknown[] }[] = [];
+const isolations: PublicLawReadOptions["isolation"][] = [];
 let client: PGlite;
 let caseLawDb: CaseLawPublicReadDb;
 
@@ -212,13 +214,16 @@ beforeAll(async () => {
   });
   const readDb = async <T>(
     fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-  ) =>
-    await withPublicLawReaderRole(db, async (roleTx) => {
+    options?: PublicLawReadOptions,
+  ) => {
+    isolations.push(options?.isolation);
+    return await withPublicLawReaderRole(db, async (roleTx) => {
       // SAFETY: the reads only use the role transaction's select surface.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
       const tx = roleTx as unknown as CaseLawPublicReadTransaction;
       return await fn(tx);
     });
+  };
   // SAFETY: brand-only wrapper; the reads never inspect the marker.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
   caseLawDb = readDb as unknown as CaseLawPublicReadDb;
@@ -418,6 +423,18 @@ test("an entirely undated country fills the page in one undated walk", async () 
   }
   expect(result.items).toHaveLength(2);
   expect(walkLimits()).toEqual([3, 3]);
+});
+
+test("a page reads its keys, groups and cards from one snapshot", async () => {
+  for (const offset of [0, 1]) {
+    isolations.length = 0;
+    await listDecisionsHandler(
+      { country: "HUN", limit: 1, offset },
+      caseLawDb,
+      async () => courtWeightMapFromSeed(),
+    );
+    expect(isolations).toEqual(["repeatable-read"]);
+  }
 });
 
 test("only the shown judgment offers versions, even when the next one was read", async () => {
