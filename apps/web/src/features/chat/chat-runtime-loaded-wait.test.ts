@@ -2,7 +2,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
 import { CHAT_CONTINUATION_REJECTED_ERROR_CODE } from "@stll/api-contract";
-import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
+import {
+  ASK_USER_TOOL_NAME,
+  CHAT_TOOL_EXECUTOR,
+  CHAT_TOOL_EXECUTOR_METADATA_KEY,
+} from "@stll/api-contract/chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
@@ -266,11 +270,14 @@ const openTwoCards = async (
   respond: () => Response,
   {
     earlier = [],
-    ...targets
+    steps = [],
+    targets,
   }: {
     earlier?: PersistedChatMessage[];
-    picked?: ChatRunTarget;
-    stored?: ChatRunTarget;
+    /** What the answer did before it asked. */
+    steps?: readonly PersistedChatMessage["parts"][number][];
+    /** Read at each send, so a test can pick another. */
+    targets?: { picked?: ChatRunTarget; stored?: ChatRunTarget };
   } = {},
 ) => {
   const posted: string[] = [];
@@ -292,9 +299,16 @@ const openTwoCards = async (
   );
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: { getRunTarget: () => targets.picked },
-    storedRunTarget: targets.stored,
-    initialMessages: [...earlier, ...twoCards],
+    context: { getRunTarget: () => targets?.picked },
+    storedRunTarget: targets?.stored,
+    initialMessages: [
+      ...earlier,
+      ...twoCards.map((message) =>
+        message.role === "assistant"
+          ? { ...message, parts: [...steps, ...message.parts] }
+          : message,
+      ),
+    ],
     key: { scope: "global", threadId: THREAD_ID },
     onError: () => undefined,
     onFinish: () => undefined,
@@ -527,7 +541,7 @@ test.each([
     const { answer, posted, unsubscribe } = await openTwoCards(
       true,
       finishedRun,
-      { picked: LOCAL_TARGET, stored },
+      { targets: { picked: LOCAL_TARGET, stored } },
     );
     try {
       const first = answer(FIRST_CALL_ID, "Buyer words");
@@ -546,11 +560,100 @@ test.each([
   },
 );
 
+const FULL_AUTO_CLOUD = {
+  kind: "cloud",
+  approvals: "full_auto",
+} as const satisfies ChatRunTarget;
+
+/** A call the member's computer ran in the answer that asks. */
+const computerStep = {
+  ...askCall("call-computer"),
+  metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: CHAT_TOOL_EXECUTOR.harness },
+  output: ASK_ANSWER,
+  state: "complete",
+} satisfies PersistedChatMessage["parts"][number];
+
+test.each([
+  {
+    case: "stella's models at a level that is not the default",
+    ran: FULL_AUTO_CLOUD,
+    picked: CHAT_CLOUD_RUN_TARGET,
+    steps: [],
+  },
+  {
+    case: "the member's computer at a level that is not the default",
+    ran: { ...LOCAL_TARGET, approvals: "auto" },
+    picked: LOCAL_TARGET,
+    steps: [computerStep],
+  },
+  {
+    case: "the member's computer, with stella's models picked since",
+    ran: { ...LOCAL_TARGET, approvals: "auto" },
+    picked: CHAT_CLOUD_RUN_TARGET,
+    steps: [computerStep],
+  },
+] as const)(
+  "an answer goes on where its turn ran: $case",
+  async ({ ran, picked, steps }) => {
+    const { answer, posted, unsubscribe } = await openTwoCards(
+      true,
+      finishedRun,
+      { steps, targets: { picked, stored: ran } },
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([first.delivery, second.delivery])).toEqual([
+        "sent",
+        "sent",
+      ]);
+      expect(posted).toHaveLength(1);
+      expect(JSON.parse(posted[0] ?? "{}")).toHaveProperty(
+        "forwardedProps.runTarget",
+        ran,
+      );
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test("an answer to a turn this page sent keeps the level it was sent at", async () => {
+  const targets: { picked: ChatRunTarget; stored: ChatRunTarget } = {
+    picked: FULL_AUTO_CLOUD,
+    stored: CHAT_CLOUD_RUN_TARGET,
+  };
+  const { answer, posted, runtime, unsubscribe } = await openTwoCards(
+    false,
+    finishedRun,
+    { targets },
+  );
+  try {
+    await sendThreadChatMessage(runtime, {
+      content: "Something else",
+      id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2"),
+    });
+    showLocalChatMessages(runtime, () => [
+      question,
+      { id: ANSWER_ID, parts: [askCall(FIRST_CALL_ID)], role: "assistant" },
+    ]);
+    targets.picked = CHAT_CLOUD_RUN_TARGET;
+    expect(await answer(FIRST_CALL_ID, "Buyer words").delivery).toBe("sent");
+    const sentTo = { forwardedProps: { runTarget: FULL_AUTO_CLOUD } };
+    expect(posted.map((body): unknown => JSON.parse(body))).toMatchObject([
+      sentTo,
+      sentTo,
+    ]);
+  } finally {
+    unsubscribe();
+  }
+});
+
 test("the next message goes where the member picked, not where the last turn ran", async () => {
   const { posted, runtime, unsubscribe } = await openTwoCards(
     true,
     finishedRun,
-    { picked: LOCAL_TARGET, stored: CHAT_CLOUD_RUN_TARGET },
+    { targets: { picked: LOCAL_TARGET, stored: CHAT_CLOUD_RUN_TARGET } },
   );
   try {
     await sendThreadChatMessage(runtime, {
