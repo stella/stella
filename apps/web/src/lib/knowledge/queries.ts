@@ -113,6 +113,25 @@ export const knowledgeKeys = {
       ...knowledgeKeys.skills.builds(organizationId, userId),
       threadId,
     ],
+    // Apart from the skill itself: a running test is read again and again,
+    // and saving the skill changes no test.
+    blindTests: (organizationId: string, userId: string) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      "blind-tests",
+    ],
+    blindTestLists: (organizationId: string, userId: string) => [
+      ...knowledgeKeys.skills.blindTests(organizationId, userId),
+      "of-skill",
+    ],
+    blindTestsOf: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.blindTestLists(organizationId, userId),
+      skillId,
+    ],
+    blindTest: (organizationId: string, userId: string, testId: string) => [
+      ...knowledgeKeys.skills.blindTests(organizationId, userId),
+      "test",
+      testId,
+    ],
     citationCheck: (
       organizationId: string,
       userId: string,

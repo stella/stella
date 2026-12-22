@@ -1893,6 +1893,16 @@
       "pt-BR",
       "sk"
     ],
+    "knowledge.agentSkills.blindTests.kindConclusion": [
+      "fr"
+    ],
+    "knowledge.agentSkills.blindTests.pointLabel": [
+      "fr"
+    ],
+    "knowledge.agentSkills.blindTests.title": [
+      "de",
+      "fr"
+    ],
     "knowledge.agentSkills.create.countryWithEu": [
       "cs",
       "de",

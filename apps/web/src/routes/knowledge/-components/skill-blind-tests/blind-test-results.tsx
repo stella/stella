@@ -1,0 +1,283 @@
+import { useState } from "react";
+
+import { useTranslations } from "use-intl";
+
+import { SKILL_BLIND_TEST_DECISIONS } from "@stll/api-contract/skill-blind-test";
+import type {
+  SkillBlindTestDecision,
+  SkillBlindTestMatch,
+  SkillBlindTestResult,
+} from "@stll/api-contract/skill-blind-test";
+import { Button } from "@stll/ui/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@stll/ui/collapsible";
+import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "@stll/ui/menu";
+import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
+
+import { MarkdownPreview } from "@/components/markdown-preview";
+import { useFormatter } from "@/i18n/formatting-context";
+import type { OpenSkillBlindTest } from "@/lib/knowledge/skill-blind-test-queries";
+
+import {
+  CAUSE_KEY,
+  DECISION_KEY,
+  resultsByUrgency,
+  scoreOf,
+  VERDICT_VIEW,
+} from "./skill-blind-tests.logic";
+import type { BlindTestActions } from "./use-blind-test-actions";
+
+type BlindTestResultsProps = {
+  decide: BlindTestActions["decide"];
+  decisions: Readonly<Record<string, SkillBlindTestDecision>>;
+  results: NonNullable<OpenSkillBlindTest["results"]>;
+};
+
+/** What the skill got, what it missed and why, the misses first. */
+export const BlindTestResults = ({
+  decide,
+  decisions,
+  results: { extras, plainAnswer, results, skillAnswer },
+}: BlindTestResultsProps) => {
+  const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  const format = useFormatter();
+  const score = scoreOf(results);
+  return (
+    <div className="flex w-full flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-foreground text-base font-semibold">
+          {tTests("scoreWithSkill", {
+            found: format.number(score.withSkill),
+            total: format.number(score.total),
+          })}
+        </h3>
+        {score.withoutSkill !== null && (
+          <p className="text-muted-foreground text-sm">
+            {tTests("scoreWithoutSkill", {
+              found: format.number(score.withoutSkill),
+              total: format.number(score.total),
+            })}
+          </p>
+        )}
+      </div>
+      <ul className="divide-y rounded-xl border">
+        {resultsByUrgency(results).map((result) => (
+          <ResultRow
+            decide={decide}
+            decision={decisions[result.point.id] ?? null}
+            key={result.point.id}
+            result={result}
+          />
+        ))}
+      </ul>
+      {extras.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h4 className="text-foreground text-sm font-medium">
+            {tTests("extras")}
+          </h4>
+          <ul className="divide-y rounded-xl border">
+            {extras.map(({ quote, text }) => (
+              <li
+                className="flex flex-col gap-1 px-4 py-3"
+                key={`${text}\n${quote}`}
+              >
+                <span className="text-sm text-pretty" dir="auto">
+                  {text}
+                </span>
+                <Quote>{quote}</Quote>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <div className="flex flex-col items-start gap-3">
+        <Answer
+          answer={skillAnswer}
+          label={tTests("readAnswerWithSkill")}
+          note={
+            skillAnswer.filesOpened.length === 0
+              ? tTests("noFilesOpened")
+              : tTests("filesOpened", {
+                  files: format.list(skillAnswer.filesOpened),
+                })
+          }
+        />
+        {plainAnswer !== null && (
+          <Answer
+            answer={plainAnswer}
+            label={tTests("readAnswerWithoutSkill")}
+            note={null}
+          />
+        )}
+      </div>
+    </div>
+  );
+};
+
+const Quote = ({ children }: { children: string }) => (
+  <q
+    className="text-muted-foreground text-xs text-pretty wrap-break-word"
+    dir="auto"
+  >
+    {children}
+  </q>
+);
+
+type ResultRowProps = {
+  decide: BlindTestActions["decide"];
+  decision: SkillBlindTestDecision | null;
+  result: SkillBlindTestResult;
+};
+
+const ResultRow = ({
+  decide,
+  decision,
+  result: { cause, point, withoutSkill, withSkill },
+}: ResultRowProps) => {
+  const t = useTranslations();
+  const tTests = useTranslations("knowledge.agentSkills.blindTests");
+  const isSaving = decide.isPending && decide.variables.pointId === point.id;
+  return (
+    <li className="flex flex-col gap-2 px-4 py-3">
+      <div className="flex items-start gap-3">
+        <span
+          className="text-foreground min-w-0 flex-1 text-sm font-medium text-pretty wrap-break-word"
+          dir="auto"
+        >
+          {point.text}
+        </span>
+        <Verdict match={withSkill} />
+      </div>
+      {cause !== null && (
+        <p className="text-muted-foreground text-sm">
+          {t(CAUSE_KEY[cause.type], { path: cause.path ?? "" })}
+        </p>
+      )}
+      <Collapsible>
+        <div className="-ms-2 flex flex-wrap items-center gap-x-1">
+          <CollapsibleTrigger render={<Button size="xs" variant="ghost" />}>
+            {tTests("compareWords")}
+          </CollapsibleTrigger>
+          <Menu>
+            <MenuTrigger
+              disabled={isSaving}
+              render={<Button size="xs" variant="ghost" />}
+            >
+              {decision === null
+                ? tTests("disagree")
+                : tTests("yourView", { view: t(DECISION_KEY[decision]) })}
+            </MenuTrigger>
+            <MenuPopup>
+              {SKILL_BLIND_TEST_DECISIONS.map((option) => (
+                <MenuItem
+                  key={option}
+                  onClick={() =>
+                    decide.mutate({ pointId: point.id, decision: option })
+                  }
+                >
+                  {t(DECISION_KEY[option])}
+                </MenuItem>
+              ))}
+              {decision !== null && (
+                <>
+                  <MenuSeparator />
+                  <MenuItem
+                    onClick={() =>
+                      decide.mutate({ pointId: point.id, decision: null })
+                    }
+                  >
+                    {tTests("takeBack")}
+                  </MenuItem>
+                </>
+              )}
+            </MenuPopup>
+          </Menu>
+        </div>
+        <CollapsiblePanel>
+          <div className="pt-2">
+            <DetailsGrid orientation="auto" variant="list">
+              <DetailsItem label={tTests("outcome")}>
+                {point.quote === null ? (
+                  tTests("ownPoint")
+                ) : (
+                  <Quote>{point.quote}</Quote>
+                )}
+              </DetailsItem>
+              <DetailsItem label={tTests("withSkill")}>
+                <AnswerWords match={withSkill} />
+              </DetailsItem>
+              {withoutSkill !== null && (
+                <DetailsItem label={tTests("withoutSkill")}>
+                  <AnswerWords match={withoutSkill} />
+                </DetailsItem>
+              )}
+            </DetailsGrid>
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </li>
+  );
+};
+
+const Verdict = ({ match: { verdict } }: { match: SkillBlindTestMatch }) => {
+  const t = useTranslations();
+  const { labelKey, tone } = VERDICT_VIEW[verdict];
+  return (
+    <ReviewStatusBadge size="sm" tone={tone} variant="solid">
+      {t(labelKey)}
+    </ReviewStatusBadge>
+  );
+};
+
+/** The answer's own words on a point, or the verdict where it has none. */
+const AnswerWords = ({
+  match: { quote, verdict },
+}: {
+  match: SkillBlindTestMatch;
+}) => {
+  const t = useTranslations();
+  return quote === null ? (
+    <span className="text-muted-foreground">
+      {t(VERDICT_VIEW[verdict].labelKey)}
+    </span>
+  ) : (
+    <Quote>{quote}</Quote>
+  );
+};
+
+type AnswerProps = {
+  answer: { text: string };
+  label: string;
+  note: string | null;
+};
+
+const Answer = ({ answer: { text }, label, note }: AnswerProps) => {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <Collapsible className="w-full" onOpenChange={setIsOpen} open={isOpen}>
+      <CollapsibleTrigger render={<Button size="sm" variant="outline" />}>
+        {label}
+      </CollapsibleTrigger>
+      <CollapsiblePanel hiddenUntilFound={false}>
+        <div className="mt-3 flex flex-col gap-3 rounded-xl border px-4 py-3">
+          {note !== null && (
+            <p className="text-muted-foreground text-xs">{note}</p>
+          )}
+          <div className="max-w-[80ch]" dir="auto">
+            <MarkdownPreview>{text}</MarkdownPreview>
+          </div>
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+};

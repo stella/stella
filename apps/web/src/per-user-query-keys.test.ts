@@ -52,6 +52,10 @@ import {
   skillsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
+import {
+  skillBlindTestOptions,
+  skillBlindTestsOptions,
+} from "@/lib/knowledge/skill-blind-test-queries";
 import { threadSkillBuildOptions } from "@/lib/knowledge/skill-build-queries";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
@@ -878,6 +882,18 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     keys: () => [inboxCountOptions(ORG, USER).queryKey],
   },
   "signals/list.ts": { kind: "no-web-caller", calls: ["api.signals.get"] },
+  "skill-blind-tests/get.ts": {
+    kind: "keyed",
+    calls: ['api["skill-blind-tests"]().get'],
+    files: ["lib/knowledge/skill-blind-test-queries.ts"],
+    keys: () => [skillBlindTestOptions(ORG, USER, "test").queryKey],
+  },
+  "skill-blind-tests/list.ts": {
+    kind: "keyed",
+    calls: ['api["skill-blind-tests"].skills().get'],
+    files: ["lib/knowledge/skill-blind-test-queries.ts"],
+    keys: () => [skillBlindTestsOptions(ORG, USER, "skill").queryKey],
+  },
   "skill-builds/get-by-thread.ts": {
     kind: "keyed",
     calls: ['api["skill-builds"].threads().get'],

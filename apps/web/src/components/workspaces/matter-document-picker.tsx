@@ -38,6 +38,8 @@ type MatterDocumentPickerProps = {
   maxPicked?: number;
   disabled?: boolean;
   label?: string;
+  /** A document of the matter that already has another part in the form. */
+  excludedEntityId?: string | null;
   onChange: (entityIds: string[]) => void;
 };
 
@@ -52,6 +54,7 @@ export const MatterDocumentPicker = ({
   maxPicked = 5,
   disabled = false,
   label,
+  excludedEntityId = null,
 }: MatterDocumentPickerProps) => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
@@ -72,7 +75,9 @@ export const MatterDocumentPicker = ({
       return panic("Unhandled matter document query state");
   }
   // Read: an empty matter has no files, not a missing answer.
-  const files = filesView.type === "items" ? filesView.items : [];
+  const files = (filesView.type === "items" ? filesView.items : []).filter(
+    ({ entityId }) => entityId !== excludedEntityId,
+  );
 
   const formState = (
     <DialogFormState
