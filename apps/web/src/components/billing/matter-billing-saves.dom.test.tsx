@@ -44,7 +44,7 @@ const USER = "00000000-0000-7000-8000-0000000000ff";
 const OWNER = { scope: "matter", workspaceId: WORKSPACE } as const;
 const OTHER_OWNER = { scope: "matter", workspaceId: OTHER_WORKSPACE } as const;
 
-type Outcome = "saved" | "lost" | "missing" | "refused";
+type Outcome = "saved" | "lost" | "missing" | "refused" | "unavailable";
 const outcomes: { outcome: Outcome }[] = [
   { outcome: "saved" },
   { outcome: "lost" },
@@ -88,6 +88,13 @@ const serve = ({ path, items, outcome }: ServeOptions) => {
       }
       if (outcome === "missing") {
         written = true;
+        return Response.json(
+          { code: "billing_code_not_found", message: "Billing code not found" },
+          { status: 404 },
+        );
+      }
+      if (outcome === "unavailable") {
+        // Billing is switched off for this person; the item still exists.
         return Response.json({ message: "Not found" }, { status: 404 });
       }
       if (outcome === "refused") {
@@ -156,7 +163,11 @@ const settled = async (client: InstanceType<typeof QueryClient>) =>
     expect(client.isFetching()).toBe(0);
   });
 
-test.each([...outcomes, { outcome: "missing" as const }])(
+test.each([
+  ...outcomes,
+  { outcome: "missing" as const },
+  { outcome: "unavailable" as const },
+])(
   "deleting a matter's billing code updates its list ($outcome)",
   async ({ outcome }) => {
     const code = {
@@ -192,8 +203,9 @@ test.each([...outcomes, { outcome: "missing" as const }])(
     await settled(client);
 
     // A refusal leaves the list as it was; a lost reply is checked.
-    expect(screen.queryByText("Analysis") === null).toBe(outcome !== "refused");
-    expect(server.reads()).toBe(outcome === "refused" ? 1 : 2);
+    const refused = outcome === "refused" || outcome === "unavailable";
+    expect(screen.queryByText("Analysis") === null).toBe(!refused);
+    expect(server.reads()).toBe(refused ? 1 : 2);
     expect(client.getQueryState(otherCodes)?.isInvalidated).toBe(false);
     expect(client.getQueryState(rates)?.isInvalidated).toBe(false);
   },

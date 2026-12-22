@@ -295,7 +295,7 @@ const MatterRateManagementDialog = ({
       await invokeCapability(
         "rates.delete",
         async (request) =>
-          await deletedOrGone(async () =>
+          await deletedOrGone("rate_table_not_found", async () =>
             unwrapApiResponse(
               await matterRates.delete(
                 { id: toSafeId<"rateTable">(id) },
@@ -366,7 +366,7 @@ const MatterRateManagementDialog = ({
       await invokeCapability(
         "rates.entries.delete",
         async (request) =>
-          await deletedOrGone(async () =>
+          await deletedOrGone("rate_entry_not_found", async () =>
             unwrapApiResponse(
               await matterRates({
                 rateTableId: toSafeId<"rateTable">(rateTableId),
@@ -454,7 +454,7 @@ const RateCardManagementDialog = ({
       await invokeCapability(
         "rates.cards.delete",
         async (request) =>
-          await deletedOrGone(async () =>
+          await deletedOrGone("rate_table_not_found", async () =>
             unwrapApiResponse(
               await api["rate-cards"].delete(
                 { id: toSafeId<"rateTable">(id) },
@@ -523,7 +523,7 @@ const RateCardManagementDialog = ({
       await invokeCapability(
         "rates.cards.entries.delete",
         async (request) =>
-          await deletedOrGone(async () =>
+          await deletedOrGone("rate_entry_not_found", async () =>
             unwrapApiResponse(
               await api["rate-cards"]({
                 rateTableId: toSafeId<"rateTable">(rateTableId),

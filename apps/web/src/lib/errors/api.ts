@@ -231,15 +231,17 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
 }
 
 /**
- * Runs a delete. Finding nothing to delete is the outcome the person asked for:
- * someone else, or an earlier attempt whose reply was lost, already removed the
- * item.
+ * Runs a delete. An answer that the item itself is gone is the outcome the
+ * person asked for: someone else, or an earlier attempt whose reply was lost,
+ * already removed it. Any other not-found, such as a feature the person can no
+ * longer use, stays a failure, so the caller names the item's own code.
  */
 export const deletedOrGone = async <T>(
+  goneCode: Extract<ApiRefusalCode, `${string}_not_found`>,
   run: () => Promise<T>,
 ): Promise<T | null> =>
   await run().catch((error: unknown) => {
-    if (APIError.is(error) && error.status === 404) {
+    if (APIError.is(error) && error.code === goneCode) {
       return null;
     }
     throw error;

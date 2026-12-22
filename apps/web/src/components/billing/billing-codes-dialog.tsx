@@ -434,7 +434,7 @@ const MatterBillingCodeRow = ({
       await invokeCapability(
         "billing-codes.delete",
         async (request) =>
-          await deletedOrGone(async () =>
+          await deletedOrGone("billing_code_not_found", async () =>
             unwrapApiResponse(await endpoint.delete({ id }, request)),
           ),
       ),
@@ -476,7 +476,7 @@ const TeamBillingCodeRow = ({
       await invokeCapability(
         "billing-codes.firm.delete",
         async (request) =>
-          await deletedOrGone(async () =>
+          await deletedOrGone("billing_code_not_found", async () =>
             unwrapApiResponse(await endpoint.delete({ id }, request)),
           ),
       ),
